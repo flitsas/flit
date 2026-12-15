@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({
 
 const PLACAS = /^GET \/api\/v1\/impuestos\/liquidaciones\/placas(\?|$)/;
 const LIQUIDACIONES = /^GET \/api\/v1\/impuestos\/liquidaciones\?/;
+const RESUMEN = /^GET \/api\/v1\/impuestos\/liquidaciones\/placas\/resumen(\?|$)/;
 
 function fila(placa: string, parcial: Record<string, unknown> = {}) {
   return {
@@ -48,7 +49,8 @@ const VEINTE = [
 ];
 
 function montar(reglas: Parameters<typeof fetchPorRuta>[0], props: Partial<Parameters<typeof GridLiquidaciones>[0]> = {}) {
-  const fetchMock = fetchPorRuta(reglas);
+  // 1.6.0: la grilla de placas pide también el resumen de indicadores; aquí responde vacío para no tocar estas pruebas.
+  const fetchMock = fetchPorRuta([...reglas, [RESUMEN, () => Response.json({})]]);
   vi.stubGlobal("fetch", fetchMock);
   render(<GridLiquidaciones puedeCrear={false} bloqueo={null} {...props} />);
   return fetchMock;

@@ -23,7 +23,7 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
 
     private readonly FlitDbContext _db;
     private readonly IHttpContextAccessor _http;
-    private readonly Dictionary<Guid, IReadOnlyList<Guid>?> _cache = [];
+    private readonly Dictionary<Guid, OtClientRestriction?> _cache = [];
 
     public HttpOtUserClientScopeResolver(FlitDbContext db, IHttpContextAccessor http)
     {
@@ -31,7 +31,7 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
-    public async Task<IReadOnlyList<Guid>?> GetRestrictionAsync(
+    public async Task<OtClientRestriction?> GetRestrictionAsync(
         Guid transitOfficeId, CancellationToken cancellationToken = default)
     {
         var principal = _http.HttpContext?.User;
@@ -56,35 +56,7 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
         return restriction;
     }
 
-    public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(
+    public Task<OtClientRestriction?> GetRestrictionForUserAsync(
         Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
         OtUserClientScopeReader.ReadAsync(_db, userId, transitOfficeId, cancellationToken);
-}
-
-/// <summary>Lectura compartida del alcance de un usuario en un organismo.</summary>
-internal static class OtUserClientScopeReader
-{
-    /// <returns><c>null</c> si no hay fila o el modo es <c>todos</c>; si no, las compañías asignadas.</returns>
-    public static async Task<IReadOnlyList<Guid>?> ReadAsync(
-        FlitDbContext db, Guid userId, Guid transitOfficeId, CancellationToken cancellationToken)
-    {
-        var scope = await db.OtUserClientScopes
-            .AsNoTracking()
-            .Where(s => s.UserId == userId && s.TransitOfficeId == transitOfficeId)
-            .Select(s => new { s.Id, s.Mode })
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (scope is null || scope.Mode != OtUserClientScopeModes.Especificos)
-        {
-            return null;
-        }
-
-        return await db.OtUserClientScopeClients
-            .AsNoTracking()
-            .Where(c => c.ScopeId == scope.Id)
-            .Select(c => c.ClientTenantId)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
 }

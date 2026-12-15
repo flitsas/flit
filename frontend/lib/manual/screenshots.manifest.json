@@ -149,6 +149,78 @@
       "profile": "superadmin",
       "route": "/admin/plataforma/carga-documentos-ocr",
       "settleMs": 3000
+    },
+    {
+      "id": "ot-usuarios-alcance",
+      "articleSlug": "2-ot/4-usuarios",
+      "profile": "ot_admin",
+      "route": "/admin/transit-offices/ba575641-ea48-5cd2-ac51-ebba02584ba5/usuarios",
+      "settleMs": 3000,
+      "precondition": "Requiere en Sabaneta: ot.sabaneta@flit.local con «Clientes específicos» = Empresa Demo FLIT y Empresa Demo S.A.S, y gestorot@flit.local en «Todos excepto reservados» (Épica #14724).",
+      "steps": [
+        {
+          "click": "tr:has-text(\"gestorot@flit.local\") button[aria-label^=\"Acciones de\"]"
+        },
+        {
+          "click": "[aria-label^=\"Editar usuario\"]"
+        },
+        {
+          "click": "role=radio[name=\"Clientes específicos\"]",
+          "settleMs": 1500
+        },
+        {
+          "waitFor": "text=Reservado por"
+        }
+      ]
+    },
+    {
+      "id": "ot-bandeja-sin-empresas",
+      "articleSlug": "2-ot/1-tramites-bandeja",
+      "profile": "ot_gestor",
+      "route": "/admin/transit-offices/ba575641-ea48-5cd2-ac51-ebba02584ba5/client-procedures",
+      "settleMs": 4000,
+      "precondition": "Requiere en Sabaneta: ot.sabaneta@flit.local con «Clientes específicos» = Empresa Demo FLIT y Empresa Demo S.A.S, y gestorot@flit.local en «Todos excepto reservados» (Épica #14724).",
+      "steps": [
+        {
+          "waitFor": "text=No hay trámites en tu alcance."
+        },
+        {
+          "click": "button:has-text(\"Filtros\")"
+        },
+        {
+          "click": "button:has-text(\"Empresa cliente\")"
+        },
+        {
+          "waitFor": "text=Sin empresas en tu alcance"
+        }
+      ]
+    },
+    {
+      "id": "ot-tramite-sin-alcance",
+      "articleSlug": "2-ot/1-tramites-bandeja",
+      "profile": "ot_admin",
+      "route": "/admin/transit-offices/ba575641-ea48-5cd2-ac51-ebba02584ba5/client-procedures?status=preasignacion",
+      "settleMs": 4000,
+      "steps": [
+        {
+          "respond": {
+            "urlPattern": "/client-procedures/[0-9a-f-]{36}(\\?|$)",
+            "method": "GET",
+            "status": 403,
+            "json": {
+              "error": "OT_PROCEDURE_OUT_OF_SCOPE",
+              "message": "No tienes alcance sobre este trámite: el cliente no está en tu asignación."
+            }
+          }
+        },
+        {
+          "click": "[aria-label^=\"Ver detalle del trámite\"]",
+          "settleMs": 1500
+        },
+        {
+          "waitFor": "text=Sin alcance"
+        }
+      ]
     }
   ]
 }

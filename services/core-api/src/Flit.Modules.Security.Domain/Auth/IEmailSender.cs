@@ -31,6 +31,12 @@ public sealed record EmailMessage(
     public IReadOnlyList<string> BccEmails { get; init; } = [];
 
     /// <summary>
+    /// Épica #14775 (HU 2.2, ADR-0091) — destinatarios adicionales en el encabezado <c>Para</c> (<c>To</c>)
+    /// junto a <see cref="ToEmail"/>. Aditivo: vacío por defecto para no alterar ningún envío existente.
+    /// </summary>
+    public IReadOnlyList<string> AdditionalToEmails { get; init; } = [];
+
+    /// <summary>
     /// HU #12428 AC5 — <c>"flit"</c> | <c>"brand"</c>, el tema QUE YA SE APLICÓ al componer
     /// <see cref="HtmlBody"/> (nunca se resuelve aquí). <c>null</c> cuando el composer que armó este
     /// mensaje todavía no participa de la resolución de tema (AC8 pendiente en ese punto). Lo
@@ -57,6 +63,13 @@ public sealed record EmailMessage(
     /// autenticación SMTP sigue siendo con la cuenta del canal; el canal Renting ignora este campo (su remitente es el configurado).
     /// </summary>
     public string? SenderEmail { get; init; }
+
+    /// <summary>
+    /// Épica #14915 — dirección para la cabecera <c>Reply-To</c> (una sola). <c>null</c> (lo normal) = sin Reply-To, como siempre.
+    /// El transporte SMTP la ignora si no es una dirección válida; el canal Renting la ignora siempre. Hoy solo la fija
+    /// core-notificaciones para los derechos de petición de Comparendos.
+    /// </summary>
+    public string? ReplyToEmail { get; init; }
 }
 
 /// <summary>Archivo adjunto de un <see cref="EmailMessage"/> (Reportes 2.0, HU-D).</summary>

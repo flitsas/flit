@@ -39,7 +39,8 @@ public sealed class ActivarIdentidadManualHandler(
     IIdentityValidationAuditLog audit,
     IManualCaptureLinkNotifier notifier,
     IManualCaptureTokenProtector tokenProtector,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    IBiometricRowLock? rowLock = null)
 {
     public const string NoEncontrada = "not_found";
     public const string AprobadaVigente = "identidad_aprobada_vigente";
@@ -51,33 +52,32 @@ public sealed class ActivarIdentidadManualHandler(
         && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso
             or BiometricEstados.PendienteEnvio or BiometricEstados.ErrorEnvio;
 
+    /// <summary>Lo que la activación deja dentro del bloqueo de la fila para que lo use el resto del caso de uso.</summary>
+    private sealed record Activacion(
+        ProcedureInstanceBiometricValidation? Fila, string? Error, string Token, DateTimeOffset Now,
+        string Origen, bool CancelaKyverum, string? KyverumIdPrevio, string EstadoPrevio, string ProveedorPrevio);
+
     public async Task<(ActivarIdentidadManualResult? Result, string? Error)> HandleAsync(
         ActivarIdentidadManualCommand command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // Sin filtro de tenant a propósito (ver el comando): la fila trae el tenant dueño y trae el trámite (si hay).
-        var v = await repo.GetBiometricByIdAsync(command.ValidationId, ct).ConfigureAwait(false);
-        if (v is null)
-            return (null, NoEncontrada);
+        // Bug #15020 — la lectura, la validación y el guardado van bajo el bloqueo de la fila: una recuperación de Kyverum
+        // simultánea (que devuelve la fila a Kyverum) no puede pisar ni ser pisada por la activación.
+        var a = rowLock is null
+            ? await ActivarAsync(command, ct).ConfigureAwait(false)
+            : await rowLock.RunLockedAsync(command.ValidationId, c => ActivarAsync(command, c), ct).ConfigureAwait(false);
+        if (a.Error is not null || a.Fila is null)
+            return (null, a.Error);
 
-        if (v.CongeladaPorTramite)
-            return (null, TramiteInactivo);
-
-        var now = (clock ?? TimeProvider.System).GetUtcNow();
-        if (!v.PuedeActivarFlujoManual(now))
-            return (null, AprobadaVigente);
-
-        // HU #13285: mandatarios (MandateSignerId) y representante legal se activan igual que el resto; el origen solo se reporta.
-        var origen = ManualValidationOrigin.From(v);
-        var cancelaKyverum = KyverumEnVuelo(v);
-        var kyverumIdPrevio = v.KyverumVerificationId;
-        var estadoPrevio = v.Status;
-        var proveedorPrevio = v.Provider;
-
-        var token = BiometricToken.Generate();
-        v.ActivarFlujoManual(command.ActivatedByUserId, now, BiometricToken.Hash(token), tokenProtector.Protect(token));
-        await repo.SaveChangesAsync(ct).ConfigureAwait(false);
+        var v = a.Fila;
+        var now = a.Now;
+        var token = a.Token;
+        var origen = a.Origen;
+        var cancelaKyverum = a.CancelaKyverum;
+        var kyverumIdPrevio = a.KyverumIdPrevio;
+        var estadoPrevio = a.EstadoPrevio;
+        var proveedorPrevio = a.ProveedorPrevio;
 
         // Bitácora técnica: una fila por paso. El id de Kyverum queda SOLO aquí (trazabilidad); nunca el token.
         if (cancelaKyverum)
@@ -107,4 +107,35 @@ public sealed class ActivarIdentidadManualHandler(
         return (new ActivarIdentidadManualResult(
             v.Id, v.TenantId, v.ProcedureInstanceId, v.Provider, v.Status, v.ExpiresAt, now, cancelaKyverum, origen, emailEnviado), null);
     }
+
+    private async Task<Activacion> ActivarAsync(ActivarIdentidadManualCommand command, CancellationToken ct)
+    {
+        // Sin filtro de tenant a propósito (ver el comando): la fila trae el tenant dueño y trae el trámite (si hay).
+        var v = await repo.GetBiometricByIdAsync(command.ValidationId, ct).ConfigureAwait(false);
+        if (v is null)
+            return Rechazo(NoEncontrada);
+
+        if (v.CongeladaPorTramite)
+            return Rechazo(TramiteInactivo);
+
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        if (!v.PuedeActivarFlujoManual(now))
+            return Rechazo(AprobadaVigente);
+
+        // HU #13285: mandatarios (MandateSignerId) y representante legal se activan igual que el resto; el origen solo se reporta.
+        var origen = ManualValidationOrigin.From(v);
+        var cancelaKyverum = KyverumEnVuelo(v);
+        var kyverumIdPrevio = v.KyverumVerificationId;
+        var estadoPrevio = v.Status;
+        var proveedorPrevio = v.Provider;
+
+        var token = BiometricToken.Generate();
+        v.ActivarFlujoManual(command.ActivatedByUserId, now, BiometricToken.Hash(token), tokenProtector.Protect(token));
+        await repo.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return new Activacion(v, null, token, now, origen, cancelaKyverum, kyverumIdPrevio, estadoPrevio, proveedorPrevio);
+    }
+
+    private static Activacion Rechazo(string error) =>
+        new(null, error, string.Empty, default, string.Empty, false, null, string.Empty, string.Empty);
 }

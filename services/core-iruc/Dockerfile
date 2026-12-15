@@ -10,8 +10,12 @@ WORKDIR /services/core-iruc
 COPY core-iruc/global.json core-iruc/Directory.Build.props core-iruc/Directory.Packages.props ./
 COPY core-api/Directory.Build.props core-api/Directory.Packages.props /services/core-api/
 COPY core-api/src/Flit.Platform.Sdk/ /services/core-api/src/Flit.Platform.Sdk/
+COPY core-api/src/Flit.Modules.Security.Domain/ /services/core-api/src/Flit.Modules.Security.Domain/
 COPY core-identity/Directory.Build.props core-identity/Directory.Packages.props /services/core-identity/
 COPY core-identity/src/Flit.Platform.Grpc.Contracts/ /services/core-identity/src/Flit.Platform.Grpc.Contracts/
+COPY core-identity/src/Flit.Identidad.Grpc.Contracts/ /services/core-identity/src/Flit.Identidad.Grpc.Contracts/
+COPY core-consultas/Directory.Build.props core-consultas/Directory.Packages.props /services/core-consultas/
+COPY core-consultas/src/Flit.Consultas.Grpc.Contracts/ /services/core-consultas/src/Flit.Consultas.Grpc.Contracts/
 COPY --from=contracts . /contracts/proto/
 COPY core-iruc/src/ ./src/
 RUN dotnet publish src/Flit.Iruc.Api/Flit.Iruc.Api.csproj \

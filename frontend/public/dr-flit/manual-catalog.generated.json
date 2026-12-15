@@ -914,10 +914,10 @@
           "title": "3. El detalle del trámite",
           "paragraphs": [
             "Al abrir una fila entras al detalle: el asistente (si sigue en borrador), la línea de tiempo de estados con fecha y hora, los documentos del expediente (también desde «Ver documentos» en la fila, sin entrar al asistente) y las observaciones del organismo cuando las hay.",
-            "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «fur_FT1-0000101_AAA111.pdf». Si el trámite todavía no tiene placa, el nombre termina en «SIN-PLACA» y, cuando la recibe, la siguiente descarga ya la trae. Los documentos que subes tú conservan el nombre original del archivo.",
+            "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «fur_FT1-0000101_AAA111.pdf». Si el trámite todavía no tiene placa, el nombre termina en «SIN-PLACA» y, cuando la recibe, la siguiente descarga ya la trae. Los documentos que subes tú conservan el nombre original del archivo. En «Ver documentos», «Descargar todo · Expediente consolidado (PDF)» baja el consolidado del trámite con ese nombre; si el trámite solo tiene el consolidado maestro del organismo, baja ese, solo para consulta.",
             "Dentro del trámite abierto, en cualquier estado, cada cambio queda registrado: fecha y hora de Colombia, quién lo hizo (su nombre y su compañía, o Sistema), el dato, el valor anterior y el nuevo. Una bandera de transformación (color, carrocería, combustible o blindaje) se lee Sí o No. En borrador o en subsanación está en el acordeón «Expediente — Trazabilidad cronológica» del resumen, del más reciente al más antiguo. En los demás estados, la sección Expediente usa esa misma lista. «Línea de Tiempo del Trámite» conserva sus tarjetas: el título es el dato, y dentro van gestor, correo, empresa, rol, fecha y hora, y el detalle con el valor anterior y el nuevo. La tarjeta de más abajo es la vigente. Si no hay cambios dice «Todavía no hay modificaciones»; si está cargando o falla, lo dice y puedes pulsar «Reintentar». «Ver más» trae el resto. El recuadro «Estado del trámite», si lo abres sin entrar al detalle, solo muestra el estado y los actos administrativos.",
             "Si el equipo FLIT actualizó un documento del trámite, la línea de tiempo muestra «Documento actualizado por el administrador» con el estado en que estaba el trámite, la observación y un bloque con el documento, el archivo nuevo y el archivo anterior, cada uno con «Ver». El archivo reemplazado no se pierde: aparece como «Versión anterior» en «Ver documentos».",
-            "Los documentos se abren en una pestaña nueva del navegador, a pantalla completa. Si el documento trae un aviso (por ejemplo «Documento final» del consolidado), aparece unos segundos en la pantalla donde estabas. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar». Si tu navegador bloquea las ventanas emergentes, el documento se muestra en la misma pantalla.",
+            "Los documentos se abren en una pestaña nueva del navegador, a pantalla completa. El consolidado y el consolidado maestro se ven allí con su nombre «tipo_radicado_placa.pdf», y si los descargas desde el visor del navegador quedan con ese mismo nombre. Esa pestaña sirve por 5 minutos: si la recargas después, verás «El documento ya no está disponible. Vuelve a abrirlo desde FLIT.»; ábrelo de nuevo desde el trámite. Si el documento trae un aviso (por ejemplo «Documento final» del consolidado), aparece unos segundos en la pantalla donde estabas. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar». Si tu navegador bloquea las ventanas emergentes, el documento se muestra en la misma pantalla.",
             "Todas las fechas de la plataforma se muestran en hora de Colombia con el formato DD/MM/YYYY HH:mm; las vigencias (SOAT, RTM, identidad) van sin hora.",
             "El panel del vehículo muestra también el Canal por el que entró el trámite y, si llegó del punto de atención de un organismo, el «OT del punto». En un trámite en borrador los verás en la barra superior del asistente. Son datos de solo lectura: los pone el sistema al crear el trámite.",
             "Si el trámite llegó del punto de atención ya pagado, el mismo panel muestra «Pagado en caja» con el valor, el medio (efectivo, datáfono, transferencia u otro) y la fecha, o «Sin cobro» si el total era $0. Ese trámite no se vuelve a cobrar."
@@ -1926,6 +1926,8 @@
             "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
             "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
             "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
+            "Solo ves los trámites de los clientes de tu alcance (ver «Clientes que gestiona una persona»). El filtro «Empresa» ofrece únicamente esos clientes; si no tienes ninguno ves «Sin empresas en tu alcance». Si guardaste o abriste un enlace con un cliente que ya no está en tu alcance, el filtro se quita solo y ves «Se quitó el filtro de empresa: ese cliente ya no está en tu alcance.». Si no hay trámites para mostrar, dice «No hay trámites en tu alcance.».",
+            "Si abres el detalle de un trámite de un cliente fuera de tu alcance (por ejemplo desde un enlace antiguo) ves «Sin alcance»: «No tienes alcance sobre este trámite: el cliente no está en tu asignación.», con el botón «Volver a la bandeja». Si intentas una acción sobre un trámite así, ves ese mismo aviso y no se ejecuta. Pídele a un Administrador OT que te asigne el cliente.",
             "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo."
           ],
           "callouts": []
@@ -1951,7 +1953,7 @@
             "El consolidado se mantiene al día solo: si el gestor o el organismo cambian un dato, un documento o la placa, el FUR y el consolidado se vuelven a generar en segundos. No hace falta pedir que lo limpien para ver el cambio.",
             "Si el equipo FLIT actualizó un documento, en la línea de tiempo verás «Documento actualizado por el administrador» con la observación y un bloque con el documento, el archivo nuevo y el archivo anterior, cada uno con «Ver». En los documentos del trámite, el reemplazado aparece como «Versión anterior».",
             "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «consolidado_maestro_FT1-0000101_AAA111.pdf». Si el trámite no tiene placa, el nombre termina en «SIN-PLACA». Los documentos que subió el gestor o el equipo conservan el nombre original del archivo.",
-            "Los documentos y el consolidado se abren en una pestaña nueva del navegador, a pantalla completa; el documento que abres queda marcado como revisado igual que antes. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar»."
+            "Los documentos y el consolidado se abren en una pestaña nueva del navegador, a pantalla completa, con el nombre del archivo arriba; si lo descargas desde el visor del navegador queda con ese mismo nombre (la pestaña sirve por 5 minutos; después, ábrelo de nuevo desde el trámite); el documento que abres queda marcado como revisado igual que antes. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar»."
           ],
           "bullets": [
             "Aprobar: opcionalmente arrastra el PDF de la Licencia de Tránsito a la zona «Arrastra el PDF de la licencia de tránsito» (o pulsa «elige un archivo»). Solo acepta PDF: si sueltas otro tipo de archivo verás «Este archivo no es un PDF.» y, si ya tenías un PDF listo, se conserva. Con el PDF listo aparece «PDF listo para adjuntar al aprobar» y puedes quitarlo antes de aprobar. El sistema la analiza con OCR y te dice si parece una LT y si la placa/VIN leídos coinciden con el trámite; el análisis nunca bloquea. Si hay varios mandatarios válidos, eliges uno de los que te muestra el sistema. La LT también se puede adjuntar después desde la fila aprobada («Adjuntar LT»).",
@@ -2130,17 +2132,20 @@
           "id": "clientes-que-gestiona",
           "title": "4. Clientes que gestiona una persona",
           "paragraphs": [
-            "Por defecto, cada persona de tu organismo ve y gestiona los trámites de todas las compañías cliente. Puedes limitarla a algunas: desde ese momento solo ve esas compañías en la bandeja de trámites, el Inicio, los reportes, las consultas, los lotes, las revocatorias y los mandatarios. Aplica a cualquier rol, también a otro Administrador OT.",
+            "Por defecto, cada persona de tu organismo ve y gestiona los trámites de todas las compañías cliente. Puedes limitarla: desde ese momento solo ve las compañías de su alcance en la bandeja de trámites, el Inicio, los reportes, las consultas, los lotes, las revocatorias y los mandatarios. Aplica a cualquier rol, también a otro Administrador OT.",
+            "Un cliente queda «reservado» cuando a alguna persona de tu organismo se le asignó con «Clientes específicos». Reservar sirve para que ese cliente lo atienda un equipo concreto sin que lo vea el resto.",
             "Esta opción es del Administrador OT y del Super Admin. Un Gestor OT, aunque tenga habilitado el módulo Usuarios, no la ve."
           ],
           "bullets": [
             "1. Dock → Usuarios; en la fila de la persona abre «Acciones» → «Editar usuario».",
-            "2. En «Clientes que gestiona» elige «Todos los clientes» o «Clientes específicos».",
-            "3. Con «Clientes específicos», busca por nombre o NIT y marca una o más compañías. Si no marcas ninguna ves «Elige al menos un cliente o vuelve a «Todos los clientes».» y no puedes guardar.",
-            "4. Guarda. El cambio aplica de inmediato: si le quitas un cliente, deja de ver sus trámites aunque los estuviera gestionando, y los consolidados pendientes de ese cliente en sus lotes ya no se entregan.",
+            "2. En «Clientes que gestiona» elige una de las tres opciones. «Todos los clientes»: verá todos los clientes del organismo, también los reservados y los que se agreguen después. «Todos excepto reservados»: verá los clientes que nadie tiene reservados, incluidos los que se agreguen después; si otra persona reserva un cliente, esta deja de verlo, y si se libera, vuelve a verlo. «Clientes específicos»: verá solo los que marques.",
+            "3. Con «Clientes específicos», busca por nombre o NIT y marca una o más compañías. Si un cliente ya está reservado ves «Reservado por …» con el nombre de quien lo tiene; es solo informativo, puedes marcarlo igual y compartirlo. Si no marcas ninguno ves «Elige al menos un cliente o vuelve a «Todos los clientes».» y no puedes guardar.",
+            "4. Con «Todos excepto reservados» no hay nada más que elegir: el botón Guardar queda habilitado.",
+            "5. Guarda. Ves «Asignación de clientes guardada.» El cambio aplica de inmediato: si le quitas un cliente, deja de ver sus trámites aunque los estuviera gestionando, y los consolidados pendientes de ese cliente en sus lotes ya no se entregan.",
             "Al invitar a alguien también eliges sus clientes en «Clientes que gestiona»; por defecto queda en «Todos los clientes».",
-            "En la tabla, debajo del rol de cada persona, ves «Todos los clientes» o cuántos clientes tiene asignados.",
-            "Una compañía nueva que empiece a trabajar con tu organismo la ven solo quienes están en «Todos los clientes»; a los demás debes asignársela."
+            "En la tabla, debajo del rol de cada persona, ves «Todos los clientes», «Todos excepto reservados» o cuántos clientes tiene asignados («1 cliente», «3 clientes»).",
+            "Una compañía nueva que empiece a trabajar con tu organismo la ven quienes están en «Todos los clientes» o «Todos excepto reservados»; a quienes tienen clientes específicos debes asignársela.",
+            "Invitar a una persona no reserva clientes: una invitación pendiente no aparece en «Reservado por»."
           ],
           "callouts": [
             {
@@ -2151,7 +2156,7 @@
             {
               "variant": "warning",
               "title": null,
-              "text": "Si a ti te asignaron clientes específicos, solo puedes repartir esos mismos clientes: «Todos los clientes» aparece deshabilitado con el aviso «Solo puedes asignar los clientes que tú gestionas.». Las personas que invites quedan con tus mismos clientes, y al registrar o editar un mandatario solo puedes asociarle tus compañías (las asociaciones que ya tenía con otras compañías se conservan)."
+              "text": "Si a ti te asignaron clientes específicos, solo puedes repartir esos mismos clientes: «Todos los clientes» aparece deshabilitado con el aviso «Solo puedes asignar los clientes que tú gestionas.». Las opciones «Todos los clientes» y «Todos excepto reservados» aparecen deshabilitadas, y en «Reservado por» solo ves a las personas de tu alcance; si lo reservó alguien fuera de él, dice «Reservado por otro usuario». Las personas que invites quedan con tus mismos clientes, y al registrar o editar un mandatario solo puedes asociarle tus compañías (las asociaciones que ya tenía con otras compañías se conservan)."
             }
           ]
         },
@@ -3712,7 +3717,7 @@
           "title": "1. Qué es y cuándo usarla",
           "paragraphs": [
             "La validación manual es la alternativa cuando la persona no logra validar su identidad por el camino normal. La persona toma sus fotos y su firma desde un enlace, y tú decides si aprueba o no. Solo el Super Admin puede activarla y resolverla.",
-            "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la validación en curso deja de contar para FLIT y la persona recibe un enlace nuevo por correo, vigente 30 días."
+            "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la persona recibe un enlace nuevo por correo, vigente 30 días. FLIT guarda el ID de la validación que estaba en curso con el proveedor por si la persona la termina igual (ver «Aprobación del proveedor después de activar el manual»)."
           ],
           "bullets": [],
           "callouts": []
@@ -3777,6 +3782,24 @@
             "Solo se muestran las capturas que llegaron: si el certificado no trae una de ellas, esa no aparece y las demás se ven normal.",
             "Mientras no haya ninguna foto, el recuadro de capturas no se muestra.",
             "Si una imagen no carga, aparece «No se pudo cargar la imagen.» con el botón «Reintentar»."
+          ],
+          "callouts": []
+        },
+        {
+          "id": "aprobacion-proveedor-tras-manual",
+          "title": "7. Aprobación del proveedor después de activar el manual",
+          "paragraphs": [
+            "A veces la persona termina la validación con el proveedor justo cuando ya activaste el flujo manual. Si todavía no ha enviado la captura manual, FLIT consulta al proveedor y, si la aprobó, la toma: la identidad queda aprobada con la firma y el certificado del proveedor, y el enlace manual deja de servir.",
+            "Si la persona ya envió la captura manual o ya la aprobaste en manual, manda la revisión manual y la aprobación del proveedor no cambia nada.",
+            "En el detalle de la persona, el bloque de IDs muestra «ID de Verify (cancelado)»: es la validación del proveedor que quedó en pausa al activar el manual."
+          ],
+          "bullets": [
+            "Paso 1: si la persona dice que ya validó con el proveedor, o los documentos salen sin firma, abre el detalle de la persona en Identidad.",
+            "Paso 2: pulsa «Actualizar desde Kyverum». FLIT consulta al proveedor.",
+            "Si el proveedor la aprobó: verás «Kyverum confirmó la aprobación. La firma y el certificado se cargan en unos segundos.» Después regenera los documentos del trámite para que salgan con la firma.",
+            "Si aún no la aprueba: verás «Kyverum aún no aprueba esta validación» y no cambia nada.",
+            "Si la persona ya envió la captura manual: el botón no aplica; resuélvela en «Validaciones manuales».",
+            "El botón solo aparece cuando hay una validación del proveedor que se puede recuperar."
           ],
           "callouts": []
         }

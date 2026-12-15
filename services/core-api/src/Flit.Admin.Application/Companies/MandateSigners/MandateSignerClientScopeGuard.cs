@@ -15,7 +15,7 @@ namespace Flit.Admin.Application.Companies.MandateSigners;
 internal static class MandateSignerClientScopeGuard
 {
     /// <returns><c>null</c> = sin restricción; si no, las compañías permitidas (puede ser vacío: no puede vincular ninguna).</returns>
-    public static async Task<HashSet<Guid>?> AllowedAsync(
+    public static async Task<OtClientRestriction?> AllowedAsync(
         IOtUserClientScopeResolver? resolver, Guid transitOfficeId, CancellationToken cancellationToken)
     {
         if (resolver is null)
@@ -24,14 +24,14 @@ internal static class MandateSignerClientScopeGuard
         }
 
         var restriction = await resolver.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false);
-        return restriction?.ToHashSet();
+        return restriction;
     }
 
     /// <exception cref="OtClientScopeExceedsActorException">Alguna compañía está fuera del alcance.</exception>
-    public static void EnsureWithin(HashSet<Guid>? allowed, IEnumerable<Guid> companyTenantIds)
+    public static void EnsureWithin(OtClientRestriction? allowed, IEnumerable<Guid> companyTenantIds)
     {
         ArgumentNullException.ThrowIfNull(companyTenantIds);
-        if (allowed is not null && companyTenantIds.Any(id => !allowed.Contains(id)))
+        if (allowed is not null && companyTenantIds.Any(id => !allowed.Allows(id)))
         {
             throw new OtClientScopeExceedsActorException();
         }
@@ -42,7 +42,7 @@ internal static class MandateSignerClientScopeGuard
     /// organismo y el actor no ve (fuera de su alcance). <c>null</c> (no tocar) se respeta.
     /// </summary>
     public static IReadOnlyList<MandateSignerOfficeCompanies>? KeepHiddenAssociations(
-        HashSet<Guid>? allowed,
+        OtClientRestriction? allowed,
         IReadOnlyList<MandateSignerOfficeCompanies>? requested,
         IReadOnlyList<MandateSignerOfficeCompanies> persisted)
     {
@@ -58,7 +58,7 @@ internal static class MandateSignerClientScopeGuard
                 var hidden = persisted
                     .Where(p => p.TransitOfficeId == entry.TransitOfficeId)
                     .SelectMany(p => p.AssociatedCompanyTenantIds)
-                    .Where(id => !allowed.Contains(id));
+                    .Where(id => !allowed.Allows(id));
                 return new MandateSignerOfficeCompanies(
                     entry.TransitOfficeId,
                     [.. (entry.AssociatedCompanyTenantIds ?? []).Union(hidden)],

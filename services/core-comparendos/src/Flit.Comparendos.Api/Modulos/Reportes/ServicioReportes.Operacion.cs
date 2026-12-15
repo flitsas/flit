@@ -24,7 +24,8 @@ public sealed record InfraccionFrecuente(string Codigo, string Descripcion, int 
 
 public sealed record EvitablesOperacion(Cifra Soat, Cifra TecnicoMecanica);
 
-public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben);
+/// <summary><c>Valor</c> (Epic #14971): lo que suman los que caducan o prescriben ese mes, cada comparendo una vez; null sin el módulo de reportes.</summary>
+public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben, decimal? Valor = null);
 
 public sealed record TramoAntiguedad(string Tramo, int Cantidad, decimal? Valor, DateOnly? Desde, DateOnly? Hasta);
 
@@ -40,7 +41,12 @@ public sealed record Operacion(
     EvitablesOperacion Evitables,
     IReadOnlyList<MesCalendario> Calendario,
     IReadOnlyList<TramoAntiguedad> Antiguedad,
-    IReadOnlyList<DpOrganismo> DpPorOrganismo);
+    IReadOnlyList<DpOrganismo> DpPorOrganismo,
+    IReadOnlyList<PlacaValor>? PlacasPorValor = null)
+{
+    /// <summary>Epic #14971: las 5 placas con más valor pendiente («Placas que más deben»). Vacía sin el módulo de reportes.</summary>
+    public IReadOnlyList<PlacaValor> PlacasPorValor { get; init; } = PlacasPorValor ?? [];
+}
 
 /// <summary>
 /// La lente de operación del Inicio de la gestora (rediseño de Comparendos, R2): vehículos que más repiten, infracciones,
@@ -73,10 +79,14 @@ public sealed partial class ServicioReportes
         return a.Desde != DateOnly.MinValue || a.Hasta != DateOnly.MaxValue;
     }
 
-    /// <summary>Lo pendiente (activo y sin pagar) del alcance; con periodo, solo lo impuesto en él (lo que no trae fecha de imposición queda fuera).</summary>
+    /// <summary>
+    /// Lo pendiente (activo y sin pagar, como la bandeja con <c>pagado=false</c>) del alcance; con periodo, solo lo impuesto
+    /// en él (lo que no trae fecha de imposición queda fuera). Frente 2 (§2.5): también lo «favorable por confirmar» aunque
+    /// esté inactivo, igual que la deuda de los KPIs.
+    /// </summary>
     private IQueryable<Comparendo> Pendientes(Alcance a)
     {
-        var q = Comparendos(a).Where(c => c.Activo && !c.Pagado);
+        var q = Comparendos(a).Where(c => !c.Pagado && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)));
         return ConPeriodo(a) ? q.Where(c => c.FechaImposicion >= a.Desde && c.FechaImposicion <= a.Hasta) : q;
     }
 
@@ -88,6 +98,8 @@ public sealed partial class ServicioReportes
         return new FiltrosBandeja
         {
             EstadoProceso = [estadoProceso],
+            // Frente 2: el favorable por confirmar está inactivo (dejó de aparecer en la fuente); sin esto el paso daría 0.
+            Activos = estadoProceso == "RespuestaPorConfirmar" ? "todos" : null,
             Nits = a.Nit is { } nit ? [nit] : null,
             ImposicionDesde = conPeriodo ? a.Desde : null,
             ImposicionHasta = conPeriodo ? a.Hasta : null,
@@ -152,6 +164,11 @@ public sealed partial class ServicioReportes
         decimal? concentracion = conPlaca == 0 ? null : Math.Round((decimal)ordenadas.Take(decil).Sum(p => p.N) / conPlaca, 4);
         var vehiculos = new VehiculosOperacion(ordenadas.Count(p => p.N >= 3), concentracion,
             ordenadas.Take(10).Select(p => new VehiculoRepetido(p.Placa, p.N, p.Organismos, V(p.V))).ToList());
+        // Epic #14971: las mismas filas ordenadas por valor. Sin el módulo, vacía: ni pesos ni el orden por pesos.
+        var porValor = conValores
+            ? placas.OrderByDescending(p => p.V).ThenByDescending(p => p.N).ThenBy(p => p.Placa, StringComparer.Ordinal).Take(5)
+                .Select(p => new PlacaValor(p.Placa, p.N, p.Organismos, p.V)).ToList()
+            : [];
 
         // 3. Infracciones más frecuentes (con su descripción del catálogo).
         var codigos = await pendientes.Where(c => c.CodigoInfraccion != null).GroupBy(c => c.CodigoInfraccion!)
@@ -171,10 +188,13 @@ public sealed partial class ServicioReportes
         var prescriben = await pendientes.Where(c => c.FechaPrescripcion >= hoy && c.FechaPrescripcion < finVentana)
             .GroupBy(c => new { c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count() })
             .ToListAsync(ct).ConfigureAwait(false);
+        // Epic #14971: el valor de cada comparendo una sola vez por mes, aunque caduque y prescriba en el mismo (REX).
+        var valores = conValores ? await ValorPlazosPorMesAsync(pendientes, hoy, finVentana, ct).ConfigureAwait(false) : [];
         var calendario = Enumerable.Range(0, 6).Select(i => primerMes.AddMonths(i)).Select(m => new MesCalendario(
             m.ToString("yyyy-MM", CultureInfo.InvariantCulture),
             caducan.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
-            prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N))).ToList();
+            prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
+            V(valores.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V)))).ToList();
 
         // 5. Movimientos: lo que entró y lo que dejó de estar pendiente (pagado o inactivado). Sin periodo, los últimos 30
         // días (el Inicio); con periodo, los días del periodo (Gestión).
@@ -191,7 +211,8 @@ public sealed partial class ServicioReportes
 
         // 6. Embudo de gestión con el filtro de la bandeja: cada paso es la cifra que se ve al hacer clic.
         var pasos = new List<PasoGestion>();
-        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable" })
+        // «RespuestaPorConfirmar» va al final para no mover los índices de favorable y desfavorable.
+        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable", "RespuestaPorConfirmar" })
             pasos.Add(new PasoGestion(estado, await bandeja.Filtrar(a.Tenant, FiltrosDe(a, estado), h).CountAsync(ct).ConfigureAwait(false)));
         var fav = pasos[3].Cantidad;
         var desf = pasos[2].Cantidad;
@@ -206,7 +227,8 @@ public sealed partial class ServicioReportes
                          select new { c.OrganismoTransitoId, d.Estado, d.RespuestaSentido, d.FechaRadicacion, d.RespuestaFecha }).ToListAsync(ct).ConfigureAwait(false);
         var porOrganismo = dps.GroupBy(d => d.OrganismoTransitoId).Select(g =>
         {
-            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
+            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
+                && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
             return new
             {
                 Organismo = g.Key,
@@ -233,6 +255,7 @@ public sealed partial class ServicioReportes
             new EvitablesOperacion(new Cifra(t?.NSoat ?? 0, V(t?.VSoat ?? 0)), new Cifra(t?.NRtm ?? 0, V(t?.VRtm ?? 0))),
             calendario,
             antiguedad,
-            dpPorOrganismo);
+            dpPorOrganismo,
+            porValor);
     }
 }

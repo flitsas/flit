@@ -82,6 +82,7 @@ public static class InfrastructureExtensions
             NpgsqlConventions.Apply(opts, connectionString));
         // Epic #13217 (HU #13231): los repositorios de identidad dependen de IIdentityDb; en core-api es el mismo contexto.
         services.AddScoped<IIdentityDb>(sp => sp.GetRequiredService<FlitDbContext>());
+        services.AddScoped<IOtClientScopeDb>(sp => sp.GetRequiredService<FlitDbContext>());
 
         // ── Runtime de trámites (rework #10128) ──────────────────────────────
         services.AddScoped<IProcedureTypeRepository, ProcedureTypeRepository>();
@@ -106,6 +107,8 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.ISoatRuntValidationPolicy,
             OtRules.SoatRuntValidationPolicy>();
         services.AddScoped<IProcedureInstanceRepository, ProcedureInstanceRepository>();
+        // Bug #15020 — bloqueo de fila de la validación (activar flujo manual vs. recuperar aprobación de Kyverum).
+        services.AddScoped<Flit.Tramites.Application.Identity.IBiometricRowLock, Flit.Infrastructure.Persistence.BiometricRowLock>();
         // HU #13296 — lectura cross-tenant de validaciones manuales (solo Super Admin; el endpoint lo exige).
         services.AddScoped<IManualIdentityReviewReadRepository, ManualIdentityReviewReadRepository>();
         services.AddScoped<IReviewerDirectory, ReviewerDirectory>();
@@ -206,6 +209,11 @@ public static class InfrastructureExtensions
         services.AddScoped<IdentityHelp.IIdentityHelpDispatchStore, IdentityHelp.IdentityHelpDispatchStore>();
         services.AddScoped<IdentityHelp.IdentityHelpDispatcher>();
         services.AddHostedService<IdentityHelp.IdentityHelpDispatchProcessor>();
+        // Épica #14775 (HU 2.2, ADR-0091) — worker de despacho de correos del muro de mensajes por trámite (OT ↔ SuperAdmin).
+        services.Configure<ProcedureMessages.ProcedureMessageEmailOptions>(
+            configuration.GetSection(ProcedureMessages.ProcedureMessageEmailOptions.SectionName));
+        services.AddScoped<ProcedureMessages.ProcedureMessageEmailDispatcher>();
+        services.AddHostedService<ProcedureMessages.ProcedureMessageEmailDispatchProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
@@ -509,6 +517,8 @@ public static class InfrastructureExtensions
         services.AddFlitDataProtection<FlitDbContext>();
         services.AddSingleton<IWebhookSecretProtector, DataProtectionWebhookSecretProtector>();
         services.AddSingleton<IConsolidadoLoteCipher, ConsolidadoLoteCipher>(); // Épica #13216 — HU13372
+        services.AddSingleton<Flit.Tramites.Application.UseCases.ProcedureInstances.IVisorDocumentoTicketProtector,
+            Flit.Infrastructure.Security.DataProtectionVisorDocumentoTicketProtector>(); // Bug #14912
         // Bitácora ÚNICA del ciclo de identidad (envío/webhook/descifrado/errores). Escribe en su propio
         // scope, así queda registrada aunque el webhook termine en 500/401.
         services.AddScoped<IIdentityValidationAuditLog, IdentityValidationAuditLog>();

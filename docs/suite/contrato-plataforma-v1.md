@@ -33,6 +33,7 @@
 | `comparendos` | Comparendos | `comparendos.flitsas.online` | `qa.comparendos.flitsas.online` | `dev.comparendos.flitsas.online` |
 | `diagnostico` | Diagnóstico | `diagnostico.flitsas.online` | `qa.diagnostico.flitsas.online` | `dev.diagnostico.flitsas.online` |
 | `impuestos` | Impuestos (HU #14694, ADR-0093) | `impuestos.flitsas.online` | `qa.impuestos.flitsas.online` | `dev.impuestos.flitsas.online` |
+| `iruc` | IRUC (Épica #14780) | `iruc.flitsas.online` | `qa.iruc.flitsas.online` | `dev.iruc.flitsas.online` |
 
 - El código es el mismo en carpeta (`core-<código>`, `frontend-<código>`), schema, `aud` del token, roles y aplicación de Argo CD. Excepción histórica: Trámites vive en `services/core-api` y `frontend/`.
 - La API para integradores sigue en `api.<ambiente>.flitsas.online` (`api.flitsas.online` en PDN).

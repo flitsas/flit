@@ -170,6 +170,7 @@ describe("catálogo de Trámites", () => {
       "Mandatos",
       "FUR",
       "Notificaciones",
+      "Configuración de mensajes",
       "Configuración de IA",
       "Asistente DR. FLIT",
       "Mensajes muertos",

@@ -10,6 +10,9 @@ import {
   esRelanzable,
   mensajeError,
   mensajePlacaNoInscrita,
+  TIPOS_RECIBO,
+  esDocumentoPortal,
+  nombreRecibo,
 } from "@/lib/liquidaciones/estados";
 
 // Uso de ejemplo: mensajeError({ estado: "ERROR", errorCodigo: "source_inactive", errorMensaje: null, departamento: { nombre: "Boyacá" } })
@@ -200,5 +203,34 @@ describe("contrato 1.3.0 — NO_APLICA (servicio público) y relanzar como nuevo
       "Solo se relanzan placas en «Incierto — requiere decisión», con datos incompletos, con error reintentable o con placa no inscrita, que no estén en curso y cuya liquidación no se haya cerrado a mano.",
     );
     expect(PANTALLA.confirmarRelanzar).toBe("La placa se volverá a consultar como un nuevo intento de este mismo registro. El intento actual quedará en el historial.");
+  });
+});
+
+// Uso de ejemplo: nombreRecibo({ tipo: "NOTIFICACION", periodos: ["2024"] }) → «Notificación 2024»; esDocumentoPortal("ESTADO_CUENTA") → true.
+describe("HU14960 — documentos del portal y constancia de consulta (impuestos.v1 1.8.0)", () => {
+  it("etiquetas de TipoRecibo: las 3 de antes intactas y las 4 nuevas", () => {
+    expect(TIPOS_RECIBO).toEqual({
+      VIGENCIA: "Recibo de vigencia",
+      CONSOLIDADO: "Recibo consolidado",
+      PAZ_Y_SALVO: "Paz y salvo",
+      HISTORIAL_PAGOS: "Historial de pagos",
+      ESTADO_CUENTA: "Estado de cuenta",
+      NOTIFICACION: "Notificación",
+      CONSTANCIA_CONSULTA: "Constancia de consulta",
+    });
+  });
+
+  it("nombreRecibo: la notificación lleva su vigencia; los demás documentos no; la vigencia sigue igual", () => {
+    expect(nombreRecibo({ tipo: "NOTIFICACION", periodos: ["2024"] })).toBe("Notificación 2024");
+    expect(nombreRecibo({ tipo: "NOTIFICACION", periodos: [] })).toBe("Notificación");
+    expect(nombreRecibo({ tipo: "ESTADO_CUENTA", periodos: ["2024", "2025"] })).toBe("Estado de cuenta");
+    expect(nombreRecibo({ tipo: "HISTORIAL_PAGOS", periodos: [] })).toBe("Historial de pagos");
+    expect(nombreRecibo({ tipo: "VIGENCIA", periodos: ["2025"] })).toBe("Recibo de vigencia 2025");
+    expect(nombreRecibo({ tipo: "PAZ_Y_SALVO", periodos: ["2025"] })).toBe("Paz y salvo");
+  });
+
+  it("esDocumentoPortal: solo los 4 tipos nuevos; recibos de pago y paz y salvo no", () => {
+    for (const t of ["HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA"]) expect(esDocumentoPortal(t)).toBe(true);
+    for (const t of ["VIGENCIA", "CONSOLIDADO", "PAZ_Y_SALVO", "OTRO"]) expect(esDocumentoPortal(t)).toBe(false);
   });
 });

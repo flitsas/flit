@@ -2047,6 +2047,17 @@ internal sealed partial class ProcedureInstanceRepository(
         return affected > 0;
     }
 
+    // Bug #15020 — reencola el evento 'completed' ya existente (índice único uq_identity_validation_outbox_completed: uno por validación).
+    public async Task<bool> RequeueCompletedIdentityEventAsync(Guid validationId, DateTimeOffset now, CancellationToken ct)
+    {
+        var afectadas = await db.IdentityValidationOutbox
+            .Where(x => x.ValidationId == validationId && x.EventType == IdentityValidationEventTypes.Completed)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.PublishedAt, (DateTimeOffset?)null)
+                .SetProperty(x => x.Attempts, 0), ct);
+        return afectadas > 0;
+    }
+
     public Task ReloadBiometricAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct) =>
         db.Entry(validation).ReloadAsync(ct);
 

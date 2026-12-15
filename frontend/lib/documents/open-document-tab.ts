@@ -182,6 +182,50 @@ export function openObjectUrlInWindow(url: string, existingWin: Window | null) {
   a.remove();
 }
 
+/** Bug #14912 — caché y alcance del service worker retirado del visor (ya no se usa; solo se limpia). */
+export const VISOR_DOCUMENTO_CACHE = "flit-visor-documento";
+export const VISOR_DOCUMENTO_SCOPE = "/visor-documento/";
+
+/** Borra la caché del visor retirado (cerrar sesión o sesión vencida: guardaba PDF del expediente). */
+export function borrarVisorDocumento(): void {
+  if (typeof caches === "undefined") return;
+  void caches.delete(VISOR_DOCUMENTO_CACHE).catch(() => undefined);
+}
+
+const LIMPIEZA_VISOR_KEY = "flit.visor-documento.limpio";
+
+/**
+ * Bug #14912 — el visor con service worker se retiró (el gestor de descargas no pasa por el worker y
+ * guardaba un .htm). Los navegadores que ya lo tenían registrado lo desregistran aquí, una sola vez, y
+ * se borra su caché. Seguro en SSR y en navegadores sin service workers.
+ */
+export async function limpiarVisorDocumentoRetirado(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.localStorage.getItem(LIMPIEZA_VISOR_KEY)) return;
+  } catch {
+    // sin localStorage: se limpia igual, solo que en cada carga
+  }
+  try {
+    if (typeof navigator !== "undefined" && navigator.serviceWorker?.getRegistrations) {
+      const registros = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registros
+          .filter((r) => (r.scope ?? "").endsWith(VISOR_DOCUMENTO_SCOPE))
+          .map((r) => r.unregister()),
+      );
+    }
+    if (typeof caches !== "undefined") await caches.delete(VISOR_DOCUMENTO_CACHE);
+    try {
+      window.localStorage.setItem(LIMPIEZA_VISOR_KEY, "1");
+    } catch {
+      // ignore
+    }
+  } catch {
+    // La limpieza es de cortesía: si falla, se reintenta en la próxima carga.
+  }
+}
+
 function asInlinePreviewBlob(blob: Blob): Blob {
   const type = (blob.type || "").toLowerCase();
   // PDF e imágenes se muestran inline; respuestas API sin MIME → PDF.

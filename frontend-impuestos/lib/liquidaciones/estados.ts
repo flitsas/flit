@@ -142,6 +142,19 @@ export const TIPOS_RECIBO: Readonly<Record<string, string>> = {
   VIGENCIA: "Recibo de vigencia",
   CONSOLIDADO: "Recibo consolidado",
   PAZ_Y_SALVO: "Paz y salvo",
+  HISTORIAL_PAGOS: "Historial de pagos",
+  ESTADO_CUENTA: "Estado de cuenta",
+  NOTIFICACION: "Notificación",
+  CONSTANCIA_CONSULTA: "Constancia de consulta",
+};
+
+/** Documentos del portal y constancia de consulta (1.8.0): no son recibos de pago ni paz y salvo; se listan aparte. */
+const DOCUMENTOS_PORTAL: ReadonlySet<string> = new Set(["HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA"]);
+export const esDocumentoPortal = (tipo: string) => DOCUMENTOS_PORTAL.has(tipo);
+
+/** Aclaración visible de un documento del portal; null si no lleva. */
+export const ACLARACIONES_DOCUMENTO: Readonly<Record<string, string>> = {
+  ESTADO_CUENTA: "No es paz y salvo",
 };
 
 export const MOTIVOS_FILA: Readonly<Record<string, string>> = {
@@ -289,7 +302,8 @@ export const nombreMotivoFila = (motivo: string | null | undefined) => rotular({
 /** Nombre del recibo: «Recibo de vigencia 2025», «Recibo consolidado» o «Paz y salvo». */
 export function nombreRecibo(r: Pick<Recibo, "tipo" | "periodos">): string {
   const base = rotular({ contexto: "tipo de recibo", codigo: r.tipo, respaldo: TIPOS_RECIBO });
-  return r.tipo === "VIGENCIA" && r.periodos.length > 0 ? `${base} ${r.periodos.join(", ")}` : base;
+  if (r.tipo === "CONSTANCIA_CONSULTA") return `${base} (no es un documento oficial)`;
+  return (r.tipo === "VIGENCIA" || r.tipo === "NOTIFICACION") && r.periodos.length > 0 ? `${base} ${r.periodos.join(", ")}` : base;
 }
 
 /** Motivo de un recibo sin archivo; con SIN_FILE_ID agrega la razón del warning: «Sin recibo: <razón>». */

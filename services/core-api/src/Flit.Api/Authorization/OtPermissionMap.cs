@@ -23,7 +23,7 @@ public static partial class OtPermissionMap
     /// <summary>Firma normalizada (<c>VERBO /ruta</c>, ver <see cref="Signature"/>) → slug.</summary>
     public static IReadOnlyDictionary<string, string> BySignature { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // ot.tramites.manage (30)
+        // ot.tramites.manage (46)
         ["GET /api/v1/admin/ot/client-procedures"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/fields"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/search"] = Tramites,
@@ -34,6 +34,10 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/client-procedures/{id}"] = Tramites,
         // Épica #14781: PDF del tracking del trámite. Lee lo mismo que el detalle, así que exige el mismo slug.
         ["GET /api/v1/admin/ot/client-procedures/{id}/tracking/pdf"] = Tramites,
+        // Épica #14775: muro de mensajes del trámite. Vive en el detalle, así que exige el mismo slug.
+        ["GET /api/v1/admin/ot/client-procedures/{id}/messages"] = Tramites,
+        ["POST /api/v1/admin/ot/client-procedures/{id}/messages"] = Tramites,
+        ["PATCH /api/v1/admin/ot/client-procedures/{id}/messages/{messageId}"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/approve"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/reject"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/revocation-requests/approve"] = Tramites,
@@ -49,6 +53,19 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/client-procedures/{id}/documents/{attachmentId}/preview-url"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/{id}/documents/{attachmentId}/download"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/attachments"] = Tramites,
+        // Épica #14676 (HU #15066): lote de licencias de tránsito del OT. Adjunta la LT en bloque, así que exige el mismo slug.
+        ["POST /api/v1/admin/ot/licencias/lotes"] = Tramites,
+        ["GET /api/v1/admin/ot/licencias/lotes/activo"] = Tramites,
+        ["GET /api/v1/admin/ot/licencias/lotes/{id}"] = Tramites,
+        ["POST /api/v1/admin/ot/licencias/lotes/{id}/archivos"] = Tramites,
+        ["POST /api/v1/admin/ot/licencias/lotes/{id}/iniciar"] = Tramites,
+        ["GET /api/v1/admin/ot/licencias/lotes/{id}/revision"] = Tramites,
+        ["PATCH /api/v1/admin/ot/licencias/lotes/{id}/revision"] = Tramites,
+        ["GET /api/v1/admin/ot/licencias/lotes/{id}/archivos/{archivoId}/contenido"] = Tramites,
+        ["POST /api/v1/admin/ot/licencias/lotes/{id}/confirmar"] = Tramites,
+        ["POST /api/v1/admin/ot/licencias/lotes/{id}/reintentar"] = Tramites,
+        ["GET /api/v1/admin/ot/licencias/lotes/{id}/resultado"] = Tramites,
+        ["POST /api/v1/admin/ot/licencias/lotes/{id}/cancelar"] = Tramites,
         ["POST /api/v1/admin/plate-ranges/procedures/{instanceId}/assign-plate"] = Tramites,
         ["POST /api/v1/admin/plate-ranges/procedures/{instanceId}/release-plate"] = Tramites,
         ["POST /api/v1/admin/plate-ranges/procedures/{instanceId}/revoke"] = Tramites,

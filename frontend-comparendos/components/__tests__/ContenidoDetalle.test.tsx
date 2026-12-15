@@ -390,6 +390,30 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     expect(screen.queryByText("Qué respondió la consulta (solo FLIT)")).toBeNull();
   });
 
+  it("Frente 2: un DP favorable por confirmar se ve amarillo, con origen, verificación de pago y cuándo se confirma", async () => {
+    const dp = {
+      id: "dp1", radicado: "DA-261104114736-112", tipologia: null, estado: "Respondido", fechaRadicacion: "2026-11-04", fechaLimiteRespuestaOt: null,
+      correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, verificacionPagoAl: "2026-12-11T12:00:00Z",
+      respuesta: { sentido: "FavorablePorConfirmar", origen: "AutomaticaDesaparicion", respuestaRadicadoOt: null, respuestaFecha: "2026-11-07", respuestaArchivoId: null, respuestaRegistradaEn: null },
+    };
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/comparendos/c1") return Promise.resolve({ ...detalle, dp });
+      if (ruta.endsWith("/timeline") || ruta.endsWith("/cambios")) return Promise.resolve([]);
+      return Promise.reject(new Error(`ruta inesperada ${ruta}`));
+    });
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    // La tarjeta del Resumen: un solo distintivo «Favorable por confirmar», no «Respondido · Favorable».
+    expect(screen.queryByText("Respondido")).toBeNull();
+    const seccion = screen.getByTestId("detalle-dp");
+    expect(within(seccion).getByText("Por confirmar")).toBeInTheDocument();
+    expect(within(seccion).getByText(/^El comparendo dejó de aparecer en la fuente el 07 de nov\.? de 2026$/)).toBeInTheDocument();
+    expect(within(seccion).getByText(/^Sin pago registrado · información al 11 de dic\.? de 2026$/)).toBeInTheDocument();
+    expect(within(seccion).getByText(/próximo ciclo/)).toBeInTheDocument();
+    expect(within(seccion).getByText(/no cuenta como ahorro/)).toBeInTheDocument();
+    expect(screen.getAllByText("Favorable por confirmar").length).toBeGreaterThanOrEqual(2);
+  });
+
   it("la tarjeta de DP abre su sección", async () => {
     montar();
     await screen.findByTestId("detalle-cabecera");

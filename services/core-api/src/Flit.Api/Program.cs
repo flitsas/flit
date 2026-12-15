@@ -142,6 +142,10 @@ builder.Services.AddPublicBrandingRateLimiter();
 builder.Services.AddExternalClientRateLimiter(builder.Configuration);
 // HU #13289 (Épica #13202) — policy manual-capture (por IP) de la captura manual pública; no fija OnRejected.
 builder.Services.AddManualCaptureRateLimiter();
+// Bug #14912 — policy visor-documento (por IP) del visor anónimo del consolidado + fábrica de su ruta relativa.
+builder.Services.AddVisorDocumentoRateLimiter();
+builder.Services.AddSingleton<Flit.Tramites.Application.UseCases.ProcedureInstances.IVisorDocumentoLinkFactory,
+    Flit.Api.Visor.VisorDocumentoLinkFactory>();
 // Feature #14420 (HU #14424 AC4) — límite del dryRun de la invitación masiva, por usuario (no por IP).
 builder.Services.AddBulkInvitationDryRunLimiter();
 

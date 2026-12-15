@@ -575,6 +575,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("aplica_todos");
 
+                    b.Property<byte[]>("CelularCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("celular_cifrado")
+                        .HasComment("@pii:high Celular de liquidación cifrado (impuestos.pii.v1).");
+
                     b.Property<byte[]>("CorreoCifrado")
                         .HasColumnType("bytea")
                         .HasColumnName("correo_cifrado")
@@ -632,7 +637,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         {
                             t.HasComment("Contactos de liquidación por compañía y departamento (D1). Solo completan lo que el RUNT no trae. PII cifrada.");
 
-                            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL");
+                            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL OR celular_cifrado IS NOT NULL");
                         });
                 });
 
@@ -1718,6 +1723,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("cierre_regla");
 
+                    b.Property<bool>("ConProcesoFiscal")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("con_proceso_fiscal")
+                        .HasComment("@pii:none La última observación de la vigencia trae procesos fiscales (fiscalProcesses no vacío).");
+
                     b.Property<string>("DepartamentoCodigo")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)")
@@ -1752,6 +1763,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("impuesto_inicial");
+
+                    b.Property<decimal?>("ImpuestoPleno")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("impuesto_pleno");
 
                     b.Property<decimal?>("InteresesUltimos")
                         .HasPrecision(18, 2)
@@ -2219,8 +2235,8 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                     b.Property<string>("Tipo")
                         .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
                         .HasColumnName("tipo");
 
                     b.Property<uint>("Xmin")
@@ -2242,7 +2258,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_recibos_estado", "estado IN ('PENDIENTE', 'GUARDADO', 'SIN_ARCHIVO', 'PENDIENTE_REINTENTO_MANUAL')");
 
-                            t.HasCheckConstraint("ck_recibos_tipo", "tipo IN ('VIGENCIA', 'CONSOLIDADO', 'PAZ_Y_SALVO')");
+                            t.HasCheckConstraint("ck_recibos_tipo", "tipo IN ('VIGENCIA', 'CONSOLIDADO', 'PAZ_Y_SALVO', 'HISTORIAL_PAGOS', 'ESTADO_CUENTA', 'NOTIFICACION', 'CONSTANCIA_CONSULTA')");
                         });
                 });
 

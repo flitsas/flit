@@ -28,6 +28,8 @@ const INDIVIDUAL = resumen({
 });
 
 const pagina = (items: unknown[], total = items.length) => ({ items, total, page: 1, pageSize: 10 });
+// Indicadores por situación de TablaPlacas (GET /liquidaciones/placas/resumen): respuesta mínima, no es lo que se prueba aquí.
+const RESUMEN_PLACAS: [RegExp, () => Response] = [/^GET \/api\/v1\/impuestos\/liquidaciones\/placas\/resumen/, () => Response.json({})];
 
 function render_(props: Partial<Parameters<typeof GridLiquidaciones>[0]> = {}) {
   return render(<GridLiquidaciones puedeCrear bloqueo={null} {...props} />);
@@ -44,19 +46,24 @@ afterEach(() => vi.unstubAllGlobals());
 describe("GridLiquidaciones — grid mixto (F3-CF6) y aislamiento (F2a-CF9/CF10)", () => {
   it("C2: «Todas» por defecto ya no lista liquidaciones: pide las placas (una fila por placa)", async () => {
     busqueda = new URLSearchParams();
-    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })]]);
+    const fetchMock = fetchPorRuta([
+      RESUMEN_PLACAS,
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })],
+    ]);
     vi.stubGlobal("fetch", fetchMock);
 
     render_();
 
     expect(await screen.findByText("Aún no hay placas liquidadas")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Todas" })).toHaveAttribute("aria-selected", "true");
-    expect(fetchMock.mock.calls.every(([u]) => new URL(String(u), "http://app").pathname.endsWith("/liquidaciones/placas"))).toBe(true);
+    // Solo placas: el listado y los indicadores por situación (/placas/resumen); nunca el listado de liquidaciones.
+    expect(fetchMock.mock.calls.every(([u]) => /\/liquidaciones\/placas(\/resumen)?$/.test(new URL(String(u), "http://app").pathname))).toBe(true);
   });
 
   it("«Masivas» pide tipo=MASIVA, quita la columna Tipo y lo guarda en la URL", async () => {
     busqueda = new URLSearchParams();
     const fetchMock = fetchPorRuta([
+      RESUMEN_PLACAS,
       [/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })],
       [/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA]))],
     ]);
@@ -66,8 +73,12 @@ describe("GridLiquidaciones — grid mixto (F3-CF6) y aislamiento (F2a-CF9/CF10)
 
     fireEvent.click(screen.getByRole("tab", { name: "Masivas" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const url = new URL(String(fetchMock.mock.calls[1][0]), "http://app");
+    // Solo los listados cuentan (placas de «Todas» y liquidaciones de «Masivas»), no el resumen de indicadores.
+    const listados = () => fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://app")).filter((u) => !u.pathname.endsWith("/placas/resumen"));
+    await waitFor(() => expect(listados()).toHaveLength(2));
+    const deLiquidaciones = listados().filter((u) => u.pathname.endsWith("/liquidaciones"));
+    expect(deLiquidaciones).toHaveLength(1);
+    const url = deLiquidaciones[0];
     expect(url.searchParams.get("tipo")).toBe("MASIVA");
     expect(url.searchParams.get("page")).toBe("1");
     expect(replace).toHaveBeenCalledWith(expect.stringContaining("tipo=MASIVA"), { scroll: false });

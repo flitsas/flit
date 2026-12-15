@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Flit.Impuestos.Api.Persistence;
 
 /// <summary>
-/// Contacto de liquidación de la compañía (HU #14959 D1, M5): dirección, correo y teléfono cifrados (<c>@pii:high</c>) que solo
+/// Contacto de liquidación de la compañía (HU #14959 D1, M5): dirección, correo, teléfono y celular cifrados (<c>@pii:high</c>) que solo
 /// completan lo que el RUNT no trae (D7=b). <see cref="AplicaTodos"/> = contacto general de los departamentos sin contacto propio
 /// (uno por compañía, <c>ux_contacto_todos</c>). También lo usan las compañías que solo tienen Diagnóstico (D8=a).
 /// </summary>
@@ -27,12 +27,15 @@ public sealed class ContactoLiquidacion : IEntidadDeEmpresa
     /// <summary>Código DANE del municipio de la dirección.</summary>
     public string? MunicipioCodigo { get; set; }
 
-    /// <summary>Departamento de la dirección (dos primeros dígitos del municipio).</summary>
+    /// <summary>Departamento de la dirección (código DANE de 2 dígitos): el elegido o, con municipio, sus dos primeros dígitos.</summary>
     public string? DepartamentoDireccion { get; set; }
 
     public byte[]? CorreoCifrado { get; set; }
 
     public byte[]? TelefonoCifrado { get; set; }
+
+    /// <summary>Celular (solo dígitos, hasta 10), cifrado como el teléfono.</summary>
+    public byte[]? CelularCifrado { get; set; }
 
     public DateTimeOffset CreadoEn { get; set; }
 
@@ -59,7 +62,7 @@ internal sealed class ContactoLiquidacionConfig : IEntityTypeConfiguration<Conta
         builder.ToTable("contactos_liquidacion", t =>
         {
             t.HasComment("Contactos de liquidación por compañía y departamento (D1). Solo completan lo que el RUNT no trae. PII cifrada.");
-            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL");
+            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL OR celular_cifrado IS NOT NULL");
         });
         builder.HasKey(x => x.Id).HasName("pk_contactos_liquidacion");
         builder.Property(x => x.Id).ValueGeneratedNever();
@@ -68,6 +71,7 @@ internal sealed class ContactoLiquidacionConfig : IEntityTypeConfiguration<Conta
         builder.Property(x => x.DireccionCifrada).HasComment("@pii:high Dirección de liquidación cifrada (impuestos.pii.v1).");
         builder.Property(x => x.CorreoCifrado).HasComment("@pii:high Correo de liquidación cifrado (impuestos.pii.v1).");
         builder.Property(x => x.TelefonoCifrado).HasComment("@pii:high Teléfono de liquidación cifrado (impuestos.pii.v1).");
+        builder.Property(x => x.CelularCifrado).HasComment("@pii:high Celular de liquidación cifrado (impuestos.pii.v1).");
         builder.Property(x => x.MunicipioCodigo).HasMaxLength(5);
         builder.Property(x => x.DepartamentoDireccion).HasMaxLength(2);
         builder.Property(x => x.ActualizadoPor).HasMaxLength(200).HasComment(ComentariosPii.NombreUsuarioInterno);

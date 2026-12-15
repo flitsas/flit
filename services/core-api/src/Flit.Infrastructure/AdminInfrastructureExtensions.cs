@@ -400,7 +400,8 @@ public static class AdminInfrastructureExtensions
         services.AddHttpContextAccessor();
         services.AddScoped<IOtUserClientScopeResolver, HttpOtUserClientScopeResolver>();
         services.AddScoped<IOtUserClientScopeRepository, OtUserClientScopeRepository>();
-        services.AddScoped<Flit.Modules.Security.Domain.Auth.IUserActivationHook, OtInvitationClientScopeActivationHook>();
+        // El hook de activación (OtInvitationClientScopeActivationHook) se registra en AddIdentityInfrastructure: lo ejecuta
+        // UserActivationRepository en core-api y en core-identity (Bug #15054).
 
         // HU #10217 — trámites de clientes OT (cross-tenant vía grants).
         services.AddScoped<IOtClientProcedureRepository, OtClientProcedureRepository>();
@@ -526,6 +527,16 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<ListTenantRuntPersonOverridesHandler>();
         services.AddScoped<CreateTenantRuntPersonOverrideHandler>();
         services.AddScoped<UpdateTenantRuntPersonOverrideHandler>();
+
+        // Épica #14775 (HU 1.2, ADR-0091) — configuración general del muro de mensajes por trámite.
+        services.AddScoped<Flit.Admin.Domain.ProcedureMessages.IProcedureMessageSettingsRepository,
+            ProcedureMessageSettingsRepository>();
+        services.AddScoped<Flit.Admin.Application.ProcedureMessages.GetProcedureMessageSettingsHandler>();
+        services.AddScoped<Flit.Admin.Application.ProcedureMessages.UpdateProcedureMessageSettingsHandler>();
+
+        // Épica #14775 (HU 2.1, ADR-0091) — muro de mensajes por trámite (OT y SuperAdmin).
+        services.AddScoped<Flit.Tramites.Domain.ProcedureMessages.IProcedureMessageRepository,
+            ProcedureMessageRepository>();
 
         return services;
     }

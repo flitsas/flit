@@ -36,7 +36,7 @@ describe("DineroGraficas (Reportes)", () => {
   it("el cobro coactivo lleva a la bandeja y se rotula como valor; el reparto por organismo separa lo cobrable", () => {
     render(<DineroGraficas d={d} empresa="e1" />);
     const coactivo = screen.getByRole("link", { name: /^En cobro coactivo: 3 comparendos por un valor de \$\s2\.500\.000/ });
-    expect(coactivo.getAttribute("href")).toBe("/bandeja?cobroCoactivo=true&empresa=e1");
+    expect(coactivo.getAttribute("href")).toBe("/bandeja?cobroCoactivo=true&empresa=e1&origen=reportes");
     expect(screen.getByText(/^Secretaría de Movilidad de Bogotá: Se puede cobrar \$\s130\.000\.000, Caducado o prescrito \$\s900\.000$/)).toBeTruthy();
     expect(screen.getByText("Tendencia de los últimos 12 meses")).toBeTruthy();
   });

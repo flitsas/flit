@@ -20,7 +20,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Flit.Infrastructure.Persistence;
 
 public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
-    : DbContext(options), IDataProtectionKeyContext, IIdentityDb
+    : DbContext(options), IDataProtectionKeyContext, IIdentityDb, IOtClientScopeDb
 {
     // Epic #13217 (HU #13231): en core-api, los repositorios de identidad usan este mismo contexto vía IIdentityDb.
     DbSet<Entities.Admin.NotificationDeliveryLogEntity> IIdentityDb.NotificationDeliveryLogs => NotificationDeliveryLogs;
@@ -84,6 +84,7 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     public DbSet<OtUserClientScopeClientEntity> OtUserClientScopeClients => Set<OtUserClientScopeClientEntity>();
 
     public DbSet<OtInvitationClientScopeClientEntity> OtInvitationClientScopeClients => Set<OtInvitationClientScopeClientEntity>();
+    public DbSet<OtInvitationClientScopeEntity> OtInvitationClientScopes => Set<OtInvitationClientScopeEntity>();
 
     /// <summary>HU #12407 — bloqueos de OT para cabezas Marca Blanca.</summary>
     public DbSet<TenantTransitOfficeBlock> TenantTransitOfficeBlocks => Set<TenantTransitOfficeBlock>();
@@ -453,6 +454,21 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva; fila única global (sin tenant_id / RLS).
     internal DbSet<Entities.Admin.CargaDocumentosOcrSettingsRow> CargaDocumentosOcrSettings =>
         Set<Entities.Admin.CargaDocumentosOcrSettingsRow>();
+    // Épica #14775 (ADR-0091) — configuración general y muro de mensajes por trámite (OT – Super Admin).
+    internal DbSet<Entities.Admin.ProcedureMessageSettingsRow> ProcedureMessageSettings =>
+        Set<Entities.Admin.ProcedureMessageSettingsRow>();
+
+    internal DbSet<Entities.Admin.TransitOfficeMessageRecipientRow> TransitOfficeMessageRecipients =>
+        Set<Entities.Admin.TransitOfficeMessageRecipientRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureInstanceMessageRow> ProcedureInstanceMessages =>
+        Set<Entities.Tramites.ProcedureInstanceMessageRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureInstanceMessageRevisionRow> ProcedureInstanceMessageRevisions =>
+        Set<Entities.Tramites.ProcedureInstanceMessageRevisionRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureMessageEmailDispatchRow> ProcedureMessageEmailDispatches =>
+        Set<Entities.Tramites.ProcedureMessageEmailDispatchRow>();
 
     // Feature #13508 (Épica #13272) — configuración multi-proveedor IA por herramienta (global SuperAdmin).
     internal DbSet<Entities.Admin.AiToolProviderSettingsRow> AiToolProviderSettings =>

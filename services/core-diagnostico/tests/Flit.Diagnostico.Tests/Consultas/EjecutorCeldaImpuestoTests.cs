@@ -108,6 +108,33 @@ public sealed class EjecutorCeldaImpuestoTests
         JsonSerializer.Serialize(real.Resultado, EjecutorPorPersonas.Json).Should().NotContainAny(["verifik", "proveedor", "chequeo"]);
     }
 
+    // HU #14959 — la vigencia con proceso fiscal y sin monto se guarda en el payload con procesos_fiscales y valor_por_confirmar;
+    // la otra, con [] y false.
+    [Fact]
+    public async Task El_payload_guarda_procesos_fiscales_y_valor_por_confirmar_de_cada_vigencia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var grpc = new ImpuestoGrpcFalso { ConProcesoFiscal = true };
+        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST002")], Alcance, null, null, ct);
+
+        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
+
+        var celda = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST002", Fuente.ImpuestoDepartamental, ct);
+        celda.Estado.Should().Be(EstadoCelda.Completado);
+        using var payload = JsonDocument.Parse(celda.Payload!);
+        var vigencias = payload.RootElement.GetProperty("vigencias").EnumerateArray().ToList();
+        vigencias.Select(v => (v.GetProperty("anio").GetInt32(), v.GetProperty("valor").GetInt64(), v.GetProperty("valor_por_confirmar").GetBoolean()))
+            .Should().Equal((2025, 0L, true), (2026, 150_000L, false));
+        var proceso = vigencias[0].GetProperty("procesos_fiscales").EnumerateArray().Should().ContainSingle().Subject;
+        (proceso.GetProperty("descripcion").GetString(), proceso.GetProperty("estado").GetString(), proceso.GetProperty("resolucion").GetString())
+            .Should().Be(("Cobro coactivo de prueba", "EN PROCESO", "RES-0001"));
+        proceso.TryGetProperty("codigo", out _).Should().BeFalse("un código ausente no se guarda");
+        vigencias[1].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
+    }
+
     // AC1 (F09-C5) — dos compañías con la misma placa: cada consulta lleva en x-flit-tenant-id la empresa de su celda.
     [Fact]
     public async Task Envia_x_flit_tenant_id_de_la_empresa_de_la_celda()
@@ -597,6 +624,9 @@ public sealed class ImpuestoGrpcFalso : ConsultasService.ConsultasServiceClient
 
     public bool DatoParcial { get; set; }
 
+    /// <summary>HU #14959: la vigencia 2025 llega sin monto (valor_por_confirmar) y con un proceso fiscal.</summary>
+    public bool ConProcesoFiscal { get; init; }
+
     public IReadOnlyCollection<(string? Tenant, ConsultarImpuestoVehicularRequest Request)> Llamadas => _llamadas;
 
     /// <summary>Registra el adaptador real del impuesto sobre este cliente (antes que Program: gana al TryAdd).</summary>
@@ -629,7 +659,16 @@ public sealed class ImpuestoGrpcFalso : ConsultasService.ConsultasServiceClient
             respuesta.MontoInformado = true;
             respuesta.MontoTotal = 350_000;
             respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2026, Valor = 150_000, Pagada = false });
-            respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2025, Valor = 200_000, Pagada = false });
+            if (ConProcesoFiscal)
+            {
+                var conProceso = new VigenciaImpuesto { Anio = 2025, Valor = 0, Pagada = false, ValorPorConfirmar = true };
+                conProceso.ProcesosFiscales.Add(new ProcesoFiscalImpuesto { Descripcion = "Cobro coactivo de prueba", Estado = "EN PROCESO", Resolucion = "RES-0001" });
+                respuesta.Vigencias.Add(conProceso);
+            }
+            else
+            {
+                respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2025, Valor = 200_000, Pagada = false });
+            }
         }
 
         return new AsyncUnaryCall<ConsultarImpuestoVehicularResponse>(

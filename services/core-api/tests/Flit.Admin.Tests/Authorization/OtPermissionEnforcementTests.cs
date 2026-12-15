@@ -85,11 +85,13 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
         // + 1 de Trámites: PDF del tracking del trámite (Épica #14781).
         // + 1 de Usuarios: corregir el rol de una invitación pendiente (HU #14955), ot.usuarios.manage.
         // + 1 de Trámites: conteo por familia de la bandeja (pestañas, Épica #14676).
-        OtPermissionMap.BySignature.Should().HaveCount(96);
+        // + 3 de Trámites: muro de mensajes del trámite (Épica #14775): listar, publicar y editar.
+        // + 12 de Trámites: lote de licencias de tránsito del OT (Épica #14676, HU #15066), mismo slug que adjuntar la LT.
+        OtPermissionMap.BySignature.Should().HaveCount(111);
         OtPermissionMap.BySignature.GroupBy(kv => kv.Value).ToDictionary(g => g.Key, g => g.Count()).Should().BeEquivalentTo(
             new Dictionary<string, int>
             {
-                [OtPermissionMap.Tramites] = 31, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
+                [OtPermissionMap.Tramites] = 46, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
                 [OtPermissionMap.Mandatarios] = 11, [OtPermissionMap.Usuarios] = 9, [OtPermissionMap.Improntas] = 4,
                 [OtPermissionMap.Integracion] = 4, [OtPermissionMap.Documentos] = 2,
             });
@@ -121,7 +123,9 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
         // 123 + las 2 de la invitación masiva OT (HU #14425) + las 3 del alcance de clientes por usuario
         // (client-companies y GET/PUT client-scope) + clientes-por-familia del Inicio OT + el PDF del tracking (Épica #14781) + corregir el rol de una invitación (HU #14955).
         // + el conteo por familia de la bandeja (Épica #14676; lleva slug, no suma a las 36 sin slug).
-        conPolicyOt.Should().HaveCount(132);
+        // + las 3 del muro de mensajes del trámite (Épica #14775, slug Tramites).
+        // + las 12 del lote de licencias del OT (Épica #14676, HU #15066, slug Tramites).
+        conPolicyOt.Should().HaveCount(147);
         // Las 33 del Anexo A + las 3 del alcance de clientes: son solo del Admin OT y del Super Admin aunque el Gestor
         // tenga «Usuarios» delegado, así que no llevan slug (un slug las abriría a quien lo tenga). clientes-por-familia
         // sí lleva slug (Reportes), así que no suma aquí.

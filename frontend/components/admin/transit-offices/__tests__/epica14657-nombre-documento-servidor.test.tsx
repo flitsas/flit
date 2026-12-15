@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { ToastProvider } from "@/components/admin/Toast";
 import { OtDetalleDocumentos } from "../detalle/OtDetalleDocumentos";
 import { downloadFile } from "@/lib/api/download";
-import { NOMBRE_GENERICO_CONSOLIDADO } from "@/lib/tramites/consolidado-entrega-ot";
+import { nombreConsolidadoRespaldo } from "@/lib/tramites/consolidado-entrega-ot";
 
 const fetchOtDocuments = vi.fn();
 const fetchOtAttachmentPreviewUrl = vi.fn();
@@ -63,8 +63,10 @@ describe("OtDetalleDocumentos — nombre del documento viene del servidor (HU #1
     expect(opciones.fallbackFilename).not.toBe("consolidado-maestro-radicado.pdf");
   });
 
-  it("el nombre genérico de respaldo no es el nombre fijo anterior ni lleva radicado inventado", () => {
-    expect(NOMBRE_GENERICO_CONSOLIDADO).not.toMatch(/radicado/i);
-    expect(NOMBRE_GENERICO_CONSOLIDADO).toBe("consolidado.pdf");
+  it("el respaldo arma {tipo}_{radicado}_{placa}.pdf y nunca es un nombre fijo", () => {
+    expect(nombreConsolidadoRespaldo("consolidado", "RAD-9", "ABC123")).toBe("consolidado_RAD-9_ABC123.pdf");
+    expect(nombreConsolidadoRespaldo("consolidado_maestro", "RAD-9", null)).toBe(
+      "consolidado_maestro_RAD-9_SIN-PLACA.pdf",
+    );
   });
 });

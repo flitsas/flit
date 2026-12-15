@@ -2,7 +2,9 @@
 
 import { Icono } from "@flit/ui/Icono";
 import { etiquetaKit } from "@flit/ui/StatusBadge";
-import type { ClaveEtiqueta, EtiquetaFiltro } from "@/lib/filtros";
+import type { ClaveEtiqueta, EtiquetaFiltro, OrigenBandeja } from "@/lib/filtros";
+
+const TEXTO_ORIGEN: Record<OrigenBandeja, string> = { reportes: "Viene filtrada desde Reportes", inicio: "Viene filtrada desde el Inicio" };
 
 /**
  * HU #13868: la tira de lo que está filtrando la bandeja ahora (lo aplicado, no lo que se está armando en el menú), como
@@ -12,14 +14,23 @@ export function EtiquetasFiltros({
   etiquetas,
   onQuitar,
   onLimpiarTodo,
+  origen = null,
 }: {
   etiquetas: EtiquetaFiltro[];
   onQuitar: (clave: ClaveEtiqueta) => void;
   onLimpiarTodo?: () => void;
+  /** Epic #14971: la bandeja abrió desde una cifra; se dice mientras los filtros sean los de esa cifra. No se quita: se va sola. */
+  origen?: OrigenBandeja | null;
 }) {
-  if (etiquetas.length === 0 && !onLimpiarTodo) return null;
+  if (etiquetas.length === 0 && !onLimpiarTodo && !origen) return null;
   return (
     <div className="flex flex-wrap items-center gap-2" aria-label="Filtros aplicados" role="group">
+      {origen && (
+        <span {...etiquetaKit("info", { icono: true })} title="Muestra los mismos comparendos que la cifra en la que hiciste clic">
+          <Icono nombre="reportes" className="h-3.5 w-3.5" />
+          {TEXTO_ORIGEN[origen]}
+        </span>
+      )}
       {etiquetas.map((e) => (
         <span
           key={e.clave}

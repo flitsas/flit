@@ -341,7 +341,7 @@ describe('HU #12411 — AC4: el trámite propio no cambia', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await userEvent.click(screen.getByRole('button', { name: 'Descargar soat.pdf' }));
     await waitFor(() =>
-      expect(mocks.downloadAttachment).toHaveBeenCalledWith('inst-propio', 'att-soat', undefined),
+      expect(mocks.downloadAttachment).toHaveBeenCalledWith('inst-propio', 'att-soat', undefined, expect.any(String)),
     );
     expect(mocks.downloadNetworkAttachment).not.toHaveBeenCalled();
     expect(mocks.getNetworkAttachments).not.toHaveBeenCalled();

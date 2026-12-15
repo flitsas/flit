@@ -158,7 +158,7 @@ export const ETIQUETA_FUENTE_PAGO: Readonly<Record<string, string>> = {
 const ETIQUETA_FLOTA: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   situacion: ETIQUETA_SITUACION,
   fuentePago: ETIQUETA_FUENTE_PAGO,
-  disparo: { CARGA: "Carga", EXPRESS: "Express", REPROCESO: "Reproceso", LIQUIDAR_AHORA: "Liquidar ahora" },
+  disparo: { CARGA: "Carga masiva", EXPRESS: "Express", REPROCESO: "Reproceso", LIQUIDAR_AHORA: "Liquidar ahora" },
   origen: { EXPRESS: "Express", LOTE: "Lote", AMBOS: "Lote y express", RUNT: "RUNT", CONFIGURACION: "Configuración", NINGUNO: "Ninguno" },
   capa: { RUNT: "RUNT", IMPUESTO: "Impuestos" },
 };

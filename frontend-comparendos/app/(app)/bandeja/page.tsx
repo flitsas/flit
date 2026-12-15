@@ -100,6 +100,8 @@ function ContenidoBandeja() {
   const [marcados, setMarcados] = useState<Map<string, FilaBandeja>>(new Map());
   const [envioMasivo, setEnvioMasivo] = useState(false);
   const [page, setPage] = useState(inicial.vista.pagina);
+  // Epic #14971: llegó desde una cifra de Reportes o del Inicio. El aviso dura mientras los filtros sean los del enlace.
+  const [origen, setOrigen] = useState(inicial.vista.origen ?? null);
   const [pageSize, setPageSizeEstado] = useState(inicial.vista.tamano);
   const pg = {
     page,
@@ -111,7 +113,7 @@ function ContenidoBandeja() {
     },
   };
   // Cada cambio de filtros, orden, página o empresa queda en la URL sin sumar pasos al historial.
-  const nuevaQuery = filtrosAParams(filtros, { orden, descendente, pagina: page, tamano: pageSize, empresa: esSuperAdmin ? empresa : null }).toString();
+  const nuevaQuery = filtrosAParams(filtros, { orden, descendente, pagina: page, tamano: pageSize, empresa: esSuperAdmin ? empresa : null, origen }).toString();
   useEffect(() => {
     // Mientras carga la sesión no se sabe si es SuperAdmin: no se escribe para no borrar la empresa de la URL.
     if (cargandoSesion) return;
@@ -139,6 +141,7 @@ function ContenidoBandeja() {
 
   const setFiltros = (f: FiltrosBandeja) => {
     setFiltrosEstado(f);
+    setOrigen(null);
     setMarcados(new Map());
     setPage(1);
   };
@@ -147,6 +150,7 @@ function ContenidoBandeja() {
     if (espera.current) clearTimeout(espera.current);
     espera.current = setTimeout(() => {
       setFiltrosEstado((f) => ({ ...f, buscar: texto }));
+      setOrigen(null);
       setMarcados(new Map());
       setPage(1);
     }, 400);
@@ -371,6 +375,7 @@ function ContenidoBandeja() {
           />
 
           <EtiquetasFiltros
+            origen={origen}
             etiquetas={etiquetas}
             onQuitar={(clave) => setFiltros(quitarEtiqueta(filtros, clave))}
             onLimpiarTodo={fueraDeFabrica ? limpiarTodo : undefined}

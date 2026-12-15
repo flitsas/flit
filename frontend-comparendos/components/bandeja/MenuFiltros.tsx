@@ -7,10 +7,13 @@ import {
   contarFiltros,
   etiquetasAplicadas,
   FILTROS_VACIOS,
+  filtrosDeReportes,
   leerLista,
   NOMBRE_CAMPO,
   OPCIONES_LISTA,
   quitarEtiqueta,
+  elegirResultadoDp,
+  RESULTADOS_DP,
   TEXTO_RESULTADO_DP,
   TEXTO_TRI,
   type CampoNegable,
@@ -111,7 +114,8 @@ export function MenuFiltros({
   };
   // «Empezar de cero» limpia solo lo del menú: la búsqueda, el estado legal y la búsqueda rápida tienen su propio control.
   const empezarDeCero = () => {
-    onAplicar({ ...FILTROS_VACIOS, buscar: aplicados.buscar, estadoLegal: aplicados.estadoLegal, rapido: aplicados.rapido, juridico: aplicados.juridico, sinGestion: aplicados.sinGestion });
+    // Lo que llega desde Reportes no está en el menú: tampoco se limpia aquí (tiene su propia × en la tira).
+    onAplicar({ ...FILTROS_VACIOS, buscar: aplicados.buscar, estadoLegal: aplicados.estadoLegal, rapido: aplicados.rapido, juridico: aplicados.juridico, sinGestion: aplicados.sinGestion, ...filtrosDeReportes(aplicados) });
     cerrar();
   };
 
@@ -330,9 +334,9 @@ function Editor({
       return (
         <Opciones<FiltrosBandeja["resultadoDp"]>
           nombre={NOMBRE_CAMPO.resultadoDp}
-          opciones={[{ valor: "", texto: "Sin filtrar" }, ...(["Favorable", "Desfavorable", "SinRespuesta"] as const).map((v) => ({ valor: v, texto: TEXTO_RESULTADO_DP[v] }))]}
+          opciones={[{ valor: "", texto: "Sin filtrar" }, ...RESULTADOS_DP.map((v) => ({ valor: v, texto: TEXTO_RESULTADO_DP[v] }))]}
           valor={borrador.resultadoDp}
-          onCambio={(v) => onCambio({ ...borrador, resultadoDp: v })}
+          onCambio={(v) => onCambio(elegirResultadoDp(borrador, v))}
         />
       );
     case "activos":

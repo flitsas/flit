@@ -319,6 +319,8 @@ public static class DependencyInjection
         // HU #13284/#13287 (Épica #13202) — activar el flujo manual de identidad y regenerar su enlace (Super Admin). El
         // notificador del enlace (IManualCaptureLinkNotifier, correo al titular) se registra en Infraestructura.
         services.AddScoped<ActivarIdentidadManualHandler>();
+        // Bug #15020 — recuperar la aprobación de la verificación Kyverum cancelada por el flujo manual.
+        services.AddScoped<RecuperarAprobacionKyverumHandler>();
         services.AddScoped<VencerIdentidadHandler>();
         services.AddScoped<RegenerarEnlaceManualHandler>();
         services.AddScoped<CopiarEnlaceManualHandler>();
@@ -342,6 +344,7 @@ public static class DependencyInjection
         services.AddScoped<GeneracionDocumentalGestorGuard>();
         // Feature #10701 — presigned view URL inline (HU #10702) y consolidado maestro (HU #10706).
         services.AddScoped<GetAttachmentPreviewUrlHandler>();
+        services.AddScoped<VisorDocumentoHandler>(); // Bug #14912 — entrega del PDF por ticket de corta vida
         services.AddScoped<GenerarConsolidadoMaestroHandler>();
         // HU #12785 — ruta única de entrega de ambos consolidados (reconstruye solo si está desactualizado).
         services.AddScoped<EntregarConsolidadoHandler>();
@@ -520,6 +523,11 @@ public static class DependencyInjection
         services.AddScoped<UseCases.ConsolidadoLotes.PurgarLotesExpiradosHandler>();
         // Épica #13216 — HU13385: cancelación del lote por su dueño (lote_cancelado en la misma transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CancelarLoteConsolidadosHandler>();
+
+        // Épica #14775 (HU 2.1, ADR-0091) — muro de mensajes por trámite (OT y SuperAdmin).
+        services.AddScoped<UseCases.ProcedureMessages.ListProcedureMessagesHandler>();
+        services.AddScoped<UseCases.ProcedureMessages.PublishProcedureMessageHandler>();
+        services.AddScoped<UseCases.ProcedureMessages.EditProcedureMessageHandler>();
 
         return services;
     }

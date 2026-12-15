@@ -82,6 +82,26 @@ public sealed class ConsultaDeudaTests
         panel.Saneamiento.Should().BeNull();
     }
 
+    // HU #14959 — las vigencias del impuesto en el panel de deuda llevan procesos_fiscales y valor_por_confirmar (contrato 1.11.0).
+    [Fact]
+    public void Panel_lleva_procesos_fiscales_y_valor_por_confirmar_de_las_vigencias()
+    {
+        var impuesto = new ResultadoImpuestoDetalle(null,
+        [
+            new VigenciaImpuestoDetalle(2025, 0, false, ProcesosFiscales: [new ProcesoFiscalImpuestoDetalle(null, "Cobro coactivo de prueba", "EN PROCESO", "RES-0001")], ValorPorConfirmar: true),
+            new VigenciaImpuestoDetalle(2026, 150000, false),
+        ], TieneDeuda: true);
+        var contenido = DeudaDePrueba.Contenido("TST703", [DeudaDePrueba.Completada("IMPUESTO_DEPARTAMENTAL", impuesto)]);
+
+        var json = JsonSerializer.SerializeToElement(ConsultaDeuda.Armar(Guid.NewGuid(), contenido, ModoDiagnostico.Simple, null, null, DeudaDePrueba.Hoy));
+
+        var fuente = json.GetProperty("fuentes").EnumerateArray().Single(f => f.GetProperty("fuente").GetString() == "IMPUESTO");
+        var vigencias = fuente.GetProperty("vigencias").EnumerateArray().ToList();
+        vigencias.Select(v => (v.GetProperty("anio").GetInt32(), v.GetProperty("valor_por_confirmar").GetBoolean())).Should().Equal((2025, true), (2026, false));
+        vigencias[0].GetProperty("procesos_fiscales")[0].GetProperty("descripcion").GetString().Should().Be("Cobro coactivo de prueba");
+        vigencias[1].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
+    }
+
     // AC36 — el JSON del panel no tiene nombre en ninguna profundidad (SP-11) ni total del SIMIT o total general (S17).
     [Fact]
     public void Json_del_panel_no_trae_nombre_ni_totales()
@@ -217,11 +237,11 @@ public sealed class ConsultaDeudaTests
         var empresas = DosEmpresas.En(api);
         var creador = DeudaDePrueba.TokenVer(api, empresas.A.Id);
         var otro = DeudaDePrueba.TokenVer(api, empresas.A.Id);
-        var deB = await TableroAyudas.SembrarAsync(empresas.B, ct, 
+        var deB = await TableroAyudas.SembrarAsync(empresas.B, ct,
             vehiculos: [new VehiculoSembrado("TST721", [new(Fuente.SimitVehiculo, EstadoCelda.Completado, 1)])]);
-        var deA = await TableroAyudas.SembrarAsync(empresas.A, ct, creador: TableroAyudas.Usuario(creador), 
+        var deA = await TableroAyudas.SembrarAsync(empresas.A, ct, creador: TableroAyudas.Usuario(creador),
             vehiculos: [new VehiculoSembrado("TST722", [new(Fuente.SimitVehiculo, EstadoCelda.Completado, 1)])]);
-        var otroLoteA = await TableroAyudas.SembrarAsync(empresas.A, ct, creador: TableroAyudas.Usuario(creador), 
+        var otroLoteA = await TableroAyudas.SembrarAsync(empresas.A, ct, creador: TableroAyudas.Usuario(creador),
             vehiculos: [new VehiculoSembrado("TST723", [new(Fuente.SimitVehiculo, EstadoCelda.Pendiente, 1)])]);
 
         var ajena = await api.Cliente(creador).GetAsync(DeudaDePrueba.RutaPanel(deB.Id, deB.Vehiculos.Single().Id), ct);
@@ -260,8 +280,15 @@ public sealed class ConsultaDeudaTests
         {
             db.Add(new RenglonSaneamiento
             {
-                TenantId = empresa.Id, SaneamientoId = saneamiento.Id, Fuente = FuenteSaneamiento.SimitVehiculo, Hallazgo = HallazgoSaneamiento.Deuda,
-                Automatico = true, Resultado = ResultadoRenglonSaneamiento.Pendiente, Nota = "Nota TST761", CreadoPor = Guid.NewGuid(), CreadoEn = DateTimeOffset.UtcNow,
+                TenantId = empresa.Id,
+                SaneamientoId = saneamiento.Id,
+                Fuente = FuenteSaneamiento.SimitVehiculo,
+                Hallazgo = HallazgoSaneamiento.Deuda,
+                Automatico = true,
+                Resultado = ResultadoRenglonSaneamiento.Pendiente,
+                Nota = "Nota TST761",
+                CreadoPor = Guid.NewGuid(),
+                CreadoEn = DateTimeOffset.UtcNow,
             });
             await db.SaveChangesAsync(ct);
         }

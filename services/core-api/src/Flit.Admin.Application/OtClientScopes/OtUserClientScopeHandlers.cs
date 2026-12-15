@@ -6,7 +6,7 @@ namespace Flit.Admin.Application.OtClientScopes;
 public enum SetOtUserClientScopeStatus
 {
     Ok,
-    /// <summary>Modo fuera de <c>todos</c>|<c>especificos</c>.</summary>
+    /// <summary>Modo fuera de <c>todos</c>|<c>especificos</c>|<c>excepto_reservados</c>.</summary>
     InvalidMode,
     /// <summary><c>especificos</c> sin ninguna compañía.</summary>
     Empty,
@@ -16,7 +16,7 @@ public enum SetOtUserClientScopeStatus
     Self,
     /// <summary>El usuario no es del OT.</summary>
     UserNotFound,
-    /// <summary>El actor tiene alcance <c>especificos</c> y intenta dar <c>todos</c> o compañías fuera del suyo (403).</summary>
+    /// <summary>El actor está restringido y intenta ampliar: <c>todos</c>, <c>excepto_reservados</c> (si solo tiene lista) o compañías fuera de su alcance (403).</summary>
     ExceedsActor,
 }
 
@@ -28,7 +28,7 @@ public enum SetOtUserClientScopeStatus
 public static class OtActorClientScope
 {
     /// <returns><c>null</c> = sin restricción; una lista = solo esas compañías (vacía = ve nada, falla cerrado).</returns>
-    public static async Task<IReadOnlyList<Guid>?> GetRestrictionAsync(
+    public static async Task<OtClientRestriction?> GetRestrictionAsync(
         IOtUserClientScopeRepository repository,
         IOtUserClientScopeResolver? resolver,
         Guid otTenantId,
@@ -48,21 +48,39 @@ public static class OtActorClientScope
             : await resolver.GetRestrictionForUserAsync(actorUserId, office.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>¿Lo que se quiere entregar excede el alcance del actor? (<c>todos</c> siempre lo excede).</summary>
-    public static bool Exceeds(IReadOnlyList<Guid>? actorRestriction, string? mode, IReadOnlyCollection<Guid> ids)
+    /// <summary>
+    /// ¿Lo que se quiere entregar excede el alcance del actor? Sin restricción da cualquier modo. Con lista (<c>Specific</c>):
+    /// ni <c>todos</c> ni <c>excepto_reservados</c>, y <c>especificos</c> solo con ids de su lista. Con <c>ExceptReserved</c>:
+    /// no da <c>todos</c>; sí <c>excepto_reservados</c>; y <c>especificos</c> solo con ids que alcanza (no reservados por otros).
+    /// Un modo desconocido excede (falla cerrado).
+    /// </summary>
+    public static bool Exceeds(OtClientRestriction? actorRestriction, string? mode, IReadOnlyCollection<Guid> ids)
     {
         if (actorRestriction is null)
         {
             return false;
         }
 
-        if (mode == OtClientScopeModes.Todos)
+        return mode switch
         {
-            return true;
-        }
+            OtClientScopeModes.Especificos => ids.Any(i => !actorRestriction.Allows(i)),
+            OtClientScopeModes.ExceptoReservados => actorRestriction.Kind != OtClientRestrictionKind.ExceptReserved,
+            _ => true,
+        };
+    }
+}
 
-        var allowed = actorRestriction.ToHashSet();
-        return ids.Any(i => !allowed.Contains(i));
+/// <summary>Alcance heredado del invitador (ver <see cref="ValidateOtInvitationClientScopeHandler.InheritFromActorAsync"/>).</summary>
+public sealed record OtInheritedClientScope(bool Restricted, string Mode, IReadOnlyList<Guid> ClientTenantIds)
+{
+    /// <summary>¿Hay algo que guardar? <c>especificos</c> con lista, o el modo <c>excepto_reservados</c>.</summary>
+    public bool IsDeliverable => Mode == OtClientScopeModes.ExceptoReservados || ClientTenantIds.Count > 0;
+
+    /// <summary>Compatibilidad con la forma anterior <c>(restringido, ids)</c>.</summary>
+    public void Deconstruct(out bool restricted, out IReadOnlyList<Guid> clientTenantIds)
+    {
+        restricted = Restricted;
+        clientTenantIds = ClientTenantIds;
     }
 }
 
@@ -107,7 +125,12 @@ public sealed class SetOtUserClientScopeHandler(
         }
 
         var ids = (command.ClientTenantIds ?? []).Where(i => i != Guid.Empty).Distinct().ToList();
-        if (command.Mode == OtClientScopeModes.Especificos && ids.Count == 0)
+        if (command.Mode != OtClientScopeModes.Especificos)
+        {
+            // 'todos' y 'excepto_reservados' no llevan lista: se ignora lo que mande el cliente.
+            ids = [];
+        }
+        else if (ids.Count == 0)
         {
             return SetOtUserClientScopeStatus.Empty;
         }
@@ -133,10 +156,6 @@ public sealed class SetOtUserClientScopeHandler(
                 return SetOtUserClientScopeStatus.InvalidClient;
             }
         }
-        else
-        {
-            ids = [];
-        }
 
         await repository
             .SetAsync(command.OtTenantId, office.Value, command.TargetUserId, command.Mode!, ids, command.ActorUserId, cancellationToken)
@@ -151,18 +170,26 @@ public sealed class ValidateOtInvitationClientScopeHandler(
     IOtUserClientScopeResolver? actorScopeResolver = null)
 {
     /// <summary>
-    /// Alcance que hereda el invitado cuando quien invita está restringido y no manda <c>clientScope</c>: exactamente
-    /// los clientes de quien invita. <c>Restricted=false</c> = quien invita no está restringido (el invitado queda en
-    /// <c>todos</c>, como siempre). Con <c>Restricted=true</c> y lista vacía (alcance huérfano) no hay nada que heredar:
-    /// quien invita debe rechazar la invitación (falla cerrada), porque guardar «ninguna compañía» equivale a «todos».
+    /// Alcance que hereda el invitado cuando quien invita está restringido y no manda <c>clientScope</c>: con lista, exactamente
+    /// los clientes de quien invita; con <c>excepto_reservados</c>, el MODO (no una foto de ids). <c>Restricted=false</c> = quien
+    /// invita no está restringido (el invitado queda en <c>todos</c>). Con <c>Restricted=true</c>, modo <c>especificos</c> y lista
+    /// vacía (alcance huérfano) no hay nada que heredar: quien invita debe rechazar (falla cerrada), porque guardar «ninguna
+    /// compañía» equivale a «todos».
     /// </summary>
-    public async Task<(bool Restricted, IReadOnlyList<Guid> ClientTenantIds)> InheritFromActorAsync(
+    public async Task<OtInheritedClientScope> InheritFromActorAsync(
         Guid otTenantId, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         var restriction = await OtActorClientScope
             .GetRestrictionAsync(repository, actorScopeResolver, otTenantId, actorUserId, cancellationToken)
             .ConfigureAwait(false);
-        return restriction is null ? (false, []) : (true, [.. restriction.Distinct()]);
+        if (restriction is null)
+        {
+            return new OtInheritedClientScope(false, OtClientScopeModes.Todos, []);
+        }
+
+        return restriction.Kind == OtClientRestrictionKind.ExceptReserved
+            ? new OtInheritedClientScope(true, OtClientScopeModes.ExceptoReservados, [])
+            : new OtInheritedClientScope(true, OtClientScopeModes.Especificos, [.. restriction.Ids.Distinct()]);
     }
 
     /// <returns><see cref="SetOtUserClientScopeStatus.Ok"/> y la lista a guardar (vacía = todos).</returns>
@@ -181,7 +208,9 @@ public sealed class ValidateOtInvitationClientScopeHandler(
             return (SetOtUserClientScopeStatus.InvalidMode, []);
         }
 
-        var ids = (clientTenantIds ?? []).Where(i => i != Guid.Empty).Distinct().ToList();
+        var ids = mode == OtClientScopeModes.Especificos
+            ? (clientTenantIds ?? []).Where(i => i != Guid.Empty).Distinct().ToList()
+            : [];
         if (mode == OtClientScopeModes.Especificos && ids.Count == 0)
         {
             return (SetOtUserClientScopeStatus.Empty, []);
@@ -195,7 +224,7 @@ public sealed class ValidateOtInvitationClientScopeHandler(
             return (SetOtUserClientScopeStatus.ExceedsActor, []);
         }
 
-        if (mode == OtClientScopeModes.Todos)
+        if (mode != OtClientScopeModes.Especificos)
         {
             return (SetOtUserClientScopeStatus.Ok, []);
         }
@@ -225,8 +254,18 @@ public sealed class GetOtUserClientScopeHandler(IOtUserClientScopeRepository rep
     }
 }
 
-/// <summary>Compañías cliente elegibles para quien llama y si su propio alcance está restringido.</summary>
-public sealed record OtClientCompaniesResult(IReadOnlyList<OtClientCompanyItem> Items, bool ActorRestricted);
+/// <summary>Quién reserva un cliente (solo nombre visible). <c>UserId = Guid.Empty</c> y nombre vacío = otro usuario sin identidad.</summary>
+public sealed record OtClientReservedBy(Guid UserId, string Name);
+
+/// <summary>
+/// Compañías cliente elegibles para quien llama, si su propio alcance está restringido y de qué tipo
+/// (<c>especificos</c> | <c>excepto_reservados</c>; <c>null</c> sin restricción), y quién reserva cada cliente.
+/// </summary>
+public sealed record OtClientCompaniesResult(
+    IReadOnlyList<OtClientCompanyItem> Items,
+    bool ActorRestricted,
+    string? ActorScopeMode = null,
+    IReadOnlyDictionary<Guid, IReadOnlyList<OtClientReservedBy>>? ReservedBy = null);
 
 public sealed class ListOtClientCompaniesHandler(
     IOtUserClientScopeRepository repository,
@@ -237,23 +276,60 @@ public sealed class ListOtClientCompaniesHandler(
         repository.ListClientCompaniesAsync(otTenantId, transitOfficeIdOverride, cancellationToken);
 
     /// <summary>
-    /// Lo que el llamador puede REPARTIR: si tiene alcance <c>especificos</c>, solo sus propias compañías (no puede ampliar
-    /// a otro usuario más allá de lo que él ve) y <c>ActorRestricted = true</c>; si no, todas las del OT.
+    /// Lo que el llamador puede REPARTIR: con alcance restringido, solo sus propias compañías (no puede ampliar a otro usuario
+    /// más allá de lo que él ve) y <c>ActorRestricted = true</c>; si no, todas las del OT. Con <paramref name="excludeUserId"/>
+    /// (el usuario que se edita) «reservado por» no lo nombra. Un reservante cuyo alcance no cabe entero en el del actor
+    /// restringido se devuelve sin identidad (no se filtran nombres fuera de su alcance).
     /// </summary>
     public async Task<OtClientCompaniesResult> HandleAsync(
-        Guid otTenantId, Guid? transitOfficeIdOverride, Guid actorUserId, CancellationToken cancellationToken = default)
+        Guid otTenantId, Guid? transitOfficeIdOverride, Guid actorUserId, CancellationToken cancellationToken = default) =>
+        await HandleAsync(otTenantId, transitOfficeIdOverride, actorUserId, null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<OtClientCompaniesResult> HandleAsync(
+        Guid otTenantId, Guid? transitOfficeIdOverride, Guid actorUserId, Guid? excludeUserId,
+        CancellationToken cancellationToken)
     {
         var items = await repository
             .ListClientCompaniesAsync(otTenantId, transitOfficeIdOverride, cancellationToken).ConfigureAwait(false);
         var restriction = await OtActorClientScope
             .GetRestrictionAsync(repository, actorScopeResolver, otTenantId, actorUserId, cancellationToken)
             .ConfigureAwait(false);
-        if (restriction is null)
+
+        var visible = restriction is null ? items : [.. items.Where(c => restriction.Allows(c.TenantId))];
+        var visibleIds = visible.Select(c => c.TenantId).ToHashSet();
+
+        var reservers = await repository
+            .ListReserversAsync(otTenantId, excludeUserId, cancellationToken).ConfigureAwait(false);
+        var reservedBy = new Dictionary<Guid, List<OtClientReservedBy>>();
+        foreach (var reserver in reservers)
         {
-            return new OtClientCompaniesResult(items, false);
+            var named = restriction is null
+                || reserver.UserId == actorUserId
+                || reserver.ClientTenantIds.All(restriction.Allows);
+            var entry = named
+                ? new OtClientReservedBy(reserver.UserId, reserver.Name)
+                : new OtClientReservedBy(Guid.Empty, string.Empty);
+            foreach (var clientId in reserver.ClientTenantIds.Where(visibleIds.Contains))
+            {
+                if (!reservedBy.TryGetValue(clientId, out var list))
+                {
+                    list = [];
+                    reservedBy[clientId] = list;
+                }
+
+                list.Add(entry);
+            }
         }
 
-        var allowed = restriction.ToHashSet();
-        return new OtClientCompaniesResult([.. items.Where(c => allowed.Contains(c.TenantId))], true);
+        var actorMode = restriction is null
+            ? null
+            : restriction.Kind == OtClientRestrictionKind.ExceptReserved
+                ? OtClientScopeModes.ExceptoReservados
+                : OtClientScopeModes.Especificos;
+        return new OtClientCompaniesResult(
+            visible,
+            restriction is not null,
+            actorMode,
+            reservedBy.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<OtClientReservedBy>)kv.Value));
     }
 }

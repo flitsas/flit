@@ -34,13 +34,25 @@ import {
   MARCA_CLS,
 } from "@/components/comun/estilos";
 import { CapaError } from "@/components/liquidaciones/CapaError";
+import { IndicadoresSituacion, type CargaResumen } from "@/components/liquidaciones/IndicadoresSituacion";
 import { Marca } from "@/components/liquidaciones/ChipEstado";
 import { Monto } from "@/components/liquidaciones/TablaVigencias";
 import { hrefConEmpresa } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { TOPE_REPROCESO, liquidarAhora, listarPlacas, reprocesarPlacas } from "@/lib/flota/api";
-import { CAPAS, ERRORES_FLOTA, ORIGENES, PAGE_SIZE_MAXIMO, marcaEjecucion, textoResultado } from "@/lib/flota/textos";
-import type { CapaFallo, FiltrosPlacas, Pagina, PlacaFlota } from "@/lib/flota/tipos";
+import { TOPE_REPROCESO, liquidarAhora, listarPlacas, reprocesarPlacas, resumenPlacas } from "@/lib/flota/api";
+import {
+  CAPAS,
+  ERRORES_FLOTA,
+  ORIGENES,
+  PAGE_SIZE_MAXIMO,
+  SITUACIONES_SIN_LIQUIDAR,
+  TEXTO_ULTIMA_FALLIDA,
+  chipSituacion,
+  marcaEjecucion,
+  nombreDepartamento,
+  textoResultado,
+} from "@/lib/flota/textos";
+import type { CapaFallo, FiltroSituacion, FiltrosPlacas, Pagina, PlacaFlota, ResumenPlacas } from "@/lib/flota/tipos";
 import { ERRORES_LIQUIDACIONES } from "@/lib/liquidaciones/estados";
 import { formatoCifra, formatoFecha, normalizarPlaca } from "@/lib/liquidaciones/formato";
 
@@ -52,6 +64,8 @@ const IconoBuscar = iconoComo("buscar");
 const IconoPlaca = iconoComo("placa");
 const ERRORES = { ...ERRORES_LIQUIDACIONES, ...ERRORES_FLOTA };
 
+const SITUACIONES_FILTRO: ReadonlySet<string> = new Set<FiltroSituacion>(["CON_DEUDA", "COACTIVO", "AL_DIA", "SIN_OBLIGACION", "SIN_INFORMACION", "NO_APLICA"]);
+
 const entero = (v: string | null, d: number) => {
   const n = Number(v);
   return Number.isInteger(n) && n > 0 ? n : d;
@@ -59,12 +73,16 @@ const entero = (v: string | null, d: number) => {
 
 function filtrosDeUrl(p: URLSearchParams, origen: FiltrosPlacas["origen"]): FiltrosPlacas {
   const capa = p.get("capa");
+  const situacion = p.get("situacion");
   return {
     origen,
     capa: capa === "RUNT" || capa === "IMPUESTO" ? capa : null,
     desde: p.get("desde") ?? "",
     hasta: p.get("hasta") ?? "",
     placa: normalizarPlaca(p.get("placa") ?? ""),
+    // 1.6.0: indicadores (?situacion=) y selector de departamento. Sin situación el backend excluye las NO_APLICA.
+    situacion: situacion && SITUACIONES_FILTRO.has(situacion) ? (situacion as FiltroSituacion) : null,
+    departamento: p.get("departamento") || null,
     page: entero(p.get("page"), 1),
     // El contrato admite pageSize hasta 100 (más responde 400): un valor mayor en la URL se pide como 100.
     pageSize: Math.min(entero(p.get("pageSize"), TAMANO), PAGE_SIZE_MAXIMO),
@@ -84,6 +102,8 @@ interface Props {
  * (enlace al detalle), origen, última ejecución, estado, capa y error amigable (C4), total, ejecuciones y acciones (Ver
  * detalle, «Liquidar ahora»). Casillas para «Reprocesar selección» (endpoint unificado, B5). Filtros en la URL. Cuatro
  * estados: cargando, error con Reintentar, vacío (sin datos o por filtro) y lleno con paginación.
+ * 1.6.0: encima, los indicadores que filtran por situación (resumen con carga y error propios), el selector de
+ * departamento y la columna «Situación» tras «Placa»; sin «Liquidar ahora» en SIN_COBERTURA ni NO_APLICA.
  */
 export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
   const router = useRouter();
@@ -98,11 +118,21 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
   const [elegidas, setElegidas] = useState<string[]>([]);
   const [aviso, setAviso] = useState<{ tono: "success" | "error" | "info"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // La compañía entra en la clave: al cambiarla, los indicadores vuelven a «cargando». El departamento va al final.
+  const claveResumen = `${origen}|${empresa ?? ""}|${filtros.departamento ?? ""}`;
+  const [resumen, setResumen] = useState<CargaResumen>({ tipo: "cargando" });
+  const [claveResumenVista, setClaveResumenVista] = useState(claveResumen);
+  const [intentoResumen, setIntentoResumen] = useState(0);
+  const [departamentos, setDepartamentos] = useState<ResumenPlacas["departamentos"]>([]);
 
   if (clave !== claveVista) {
     setClaveVista(clave);
     setCarga({ tipo: "cargando" });
     setElegidas([]);
+  }
+  if (claveResumen !== claveResumenVista) {
+    setClaveResumenVista(claveResumen);
+    setResumen({ tipo: "cargando" });
   }
 
   useEffect(() => {
@@ -117,6 +147,24 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
     );
     return () => control.abort();
   }, [clave, origen, empresa, intento]);
+
+  // Después del listado: su efecto corre antes y la grilla no espera al resumen. Error propio con su Reintentar.
+  useEffect(() => {
+    const control = new AbortController();
+    const departamento = claveResumen.slice(claveResumen.lastIndexOf("|") + 1) || null;
+    resumenPlacas({ origen, departamento }, { empresa, signal: control.signal }).then(
+      (r) => {
+        if (control.signal.aborted) return;
+        setResumen({ tipo: "listo", resumen: r });
+        // El backend calcula la lista sin el filtro de departamento (sí con origen y compañía): manda la del último resumen.
+        setDepartamentos(r.departamentos);
+      },
+      (e: unknown) => {
+        if (!control.signal.aborted) setResumen({ tipo: "error", texto: mensajeErrorFijo(e, "Revisa tu conexión e intenta de nuevo.", ERRORES) });
+      },
+    );
+    return () => control.abort();
+  }, [claveResumen, origen, empresa, intentoResumen]);
 
   function aplicar(cambios: Record<string, string | number | null>) {
     const p = new URLSearchParams(params.toString());
@@ -135,6 +183,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
       await liquidarAhora(placa, { empresa });
       setAviso({ tono: "success", texto: "Liquidación iniciada" });
       setIntento((n) => n + 1);
+      setIntentoResumen((n) => n + 1);
     } catch (e) {
       setAviso({ tono: "error", texto: mensajeErrorFijo(e, "No se pudo iniciar la liquidación. Intenta de nuevo.", ERRORES) });
     }
@@ -156,6 +205,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
       setAviso({ tono: r.rechazadas.length ? "info" : "success", texto: partes.join(" · ") });
       setElegidas([]);
       setIntento((n) => n + 1);
+      setIntentoResumen((n) => n + 1);
     } catch (e) {
       setAviso({ tono: "error", texto: mensajeErrorFijo(e, "No se pudo reprocesar. Intenta de nuevo.", ERRORES) });
     } finally {
@@ -163,11 +213,15 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
     }
   }
 
-  const conFiltros = Boolean(filtros.capa || filtros.desde || filtros.hasta || filtros.placa);
+  const conFiltros = Boolean(filtros.capa || filtros.desde || filtros.hasta || filtros.placa || filtros.situacion || filtros.departamento);
   const limpiar = () => {
     setPlacaTexto("");
-    aplicar({ capa: null, desde: null, hasta: null, placa: null });
+    aplicar({ capa: null, desde: null, hasta: null, placa: null, situacion: null, departamento: null });
   };
+  const opcionesDepartamento: Array<{ codigo: string; nombre: string; placas: number | null }> =
+    filtros.departamento && !departamentos.some((d) => d.codigo === filtros.departamento)
+      ? [...departamentos, { codigo: filtros.departamento, nombre: filtros.departamento, placas: null }]
+      : departamentos;
 
   let contenido: ReactNode;
   if (carga.tipo === "cargando") contenido = <VehicleLoader label="Cargando placas…" />;
@@ -215,7 +269,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
     );
   else {
     const { pagina } = carga;
-    const columnas = [...(puedeLiquidar ? ["Seleccionar"] : []), "Placa", "Origen", "Última ejecución", "Estado", "Capa · Error", "Total", "Ejecuciones", "Acciones"];
+    const columnas = [...(puedeLiquidar ? ["Seleccionar"] : []), "Placa", "Situación", "Origen", "Última ejecución", "Estado", "Capa · Error", "Total", "Ejecuciones", "Acciones"];
     contenido = (
       <div className="flex flex-col gap-3">
         <div className={CONTENEDOR_TABLA_CLS}>
@@ -234,14 +288,18 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
                 const destino = hrefConEmpresa(`/liquidaciones/placas/${encodeURIComponent(f.placa)}`, empresa);
                 const marca = f.estado ? marcaEjecucion({ estado: f.estado, parcial: f.parcial, resultadoStatus: f.resultadoStatus }) : null;
                 const resultado = f.estado === "EXITOSO" ? textoResultado(f.resultadoStatus, f.statusMotivo) : null;
+                const situacion = chipSituacion(f.situacion, f.situacionTotal);
+                const liquidable = !(f.situacion && SITUACIONES_SIN_LIQUIDAR.has(f.situacion));
                 return (
                   <tr key={f.placa} className={`${FILA_TABLA_CLS} ${FILA_TABLA_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`}>
                     {puedeLiquidar ? (
                       <td data-label="Seleccionar" className={CELDA_CLS}>
                         <input
                           type="checkbox"
-                          aria-label={`Seleccionar ${f.placa}`}
-                          checked={elegidas.includes(f.placa)}
+                          // SIN_COBERTURA y NO_APLICA no se reprocesan (las mismas que no tienen «Liquidar ahora»).
+                          disabled={!liquidable}
+                          aria-label={liquidable ? `Seleccionar ${f.placa}` : `No se puede reprocesar ${f.placa}: ${situacion?.texto ?? ""}`}
+                          checked={liquidable && elegidas.includes(f.placa)}
                           onChange={(e) => setElegidas((a) => (e.target.checked ? [...a, f.placa] : a.filter((x) => x !== f.placa)))}
                           className={MARCA_CLS}
                         />
@@ -251,6 +309,14 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
                       <Link href={destino} className={`text-sm font-semibold uppercase tracking-[0.08em] text-[var(--flit-brand-ink)] underline-offset-4 hover:underline ${FOCO_CLS}`}>
                         {f.placa}
                       </Link>
+                    </td>
+                    <td data-label="Situación" className={CELDA_CLS}>
+                      {situacion || f.ultimaFallida ? (
+                        <span className="flex flex-col items-start gap-1">
+                          {situacion ? <Marca tono={situacion.tono}>{situacion.texto}</Marca> : null}
+                          {f.ultimaFallida ? <span className="text-muted-foreground">{TEXTO_ULTIMA_FALLIDA}</span> : null}
+                        </span>
+                      ) : null}
                     </td>
                     <td data-label="Origen" className={CELDA_CLS}>
                       {ORIGENES[f.origen] ?? f.origen}
@@ -283,7 +349,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
                         <Link href={destino} className={ENLACE_ACCION_CLS} aria-label={`Ver detalle de ${f.placa}`}>
                           Ver detalle
                         </Link>
-                        {puedeLiquidar ? (
+                        {puedeLiquidar && liquidable ? (
                           <Button variant="secondary" size="sm" onClick={() => void liquidar(f.placa)} aria-label={`Liquidar ahora ${f.placa}`}>
                             Liquidar ahora
                           </Button>
@@ -311,68 +377,91 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-capa`} className={ETIQUETA_CLS}>
-            Capa del error
-          </label>
-          <select id={`${id}-capa`} value={filtros.capa ?? ""} onChange={(e) => aplicar({ capa: (e.target.value || null) as CapaFallo | null })} className={`${CAMPO_CLS} w-48`}>
-            <option value="">Todas las capas</option>
-            {Object.entries(CAPAS).map(([v, t]) => (
-              <option key={v} value={v}>
-                {t}
-              </option>
-            ))}
-          </select>
+      <IndicadoresSituacion
+        carga={resumen}
+        activa={filtros.situacion ?? null}
+        onElegir={(situacion) => aplicar({ situacion })}
+        onReintentar={() => {
+          setResumen({ tipo: "cargando" });
+          setIntentoResumen((n) => n + 1);
+        }}
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-departamento`} className={ETIQUETA_CLS}>
+              Departamento
+            </label>
+            <select id={`${id}-departamento`} value={filtros.departamento ?? ""} onChange={(e) => aplicar({ departamento: e.target.value || null })} className={`${CAMPO_CLS} w-56`}>
+              <option value="">Todos</option>
+              {opcionesDepartamento.map((d) => (
+                <option key={d.codigo} value={d.codigo}>
+                  {d.placas === null ? nombreDepartamento(d.nombre) : `${nombreDepartamento(d.nombre)} (${formatoCifra(d.placas)})`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-capa`} className={ETIQUETA_CLS}>
+              Capa del error
+            </label>
+            <select id={`${id}-capa`} value={filtros.capa ?? ""} onChange={(e) => aplicar({ capa: (e.target.value || null) as CapaFallo | null })} className={`${CAMPO_CLS} w-48`}>
+              <option value="">Todas las capas</option>
+              {Object.entries(CAPAS).map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-desde`} className={ETIQUETA_CLS}>
+              Desde
+            </label>
+            <input id={`${id}-desde`} type="date" value={filtros.desde} onChange={(e) => aplicar({ desde: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-hasta`} className={ETIQUETA_CLS}>
+              Hasta
+            </label>
+            <input id={`${id}-hasta`} type="date" value={filtros.hasta} onChange={(e) => aplicar({ hasta: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
+          </div>
+          <form
+            role="search"
+            aria-label="Buscar placa"
+            className="flex flex-col gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              aplicar({ placa: normalizarPlaca(placaTexto) });
+            }}
+          >
+            <label htmlFor={`${id}-placa`} className={ETIQUETA_CLS}>
+              Buscar placa
+            </label>
+            <input
+              id={`${id}-placa`}
+              type="search"
+              maxLength={10}
+              autoComplete="off"
+              value={placaTexto}
+              onChange={(e) => setPlacaTexto(e.target.value.toUpperCase())}
+              className={`${CAMPO_CLS} w-44 uppercase tracking-[0.08em]`}
+            />
+          </form>
+          {puedeLiquidar ? (
+            <Button variant="secondary" size="sm" className="ml-auto" disabled={elegidas.length === 0} cargando={ocupado} onClick={() => void reprocesar()}>
+              Reprocesar selección
+            </Button>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-desde`} className={ETIQUETA_CLS}>
-            Desde
-          </label>
-          <input id={`${id}-desde`} type="date" value={filtros.desde} onChange={(e) => aplicar({ desde: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
+        <div role="status" aria-live="polite" aria-atomic="true">
+          {aviso ? (
+            <InlineAlert tone={aviso.tono} vivo={false}>
+              {aviso.texto}
+            </InlineAlert>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-hasta`} className={ETIQUETA_CLS}>
-            Hasta
-          </label>
-          <input id={`${id}-hasta`} type="date" value={filtros.hasta} onChange={(e) => aplicar({ hasta: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
-        </div>
-        <form
-          role="search"
-          aria-label="Buscar placa"
-          className="flex flex-col gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            aplicar({ placa: normalizarPlaca(placaTexto) });
-          }}
-        >
-          <label htmlFor={`${id}-placa`} className={ETIQUETA_CLS}>
-            Buscar placa
-          </label>
-          <input
-            id={`${id}-placa`}
-            type="search"
-            maxLength={10}
-            autoComplete="off"
-            value={placaTexto}
-            onChange={(e) => setPlacaTexto(e.target.value.toUpperCase())}
-            className={`${CAMPO_CLS} w-44 uppercase tracking-[0.08em]`}
-          />
-        </form>
-        {puedeLiquidar ? (
-          <Button variant="secondary" size="sm" className="ml-auto" disabled={elegidas.length === 0} cargando={ocupado} onClick={() => void reprocesar()}>
-            Reprocesar selección
-          </Button>
-        ) : null}
-      </div>
-      <div role="status" aria-live="polite" aria-atomic="true">
-        {aviso ? (
-          <InlineAlert tone={aviso.tono} vivo={false}>
-            {aviso.texto}
-          </InlineAlert>
-        ) : null}
-      </div>
-      {contenido}
+        {contenido}
+      </IndicadoresSituacion>
     </div>
   );
 }

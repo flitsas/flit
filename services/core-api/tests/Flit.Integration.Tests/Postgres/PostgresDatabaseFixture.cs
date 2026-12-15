@@ -132,6 +132,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         // Épica #14676 (DDL 216): fila única del interruptor de OCR y límite de zip de la carga masiva. Configuración, no catálogo
         // (como dr_flit_settings): se trunca; el servicio la crea al primer guardado y sin fila vale el valor por defecto.
         "admin.carga_documentos_ocr_settings",
+        // Épica #14775 (DDL 217): fila única de configuración del muro de mensajes (correos del Super Admin y tope
+        // de caracteres). Configuración, no catálogo: se trunca; la prueba que la necesite vuelve a insertar la fila.
+        "admin.procedure_message_settings",
     };
 
     private const string MigrationsHistoryTable = "__EFMigrationsHistory";

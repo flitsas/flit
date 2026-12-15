@@ -4,7 +4,7 @@
 // toca solo el adaptador.
 // Un monto `null` es «Sin dato» y nunca suma como 0. Ninguna forma trae documento ni nombre del propietario, salvo el
 // cuerpo del RUNT completo (D14), que solo se pinta en el visor y nunca se exporta.
-import type { ClaseError, Departamento, EstadoItem, Periodo, Recibo, ResultadoStatus } from "@/lib/liquidaciones/tipos";
+import type { ClaseError, Departamento, EstadoItem, Periodo, ProcesoFiscal, Recibo, ResultadoStatus } from "@/lib/liquidaciones/tipos";
 
 export type { Pagina } from "@/lib/liquidaciones/tipos";
 
@@ -61,6 +61,29 @@ export interface PlacaFlota {
   senalesActivas?: number;
   /** Solo en la vista global del Super Admin. */
   empresa?: { id: string; nombre: string } | null;
+  /** 1.6.0: situación calculada con la última ejecución exitosa; null si el backend no la manda (anterior a 1.6.0). */
+  situacion?: SituacionPlaca | null;
+  /** 1.6.0: total de la última ejecución exitosa; null si no hay valor. */
+  situacionTotal?: number | null;
+  /** 1.6.0: hay una exitosa y la ejecución más reciente, posterior, falló. */
+  ultimaFallida?: boolean;
+}
+
+/** Situación de una placa (impuestos.v1 1.6.0). */
+export type SituacionPlaca = "NO_APLICA" | "COACTIVO" | "CON_DEUDA" | "AL_DIA" | "SIN_OBLIGACION" | "SIN_COBERTURA" | "EN_CURSO" | "SIN_INFORMACION";
+
+/** Valores del query `situacion` de GET /liquidaciones/placas (1.6.0). Sin él, el backend excluye las NO_APLICA. */
+export type FiltroSituacion = "CON_DEUDA" | "COACTIVO" | "AL_DIA" | "SIN_OBLIGACION" | "SIN_INFORMACION" | "NO_APLICA";
+
+/** GET /liquidaciones/placas/resumen (1.6.0): conteos de los indicadores y departamentos con placas. */
+export interface ResumenPlacas {
+  conDeuda: { placas: number; total: number | null; sinValor: number };
+  coactivo: { placas: number };
+  alDia: { placas: number };
+  sinObligacion: { placas: number };
+  sinInformacion: { placas: number };
+  noAplica: { placas: number };
+  departamentos: Array<{ codigo: string; nombre: string; placas: number }>;
 }
 
 export interface FiltrosPlacas {
@@ -71,6 +94,7 @@ export interface FiltrosPlacas {
   hasta?: string;
   placa?: string;
   departamento?: string | null;
+  situacion?: FiltroSituacion | null;
   page: number;
   pageSize: number;
   orden?: "fecha" | "placa";
@@ -97,6 +121,8 @@ export interface Senal {
 
 export interface VigenciaEjecucion extends Periodo {
   senales?: Senal[];
+  /** 1.6.0: siempre arreglo tras el adaptador ([] si el backend no lo manda). */
+  procesosFiscales: ProcesoFiscal[];
 }
 
 export interface Ejecucion {
@@ -176,7 +202,12 @@ export interface ContactoLiquidacion {
   direccion: string | null;
   municipioCodigo?: string | null;
   correo: string | null;
+  /** Exactamente 7 dígitos (impuestos.v1 1.7.0). */
   telefono: string | null;
+  /** Código DANE de dos dígitos del departamento de la dirección (1.7.0). */
+  departamentoDireccion?: string | null;
+  /** Solo dígitos, máximo 10 (1.7.0). */
+  celular?: string | null;
 }
 
 export type ContactoEntrada = Omit<ContactoLiquidacion, "id">;
@@ -225,6 +256,12 @@ export interface FiltrosGerencial {
   anio: number;
   departamento?: string | null;
   energia?: string | null;
+  /** PARTICULAR, PUBLICO, OFICIAL u OTRO (FiltroGerencialServicio). */
+  servicio?: string | null;
+  /** 0-2, 3, 4 o 5+ (G-6, contrato 1.5.0). */
+  antiguedad?: string | null;
+  /** EstadoObligacion; el contrato 1.5.0 solo lo admite en la auditoría y su exportación. */
+  estado?: string | null;
 }
 
 export interface Kpi {
@@ -238,16 +275,74 @@ export interface Kpi {
   vigenciasSinDato: number;
 }
 
+/** Fila de la tabla «Resumen por departamento» (C-API-3). */
+export interface DepartamentoGerencial {
+  codigo: string;
+  nombre: string;
+  placas: number | null;
+  liquidadoPleno: number | null;
+  liquidado: number | null;
+  pagado: number | null;
+  descuentoCapturado: number | null;
+  pendiente: number | null;
+}
+
+/** Punto de la serie mensual acumulada (C12): liquidado pleno frente a pagado real, por mes de pago. */
+export interface PuntoSerieMensual {
+  mes: string;
+  liquidadoPlenoAcum: number | null;
+  pagadoAcum: number | null;
+  pagadoInformadoAcum: number | null;
+  pagadoInferidoAcum: number | null;
+}
+
+export interface CostoPromedioGrupo {
+  grupo: string;
+  placas: number | null;
+  promedio: number | null;
+}
+
 export interface KpisGerencial {
   anio: number;
+  /** Última observación incluida (C-API-1); null si no llegó. */
+  fechaCorte: string | null;
+  totalPlacas: number | null;
   /** null = «Sin presupuesto para {anio}» (F3). */
   presupuesto: number | null;
-  cascada: { liquidado: number | null; descuentoInformado: number | null; pagado: number | null; pendiente: number | null };
+  cascada: {
+    liquidadoPleno: number | null;
+    liquidado: number | null;
+    descuentoInformado: number | null;
+    descuentoCapturado: number | null;
+    descuentoDisponible: number | null;
+    pagado: number | null;
+    pendiente: number | null;
+    moraRealizada: number | null;
+    moraEnCurso: number | null;
+    /** G-2: el presupuesto se prorrateó por los vehículos del filtro. */
+    presupuestoProrrateado: boolean;
+    /** Vista global: compañías sin presupuesto, fuera de la ejecución (C5). */
+    companiasSinPresupuesto: number | null;
+  };
   kpis: Kpi[];
-  serieMensual?: Array<{ mes: string; liquidado: number | null; pagado: number | null }>;
+  conteoPorEstado: Array<{ estado: string; placas: number }>;
+  deudaSinCuantificar: { vigencias: number | null; placas: number | null } | null;
+  porDepartamento: DepartamentoGerencial[];
+  serieMensual: PuntoSerieMensual[];
+  riesgoInminente: { placas: number | null; total: number | null; descuento: number | null } | null;
+  cobertura: { cubiertas: number | null; activas: number | null; porcentaje: number | null } | null;
+  ejecucion: { presupuesto: number | null; comprometido: number | null; porcentaje: number | null; holgura: number | null } | null;
+  /** Σ impuesto pleno / placas con dato (C11). */
+  costoPromedio: number | null;
+  costoPromedioPorEnergia: CostoPromedioGrupo[];
+  costoPromedioPorAntiguedad: CostoPromedioGrupo[];
 }
 
 export interface DescuentosGerencial {
+  fechaCorte: string | null;
+  totalPlacas: number | null;
+  /** Ventana de la alerta de la compañía (D5); null si no llegó. */
+  ventanaDias: number | null;
   porDepartamento: Array<{
     codigo: string;
     nombre: string;
@@ -257,21 +352,45 @@ export interface DescuentosGerencial {
     /** Meta, Nariño, Quindío y Norte de Santander: «sin fecha límite del portal». */
     sinFechaLimite: boolean;
   }>;
-  recibosPorVencer: Array<{ departamento: string; placas: number; fechaLimite: string; totalADesembolsar: number | null }>;
+  /** Agrupados por departamento y fecha límite, ordenados por días restantes (urgencia). */
+  recibosPorVencer: Array<{
+    departamento: string;
+    placas: number;
+    fechaLimite: string;
+    dias: number | null;
+    totalADesembolsar: number | null;
+    descuentoInformado: number | null;
+  }>;
 }
 
 export interface GrupoComposicion {
+  clave?: string | null;
   etiqueta: string;
   placas: number;
+  total: number | null;
+  placasGravadas?: number | null;
+  promedioPorVehiculo?: number | null;
+}
+
+export interface SegmentoServicioEnergia {
+  servicio: string;
+  energia: string;
+  placas: number | null;
+  avaluoPromedio: number | null;
+  impuestoPromedio: number | null;
   total: number | null;
 }
 
 export interface ComposicionFlota {
+  fechaCorte?: string | null;
+  totalPlacas?: number | null;
   porDepartamento: GrupoComposicion[];
   porServicio: GrupoComposicion[];
   /** null = «No disponible en este ambiente» (G-12). */
   porEnergia: GrupoComposicion[] | null;
   porAntiguedad: GrupoComposicion[] | null;
+  /** null = sin atributos (G-12). */
+  matrizServicioEnergia?: SegmentoServicioEnergia[] | null;
 }
 
 export interface FilaAuditoria {
@@ -287,11 +406,44 @@ export interface FilaAuditoria {
   /** Ejecución que cerró la vigencia (drill-down, F10). */
   ejecucionCierreId: string | null;
   total: number | null;
+  /** Contrato 1.5.0 (C-API-4, C-API-9); null si no llegó. */
+  impuestoPleno?: number | null;
+  totalInicial?: number | null;
+  valorPagado?: number | null;
+  avaluo?: number | null;
+  servicio?: string | null;
+  energia?: string | null;
+  antiguedad?: string | null;
+  diferencia?: number | null;
+  tipoDiferencia?: "AHORRO" | "MORA" | null;
+}
+
+/** Parámetros del simulador de la proyección (G-8: cálculo en el servidor). */
+export interface ParametrosProyeccion {
+  ipc: number;
+  vehiculosNuevos: number;
+  porcentajeElectricos: number;
 }
 
 export interface ProyeccionGerencial {
   anio: number;
-  escenarios: Array<{ clave: "optimista" | "base" | "conservador"; nombre: string; total: number | null }>;
+  fechaCorte?: string | null;
+  totalPlacas?: number | null;
+  /** Cierre estimado del año en curso. */
+  cierreActual?: number | null;
+  escenarios: Array<{
+    /** «simulado» llega cuando se envía `ipc` (simulador) y reemplaza al base del catálogo en la pantalla. */
+    clave: "optimista" | "base" | "conservador" | "simulado";
+    nombre: string;
+    ipc?: number | null;
+    total: number | null;
+    variacionVsCierre?: number | null;
+  }>;
+  porEnergia?: Array<{ energia: string; actual: number | null; proyectado: number | null }>;
+  vehiculosAcantiladoEco?: Array<{ placa: string; energia: string | null; departamento: string | null; edad?: number | null }>;
+  ahorroBeneficios?: number | null;
+  /** G-5: placas con servicio null que entran en la proyección marcadas como «sin dato». */
+  placasSinDatoServicio?: number | null;
   vehiculosAcantilado?: number;
 }
 

@@ -924,6 +924,10 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "pendiente de revision",
       "quien aprobo",
       "aprobada por",
+      "actualizar desde kyverum",
+      "id de verify cancelado",
+      "recuperar aprobacion",
+      "documentos sin firma",
     ],
     summary:
       "Cuándo usar la validación manual, cómo activarla, cómo regenerar el enlace para el cliente y cómo aprobar o rechazar cada caso.",
@@ -933,7 +937,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "1. Qué es y cuándo usarla",
         paragraphs: [
           "La validación manual es la alternativa cuando la persona no logra validar su identidad por el camino normal. La persona toma sus fotos y su firma desde un enlace, y tú decides si aprueba o no. Solo el Super Admin puede activarla y resolverla.",
-          "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la validación en curso deja de contar para FLIT y la persona recibe un enlace nuevo por correo, vigente 30 días.",
+          "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la persona recibe un enlace nuevo por correo, vigente 30 días. FLIT guarda el ID de la validación que estaba en curso con el proveedor por si la persona la termina igual (ver «Aprobación del proveedor después de activar el manual»).",
         ],
       },
       {
@@ -992,6 +996,23 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           "Solo se muestran las capturas que llegaron: si el certificado no trae una de ellas, esa no aparece y las demás se ven normal.",
           "Mientras no haya ninguna foto, el recuadro de capturas no se muestra.",
           "Si una imagen no carga, aparece «No se pudo cargar la imagen.» con el botón «Reintentar».",
+        ],
+      },
+      {
+        id: "aprobacion-proveedor-tras-manual",
+        title: "7. Aprobación del proveedor después de activar el manual",
+        paragraphs: [
+          "A veces la persona termina la validación con el proveedor justo cuando ya activaste el flujo manual. Si todavía no ha enviado la captura manual, FLIT consulta al proveedor y, si la aprobó, la toma: la identidad queda aprobada con la firma y el certificado del proveedor, y el enlace manual deja de servir.",
+          "Si la persona ya envió la captura manual o ya la aprobaste en manual, manda la revisión manual y la aprobación del proveedor no cambia nada.",
+          "En el detalle de la persona, el bloque de IDs muestra «ID de Verify (cancelado)»: es la validación del proveedor que quedó en pausa al activar el manual.",
+        ],
+        bullets: [
+          "Paso 1: si la persona dice que ya validó con el proveedor, o los documentos salen sin firma, abre el detalle de la persona en Identidad.",
+          "Paso 2: pulsa «Actualizar desde Kyverum». FLIT consulta al proveedor.",
+          "Si el proveedor la aprobó: verás «Kyverum confirmó la aprobación. La firma y el certificado se cargan en unos segundos.» Después regenera los documentos del trámite para que salgan con la firma.",
+          "Si aún no la aprueba: verás «Kyverum aún no aprueba esta validación» y no cambia nada.",
+          "Si la persona ya envió la captura manual: el botón no aplica; resuélvela en «Validaciones manuales».",
+          "El botón solo aparece cuando hay una validación del proveedor que se puede recuperar.",
         ],
       },
     ],
