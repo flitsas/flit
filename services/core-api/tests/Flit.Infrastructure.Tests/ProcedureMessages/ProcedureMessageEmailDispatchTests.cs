@@ -253,7 +253,7 @@ public sealed class ProcedureMessageEmailDispatchTests
         sent.SenderDisplayName.Should().BeNull();
         sent.BccEmails.Should().BeEmpty();
         sent.HtmlBody.Should().Contain($"href=\"{PlatformBase}/tramites/{GProcId:D}?hilo=gestor-plataforma\"");
-        sent.HtmlBody.Should().Contain("(Plataforma)");
+        sent.HtmlBody.Should().Contain("Laura · Plataforma");
     }
 
     [Fact]
@@ -326,7 +326,8 @@ public sealed class ProcedureMessageEmailDispatchTests
         sent.BccEmails.Should().BeEmpty();
         sent.Subject.Should().StartWith("[FLIT]");
         sent.HtmlBody.Should().Contain($"{PlatformBase}/admin/transit-offices/{GOfficeId:D}/client-procedures?procedureId={GProcId:D}&amp;hilo=gestor-organismo");
-        sent.HtmlBody.Should().Contain("Laura (Gestiones SAS)");
+        // Respaldo documentado: fila sin author_entity_name ⇒ razón social del tenant del trámite.
+        sent.HtmlBody.Should().Contain("Laura · Gestiones SAS");
         await channels.DidNotReceiveWithAnyArgs().ResolveAsync(default, TestContext.Current.CancellationToken);
         await urls.DidNotReceiveWithAnyArgs().ForTenantAsync(default, default!, TestContext.Current.CancellationToken);
     }
@@ -437,6 +438,128 @@ public sealed class ProcedureMessageEmailDispatchTests
         entry.Message.Should().NotContain("@");
     }
 
+    // ---------- Tramo de corrección #15075/#15080: hilo y entidad de la fila, CR-1, CR-2 ----------
+
+    [Fact]
+    public async Task Dispatcher_HiloYEntidadSalenDeLaFila_NoSeDeducen()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        // Fila sin hilo (vacío): el despachador no lo deduce de (autor, destinatario) ⇒ enlace sin «hilo».
+        await SeedGestorDispatchAsync(db, ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor, "[\"gestor@empresa.co\"]",
+            thread: string.Empty, authorEntityName: "Organismo de la fila");
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, PlatformBase);
+        await NewDispatcher(db, sender, channels, themes, urls, PlatformBase).RunAsync(ct);
+
+        var sent = SingleSent(sender);
+        sent.HtmlBody.Should().Contain($"href=\"{PlatformBase}/tramites/{GProcId:D}\"");
+        sent.HtmlBody.Should().NotContain("hilo=");
+        sent.HtmlBody.Should().Contain("Laura · Organismo de la fila");
+    }
+
+    [Fact]
+    public async Task Dispatcher_AutorGestor_EntidadDeLaFila_NoConsultaRazonSocial()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        await SeedGestorDispatchAsync(db, ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.Ot, "[\"ot1@gov.co\"]",
+            authorEntityName: "Empresa de la fila");
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, PlatformBase);
+        await NewDispatcher(db, sender, channels, themes, urls, PlatformBase).RunAsync(ct);
+
+        var sent = SingleSent(sender);
+        sent.HtmlBody.Should().Contain("Laura · Empresa de la fila");
+        sent.HtmlBody.Should().NotContain("Gestiones SAS");
+        sent.HtmlBody.Should().Contain("hilo=gestor-organismo");
+    }
+
+    [Fact]
+    public async Task Gestor_FalloAlResolverCanal_RazonErrorComposicion_NoSmtp_SinPii()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        var id = await SeedGestorDispatchAsync(db, ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor, "[\"gestor@empresa.co\"]");
+        var clock = new MutableClock(DateTimeOffset.UtcNow);
+        var logger = new CapturingLogger<ProcedureMessageEmailDispatcher>();
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, PlatformBase);
+        channels.ResolveAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns<NotificationChannel>(_ => throw new InvalidOperationException("tenant gestor@empresa.co Laura"));
+
+        var summary = await NewDispatcher(db, sender, channels, themes, urls, PlatformBase, clock: clock, logger: logger).RunAsync(ct);
+
+        summary.Retried.Should().Be(1);
+        await sender.DidNotReceiveWithAnyArgs().SendAsync(default!, TestContext.Current.CancellationToken);
+        var row = await db.ProcedureMessageEmailDispatches.AsNoTracking().SingleAsync(x => x.Id == id, ct);
+        row.Status.Should().Be(ProcedureMessageDispatchStatus.Fallido);
+        row.FailureReason.Should().Be("error_composicion");
+        row.FailureReason.Should().NotContain(ProcedureMessageFailureReasons.ErrorEnvioSmtp);
+        row.Attempts.Should().Be(1);
+        row.NextAttemptAt.Should().Be(clock.GetUtcNow().AddMinutes(1));
+        foreach (var entry in logger.Entries)
+        {
+            entry.Message.Should().NotContain("@").And.NotContain("Laura");
+            entry.Exception.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task Dispatcher_AutorDesconocido_FalloDeComposicion_RazonErrorComposicion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        var id = await SeedGestorDispatchAsync(db, "OTRO", ProcedureMessageAuthorSide.Ot, "[\"ot1@gov.co\"]",
+            thread: ProcedureMessageThread.GestorOrganismo);
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, PlatformBase);
+        await NewDispatcher(db, sender, channels, themes, urls, PlatformBase, maxAttempts: 1).RunAsync(ct);
+
+        var row = await db.ProcedureMessageEmailDispatches.AsNoTracking().SingleAsync(x => x.Id == id, ct);
+        row.Status.Should().Be(ProcedureMessageDispatchStatus.Fallido);
+        row.FailureReason.Should().Be("error_composicion");
+        row.NextAttemptAt.Should().BeNull("terminal con maxAttempts=1");
+    }
+
+    [Theory]
+    [InlineData("http://dev.flitsas.online")]
+    [InlineData("")]
+    public async Task Gestor_RespaldoPublicBaseUrlNoHttps_CorreoSinBoton(string resolved)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        await SeedGestorDispatchAsync(db, ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor, "[\"gestor@empresa.co\"]");
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, resolved);
+        await NewDispatcher(db, sender, channels, themes, urls, "http://dev.flitsas.online").RunAsync(ct);
+
+        var sent = SingleSent(sender);
+        sent.HtmlBody.Should().NotContain("href=");
+    }
+
+    [Fact]
+    public async Task Ot_PublicBaseUrlHttp_ConservaEnlace_SinCambio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        await SeedGestorDispatchAsync(db, ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.Ot, "[\"ot1@gov.co\"]");
+
+        var (sender, channels, themes, urls) = Mocks(NotificationChannel.FlitSmtp, EmailTheme.Flit, PlatformBase);
+        await NewDispatcher(db, sender, channels, themes, urls, "http://dev.flitsas.online").RunAsync(ct);
+
+        SingleSent(sender).HtmlBody.Should().Contain("href=\"http://dev.flitsas.online/admin/transit-offices/");
+    }
+
+    /// <summary>Hilo que escribe el repositorio al publicar (diseño §3.1); los tests lo fijan en la fila.</summary>
+    private static string ThreadOf(string authorSide, string recipientSide) => (authorSide, recipientSide) switch
+    {
+        (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.SuperAdmin) or (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Ot) => ProcedureMessageThread.OrganismoPlataforma,
+        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.Ot) or (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorOrganismo,
+        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.SuperAdmin) or (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorPlataforma,
+        _ => string.Empty,
+    };
+
     private static (IEmailSender Sender, INotificationChannelResolver Channels, IEmailThemeResolver Themes, INetworkUrlBaseResolver Urls) Mocks(
         NotificationChannel channel, EmailTheme theme, string resolvedBase)
     {
@@ -483,7 +606,9 @@ public sealed class ProcedureMessageEmailDispatchTests
         string authorSide,
         string recipientSide,
         string recipientsJson,
-        string status = ProcedureMessageDispatchStatus.Pendiente)
+        string status = ProcedureMessageDispatchStatus.Pendiente,
+        string? thread = null,
+        string? authorEntityName = null)
     {
         var now = DateTimeOffset.UtcNow;
         if (!await db.ProcedureInstances.AnyAsync(p => p.Id == GProcId, TestContext.Current.CancellationToken))
@@ -508,6 +633,7 @@ public sealed class ProcedureMessageEmailDispatchTests
         {
             Id = messageId, TenantId = GTenantId, ProcedureInstanceId = GProcId, AuthorSide = authorSide,
             AuthorUserId = Guid.NewGuid(), AuthorDisplayName = "Laura", Body = "Revisar poder", CreatedAt = now, UpdatedAt = now,
+            Thread = thread ?? ThreadOf(authorSide, recipientSide), AuthorEntityName = authorEntityName,
         });
 
         var dispatchId = Guid.NewGuid();
