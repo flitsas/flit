@@ -198,7 +198,7 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
         (await CorteAsync()).Should().Be(adelante);
 
-        // El SuperAdmin (que solo mira, con ?empresa=) ve lo que saldría en el próximo envío: la vista previa toma el corte de la
+        // El SuperAdmin (con ?empresa=) ve lo que saldría en el próximo envío: la vista previa toma el corte de la
         // programación aunque no sea suya. Sin el corte vería las filas de los últimos 7 días; con él, ninguna.
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.ReportesConsultas, Permisos.ReportesProgramar], SuperAdmin: true));
         var vista = await (await super.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa?empresa={empresa}", new { id, consultaId = consulta, adjuntarExcel = false }, Ct))

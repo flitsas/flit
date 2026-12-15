@@ -9,10 +9,15 @@ namespace Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 /// Los envíos que el SuperAdmin de FLIT arma y programa POR una empresa (Renting, Mobilize…). Su dueño
 /// (<c>creado_por</c>) es el SuperAdmin, que no es usuario de la empresa: el trabajo programado no puede pedirle a Identidad
 /// que «siga en la empresa». Como no hay columna para marcarlo (sin migración nueva), la marca queda en la AUDITORÍA de la
-/// propia programación: cada vez que se crea o edita queda una fila con el cambio <c>por_superadmin</c>.
+/// propia programación: cada vez que se crea o edita queda una fila con el cambio <c>por_superadmin</c>, en el MISMO guardado que
+/// la programación (nunca un envío de FLIT sin su marca).
 ///
-/// <para>Un envío es «de FLIT» cuando la última fila de crear/editar hecha por su dueño actual dice <c>por_superadmin</c>. Si
-/// luego lo edita un usuario de la empresa, el dueño pasa a ser ese usuario y el envío deja de serlo.</para>
+/// <para>Un envío es «de FLIT» cuando la última fila de crear/editar hecha por su dueño actual dice <c>por_superadmin</c>. Editarlo
+/// NO cambia su dueño (<c>creado_por</c>): si lo edita el SuperAdmin un envío de un usuario de la empresa, sigue siendo de ese
+/// usuario y no pasa a ser «de FLIT».</para>
+///
+/// <para><b>Quién los gestiona:</b> los envíos de un usuario los ve y opera solo ese usuario; el SuperAdmin, con la empresa elegida,
+/// los de toda la empresa. Un usuario de la empresa NO ve ni manda los que armó FLIT (404): los gestiona solo FLIT.</para>
 /// </summary>
 public static class ProgramacionesDeFlit
 {
@@ -59,7 +64,10 @@ public static class ProgramacionesDeFlit
         return resultado;
     }
 
-    /// <summary>«Programado por»: nada si lo programó quien mira; «FLIT» si fue el SuperAdmin; si no, el nombre (o el correo) de quien lo hizo.</summary>
+    /// <summary>
+    /// «Programado por»: nada si lo programó quien mira; si no, el nombre (o el correo) de quien lo hizo. Solo se llega a un envío
+    /// ajeno siendo SuperAdmin (un usuario de la empresa ve únicamente los suyos), así que es lo que ve FLIT de los envíos de la empresa.
+    /// </summary>
     public static string? ProgramadoPor(ConsultaProgramada p, Guid quienMira, (bool PorFlit, string? Nombre) origen) =>
-        p.CreadoPor == quienMira ? null : origen.PorFlit ? "FLIT" : origen.Nombre;
+        p.CreadoPor == quienMira ? null : origen.Nombre;
 }
