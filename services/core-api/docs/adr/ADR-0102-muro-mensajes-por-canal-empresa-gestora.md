@@ -108,11 +108,22 @@ A cambio, el ADR exige:
 - El POST del gestor queda limitado por usuario (429), un cambio de comportamiento menor y deliberado contra el envío masivo de correo.
 
 ### Cambios operacionales
-- DDL `220-Epica14775-muro-hilos-gestor.sql` y migración `20261215090000_Epica14775_MuroHilosGestor`. El `Down` borra los mensajes de los canales nuevos (destructivo, documentado).
+- DDL `220-Epica14775-muro-hilos-gestor.sql` y migración `20261215022148_Epica14775_MuroHilosGestor`. El `Down` borra los mensajes de los canales nuevos (destructivo, documentado; ver la nota operativa en «Riesgos aceptados»).
 - `recipients` del despacho pasa a `@pii:high`.
 - La configuración opcional `ProcedureMessages:GestorPostsPerUserPerMinute` vale 10 por defecto. El limitador vive en memoria por réplica.
 - Sin servicios nuevos ni variables obligatorias.
 - Retención de mensajes y auditoría: pendiente de definir por el Líder Técnico (SP-21).
+
+### Riesgos aceptados
+
+Registrados tras la revisión de código y la de seguridad (fase 3) de la ola, 2026-12-15:
+
+- **Rate limit en memoria por réplica (SF-2).** El tope de 10 POST por minuto y usuario (`muro-mensajes-gestor`) vive en memoria de cada réplica de `Flit.Api`. Con N réplicas el tope efectivo es N×10 por minuto, y se reinicia con cada despliegue. No hay tope horario (60/h) ni partición por trámite. Se acepta como freno anti-abuso del correo; un contador distribuido queda para cuando haya más de una réplica en PDN.
+- **El cupo se consume antes de autorizar (CR-2 / SF-2).** El filtro del limitador corre antes del handler, así que una petición que después responde 403 o 404 (otro tenant, trámite inexistente, hilo no visible) también gasta un permiso del usuario. Solo afecta al propio usuario autenticado: no abre una vía para agotar el cupo de otro.
+- **`counterpartHasRecipients` visible al gestor (SF-4).** El gestor recibe el booleano «la contraparte tiene destinatarios configurados» (nota S-a del contrato), que solo es `true` en hilos donde puede publicar. El conteo (`counterpartRecipientsCount`) sale solo al Super Admin. Es un desvío aceptado de SP-11: el booleano no revela correos ni cantidades y permite avisar al gestor de que su mensaje no generará correo.
+- **Tope de 20 ediciones por mensaje (SP-19).** Cuando un mensaje ya tiene 20 revisiones, el siguiente `PATCH` (rutas del gestor, OT y Super Admin) responde `422 { code: "limite_revisiones_excedido", error: "Este mensaje alcanzó el límite de ediciones; publica uno nuevo." }` y no crea revisión. El tope está fijo en código (`ProcedureMessageLimits.MaxRevisionsPerMessage`), no es configurable.
+- **Nota operativa: el `Down` de `20261215022148_Epica14775_MuroHilosGestor` borra los mensajes de los hilos `gestor-organismo` y `gestor-plataforma`** (y todo mensaje con `author_side = 'GESTOR'`), además de los despachos con destinatario `GESTOR`, antes de restaurar los CHECK de dos lados y quitar la columna `thread`. Revertir la migración en un ambiente con uso real pierde esos mensajes: respaldar antes.
+- **Retención pendiente (D-sec-2 / SP-21).** La política de retención de mensajes, revisiones, despachos y auditoría la define el Líder Técnico. Mientras no exista, la capa de Habeas Data (Ley 1581) queda condicionada.
 
 ## ADRs relacionados
 
