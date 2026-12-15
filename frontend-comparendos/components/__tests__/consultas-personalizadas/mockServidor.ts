@@ -78,7 +78,7 @@ export const DE_FABRICA_REPORTE: SavedQuery = {
   nombre: "Reporte de comparendos",
   descripcion: "Nuevos o con cambio de estado desde el último envío",
   deFabrica: true,
-  definition: { fechas: { campo: "imposicion", preset: "anio_actual" }, condiciones: [], columnas: ["numero", "placa", "etapaSimit"] },
+  definition: { fechas: { campo: "ultimo_cambio", preset: "ultimos_30" }, condiciones: [], columnas: ["numero", "placa", "etapaSimit"] },
   createdAt: AHORA,
   updatedAt: null,
 };
