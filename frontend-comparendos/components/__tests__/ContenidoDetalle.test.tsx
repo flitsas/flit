@@ -567,6 +567,18 @@ describe("Frente 4: qué conviene hacer", () => {
     expect(document.getElementById("detalle-cambio")!.querySelector("[data-resaltado='si']")).not.toBeNull();
   });
 
+  it("la línea de tiempo etiqueta los dos eventos del DP automático con su texto, no con el nombre interno", async () => {
+    conSesion([]);
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: `d-${id}`, datos: null, relacionadoTipo: null, relacionadoId: null });
+    servir(detalle, [ev("1", "DpAutomaticoOmitido"), ev("2", "DpEnviandoSinReaccion")]);
+    montar();
+    const linea = await screen.findByTestId("detalle-timeline");
+    expect(await within(linea).findByText("DP automático omitido", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).getByText("DP sin confirmación de envío", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).queryByText("DpAutomaticoOmitido")).toBeNull();
+    expect(within(linea).queryByText("DpEnviandoSinReaccion")).toBeNull();
+  });
+
   it("al día no lleva botón; sin siguientePaso (servidor viejo) no hay tarjeta", async () => {
     conSesion([]);
     servir({ ...detalle, siguientePaso: { codigo: "SinPendientes", texto: "Sin acciones pendientes", seccion: "Ninguna", urgencia: "AlDia", dias: null, fecha: null } });
