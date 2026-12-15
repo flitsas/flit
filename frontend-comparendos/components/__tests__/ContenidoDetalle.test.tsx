@@ -199,7 +199,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     montar();
     await screen.findByText("evento 7");
     expect(screen.queryByText("evento 8")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Ver los 11 eventos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver todo (11 eventos)" }));
     expect(screen.getByText("evento 10")).toBeInTheDocument();
   });
 

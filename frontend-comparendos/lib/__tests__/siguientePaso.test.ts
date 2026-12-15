@@ -5,7 +5,7 @@ import type { DetalleComparendo, EventoTimeline } from "@/lib/tipos";
 
 const caps = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: false, reportes: false };
 const ses = (permisos: string[], c = caps) => ({ usuario: { id: "u", email: "e", esSuperAdmin: false }, permisos, empresa: { id: "e", nombre: null, capacidades: c } });
-const ev = (id: string, tipo: string, descripcion = "x") => ({ id, tipo, descripcion }) as EventoTimeline;
+const ev = (id: string, tipo: string, descripcion = "x", relacionadoId: string | null = null) => ({ id, tipo, descripcion, relacionadoId }) as EventoTimeline;
 const fmt = (v: string | null | undefined) => `<${v}>`;
 
 describe("botonDelPaso", () => {
@@ -37,6 +37,7 @@ describe("agruparEventos", () => {
     const g = agruparEventos([ev("1", "DatosActualizados"), ev("2", "DatosActualizados"), ev("3", "DpEnviado"), ev("4", "DatosActualizados")]);
     expect(g.map((x) => x.eventos.length)).toEqual([2, 1, 1]);
     expect(agruparEventos([ev("1", "ComunicacionEstado", "Entregado"), ev("2", "ComunicacionEstado", "Rebotado")]).length).toBe(2);
+    expect(agruparEventos([ev("1", "ComunicacionEstado", "Abierto", "m1"), ev("2", "ComunicacionEstado", "Abierto", "m2")]).length).toBe(2);
     expect(agruparEventos([ev("1", "DpEnviado"), ev("2", "DpEnviado")]).length).toBe(2);
   });
 });
