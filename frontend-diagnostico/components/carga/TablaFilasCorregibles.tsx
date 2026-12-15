@@ -3,7 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { TablaEditable, type ColumnaEditable, type EstadoFilaControlado } from "@flit/ui/TablaEditable";
-import { ERRORES_CARGA, ERRORES_DE_DOCUMENTO, accesoNegado, validarFilas, type ErrorFila, type FilaCapturada, type FilaResumen } from "@/lib/carga/api";
+import {
+  ERRORES_CARGA,
+  ERRORES_DE_DOCUMENTO,
+  accesoNegado,
+  previsualizarValidarFilas,
+  validarFilas,
+  type ErrorFila,
+  type FilaCapturada,
+  type FilaResumen,
+} from "@/lib/carga/api";
+import type { CabeceraEntrada } from "@/lib/diagnosticos/api";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { validarIdentificador, validarLongitudIdentificador } from "@/lib/validation/fieldRules";
 import { AYUDA_CLS, BOTON_SECUNDARIO_CLS, CAMPO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
@@ -12,7 +22,10 @@ import { DocumentoDeclarado } from "@/components/comun/DocumentoDeclarado";
 import { CONTENEDOR_TABLA_CLS } from "@/components/tablero/vistasDetalle/comun";
 
 export interface TablaFilasCorregiblesProps {
-  diagnosticoId: string;
+  /** Con cabecera ya creada (flujo clásico). */
+  diagnosticoId?: string;
+  /** Sin cabecera persistida: revalida con POST /carga/previsualizar/validar-filas (HU #14872 H-07a). */
+  cabeceraPreview?: CabeceraEntrada;
   /** Filas erróneas del análisis: siguen en la tabla aunque pasen a válidas, para ver el cambio. */
   filas: FilaResumen[];
   /**
@@ -123,6 +136,7 @@ const mensajes = (errores: ErrorFila[], campos: readonly ErrorFila["campo"][]) =
  */
 export function TablaFilasCorregibles({
   diagnosticoId,
+  cabeceraPreview,
   filas,
   puedeContinuar = true,
   onFilaRevalidada,
@@ -174,7 +188,10 @@ export function TablaFilasCorregibles({
     const capturada = capturadaDe(edicion);
     actualizar(n, (e) => ({ ...e, revalidando: true, errorServidor: null }));
     try {
-      const resumen = await validarFilas(diagnosticoId, [capturada], controller.signal);
+      const resumen =
+        cabeceraPreview !== undefined
+          ? await previsualizarValidarFilas(cabeceraPreview, [capturada], controller.signal)
+          : await validarFilas(diagnosticoId!, [capturada], controller.signal);
       if (controller.signal.aborted) return;
       const nueva = resumen.filas.find((f) => f.fila === n) ?? resumen.filas[0];
       if (!nueva) return;

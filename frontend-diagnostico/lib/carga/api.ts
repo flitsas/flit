@@ -5,6 +5,7 @@
 // confirmación reenvía el MISMO archivo (decisión «Reenviar el archivo»), el único que trae el documento completo.
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Fuente } from "@/lib/configuracion";
+import type { CabeceraEntrada } from "@/lib/diagnosticos/api";
 
 export type TipoIdentificadorVehiculo =
   | "PLACA_CARRO"
@@ -115,6 +116,23 @@ export function analizarCarga(id: string, archivo: File, signal?: AbortSignal): 
   return apiFetch<ResumenValidacion>(`/diagnosticos/${encodeURIComponent(id)}/carga`, { method: "POST", body: cuerpo, signal });
 }
 
+/** POST /carga/previsualizar: analiza sin crear cabecera (HU #14872 H-07a). */
+export function previsualizarCarga(cabecera: CabeceraEntrada, archivo: File, signal?: AbortSignal): Promise<ResumenValidacion> {
+  const cuerpo = new FormData();
+  cuerpo.append("archivo", archivo, archivo.name);
+  cuerpo.append("cabecera", JSON.stringify(cabecera));
+  return apiFetch<ResumenValidacion>("/carga/previsualizar", { method: "POST", body: cuerpo, signal });
+}
+
+/** POST /carga/previsualizar/validar-filas: revalida filas sin cabecera persistida. */
+export function previsualizarValidarFilas(
+  cabecera: CabeceraEntrada,
+  filas: FilaCapturada[],
+  signal?: AbortSignal,
+): Promise<ResumenValidacion> {
+  return apiFetch<ResumenValidacion>("/carga/previsualizar/validar-filas", { method: "POST", body: { cabecera, filas }, signal });
+}
+
 /** POST /diagnosticos/{id}/carga/validar-filas: revalida filas corregidas con el mismo análisis; no persiste. */
 export function validarFilas(id: string, filas: FilaCapturada[], signal?: AbortSignal): Promise<ResumenValidacion> {
   return apiFetch<ResumenValidacion>(`/diagnosticos/${encodeURIComponent(id)}/carga/validar-filas`, { method: "POST", body: { filas }, signal });
@@ -155,6 +173,7 @@ export const ERRORES_CARGA: Readonly<Record<string, string>> = {
     "No se pudo leer el archivo: si es .xlsx, ábrelo en Excel y guárdalo de nuevo como .xlsx; si es .csv, guárdalo como «CSV UTF-8». Luego vuelve a subirlo.",
   FORMATO_XLS_NO_ADMITIDO: "El formato .xls no se admite: guarda el archivo como .xlsx y vuelve a subirlo.",
   ARCHIVO_REQUERIDO: "Adjunta el archivo de carga (.xlsx o .csv).",
+  CABECERA_REQUERIDA: "Faltan los parámetros del diagnóstico para analizar el archivo.",
   COLUMNA_REQUERIDA: "El archivo no tiene la columna Identificador_Vehiculo en la primera fila: usa la plantilla.",
   SIN_VALIDOS: "No hay ningún vehículo válido para confirmar: corrige los identificadores o carga otro archivo.",
   LIMITE_SUPERADO: "Los vehículos válidos superan el límite por lote de tu contrato: divide el lote o retira vehículos.",

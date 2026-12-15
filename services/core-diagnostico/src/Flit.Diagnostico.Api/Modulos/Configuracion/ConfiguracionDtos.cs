@@ -6,8 +6,8 @@ namespace Flit.Diagnostico.Api.Modulos.Configuracion;
 
 /// <summary>
 /// <c>GET/PUT /configuracion</c> (HU #13741, plan §6.1): los dos niveles de la compañía del token. El contractual va marcado
-/// de solo lectura. Nunca trae <c>redaccion_ia_suspendida</c> ni el autor de los cambios contractuales (un usuario del
-/// backoffice FLIT). Los valores son los códigos de la base (<c>RUNT</c>, <c>EMPRESA</c>, <c>NO_MOSTRAR</c>).
+/// de solo lectura. Nunca trae <c>redaccion_ia_suspendida</c>. Trae el historial reciente del contrato con el autor de
+/// cada cambio (HU #14872 H-03). Los valores son los códigos de la base (<c>RUNT</c>, <c>EMPRESA</c>, <c>NO_MOSTRAR</c>).
 /// <c>fuentes_disponibles</c> (HU #13863) son las que hoy se pueden habilitar y pedir, en el orden del enum, con la misma regla
 /// del 422 <c>FUENTE_NO_DISPONIBLE</c> (<see cref="Consultas.FuentesDisponibles.Todas"/>).
 /// </summary>
@@ -17,13 +17,14 @@ public sealed record ConfiguracionDto(
     [property: JsonPropertyName("operacion")] NivelOperativoDto Operacion,
     [property: JsonPropertyName("fuentes_disponibles")] IReadOnlyList<string> FuentesDisponibles)
 {
-    public static ConfiguracionDto De(ConfiguracionEmpresa c, IEnumerable<Fuente> disponibles)
+    public static ConfiguracionDto De(ConfiguracionEmpresa c, IEnumerable<Fuente> disponibles, IReadOnlyList<CambioContratoDto> cambios)
     {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(disponibles);
+        ArgumentNullException.ThrowIfNull(cambios);
         return new(
             c.TenantId,
-            new NivelContractualDto(true, Codigos.De(c.FuentesHabilitadas), c.LimiteVehiculosLote, c.ContratoActualizadoEn),
+            new NivelContractualDto(true, Codigos.De(c.FuentesHabilitadas), c.LimiteVehiculosLote, c.ContratoActualizadoEn, cambios),
             new NivelOperativoDto(
                 CodigosDeEnum.Codigo(c.VisibilidadUsuario), Codigos.De(c.FuentesPorDefecto), CodigosDeEnum.Codigo(c.EstimadoConsultas),
                 c.OperativaActualizadaPor, c.OperativaActualizadaEn),
@@ -36,7 +37,8 @@ public sealed record NivelContractualDto(
     [property: JsonPropertyName("solo_lectura")] bool SoloLectura,
     [property: JsonPropertyName("fuentes_habilitadas")] IReadOnlyList<string> FuentesHabilitadas,
     [property: JsonPropertyName("limite_vehiculos_lote")] int LimiteVehiculosLote,
-    [property: JsonPropertyName("actualizado_en")] DateTimeOffset? ActualizadoEn);
+    [property: JsonPropertyName("actualizado_en")] DateTimeOffset? ActualizadoEn,
+    [property: JsonPropertyName("cambios")] IReadOnlyList<CambioContratoDto> Cambios);
 
 /// <summary>Nivel operativo: lo edita el admin de la compañía.</summary>
 public sealed record NivelOperativoDto(
@@ -79,7 +81,8 @@ public sealed record CambioContratoDto(
     [property: JsonPropertyName("campo")] string Campo,
     [property: JsonPropertyName("valor_anterior")] string? ValorAnterior,
     [property: JsonPropertyName("valor_nuevo")] string ValorNuevo,
-    [property: JsonPropertyName("fecha")] DateTimeOffset Fecha);
+    [property: JsonPropertyName("fecha")] DateTimeOffset Fecha,
+    [property: JsonPropertyName("usuario")] string Usuario);
 
 /// <summary>Códigos de la base de una lista de fuentes.</summary>
 internal static class Codigos

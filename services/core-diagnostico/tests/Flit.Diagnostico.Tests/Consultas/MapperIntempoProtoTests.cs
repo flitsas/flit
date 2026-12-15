@@ -206,18 +206,18 @@ public sealed class MapperIntempoProtoTests
         Propiedades(typeof(VehiculoRunt), []).Should().NotContain(n => prohibidas.Any(x => n.Contains(x, StringComparison.OrdinalIgnoreCase)));
     }
 
-    // AC3 (F10-C10, G3=a) — vehículo no registrado: ESTADO_NO_OK definitivo con mensaje fijo.
+    // AC3 (F10-C10, G3=a; HU #14872 H-08) — vehículo no registrado: VEHICULO_NO_REGISTRADO definitivo con mensaje fijo.
     [Fact]
-    public void No_encontrado_es_ESTADO_NO_OK_definitivo_con_mensaje_fijo()
+    public void No_encontrado_es_VEHICULO_NO_REGISTRADO_definitivo_con_mensaje_fijo()
     {
         var resultado = MapperIntempo.MapearJson(
             """{"proveedor":"intempo","resultado":"RESULTADO_RUNT_INTEMPO_NO_ENCONTRADO","httpStatus":404,"duracionMs":80}""", Servicio);
 
         resultado.Vehiculo.Should().BeNull();
-        resultado.Error.Should().Be(TipoErrorDiagnostico.EstadoNoOk);
+        resultado.Error.Should().Be(TipoErrorDiagnostico.VehiculoNoRegistrado);
         resultado.EsTransitorio.Should().BeFalse("no se reintenta lo que el RUNT no registra");
         resultado.Mensaje.Should().Be("El RUNT no registra el vehículo consultado.").And.Be(MapperIntempo.MensajeNoEncontrado);
-        TipoErrorFuenteCodigos.Codigo(resultado.Error!.Value).Should().Be("ESTADO_NO_OK");
+        TipoErrorFuenteCodigos.Codigo(resultado.Error!.Value).Should().Be("VEHICULO_NO_REGISTRADO");
     }
 
     // AC3 (F10-C10) — errores tipados de core-consultas: HTTP 5xx (o sin status) transitorio, 4xx ESTADO_NO_OK; nunca se copia
@@ -305,8 +305,8 @@ public sealed class MapperIntempoProtoTests
         }
     }
 
-    // AC3 (F10-C10) — la celda RUNT guarda el código del mapa explícito (HTTP_5XX, AUTENTICACION, ESTADO_NO_OK), no el de
-    // CodigosDeEnum. Sin reintentos para que el transitorio quede en ERROR al primer intento. PostgreSQL real.
+    // AC3 (F10-C10) — la celda RUNT guarda el código del mapa explícito (HTTP_5XX, AUTENTICACION, VEHICULO_NO_REGISTRADO desde
+    // HU #14872 H-08), no el de CodigosDeEnum. Sin reintentos para que el transitorio quede en ERROR al primer intento. PostgreSQL real.
     [Fact]
     public async Task Celda_RUNT_guarda_el_codigo_del_mapa_explicito()
     {
@@ -332,7 +332,7 @@ public sealed class MapperIntempoProtoTests
         {
             ["TST511"] = (EstadoCelda.Error, "HTTP_5XX"),
             ["TST512"] = (EstadoCelda.Error, "AUTENTICACION"),
-            ["TST513"] = (EstadoCelda.Error, "ESTADO_NO_OK"),
+            ["TST513"] = (EstadoCelda.Error, "VEHICULO_NO_REGISTRADO"),
         });
         codigos.Values.Select(v => v.TipoError).Should().OnlyContain(c => ClasificadorErrores.EsConocido(c));
     }

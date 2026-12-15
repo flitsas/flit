@@ -90,6 +90,8 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/tipos-tramite => diagnostico.diagnosticos.crear",
         "GET /api/v1/diagnostico/usuarios/ => diagnostico.usuarios.gestionar",
         "GET /api/v1/diagnostico/vehiculos => diagnostico.diagnosticos.ver",
+        "POST /api/v1/diagnostico/carga/previsualizar => diagnostico.diagnosticos.crear",
+        "POST /api/v1/diagnostico/carga/previsualizar/validar-filas => diagnostico.diagnosticos.crear",
         "POST /api/v1/diagnostico/configuracion/contactos-impuesto => diagnostico.configuracion.editar",
         "POST /api/v1/diagnostico/consultas/{cid:guid}/reprocesar => diagnostico.consultas.reprocesar",
         "POST /api/v1/diagnostico/diagnosticos => diagnostico.diagnosticos.crear",

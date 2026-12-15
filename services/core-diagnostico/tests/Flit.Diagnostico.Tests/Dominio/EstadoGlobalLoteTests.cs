@@ -32,8 +32,8 @@ public sealed class EstadoGlobalLoteTests
         // todo verde o NA → COMPLETADO (AC3)
         { EstadoDiagnostico.EnProceso, [V, N, V], false, EstadoDiagnostico.Completado },
         { EstadoDiagnostico.EnProceso, [N], false, EstadoDiagnostico.Completado },
-        // ERROR sin cierre → EN_PROCESO (el lote no se cierra solo)
-        { EstadoDiagnostico.EnProceso, [V, E, N], false, EstadoDiagnostico.EnProceso },
+        // ERROR sin pendientes → INCOMPLETO (HU #14872)
+        { EstadoDiagnostico.EnProceso, [V, E, N], false, EstadoDiagnostico.Incompleto },
         // cierre con ERROR → INCOMPLETO (AC4); el cierre no adelanta lo pendiente
         { EstadoDiagnostico.EnProceso, [V, E], true, EstadoDiagnostico.Incompleto },
         { EstadoDiagnostico.EnProceso, [P, E], true, EstadoDiagnostico.EnProceso },
@@ -70,7 +70,7 @@ public sealed class EstadoGlobalLoteTests
     [Theory]
     [InlineData(new[] { V, N }, true)]
     [InlineData(new[] { V }, true)]
-    [InlineData(new[] { V, E }, false)]
+    [InlineData(new[] { V, E }, true)]
     [InlineData(new[] { V, P }, false)]
     [InlineData(new[] { C }, false)]
     [InlineData(new EstadoCelda[0], false)]
@@ -83,7 +83,7 @@ public sealed class EstadoGlobalLoteTests
     {
         TransicionesLote.Permitida(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Completado, DisparadorEstado.Auto).Should().BeTrue();
         TransicionesLote.Permitida(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.CierrePanel).Should().BeTrue();
-        TransicionesLote.Permitida(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.Auto).Should().BeFalse("el lote con ERROR no se cierra solo");
+        TransicionesLote.Permitida(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.Auto).Should().BeTrue("el lote con ERROR y sin pendientes pasa a INCOMPLETO");
         TransicionesLote.Permitida(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Completado, DisparadorEstado.CierrePanel).Should().BeFalse();
     }
 }

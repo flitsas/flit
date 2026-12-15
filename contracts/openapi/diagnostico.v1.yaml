@@ -900,6 +900,69 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorRegla"
 
+  /api/v1/diagnostico/carga/previsualizar:
+    post:
+      tags: [Carga]
+      operationId: previsualizarCargaDiagnostico
+      summary: Analiza el archivo sin cabecera persistida
+      description: >
+        Permiso diagnostico.diagnosticos.crear (HU #14872 H-07a). Multipart con campo «archivo» y «cabecera» (JSON de
+        CabeceraEntrada con al menos alcance). Mismas reglas que POST /diagnosticos/{id}/carga; no crea fila en
+        diagnosticos.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo, cabecera]
+              properties:
+                archivo:
+                  type: string
+                  format: binary
+                cabecera:
+                  type: string
+                  description: JSON de CabeceraEntrada.
+      responses:
+        "200":
+          description: Mismo ResumenValidacion que la carga con id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumenValidacion"
+        "422":
+          description: Cabecera inválida (`code` = CABECERA_REQUERIDA) o reglas de archivo.
+
+  /api/v1/diagnostico/carga/previsualizar/validar-filas:
+    post:
+      tags: [Carga]
+      operationId: previsualizarValidarFilasCargaDiagnostico
+      summary: Revalida filas sin cabecera persistida
+      description: >
+        Permiso diagnostico.diagnosticos.crear (HU #14872 H-07a). Cuerpo con cabecera y filas; mismo resumen que
+        POST /diagnosticos/{id}/carga/validar-filas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cabecera, filas]
+              properties:
+                cabecera:
+                  $ref: "#/components/schemas/CabeceraEntrada"
+                filas:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/FilaCapturada"
+      responses:
+        "200":
+          description: ResumenValidacion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumenValidacion"
+
   /api/v1/diagnostico/diagnosticos/{id}/carga:
     parameters:
       - name: id

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Saneamiento;
 using Flit.Diagnostico.Tests.Aislamiento;
 using Flit.Diagnostico.Tests.Api;
@@ -27,7 +28,7 @@ public sealed class GrillaSaneamientoTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
         var empresa = DosEmpresas.En(api).A;
-        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SAN301", "SAN302", "SAN303", "SAN304", "SAN305"], ct, abiertas: ["SAN302"]);
+        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SAN301", "SAN302", "SAN303", "SAN304", "SAN305"], ct, abiertas: ["SAN302"], estadoAbierta: EstadoCelda.Pendiente);
         await SaneamientoDePrueba.SembrarAsync(empresa, lote.Id, lote.Vehiculos[2].Id, EstadoSaneamiento.Solicitado, ct);
         await SaneamientoDePrueba.SembrarAsync(empresa, lote.Id, lote.Vehiculos[3].Id, EstadoSaneamiento.Saneado, ct);
         await SaneamientoDePrueba.SembrarAsync(empresa, lote.Id, lote.Vehiculos[4].Id, EstadoSaneamiento.Anulado, ct);

@@ -68,7 +68,9 @@ internal sealed partial class EmisorDictamen(
 
     /// <summary>
     /// true si el vehículo no estaba terminado con el estado anterior de esta celda y el actual de las hermanas, y sí lo está
-    /// al cambiar solo esta celda.
+    /// al cambiar solo esta celda. Desde HU #14872 una celda en ERROR ya cuenta como terminada; por eso sacar esta celda de
+    /// ERROR (llenado manual o reproceso que la deja COMPLETADO o NA) con el vehículo terminado también emite: el dictamen se
+    /// recalcula con el dato nuevo, como antes del cambio.
     /// </summary>
     public static bool FlancoDeSubida(EstadoCelda estadoAnterior, EstadoCelda estadoNuevo, IReadOnlyList<EstadoCelda> hermanas)
     {
@@ -83,7 +85,9 @@ internal sealed partial class EmisorDictamen(
             despues[i + 1] = hermanas[i];
         }
 
-        return !AvanceVehiculo.Terminado(antes) && AvanceVehiculo.Terminado(despues);
+        if (!AvanceVehiculo.Terminado(despues))
+            return false;
+        return !AvanceVehiculo.Terminado(antes) || (estadoAnterior == EstadoCelda.Error && estadoNuevo != EstadoCelda.Error);
     }
 
     /// <summary>Sin un cierre que cambie una celda no hay flanco. Un vehículo sin celdas no está terminado.</summary>

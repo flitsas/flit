@@ -34,20 +34,16 @@ public static class ComparacionPropietario
         if (declarado is not { } d || Comparable(d.Tipo, d.Numero) is not { } esperado || propietariosRunt.Count == 0)
             return null;
 
-        var todosHomologables = true;
         foreach (var (tipo, numero) in propietariosRunt)
         {
             if (Comparable(tipo, numero) is not { } propietario)
-            {
-                todosHomologables = false;
                 continue;
-            }
 
             if (Coinciden(esperado, propietario))
                 return false;
         }
 
-        return todosHomologables ? true : null;
+        return true;
     }
 
     private static bool Coinciden((string Tipo, string Numero) a, (string Tipo, string Numero) b)
