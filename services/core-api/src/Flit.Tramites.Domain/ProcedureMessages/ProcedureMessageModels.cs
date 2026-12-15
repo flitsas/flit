@@ -33,6 +33,12 @@ public static class ProcedureMessageFailureReasons
 {
     public const string SinDestinatarioConfigurado = "sin_destinatario_configurado";
     public const string ErrorEnvioSmtp = "error_envio_smtp";
+
+    /// <summary>
+    /// HU #15075/#15080 (CR-1): fallo al componer el correo o al resolver canal, tema o dominio de la empresa,
+    /// antes de llegar al proveedor. Sin sufijo ni detalle de la excepción (sin PII, SP-17).
+    /// </summary>
+    public const string ErrorComposicion = "error_composicion";
 }
 
 /// <summary>
