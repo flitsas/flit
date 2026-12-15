@@ -464,6 +464,8 @@ public static class DependencyInjection
         services.AddScoped<UseCases.ProcedureMessages.ListProcedureMessagesHandler>();
         services.AddScoped<UseCases.ProcedureMessages.PublishProcedureMessageHandler>();
         services.AddScoped<UseCases.ProcedureMessages.EditProcedureMessageHandler>();
+        // Épica #14775 (HU #15073/#15079) — acceso al trámite de las rutas del muro del gestor y de la red (paridad con el detalle).
+        services.AddScoped<UseCases.ProcedureMessages.ProcedureMessageTramiteAccess>();
 
         return services;
     }
