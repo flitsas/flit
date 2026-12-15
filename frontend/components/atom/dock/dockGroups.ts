@@ -161,6 +161,7 @@ export const DOCK_ITEM_DESCRIPCION: Record<string, string> = {
   "admin-tipos-tramite": "Qué trámites están activos",
   "admin-confirmacion-runt": "Radicados por confirmar",
   "admin-contingencia-runt": "Proveedor ante una caída",
+  "admin-carga-documentos-ocr": "Lectura OCR y tamaño del zip",
   "admin-runt-persona-overrides": "Substituir respuesta RUNT por persona",
   "admin-mandatos": "Plantillas de mandato",
   "admin-fur": "Formulario único por trámite",

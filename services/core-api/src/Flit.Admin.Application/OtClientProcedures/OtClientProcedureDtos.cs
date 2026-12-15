@@ -128,6 +128,9 @@ public sealed class OtClientProcedureResponse
     /// <c>rechazado</c>; null si no está rechazado o se rechazó sin motivo. Lista y detalle.</summary>
     public string? MotivoRechazo { get; init; }
 
+    /// <summary>Épica #14676 — JSON <c>subsanacionActiva</c>: el trámite admite carga de documentos (misma regla que la carga masiva).</summary>
+    public bool SubsanacionActiva { get; init; }
+
     /// <summary>HU #12791 — vigencia + sello del consolidado del wizard (<c>consolidadoWizard</c>). Aditivo; null en respuestas de acciones.</summary>
     public ConsolidadoVigenciaDto? ConsolidadoWizard { get; init; }
 
@@ -376,6 +379,7 @@ internal static class OtClientProcedureMapper
             RevocationRequestReason = procedure.RevocationRequestReason,
             RevocationDecisionReason = procedure.RevocationDecisionReason,
             MotivoRechazo = procedure.MotivoRechazo,
+            SubsanacionActiva = procedure.SubsanacionActiva,
             ConsolidadoWizard = procedure.ConsolidadoWizard,
             ConsolidadoMaestro = procedure.ConsolidadoMaestro,
             QuipuxRadicadoEn = procedure.QuipuxRadicadoEn,

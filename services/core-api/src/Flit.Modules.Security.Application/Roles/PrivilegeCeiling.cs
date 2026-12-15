@@ -19,7 +19,8 @@ public static class PrivilegeCeiling
     /// </summary>
     public static bool IsSuperAdminOnly(string? slug) =>
         string.Equals(slug, "runt_contingency.manage", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(slug, "identity_rounds.manage", StringComparison.OrdinalIgnoreCase); // configurador global de rondas de identidad
+        || string.Equals(slug, "identity_rounds.manage", StringComparison.OrdinalIgnoreCase) // configurador global de rondas de identidad
+        || string.Equals(slug, "carga_documentos_ocr.manage", StringComparison.OrdinalIgnoreCase); // Épica #14676: OCR y zip de la carga masiva
 
     /// <summary>Permisos que solo gestiona FLIT: ninguna compañía puede ponerlos en un rol propio.</summary>
     public static bool IsPlatformOnly(string slug) =>

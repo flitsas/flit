@@ -102,6 +102,19 @@ public interface IOtClientProcedureRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Total por familia (código en mayúsculas) para las pestañas de la bandeja: MISMO universo, alcance y
+    /// predicado que <see cref="GetBandejaCountersAsync"/> (organismo, clientes del OT y restricción por
+    /// usuario), con el estado y la revocatoria de <paramref name="filter"/> sí aplicados e IGNORANDO
+    /// <see cref="OtClientProcedureFilter.Familia"/>. Una sola consulta agrupada; solo trae las familias que
+    /// tienen filas. <c>null</c> cuando el tenant no resuelve ningún organismo de tránsito.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, int>?> GetBandejaFamilyCountsAsync(
+        Guid otTenantId,
+        OtClientProcedureFilter? filter,
+        Guid? transitOfficeIdOverride = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Variante con override de organismo para SuperAdmin (mismo contrato que
     /// <see cref="ListAsync"/>): si <paramref name="transitOfficeIdOverride"/> viene, el acceso
     /// se resuelve contra esa oficina del catálogo en lugar del perfil OT del tenant.

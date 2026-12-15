@@ -534,6 +534,10 @@ public static class DependencyInjection
         services.AddScoped<Plataforma.RuntContingency.GetRuntContingencyHandler>();
         services.AddScoped<Plataforma.RuntContingency.SaveRuntContingencyHandler>();
 
+        // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva (Super Admin FLIT, permiso carga_documentos_ocr.manage).
+        services.AddScoped<Plataforma.CargaDocumentosOcr.GetCargaDocumentosOcrHandler>();
+        services.AddScoped<Plataforma.CargaDocumentosOcr.SaveCargaDocumentosOcrHandler>();
+
         return services;
     }
 }
