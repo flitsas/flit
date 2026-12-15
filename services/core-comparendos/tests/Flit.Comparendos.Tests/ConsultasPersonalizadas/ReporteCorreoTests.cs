@@ -24,23 +24,29 @@ public sealed class ReporteCorreoTests
             ultimoCambio: "Etapa: Multa desde el 8 oct 2026") };
         string[] columnas = ["placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta"];
 
-        var html = ReporteCorreo.Tabla(columnas, filas, 1, excelAdjunto: true);
+        var html = ReporteCorreo.Tabla(columnas, filas, 1);
 
         html.Split("<th ").Length.Should().Be(12, "«#» y las 10 columnas son 11 encabezados");
-        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("Descuento del 50 % vigente");
+        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("50&#160;%", "con espacio duro: «50 %» no se parte en dos líneas").And.Contain("Pendiente").And.Contain("Fotomulta");
         html.Should().NotContainAny("Verifik", "SmartCloud", "API");
     }
 
     [Fact]
-    public void Tabla_ConMuchasFilas_MuestraElTope_YDiceDondeEstaElResto()
+    public void Tabla_EsUnaMuestraDe10Filas_YDiceCuantasVanEnElExcel()
     {
-        var filas = Enumerable.Range(0, ReporteCorreo.MaxFilasEnCorreo + 5).Select(i => Fila($"N{i:D5}", "AAA101", 1000m, new DateOnly(2026, 10, 8))).ToList();
+        ReporteCorreo.MaxFilasEnCorreo.Should().Be(10);
+        List<ComparendoQueryRow> Filas(int n) => Enumerable.Range(0, n).Select(i => Fila($"N{i:D5}", "AAA101", 1000m, new DateOnly(2026, 10, 8))).ToList();
 
-        var html = ReporteCorreo.Tabla(["numero"], filas, filas.Count, excelAdjunto: true);
+        var veinticinco = ReporteCorreo.Tabla(["numero"], Filas(25), 25);
+        veinticinco.Split("<tr>").Length.Should().Be(1 + 10 + 1, "encabezado + 10 de muestra");
+        veinticinco.Should().Contain("Y 15 más, en el Excel adjunto.").And.NotContain("Reportes");
 
-        html.Split("<tr>").Length.Should().Be(1 + ReporteCorreo.MaxFilasEnCorreo + 1, "encabezado + tope");
-        html.Should().Contain("Y 5 comparendos más, en el Excel adjunto.");
-        ReporteCorreo.Tabla(["numero"], filas, filas.Count, excelAdjunto: false).Should().Contain("más, en Reportes.");
+        ReporteCorreo.Tabla(["numero"], Filas(11), 11).Should().Contain("Y 1 más, en el Excel adjunto.");
+
+        var tres = ReporteCorreo.Tabla(["numero"], Filas(3), 3);
+        tres.Split("<tr>").Length.Should().Be(1 + 3 + 1);
+        tres.Should().NotContain("más, en");
+        ReporteCorreo.Tabla(["numero"], Filas(10), 10).Should().NotContain("más, en", "con exactamente 10 no sobra nada");
     }
 
     [Fact]
@@ -81,9 +87,20 @@ public sealed class ReporteCorreoTests
         var una = new[] { Fila("1", "AAA101", 90_000m, new DateOnly(2026, 10, 8)) };
         var seis = Enumerable.Range(0, 6).Select(i => Fila($"N{i}", $"PL{i}", 1_000m * (i + 1), new DateOnly(2026, 10, 8))).ToList();
 
-        ReporteCorreo.Analisis(una, 1).Should().Contain("Son 1 comparendo por un total de $ 90.000.").And.Contain("AAA101");
+        ReporteCorreo.Analisis(una, 1).Should().Contain("Es 1 comparendo por un total de $ 90.000.").And.Contain("AAA101");
         ReporteCorreo.Analisis(seis, 6).Should().Contain("Son 6 comparendos por un total de $ 21.000.").And.Contain("El de mayor valor es PL5")
             .And.NotContain("AAA101");
+    }
+
+    [Fact]
+    public void Analisis_ConcuerdaElVerbo_EsConUno_SonDesdeDos()
+    {
+        var una = new[] { Fila("1", "AAA101", 90_000m, new DateOnly(2026, 10, 8)) };
+        var dos = new[] { una[0], Fila("2", "BBB210", 10_000m, new DateOnly(2026, 10, 8)) };
+
+        ReporteCorreo.Analisis(una, 1).Should().StartWith("Análisis. Es 1 comparendo por un total de $ 90.000.");
+        ReporteCorreo.Analisis(dos, 2).Should().StartWith("Análisis. Son 2 comparendos por un total de $ 100.000.");
+        ReporteCorreo.Analisis(una, 1).Should().NotContain("Son 1");
     }
 
     [Fact]

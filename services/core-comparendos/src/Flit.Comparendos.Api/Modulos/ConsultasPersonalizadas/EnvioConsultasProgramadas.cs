@@ -49,7 +49,10 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             bool? dueno;
             try
             {
-                dueno = await usuarios.SigueEnLaEmpresaAsync(p.TenantId, p.CreadoPor, ct).ConfigureAwait(false);
+                // El envío que armó el SuperAdmin de FLIT por la empresa no depende de que su dueño sea usuario de ella (no lo es).
+                dueno = (await ProgramacionesDeFlit.OrigenAsync(db, p.TenantId, [p], ct).ConfigureAwait(false))[p.Id].PorFlit
+                    ? true
+                    : await usuarios.SigueEnLaEmpresaAsync(p.TenantId, p.CreadoPor, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -158,7 +161,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
     /// <summary>Arma y registra el correo de una programación. Devuelve el resultado en términos de negocio (lo lee la empresa) y, si el envío salió o no había novedades, el nuevo corte.</summary>
     private async Task<(string Resultado, DateTimeOffset? Corte)> EnviarAsync(ConsultaProgramada p, CancellationToken ct)
     {
-        var a = await ArmarAsync(new ParametrosEnvio(p.TenantId, p.ConsultaId, false, p.Cc, p.Asunto, p.Cuerpo, p.AdjuntarExcel, p.UltimoCorte), ct).ConfigureAwait(false);
+        var a = await ArmarAsync(new ParametrosEnvio(p.TenantId, p.ConsultaId, false, p.Cc, p.Asunto, p.Cuerpo, p.UltimoCorte), ct).ConfigureAwait(false);
         if (a.Error is not null)
             return (a.Error, null);
         if (a.PorCorte && a.Resultado!.Total == 0)
@@ -184,7 +187,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
 
     /// <summary>Lo que define un correo del reporte: sirve igual para una programación guardada y para la vista previa de una que aún no se guarda.</summary>
     internal sealed record ParametrosEnvio(Guid Tenant, Guid ConsultaId, bool PermitirFabrica, IReadOnlyList<string> Cc, string? Asunto, string? Cuerpo,
-        bool AdjuntarExcel, DateTimeOffset? UltimoCorte, bool SoloVista = false);
+        DateTimeOffset? UltimoCorte, bool SoloVista = false);
 
     /// <param name="Error">Si no es null, el motivo por el que no se puede armar (ya en términos de negocio) y lo demás no vale.</param>
     /// <param name="PorCorte">La consulta mira «nuevos o con cambio desde el último envío».</param>
@@ -240,8 +243,8 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         var porCorte = QueryNormalizer.Normalize(alcance.Catalogo, definicion).Fechas.Campo == F.FechaUltimoCambio;
         var hoy = Formato.Fecha(reloj.Hoy) ?? string.Empty;
         var asunto = CuerpoCorreo.ArmarAsunto(p.Asunto, $"{consulta.Nombre} — {nombre} ({Formato.Fecha(r.Desde)} a {Formato.Fecha(r.Hasta)})", nombre, Cantidad(r.Total), hoy);
-        // Sin cuerpo propio, el correo de siempre (con el Excel adjunto); sin cuerpo y sin Excel, solo la tabla.
-        var cuerpo = p.Cuerpo ?? (p.AdjuntarExcel ? null : CuerpoCorreo.MarcaTabla);
+        // Sin cuerpo propio, el correo de siempre. El Excel con TODAS las filas va siempre adjunto (la tabla del cuerpo es una muestra).
+        var cuerpo = p.Cuerpo;
         string html;
         if (cuerpo is null)
         {
@@ -249,13 +252,13 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         }
         else
         {
-            var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total, p.AdjuntarExcel);
+            var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total);
             var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy, ReporteCorreo.Analisis(r.Filas, r.Total));
             html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo");
         }
 
         var archivo = $"{NombreArchivo(consulta.Nombre)}-{reloj.Hoy:yyyyMMdd}.xlsx";
-        return new Armado(null, asunto, html, r, p.AdjuntarExcel && !p.SoloVista ? Excel(definicion, r) : null, archivo, porCorte, corte);
+        return new Armado(null, asunto, html, r, p.SoloVista ? null : Excel(definicion, r), archivo, porCorte, corte);
     }
 
     private string Html(string consulta, string empresa, ComparendoQueryResult r, ConjuntoPlantillas conjunto)
