@@ -182,6 +182,9 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         if (a.PorCorte && a.Resultado!.Total == 0)
             return ("Sin novedades desde el último envío: no se envió el correo.", a.Corte);
 
+        // La copia oculta a la lista interna de FLIT es la misma de los cierres semanal y mensual (ReportesAutomaticos): la empresa no la
+        // ve ni la edita (no va en el Para ni en el CC, ni en la pantalla).
+        var internos = (await db.AlertaConfiguraciones.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false))?.CorreosInternosReportes ?? [];
         await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = p.TenantId,
@@ -189,6 +192,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             Plantilla = "comparendos.consulta_programada",
             Para = p.Destinatarios.Select(d => new Destinatario(d)).ToList(),
             Cc = p.Cc,
+            Bcc = internos,
             Asunto = a.Asunto,
             Html = a.Html,
             Adjuntos = a.Excel is null ? [] : [new AdjuntoCorreo(a.Archivo, TabularWorkbookWriter.ContentType, a.Excel)],

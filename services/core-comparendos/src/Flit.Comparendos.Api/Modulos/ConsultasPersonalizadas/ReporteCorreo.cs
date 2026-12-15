@@ -24,26 +24,28 @@ public static class ReporteCorreo
     /// </summary>
     internal const string ColumnaCambio = "etapaSimit";
 
-    /// <summary>Encabezados cortos del correo: los del Excel («Fecha de imposición», «Descuento vigente») empujan la tabla más allá del ancho del correo.</summary>
+    /// <summary>Los encabezados del correo son los de la épica (distintos a los del Excel); si alguno no cabe se parte en dos líneas.</summary>
     private static readonly Dictionary<string, string> EncabezadoCorreo = new(StringComparer.Ordinal)
     {
-        ["municipio"] = "Ciudad", ["numero"] = "No.", ["fechaImposicion"] = "Fecha", ["fechaIngreso"] = "Ingreso", ["valorTotal"] = "Valor",
-        ["pagado"] = "Pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
+        ["placa"] = "Placa", ["municipio"] = "Ciudad / OT", ["numero"] = "Número", ["fechaImposicion"] = "Fecha del comparendo", ["fechaIngreso"] = "Fecha sistema",
+        ["valorTotal"] = "Valor a pagar", ["pagado"] = "Estado de pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
     };
 
-    /// <summary>Lo que dice la celda en el correo: palabras cortas donde el Excel usa frases («Descuento del 50 % vigente»).</summary>
+    /// <summary>
+    /// Lo que dice la celda en el correo, con las palabras de la épica: Beneficio «Descuento 50 %», «Descuento 25 %» o «Sin beneficio»
+    /// (pagado, o ventana cerrada); Tipo «Fotomulta» o «Comparendo físico». El espacio antes de «%» es duro para que no se parta.
+    /// </summary>
     internal static string TextoCorreo(string columna, ComparendoQueryRow f, bool porCorte) => columna switch
     {
         // Solo en el reporte por corte la columna dice QUÉ cambió; en cualquier otra consulta sigue siendo la etapa.
         ColumnaCambio when porCorte && f.UltimoCambio is { Length: > 0 } cambio => cambio,
         "pagado" => f.Pagado ? "Pagado" : "Pendiente",
-        "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Físico",
-        "ventanaDescuento" => f.VentanaDescuento switch
+        "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Comparendo físico",
+        "ventanaDescuento" => f.Pagado ? "Sin beneficio" : f.VentanaDescuento switch
         {
-            "Descuento50" => "50\u00a0%",
-            "Descuento25" => "25\u00a0%",
-            "SinDescuento" => "Sin desc.",
-            _ => string.Empty,
+            "Descuento50" => "Descuento 50\u00a0%",
+            "Descuento25" => "Descuento 25\u00a0%",
+            _ => "Sin beneficio",
         },
         _ => TextoDeCelda(columna, f),
     };
@@ -72,7 +74,7 @@ public static class ReporteCorreo
         };
 
     /// <summary>Columnas cortas que no se parten (la placa, el valor, sí/no): partirlas las vuelve ilegibles.</summary>
-    private static readonly HashSet<string> SinPartir = new(StringComparer.Ordinal) { "placa", "valorTotal", "valorCapital", "valorAdicional", "pagoValor", "pagado", "esFotomulta", "activo" };
+    private static readonly HashSet<string> SinPartir = new(StringComparer.Ordinal) { "placa", "valorTotal", "valorCapital", "valorAdicional", "pagoValor", "activo" };
 
     /// <summary>
     /// «#» más las columnas de la consulta, con los estilos del kit en línea (los correos no cargan hojas de estilo). Tiene que
@@ -84,7 +86,7 @@ public static class ReporteCorreo
         var sb = new StringBuilder();
         // El contenedor desplaza solo la tabla si el correo es más angosto (celular): el título y el resto no se mueven.
         sb.Append("<div style=\"overflow-x:auto\">");
-        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;color:#162744\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;table-layout:auto;font-size:11px;line-height:1.35;color:#162744\">");
         sb.Append("<thead><tr>");
         Th(sb, "#", false, false);
         foreach (var c in columnas)
@@ -111,17 +113,17 @@ public static class ReporteCorreo
     }
 
     private static void Th(StringBuilder sb, string texto, bool derecha, bool sinPartir) =>
-        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" valign=\"bottom\" style=\"background:#a9c9fc;color:#162744;padding:3px 3px;font-size:11px;font-weight:600;line-height:1.25")
+        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" valign=\"bottom\" style=\"background:#a9c9fc;color:#162744;padding:3px 2px;font-size:10.5px;font-weight:600;line-height:1.25")
             .Append(sinPartir ? ";white-space:nowrap" : string.Empty).Append("\">")
             .Append(WebUtility.HtmlEncode(texto)).Append("</th>");
 
     private static void Td(StringBuilder sb, string texto, bool derecha, string? columna)
     {
-        var estilo = "border-bottom:1px solid #a9c9fc;padding:3px 3px;vertical-align:top";
+        var estilo = "border-bottom:1px solid #a9c9fc;padding:3px 2px;vertical-align:top";
         if (columna is not null && SinPartir.Contains(columna))
             estilo += ";white-space:nowrap";
         else if (columna == "numero")
-            estilo += ";font-size:11px;min-width:52px;overflow-wrap:anywhere;word-break:break-all";
+            estilo += ";font-size:10px;min-width:40px;overflow-wrap:anywhere;word-break:break-all";
         sb.Append("<td align=\"").Append(derecha ? "right" : "left").Append("\" style=\"").Append(estilo).Append("\">").Append(WebUtility.HtmlEncode(texto)).Append("</td>");
     }
 
@@ -160,10 +162,8 @@ public static class ReporteCorreo
             frases.Add($"Otros {cambios.Count - 3} también cambiaron de estado.");
 
         // Cierre.
-        var conDescuento = filas.Any(f => !f.Pagado && f.VentanaDescuento is "Descuento50" or "Descuento25");
-        frases.Add(conDescuento
-            ? "Actúe primero sobre lo pendiente de pago que todavía tiene descuento."
-            : "Revise en FLIT los que siguen pendientes de pago.");
+        // La frase de cierre es la de la épica, siempre la misma.
+        frases.Add("Actúe primero sobre lo pendiente de pago que todavía tiene descuento.");
         return "Análisis. " + string.Join(' ', frases);
     }
 
