@@ -9,11 +9,10 @@ const sesion = vi.hoisted(() => ({ actual: null as SesionComparendos | null }));
 vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: sesion.actual, cargando: false, error: null }),
 }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => await import("./mockNavegacion"));
 
 import Page from "@/app/(app)/reportes/consultas/page";
+import { reiniciarNavegacion } from "./mockNavegacion";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
 import { clasificarResultado } from "@/components/consultas-personalizadas/ProgramarEnvio";
 import { COMPARENDO_CAMPOS_FUTUROS, COMPARENDO_DATE_FIELDS } from "@/lib/api/consultas-personalizadas";
@@ -49,7 +48,10 @@ const fichas = (cc = false) => screen.queryAllByTestId(cc ? `${T}-cc-chip` : `${
 const de = (peticiones: Peticion[], metodo: string, ruta: string) => peticiones.filter((p) => p.metodo === metodo && p.ruta === ruta);
 const guardados = (peticiones: Peticion[]) => de(peticiones, "POST", "/programaciones").map((p) => p.cuerpo as GuardarProgramacion);
 
-beforeEach(() => window.history.replaceState(null, "", "/reportes/consultas"));
+beforeEach(() => {
+  reiniciarNavegacion();
+  window.history.replaceState(null, "", "/reportes/consultas");
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Frente 7 · el formulario guarda lo nuevo", () => {
