@@ -409,6 +409,16 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                           style={{ borderColor: "var(--border)" }}
                         >
                           <div className="flex items-center justify-end gap-1">
+                            <RowActions
+                              actions={[
+                                {
+                                  icon: iconoComo("correo"),
+                                  label: `Invitar usuario a ${child.razonSocial}`,
+                                  tone: "primary",
+                                  onClick: () => setInviteTarget(child),
+                                },
+                              ]}
+                            />
                             <SwitchToggle
                               checked={child.estadoActivo}
                               onChange={() => setStatusTarget(child)}
@@ -424,12 +434,6 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                                     router.push(
                                       `/admin/companies/${child.id}?networkHead=${headTenantId}`,
                                     ),
-                                },
-                                {
-                                  icon: iconoComo("correo"),
-                                  label: `Invitar usuario a ${child.razonSocial}`,
-                                  tone: "primary",
-                                  onClick: () => setInviteTarget(child),
                                 },
                               ]}
                             />
