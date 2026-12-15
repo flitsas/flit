@@ -100,7 +100,8 @@ function pestanasDesde(
  * con un hilo por canal en pestañas del kit (`@flit/ui/Pestanas`).
  *
  * - Las pestañas salen de `availableThreads` del servidor, filtradas por la ruta: una pestaña que el
- *   actor no puede ver no existe en el DOM ni dispara petición (G3/G5, SP-24).
+ *   actor no puede ver no existe en el DOM ni dispara petición (G3/G5, SP-24). Antes de la primera
+ *   respuesta (o si falla) se pintan los hilos permitidos para la ruta y el viewer (UA-2).
  * - Carga perezosa: al abrir se pide solo el hilo activo; cada panel se pide la primera vez que se
  *   abre y conserva su estado al cambiar de pestaña (A-5). «Actualizar» recarga solo el activo.
  * - Una sola región viva por tarjeta (A-16). Tokens del kit; sin HEX (A-20).
@@ -326,10 +327,23 @@ function TarjetaMuro({
     dataActiva.cannotPublishCode === "organismo_no_asignado" &&
     dataActiva.messages.length === 0;
 
-  const tabs: Pestana<ProcedureMessageThreadId>[] = (pestanas ?? []).flatMap((c) => {
+  // UA-2 (A-8): hasta la primera respuesta, la barra sale de los hilos permitidos para la ruta y el
+  // viewer, así es operable mientras carga y si falla el hilo por defecto. Cuando llega
+  // `availableThreads`, manda la intersección del servidor (G3/G5): nunca hay un hilo no permitido.
+  const capacidades: ProcedureMessageThreadCapability[] =
+    pestanas ??
+    permitidos.map((thread) => ({ thread, readOnly: false, canPublish: false, cannotPublishCode: null }));
+
+  const tabs: Pestana<ProcedureMessageThreadId>[] = capacidades.flatMap((c) => {
     const contraparte = contraparteDe(viewer, c.thread);
     if (!contraparte) return [];
-    const soloLectura = c.readOnly || viewer === "gestor-cabeza";
+    // UA-3: la superficie en solo lectura (gestor/SA desde el historial, OT sin permiso) también lleva
+    // el candado; «Empresa y organismo» del SA es siempre de solo lectura (igual que `MuroHilo`).
+    const soloLectura =
+      c.readOnly ||
+      readOnly ||
+      viewer === "gestor-cabeza" ||
+      (viewer === "superadmin" && contraparte === "empresa-organismo");
     return [
       {
         id: c.thread,
@@ -340,7 +354,7 @@ function TarjetaMuro({
             {soloLectura ? <span className="sr-only">(solo lectura)</span> : null}
           </span>
         ),
-        content: hilos[c.thread] ? panel(c.thread) : null,
+        content: hilos[c.thread] || c.thread === activo ? panel(c.thread) : null,
       },
     ];
   });
@@ -379,7 +393,7 @@ function TarjetaMuro({
       <div className="mt-3">
         {compacta ? (
           panel(activo, true)
-        ) : pestanas && tabs.length > 0 ? (
+        ) : tabs.length > 0 ? (
           <Pestanas
             tabs={tabs}
             active={activo}
