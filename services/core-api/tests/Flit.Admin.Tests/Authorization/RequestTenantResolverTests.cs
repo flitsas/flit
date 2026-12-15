@@ -422,6 +422,8 @@ public sealed class RequestTenantResolverTests
             ("/api/v1/tramites/consolidados", TenantEnforcementMiddleware.RouteMatch.Prefix),
             // HU #14910 — cambio masivo asignado → entregado: el tenant sale del JWT (vista-previa, lotes, items, reintentar).
             ("/api/v1/tramites/envio-ot-masivo", TenantEnforcementMiddleware.RouteMatch.Prefix),
+            // Épica #14676 (HU #14997) — carga masiva de documentos entre trámites: el tenant sale del JWT (faltantes, plantilla, lotes).
+            ("/api/v1/tramites/carga-documentos", TenantEnforcementMiddleware.RouteMatch.Prefix),
         });
         routes.Should().OnlyContain(r =>
             r.Path.StartsWith(TenantEnforcementMiddleware.RuntimeRoutePrefix + "/", StringComparison.Ordinal)
