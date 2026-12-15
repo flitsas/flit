@@ -82,10 +82,10 @@ public sealed class ComparacionPropietarioTests
     public void HU14582_AC4_declarado_con_tipo_no_homologable_da_null() =>
         Comparar(("XX", "9999900001"), ("CC", "9999900001")).Should().BeNull();
 
-    // AC4 (SP-3) — ningún propietario coincide y alguno no era homologable: null (conservador), nunca true.
+    // HU #14872 H-19 — sin coincidencia homologable aunque haya tipos no homologables: true (ícono de cambio).
     [Fact]
-    public void HU14582_AC4_sin_coincidencia_y_un_propietario_no_homologable_da_null() =>
-        Comparar(("CC", "9999900077"), ("CC", "9999900001"), ("7", "9999900002")).Should().BeNull();
+    public void HU14872_H19_sin_coincidencia_y_un_propietario_no_homologable_da_true() =>
+        Comparar(("CC", "9999900077"), ("CC", "9999900001"), ("7", "9999900002")).Should().BeTrue();
 
     // AC4 — un propietario no homologable no impide coincidir con otro que sí lo es.
     [Fact]

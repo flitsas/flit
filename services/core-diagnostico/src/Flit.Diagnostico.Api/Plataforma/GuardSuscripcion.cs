@@ -57,6 +57,7 @@ public static class GuardSuscripcionExtensions
     {
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddMemoryCache();
+        services.AddCorteSesionProductoDiagnostico(configuration);
         if (configuration[IdentidadAddressKey] is { Length: > 0 } identidad)
         {
             services.AddFlitGrpcClient<Flit.Identidad.Grpc.V1.IdentidadService.IdentidadServiceClient>(

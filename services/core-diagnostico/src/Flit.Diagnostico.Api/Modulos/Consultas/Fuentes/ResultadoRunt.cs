@@ -25,8 +25,11 @@ public enum TipoErrorFuente
     /// <summary>El proveedor rechazó la autenticación (definitivo, HU #13877).</summary>
     Autenticacion,
 
-    /// <summary>El proveedor respondió sin éxito o el RUNT no registra el vehículo (definitivo, HU #13877).</summary>
+    /// <summary>El proveedor respondió sin éxito (definitivo, HU #13877).</summary>
     EstadoNoOk,
+
+    /// <summary>El RUNT no registra el vehículo consultado (definitivo, HU #14872 H-08).</summary>
+    VehiculoNoRegistrado,
 
     /// <summary>El proveedor limitó las peticiones (transitorio).</summary>
     LimiteProveedor,
@@ -53,6 +56,7 @@ public static class TipoErrorFuenteCodigos
         TipoErrorFuente.Http5xx => "HTTP_5XX",
         TipoErrorFuente.Autenticacion => "AUTENTICACION",
         TipoErrorFuente.EstadoNoOk => "ESTADO_NO_OK",
+        TipoErrorFuente.VehiculoNoRegistrado => "VEHICULO_NO_REGISTRADO",
         TipoErrorFuente.LimiteProveedor => "LIMITE_PROVEEDOR",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "TipoErrorFuente sin código."),
     };

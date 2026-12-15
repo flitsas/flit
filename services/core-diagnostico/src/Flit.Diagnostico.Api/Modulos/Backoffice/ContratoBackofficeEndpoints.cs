@@ -30,17 +30,18 @@ internal static class ContratoBackofficeEndpoints
         backoffice.MapPut(Ruta, Editar).RequirePermiso(Permisos.ConfiguracionContratoEditar).WithName("EditarContratoEmpresaBackoffice");
     }
 
-    private static async Task<IResult> Obtener(HttpContext http, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, CancellationToken ct)
+    private static async Task<IResult> Obtener(
+        HttpContext http, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, IResolutorNombresUsuario nombres, CancellationToken ct)
     {
         var empresa = EmpresaExplicita.De(http);
         var configuracion = await db.DeLaEmpresa<ConfiguracionEmpresa>(empresa).SingleOrDefaultAsync(ct).ConfigureAwait(false)
             ?? new ConfiguracionEmpresa { TenantId = empresa };
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, ct).ConfigureAwait(false)));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, nombres, ct).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> Editar(
         HttpContext http, JsonElement cuerpo, DiagnosticoDb db, ServicioConfiguracion servicio, Consultas.FuentesDisponibles fuentes,
-        UsuarioActual usuario, ILoggerFactory logs, CancellationToken ct)
+        UsuarioActual usuario, IResolutorNombresUsuario nombres, ILoggerFactory logs, CancellationToken ct)
     {
         var empresa = EmpresaExplicita.De(http);
         var configuracion = await db.ParaEditarDeLaEmpresa<ConfiguracionEmpresa>(empresa).SingleOrDefaultAsync(ct).ConfigureAwait(false);
@@ -58,16 +59,10 @@ internal static class ContratoBackofficeEndpoints
                 AuditoriaConfiguracionBackoffice.SeccionContrato, empresa, cambios.Select(c => c.Campo));
         }
 
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, ct).ConfigureAwait(false)));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, nombres, ct).ConfigureAwait(false)));
     }
 
-    private static async Task<IReadOnlyList<CambioContratoDto>> CambiosAsync(DiagnosticoDb db, Guid empresa, CancellationToken ct)
-    {
-        var filas = await db.DeLaEmpresa<CambioContrato>(empresa)
-            .OrderByDescending(c => c.Fecha)
-            .Take(20)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return filas.Select(c => new CambioContratoDto(c.Campo, c.ValorAnterior, c.ValorNuevo, c.Fecha)).ToList();
-    }
+    private static Task<IReadOnlyList<CambioContratoDto>> CambiosAsync(
+        DiagnosticoDb db, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
+        CambiosContratoLista.UltimosAsync(db, empresa, nombres, ct);
 }

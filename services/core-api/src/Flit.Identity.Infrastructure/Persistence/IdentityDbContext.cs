@@ -40,6 +40,9 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
 
+    /// <summary>HU #14872 H-01b: corte de sesión por producto vía gRPC de Identidad.</summary>
+    public DbSet<ProductRoleSuspensionEntity> ProductRoleSuspensions => Set<ProductRoleSuspensionEntity>();
+
     public DbSet<UserInvitation> UserInvitations => Set<UserInvitation>();
 
     public DbSet<InvitationRole> InvitationRoles => Set<InvitationRole>();

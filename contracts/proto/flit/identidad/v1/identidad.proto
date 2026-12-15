@@ -24,6 +24,11 @@ service IdentidadService {
   // producto cuenta como encendido solo si lo está para la empresa y para cada uno de sus ancestros.
   // `plataforma` siempre viene encendido.
   rpc ObtenerProductosHabilitados(ObtenerProductosHabilitadosRequest) returns (ObtenerProductosHabilitadosResponse);
+
+  // Instantáne de corte de sesión por producto (HU #14872 H-01b, ADR-0089): si el usuario está suspendido en
+  // `producto`, devuelve cuándo ocurrió. Los tokens de usuario emitidos antes de ese instante no son válidos
+  // para ese producto. 0 = sin suspensión activa.
+  rpc ObtenerCorteSesionProducto(ObtenerCorteSesionProductoRequest) returns (ObtenerCorteSesionProductoResponse);
 }
 
 message ListarUsuariosEmpresaRequest {
@@ -58,6 +63,18 @@ message ObtenerProductosHabilitadosRequest {}
 message ObtenerProductosHabilitadosResponse {
   // Códigos de producto encendidos (contrato §1), ordenados.
   repeated string productos = 1;
+}
+
+message ObtenerCorteSesionProductoRequest {
+  // Id del usuario (UUID).
+  string usuario_id = 1;
+  // Código de producto (contrato §1), por ejemplo "diagnostico".
+  string producto = 2;
+}
+
+message ObtenerCorteSesionProductoResponse {
+  // Segundos UTC desde epoch; 0 si no hay suspensión activa en ese producto.
+  int64 corte_unix_segundos = 1;
 }
 
 message Usuario {

@@ -21,6 +21,7 @@ public static class TransicionesLote
         new(EstadoDiagnostico.Creado, EstadoDiagnostico.EnProceso, DisparadorEstado.Auto),
         // HU #13743: todas las celdas aplicables en COMPLETADO o NA (EstadoGlobalLote) y el cierre del panel con ERROR.
         new(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Completado, DisparadorEstado.Auto),
+        new(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.Auto),
         new(EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.CierrePanel),
         // HU #13746 (R-8): reprocesar una celda reabre el lote cerrado; al terminar, el recalculador fija el estado final.
         new(EstadoDiagnostico.Completado, EstadoDiagnostico.EnProceso, DisparadorEstado.Reproceso),

@@ -21,6 +21,7 @@ internal static class IdentidadGrpcHosting
             return;
 
         builder.Services.AddScoped<UsuariosEmpresaQuery>();
+        builder.Services.AddScoped<CorteSesionProductoQuery>();
         // SDK de plataforma (HU #13337): errores del §10, grpc.health.v1 y validación del token de servicio y la empresa.
         builder.Services.AddFlitGrpcServer()
             .RequireServiceToken<IdentidadGrpcService>(IdentidadGrpcService.Scope, ServiceAudiences.Plataforma)

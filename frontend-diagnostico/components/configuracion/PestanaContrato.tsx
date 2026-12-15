@@ -98,6 +98,7 @@ function ContratoSoloLectura({ contrato }: { contrato: NivelContrato }) {
         <dt className={ETIQUETA_CLS}>Límite de vehículos por lote</dt>
         <dd className="text-sm font-semibold text-flit-primary">{contrato.limite_vehiculos_lote}</dd>
       </dl>
+      <ListaCambiosContrato cambios={contrato.cambios ?? []} />
     </section>
   );
 }
@@ -368,7 +369,7 @@ function ListaCambiosContrato({ cambios }: { cambios: CambioContratoVista[] }) {
               {c.valor_anterior ?? "—"}
               {" → "}
               {c.valor_nuevo}
-              <span className={AYUDA_CLS}>{` · ${c.fecha}`}</span>
+              <span className={AYUDA_CLS}>{` · ${c.usuario} · ${c.fecha}`}</span>
             </li>
           ))}
         </ul>

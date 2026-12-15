@@ -126,7 +126,7 @@ internal static class ColumnasExcel
         ["RUNT_LOCATARIO"] = DePersonaRunt,
         ["SIMIT_PROPIETARIO"] = DePersonaSimit,
         ["SIMIT_LOCATARIO"] = DeLocatarioSimit,
-        ["AVALUO"] = ["Valor sugerido", "Fuente principal", "Sin valor comercial"],
+        ["AVALUO"] = ["Valor sugerido", "Sin valor comercial"],
         ["IMPUESTO_DEPARTAMENTAL"] = [TotalAdeudado, VigenciasPendientes, EstadoImpuesto],
     };
 
@@ -176,7 +176,7 @@ internal static class ColumnasExcel
         ["RUNT_LOCATARIO"] = CodigosPersonaRunt,
         ["SIMIT_PROPIETARIO"] = CodigosPersonaSimit,
         ["SIMIT_LOCATARIO"] = [.. CodigosPersonaSimit, "detalle_comparendos_locatario", "total_comparendos_locatario"],
-        ["AVALUO"] = ["valor_sugerido", "fuente_principal", "sin_valor_comercial"],
+        ["AVALUO"] = ["valor_sugerido", "sin_valor_comercial"],
         ["IMPUESTO_DEPARTAMENTAL"] = ["total_adeudado", "vigencias_pendientes", "estado_impuesto"],
     };
 

@@ -295,14 +295,15 @@ public sealed class ExcelLoteTests
         var libro = await ExcelDePrueba.LibroOkAsync(api, ExcelDePrueba.Token(api, empresa.Id), lote.Lote.Id, ct);
 
         var encabezados = libro.Hojas["Vehículos"][0];
-        encabezados.Should().Contain(["RUNT propietarios — Estado", "RUNT locatarios — Documentos", "SIMIT propietarios — Valor total", "Avalúo — Fuente principal"]);
+        encabezados.Should().Contain(["RUNT propietarios — Estado", "RUNT locatarios — Documentos", "SIMIT propietarios — Valor total", "Avalúo — Valor sugerido"]);
+        encabezados.Should().NotContain("Avalúo — Fuente principal");
         var fila = libro.Fila("Vehículos", "TST441");
         libro.Valor("Vehículos", fila, "RUNT propietarios — Personas consultadas").Should().Be("1");
         libro.Valor("Vehículos", fila, "RUNT propietarios — Personas con error").Should().Be("0");
         libro.Valor("Vehículos", fila, "SIMIT propietarios — Comparendos").Should().Be("2");
         libro.Valor("Vehículos", fila, "SIMIT propietarios — Valor total").Should().Be("300000");
         libro.Valor("Vehículos", fila, "SIMIT locatarios — Estado").Should().StartWith("No aplica");
-        libro.Valor("Vehículos", fila, "Avalúo — Fuente principal").Should().Be("Fasecolda");
+        libro.Valor("Vehículos", fila, "Avalúo — Valor sugerido").Should().Be("48500000");
         libro.Valor("Vehículos", fila, "Avalúo — Sin valor comercial").Should().Be("No");
         libro.Texto.Should().NotContainAny(["INTEMPO", "TX-", "servicio_que_resolvio", "NOMBRE FICTICIO", "PROVEEDOR"]);
         libro.Texto.Should().NotContainAny([lote.UsuarioManual.ToString(), lote.Propietario.ToString(), lote.Locatario.ToString()]);
@@ -576,7 +577,7 @@ public sealed class ExcelLoteTests
         ColumnasExcel.DatosDe("SIMIT_PROPIETARIO").Should().Equal(["Personas consultadas", "Personas con error", "Documentos", "Comparendos", "Valor total"]);
         ColumnasExcel.DatosDe("IMPUESTO_DEPARTAMENTAL").Should().Equal(["Total adeudado", "Vigencias pendientes", "Estado del impuesto"]);
         ColumnasExcel.DatosDe("RUNT_LOCATARIO").Should().Equal(["Personas consultadas", "Personas con error", "Documentos"]);
-        ColumnasExcel.DatosDe("AVALUO").Should().Equal(["Valor sugerido", "Fuente principal", "Sin valor comercial"]);
+        ColumnasExcel.DatosDe("AVALUO").Should().Equal(["Valor sugerido", "Sin valor comercial"]);
         ColumnasExcel.SinFuente.Should().Equal(SinFuente);
         var nuevas = NuevasRunt.Concat(NuevasSimitVehiculo).Concat(NuevasSimitLocatario).Append("Estado del impuesto").Concat(SinFuente).Append("ID del vehículo").ToList();
         nuevas.Should().HaveCount(42, "42 columnas nuevas (1 fija + 25 + 6 + 2 + 1 + 7)").And.OnlyHaveUniqueItems();
