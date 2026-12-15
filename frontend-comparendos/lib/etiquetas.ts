@@ -196,6 +196,9 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   CobroCoactivoDetectado: "Cobro coactivo",
   // Frente 7: al pasar a multa, con la fecha de la resolución que dio la fuente.
   ResolucionSancionatoria: "Resolución sancionatoria",
+  // Frente 4: los dos que salían con su nombre interno (el mismo texto que el PDF de seguimiento).
+  DpAutomaticoOmitido: "DP automático omitido",
+  DpEnviandoSinReaccion: "DP sin confirmación de envío",
   NotaManual: "Observación",
 };
 
