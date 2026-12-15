@@ -865,12 +865,13 @@ public sealed class EnvioAutomaticoDpTests(ApiConGanchosDp api) : IClassFixture<
     }
 
     /// <summary>
-    /// Límite de la prueba de rendimiento: 30 s en una máquina de desarrollo y 120 s en el CI (GitHub Actions define
-    /// CI=true). El runner compartido de GitHub tarda entre 36 s y 1 min 30 s con el mismo código, así que con 30 s la
-    /// prueba fallaba por la máquina y no por el trabajo. 120 s sigue atrapando una regresión real (minutos).
+    /// Límite de la prueba de rendimiento: 30 s en una máquina de desarrollo y 180 s en el CI (GitHub Actions define
+    /// CI=true). El runner compartido tarda entre 36 s y unos 2 min 10 s con el mismo código: el 2026-12-15 la fase de
+    /// 2.000 elegibles omitidos midió 128,8 s y el tope de 120 s tumbó el job con las aserciones funcionales en verde.
+    /// 180 s sigue atrapando una regresión real (varios minutos) y deja de fallar por la máquina.
     /// </summary>
     private static readonly TimeSpan LimiteRendimiento =
-        TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("CI") == "true" ? 120 : 30);
+        TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("CI") == "true" ? 180 : 30);
 
     [Fact]
     public async Task Rendimiento_con_2000_comparendos_sin_dp_la_corrida_termina_en_un_tiempo_razonable()
