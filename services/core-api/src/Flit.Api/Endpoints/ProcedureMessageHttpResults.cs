@@ -5,7 +5,8 @@ namespace Flit.Api.Endpoints;
 /// <summary>
 /// Épica #14775 (ADR-0091, ADR-0102) — traducción común de los desenlaces del muro a HTTP para los cuatro grupos de rutas
 /// (OT, Super Admin, gestor y red). Cuerpo de error: <c>{ code, error }</c>; el 422 de límite agrega <c>maxCharacters</c>
-/// (contrato §0 y §4). <see cref="ProcedureMessageOperationStatus.ReadOnly"/> ⇒ 403 <c>hilo_solo_lectura</c>.
+/// (contrato §0 y §4). <see cref="ProcedureMessageOperationStatus.ReadOnly"/> ⇒ 403 <c>hilo_solo_lectura</c>. El 422
+/// <c>limite_revisiones_excedido</c> (SP-19) lleva solo <c>{ code, error }</c>.
 /// </summary>
 internal static class ProcedureMessageHttpResults
 {
@@ -52,6 +53,9 @@ internal static class ProcedureMessageHttpResults
                 Forbidden(result.ErrorCode!, result.ErrorMessage ?? string.Empty),
             ProcedureMessageOperationStatus.OrganismoNoAsignado =>
                 Results.Conflict(new { code = result.ErrorCode, error = result.ErrorMessage }),
+            ProcedureMessageOperationStatus.ValidationError
+                when result.ErrorCode == ProcedureMessageErrorCodes.LimiteRevisionesExcedido =>
+                Results.UnprocessableEntity(new { code = result.ErrorCode, error = result.ErrorMessage }),
             _ => Results.UnprocessableEntity(new
             {
                 code = result.ErrorCode,
