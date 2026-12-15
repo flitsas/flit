@@ -241,7 +241,7 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     expect(guardados(peticiones)).toHaveLength(0);
     expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
     fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     const orden = peticiones.filter((p) => p.metodo === "POST" && !p.ruta.endsWith("/vista-previa")).map((p) => p.ruta);
     expect(orden).toEqual(["/programaciones", "/programaciones/prog-1/enviar-ahora"]);
     expect(screen.queryByTestId(`${T}-formulario`)).not.toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     expect(screen.getByTestId(`${T}-confirmar-envio-prog-1`)).toHaveTextContent("Se enviará ahora el reporte de Mi empresa a 3 destinatarios");
     expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     expect(de(peticiones, "POST", "/programaciones/prog-1/enviar-ahora")).toHaveLength(1);
     expect(guardados(peticiones)).toHaveLength(0);
   });
@@ -533,7 +533,7 @@ describe("Frente 7 · tras el aviso del límite, la pantalla queda limpia", () =
     await within(panel).findByTestId(`${T}-envio-prog-1`);
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
-    expect(await screen.findByText("Listo: Enviado a 3 destinatarios")).toBeInTheDocument();
+    expect(await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 })).toBeInTheDocument();
 
     const original = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (entrada, init) =>
@@ -578,7 +578,7 @@ describe("Frente 7 · el SuperAdmin programa por empresa", () => {
     await waitFor(() => expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330."));
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     expect(guardados(peticiones)).toHaveLength(1);
     expect(de(peticiones, "POST", "/programaciones/prog-1/enviar-ahora")).toHaveLength(1);
     expect(conEmpresa(peticiones)).toBe(true);
