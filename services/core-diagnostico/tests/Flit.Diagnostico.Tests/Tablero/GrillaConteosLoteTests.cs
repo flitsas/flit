@@ -51,7 +51,7 @@ public sealed class GrillaConteosLoteTests
         veredictos.Should().BeEquivalentTo(new Dictionary<string, string?> { ["TST151"] = "VIABLE", ["TST152"] = "BLOQUEADO", ["TST153"] = null, ["TST154"] = null });
         var conteos = grilla.GetProperty("conteos");
         conteos.GetProperty("vehiculos").GetInt32().Should().Be(4);
-        conteos.GetProperty("terminados").GetInt32().Should().Be(3);
+        conteos.GetProperty("terminados").GetInt32().Should().Be(4, "HU #14872: la celda en ERROR de TST154 cuenta como terminada");
         conteos.GetProperty("con_error").GetInt32().Should().Be(1);
         conteos.GetProperty("con_deuda").GetInt32().Should().Be(0);
         conteos.GetProperty("bloqueados").GetInt32().Should().Be(1);
@@ -81,7 +81,7 @@ public sealed class GrillaConteosLoteTests
 
         grilla.GetProperty("vehiculos").EnumerateArray().Should().OnlyContain(v => v.GetProperty("veredicto").ValueKind == JsonValueKind.Null);
         grilla.GetProperty("conteos").GetProperty("bloqueados").GetInt32().Should().Be(0);
-        grilla.GetProperty("conteos").GetProperty("listos_tramite").GetInt32().Should().Be(1);
+        grilla.GetProperty("conteos").GetProperty("listos_tramite").GetInt32().Should().Be(2, "HU #14872: TST162 con su RUNT en ERROR ya está terminado");
         grilla.GetProperty("conteos").GetProperty("con_error").GetInt32().Should().Be(1);
     }
 

@@ -24,7 +24,9 @@ public sealed class EmisionPdfTests
     [InlineData(EstadoDiagnostico.EnProceso, new[] { EstadoCelda.Completado, EstadoCelda.Na }, true)]
     [InlineData(EstadoDiagnostico.Completado, new[] { EstadoCelda.Completado }, true)]
     [InlineData(EstadoDiagnostico.EnProceso, new[] { EstadoCelda.Completado, EstadoCelda.Pendiente }, false)]
-    [InlineData(EstadoDiagnostico.EnProceso, new[] { EstadoCelda.Completado, EstadoCelda.Error }, false)]
+    // HU #14872: una celda en ERROR cuenta como terminada (AvanceVehiculo.Terminado), así que el vehículo emite aunque el lote siga EN_PROCESO.
+    [InlineData(EstadoDiagnostico.EnProceso, new[] { EstadoCelda.Completado, EstadoCelda.Error }, true)]
+    [InlineData(EstadoDiagnostico.EnProceso, new[] { EstadoCelda.Error, EstadoCelda.EnCurso }, false)]
     [InlineData(EstadoDiagnostico.Incompleto, new[] { EstadoCelda.Completado, EstadoCelda.Error, EstadoCelda.Na }, true)]
     [InlineData(EstadoDiagnostico.Incompleto, new[] { EstadoCelda.Error }, true)]
     [InlineData(EstadoDiagnostico.Incompleto, new[] { EstadoCelda.Completado, EstadoCelda.EnCurso }, false)]

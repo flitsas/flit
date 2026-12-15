@@ -162,6 +162,7 @@ internal static class ConsultasSimuladas
             case TipoErrorFuente.NoConectado:
                 return RespuestaSimulada.Fallo(StatusCode.FailedPrecondition);
             case TipoErrorFuente.EstadoNoOk:
+            case TipoErrorFuente.VehiculoNoRegistrado:
                 respuesta.Resultado = ResultadoRuntIntempo.NoEncontrado;
                 break;
             case TipoErrorFuente.Timeout:

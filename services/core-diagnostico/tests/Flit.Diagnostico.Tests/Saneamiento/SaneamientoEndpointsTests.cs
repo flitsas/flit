@@ -4,6 +4,7 @@ using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Modulos.Saneamiento;
 using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Plataforma;
+using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Diagnosticos;
 using Flit.Diagnostico.Domain.Saneamiento;
 using Flit.Diagnostico.Tests.Aislamiento;
@@ -82,7 +83,7 @@ public sealed class SaneamientoEndpointsTests
         guardado.TenantId.Should().Be(empresa.Id);
     }
 
-    // AC2 — con una consulta en ERROR no se marca, y no se escribe nada.
+    // AC2 — con una consulta aún PENDIENTE no se marca, y no se escribe nada (desde HU #14872 una en ERROR ya cuenta como terminada).
     [Fact]
     public async Task HU14576_AC2_vehiculo_no_terminado_es_409_VEHICULO_NO_TERMINADO()
     {
@@ -90,7 +91,7 @@ public sealed class SaneamientoEndpointsTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
         var empresa = DosEmpresas.En(api).A;
-        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SAN102"], ct, abiertas: ["SAN102"]);
+        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SAN102"], ct, abiertas: ["SAN102"], estadoAbierta: EstadoCelda.Pendiente);
 
         var respuesta = await api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id)).PutAsync(SaneamientoDePrueba.Ruta(lote.Id, lote.Vehiculos[0].Id), null, ct);
 

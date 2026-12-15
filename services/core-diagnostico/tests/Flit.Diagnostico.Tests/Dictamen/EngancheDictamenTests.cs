@@ -27,8 +27,10 @@ public sealed class EngancheDictamenTests
         EmisorDictamen.FlancoDeSubida([]).Should().BeFalse();
         EmisorDictamen.FlancoDeSubida(EstadoCelda.Completado, EstadoCelda.Completado, []).Should().BeFalse();
         EmisorDictamen.FlancoDeSubida(EstadoCelda.Na, EstadoCelda.Na, [EstadoCelda.Completado]).Should().BeFalse();
-        EmisorDictamen.FlancoDeSubida(EstadoCelda.Pendiente, EstadoCelda.Completado, [EstadoCelda.Error]).Should().BeFalse();
-        EmisorDictamen.FlancoDeSubida(EstadoCelda.EnCurso, EstadoCelda.Error, [EstadoCelda.Completado, EstadoCelda.Na]).Should().BeFalse();
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.Pendiente, EstadoCelda.Completado, [EstadoCelda.EnCurso]).Should().BeFalse();
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.EnCurso, EstadoCelda.Error, [EstadoCelda.Completado, EstadoCelda.Pendiente]).Should().BeFalse();
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.Error, EstadoCelda.Error, [EstadoCelda.Completado]).Should().BeFalse("seguir en ERROR no cambia nada");
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.Completado, EstadoCelda.Error, [EstadoCelda.Completado]).Should().BeFalse("ya estaba terminado");
     }
 
     [Fact]
@@ -38,6 +40,11 @@ public sealed class EngancheDictamenTests
         EmisorDictamen.FlancoDeSubida(EstadoCelda.EnCurso, EstadoCelda.Completado, [EstadoCelda.Completado, EstadoCelda.Na]).Should().BeTrue();
         EmisorDictamen.FlancoDeSubida(EstadoCelda.Pendiente, EstadoCelda.Na, [EstadoCelda.Completado]).Should().BeTrue();
         EmisorDictamen.FlancoDeSubida(EstadoCelda.Error, EstadoCelda.Completado, []).Should().BeTrue();
+        // HU #14872: ERROR cuenta como terminada. La celda que cierra en ERROR termina el vehículo; una hermana en ERROR no lo deja
+        // abierto; y salir de ERROR (llenado manual) con el vehículo terminado recalcula el dictamen.
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.EnCurso, EstadoCelda.Error, [EstadoCelda.Completado, EstadoCelda.Na]).Should().BeTrue();
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.Pendiente, EstadoCelda.Completado, [EstadoCelda.Error]).Should().BeTrue();
+        EmisorDictamen.FlancoDeSubida(EstadoCelda.Error, EstadoCelda.Na, [EstadoCelda.Completado]).Should().BeTrue();
     }
 
     [Fact]

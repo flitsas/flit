@@ -59,7 +59,7 @@ public sealed class DeudaBackofficeTests
         var ct = TestContext.Current.CancellationToken;
         var (a, b) = (DosEmpresas.En(api).A, DosEmpresas.En(api).B);
         var (lote, s) = await GestionDePrueba.SaneamientoAsync(a, "SBD102", EstadoSaneamiento.EnGestion, ct);
-        var abierto = await SaneamientoDePrueba.LoteAsync(a, ["SBD103"], ct, abiertas: ["SBD103"]);
+        var abierto = await SaneamientoDePrueba.LoteAsync(a, ["SBD103"], ct, abiertas: ["SBD103"], estadoAbierta: EstadoCelda.Pendiente);
         var sinTerminar = await SaneamientoDePrueba.SembrarAsync(a, abierto.Id, abierto.Vehiculos[0].Id, EstadoSaneamiento.EnGestion, ct);
         using var cliente = api.Cliente(GestionDePrueba.TokenFlit(api));
 

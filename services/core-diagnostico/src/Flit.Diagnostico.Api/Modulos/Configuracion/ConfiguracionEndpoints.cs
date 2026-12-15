@@ -24,7 +24,7 @@ internal static class ConfiguracionEndpoints
         ServicioConfiguracion servicio, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, IResolutorNombresUsuario nombres, CancellationToken ct)
     {
         var configuracion = await servicio.VigenteAsync(ct).ConfigureAwait(false);
-        var cambios = await CambiosContratoLista.UltimosAsync(db, configuracion.TenantId, nombres, ct).ConfigureAwait(false);
+        var cambios = await CambiosContratoLista.UltimosAsync(db.Set<CambioContrato>(), configuracion.TenantId, nombres, ct).ConfigureAwait(false);
         return Results.Ok(ConfiguracionDto.De(configuracion, fuentes.Todas(), cambios));
     }
 
@@ -33,7 +33,7 @@ internal static class ConfiguracionEndpoints
         CancellationToken ct)
     {
         var configuracion = await servicio.EditarOperativaAsync(cuerpo, ct).ConfigureAwait(false);
-        var cambios = await CambiosContratoLista.UltimosAsync(db, configuracion.TenantId, nombres, ct).ConfigureAwait(false);
+        var cambios = await CambiosContratoLista.UltimosAsync(db.Set<CambioContrato>(), configuracion.TenantId, nombres, ct).ConfigureAwait(false);
         return Results.Ok(ConfiguracionDto.De(configuracion, fuentes.Todas(), cambios));
     }
 }
