@@ -367,6 +367,60 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         (await JsonAsync(exceso)).GetProperty("code").GetString().Should().Be("DEMASIADAS_VISTAS_PREVIAS");
     }
 
+    [Fact]
+    public async Task Correo_LlevaLaCopiaOcultaInternaDeFlit_QueNiElParaNiElCcMuestran()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string interno = "interno.flit@flitsas.com";
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 2);
+
+        // La lista interna es la misma de los cierres semanal y mensual (alerta_configuracion). Se deja como estaba al terminar.
+        var antes = await api.EnDbAsync(async db =>
+        {
+            var cfg = await db.AlertaConfiguraciones.FirstOrDefaultAsync(Ct);
+            var previa = cfg?.CorreosInternosReportes.ToList();
+            if (cfg is null)
+                db.AlertaConfiguraciones.Add(new AlertaConfiguracion { CorreosInternosReportes = [interno] });
+            else
+                cfg.CorreosInternosReportes = [interno];
+            await db.SaveChangesAsync(Ct);
+            return previa;
+        });
+        try
+        {
+            var copia = (await JsonAsync(await a.Admin.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "La del admin", definition = Definicion() }, Ct))).GetProperty("id").GetGuid();
+            var pedido = new
+            {
+                consultaId = copia, periodicidad = "semanal", diasSemana = new[] { 1 }, hora = "08:00", destinatarios = new[] { "samuel.cardenas@flitsas.com" },
+                cc = new[] { "jefe@flitsas.com" }, cuerpo = Cuerpo,
+            };
+            var id = (await JsonAsync(await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones", pedido, Ct))).GetProperty("id").GetGuid();
+            var programada = await a.Admin.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones", Ct);
+            programada.GetRawText().Should().NotContain(interno, "la empresa no ve ni edita la copia oculta");
+
+            (await JsonAsync(await a.Admin.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct))).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+
+            var correos = await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.TenantId == a.Id && c.Tipo == TipoComunicacion.ConsultaProgramada).ToListAsync(Ct));
+            correos.Should().HaveCount(2);
+            foreach (var c in correos)
+            {
+                var d = JsonDocument.Parse(c.Destinatarios).RootElement;
+                d.GetProperty("bcc").EnumerateArray().Select(x => x.GetString()).Should().Equal(interno);
+                d.GetProperty("para").GetRawText().Should().NotContain(interno);
+                d.GetProperty("cc").GetRawText().Should().NotContain(interno);
+            }
+        }
+        finally
+        {
+            await api.EnDbAsync(async db =>
+            {
+                var cfg = await db.AlertaConfiguraciones.SingleAsync(Ct);
+                cfg.CorreosInternosReportes = antes ?? [];
+                await db.SaveChangesAsync(Ct);
+            });
+        }
+    }
+
     // ── Aislamiento entre empresas ────────────────────────────────────────────────────────────
 
     [Fact]

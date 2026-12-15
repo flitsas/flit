@@ -24,26 +24,28 @@ public static class ReporteCorreo
     /// </summary>
     internal const string ColumnaCambio = "etapaSimit";
 
-    /// <summary>Encabezados cortos del correo: los del Excel («Fecha de imposición», «Descuento vigente») empujan la tabla más allá del ancho del correo.</summary>
+    /// <summary>Los encabezados del correo son los de la épica (distintos a los del Excel); si alguno no cabe se parte en dos líneas.</summary>
     private static readonly Dictionary<string, string> EncabezadoCorreo = new(StringComparer.Ordinal)
     {
-        ["municipio"] = "Ciudad", ["numero"] = "No.", ["fechaImposicion"] = "Fecha", ["fechaIngreso"] = "Ingreso", ["valorTotal"] = "Valor",
-        ["pagado"] = "Pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
+        ["placa"] = "Placa", ["municipio"] = "Ciudad / OT", ["numero"] = "Número", ["fechaImposicion"] = "Fecha del comparendo", ["fechaIngreso"] = "Fecha sistema",
+        ["valorTotal"] = "Valor a pagar", ["pagado"] = "Estado de pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
     };
 
-    /// <summary>Lo que dice la celda en el correo: palabras cortas donde el Excel usa frases («Descuento del 50 % vigente»).</summary>
+    /// <summary>
+    /// Lo que dice la celda en el correo, con las palabras de la épica: Beneficio «Descuento 50 %», «Descuento 25 %» o «Sin beneficio»
+    /// (pagado, o ventana cerrada); Tipo «Fotomulta» o «Comparendo físico». El espacio antes de «%» es duro para que no se parta.
+    /// </summary>
     internal static string TextoCorreo(string columna, ComparendoQueryRow f, bool porCorte) => columna switch
     {
         // Solo en el reporte por corte la columna dice QUÉ cambió; en cualquier otra consulta sigue siendo la etapa.
         ColumnaCambio when porCorte && f.UltimoCambio is { Length: > 0 } cambio => cambio,
         "pagado" => f.Pagado ? "Pagado" : "Pendiente",
-        "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Físico",
-        "ventanaDescuento" => f.VentanaDescuento switch
+        "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Comparendo físico",
+        "ventanaDescuento" => f.Pagado ? "Sin beneficio" : f.VentanaDescuento switch
         {
-            "Descuento50" => "50\u00a0%",
-            "Descuento25" => "25\u00a0%",
-            "SinDescuento" => "Sin desc.",
-            _ => string.Empty,
+            "Descuento50" => "Descuento 50\u00a0%",
+            "Descuento25" => "Descuento 25\u00a0%",
+            _ => "Sin beneficio",
         },
         _ => TextoDeCelda(columna, f),
     };
@@ -160,10 +162,8 @@ public static class ReporteCorreo
             frases.Add($"Otros {cambios.Count - 3} también cambiaron de estado.");
 
         // Cierre.
-        var conDescuento = filas.Any(f => !f.Pagado && f.VentanaDescuento is "Descuento50" or "Descuento25");
-        frases.Add(conDescuento
-            ? "Actúe primero sobre lo pendiente de pago que todavía tiene descuento."
-            : "Revise en FLIT los que siguen pendientes de pago.");
+        // La frase de cierre es la de la épica, siempre la misma.
+        frases.Add("Actúe primero sobre lo pendiente de pago que todavía tiene descuento.");
         return "Análisis. " + string.Join(' ', frases);
     }
 
