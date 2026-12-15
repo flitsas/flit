@@ -84,6 +84,8 @@ export function Login({
         // presentada por el dominio de FLIT: se ofrece el enlace directo, sin redirigir solo.
         // Ninguna decisión de acceso se toma aquí — el servidor ya la tomó.
         setNetworkRedirect({ networkDomain: apiErr.body.networkDomain, loginUrl: apiErr.body.loginUrl });
+      } else if (apiErr.body?.code === "COMPANY_INACTIVE") {
+        setError("La compañía está inactiva. No puedes iniciar sesión hasta que la reactiven.");
       } else if (apiErr.body?.code === "ALL_ROLES_INACTIVE") {
         // HU #10511 — todos los roles del usuario fueron desactivados: mensaje
         // distinto al de bloqueo temporal (HU #10170), para no confundir la causa.
