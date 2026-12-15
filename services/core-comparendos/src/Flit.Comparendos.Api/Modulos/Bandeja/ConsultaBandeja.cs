@@ -478,6 +478,8 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
             Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
             Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
+            TieneConductor = c.Contraventor != null,
+            CorreoConductor = c.Contraventor == null ? null : c.Contraventor.Correo,
             NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
             Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt }).FirstOrDefault(),
             // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
@@ -502,7 +504,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn,
                 c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion,
                 SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
-                    x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
+                    new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
                 s.HabilesRestantesDescuento);
         }).ToList();
     }

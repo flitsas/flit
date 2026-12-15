@@ -6,6 +6,7 @@ using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
@@ -19,7 +20,7 @@ namespace Flit.Comparendos.Tests.Bandeja;
 /// </summary>
 public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConFuente>
 {
-    private async Task<Guid> CorreoAsync(Guid tenant, Guid comparendo, Guid dp, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sentido, bool conAdjunto, CancellationToken ct)
+    private async Task<Guid> CorreoAsync(Guid tenant, Guid comparendo, Guid dp, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sentido, bool conAdjunto, CancellationToken ct, EstadoCorreoEntrante estado = EstadoCorreoEntrante.Asociado)
     {
         await using var scope = api.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>();
@@ -27,7 +28,7 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
         var correo = new CorreoEntrante
         {
             Id = Guid.CreateVersion7(), MessageId = $"<{Guid.NewGuid():N}@organismo.prueba>", Remitente = "respuestas@movilidad.test", Asunto = "Respuesta", RecibidoEn = DateTimeOffset.UtcNow,
-            CreadoEn = DateTimeOffset.UtcNow, Clasificacion = clasificacion, Estado = EstadoCorreoEntrante.Asociado, TenantId = tenant, ComparendoId = comparendo,
+            CreadoEn = DateTimeOffset.UtcNow, Clasificacion = clasificacion, Estado = estado, TenantId = tenant, ComparendoId = comparendo,
             DerechoPeticionId = dp, SentidoSugerido = sentido,
         };
         db.CorreosEntrantes.Add(correo);
@@ -61,59 +62,130 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
         return System.Xml.Linq.XDocument.Load(hoja).Descendants(ns + "row").Select(x => x.Value).ToList();
     }
 
+    private async Task<(Guid Empresa, HttpClient Cliente, Guid Id, Guid Dp)> EmpresaConDpEnviadoAsync(string numero, CancellationToken ct)
+    {
+        var (empresa, cliente, da) = await EmpresaConDpAsync(api, ct);
+        var id = (await IngresarAsync(api, empresa, Item(numero)))[numero.Replace("-", "")];
+        await DpAsync(cliente, id, da, null, "2026-10-09", ct);
+        var dp = await api.EnDbAsync(db => Task.FromResult(db.DerechosPeticion.Where(d => d.ComparendoId == id).Select(d => d.Id).Single()));
+        return (empresa, cliente, id, dp);
+    }
+
     [Fact]
-    public async Task ElSiguientePaso_EsElMismoEnDetalleBandejaYExcel_YElCorreoConfirmableNoCruzaEmpresas()
+    public async Task ConConductorConCorreoYAviso_DetalleBandejaYExcelDicenLoMismo_YLosUltimosDiasDelCincuentaPidenElCambio()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        // Notificado el 1-oct: el 50 % vence el 19-oct; el 14-oct quedan 3 hábiles (15, 16 y 19).
+        api.Reloj.Hoy(new DateOnly(2026, 10, 14));
+        var empresa = await EmpresaAsync(api, cambio: true);
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, Operador));
+        var ids = await IngresarAsync(api, empresa, Item("CC-1", notificacion: new DateOnly(2026, 10, 1)), Item("CC-2", notificacion: new DateOnly(2026, 7, 1)), Item("CC-3", notificacion: new DateOnly(2026, 7, 1)));
+        foreach (var n in new[] { "CC1", "CC2" })
+        {
+            await ConductorAsync(api, empresa, ids[n], TipoDocumento.CC, "79123456", "Juan Pérez");
+            await api.EnDbAsync(async db =>
+            {
+                await db.Contraventores.Where(k => k.ComparendoId == ids[n]).ExecuteUpdateAsync(u => u.SetProperty(k => k.Correo, "juan@gestora.test"), ct);
+                await db.Comparendos.Where(c => c.Id == ids[n]).ExecuteUpdateAsync(u => u.SetProperty(c => c.EstadoNotificacionConductor, EstadoNotificacionConductor.Aviso1), ct);
+            });
+        }
+
+        var filas = await FilasAsync(cliente, ct);
+        var excel = await ExcelAsync(cliente, ct);
+        foreach (var (n, codigo, texto) in new[]
+                 {
+                     ("CC1", "SolicitarCambioDescuento", "Quedan 3 días del 50 %: solicite el cambio de contraventor"),
+                     ("CC2", "SinPendientes", "Sin acciones pendientes"),
+                     ("CC3", "AsignarConductor", "Falta el conductor responsable"),
+                 })
+        {
+            var detalle = (await DetalleAsync(cliente, ids[n], ct)).GetProperty("siguientePaso");
+            var fila = filas.Single(f => f.GetProperty("id").GetGuid() == ids[n]).GetProperty("siguientePaso");
+            detalle.GetProperty("codigo").GetString().Should().Be(codigo, n);
+            detalle.GetProperty("texto").GetString().Should().Be(texto, n);
+            fila.GetProperty("codigo").GetString().Should().Be(codigo, "la bandeja dice lo mismo que el detalle: " + n);
+            fila.GetProperty("texto").GetString().Should().Be(texto);
+            excel.Should().Contain(texto, "el Excel también");
+        }
+    }
+
+    [Fact]
+    public async Task CorreoConfirmable_SoloCuentanLasRespuestasDelOrganismoConAdjunto_EnDetalleYBandeja()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
         api.Reloj.Hoy(new DateOnly(2026, 10, 9));
-        var (a, clienteA, daA) = await EmpresaConDpAsync(api, ct);
-        var (b, clienteB, daB) = await EmpresaConDpAsync(api, ct);
-        var idA = (await IngresarAsync(api, a, Item("SP-A")))["SPA"];
-        var idB = (await IngresarAsync(api, b, Item("SP-B")))["SPB"];
-        await DpAsync(clienteA, idA, daA, null, "2026-10-09", ct);
-        await DpAsync(clienteB, idB, daB, null, "2026-10-09", ct);
-        var dpA = await api.EnDbAsync(db => Task.FromResult(db.DerechosPeticion.Where(d => d.ComparendoId == idA).Select(d => d.Id).Single()));
-        var dpB = await api.EnDbAsync(db => Task.FromResult(db.DerechosPeticion.Where(d => d.ComparendoId == idB).Select(d => d.Id).Single()));
+        var (e, cliente, id, dp) = await EmpresaConDpEnviadoAsync("CF-1", ct);
 
-        // Sin correo: ninguno de los dos tiene «revisar la respuesta».
-        (await DetalleAsync(clienteA, idA, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse();
+        await CorreoAsync(e, id, dp, ClasificacionCorreo.AcuseEntrega, null, true, ct);
+        await CorreoAsync(e, id, dp, ClasificacionCorreo.Otro, null, true, ct);
+        await CorreoAsync(e, id, dp, ClasificacionCorreo.RespuestaFondo, null, false, ct);
+        (await DetalleAsync(cliente, id, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse("acuse, «otro» sin sentido y sin adjunto no son la respuesta");
 
-        // A recibe una respuesta de fondo con adjunto. Otros correos NO cuentan: sin adjunto, un acuse, «otro» sin sentido,
-        // y uno cruzado (del DP de B pero con la empresa de A).
-        await CorreoAsync(a, idA, dpA, ClasificacionCorreo.AcuseEntrega, null, true, ct);
-        await CorreoAsync(a, idA, dpA, ClasificacionCorreo.Otro, null, true, ct);
-        await CorreoAsync(a, idA, dpA, ClasificacionCorreo.RespuestaFondo, null, false, ct);
+        await CorreoAsync(e, id, dp, ClasificacionCorreo.Otro, SentidoRespuestaOt.Favorable, true, ct);
+        var detalle = await DetalleAsync(cliente, id, ct);
+        detalle.GetProperty("correoConfirmable").GetBoolean().Should().BeTrue();
+        detalle.GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().Be("RevisarRespuestaCorreo");
+        (await FilasAsync(cliente, ct)).Single().GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().Be("RevisarRespuestaCorreo");
+        (await ExcelAsync(cliente, ct)).Should().Contain("El organismo respondió por correo: revise y confirme");
+    }
+
+    [Fact]
+    public async Task CorreoConfirmable_NoCruzaEmpresas_NiEnDetalleNiEnBandejaNiEnExcel()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9));
+        var (a, _, idA, dpA) = await EmpresaConDpEnviadoAsync("AE-A", ct);
+        var (_, clienteB, idB, dpB) = await EmpresaConDpEnviadoAsync("AE-B", ct);
+
+        // Respuesta de fondo válida, pero de la empresa A: ni con el comparendo ni con el DP de B debe contar para B.
         await CorreoAsync(a, idB, dpB, ClasificacionCorreo.RespuestaFondo, null, true, ct);
-        (await DetalleAsync(clienteA, idA, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse("ningún correo de A sirve todavía");
-        (await DetalleAsync(clienteB, idB, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse("el correo es de la empresa A, no de B");
-        await CorreoAsync(a, idA, dpA, ClasificacionCorreo.Otro, SentidoRespuestaOt.Favorable, true, ct);
+        await CorreoAsync(a, idA, dpB, ClasificacionCorreo.RespuestaFondo, null, true, ct);
 
-        var detalleA = await DetalleAsync(clienteA, idA, ct);
-        detalleA.GetProperty("correoConfirmable").GetBoolean().Should().BeTrue();
-        var pasoA = detalleA.GetProperty("siguientePaso");
-        pasoA.GetProperty("codigo").GetString().Should().Be("RevisarRespuestaCorreo");
-        pasoA.GetProperty("texto").GetString().Should().Be("El organismo respondió por correo: revise y confirme");
-        detalleA.GetProperty("dp").GetProperty("valorAlRadicar").GetDecimal().Should().BeGreaterThan(0);
-        var detalleB = await DetalleAsync(clienteB, idB, ct);
-        detalleB.GetProperty("correoConfirmable").GetBoolean().Should().BeFalse();
-        detalleB.GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().NotBe("RevisarRespuestaCorreo");
+        (await DetalleAsync(clienteB, idB, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse();
+        var filas = await FilasAsync(clienteB, ct);
+        filas.Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(idB);
+        filas[0].GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().NotBe("RevisarRespuestaCorreo");
+        (await ExcelAsync(clienteB, ct)).Should().HaveCount(2).And.NotContain("El organismo respondió por correo: revise y confirme");
+    }
 
-        // La bandeja dice lo mismo que el detalle y solo trae lo de la empresa.
-        var filasA = await FilasAsync(clienteA, ct);
-        var filaA = filasA.Should().ContainSingle().Which;
-        filaA.GetProperty("id").GetGuid().Should().Be(idA);
-        filaA.GetProperty("siguientePaso").GetProperty("texto").GetString().Should().Be(pasoA.GetProperty("texto").GetString());
-        filaA.GetProperty("habilesDescuento").ValueKind.Should().BeOneOf(JsonValueKind.Number, JsonValueKind.Null);
-        var filaB = (await FilasAsync(clienteB, ct)).Should().ContainSingle().Which;
-        filaB.GetProperty("id").GetGuid().Should().Be(idB);
-        filaB.GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().NotBe("RevisarRespuestaCorreo");
+    [Fact]
+    public async Task ConConfirmableAsync_ConListaVacia_NoConsultaYDevuelveVacio()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        (await api.EnDbAsync(db => Flit.Comparendos.Api.Modulos.Comparendos.SiguientePasoServicio.ConConfirmableAsync(db, [], ct))).Should().BeEmpty();
+    }
 
-        // El Excel: encabezado «Siguiente paso» y una fila por comparendo de la empresa, con el mismo texto.
-        var excelA = await ExcelAsync(clienteA, ct);
-        excelA.Should().Equal("Siguiente paso", pasoA.GetProperty("texto").GetString());
-        var excelB = await ExcelAsync(clienteB, ct);
-        excelB.Should().HaveCount(2);
-        excelB[1].Should().Be(filaB.GetProperty("siguientePaso").GetProperty("texto").GetString()).And.NotContain("correo");
+    [Theory]
+    [InlineData(EstadoCorreoEntrante.Pendiente)]
+    [InlineData(EstadoCorreoEntrante.SinAsociar)]
+    [InlineData(EstadoCorreoEntrante.Descartado)]
+    public async Task ConConfirmableAsync_UnCorreoQueNoEstaAsociado_NoCuenta(EstadoCorreoEntrante estado)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9));
+        var (e, cliente, id, dp) = await EmpresaConDpEnviadoAsync("NA-1", ct);
+        await CorreoAsync(e, id, dp, ClasificacionCorreo.RespuestaFondo, null, true, ct, estado);
+
+        (await api.EnDbAsync(db => Flit.Comparendos.Api.Modulos.Comparendos.SiguientePasoServicio.ConConfirmableAsync(db, [id], ct))).Should().BeEmpty();
+        (await DetalleAsync(cliente, id, ct)).GetProperty("correoConfirmable").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Detalle_TraeElValorAlRadicarDelDp_DelQueDependeElAhorro()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9));
+        var (_, cliente, id, _) = await EmpresaConDpEnviadoAsync("VR-1", ct);
+        // Item(...) trae 604.100 de valor total: es el valor del comparendo cuando se radicó el DP.
+        (await DetalleAsync(cliente, id, ct)).GetProperty("dp").GetProperty("valorAlRadicar").GetDecimal().Should().Be(604100m);
+        // Sin DP el detalle no trae el bloque (no hay valor que mostrar).
+        var sinDp = (await IngresarAsync(api, (await api.EnDbAsync(db => Task.FromResult(db.Comparendos.Where(c => c.Id == id).Select(c => c.TenantId).Single()))), Item("VR-2")))["VR2"];
+        (await DetalleAsync(cliente, sinDp, ct)).GetProperty("dp").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }
