@@ -39,9 +39,9 @@ const VARIABLES: { marca: string; id: string; descripcion: string }[] = [
   { marca: "{{periodo}}", id: "periodo", descripcion: "las fechas que cubre el informe" },
 ];
 
-/** Regla 2 del contrato: semanal con un solo día va de lunes a hoy; con varios días o mensual, del 1 del mes a hoy. */
+/** Regla 2 del contrato: semanal con un solo día cubre los últimos 7 días; con varios días o mensual, los últimos 30. */
 export function periodoDelInforme(periodicidad: PeriodicidadInforme, diasSemana: number[]): string {
-  return periodicidad === "semanal" && diasSemana.length === 1 ? "De lunes a hoy" : "Del 1 del mes a hoy";
+  return periodicidad === "semanal" && diasSemana.length === 1 ? "Los últimos 7 días" : "Los últimos 30 días";
 }
 
 interface Borrador {
@@ -574,7 +574,7 @@ function Formulario({ borrador, onCambio, onPendiente, bloqueado }: { borrador: 
             {periodoDelInforme(borrador.periodicidad, borrador.diasSemana)}
           </span>
         )}
-        <span className="text-[11px] text-muted-foreground">Con un solo día a la semana va de lunes a hoy; con varios días o cada mes, del 1 del mes a hoy. Incluye todos los NIT de la empresa.</span>
+        <span className="text-[11px] text-muted-foreground">Con un solo día a la semana cubre los últimos 7 días; con varios días o cada mes, los últimos 30 días. Siempre hasta el día del envío. Incluye todos los NIT de la empresa.</span>
       </div>
 
       <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
