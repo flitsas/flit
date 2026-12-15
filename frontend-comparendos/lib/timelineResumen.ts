@@ -2,6 +2,8 @@
 // agrupación de eventos que se repiten seguidos. Funciones puras.
 import { diaColombia } from "@/lib/format/date";
 import { SENTIDO_POR_CONFIRMAR } from "@/lib/dp";
+import { estadoDp } from "@/lib/etiquetas";
+import type { StatusTone } from "@flit/ui";
 import type { DetalleComparendo, EventoTimeline } from "@/lib/tipos";
 
 /** Tipos que, si se repiten seguidos, se agrupan en una sola línea. */
@@ -27,7 +29,7 @@ export function agruparEventos(eventos: readonly EventoTimeline[]): GrupoEventos
 export interface ResultadoDp {
   /** «Favorable», «Favorable por confirmar», «Desfavorable», «Enviado, sin respuesta»… */
   estado: string;
-  tono: "success" | "warning" | "danger" | "info";
+  tono: StatusTone;
   radicadoEn: string | null;
   respondidoEn: string | null;
   /** Días de la radicación a la respuesta (calendario de Colombia); null si falta alguna fecha. */
@@ -53,7 +55,7 @@ export function resultadoDelDp(d: DetalleParaResultado): ResultadoDp | null {
     dias = Number.isFinite(n) && n >= 0 ? n : null;
   }
   let estado: string;
-  let tono: ResultadoDp["tono"];
+  let tono: StatusTone;
   if (r) {
     if (r.sentido === SENTIDO_POR_CONFIRMAR) [estado, tono] = ["Favorable por confirmar", "warning"];
     else if (r.sentido === "Favorable") [estado, tono] = ["Favorable confirmado", "success"];
@@ -61,7 +63,12 @@ export function resultadoDelDp(d: DetalleParaResultado): ResultadoDp | null {
     else [estado, tono] = ["Respondido", "success"];
   } else if (dp.estado === "EnvioFallido") [estado, tono] = ["No se pudo enviar", "danger"];
   else if (dp.estado === "Enviando") [estado, tono] = ["Enviándose", "info"];
-  else [estado, tono] = ["Enviado, sin respuesta", "info"];
+  else if (dp.estado === "Enviado") [estado, tono] = ["Enviado, sin respuesta", "info"];
+  else {
+    // Un estado no previsto se muestra tal cual lo dice el servidor, sin forzarlo a «Enviado».
+    const e = estadoDp(dp.estado);
+    [estado, tono] = [e.texto, e.tono];
+  }
   // El ahorro solo con el favorable confirmado (Samuel, 2026-12-15): nunca con el «por confirmar».
   const ahorro = r?.sentido === "Favorable" && typeof dp.valorAlRadicar === "number" && dp.valorAlRadicar > 0 ? dp.valorAlRadicar : null;
   return { estado, tono, radicadoEn, respondidoEn, dias, ahorro };

@@ -12,7 +12,7 @@ import type { DetalleComparendo } from "@/lib/tipos";
  * donde ya vive la acción y la resalta; no abre ventanas. Sin botón: solo lectura, sin permiso o sin la capacidad. El alto
  * se reserva (sale con el detalle, sin segunda llamada). Nada de consejo legal.
  */
-export function TarjetaSiguientePaso({ d, soloLectura, onIr }: { d: DetalleComparendo; soloLectura: boolean; onIr: (destino: DestinoPaso) => void }) {
+export function TarjetaSiguientePaso({ d, soloLectura, onIr }: { d: DetalleComparendo; soloLectura: boolean; onIr: (destino: DestinoPaso, etiqueta: string) => void }) {
   const { sesion } = useSesion();
   const p = d.siguientePaso;
   if (!p) return null;
@@ -36,7 +36,7 @@ export function TarjetaSiguientePaso({ d, soloLectura, onIr }: { d: DetalleCompa
         {contexto && <p className="m-0 text-sm text-muted-foreground">{contexto}</p>}
       </div>
       {boton && (
-        <button type="button" className={`${BOTON_PRIMARIO_CLS} shrink-0 self-start sm:self-center`} onClick={() => onIr(boton.destino)}>
+        <button type="button" className={`${BOTON_PRIMARIO_CLS} shrink-0 self-start sm:self-center`} onClick={() => onIr(boton.destino, boton.etiqueta)}>
           {boton.etiqueta}
         </button>
       )}
