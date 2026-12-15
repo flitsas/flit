@@ -39,6 +39,12 @@ public static class DetalleEndpoints
         var dp = await db.DerechosPeticion.AsNoTracking().FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false);
         var tipologia = dp is null ? null : await db.Tipologias.AsNoTracking().Where(t => t.Id == dp.TipologiaId).Select(t => new { t.Codigo, t.Nombre }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var pago = await db.Pagos.AsNoTracking().FirstOrDefaultAsync(p => p.ComparendoId == id, ct).ConfigureAwait(false);
+        // Frente 4: el siguiente paso sale del mismo cálculo que la bandeja; el correo confirmable, en el servidor.
+        var correoConfirmable = dp is not null && (await SiguientePasoServicio.ConConfirmableAsync(db, [id], ct).ConfigureAwait(false)).Contains(id);
+        var siguientePaso = SiguientePasoServicio.Calcular(c, s,
+            dp is null ? null : new SiguientePasoServicio.DatosDp(dp.Estado, dp.RespuestaOrigen, dp.RespuestaSentido, dp.FechaLimiteRespuestaOt),
+            new SiguientePasoServicio.DatosConductor(c.Contraventor is not null, c.Contraventor?.Correo),
+            pago?.FechaPago, correoConfirmable, reloj.Hoy);
         var fuentes = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == id).OrderBy(f => f.PrimeraVezEn)
             .Select(f => new { canal = f.Canal.ToString(), f.MunicipioCodigo, f.Presente, f.PrimeraVezEn, f.UltimaVezVistaEn, f.AusenteDesde }).ToListAsync(ct).ConfigureAwait(false);
         // Frente 2: «verificación de pago … información al»: la última consulta completa de alguna de sus claves (o cuando se vio por última vez).
@@ -66,6 +72,8 @@ public static class DetalleEndpoints
             c.Placa,
             estadoProceso = ConsultaBandeja.EstadoProceso(c, dp?.RespuestaSentido),
             ultimoHito = ConsultaBandeja.UltimoHito(c),
+            siguientePaso,
+            correoConfirmable,
             situacion = new
             {
                 estadoLegal = s.Estado.ToString(),
@@ -137,6 +145,7 @@ public static class DetalleEndpoints
                 dp.CorreosDestino,
                 dp.DocumentoArchivoId,
                 dp.ComunicacionId,
+                dp.ValorAlRadicar,
                 puedeRegistrarRespuesta = DerechosPeticion.ServicioDp.PuedeRegistrarRespuesta(dp),
                 verificacionPagoAl,
                 respuesta = dp.RespuestaSentido is null ? null : new

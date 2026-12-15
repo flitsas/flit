@@ -40,6 +40,7 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ("pagado", [("Pagado", 8, f => Cell.Of(f.Pagado ? "Sí" : "No"))]),
         ("activo", [("Activo", 8, f => Cell.Of(f.Activo ? "Sí" : "No"))]),
         ("cobroCoactivo", [("Cobro coactivo", 10, f => Cell.Of(f.EnCobroCoactivo ? "Sí" : "No"))]),
+        ("siguientePaso", [("Siguiente paso", 40, f => Cell.Of(f.SiguientePaso.Texto))]),
         ("actividad", [("Última actividad", 17, f => Cell.Of(f.UltimoEventoEn.ToOffset(ColombiaTime.Offset).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)))]),
     ];
 
