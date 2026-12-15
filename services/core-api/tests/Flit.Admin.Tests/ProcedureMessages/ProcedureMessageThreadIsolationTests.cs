@@ -1,4 +1,5 @@
 using Flit.Tramites.Application.UseCases.ProcedureMessages;
+using TransitOfficeProfileRow = Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeProfile;
 using Flit.Tramites.Domain.ProcedureMessages;
 using Flit.Tramites.Domain.Tramites.Estados;
 using FluentAssertions;
@@ -290,23 +291,54 @@ public sealed class ProcedureMessageThreadIsolationTests
     }
 
     [Theory]
-    [InlineData(Go)]
-    [InlineData(Gp)]
-    public async Task CF4_ElGestorEditaDosVecesSuMensaje_ConservaLasVersionesSinNuevoDespacho(string thread)
+    [InlineData(ProcedureMessageViewer.Gestor, Go)]
+    [InlineData(ProcedureMessageViewer.Gestor, Gp)]
+    [InlineData(ProcedureMessageViewer.Ot, Go)]
+    [InlineData(ProcedureMessageViewer.SuperAdmin, Gp)]
+    public async Task CF4_ElAutorEditaDosVecesSuMensaje_ConservaLasVersionesSinNuevoDespacho(ProcedureMessageViewer viewer, string thread)
     {
         await using var db = CreateDb();
         var s = await SeedAsync(db);
         var repo = NewRepo(db);
-        var publicado = await new PublishProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, "v1", s.Gestor());
+        var autor = s.Por(viewer);
+        var publicado = await new PublishProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, "v1", autor);
 
-        await new EditProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, publicado.Value!.Id, "v2", s.Gestor());
-        var e2 = await new EditProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, publicado.Value.Id, "v3", s.Gestor());
+        await new EditProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, publicado.Value!.Id, "v2", autor);
+        var e2 = await new EditProcedureMessageHandler(repo).HandleAsync(s.ProcedureId, thread, publicado.Value.Id, "v3", autor);
 
         e2.Status.Should().Be(ProcedureMessageOperationStatus.Ok);
         e2.Value!.IsEdited.Should().BeTrue();
         e2.Value.Revisions.Select(r => r.PreviousBody).Should().Equal("v1", "v2");
         e2.Value.Revisions.Should().OnlyContain(r => r.EditedAt.Offset == TimeSpan.FromHours(-5));
         (await db.ProcedureMessageEmailDispatches.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task G4_OtDeOtroOrganismo404_YClienteFueraDeAlcanceRechazado_EnGestorOrganismo()
+    {
+        await using var db = CreateDb();
+        var f = await SeedThreeThreadsAsync(db);
+        var otroOt = Guid.NewGuid();
+        db.TransitOfficeProfiles.Add(new TransitOfficeProfileRow
+        {
+            TenantId = otroOt,
+            TransitOfficeId = f.S.OtherOfficeId,
+        });
+        await db.SaveChangesAsync();
+        var callerOtroOrganismo = ProcedureMessageCaller.ForOt(Guid.NewGuid(), "Otro OT", otroOt);
+
+        (await NewRepo(db).GetThreadAsync(f.S.ProcedureId, Go, callerOtroOrganismo)).Status.Should().Be(ProcedureMessageOperationStatus.NotFound);
+        (await NewRepo(db).PublishAsync(f.S.ProcedureId, Go, "Intento", callerOtroOrganismo)).Status.Should().Be(ProcedureMessageOperationStatus.NotFound);
+
+        var scope = NSubstitute.Substitute.For<Flit.Admin.Domain.Companies.TransitOffices.IOtUserClientScopeResolver>();
+        NSubstitute.SubstituteExtensions.Returns(
+            scope.GetRestrictionAsync(f.S.OfficeId, NSubstitute.Arg.Any<CancellationToken>()),
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([Guid.NewGuid()]));
+        var fueraDeAlcance = () => NewRepo(db, scope).PublishAsync(f.S.ProcedureId, Go, "Intento", f.S.Ot());
+
+        await fueraDeAlcance.Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
+        (await db.ProcedureInstanceMessages.CountAsync()).Should().Be(3);
+        (await db.ProcedureMessageEmailDispatches.CountAsync()).Should().Be(0);
     }
 
     [Theory]
