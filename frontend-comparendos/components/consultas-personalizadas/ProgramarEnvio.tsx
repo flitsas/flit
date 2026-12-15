@@ -60,9 +60,9 @@ export const MARCA_TABLA = "{{tabla}}";
 
 /** Las variables que el servidor reemplaza en el cuerpo (contrato S3). */
 export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string }[] = [
-  { marca: MARCA_TABLA, id: "tabla", descripcion: "la tabla con las filas (úsala una sola vez)" },
+  { marca: MARCA_TABLA, id: "tabla", descripcion: "las primeras 10 filas; el resto va en el Excel adjunto. Úsala una sola vez" },
   { marca: "{{analisis}}", id: "analisis", descripcion: "el resumen de las filas de cada envío" },
-  { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de la empresa, por ejemplo Renting Colombia S.A.S" },
+  { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de la empresa elegida, por ejemplo Renting Colombia S.A.S" },
   { marca: "{{total}}", id: "total", descripcion: "cuántos comparendos trae el reporte" },
   { marca: "{{fecha}}", id: "fecha", descripcion: "la fecha del envío" },
 ];
@@ -85,7 +85,7 @@ export const esNegativaDeNegocio = (e: unknown): boolean => e instanceof ApiErro
 
 /** Con la empresa conocida, {{empresa}} se explica con su nombre real; sin ella, con el ejemplo. */
 export function descripcionVariable(v: { id: string; descripcion: string }, empresaNombre: string | null | undefined): string {
-  return v.id === "empresa" && empresaNombre ? `el nombre de la empresa: ${empresaNombre}` : v.descripcion;
+  return v.id === "empresa" && empresaNombre ? `el nombre de la empresa elegida: ${empresaNombre}` : v.descripcion;
 }
 
 /** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
@@ -152,11 +152,10 @@ interface Borrador {
   cc: string[];
   asunto: string;
   cuerpo: string;
-  adjuntarExcel: boolean;
   activa: boolean;
 }
 
-const BORRADOR_NUEVO: Borrador = { periodicidad: "semanal", diasSemana: [1], diaMes: 1, hora: "07:00", destinatarios: [], cc: [], asunto: "", cuerpo: "", adjuntarExcel: true, activa: true };
+const BORRADOR_NUEVO: Borrador = { periodicidad: "semanal", diasSemana: [1], diaMes: 1, hora: "07:00", destinatarios: [], cc: [], asunto: "", cuerpo: "", activa: true };
 
 function desde(p: ConsultaProgramada): Borrador {
   return {
@@ -170,7 +169,6 @@ function desde(p: ConsultaProgramada): Borrador {
     cc: [...(p.cc ?? [])],
     asunto: p.asunto ?? "",
     cuerpo: p.cuerpo ?? "",
-    adjuntarExcel: p.adjuntarExcel ?? true,
     activa: p.activa,
   };
 }
@@ -189,7 +187,8 @@ function aEntrada(consultaId: string, b: Borrador): GuardarProgramacion {
     // Vacío = el servidor usa su asunto y su cuerpo de fábrica.
     asunto: b.asunto.trim() || null,
     cuerpo: b.cuerpo.trim() || null,
-    adjuntarExcel: b.adjuntarExcel,
+    // El Excel con todas las filas va siempre adjunto: no se puede quitar.
+    adjuntarExcel: true,
     activa: b.activa,
   };
 }
@@ -896,16 +895,9 @@ function Formulario({
             )}
           </div>
 
-          <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
-            <input
-              type="checkbox"
-              checked={borrador.adjuntarExcel}
-              onChange={(e) => set({ adjuntarExcel: e.target.checked })}
-              className="h-4 w-4 accent-flit-brand"
-              data-testid={`${PREFIJO}-adjuntar-excel`}
-            />
-            Adjuntar el resultado en Excel
-          </label>
+          <p className="m-0 text-sm text-flit-primary" data-testid={`${PREFIJO}-excel-fijo`}>
+            Siempre va el Excel con todas las filas
+          </p>
 
           <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
             <input

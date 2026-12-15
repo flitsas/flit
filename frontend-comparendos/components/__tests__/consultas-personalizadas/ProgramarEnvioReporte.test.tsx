@@ -60,7 +60,6 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     escribir("cc", "jefe@ejemplo.test, Gerencia@ejemplo.test copia@ejemplo.test");
     fireEvent.change(screen.getByTestId(`${T}-asunto`), { target: { value: "  Comparendos de la semana " } });
     fireEvent.change(screen.getByTestId(`${T}-cuerpo`), { target: { value: "Hola,\n\n{{tabla}}" } });
-    fireEvent.click(screen.getByTestId(`${T}-adjuntar-excel`));
     expect(fichas()).toEqual(["gerencia@ejemplo.test"]);
     expect(fichas(true)).toEqual(["jefe@ejemplo.test", "gerencia@ejemplo.test", "copia@ejemplo.test"]);
     fireEvent.click(screen.getByTestId(`${T}-guardar`));
@@ -68,7 +67,7 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     expect(guardados(peticiones)[0]).toEqual({
       consultaId: "mia-1", periodicidad: "semanal", diasSemana: [1, 3, 4], diaMes: null, hora: "07:00",
       destinatarios: ["gerencia@ejemplo.test"], cc: ["jefe@ejemplo.test", "gerencia@ejemplo.test", "copia@ejemplo.test"],
-      asunto: "Comparendos de la semana", cuerpo: "Hola,\n\n{{tabla}}", adjuntarExcel: false, activa: true,
+      asunto: "Comparendos de la semana", cuerpo: "Hola,\n\n{{tabla}}", adjuntarExcel: true, activa: true,
     });
     expect(await screen.findByText(/Listo: cada lunes, miércoles y jueves a las 07:00, a 1 destinatario/)).toBeInTheDocument();
   });
@@ -81,11 +80,12 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     expect(within(tarjeta).getByTestId(`${T}-cc-prog-1`)).toHaveTextContent("Copia: copia@ejemplo.test");
     fireEvent.click(within(tarjeta).getByTestId(`${T}-activo-prog-1`));
     await waitFor(() => expect(guardados(peticiones)).toHaveLength(1));
-    expect(guardados(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, diasSemana: [1, 4], cc: ["copia@ejemplo.test"], asunto: "Mi asunto", cuerpo: "Hola {{tabla}}", adjuntarExcel: false });
+    expect(guardados(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, diasSemana: [1, 4], cc: ["copia@ejemplo.test"], asunto: "Mi asunto", cuerpo: "Hola {{tabla}}", adjuntarExcel: true });
     fireEvent.click(await within(panel).findByTestId(`${T}-editar-prog-1`));
     expect(screen.getByTestId(`${T}-asunto`)).toHaveValue("Mi asunto");
     expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola {{tabla}}");
-    expect(screen.getByTestId(`${T}-adjuntar-excel`)).not.toBeChecked();
+    // Aunque el envío viejo lo tuviera sin Excel, ahora va siempre.
+    expect(screen.queryByTestId(`${T}-adjuntar-excel`)).not.toBeInTheDocument();
     expect(fichas(true)).toEqual(["copia@ejemplo.test"]);
   });
 
@@ -301,8 +301,8 @@ describe("Frente 7 · variables del cuerpo", () => {
     await abrirNuevo();
     const zona = screen.getByTestId(`${T}-variables`);
     for (const v of ["{{tabla}}", "{{analisis}}", "{{empresa}}", "{{total}}", "{{fecha}}"]) expect(within(zona).getAllByText(v).length).toBeGreaterThan(0);
-    expect(zona).toHaveTextContent("la tabla con las filas (úsala una sola vez)");
-    expect(zona).toHaveTextContent("el nombre de la empresa: Mi empresa");
+    expect(zona).toHaveTextContent("las primeras 10 filas; el resto va en el Excel adjunto");
+    expect(zona).toHaveTextContent("el nombre de la empresa elegida: Mi empresa");
     expect(zona).toHaveTextContent("el resumen de las filas de cada envío");
     expect(screen.getByRole("button", { name: "Insertar {{analisis}}: el resumen de las filas de cada envío" })).toBeInTheDocument();
     const cuerpo = screen.getByTestId(`${T}-cuerpo`) as HTMLTextAreaElement;
@@ -564,7 +564,7 @@ describe("Frente 7 · el SuperAdmin programa por empresa", () => {
     fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
     await waitFor(() => expect(screen.getByTestId(`${T}-para-empresa`)).toHaveTextContent("Para: Renting Colombia"));
     fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
-    expect(screen.getByTestId(`${T}-variables`)).toHaveTextContent("el nombre de la empresa: Renting Colombia");
+    expect(screen.getByTestId(`${T}-variables`)).toHaveTextContent("el nombre de la empresa elegida: Renting Colombia");
   });
 
   it("vista previa, texto sugerido, guardar y enviar ahora funcionan, todo con ?empresa=", async () => {

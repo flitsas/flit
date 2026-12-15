@@ -268,8 +268,9 @@ describe("cmp-query · programar envío como en Trámites", () => {
     expect(dialogo).toHaveAttribute("aria-modal", "true");
     expect(dialogo).toHaveTextContent("«Mis placas de flota» llega por correo");
     fireEvent.click(await screen.findByTestId("cmp-query-programar-nuevo"));
-    // El Excel adjunto se puede quitar (Frente 7), y viene marcado.
-    expect(screen.getByTestId("cmp-query-programar-adjuntar-excel")).toBeChecked();
+    // El Excel con todas las filas va siempre: no hay casilla para quitarlo.
+    expect(screen.getByTestId("cmp-query-programar-excel-fijo")).toHaveTextContent("Siempre va el Excel con todas las filas");
+    expect(screen.queryByTestId("cmp-query-programar-adjuntar-excel")).not.toBeInTheDocument();
     expect(screen.getByText("Presiona Enter o coma para agregar. Máximo 10 destinatarios.")).toBeInTheDocument();
   });
 
