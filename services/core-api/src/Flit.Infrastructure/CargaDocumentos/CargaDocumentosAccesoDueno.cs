@@ -64,7 +64,7 @@ internal sealed class CargaDocumentosAccesoDueno(
         if (!esSuperAdmin)
         {
             var restriccion = await OtUserClientScopeReader.ReadAsync(db, usuario, organismoId, ct).ConfigureAwait(false);
-            if (restriccion is not null && !restriccion.Contains(instanceTenantId))
+            if (restriccion is not null && !restriccion.Allows(instanceTenantId))
                 return false;
         }
 
