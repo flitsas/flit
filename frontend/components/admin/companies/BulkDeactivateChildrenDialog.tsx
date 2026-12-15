@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { Modal } from "@/components/atom/Modal";
-import { deactivateChildCompaniesBulk } from "@/lib/api/admin-companies";
+import { setChildCompaniesStatusBulk } from "@/lib/api/admin-companies";
 import type { CompanyChildListItem, CompanyListItem } from "@/lib/api/types";
 
 export interface BulkDeactivateChildrenDialogProps {
   headTenantId: string;
   selected: CompanyChildListItem[];
+  /** true reactiva; false (por defecto) desactiva. */
+  activar?: boolean;
   onClose: () => void;
   onConfirmed: (updated: CompanyListItem[]) => void;
 }
@@ -16,19 +18,23 @@ export interface BulkDeactivateChildrenDialogProps {
 export function BulkDeactivateChildrenDialog({
   headTenantId,
   selected,
+  activar = false,
   onClose,
   onConfirmed,
 }: BulkDeactivateChildrenDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const verbo = activar ? "Activar" : "Desactivar";
+  const cuantas = selected.length === 1 ? "compañía hija" : "compañías hijas";
 
   async function confirm() {
     setError(null);
     setBusy(true);
     try {
-      const updated = await deactivateChildCompaniesBulk(
+      const updated = await setChildCompaniesStatusBulk(
         headTenantId,
         selected.map((c) => c.id),
+        activar,
       );
       onConfirmed(updated);
     } catch {
@@ -39,17 +45,19 @@ export function BulkDeactivateChildrenDialog({
 
   return (
     <Modal
-      icono="asistente-apagado"
+      icono={activar ? "encendido" : "asistente-apagado"}
       open
       onClose={onClose}
       busy={busy}
       size="sm"
       zClassName="z-[90]"
-      title={`¿Desactivar ${selected.length} compañías hijas?`}
+      title={`¿${verbo} ${selected.length} ${cuantas}?`}
       titleClassName="text-lg font-semibold text-flit-primary"
     >
       <p className="mt-2 text-sm opacity-80">
-        Dejarán de operar hasta que las reactives. Compañías elegidas:
+        {activar
+          ? "Volverán a operar. Sus usuarios, roles y configuración se conservan. Compañías elegidas:"
+          : "Dejarán de operar hasta que las reactives. Sus usuarios no podrán iniciar sesión. Compañías elegidas:"}
       </p>
       <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5 text-sm">
         {selected.map((c) => (
@@ -74,9 +82,13 @@ export function BulkDeactivateChildrenDialog({
           onClick={() => void confirm()}
           disabled={busy}
           className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-          style={{ background: "var(--destructive)", color: "var(--destructive-foreground)" }}
+          style={
+            activar
+              ? { background: "var(--gradient-action)" }
+              : { background: "var(--destructive)", color: "var(--destructive-foreground)" }
+          }
         >
-          {busy ? "Procesando…" : "Desactivar"}
+          {busy ? "Procesando…" : verbo}
         </button>
       </div>
     </Modal>

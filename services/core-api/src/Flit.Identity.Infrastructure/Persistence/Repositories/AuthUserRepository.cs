@@ -68,7 +68,7 @@ public sealed class AuthUserRepository(IIdentityDb db, IUserRoleAssignmentReposi
         var tenant = await db.Tenants
             .AsNoTracking()
             .Where(t => t.Id == tenantId.Value)
-            .Select(t => new { t.LegalName, t.TaxId, t.TenantType, t.IsGroupParent })
+            .Select(t => new { t.LegalName, t.TaxId, t.TenantType, t.IsGroupParent, t.IsActive })
             .FirstOrDefaultAsync(cancellationToken);
         var tenantName = tenant?.LegalName ?? string.Empty;
         // HU #10616 AC4 — el NIT puede no estar registrado (columna requerida pero admite vacío
@@ -138,6 +138,7 @@ public sealed class AuthUserRepository(IIdentityDb db, IUserRoleAssignmentReposi
             PermissionSlugs = effectivePermissions,
             PermissionOverrides = overrides,
             IsTemporarilySuspended = isSuspended,
+            TenantIsActive = tenant?.IsActive ?? true,
         };
     }
 }

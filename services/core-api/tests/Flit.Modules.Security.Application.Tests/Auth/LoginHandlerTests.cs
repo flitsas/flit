@@ -187,4 +187,27 @@ public sealed class LoginHandlerTests
 
         await act.Should().ThrowAsync<InvalidCredentialsException>();
     }
+
+    [Fact]
+    public async Task HandleAsync_InactiveCompany_ThrowsCompanyInactive_AndDoesNotIssueToken()
+    {
+        _repository.FindByEmailAsync("hijo@empresa.com", Arg.Any<CancellationToken>())
+            .Returns(new UserAuthSnapshot
+            {
+                UserId = Guid.NewGuid(),
+                Email = "hijo@empresa.com",
+                Status = "active",
+                PasswordHash = "hash",
+                TenantId = Guid.NewGuid(),
+                ActiveRoles = [new UserRoleSnapshot(Guid.NewGuid(), "gestor")],
+                TenantIsActive = false,
+            });
+        _passwordHasher.Verify("DemoPass1!", "hash").Returns(true);
+
+        var act = () => _handler.HandleAsync(new LoginCommand("hijo@empresa.com", "DemoPass1!"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<CompanyInactiveException>();
+        _jwtTokenIssuer.DidNotReceiveWithAnyArgs().IssueToken(
+            default, default!, default, default!, default!, default!, default!, default, default!, default!, default!);
+    }
 }
