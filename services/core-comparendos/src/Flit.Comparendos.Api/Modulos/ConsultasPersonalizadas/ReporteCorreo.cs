@@ -74,7 +74,7 @@ public static class ReporteCorreo
         };
 
     /// <summary>Columnas cortas que no se parten (la placa, el valor, sí/no): partirlas las vuelve ilegibles.</summary>
-    private static readonly HashSet<string> SinPartir = new(StringComparer.Ordinal) { "placa", "valorTotal", "valorCapital", "valorAdicional", "pagoValor", "pagado", "esFotomulta", "activo" };
+    private static readonly HashSet<string> SinPartir = new(StringComparer.Ordinal) { "placa", "valorTotal", "valorCapital", "valorAdicional", "pagoValor", "activo" };
 
     /// <summary>
     /// «#» más las columnas de la consulta, con los estilos del kit en línea (los correos no cargan hojas de estilo). Tiene que
@@ -86,7 +86,7 @@ public static class ReporteCorreo
         var sb = new StringBuilder();
         // El contenedor desplaza solo la tabla si el correo es más angosto (celular): el título y el resto no se mueven.
         sb.Append("<div style=\"overflow-x:auto\">");
-        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;color:#162744\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;table-layout:auto;font-size:11px;line-height:1.35;color:#162744\">");
         sb.Append("<thead><tr>");
         Th(sb, "#", false, false);
         foreach (var c in columnas)
@@ -113,17 +113,17 @@ public static class ReporteCorreo
     }
 
     private static void Th(StringBuilder sb, string texto, bool derecha, bool sinPartir) =>
-        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" valign=\"bottom\" style=\"background:#a9c9fc;color:#162744;padding:3px 3px;font-size:11px;font-weight:600;line-height:1.25")
+        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" valign=\"bottom\" style=\"background:#a9c9fc;color:#162744;padding:3px 2px;font-size:10.5px;font-weight:600;line-height:1.25")
             .Append(sinPartir ? ";white-space:nowrap" : string.Empty).Append("\">")
             .Append(WebUtility.HtmlEncode(texto)).Append("</th>");
 
     private static void Td(StringBuilder sb, string texto, bool derecha, string? columna)
     {
-        var estilo = "border-bottom:1px solid #a9c9fc;padding:3px 3px;vertical-align:top";
+        var estilo = "border-bottom:1px solid #a9c9fc;padding:3px 2px;vertical-align:top";
         if (columna is not null && SinPartir.Contains(columna))
             estilo += ";white-space:nowrap";
         else if (columna == "numero")
-            estilo += ";font-size:11px;min-width:52px;overflow-wrap:anywhere;word-break:break-all";
+            estilo += ";font-size:10px;min-width:40px;overflow-wrap:anywhere;word-break:break-all";
         sb.Append("<td align=\"").Append(derecha ? "right" : "left").Append("\" style=\"").Append(estilo).Append("\">").Append(WebUtility.HtmlEncode(texto)).Append("</td>");
     }
 
