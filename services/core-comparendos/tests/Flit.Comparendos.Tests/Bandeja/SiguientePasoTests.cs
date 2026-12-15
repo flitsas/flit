@@ -52,15 +52,20 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
     private static async Task<List<JsonElement>> FilasAsync(HttpClient c, CancellationToken ct) =>
         (await c.GetFromJsonAsync<JsonElement>($"{Base}/comparendos?tamano=200", ct)).GetProperty("items").EnumerateArray().ToList();
 
-    private static async Task<List<string>> ExcelAsync(HttpClient c, CancellationToken ct)
+    /// <summary>El «Siguiente paso» de cada fila del Excel, por número de comparendo (así se compara en la fila de ESE comparendo).</summary>
+    private static async Task<Dictionary<string, string>> ExcelAsync(HttpClient c, CancellationToken ct)
     {
-        var r = await c.GetAsync($"{Base}/comparendos/excel?columnas=siguientePaso", ct);
+        var r = await c.GetAsync($"{Base}/comparendos/excel?columnas=numero,siguientePaso", ct);
         r.EnsureSuccessStatusCode();
         using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await r.Content.ReadAsByteArrayAsync(ct)));
         await using var hoja = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-        return System.Xml.Linq.XDocument.Load(hoja).Descendants(ns + "row").Select(x => x.Value).ToList();
+        var filas = System.Xml.Linq.XDocument.Load(hoja).Descendants(ns + "row").Select(x => x.Elements(ns + "c").Select(k => k.Value).ToList()).ToList();
+        filas[0].Should().Equal("Número", "Siguiente paso");
+        return filas.Skip(1).ToDictionary(f => f[0], f => f[1]);
     }
+
+    private static async Task<string> NumeroAsync(HttpClient c, Guid id, CancellationToken ct) => (await DetalleAsync(c, id, ct)).GetProperty("numero").GetString()!;
 
     private async Task<(Guid Empresa, HttpClient Cliente, Guid Id, Guid Dp)> EmpresaConDpEnviadoAsync(string numero, CancellationToken ct)
     {
@@ -106,8 +111,29 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
             detalle.GetProperty("texto").GetString().Should().Be(texto, n);
             fila.GetProperty("codigo").GetString().Should().Be(codigo, "la bandeja dice lo mismo que el detalle: " + n);
             fila.GetProperty("texto").GetString().Should().Be(texto);
-            excel.Should().Contain(texto, "el Excel también");
+            excel[await NumeroAsync(cliente, ids[n], ct)].Should().Be(texto, "el Excel, en la fila de ese comparendo: " + n);
         }
+    }
+
+    /// <summary>R2 (REX): si la bandeja pierde el CORREO del conductor, «Avise al conductor» desaparece; esta prueba lo vigila.</summary>
+    [Fact]
+    public async Task ConductorConCorreoSinAviso_FueraDelCincuenta_PideAvisarEnDetalleBandejaYExcel()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 14));
+        var empresa = await EmpresaAsync(api);
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, Operador));
+        var id = (await IngresarAsync(api, empresa, Item("AV-1", notificacion: new DateOnly(2026, 7, 1))))["AV1"];
+        await ConductorAsync(api, empresa, id, TipoDocumento.CC, "79123456", "Juan Pérez");
+        await api.EnDbAsync(db => db.Contraventores.Where(k => k.ComparendoId == id).ExecuteUpdateAsync(u => u.SetProperty(k => k.Correo, "juan@gestora.test"), ct));
+
+        var detalle = (await DetalleAsync(cliente, id, ct)).GetProperty("siguientePaso");
+        detalle.GetProperty("codigo").GetString().Should().Be("EnviarAviso");
+        detalle.GetProperty("texto").GetString().Should().Be("Avise al conductor");
+        var fila = (await FilasAsync(cliente, ct)).Single().GetProperty("siguientePaso");
+        fila.GetProperty("codigo").GetString().Should().Be("EnviarAviso", "la bandeja conoce el correo del conductor");
+        (await ExcelAsync(cliente, ct))[await NumeroAsync(cliente, id, ct)].Should().Be("Avise al conductor");
     }
 
     [Fact]
@@ -128,7 +154,7 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
         detalle.GetProperty("correoConfirmable").GetBoolean().Should().BeTrue();
         detalle.GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().Be("RevisarRespuestaCorreo");
         (await FilasAsync(cliente, ct)).Single().GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().Be("RevisarRespuestaCorreo");
-        (await ExcelAsync(cliente, ct)).Should().Contain("El organismo respondió por correo: revise y confirme");
+        (await ExcelAsync(cliente, ct))[await NumeroAsync(cliente, id, ct)].Should().Be("El organismo respondió por correo: revise y confirme");
     }
 
     [Fact]
@@ -148,7 +174,7 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
         var filas = await FilasAsync(clienteB, ct);
         filas.Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(idB);
         filas[0].GetProperty("siguientePaso").GetProperty("codigo").GetString().Should().NotBe("RevisarRespuestaCorreo");
-        (await ExcelAsync(clienteB, ct)).Should().HaveCount(2).And.NotContain("El organismo respondió por correo: revise y confirme");
+        (await ExcelAsync(clienteB, ct)).Should().ContainSingle().Which.Value.Should().NotBe("El organismo respondió por correo: revise y confirme");
     }
 
     [Fact]
