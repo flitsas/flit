@@ -66,6 +66,19 @@ export const VENTANA_DESCUENTO: Record<string, Etiqueta> = {
   SinFechaBase: { texto: "Sin fecha base", tono: "neutral" },
 };
 
+/** Frente 7: en qué punto del proceso de SIMIT está el comparendo. «Multa» solo cuando hay resolución (nunca por fechas). */
+export const ETAPA_SIMIT: Record<string, Etiqueta> = {
+  Comparendo: { texto: "Comparendo", tono: "info" },
+  Multa: { texto: "Multa", tono: "warning" },
+  CobroCoactivo: { texto: "Cobro coactivo", tono: "danger" },
+};
+
+export const LISTA_SIMIT: Record<string, Etiqueta> = {
+  Comparendos: { texto: "Comparendos", tono: "neutral" },
+  Multas: { texto: "Multas", tono: "neutral" },
+  Resoluciones: { texto: "Resoluciones", tono: "neutral" },
+};
+
 export const FUENTE: Record<string, Etiqueta> = {
   Simit: { texto: "SIMIT", tono: "info" },
   Municipal: { texto: "Municipal", tono: "info" },
@@ -181,6 +194,8 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   CorreoOrganismoAsociado: "Respuesta del organismo recibida por correo",
   PagoRegistrado: "Pago",
   CobroCoactivoDetectado: "Cobro coactivo",
+  // Frente 7: al pasar a multa, con la fecha de la resolución que dio la fuente.
+  ResolucionSancionatoria: "Resolución sancionatoria",
   NotaManual: "Observación",
 };
 
@@ -251,6 +266,26 @@ export const ultimoHito = (v: string | null | undefined) => de(ULTIMO_HITO, v);
 export const ultimoAviso = (v: string | null | undefined) => de(ULTIMO_AVISO, v);
 export const cambioContraventor = (v: string | null | undefined) => de(CAMBIO_CONTRAVENTOR, v);
 export const ventanaDescuento = (v: string | null | undefined) => de(VENTANA_DESCUENTO, v);
+export const etapaSimit = (v: string | null | undefined) => de(ETAPA_SIMIT, v);
+export const listaSimit = (v: string | null | undefined) => de(LISTA_SIMIT, v);
+
+/** Tono de «Caducado» y «Prescrito» donde se muestran como plazo legal (la fila ya no tiene semáforo). */
+const TONO_PLAZO: Record<string, StatusTone> = { Caducado: "danger", Prescrito: "info" };
+
+/**
+ * Frente 7, «Plazo legal» de la bandeja: solo hechos con fecha. «Caducado el {fecha}» o «Prescrito el {fecha}»; en los
+ * demás estados no hay nada que decir (null). Sin fecha en la fuente dice solo el estado. No dice qué hacer.
+ */
+export function plazoLegal(
+  estado: string,
+  fechaCaducidad: string | null | undefined,
+  fechaPrescripcion: string | null | undefined,
+  formato: (f: string) => string,
+): Etiqueta | null {
+  if (estado !== "Caducado" && estado !== "Prescrito") return null;
+  const fecha = estado === "Caducado" ? fechaCaducidad : fechaPrescripcion;
+  return { texto: fecha ? `${estado} el ${formato(fecha)}` : estado, tono: TONO_PLAZO[estado] };
+}
 export const fuente = (v: string | null | undefined) => de(FUENTE, v);
 export const consultaContraventor = (v: string | null | undefined) => de(CONSULTA_CONTRAVENTOR, v);
 export const resultadoDp = (v: string | null | undefined) => de(RESULTADO_DP, v);

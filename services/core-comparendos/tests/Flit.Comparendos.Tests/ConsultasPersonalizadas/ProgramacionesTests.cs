@@ -147,10 +147,10 @@ public sealed class ProgramacionesTests(ApiConAlmacenQueSeVence api) : IClassFix
         (editada.GetProperty("id").GetGuid(), editada.GetProperty("hora").GetString(), editada.GetProperty("proximaEjecucion").ValueKind)
             .Should().Be((ok.GetProperty("id").GetGuid(), "07:30", JsonValueKind.Null));
 
-        // El SuperAdmin ve, pero no programa por la empresa; sin el permiso de programar, nada.
+        // El SuperAdmin programa POR una empresa (la de ?empresa=; ver SuperAdminReporteTests): sin elegirla no opera ninguna. Sin el permiso de programar, nada.
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
         (await super.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones?empresa={empresa}", Ct)).GetArrayLength().Should().Be(1);
-        (await super.PostAsJsonAsync($"{Ruta}/programaciones", Semanal(consulta, "a@b.test"), Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await super.PostAsJsonAsync($"{Ruta}/programaciones", Semanal(consulta, "a@b.test"), Ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas])).GetAsync($"{Ruta}/programaciones", Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         // Otra empresa no la borra; la propia sí.

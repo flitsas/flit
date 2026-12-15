@@ -49,6 +49,10 @@ public static class DetalleEndpoints
                                 where d.ComparendoId == id
                                 orderby d.CreadoEn descending
                                 select new { d.Id, tipo = d.Tipo.ToString(), d.Vigente, d.CreadoEn, archivoId = a.Id, nombre = a.NombreOriginal, a.ContentType }).ToListAsync(ct).ConfigureAwait(false);
+        // Frente 7: las resoluciones del comparendo (de la empresa del comparendo), la más reciente primero.
+        var resoluciones = await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == c.TenantId && r.ComparendoId == id)
+            .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
+            .Select(r => new { numero = r.Numero, fecha = r.FechaResolucion, estado = r.EstadoFuente, origen = r.Origen }).ToListAsync(ct).ConfigureAwait(false);
         var solicitudes = await ConsultasSeguimiento.IntentosAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var avisos = await db.AvisosConductor.AsNoTracking().Where(a => a.ComparendoId == id).OrderByDescending(a => a.RegistradoEn)
             .Select(a => new { a.Id, tipo = a.TipoAviso.ToString(), disparo = a.Disparo.ToString(), ventana = a.VentanaAlEnvio.ToString(), a.PorcentajeDescuento, a.CorreoDestino, a.RegistradoEn, a.ComunicacionId })
@@ -94,6 +98,10 @@ public static class DetalleEndpoints
             valores = new { c.ValorCapital, c.ValorAdicional, c.ValorTotal },
             c.EstadoFuente,
             c.EnCobroCoactivo,
+            etapaSimit = c.EtapaSimit?.ToString(),
+            listaSimit = c.ListaSimit?.ToString(),
+            numeroResolucion = resoluciones.Count > 0 ? resoluciones[0].numero : null,
+            resoluciones,
             evidencia = new { c.ArchivoEvidenciaId, c.FotoEvidenciaUrl },
             c.Activo,
             motivoInactivacion = c.MotivoInactivacion?.ToString(),

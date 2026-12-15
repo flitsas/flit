@@ -143,6 +143,77 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
         (consumo.Proveedor, consumo.Resultado, consumo.TenantId).Should().Be(("verifik_simit", "con_datos", _empresa));
     }
 
+    [Fact]
+    public async Task Frente7_ConsultarResoluciones_DevuelveLasDeVerifik_Vacia404_YErrorSinInventarVacio()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        Task<ConsultarResolucionesResponse> Pedir(string doc, string proveedor = "verifik") =>
+            Cliente("platform.consultas").ConsultarResolucionesAsync(new ConsultarResolucionesRequest { Proveedor = proveedor, TipoDocumento = "NIT", NumeroDocumento = doc },
+                new Metadata { { "x-flit-tenant-id", _empresa.ToString() } }, cancellationToken: TestContext.Current.CancellationToken).ResponseAsync;
+
+        var r = (await Pedir("900123456")).Resoluciones.Should().ContainSingle().Subject;
+        (r.NumeroResolucion, r.NumeroComparendo, r.FechaResolucion, r.Fotodeteccion, r.ValorTotal).Should().Be(("R-9", "11001000000041234567", "2026-10-01", true, "604100.00"));
+        var vacia = await Pedir("800000404");
+        (vacia.Resoluciones.Count, vacia.HasError).Should().Be((0, false), "404 = sin resoluciones");
+        var caida = await Pedir("800000500");
+        (caida.Resoluciones.Count, caida.HasError).Should().Be((0, true), "un error de la fuente no se confunde con «sin resoluciones»");
+        (await Assert.ThrowsAsync<RpcException>(() => Pedir("900123456", "otro"))).StatusCode.Should().Be(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
+    public async Task HU14756_AC1_MultaConResolucion_ExponeNumeroTipoFechaYElId()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var parcial = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "800000701")).Parciales.Should().ContainSingle().Subject;
+        var c = parcial.Comparendos.Should().ContainSingle().Subject;
+        (c.NumeroResolucion, c.TipoResolucion, c.FechaResolucion, c.IdResolucion).Should().Be(("9485", "1", "2016-08-07", "72318935"));
+        (c.EstadoFuente, c.ValorTotal, c.Secretaria).Should().Be(("Cobro coactivo", "922115.00", "Cisneros"), "el resto del comparendo se mapea como siempre");
+    }
+
+    [Fact]
+    public async Task HU14756_AC2_MultaSinResolucion_DejaLosCamposAusentes_YElRestoIgual()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var c = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "900123456")).Parciales.Single().Comparendos.Should().ContainSingle().Subject;
+        (c.HasNumeroResolucion, c.HasIdResolucion, c.HasTipoResolucion, c.HasFechaResolucion).Should().Be((false, false, false, false));
+        (c.Numero, c.Placa, c.ValorTotal, c.EstadoFuente).Should().Be(("11001000000041234567", "ABC123", "604100.00", "Pendiente de pago"));
+    }
+
+    [Fact]
+    public void HU14756_AC3_ContratoCompatible_CamposAditivosOpcionales_QueUnConsumidorAnteriorIgnora()
+    {
+        var campos = ComparendoDeFuente.Descriptor.Fields.InFieldNumberOrder().ToDictionary(f => f.Name);
+        foreach (var (nombre, numero) in new[] { ("numero_resolucion", 21), ("id_resolucion", 22), ("tipo_resolucion", 23), ("fecha_resolucion", 24) })
+        {
+            campos[nombre].FieldNumber.Should().Be(numero);
+            campos[nombre].ContainingOneof?.IsSynthetic.Should().BeTrue($"{nombre} es optional: ausente no viaja");
+        }
+
+        campos.Where(f => f.Value.FieldNumber <= 20).Should().HaveCount(20, "los campos anteriores no cambian de número");
+
+        // Un mensaje sin los campos nuevos (productor anterior) se lee igual, y uno con ellos conserva lo anterior.
+        var anterior = new ComparendoDeFuente { Numero = "X1", ValorTotal = "10.00" };
+        var leido = ComparendoDeFuente.Parser.ParseFrom(anterior.ToByteArray());
+        (leido.Numero, leido.ValorTotal, leido.HasNumeroResolucion).Should().Be(("X1", "10.00", false));
+        var nuevo = new ComparendoDeFuente { Numero = "X2", ValorTotal = "20.00", NumeroResolucion = "9" };
+        var porAnterior = ComparendoDeFuente.Parser.ParseFrom(nuevo.ToByteArray());
+        (porAnterior.Numero, porAnterior.ValorTotal, porAnterior.NumeroResolucion).Should().Be(("X2", "20.00", "9"));
+    }
+
+    [Fact]
+    public async Task HU14756_AC4_ResolucionConEstadoDeCarteraDistintoDePendiente_SeConserva()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var lista = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "800000702")).Parciales.Single().Comparendos.ToDictionary(c => c.Numero);
+        lista.Should().HaveCount(3, "ninguna multa se filtra por su estado de cartera");
+        (lista["05001000000000000702"].EstadoFuente, lista["05001000000000000702"].NumeroResolucion, lista["05001000000000000702"].TipoResolucion, lista["05001000000000000702"].FechaResolucion)
+            .Should().Be(("Pagada", "111", "2", "2020-02-01"));
+        (lista["05001000000000000703"].EstadoFuente, lista["05001000000000000703"].NumeroResolucion, lista["05001000000000000703"].HasFechaResolucion)
+            .Should().Be(("Acuerdo de pago", "222", false));
+        var vacia = lista["05001000000000000704"];
+        (vacia.HasNumeroResolucion, vacia.HasIdResolucion, vacia.HasTipoResolucion, vacia.HasFechaResolucion).Should().Be((false, false, false, false), "texto en blanco o fecha ilegible es «sin resolución»");
+    }
+
     [Theory]
     [InlineData("800000404", ResultadoFuente.ExitosaVacia, TipoErrorFuente.Unspecified)]
     [InlineData("800000200", ResultadoFuente.ExitosaVacia, TipoErrorFuente.Unspecified)]
@@ -397,6 +468,17 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
             request.Headers.Authorization!.Parameter.Should().Be("llave-verifik-de-prueba");
             var q = request.RequestUri!.Query;
             static HttpResponseMessage R(HttpStatusCode s, string body) => new(s) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (request.RequestUri.AbsolutePath.EndsWith("/simit/resoluciones", StringComparison.Ordinal))
+                return Task.FromResult(q switch
+                {
+                    _ when q.Contains("800000404", StringComparison.Ordinal) => R(HttpStatusCode.NotFound, "{}"),
+                    _ when q.Contains("800000500", StringComparison.Ordinal) => R(HttpStatusCode.InternalServerError, "caído"),
+                    _ when q.Contains("800000200", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"data":{"resoluciones":[]}}"""),
+                    _ => R(HttpStatusCode.OK, """
+                        {"data":{"resoluciones":[{"estadosResoluciones":"Vigente","fechaComparendo":"28/09/2026","fechaResolucion":"01/10/2026","numeroComparendo":"11001000000041234567",
+                          "resoluciones":"R-9","secretarias":"Bogota","fotodeteccion":"S","total":604100,"nombresInfractores":"EMPRESA DE PRUEBA"}]}}
+                        """),
+                });
             return Task.FromResult(q switch
             {
                 _ when q.Contains("800000404", StringComparison.Ordinal) => R(HttpStatusCode.NotFound, "{}"),

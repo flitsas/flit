@@ -40,14 +40,19 @@ public sealed class Contadores
 /// salvo que lo haya inactivado un operador [Excel C4 propuesta]; si tenía un DP enviado, el DP queda favorable
 /// por confirmar y vuelve a esperar respuesta si reaparece (Frente 2, antes [Excel C14]).
 /// </summary>
-public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj)
+public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj, Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Prioridad para elegir la fuente principal cuando la actual deja de traerlo (S-51).</summary>
     private static readonly CanalIngesta[] Prioridad = [CanalIngesta.SimitNit, CanalIngesta.SimitPlaca, CanalIngesta.MunicipalNit, CanalIngesta.MunicipalPlaca];
 
-    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct)
+    /// <param name="resolucionesFuente">
+    /// Frente 7: las resoluciones de la consulta de resoluciones de esta identificación (solo canal SIMIT por NIT y empresas
+    /// con la consulta encendida); null si no se consultaron. Se guardan en la misma transacción que los comparendos.
+    /// </param>
+    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct,
+        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null)
     {
         ArgumentNullException.ThrowIfNull(clave);
         ArgumentNullException.ThrowIfNull(items);
@@ -81,11 +86,91 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 existentes[numero] = await CrearAsync(clave, cicloId, numero, item, config, motor, contadores, ct).ConfigureAwait(false);
         }
 
+        // HU #14757: las resoluciones que trae la fuente, en la misma transacción que los comparendos.
+        await Resoluciones.RegistrarAsync(db, clave, cicloId, reloj.Ahora, porNumero, existentes, ct).ConfigureAwait(false);
+        var vinculadas = resolucionesFuente is { Count: > 0 }
+            ? await Resoluciones.RegistrarDeFuenteAsync(db, clave, cicloId, reloj.Ahora, resolucionesFuente, existentes, ct).ConfigureAwait(false)
+            : [];
+
+        // Frente 7: lista y etapa en SIMIT de todo lo que trajo este ciclo, cambie o no su foto (así se calculan también los ya existentes).
+        await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
+
         if (reconciliar)
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
 
         return contadores;
     }
+
+    /// <summary>
+    /// Frente 7 (contrato §2.1): guarda la lista de origen y calcula la etapa en SIMIT. Al pasar a multa queda «Resolución
+    /// sancionatoria {número}» en la línea de tiempo, con la fecha de la fuente (el cobro coactivo lo registra la
+    /// detección del coactivo). Solo escribe cuando algo cambia.
+    /// </summary>
+    private async Task AplicarEtapasAsync(ClaveEmpresa clave, Dictionary<string, ItemFuente> items, Dictionary<string, Comparendo> comparendos,
+        IReadOnlyList<ResolucionVinculada> vinculadas, CancellationToken ct)
+    {
+        var estados = EtapaSimitCalculo.EstadosConfigurados(configuration);
+        var objetivos = comparendos.Where(kv => items.ContainsKey(kv.Key)).Select(kv => kv.Value).Concat(vinculadas.Select(v => v.Comparendo))
+            .GroupBy(c => c.Id).Select(g => g.First()).ToList();
+        if (objetivos.Count == 0)
+            return;
+
+        // Resolución confirmada de cada comparendo: las ya guardadas (ciclos anteriores), la que trae este ítem y la de la consulta de resoluciones.
+        var ids = objetivos.Select(c => c.Id).ToList();
+        var guardadas = await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == clave.TenantId && r.ComparendoId != null && ids.Contains(r.ComparendoId.Value))
+            .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
+            .Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false);
+        var evidencia = new Dictionary<Guid, (string Numero, DateOnly? Fecha)>();
+        // La más reciente (las sin fecha al final), la misma que muestran la bandeja, el detalle y el reporte.
+        foreach (var r in guardadas)
+            evidencia.TryAdd(r.Id, (r.Numero, r.FechaResolucion));
+        // «Resolución sancionatoria {número}» ya registrada: no se repite aunque cambie la etapa (de coactivo a multa y al revés).
+        var yaRegistradas = (await db.Timeline.AsNoTracking().Where(t => t.TenantId == clave.TenantId && t.Tipo == TipoEventoTimeline.ResolucionSancionatoria && ids.Contains(t.ComparendoId))
+            .Select(t => new { t.ComparendoId, t.Descripcion }).ToListAsync(ct).ConfigureAwait(false)).Select(t => (t.ComparendoId, t.Descripcion)).ToHashSet();
+        foreach (var (numero, item) in items)
+        {
+            if (!string.IsNullOrWhiteSpace(item.NumeroResolucion) && comparendos.TryGetValue(numero, out var c))
+                evidencia[c.Id] = (item.NumeroResolucion.Trim(), item.FechaResolucion ?? (evidencia.TryGetValue(c.Id, out var previa) ? previa.Fecha : null));
+        }
+
+        foreach (var v in vinculadas)
+            evidencia[v.Comparendo.Id] = (v.Numero, v.Fecha);
+
+        var ahora = reloj.Ahora;
+        var simit = clave.Canal is CanalIngesta.SimitNit or CanalIngesta.SimitPlaca;
+        foreach (var c in objetivos)
+        {
+            if (simit && c.FuentePrincipal == clave.Canal && items.TryGetValue(c.NumeroNormalizado, out var item))
+                c.ListaSimit = EtapaSimitCalculo.Combinar(c.ListaSimit, EtapaSimitCalculo.Lista(item.ListaOrigen));
+
+            var tiene = evidencia.TryGetValue(c.Id, out var prueba);
+            var nueva = EtapaSimitCalculo.Calcular(c, tiene, estados);
+            if (nueva != c.EtapaSimit)
+            {
+                // El primer cálculo (de «sin etapa» a una) no es un cambio de estado: el reporte por correo toma esta fecha como tal.
+                if (c.EtapaSimit is not null)
+                    c.EtapaSimitCambiadaEn = ahora;
+                c.EtapaSimit = nueva;
+            }
+
+            // Con resolución en multa o en coactivo queda «Resolución sancionatoria {número}» una sola vez por número.
+            if (nueva is EtapaSimit.Multa or EtapaSimit.CobroCoactivo && (tiene || nueva == EtapaSimit.Multa))
+            {
+                var descripcion = tiene ? $"Resolución sancionatoria {prueba.Numero}" : "Resolución sancionatoria";
+                if (yaRegistradas.Add((c.Id, descripcion)))
+                {
+                    timeline.Agregar(c, TipoEventoTimeline.ResolucionSancionatoria, descripcion, Actor.Sistema,
+                        new { numero = tiene ? prueba.Numero : null, fecha = prueba.Fecha, lista = c.ListaSimit?.ToString() }, ocurridoEn: DeLaFuente(tiene ? prueba.Fecha : null));
+                }
+            }
+        }
+    }
+
+    private static string DescribirCoactivo(Comparendo c) =>
+        string.IsNullOrWhiteSpace(c.NumeroCoactivo) || c.NumeroCoactivo.Trim().TrimStart('0').Length == 0 ? "Cobro coactivo" : $"Cobro coactivo {c.NumeroCoactivo.Trim()}";
+
+    /// <summary>La fecha de la fuente como momento del evento (a mediodía de Colombia, para que ninguna zona la corra de día).</summary>
+    private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime() : null;
 
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
         db.ComparendoFuentes.Where(f => f.TenantId == clave.TenantId && f.Canal == clave.Canal
@@ -114,6 +199,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         // HU #13712: la API de contratos solo para los NIT que el SuperAdmin marcó (y la empresa con la integración encendida).
         c.EstadoConsultaContraventor = await Contraventor.ConsultaPorApi.EstadoInicialAsync(db, config, c, ct).ConfigureAwait(false);
         c.EnCobroCoactivo = EsCobroCoactivo(c);
+        var coactivoAlIngresar = c.EnCobroCoactivo;
         // Sin nombre, o con el enmascarado de la fuente («NO*** FI***»): el titular de la identificación vigilada, si lo hay.
         if ((c.NombreInfractor is null || EsNombreEnmascarado(c.NombreInfractor)) && clave.IdentificacionId is { } idNit)
         {
@@ -128,6 +214,8 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         timeline.Agregar(c, TipoEventoTimeline.Ingreso, $"Ingresó por {Etiqueta(clave.Canal)} ({clave.Etiqueta}).", Actor.Sistema,
             new { canal = clave.Canal.ToString(), clave = clave.Etiqueta, municipio = clave.MunicipioCodigo, ciclo = cicloId });
         timeline.Agregar(c, TipoEventoTimeline.PlazosCalculados, DescribirPlazos(c), Actor.Sistema, PlazosDatos(null, c));
+        if (coactivoAlIngresar)
+            timeline.Agregar(c, TipoEventoTimeline.CobroCoactivoDetectado, DescribirCoactivo(c), Actor.Sistema, ocurridoEn: DeLaFuente(c.FechaCoactivo));
         contadores.Nuevas++;
         return c;
     }
@@ -263,7 +351,8 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             {
                 c.EnCobroCoactivo = coactivo;
                 timeline.Agregar(c, TipoEventoTimeline.CobroCoactivoDetectado,
-                    coactivo ? "La fuente lo reporta en cobro coactivo." : "La fuente ya no lo reporta en cobro coactivo.", Actor.Sistema);
+                    coactivo ? DescribirCoactivo(c) : "La fuente ya no lo reporta en cobro coactivo.", Actor.Sistema,
+                    ocurridoEn: coactivo ? DeLaFuente(c.FechaCoactivo) : null);
             }
         }
     }

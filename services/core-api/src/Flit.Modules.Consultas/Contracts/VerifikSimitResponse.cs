@@ -43,6 +43,15 @@ public sealed class VerifikSimitData
     [JsonPropertyName("cursos")]
     public List<VerifikSimitCurso>? Cursos { get; set; }
 
+    // Frente 7 (épica #15065): el paquete trae también «comparendos» y «resoluciones». Nadie las había visto con datos
+    // (en todas las muestras llegan vacías), así que se leen como JSON crudo y las lee core-consultas con tolerancia:
+    // una forma inesperada nunca debe tumbar la consulta de Trámites ni la de multas.
+    [JsonPropertyName("comparendos")]
+    public JsonElement? Comparendos { get; set; }
+
+    [JsonPropertyName("resoluciones")]
+    public JsonElement? Resoluciones { get; set; }
+
     [JsonPropertyName("acuerdosPago")]
     public List<VerifikSimitAcuerdoPago>? AcuerdosPago { get; set; }
 

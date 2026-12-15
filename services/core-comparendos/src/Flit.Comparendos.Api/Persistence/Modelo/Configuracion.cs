@@ -15,6 +15,8 @@ public sealed class ConfiguracionEmpresa : Auditada
     public bool AllowsContravenerChange { get; set; }
     public bool HasOcrAccess { get; set; }
     public bool HasReportesModule { get; set; }
+    /// <summary>Frente 7: consultar también las resoluciones SIMIT (Verifik) de las identificaciones monitoreadas.</summary>
+    public bool ConsultarResoluciones { get; set; }
     public CanalComunicacion NotificationChannel { get; set; } = CanalComunicacion.Email;
     public CanalCorreo CanalCorreo { get; set; } = CanalCorreo.FlitSmtp;
     public string? RemitenteNombre { get; set; }

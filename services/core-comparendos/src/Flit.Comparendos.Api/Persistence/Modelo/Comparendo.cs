@@ -48,6 +48,11 @@ public sealed class Comparendo : Auditada
     public bool? LiquidacionImpresa { get; set; }
     public decimal? ValorIntereses { get; set; }
     public bool? PoseeCurso { get; set; }
+    /// <summary>Frente 7: lista SIMIT de origen; null si la fuente no distingue listas.</summary>
+    public ListaSimit? ListaSimit { get; set; }
+    /// <summary>Frente 7: etapa en SIMIT (la calcula la ingesta); null en fuentes municipales u OCR.</summary>
+    public EtapaSimit? EtapaSimit { get; set; }
+    public DateTimeOffset? EtapaSimitCambiadaEn { get; set; }
     public string? FotoEvidenciaUrl { get; set; }
     public Guid? ArchivoEvidenciaId { get; set; }
     public DateOnly? FechaLimiteGestion { get; set; }

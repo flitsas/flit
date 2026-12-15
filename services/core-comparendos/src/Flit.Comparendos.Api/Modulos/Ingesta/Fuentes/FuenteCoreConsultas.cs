@@ -131,5 +131,33 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         LiquidacionImpresa = c.HasLiquidacionImpresa ? c.LiquidacionImpresa : null,
         ValorIntereses = Pesos(c.HasValorIntereses, c.ValorIntereses),
         PoseeCurso = c.HasPoseeCurso ? c.PoseeCurso : null,
+        ListaOrigen = c.HasListaOrigen && !string.IsNullOrWhiteSpace(c.ListaOrigen) ? c.ListaOrigen.Trim().ToLowerInvariant() : null,
     };
+
+    public async Task<RespuestaResoluciones> ConsultarResolucionesAsync(TipoDocumento tipoDocumento, string numeroDocumento, string proveedor, Guid empresa, CancellationToken ct)
+    {
+        var pedido = new ConsultarResolucionesRequest { Proveedor = proveedor, TipoDocumento = tipoDocumento.ToString(), NumeroDocumento = numeroDocumento };
+        try
+        {
+            var r = await cliente.ConsultarResolucionesAsync(pedido, new Metadata { { "x-flit-tenant-id", empresa.ToString() } }, cancellationToken: ct).ConfigureAwait(false);
+            // Un número vacío no sirve de llave: la fila no entra.
+            var lista = r.Resoluciones.Where(x => !string.IsNullOrWhiteSpace(x.NumeroResolucion)).Select(Resolucion).ToList();
+            return new RespuestaResoluciones(lista, r.HasError && !string.IsNullOrWhiteSpace(r.Error) ? r.Error : null);
+        }
+        catch (RpcException ex) when (ex.StatusCode != StatusCode.Cancelled || !ct.IsCancellationRequested)
+        {
+            return RespuestaResoluciones.Error($"core-consultas: {ex.Status.Detail}");
+        }
+    }
+
+    internal static ResolucionFuente Resolucion(ResolucionDeFuente x) => new(
+        x.NumeroResolucion.Trim(),
+        Fecha(x.HasFechaResolucion, x.FechaResolucion),
+        x.HasNumeroComparendo ? x.NumeroComparendo : null,
+        Fecha(x.HasFechaComparendo, x.FechaComparendo),
+        x.HasEstado ? x.Estado : null,
+        x.HasSecretaria ? x.Secretaria : null,
+        x.HasFotodeteccion ? x.Fotodeteccion : null,
+        Pesos(x.HasValorTotal, x.ValorTotal),
+        x.HasNombreInfractor ? x.NombreInfractor : null);
 }
