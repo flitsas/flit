@@ -50,6 +50,27 @@ describe("NetworkChildrenPanel (HU #12356)", () => {
     expect(screen.queryByText(/vincular cliente existente/i)).not.toBeInTheDocument();
   });
 
+  it("el interruptor de la fila abre la confirmación para desactivar al cliente", async () => {
+    vi.mocked(fetchCompanyChildren).mockResolvedValue([
+      {
+        id: "child-1",
+        nit: "900111222-3",
+        razonSocial: "Hijo Demo S.A.S.",
+        code: "HIJODEMO",
+        tenantType: "CONCESIONARIO",
+        estadoActivo: true,
+        fechaVinculacion: "2026-09-01T00:00:00Z",
+        rowVersion: 1,
+      },
+    ]);
+
+    render(<NetworkChildrenPanel headTenantId="head-1" headTenantType="CONCESION" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Desactivar Hijo Demo S.A.S." }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(/desactivar a/i);
+    expect(screen.getByRole("switch", { name: "Desactivar Hijo Demo S.A.S." })).toBeChecked();
+  });
+
   describe("selección múltiple (HU #14954)", () => {
     const mk = (id: string, razonSocial: string, estadoActivo = true) => ({
       id,

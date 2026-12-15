@@ -9,6 +9,7 @@ import { usePaginacion } from "@/components/atom/usePaginacion";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { RowActions } from "@/components/atom/RowActions";
+import { SwitchToggle } from "@/components/ui/SwitchToggle";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { InviteUserModal } from "@/components/atom/modules/users/InviteUserModal";
 import {
@@ -407,33 +408,32 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                           className={`rounded-r-xl border-y border-r px-4 py-3 text-right ${TABLA_MOVIL_CELL_CLS}`}
                           style={{ borderColor: "var(--border)" }}
                         >
-                          <RowActions
-                            actions={[
-                              {
-                                icon: iconoComo("ajustes"),
-                                label: `Abrir configuración de ${child.razonSocial}`,
-                                tone: "primary",
-                                onClick: () =>
-                                  router.push(
-                                    `/admin/companies/${child.id}?networkHead=${headTenantId}`,
-                                  ),
-                              },
-                              {
-                                icon: iconoComo("correo"),
-                                label: `Invitar usuario a ${child.razonSocial}`,
-                                tone: "primary",
-                                onClick: () => setInviteTarget(child),
-                              },
-                              {
-                                icon: iconoComo(child.estadoActivo ? "asistente-apagado" : "encendido"),
-                                label: child.estadoActivo
-                                  ? `Desactivar ${child.razonSocial}`
-                                  : `Activar ${child.razonSocial}`,
-                                tone: child.estadoActivo ? "danger" : "primary",
-                                onClick: () => setStatusTarget(child),
-                              },
-                            ]}
-                          />
+                          <div className="flex items-center justify-end gap-1">
+                            <SwitchToggle
+                              checked={child.estadoActivo}
+                              onChange={() => setStatusTarget(child)}
+                              label={`${child.estadoActivo ? "Desactivar" : "Activar"} ${child.razonSocial}`}
+                            />
+                            <RowActions
+                              actions={[
+                                {
+                                  icon: iconoComo("ajustes"),
+                                  label: `Abrir configuración de ${child.razonSocial}`,
+                                  tone: "primary",
+                                  onClick: () =>
+                                    router.push(
+                                      `/admin/companies/${child.id}?networkHead=${headTenantId}`,
+                                    ),
+                                },
+                                {
+                                  icon: iconoComo("correo"),
+                                  label: `Invitar usuario a ${child.razonSocial}`,
+                                  tone: "primary",
+                                  onClick: () => setInviteTarget(child),
+                                },
+                              ]}
+                            />
+                          </div>
                         </td>
                       </tr>
                     ))}
