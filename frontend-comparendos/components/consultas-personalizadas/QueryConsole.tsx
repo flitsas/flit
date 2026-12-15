@@ -408,6 +408,14 @@ export function QueryConsole<TRow>({
 
   // «Programar envío» sobre la consulta del sistema «Reporte de comparendos»: el servidor solo programa consultas de la
   // empresa, así que se guarda una copia por debajo (o se reutiliza la que ya existe) sin pedir un nombre.
+  // La consola se rearma al cambiar de empresa: una copia que se estaba guardando para la anterior no abre el diálogo de la nueva.
+  const montada = useRef(true);
+  useEffect(() => {
+    montada.current = true;
+    return () => {
+      montada.current = false;
+    };
+  }, []);
   const alProgramar = source.onSchedule;
   const programar = useMemo(() => {
     if (!alProgramar) return undefined;
@@ -418,6 +426,7 @@ export function QueryConsole<TRow>({
       setErrorProgramar(null);
       try {
         const copia = await source.save({ id: q.id, nombre: q.nombre, definition: q.definition });
+        if (!montada.current) return;
         setSaved((prev) => [copia, ...prev.filter((x) => x.id !== copia.id)]);
         return alProgramar(copia);
       } catch (e: unknown) {

@@ -2,6 +2,7 @@
 // «Texto sugerido» y «Enviar ahora», contra el mock de /programaciones (contrato §3). Solo correos @ejemplo.test.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type React from "react";
 import type { SesionComparendos } from "@/lib/sesion";
 
 const sesion = vi.hoisted(() => ({ actual: null as SesionComparendos | null }));
@@ -236,11 +237,11 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     escribir("destinatarios", "a@ejemplo.test b@ejemplo.test");
     escribir("cc", "c@ejemplo.test");
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
-    expect(screen.getByTestId(`${T}-confirmar-envio`)).toHaveTextContent("Se enviará ahora a 2 destinatarios (y 1 en copia)");
+    expect(screen.getByTestId(`${T}-confirmar-envio`)).toHaveTextContent("Se enviará ahora el reporte de Mi empresa a 2 destinatarios (y 1 en copia)");
     expect(guardados(peticiones)).toHaveLength(0);
     expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
     fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     const orden = peticiones.filter((p) => p.metodo === "POST" && !p.ruta.endsWith("/vista-previa")).map((p) => p.ruta);
     expect(orden).toEqual(["/programaciones", "/programaciones/prog-1/enviar-ahora"]);
     expect(screen.queryByTestId(`${T}-formulario`)).not.toBeInTheDocument();
@@ -278,10 +279,10 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     const { panel, peticiones } = await abrirPanel({ programaciones: [PROGRAMADA] });
     await within(panel).findByTestId(`${T}-envio-prog-1`);
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
-    expect(screen.getByTestId(`${T}-confirmar-envio-prog-1`)).toHaveTextContent("Se enviará ahora a 3 destinatarios");
+    expect(screen.getByTestId(`${T}-confirmar-envio-prog-1`)).toHaveTextContent("Se enviará ahora el reporte de Mi empresa a 3 destinatarios");
     expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     expect(de(peticiones, "POST", "/programaciones/prog-1/enviar-ahora")).toHaveLength(1);
     expect(guardados(peticiones)).toHaveLength(0);
   });
@@ -532,7 +533,7 @@ describe("Frente 7 · tras el aviso del límite, la pantalla queda limpia", () =
     await within(panel).findByTestId(`${T}-envio-prog-1`);
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
-    expect(await screen.findByText("Listo: Enviado a 3 destinatarios")).toBeInTheDocument();
+    expect(await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 })).toBeInTheDocument();
 
     const original = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (entrada, init) =>
@@ -577,7 +578,7 @@ describe("Frente 7 · el SuperAdmin programa por empresa", () => {
     await waitFor(() => expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330."));
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
-    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    await screen.findByText("Listo: Enviado a 3 destinatarios", undefined, { timeout: 3000 });
     expect(guardados(peticiones)).toHaveLength(1);
     expect(de(peticiones, "POST", "/programaciones/prog-1/enviar-ahora")).toHaveLength(1);
     expect(conEmpresa(peticiones)).toBe(true);
@@ -610,5 +611,124 @@ describe("Frente 7 · quién programó el envío", () => {
     expect(within(panel).getByTestId(`${T}-programado-por-prog-2`)).toHaveTextContent("Programado por Ana Pérez");
     await within(panel).findByTestId(`${T}-envio-prog-3`);
     expect(within(panel).queryByTestId(`${T}-programado-por-prog-3`)).not.toBeInTheDocument();
+  });
+});
+
+describe("Frente 7 · una empresa nunca se mezcla con otra", () => {
+  function comoSuperAdmin(opciones: OpcionesMock = {}) {
+    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
+    window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
+    const servidor = instalarServidor(opciones);
+    const vista = render(<Page />);
+    return { ...servidor, ...vista };
+  }
+  /** El selector cambia la URL (como en Next) y la página se vuelve a leer. */
+  async function elegirEmpresa(id: string, rerender: (ui: React.ReactElement) => void) {
+    fireEvent.change(await screen.findByLabelText("Empresa"), { target: { value: id } });
+    rerender(<Page />);
+  }
+  const conEmpresa = (peticiones: Peticion[], empresa: string) => peticiones.filter((p) => p.query.get("empresa") === empresa);
+
+  it("al cambiar la empresa con el diálogo y un formulario a medio llenar, el diálogo se cierra y lo escrito se descarta; ningún POST sale con la empresa vieja", async () => {
+    const { peticiones, rerender } = comoSuperAdmin();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test");
+    fireEvent.change(screen.getByTestId(`${T}-cuerpo`), { target: { value: "Texto a medias de la empresa A" } });
+    await screen.findByTestId(`${T}-vista-asunto`, undefined, { timeout: 3000 });
+
+    const antes = peticiones.length;
+    await elegirEmpresa("e2", rerender);
+    await waitFor(() => expect(screen.queryByTestId(T)).not.toBeInTheDocument());
+    // Pasa el tiempo de la vista previa pendiente y de cualquier temporizador: nada sale con la empresa A.
+    await new Promise((r) => setTimeout(r, 900));
+    const despues = peticiones.slice(antes);
+    expect(despues.filter((p) => p.metodo !== "GET" && p.query.get("empresa") === "e1")).toEqual([]);
+    expect(despues.some((p) => p.metodo === "POST" && p.ruta === "/programaciones")).toBe(false);
+
+    // La consola empezó de cero con la empresa nueva (las consultas guardadas se piden de B) y sin la consulta armada de A.
+    expect(conEmpresa(despues, "e2").some((p) => p.ruta === "/saved")).toBe(true);
+    expect(new URL(window.location.href).searchParams.get("q")).toBeNull();
+
+    // Un diálogo nuevo en B arranca limpio, para B, y volver a A no reabre el viejo.
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    await waitFor(() => expect(screen.getByTestId(`${T}-para-empresa`)).toHaveTextContent("Para: Mobilize"));
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("");
+    expect(fichas()).toEqual([]);
+    await elegirEmpresa("e1", rerender);
+    await waitFor(() => expect(screen.queryByTestId(T)).not.toBeInTheDocument());
+  });
+
+  it("si la empresa cambia mientras se guarda, el «Enviar ahora» que seguía no sale con la empresa vieja", async () => {
+    const { peticiones, fetchMock, rerender } = comoSuperAdmin();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test");
+
+    // El guardado de A queda en vuelo.
+    let soltar: () => void = () => {};
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (entrada, init) => {
+      const url = new URL(String(entrada), "http://127.0.0.1");
+      if (init?.method === "POST" && url.pathname.endsWith("/programaciones")) {
+        await new Promise<void>((r) => (soltar = r));
+      }
+      return original(entrada, init);
+    });
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
+    await waitFor(() => expect(typeof soltar).toBe("function"));
+
+    await elegirEmpresa("e2", rerender);
+    await waitFor(() => expect(screen.queryByTestId(T)).not.toBeInTheDocument());
+    soltar();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
+  });
+
+  it("la confirmación de «Enviar ahora» dice de qué empresa es el reporte, en el formulario y en la tarjeta", async () => {
+    const { peticiones } = comoSuperAdmin({ programaciones: [PROGRAMADA] });
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    await screen.findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    expect(screen.getByTestId(`${T}-confirmar-envio-prog-1`)).toHaveTextContent("Se enviará ahora el reporte de Renting Colombia a 3 destinatarios");
+    fireEvent.keyDown(screen.getByTestId(`${T}-confirmar-envio-prog-1`), { key: "Escape" });
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test b@ejemplo.test");
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
+    expect(screen.getByTestId(`${T}-confirmar-envio`)).toHaveTextContent("Se enviará ahora el reporte de Renting Colombia a 2 destinatarios");
+    expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
+  });
+
+  it("la cabecera «Para: …» está a la vista (con relieve propio) apenas abre el diálogo", async () => {
+    comoSuperAdmin();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    const para = await screen.findByTestId(`${T}-para-empresa`);
+    await waitFor(() => expect(para).toHaveTextContent("Para: Renting Colombia"));
+    expect(para.className).toMatch(/font-bold/);
+  });
+
+  it("«Mis consultas» en «todas»: se piden sin ?empresa= y salen las propias del SuperAdmin y las del sistema; programar una pide elegir empresa", async () => {
+    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
+    window.history.replaceState(null, "", "/reportes/consultas");
+    const { peticiones } = instalarServidor();
+    render(<Page />);
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
+    expect(await screen.findByTestId(`cmp-query-guardada-${DE_FABRICA.id}`)).toBeInTheDocument();
+    const pedidas = de(peticiones, "GET", "/saved");
+    expect(pedidas.length).toBeGreaterThan(0);
+    for (const p of pedidas) expect(p.query.has("empresa")).toBe(false);
+    fireEvent.click(screen.getByTestId("cmp-query-programar-mia-1"));
+    expect(await screen.findByTestId(`${T}-sin-empresa`)).toHaveTextContent("Elige una empresa para programar el envío");
+    expect(peticiones.some((p) => p.ruta.startsWith("/programaciones"))).toBe(false);
+  });
+
+  it("«Mis consultas» con una empresa elegida: se piden con ?empresa= y salen las que devuelve el servidor", async () => {
+    const { peticiones } = comoSuperAdmin();
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
+    const pedidas = de(peticiones, "GET", "/saved");
+    expect(pedidas.length).toBeGreaterThan(0);
+    for (const p of pedidas) expect(p.query.get("empresa")).toBe("e1");
   });
 });

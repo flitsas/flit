@@ -158,6 +158,8 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
     const { peticiones } = instalarServidor();
     render(<Page />);
+    // En «todas» el SuperAdmin sigue viendo sus consultas (análisis entre empresas); programarlas no se puede.
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
     const aviso = await screen.findByTestId("cmp-query-programar-sin-empresa");
     expect(aviso).toHaveTextContent("Elige una empresa para programar el envío");

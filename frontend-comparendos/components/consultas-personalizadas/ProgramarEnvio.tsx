@@ -269,6 +269,19 @@ function ProgramarEnvioDeEmpresa({
   const reenfocar = useRef<string | null>(null);
 
   const consultaId = consulta?.id ?? null;
+  // La empresa vigente en cada momento y si el diálogo sigue vivo: una llamada que sigue a otra (guardar y luego enviar) no sale
+  // con la empresa que había al empezar si ya cambió. Nada se guarda en un cierre viejo.
+  const empresaRef = useRef(empresa);
+  const vivo = useRef(true);
+  useEffect(() => {
+    empresaRef.current = empresa;
+  });
+  useEffect(() => {
+    vivo.current = true;
+    return () => {
+      vivo.current = false;
+    };
+  }, []);
   // La consulta vigente, para descartar respuestas que lleguen de una consulta anterior.
   const vigente = useRef(consultaId);
   useEffect(() => {
@@ -362,6 +375,8 @@ function ProgramarEnvioDeEmpresa({
     try {
       const guardada = await guardarProgramacion(aEntrada(consultaId, b), empresa);
       if (vigente.current !== consultaId) return;
+      // Cambió la empresa mientras se guardaba: no se manda el correo (sería el envío de otra empresa).
+      if (!vivo.current || empresaRef.current !== empresa) return;
       reemplazar(guardada);
       setBorrador({ ...b, id: guardada.id });
       const { resultado } = await enviarAhoraProgramacion(guardada.id, empresa);
@@ -469,7 +484,10 @@ function ProgramarEnvioDeEmpresa({
             «{consulta.nombre}» llega por correo cuando tú digas, con el texto que tú escribas.
             {empresaNombre && (
               // Para quién se programa: el SuperAdmin arma reportes de varias empresas y no debe dudar de cuál es esta.
-              <span className="mt-1 block font-semibold text-[color:var(--di-heading)]" data-testid={`${PREFIJO}-para-empresa`}>
+              <span
+                className="mx-auto mt-2 block w-fit max-w-full rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-1.5 text-base font-bold text-[color:var(--badge-info-fg)]"
+                data-testid={`${PREFIJO}-para-empresa`}
+              >
                 Para: {empresaNombre}
               </span>
             )}
@@ -500,7 +518,7 @@ function ProgramarEnvioDeEmpresa({
                 }}
               >
                 <span className="min-w-0 flex-1">
-                  Se enviará ahora a {textoDestinatarios(borrador)}, con las filas de este momento. Lo que cambiaste en el formulario se guarda.
+                  Se enviará ahora {empresaNombre ? `el reporte de ${empresaNombre}` : "el reporte"} a {textoDestinatarios(borrador)}, con las filas de este momento. Lo que cambiaste en el formulario se guarda.
                 </span>
                 <button type="button" autoFocus className="min-h-9 rounded-[9px] px-3 text-xs font-semibold" onClick={() => setConfirmandoEnvio(false)}>
                   Cancelar
@@ -593,6 +611,7 @@ function ProgramarEnvioDeEmpresa({
                     setBorrador(desde(p));
                   }}
                   confirmandoEnvio={porEnviar === p.id}
+                  empresaNombre={empresaNombre}
                   onPausar={(activa) => void pausar(p, activa)}
                   onPedirEnvio={() => setPorEnviar(p.id)}
                   onCancelarEnvio={() => setPorEnviar(null)}
@@ -1157,6 +1176,7 @@ function Tarjeta({
   error,
   errorEsAviso,
   confirmandoEnvio,
+  empresaNombre,
   onEditar,
   onPausar,
   onPedirEnvio,
@@ -1176,6 +1196,8 @@ function Tarjeta({
   errorEsAviso: boolean;
   /** «Enviar ahora» pidió confirmación: manda un correo de verdad. */
   confirmandoEnvio: boolean;
+  /** La confirmación dice de qué empresa es el reporte que va a salir. */
+  empresaNombre: string | null;
   onEditar: () => void;
   onPausar: (activa: boolean) => void;
   onPedirEnvio: () => void;
@@ -1256,7 +1278,7 @@ function Tarjeta({
           }}
         >
           <span className="min-w-0 flex-1 text-xs">
-            Se enviará ahora a {p.destinatarios.length === 1 ? "1 destinatario" : `${p.destinatarios.length} destinatarios`}, con las filas de este momento.
+            Se enviará ahora {empresaNombre ? `el reporte de ${empresaNombre}` : "el reporte"} a {p.destinatarios.length === 1 ? "1 destinatario" : `${p.destinatarios.length} destinatarios`}, con las filas de este momento.
           </span>
           <button type="button" autoFocus className="min-h-9 rounded-[9px] px-3 text-xs font-semibold" onClick={onCancelarEnvio}>
             Cancelar
