@@ -20,12 +20,15 @@ public interface IAperturasArchivoGate
 /// <param name="MaxGlobal">Aperturas a la vez por proceso (por defecto 4). Config: <c>CargaDocumentos:Aperturas:MaxGlobal</c>.</param>
 /// <param name="MaxPorUsuario">Aperturas a la vez por persona (por defecto 2). Config: <c>CargaDocumentos:Aperturas:MaxPorUsuario</c>.</param>
 /// <param name="EsperaGlobal">Cuánto espera un cupo global antes de rechazar (por defecto 2 s).</param>
-public sealed class AperturasArchivoGate(int maxGlobal = 4, int maxPorUsuario = 2, TimeSpan? esperaGlobal = null) : IAperturasArchivoGate
+public sealed class AperturasArchivoGate(int maxGlobal = 4, int maxPorUsuario = 2, TimeSpan? esperaGlobal = null) : IAperturasArchivoGate, IDisposable
 {
     private readonly SemaphoreSlim _global = new(Math.Max(1, maxGlobal), Math.Max(1, maxGlobal));
     private readonly int _porUsuario = Math.Max(1, maxPorUsuario);
     private readonly TimeSpan _espera = esperaGlobal ?? TimeSpan.FromSeconds(2);
     private readonly ConcurrentDictionary<Guid, int> _usuarios = new();
+
+    /// <summary>Singleton del contenedor: el semáforo se libera al cerrar el proceso.</summary>
+    public void Dispose() => _global.Dispose();
 
     public async Task<IAperturaLease?> TryAcquireAsync(Guid usuario, CancellationToken ct = default)
     {

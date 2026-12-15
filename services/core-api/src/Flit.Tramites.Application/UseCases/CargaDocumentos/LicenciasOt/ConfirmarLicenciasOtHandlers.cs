@@ -127,8 +127,9 @@ public sealed class AdjuntarLicenciaOtArchivoHandler(
             return await CerrarAsync(lote, archivo, Fallido(CargaDocumentosMotivos.TramiteNoDisponible), ahora, ct).ConfigureAwait(false);
 
         // 4) Estado y licencia vigente LEÍDOS AHORA (no de la foto de hace unos segundos).
-        var fresca = (await lector.LeerAsync([new ProcedureInstanceRef(instancia, tramite.TenantId, tramite.Codigo, tramite.Placa)], ct)
-            .ConfigureAwait(false)).FirstOrDefault();
+        var leidas = await lector.LeerAsync([new ProcedureInstanceRef(instancia, tramite.TenantId, tramite.Codigo, tramite.Placa)], ct)
+            .ConfigureAwait(false);
+        var fresca = leidas.Count > 0 ? leidas[0] : null;
         if (fresca is null)
             return await CerrarAsync(lote, archivo, Fallido(CargaDocumentosMotivos.TramiteNoDisponible), ahora, ct).ConfigureAwait(false);
         if (!LicenciasOtReglas.EstadoElegible(fresca.Status))
