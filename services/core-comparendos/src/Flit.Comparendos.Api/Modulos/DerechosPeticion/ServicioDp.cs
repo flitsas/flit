@@ -440,8 +440,12 @@ public sealed class ServicioDp(
     public static bool PuedeRegistrarRespuesta(DerechoPeticion dp)
     {
         ArgumentNullException.ThrowIfNull(dp);
-        return dp.Estado == EstadoDp.Enviado || RespuestaAutomaticaDp.EsAutomatica(dp);
+        return AdmiteRespuesta(dp.Estado, dp.RespuestaOrigen);
     }
+
+    /// <summary>La misma regla sobre los dos campos que la deciden (la bandeja no carga el DP entero).</summary>
+    public static bool AdmiteRespuesta(EstadoDp estado, OrigenRespuestaOt? origen) =>
+        estado == EstadoDp.Enviado || (estado == EstadoDp.Respondido && origen == OrigenRespuestaOt.AutomaticaDesaparicion);
 
     private void ValidarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido)
     {

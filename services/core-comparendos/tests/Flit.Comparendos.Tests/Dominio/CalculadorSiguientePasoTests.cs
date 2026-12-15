@@ -183,7 +183,7 @@ public sealed class CalculadorSiguientePasoTests
             Activo: false, Pagado: true, FechaPago: Hoy, EnCobroCoactivo: true, Situacion: Cincuenta(1),
             TieneConductor: false, ConductorConCorreo: false, NotificadoFisicamente: false,
             EstadoNotificacion: EstadoNotificacionConductor.SinNotificar, EstadoCambio: EstadoCambioContraventor.RechazadoOt,
-            Dp: new HechosDp(EstadoDp.EnvioFallido, SentidoRespuestaOt.FavorablePorConfirmar, true, Hoy.AddDays(-3)), CorreoConfirmable: true);
+            Dp: new HechosDp(EstadoDp.EnvioFallido, SentidoRespuestaOt.FavorablePorConfirmar, false, Hoy.AddDays(-3)), CorreoConfirmable: true);
         // R2 pide un DP que admita respuesta y R3 uno fallido: no coexisten en la vida real. Para comparar R2 con R3 y R4 se
         // prueban por parejas más abajo; aquí se recorre la cadena donde sí coexisten.
         Calcular(todo).Codigo.Should().Be(SiguientePaso.SinAccionesCerrado);
@@ -194,7 +194,7 @@ public sealed class CalculadorSiguientePasoTests
         Calcular(todo = todo with { EstadoCambio = EstadoCambioContraventor.SinSolicitar }).Codigo.Should().Be(SiguientePaso.AsignarConductorDescuento);
         Calcular(todo = todo with { Situacion = Cincuenta(9) }).Codigo.Should().Be(SiguientePaso.AsignarConductor);
         Calcular(todo = todo with { TieneConductor = true, ConductorConCorreo = true }).Codigo.Should().Be(SiguientePaso.EnviarAviso);
-        Calcular(todo = todo with { EstadoNotificacion = EstadoNotificacionConductor.Aviso2, Dp = DpEnviadoVencido() }).Codigo.Should().Be(SiguientePaso.OrganismoSinResponder);
+        Calcular(todo = todo with { EstadoNotificacion = EstadoNotificacionConductor.Aviso2, Dp = DpEnviadoVencido(), CorreoConfirmable = false }).Codigo.Should().Be(SiguientePaso.OrganismoSinResponder);
         Calcular(todo = todo with { Dp = null }).Codigo.Should().Be(SiguientePaso.CobroCoactivo);
         Calcular(todo with { EnCobroCoactivo = false }).Codigo.Should().Be(SiguientePaso.SinPendientes);
     }
