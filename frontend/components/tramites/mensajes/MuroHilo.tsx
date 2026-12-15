@@ -67,6 +67,8 @@ const LIT = {
   errorPublicar: "No se pudo publicar el mensaje. Tu texto sigue en el cuadro; inténtalo de nuevo.",
   rateLimit: "Estás enviando mensajes muy rápido; espera un momento.",
   errorEditar: "No se pudo guardar la edición. Inténtalo de nuevo.",
+  limiteEdiciones: "Este mensaje alcanzó el límite de ediciones; publica uno nuevo.",
+  avisoDatos: "No incluyas datos personales que no sean necesarios para el trámite.",
   editarVacio: "El mensaje editado no puede estar vacío.",
   editarSinCambios: "Realiza algún cambio antes de guardar.",
   publicado: "Mensaje publicado.",
@@ -319,8 +321,13 @@ export function MuroHilo({
       setEditDraft("");
       setFocoEditar(msg.id);
       onAnunciar(LIT.editado);
-    } catch {
-      setEditError(LIT.errorEditar);
+    } catch (e) {
+      // SP-19: el tope de ediciones tiene literal propio; nunca el texto del servidor. El editor sigue abierto.
+      setEditError(
+        e instanceof ProcedureMessagesApiError && e.status === 422 && e.code === "limite_revisiones_excedido"
+          ? LIT.limiteEdiciones
+          : LIT.errorEditar,
+      );
     } finally {
       setSavingEdit(false);
     }
@@ -617,7 +624,7 @@ export function MuroHilo({
                 }}
                 placeholder={LIT.placeholder}
                 aria-invalid={draftExceeded}
-                aria-describedby={`${idBase}-atajo ${idBase}-contador`}
+                aria-describedby={`${idBase}-atajo ${idBase}-contador ${idBase}-aviso-datos`}
                 className={`w-full rounded-xl border bg-[var(--di-surface-elevated)] p-3 text-xs text-[var(--di-text-primary)] placeholder:text-[var(--di-text-tertiary)] ${FOCO} ${
                   draftExceeded ? "border-[var(--badge-danger-border)]" : "border-[var(--di-border-control)]"
                 }`}
@@ -641,6 +648,13 @@ export function MuroHilo({
                   {publishing ? "Publicando…" : "Publicar"}
                 </button>
               </div>
+              <p
+                id={`${idBase}-aviso-datos`}
+                data-testid="muro-mensajes-aviso-datos"
+                className="m-0 text-xs text-[var(--di-text-secondary)]"
+              >
+                {LIT.avisoDatos}
+              </p>
               {composerError ? (
                 <p
                   role="alert"
