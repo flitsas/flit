@@ -608,3 +608,33 @@ export interface MensajeDetalle {
   adjuntos: { archivoId: string; nombre: string; contentType: string; tamanoBytes: number }[];
   intentos: { numero: number; resultadoPlataforma: string | null; mensaje: string | null; duracionMs: number; intentadoEn: string }[];
 }
+
+/**
+ * Frente 4: la única acción operativa sugerida para un comparendo (la calcula el servidor; ver
+ * services/core-comparendos/src/Flit.Comparendos.Domain/Operacion/SiguientePaso.cs). Nunca es consejo legal.
+ */
+export type CodigoSiguientePaso =
+  | "SinAccionesCerrado"
+  | "RevisarRespuestaCorreo"
+  | "ReintentarEnvioDp"
+  | "ConfirmarFavorable"
+  | "RevisarRechazoCambio"
+  | "AsignarConductorDescuento"
+  | "SolicitarCambioDescuento"
+  | "AsignarConductor"
+  | "EnviarAviso"
+  | "OrganismoSinResponder"
+  | "CobroCoactivo"
+  | "SinPendientes";
+
+export type SeccionPaso = "Ninguna" | "Dp" | "Contraventor" | "Pago" | "Aviso";
+export type UrgenciaPaso = "AlDia" | "Revisar" | "Pronto" | "Urgente";
+
+export interface PasoSugerido {
+  codigo: CodigoSiguientePaso;
+  texto: string;
+  seccion: SeccionPaso;
+  urgencia: UrgenciaPaso;
+  dias: number | null;
+  fecha: string | null;
+}
