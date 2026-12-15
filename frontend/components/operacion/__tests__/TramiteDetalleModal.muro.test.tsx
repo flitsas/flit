@@ -5,7 +5,7 @@
 //  - El `initialHilo` del enlace profundo llega a la tarjeta (A-23).
 //  - CR-fe1-1: un SuperAdmin nunca monta «gestor-cabeza», aunque el modal llegue en `consultaMode`.
 //  - Decisión de producto 2026-12-14: el modal en `readOnly` (p. ej. HistorialPlaca) monta la tarjeta del
-//    gestor en solo lectura.
+//    gestor en solo lectura; también la del SuperAdmin (HU #15082, B5), que sin `readOnly` sigue escribible.
 //
 // Uso de ejemplo: <TramiteDetalleModal open instanceId={id} item={fila} initialHilo="gestor-plataforma" … />
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,6 +160,22 @@ describe("TramiteDetalleModal — tarjeta de mensajes por viewer", () => {
     const card = within(seccion).getByTestId("muro-card-stub");
     expect(card).toHaveAttribute("data-viewer", "gestor");
     expect(card).toHaveAttribute("data-readonly", "true");
+  });
+
+  it("B5 + decisión 2026-12-14: SuperAdmin con el modal en readOnly ⇒ su tarjeta en solo lectura", async () => {
+    permisos.isSuperAdmin = true;
+    abrir({ readOnly: true });
+    const seccion = await screen.findByTestId("superadmin-muro-mensajes-section");
+    const card = within(seccion).getByTestId("muro-card-stub");
+    expect(card).toHaveAttribute("data-viewer", "superadmin");
+    expect(card).toHaveAttribute("data-readonly", "true");
+  });
+
+  it("B5: SuperAdmin sin readOnly ⇒ su tarjeta sigue escribible", async () => {
+    permisos.isSuperAdmin = true;
+    abrir();
+    const seccion = await screen.findByTestId("superadmin-muro-mensajes-section");
+    expect(within(seccion).getByTestId("muro-card-stub")).toHaveAttribute("data-readonly", "false");
   });
 
   it("decisión 2026-12-14: sin readOnly la tarjeta del gestor sigue escribible", async () => {

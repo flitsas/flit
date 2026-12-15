@@ -1098,6 +1098,7 @@ export function TramiteDetalleModal({
 
             {/* Ola muro-gestor — tarjeta «Mensajes del trámite» por viewer (spec-ui §1):
                 - SuperAdmin ⇒ sus tres pestañas (B5), también en consulta: nunca monta «gestor-cabeza» (CR-fe1-1);
+                  con el modal en `readOnly` todos sus hilos van en solo lectura (decisión 2026-12-14);
                 - cabeza de red en consulta ⇒ los dos hilos del gestor de su hija, solo lectura (B4, A-3);
                 - usuario de la empresa ⇒ sus hilos con el organismo y la plataforma (A5, decisión D-2); si el
                   modal se abre en `readOnly` (p. ej. Historial por placa) la tarjeta va en solo lectura
@@ -1107,6 +1108,7 @@ export function TramiteDetalleModal({
                 <TramiteMuroMensajesCard
                   procedureInstanceId={instanceId}
                   viewer="superadmin"
+                  readOnly={readOnly}
                   initialHilo={initialHilo}
                 />
               </div>
