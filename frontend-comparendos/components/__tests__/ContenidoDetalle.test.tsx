@@ -551,6 +551,22 @@ describe("Frente 4: qué conviene hacer", () => {
     await waitFor(() => expect(screen.getByTestId("detalle-acciones")).toHaveAttribute("data-resaltado", "si"));
   });
 
+  it("«Solicitar cambio» va hasta el bloque de cambio (centrado), le da el foco y lo anuncia", async () => {
+    conSesion(["comparendos.cambio_contraventor.solicitar"]);
+    servir({ ...detalle, siguientePaso: { codigo: "SolicitarCambioDescuento", texto: "Quedan 2 días del 50 %: solicite el cambio de contraventor", seccion: "Contraventor", urgencia: "Pronto", dias: 2, fecha: null } });
+    montar();
+    fireEvent.click(within(await screen.findByTestId("detalle-siguiente-paso")).getByRole("button", { name: "Solicitar cambio" }));
+    const scroll = Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
+    await waitFor(() => {
+      const i = scroll.mock.contexts.findIndex((c) => (c as Element).id === "detalle-cambio");
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(scroll.mock.calls[i][0]).toMatchObject({ block: "center" });
+    });
+    await waitFor(() => expect(document.activeElement?.id).toBe("detalle-cambio-titulo"));
+    expect(screen.getByTestId("anuncio-paso")).toHaveTextContent("Acción: Solicitar cambio");
+    expect(document.getElementById("detalle-cambio")!.querySelector("[data-resaltado='si']")).not.toBeNull();
+  });
+
   it("al día no lleva botón; sin siguientePaso (servidor viejo) no hay tarjeta", async () => {
     conSesion([]);
     servir({ ...detalle, siguientePaso: { codigo: "SinPendientes", texto: "Sin acciones pendientes", seccion: "Ninguna", urgencia: "AlDia", dias: null, fecha: null } });

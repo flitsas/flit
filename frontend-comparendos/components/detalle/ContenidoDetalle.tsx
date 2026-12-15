@@ -556,7 +556,7 @@ function Cabecera({ d, acciones, resaltarAcciones = false }: { d: Detalle; accio
       {!d.activo && d.detalleInactivacion && <p className={TEXTO_SUAVE_CLS}>Motivo de la inactivación: {d.detalleInactivacion}</p>}
 
       {acciones && (
-        <div id="detalle-acciones" role="group" aria-label="Acciones del comparendo" className={`flex scroll-mt-16 flex-wrap items-center gap-2 border-t border-[color:var(--di-divider)] pt-4 ${resaltarAcciones ? CLASE_RESALTE : ""}`} data-testid="detalle-acciones" data-resaltado={resaltarAcciones ? "si" : undefined}>
+        <div id="detalle-acciones" tabIndex={-1} role="group" aria-label="Acciones del comparendo" className={`flex scroll-mt-16 flex-wrap items-center gap-2 border-t border-[color:var(--di-divider)] pt-4 ${resaltarAcciones ? CLASE_RESALTE : ""}`} data-testid="detalle-acciones" data-resaltado={resaltarAcciones ? "si" : undefined}>
           {acciones}
         </div>
       )}
@@ -755,7 +755,7 @@ export function ContenidoDetalle({
     pendientes.current.forEach((t) => window.clearTimeout(t));
     pendientes.current = [];
   };
-  const ubicar = (idSeccion: string, pedidoSuave: boolean) => {
+  const ubicar = (idSeccion: string, pedidoSuave: boolean, bloque: ScrollLogicalPosition = "start") => {
     cancelar();
     // Con «reducir movimiento» del sistema, el salto es directo.
     const suave = pedidoSuave && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -768,12 +768,13 @@ export function ContenidoDetalle({
     };
     const reubicar = () => {
       const c = corrida();
-      if (c && Math.abs(c.desvio) > 8) c.el.scrollIntoView({ behavior: "auto", block: "start" });
+      if (c && (bloque === "center" || Math.abs(c.desvio) > 8)) c.el.scrollIntoView({ behavior: "auto", block: bloque });
     };
     pendientes.current = [
       window.setTimeout(() => {
-        document.getElementById(idSeccion)?.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: "start" });
-        document.getElementById(`${idSeccion}-titulo`)?.focus({ preventScroll: true });
+        document.getElementById(idSeccion)?.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: bloque });
+        // El foco va al encabezado del destino; sin encabezado, al propio bloque (tabIndex -1).
+        (document.getElementById(`${idSeccion}-titulo`) ?? document.getElementById(idSeccion))?.focus({ preventScroll: true });
       }, 0),
       // Con scroll suave se espera a que termine antes de corregir.
       ...(suave ? [700, 1200] : [150, 400, 800, 1200]).map((ms) => window.setTimeout(reubicar, ms)),
@@ -801,12 +802,18 @@ export function ContenidoDetalle({
   const [resaltado, setResaltado] = useState<DestinoPaso | null>(null);
   const temporizadorResalte = useRef<number | null>(null);
   useEffect(() => () => { if (temporizadorResalte.current) window.clearTimeout(temporizadorResalte.current); }, []);
-  const irDesdePaso = (destino: DestinoPaso) => {
-    if (destino === "aviso") ubicar("detalle-acciones", true);
-    else ir(destino === "cambio" ? "contraventor" : destino);
+  const [anuncio, setAnuncio] = useState("");
+  const irDesdePaso = (destino: DestinoPaso, etiqueta: string) => {
+    if (destino === "aviso") ubicar("detalle-acciones", true, "center");
+    else if (destino === "cambio") {
+      setForzadas((actual) => (actual.includes("contraventor") ? actual : [...actual, "contraventor"]));
+      ubicar("detalle-cambio", true, "center");
+    } else ir(destino);
     setResaltado(destino === "pago" ? null : destino);
+    // Lectores de pantalla: se dice a qué acción se llegó, haya o no botón visible en el destino.
+    setAnuncio(`Acción: ${etiqueta}`);
     if (temporizadorResalte.current) window.clearTimeout(temporizadorResalte.current);
-    temporizadorResalte.current = window.setTimeout(() => setResaltado(null), MS_RESALTE);
+    temporizadorResalte.current = window.setTimeout(() => { setResaltado(null); setAnuncio(""); }, MS_RESALTE);
   };
   const irAPestana = (p: PestanaDetalle) => {
     setPestana(p);
@@ -843,6 +850,7 @@ export function ContenidoDetalle({
     <div className="flex flex-col gap-4">
       <Cabecera d={d} acciones={acciones} resaltarAcciones={resaltado === "aviso"} />
       <TarjetaSiguientePaso d={d} soloLectura={soloLectura} onIr={irDesdePaso} />
+      <p role="status" aria-live="polite" className="sr-only" data-testid="anuncio-paso">{anuncio}</p>
       <BarraSecciones secciones={conResoluciones ? SECCIONES_CON_RESOLUCIONES : SECCIONES_BARRA} onIr={irA} />
 
       <section id="detalle-resumen" aria-labelledby="detalle-resumen-titulo" className={BAJO_LA_BARRA}>
@@ -894,8 +902,8 @@ export function ContenidoDetalle({
             d={d}
             extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")} resaltada={resaltado === "contraventor"}>{() => extensiones.contraventor?.(ctx)}</AccionesDiferidas> : null}
           />
-          <div className="flex min-w-0 flex-col gap-2 border-t border-[color:var(--di-divider)] pt-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
-            <h3 className="m-0 text-sm font-semibold">Cambio de contraventor</h3>
+          <div id="detalle-cambio" className="flex min-w-0 scroll-mt-16 flex-col gap-2 border-t border-[color:var(--di-divider)] pt-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+            <h3 id="detalle-cambio-titulo" tabIndex={-1} className="m-0 text-sm font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--di-action)]">Cambio de contraventor</h3>
             <CambioContraventor
               d={d}
               extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")} resaltada={resaltado === "cambio"}>{() => extensiones.cambioContraventor?.(ctx)}</AccionesDiferidas> : null}
