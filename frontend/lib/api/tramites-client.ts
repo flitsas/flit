@@ -53,6 +53,7 @@ import type {
   RequestRevocationResult,
   InstanceSummary,
   InstanceEstadoCountsResponse,
+  FamiliaCountsResponse,
   InstancesResponse,
   ListInstancesParams,
   MandateSignerPrevisto,
@@ -1057,6 +1058,26 @@ export const tramitesClient = {
   },
 
   /**
+   * Totales por familia del universo consolidado (pestañas del listado). `null` ante cualquier fallo
+   * —incluido el 404 de un backend que aún no expone la ruta—: las pestañas se pintan sin números.
+   */
+  searchNetworkFamiliaCounts: async (
+    params: ListInstancesParams & NetworkChildFilter = {},
+  ): Promise<FamiliaCountsResponse | null> => {
+    const { filterTenantId: _tenant, modalidad: _modalidad, ...body } = params;
+    try {
+      return (
+        (await request<FamiliaCountsResponse>('/api/v1/tramites/network/instances/familia-counts', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        })) ?? null
+      );
+    } catch {
+      return null;
+    }
+  },
+
+  /**
    * Detalle de un trámite de la red. `GET /api/v1/tramites/network/instances/{id}`.
    *
    * El contrato (`NetworkProcedureDetailResponse`, #12358) ENVUELVE el detalle:
@@ -1098,6 +1119,27 @@ export const tramitesClient = {
       // Igual que su gemelo GET: unas tarjetas en blanco son mejor que una pantalla de error. La
       // tabla es lo que el gestor necesita.
       return {};
+    }
+  },
+
+  /**
+   * Totales por familia bajo las mismas condiciones (pestañas del listado). La familia se descarta del
+   * cuerpo: cada pestaña dice cuántos hay de SU familia, no de la elegida. `null` si falla o la ruta
+   * aún no existe: las pestañas se pintan sin números y no se muestra error.
+   */
+  searchFamiliaCounts: async (params: ListInstancesParams = {}): Promise<FamiliaCountsResponse | null> => {
+    const { headers, body } = searchPayload(params);
+    const { modalidad: _modalidad, ...sinFamilia } = body;
+    try {
+      return (
+        (await request<FamiliaCountsResponse>('/api/v1/tramites/instances/familia-counts', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(sinFamilia),
+        })) ?? null
+      );
+    } catch {
+      return null;
     }
   },
 

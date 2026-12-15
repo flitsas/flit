@@ -14,6 +14,7 @@
     "manual:screenshots": "node scripts/manual-screenshots.mjs",
     "manual:diagrams": "node scripts/manual-diagrams.mjs",
     "test": "vitest run",
+    "test:e2e:carga-documentos": "playwright test -c playwright.carga-documentos.config.ts",
     "test:watch": "vitest",
     "test:responsive": "playwright test -c playwright.responsive.config.ts",
     "brand:inventory": "node scripts/brand-color-inventory.mjs",

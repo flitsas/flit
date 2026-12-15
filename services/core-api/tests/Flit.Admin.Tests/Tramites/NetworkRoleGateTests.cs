@@ -84,6 +84,7 @@ public sealed class NetworkRoleGateTests : IClassFixture<NetworkRoleGateTests.Ga
         { "GET", $"{Prefix}/instances" },
         { "POST", $"{Prefix}/instances/search" },
         { "POST", $"{Prefix}/instances/estado-counts" },
+        { "POST", $"{Prefix}/instances/familia-counts" },
         { "GET", $"{Prefix}/instances/{{id:guid}}" },
         { "GET", $"{Prefix}/stats/overview" },
         { "GET", $"{Prefix}/stats/productivity/top" },

@@ -266,6 +266,10 @@ public sealed class TenantEnforcementMiddleware(RequestDelegate next)
         // Gestor abarcaría TODAS las compañías. El origen (tramites / superadmin) también sale de aquí
         // (IsSuperAdmin), nunca del cuerpo. Prefix: cubre la creación y cualquier ruta hija futura.
         new("/api/v1/tramites/consolidados", RouteMatch.Prefix),
+        // Épica #14676 (HU #14997) — carga masiva de documentos entre trámites: el lote es de UNA compañía y su dueño. BLOQUEANTE de
+        // seguridad: sin esta entrada el tenant saldría del header crudo y se podría crear o leer un lote de OTRA compañía. El
+        // tenant se impone desde el JWT; el Super Admin acota con X-Tenant-Id. Prefix: cubre faltantes, plantilla, lotes y archivos.
+        new("/api/v1/tramites/carga-documentos", RouteMatch.Prefix),
     ];
 
     /// <summary>Endpoints runtime tenant-scoped (excluye parametrización y portal público).</summary>
