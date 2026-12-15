@@ -43,6 +43,24 @@ public sealed class ProcedureMessageContratoOpenApiTests
     }
 
     [Fact]
+    public void Contrato_SP19_LosTresPatchDocumentan422LimiteRevisionesExcedido()
+    {
+        var yaml = Yaml();
+
+        foreach (var ruta in new[]
+                 {
+                     "/api/v1/tramites/instances/{id}/messages/{messageId}",
+                     "/api/v1/admin/ot/client-procedures/{id}/messages/{messageId}",
+                     "/api/v1/superadmin/tramites/instances/{id}/messages/{messageId}",
+                 })
+        {
+            var bloque = Path(yaml, ruta);
+            bloque.Should().Contain("\"422\"", ruta);
+            bloque.Should().Contain("limite_revisiones_excedido", ruta);
+        }
+    }
+
+    [Fact]
     public void Contrato_EsquemasPorCanal_SinAuthorUserIdNiEditedBy()
     {
         var yaml = Yaml();
