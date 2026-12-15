@@ -206,7 +206,7 @@ export function Timeline({
       </ol>
       {!todos && grupos.length > EVENTOS_VISIBLES && (
         <button type="button" className="self-start text-sm font-semibold text-flit-brand-ink hover:underline" onClick={() => setTodos(true)}>
-          Ver los {(eventos.datos ?? []).length} eventos
+          Ver todo ({(eventos.datos ?? []).length} eventos)
         </button>
       )}
 

@@ -20,7 +20,7 @@ export function agruparEventos(eventos: readonly EventoTimeline[]): GrupoEventos
   const salida: GrupoEventos[] = [];
   for (const e of eventos) {
     const ultimo = salida[salida.length - 1];
-    if (ultimo && ultimo.tipo === e.tipo && EVENTOS_AGRUPABLES.has(e.tipo) && ultimo.eventos[0].descripcion === e.descripcion) ultimo.eventos.push(e);
+    if (ultimo && ultimo.tipo === e.tipo && EVENTOS_AGRUPABLES.has(e.tipo) && ultimo.eventos[0].descripcion === e.descripcion && ultimo.eventos[0].relacionadoId === e.relacionadoId) ultimo.eventos.push(e);
     else salida.push({ tipo: e.tipo, eventos: [e] });
   }
   return salida;

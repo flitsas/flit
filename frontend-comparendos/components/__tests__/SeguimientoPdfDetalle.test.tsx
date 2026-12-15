@@ -146,7 +146,7 @@ describe("PDF del seguimiento en la línea de tiempo del detalle", () => {
     rutas(() => Promise.resolve(Array.from({ length: 11 }, (_, i) => evento(i))));
     montar();
     expect(await screen.findByRole("button", { name: /descargar pdf/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ver los 11 eventos" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver todo (11 eventos)" })).toBeInTheDocument();
   });
 
   it("no rompe las demás secciones: el contraventor, el DP y el pago siguen ahí sin botón propio", async () => {

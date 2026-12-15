@@ -199,7 +199,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     montar();
     await screen.findByText("evento 7");
     expect(screen.queryByText("evento 8")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Ver los 11 eventos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver todo (11 eventos)" }));
     expect(screen.getByText("evento 10")).toBeInTheDocument();
   });
 
@@ -565,6 +565,18 @@ describe("Frente 4: qué conviene hacer", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("detalle-cambio-titulo"));
     expect(screen.getByTestId("anuncio-paso")).toHaveTextContent("Acción: Solicitar cambio");
     expect(document.getElementById("detalle-cambio")!.querySelector("[data-resaltado='si']")).not.toBeNull();
+  });
+
+  it("la línea de tiempo etiqueta los dos eventos del DP automático con su texto, no con el nombre interno", async () => {
+    conSesion([]);
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: `d-${id}`, datos: null, relacionadoTipo: null, relacionadoId: null });
+    servir(detalle, [ev("1", "DpAutomaticoOmitido"), ev("2", "DpEnviandoSinReaccion")]);
+    montar();
+    const linea = await screen.findByTestId("detalle-timeline");
+    expect(await within(linea).findByText("DP automático omitido", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).getByText("DP sin confirmación de envío", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).queryByText("DpAutomaticoOmitido")).toBeNull();
+    expect(within(linea).queryByText("DpEnviandoSinReaccion")).toBeNull();
   });
 
   it("al día no lleva botón; sin siguientePaso (servidor viejo) no hay tarjeta", async () => {
