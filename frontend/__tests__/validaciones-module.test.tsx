@@ -221,6 +221,8 @@ function toPerson(v: TenantBiometricValidation, validationCount = 1): TenantBiom
     // HU #11505 — opcionales; solo se propagan si el fixture de validación los trae.
     intentos: v.intentos,
     maxIntentos: v.maxIntentos,
+    rondas: v.rondas,
+    rondasMaximas: v.rondasMaximas,
   };
 }
 
@@ -475,6 +477,19 @@ describe('Validaciones — datos y accesibilidad', () => {
  * (`${v.intentos} / ${v.maxIntentos}`).
  */
 describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
+  it('Bug 14720: la columna Rondas no usa el contador de intentos del enlace', async () => {
+    mocks.listTenantBiometricPersons.mockResolvedValue(
+      personsResponse([{ ...ROW_APROBADA, intentos: 2, maxIntentos: 3, rondas: 1, rondasMaximas: 3 }]),
+    );
+
+    renderValidaciones();
+
+    const row = await screen.findByLabelText(/^validación de ana compradora/i);
+    expect(within(row).getByText('2 / 3 intentos')).toBeInTheDocument();
+    expect(within(row).getByText('1 / 3')).toBeInTheDocument();
+    expect(row.getAttribute('aria-label')).toMatch(/rondas 1 de 3/i);
+  });
+
   it('AC1: muestra el contador "intentos / maxIntentos" cuando el backend los envía', async () => {
     mocks.listTenantBiometricPersons.mockResolvedValue(
       personsResponse([{ ...ROW_APROBADA, intentos: 1, maxIntentos: 3 }]),
@@ -483,8 +498,8 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de ana compradora/i);
-    expect(within(row).getByText('1 de 3 envíos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/1 de 3 envíos/i);
+    expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
+    expect(row.getAttribute('aria-label')).toMatch(/intentos 1 de 3/i);
   });
 
   it('AC2: rechazo con intentos AGOTADOS se distingue por texto de uno con intentos disponibles', async () => {
@@ -495,10 +510,10 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 de 3 envíos lo explica.
+    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 / 3 intentos lo explica.
     expect(within(row).getByText('Rechazado')).toBeInTheDocument();
     expect(within(row).queryByText(/intentos agotados/i)).not.toBeInTheDocument();
-    expect(within(row).getByText('3 de 3 envíos')).toBeInTheDocument();
+    expect(within(row).getByText('3 / 3 intentos')).toBeInTheDocument();
     expect(row.getAttribute('aria-label')).toMatch(/estado rechazado/i);
     expect(row.getAttribute('aria-label')).not.toMatch(/rechazo con intentos disponibles/i);
   });
@@ -513,7 +528,7 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
     expect(within(row).getByText('Rechazado')).toBeInTheDocument();
     expect(within(row).queryByText(/intentos disponibles/i)).not.toBeInTheDocument();
-    expect(within(row).getByText('1 de 3 envíos')).toBeInTheDocument();
+    expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
     expect(row.getAttribute('aria-label')).not.toMatch(/intentos disponibles/i);
   });
 

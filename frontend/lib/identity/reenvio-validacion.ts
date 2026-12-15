@@ -65,19 +65,29 @@ export interface RondasEnvio {
   max: number;
 }
 
-/** Rondas de una fila de la lista, o `null` si el backend no las envió (respuesta anterior al campo). */
-export function rondasDeFila(r: { intentos?: number; maxIntentos?: number }): RondasEnvio | null {
-  return typeof r.intentos === 'number' &&
-    Number.isFinite(r.intentos) &&
-    typeof r.maxIntentos === 'number' &&
-    Number.isFinite(r.maxIntentos)
-    ? { usadas: r.intentos, max: r.maxIntentos }
+/**
+ * Rondas de una fila, o `null` si el backend no las envió.
+ * Lee la columna Rondas. Los intentos del enlace (`intentos`) no son rondas: un enlace nuevo
+ * sigue en 0 intentos y ya va por la ronda 2.
+ */
+export function rondasDeFila(r: {
+  rondas?: number;
+  rondasMaximas?: number;
+  /** Se ignoran: son los intentos del enlace, no las rondas. */
+  intentos?: number;
+  maxIntentos?: number;
+}): RondasEnvio | null {
+  return typeof r.rondas === 'number' &&
+    Number.isFinite(r.rondas) &&
+    typeof r.rondasMaximas === 'number' &&
+    Number.isFinite(r.rondasMaximas)
+    ? { usadas: r.rondas, max: r.rondasMaximas }
     : null;
 }
 
 /**
  * Motivo por el que el reenvío standalone está bloqueado ahora mismo, o `null`. El tope sale de las rondas que
- * informa el servidor (las mismas que muestra la columna «intentos»); solo si no vienen se usa el conteo de esta
+ * informa el servidor (las mismas que muestra la columna Rondas); solo si no vienen se usa el conteo de esta
  * sesión. La espera entre reenvíos sí se sigue en el navegador.
  */
 export function motivoReenvioBloqueado(

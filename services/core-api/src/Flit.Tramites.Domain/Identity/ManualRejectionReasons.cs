@@ -45,6 +45,12 @@ public static class ManualRejectionReasons
     /// <summary>Acción genérica cuando el motivo no es de la lista (rechazo de Kyverum o sin código).</summary>
     public const string AccionGenerica = "Revisa el motivo con la persona y envía un enlace nuevo.";
 
+    /// <summary>Cuando el cupo de rondas de la persona ya se usó: no se puede pedir otro enlace.</summary>
+    public const string AccionSinRondas = "No quedan rondas. El rechazo queda como final.";
+
+    /// <summary>El rechazo ya abrió la ronda siguiente: no pedir otro enlace.</summary>
+    public const string AccionEnlaceYaEnviado = "El enlace nuevo ya se envió.";
+
     /// <summary>Acción sugerida del código, o <c>null</c> si no está en la lista.</summary>
     public static string? ActionFor(string? code) =>
         code is null ? null : Todos.FirstOrDefault(r => string.Equals(r.Code, code, StringComparison.Ordinal))?.Action;

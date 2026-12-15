@@ -143,6 +143,37 @@ internal static class IdentityAuditEventMapper
             resultados[i] = yaNarrado ? null : IdentityAuditResultado.Rechazado;
         }
 
+        // El cierre terminal se anota en dos pasos: ApplyAsync reemite (ronda_rechazada, ronda_reemitida, resend)
+        // y después se escribe webhook_applied. Esa fila es el mismo cierre, no un rechazo del enlace nuevo.
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Stage != IdentityValidationAuditStages.WebhookApplied
+                || resultados[i] != IdentityAuditResultado.Rechazado)
+                continue;
+            var cierre = -1;
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (events[j].Stage == IdentityValidationAuditStages.RoundRejected)
+                {
+                    cierre = j;
+                    break;
+                }
+            }
+            if (cierre < 0)
+                continue;
+            var intentoNuevo = false;
+            for (var j = cierre + 1; j < i; j++)
+            {
+                if (events[j].Stage == IdentityValidationAuditStages.WebhookReceived)
+                {
+                    intentoNuevo = true;
+                    break;
+                }
+            }
+            if (!intentoNuevo)
+                resultados[i] = null;
+        }
+
         var vistos = new HashSet<(int Ronda, string Resultado)>();
         var salida = new List<IdentityAuditEventDto>(events.Count);
         for (var i = 0; i < events.Count; i++)
@@ -160,6 +191,29 @@ internal static class IdentityAuditEventMapper
             var motivo = Motivo(events, i, resultado);
             salida.Add(ToDto(e, resultado, motivo));
         }
+
+        for (var i = 0; i < salida.Count; i++)
+        {
+            if (salida[i].Resultado != IdentityAuditResultado.Rechazado)
+                continue;
+            var cuando = salida[i].OccurredAt;
+            DateTimeOffset? reemite = null;
+            DateTimeOffset? agota = null;
+            foreach (var e in events)
+            {
+                if (e.OccurredAt < cuando)
+                    continue;
+                if (e.Stage == IdentityValidationAuditStages.RoundReissued && reemite is null)
+                    reemite = e.OccurredAt;
+                if (e.Stage == IdentityValidationAuditStages.RoundExhausted && agota is null)
+                    agota = e.OccurredAt;
+            }
+            if (agota is not null && (reemite is null || agota < reemite))
+                salida[i] = salida[i] with { AccionSugerida = ManualRejectionReasons.AccionSinRondas };
+            else if (reemite is not null)
+                salida[i] = salida[i] with { AccionSugerida = ManualRejectionReasons.AccionEnlaceYaEnviado };
+        }
+
         return salida;
     }
 

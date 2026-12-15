@@ -192,8 +192,11 @@ describe('SuperAdmin — todas las compañías (AC5–AC7)', () => {
 
     await user.click(screen.getByRole('button', { name: /crear nueva prevalidación de identidad/i }));
 
-    expect(await screen.findByRole('dialog', { name: /para qué compañía es la prevalidación/i })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /para qué compañía es la prevalidación/i });
+    expect(dialog).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled();
+    // La lista de compañías es absoluta: si el panel la recorta, solo se ve una franja.
+    expect(dialog.querySelector('[class*="overflow-visible"]')).not.toBeNull();
   });
 });
 
