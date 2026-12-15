@@ -184,7 +184,7 @@ export function EditInvitationRoleModal({
           )}
 
           <p className="text-[11px] opacity-70">
-            El correo ya enviado sigue sirviendo: no hace falta reenviarlo.
+            El rol que elijas define los permisos con los que entrará. El correo ya enviado sigue sirviendo.
           </p>
 
           {error && (

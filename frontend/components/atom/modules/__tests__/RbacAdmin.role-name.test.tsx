@@ -1,5 +1,6 @@
 // HU #14958 (Feature #14944) — campo «Nombre del rol» en el cuadro de edición de rol del Panel SA.
-// El nombre y los permisos viajan en UNA sola llamada; vacío no envía nada; el rol de sistema es de solo lectura.
+// El nombre y los permisos viajan en UNA sola llamada; vacío no envía nada.
+// Bug #15093: el nombre de un rol de sistema también se puede corregir; el código no cambia.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -88,14 +89,18 @@ describe("RbacAdmin — nombre del rol en el cuadro de edición (HU #14958)", ()
     expect(setRolePermissions).not.toHaveBeenCalled();
   });
 
-  it("rol de sistema: el nombre es solo lectura con una nota y no se envía", async () => {
+  it("rol de sistema: el nombre se puede corregir y viaja en la misma llamada", async () => {
     const { user, dialog } = await openEditor("Administrador");
     const nombre = within(dialog).getByLabelText("Nombre del rol");
-    expect(nombre).toHaveAttribute("readonly");
-    expect(within(dialog).getByText(/rol de sistema no se puede cambiar/i)).toBeInTheDocument();
+    expect(nombre).not.toHaveAttribute("readonly");
+    expect(nombre).toHaveValue("Administrador");
 
+    await user.clear(nombre);
+    await user.type(nombre, "Administrador general");
     await user.click(within(dialog).getByRole("button", { name: /guardar permisos/i }));
-    await waitFor(() => expect(setRolePermissions).toHaveBeenCalledWith("role-sys", ["ini-r"]));
+    await waitFor(() =>
+      expect(setRolePermissions).toHaveBeenCalledWith("role-sys", ["ini-r"], { name: "Administrador general" }),
+    );
   });
 
   it("mapea el 422 ROLE_NAME_TOO_LONG a un mensaje bajo el campo", async () => {
