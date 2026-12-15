@@ -18,12 +18,16 @@ public static class SiguientePasoServicio
     /// <summary>Datos del DP que la bandeja ya trae en su consulta (el detalle los toma de la entidad).</summary>
     public sealed record DatosDp(EstadoDp Estado, OrigenRespuestaOt? RespuestaOrigen, SentidoRespuestaOt? RespuestaSentido, DateOnly? FechaLimiteRespuestaOt);
 
-    public static PasoSugerido Calcular(Comparendo c, SituacionLegal s, DatosDp? dp, DateOnly? fechaPago, bool correoConfirmable, DateOnly hoy)
+    /// <summary>El conductor, ya resuelto: la bandeja no carga la relación, así que se proyecta en su consulta.</summary>
+    public sealed record DatosConductor(bool Existe, string? Correo);
+
+    public static PasoSugerido Calcular(Comparendo c, SituacionLegal s, DatosDp? dp, DatosConductor conductor, DateOnly? fechaPago, bool correoConfirmable, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(conductor);
         var hechos = new HechosSiguientePaso(
             c.Activo, c.Pagado, fechaPago, c.EnCobroCoactivo, s,
-            c.Contraventor is not null, !string.IsNullOrWhiteSpace(c.Contraventor?.Correo), c.NotificadoFisicamente,
+            conductor.Existe, !string.IsNullOrWhiteSpace(conductor.Correo), c.NotificadoFisicamente,
             c.EstadoNotificacionConductor, c.EstadoCambioContraventor,
             dp is null ? null : new HechosDp(dp.Estado, dp.RespuestaSentido, ServicioDp.AdmiteRespuesta(dp.Estado, dp.RespuestaOrigen), dp.FechaLimiteRespuestaOt),
             correoConfirmable);

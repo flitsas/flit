@@ -43,6 +43,7 @@ public static class DetalleEndpoints
         var correoConfirmable = dp is not null && (await SiguientePasoServicio.ConConfirmableAsync(db, [id], ct).ConfigureAwait(false)).Contains(id);
         var siguientePaso = SiguientePasoServicio.Calcular(c, s,
             dp is null ? null : new SiguientePasoServicio.DatosDp(dp.Estado, dp.RespuestaOrigen, dp.RespuestaSentido, dp.FechaLimiteRespuestaOt),
+            new SiguientePasoServicio.DatosConductor(c.Contraventor is not null, c.Contraventor?.Correo),
             pago?.FechaPago, correoConfirmable, reloj.Hoy);
         var fuentes = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == id).OrderBy(f => f.PrimeraVezEn)
             .Select(f => new { canal = f.Canal.ToString(), f.MunicipioCodigo, f.Presente, f.PrimeraVezEn, f.UltimaVezVistaEn, f.AusenteDesde }).ToListAsync(ct).ConfigureAwait(false);
