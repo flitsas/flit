@@ -35,8 +35,9 @@ public sealed record ProcedureMessageEmailContext(
 /// <para>
 /// Con <see cref="EmailTheme.Flit"/> sale la plantilla FLIT de siempre (OT y Super Admin; también el gestor
 /// sin marca). Con un tema de marca (solo el lado gestor, D-marca) se envuelve con <see cref="BrandedEmailChrome"/>.
-/// Sin base de enlace válida (http/https absoluta) el correo sale sin botón: nunca se cae a <c>localhost</c>
-/// (SP-14/H-9; los tres ambientes corren como Development, así que el entorno no sirve de guarda).
+/// Sin base de enlace válida el correo sale sin botón: nunca se cae a <c>localhost</c> (SP-14/H-9; los tres
+/// ambientes corren como Development, así que el entorno no sirve de guarda). Lado GESTOR: solo https (CR-2);
+/// OT y Super Admin: http o https, como siempre.
 /// </para>
 /// </summary>
 public static class ProcedureMessageEmailComposer
@@ -52,7 +53,8 @@ public static class ProcedureMessageEmailComposer
 
     /// <summary>
     /// Enlace profundo por lado destinatario e hilo (contrato-api §5). <c>null</c> si la base no es una URL
-    /// http/https absoluta. Un hilo fuera de la lista blanca no se interpola.
+    /// absoluta válida para el lado: https para GESTOR (CR-2), http/https para OT y Super Admin.
+    /// Un hilo fuera de la lista blanca no se interpola.
     /// </summary>
     public static string? BuildDeepLink(
         string? linkBaseUrl,
@@ -62,7 +64,9 @@ public static class ProcedureMessageEmailComposer
         Guid tenantId,
         Guid? transitOfficeId)
     {
-        var baseUrl = NormalizeLinkBase(linkBaseUrl);
+        var baseUrl = NormalizeLinkBase(
+            linkBaseUrl,
+            requireHttps: string.Equals(recipientSide, ProcedureMessageAuthorSide.Gestor, StringComparison.Ordinal));
         if (baseUrl is null)
             return null;
 
@@ -82,15 +86,15 @@ public static class ProcedureMessageEmailComposer
         };
     }
 
-    /// <summary>Base absoluta http/https sin barra final, o <c>null</c>.</summary>
-    internal static string? NormalizeLinkBase(string? linkBaseUrl)
+    /// <summary>Base absoluta sin barra final (https; también http si <paramref name="requireHttps"/> es falso), o <c>null</c>.</summary>
+    internal static string? NormalizeLinkBase(string? linkBaseUrl, bool requireHttps = false)
     {
         if (string.IsNullOrWhiteSpace(linkBaseUrl))
             return null;
 
         var trimmed = linkBaseUrl.Trim().TrimEnd('/');
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || (uri.Scheme != Uri.UriSchemeHttps && (requireHttps || uri.Scheme != Uri.UriSchemeHttp))
             || string.IsNullOrEmpty(uri.Host))
         {
             return null;
@@ -138,7 +142,8 @@ public static class ProcedureMessageEmailComposer
 
         var safe = new SafeValues(
             Radicado: WebUtility.HtmlEncode(radicado),
-            Author: $"{WebUtility.HtmlEncode(authorName)} ({WebUtility.HtmlEncode(authorEntity)})",
+            // D-autor / CR-3: «Nombre · Entidad» para todos los lados.
+            Author: $"{WebUtility.HtmlEncode(authorName)} · {WebUtility.HtmlEncode(authorEntity)}",
             Office: WebUtility.HtmlEncode(NonEmpty(StripControl(context.TransitOfficeName)) ?? "Organismo de Tránsito"),
             Vehicle: WebUtility.HtmlEncode(BuildVehicleSummary(context.Plate, context.Vin)),
             Date: WebUtility.HtmlEncode(formattedDate),

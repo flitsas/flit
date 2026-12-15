@@ -61,6 +61,40 @@ public sealed class ProcedureMessageEmailComposerTests
             .Should().BeNull();
     }
 
+    // CR-2 (SP-14): el lado GESTOR exige https también cuando la base es el respaldo PublicBaseUrl.
+    [Theory]
+    [InlineData("http://dev.flitsas.online")]
+    [InlineData("http://tramites.marca.example.co/")]
+    public void BuildDeepLink_LadoGestor_BaseHttp_SinEnlace(string linkBase)
+    {
+        ProcedureMessageEmailComposer.BuildDeepLink(
+                linkBase, ProcedureMessageAuthorSide.Gestor, ProcedureMessageThread.GestorOrganismo, ProcId, TenantId, OfficeId)
+            .Should().BeNull();
+    }
+
+    // CR-2: OT y Super Admin sin cambio (siguen aceptando http).
+    [Theory]
+    [InlineData(ProcedureMessageAuthorSide.Ot,
+        "http://dev.flitsas.online/admin/transit-offices/33333333-3333-3333-3333-333333333333/client-procedures?procedureId=11111111-1111-1111-1111-111111111111&hilo=gestor-organismo")]
+    [InlineData(ProcedureMessageAuthorSide.SuperAdmin,
+        "http://dev.flitsas.online/tramites?instanceId=11111111-1111-1111-1111-111111111111&t=22222222-2222-2222-2222-222222222222&hilo=gestor-organismo")]
+    public void BuildDeepLink_LadoOtYSa_BaseHttp_ConservaEnlace(string recipientSide, string expected)
+    {
+        ProcedureMessageEmailComposer.BuildDeepLink(
+                "http://dev.flitsas.online", recipientSide, ProcedureMessageThread.GestorOrganismo, ProcId, TenantId, OfficeId)
+            .Should().Be(expected);
+    }
+
+    [Fact]
+    public void Compose_LadoGestor_BaseHttp_SinBoton()
+    {
+        var (_, html) = ProcedureMessageEmailComposer.Compose(
+            Context(ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor, ProcedureMessageThread.GestorOrganismo),
+            "http://dev.flitsas.online", EmailTheme.Flit);
+
+        html.Should().NotContain("href=");
+    }
+
     [Fact]
     public void BuildDeepLink_HiloFueraDeLaListaBlanca_NoSeInterpola()
     {
@@ -91,7 +125,7 @@ public sealed class ProcedureMessageEmailComposerTests
 
         var (_, html) = ProcedureMessageEmailComposer.Compose(ctx, Base, EmailTheme.Flit);
 
-        html.Should().Contain("Laura (Gestiones Rápidas SAS)".Replace("á", "&#225;", StringComparison.Ordinal));
+        html.Should().Contain("Laura · Gestiones Rápidas SAS".Replace("á", "&#225;", StringComparison.Ordinal));
         html.Should().NotContain("(Organismo de Tr");
         html.Should().NotContain("Super Administrador");
     }
@@ -103,7 +137,8 @@ public sealed class ProcedureMessageEmailComposerTests
 
         var (_, html) = ProcedureMessageEmailComposer.Compose(ctx, Base, EmailTheme.Flit);
 
-        html.Should().Contain("Laura (Plataforma)");
+        html.Should().Contain("Laura · Plataforma");
+        html.Should().NotContain("Laura (");
     }
 
     [Fact]
@@ -114,7 +149,7 @@ public sealed class ProcedureMessageEmailComposerTests
 
         var (_, html) = ProcedureMessageEmailComposer.Compose(ctx, Base, EmailTheme.Flit);
 
-        html.Should().Contain("Laura (Transito Envigado)");
+        html.Should().Contain("Laura · Transito Envigado");
     }
 
     [Fact]
