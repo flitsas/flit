@@ -146,8 +146,9 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // CR-1: no es un fallo del proveedor SMTP; razón propia sin detalle de la excepción (SP-17).
             LogDispatchException(logger, dispatch.Id, dispatch.MessageId, ex.GetType().Name);
-            var reasonCompose = $"{ProcedureMessageFailureReasons.ErrorEnvioSmtp}:{EmailSendOutcome.ProviderUnavailable}";
+            const string reasonCompose = ProcedureMessageFailureReasons.ErrorComposicion;
             var attemptsCompose = dispatch.Attempts + 1;
             var terminalCompose = attemptsCompose >= maxAttempts;
             var at = clock.GetUtcNow();
@@ -241,35 +242,23 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
 
     /// <summary>
     /// SP-14 — base del enlace del gestor solo desde configuración del servidor: dominio activo de la red de marca
-    /// blanca (debe ser https) o <c>PublicBranding:PublicBaseUrl</c>. Nunca de la petición. Vacío ⇒ correo sin enlace.
+    /// blanca o <c>PublicBaseUrl</c>, ambos https (CR-2: el respaldo también). Nunca de la petición.
+    /// Ninguno https ⇒ vacío ⇒ correo sin botón.
     /// </summary>
     private async Task<string> ResolveGestorLinkBaseAsync(Guid tenantId, CancellationToken ct)
     {
         var platformBase = branding.PublicBaseUrl ?? string.Empty;
         var resolved = await urlBaseResolver.ForTenantAsync(tenantId, platformBase, ct).ConfigureAwait(false);
-        return Uri.TryCreate(resolved?.Trim(), UriKind.Absolute, out var uri)
-               && uri.Scheme == Uri.UriSchemeHttps
-               && !string.IsNullOrEmpty(uri.Host)
-            ? resolved!.Trim()
-            : platformBase;
+        if (IsHttpsBase(resolved))
+            return resolved!.Trim();
+
+        return IsHttpsBase(platformBase) ? platformBase.Trim() : string.Empty;
     }
 
-    /// <summary>
-    /// Hilo del mensaje deducido de (autor, destinatario): la tabla del diseño §3.1 es biyectiva.
-    /// Pendiente de integración con be1: cuando <c>ProcedureInstanceMessageRow.Thread</c> exista, se lee de la fila.
-    /// Una combinación fuera de la tabla (imposible por el CHECK de BD) devuelve <c>null</c>: el enlace sale sin
-    /// <c>hilo</c> y el compositor rechaza el autor desconocido dentro del manejo de fallo del despacho.
-    /// </summary>
-    internal static string? ThreadFor(string authorSide, string recipientSide) => (authorSide, recipientSide) switch
-    {
-        (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.SuperAdmin) => ProcedureMessageThread.OrganismoPlataforma,
-        (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Ot) => ProcedureMessageThread.OrganismoPlataforma,
-        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.Ot) => ProcedureMessageThread.GestorOrganismo,
-        (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorOrganismo,
-        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.SuperAdmin) => ProcedureMessageThread.GestorPlataforma,
-        (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorPlataforma,
-        _ => null,
-    };
+    private static bool IsHttpsBase(string? value) =>
+        Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && !string.IsNullOrEmpty(uri.Host);
 
     private Task<(ProcedureMessageEmailDispatchRow Dispatch, ProcedureMessageEmailContext? Context, IReadOnlyList<string> Recipients)?> LoadDispatchPayloadAsync(
         Guid dispatchId,
@@ -307,18 +296,24 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
                     .ConfigureAwait(false)
                 : null;
 
-            // Entidad del autor (SP-13). Pendiente de integración con be1: leer author_entity_name de la fila.
-            var authorEntityName = messageRow.AuthorSide switch
+            // Entidad del autor (SP-13): author_entity_name de la fila (DDL 220). Respaldo solo si viene null:
+            // filas OT anteriores que el backfill del DDL 220 no alcanzó (organismo del trámite) y filas GESTOR
+            // escritas antes de que el repositorio fije la columna (razón social del tenant del trámite).
+            var authorEntityName = messageRow.AuthorEntityName;
+            if (string.IsNullOrWhiteSpace(authorEntityName))
             {
-                ProcedureMessageAuthorSide.Gestor => await db.Tenants
-                    .AsNoTracking()
-                    .Where(t => t.Id == procedure.TenantId)
-                    .Select(t => t.LegalName)
-                    .FirstOrDefaultAsync(ct)
-                    .ConfigureAwait(false),
-                ProcedureMessageAuthorSide.Ot => officeName,
-                _ => null,
-            };
+                authorEntityName = messageRow.AuthorSide switch
+                {
+                    ProcedureMessageAuthorSide.Gestor => await db.Tenants
+                        .AsNoTracking()
+                        .Where(t => t.Id == procedure.TenantId)
+                        .Select(t => t.LegalName)
+                        .FirstOrDefaultAsync(ct)
+                        .ConfigureAwait(false),
+                    ProcedureMessageAuthorSide.Ot => officeName,
+                    _ => null,
+                };
+            }
 
             var context = new ProcedureMessageEmailContext(
                 ProcedureInstanceId: procedure.Id,
@@ -333,7 +328,8 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
                 RecipientSide: dispatch.RecipientSide,
                 MessageBody: messageRow.Body,
                 PublishedAtUtc: messageRow.CreatedAt,
-                Thread: ThreadFor(messageRow.AuthorSide, dispatch.RecipientSide) ?? string.Empty,
+                // El hilo se lee de la fila (DDL 220), no se deduce; fuera de la lista blanca el enlace sale sin «hilo».
+                Thread: messageRow.Thread,
                 AuthorEntityName: authorEntityName);
 
             return (dispatch, context, recipients);
