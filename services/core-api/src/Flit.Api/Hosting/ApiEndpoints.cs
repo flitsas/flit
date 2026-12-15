@@ -83,6 +83,7 @@ internal static class ApiEndpoints
         app.MapAdminPlataformaAiEndpoints(); // Feature #13508 — Configuración multi-proveedor IA (HU #13509)
         app.MapAdminRuntConfirmationEndpoints();
         app.MapAdminRuntContingencyEndpoints(); // Épica #14644 — contingencia de proveedor RUNT (Super Admin FLIT)
+        app.MapAdminCargaDocumentosOcrEndpoints(); // Épica #14676 — interruptor de OCR y límite de zip de la carga masiva (Super Admin FLIT)
         app.MapAdminIdentityRoundsEndpoints(); // Configurador global de rondas de identidad (Super Admin FLIT)
         app.MapAdminLogQxEndpoints();
         app.MapAdminTransitOfficeTenantsEndpoints();
@@ -157,7 +158,9 @@ internal static class ApiEndpoints
         app.MapTramitesFirmaEndpoints();
         app.MapTramitesFurEndpoints();
         app.MapTramitesConsolidadoEndpoints();
+        app.MapCargaDocumentosLotesEndpoints(); // Épica #14676 — HU14997: lotes de carga masiva de documentos (crear, subir, leer)
         app.MapConsolidadoLoteEndpoints(); // Épica #13216 — HU13374: POST /api/v1/tramites/consolidados/lotes (descarga masiva)
+        app.MapCargaDocumentosEndpoints(); // Épica #14676 (HU #14993) — POST /api/v1/tramites/carga-documentos/faltantes
         app.MapAdminTramiteConsolidadoEndpoints(); // HU #12158 — limpiar/cargar consolidado (admin)
         app.MapAdminTramiteDocumentoEndpoints(); // Bug #14604 — carga administrativa de documentos en cualquier estado (admin)
         app.MapAdminTramiteEstadoEndpoints(); // HU #12159 — cambiar estado sin restricción de flujo (admin)

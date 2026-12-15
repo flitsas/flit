@@ -115,6 +115,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             .Take(filter.PageSize)
                             .Select(p => new
                             {
+                                RawSubsanacionActiva = p.SubsanacionActiva,
                                 Row = new OtClientProcedure
                             {
                                 Id = p.Id,
@@ -255,6 +256,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             .Select(r => r.Row with
                             {
                                 GrupoPlaca = PlateClassGroupResolution.Lookup(grupos, r.Row.Clase),
+                                SubsanacionActiva = AdmiteCargaDocumentos(r.Row.Status, r.RawSubsanacionActiva),
                                 MotivoRechazo = string.IsNullOrWhiteSpace(r.Row.MotivoRechazo) ? null : r.Row.MotivoRechazo,
                                 ConsolidadoWizard = r.Consolidado.Wizard(),
                                 ConsolidadoMaestro = r.Consolidado.Maestro(),
@@ -578,6 +580,51 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             Rechazados: De(TramiteEstado.Rechazado),
                             Revocados: De(TramiteEstado.Revocado),
                             SolicitudesRevocatoria: solicitudesRevocatoria);
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, int>?> GetBandejaFamilyCountsAsync(
+        Guid otTenantId,
+        OtClientProcedureFilter? filter,
+        Guid? transitOfficeIdOverride = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteOtScopedAsync(
+            otTenantId,
+            transitOfficeIdOverride,
+            async transitOfficeId =>
+            {
+                return await ExecuteCrossTenantReadAsync(
+                    async () =>
+                    {
+                        // Mismo universo y mismo ApplyListFilters que la tabla y que los contadores por estado;
+                        // aquí el estado SÍ acota (cada pestaña dice cuántas filas trae la tabla con ese estado)
+                        // y la familia se descarta: es justo lo que las pestañas reparten.
+                        var accesibles = BuildAccessibleQuery(transitOfficeId);
+                        if (filter is not null)
+                        {
+                            var sinFamilia = await ResolverFirmaAsync(
+                                transitOfficeId, SinFamilia(filter), cancellationToken).ConfigureAwait(false);
+                            accesibles = ApplyListFilters(accesibles, sinFamilia);
+                        }
+
+                        // La familia vive en el TIPO (ADR-0050). Sin tipo no entra a ninguna pestaña.
+                        var conteos = await accesibles
+                            .Where(p => p.ProcedureType != null)
+                            .GroupBy(p => p.ProcedureType!.Family.ToUpper())
+                            .Select(g => new { Familia = g.Key, Total = g.Count() })
+                            .ToListAsync(cancellationToken)
+                            .ConfigureAwait(false);
+
+                        var resultado = new Dictionary<string, int>(StringComparer.Ordinal);
+                        foreach (var c in conteos)
+                        {
+                            var clave = (c.Familia ?? string.Empty).Trim().ToUpperInvariant();
+                            resultado[clave] = resultado.GetValueOrDefault(clave) + c.Total;
+                        }
+
+                        return (IReadOnlyDictionary<string, int>?)resultado;
                     },
                     cancellationToken).ConfigureAwait(false);
             },
@@ -1570,7 +1617,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                 && (q.Status == QuipuxSubmissionEstado.Registrado || q.Status == QuipuxSubmissionEstado.Aprobado))
                             .OrderByDescending(q => q.RegisteredAt)
                             .Select(q => (Guid?)q.AttachmentId)
-                            .FirstOrDefault()))
+                            .FirstOrDefault(),
+                        p.SubsanacionActiva))
                     .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
 
@@ -1681,6 +1729,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     CreatedAt = mapped.CreatedAt,
                     SubmittedAt = mapped.SubmittedAt,
                     Prioritario = mapped.Prioritario,
+                    SubsanacionActiva = AdmiteCargaDocumentos(mapped.Status, mapped.RawSubsanacionActiva),
                     Actors = actors,
                     StatusHistory = statusHistory,
                     Modificaciones = modificaciones,
@@ -2063,7 +2112,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         string? GestorNombre,
         ConsolidadoColumnas Consolidado,
         DateTimeOffset? QuipuxRadicadoEn,
-        Guid? QuipuxMaestroAttachmentId);
+        Guid? QuipuxMaestroAttachmentId,
+        bool RawSubsanacionActiva);
 
     /// <summary>
     /// HU #12791 (Épica #12760) — insumos de la vigencia de los dos consolidados, proyectados en la
@@ -2458,6 +2508,25 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     {
         ProcedureTypeId = f.ProcedureTypeId,
         Familia = f.Familia,
+        Vin = f.Vin,
+        Placa = f.Placa,
+        Vendedor = f.Vendedor,
+        Comprador = f.Comprador,
+        Gestor = f.Gestor,
+        Busqueda = f.Busqueda,
+        Condiciones = f.Condiciones,
+        CreatedFrom = f.CreatedFrom,
+        CreatedTo = f.CreatedTo,
+        UpdatedFrom = f.UpdatedFrom,
+        UpdatedTo = f.UpdatedTo,
+    }.ConIdsPorFirma(f.IdsPorFirmaResueltos());
+
+    /// <summary>Copia del filtro sin la familia (las pestañas la reparten) y sin orden ni página; conserva estado y revocatoria.</summary>
+    private static OtClientProcedureFilter SinFamilia(OtClientProcedureFilter f) => new OtClientProcedureFilter
+    {
+        Status = f.Status,
+        HasActiveRevocationRequest = f.HasActiveRevocationRequest,
+        ProcedureTypeId = f.ProcedureTypeId,
         Vin = f.Vin,
         Placa = f.Placa,
         Vendedor = f.Vendedor,
@@ -2882,6 +2951,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         return enriched[0];
     }
 
+    /// <summary>Épica #14676 — misma regla que la carga masiva de documentos (no se duplica).</summary>
+    private static bool AdmiteCargaDocumentos(string? status, bool subsanacionActiva) =>
+        Flit.Tramites.Application.UseCases.CargaDocumentos.CargaDocumentosElegibilidad.Evaluar(status, subsanacionActiva).Elegible;
+
     private static OtClientProcedure Map(ProcedureInstance entity) => new()
     {
         Id = entity.Id,
@@ -2896,6 +2969,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         CreatedAt = entity.CreatedAt,
         SubmittedAt = entity.SubmittedAt,
         Prioritario = entity.Prioritario,
+        SubsanacionActiva = AdmiteCargaDocumentos(entity.Status, entity.SubsanacionActiva),
         Placa = entity.Plate,
         Vin = entity.Vin,
         VendedorNombre = entity.VendedorNombre,

@@ -427,3 +427,48 @@ public sealed class CountProcedureInstancesByStatusHandler(
         return resultado;
     }
 }
+
+/// <summary>Respuesta de los conteos por familia (pestañas del listado): total y detalle por código de familia.</summary>
+public sealed record FamiliaCountsResult(int Total, IReadOnlyDictionary<string, int> PorFamilia)
+{
+    /// <summary>
+    /// Arma la respuesta desde el conteo agrupado: SIEMPRE todas las familias permitidas (con cero donde no hay
+    /// filas) y ninguna que el usuario no pueda ver; <c>Total</c> = suma de las visibles.
+    /// </summary>
+    internal static FamiliaCountsResult From(IReadOnlyDictionary<string, int> conteos, IReadOnlyList<string>? allowedFamilies)
+    {
+        var visibles = (allowedFamilies ?? Flit.Tramites.Domain.Enums.ProcedureFamilyCodes.All)
+            .Select(f => f.Trim().ToUpperInvariant())
+            .Where(f => f.Length > 0)
+            .Distinct();
+
+        var porFamilia = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var familia in visibles)
+            porFamilia[familia] = conteos.GetValueOrDefault(familia);
+
+        return new FamiliaCountsResult(porFamilia.Values.Sum(), porFamilia);
+    }
+}
+
+/// <summary>
+/// Conteo por familia para las pestañas del listado (Todos · Matrículas · Traspaso · Otros). Mismo predicado que
+/// <see cref="CountProcedureInstancesByStatusHandler"/> (búsqueda, periodo, filtros, estado y alcance), pero IGNORA la
+/// familia pedida (<c>Modalidad</c>): se cuentan todas con una sola consulta agrupada. Una familia sin permiso Ver
+/// (<see cref="ProcedureInstanceListRequest.AllowedFamilies"/>) no aparece.
+/// </summary>
+public sealed class CountProcedureInstancesByFamilyHandler(
+    IProcedureInstanceRepository repo, BusquedaRapidaResolver? busquedaRapida = null)
+{
+    public async Task<FamiliaCountsResult> HandleAsync(
+        ProcedureInstanceListRequest request, CancellationToken ct = default)
+    {
+        // A diferencia del conteo por estado, `Estados` SÍ acota (el estado elegido restringe cada pestaña);
+        // `Modalidad` se descarta: es lo que las pestañas reparten.
+        var filter = ListProcedureInstancesFilteredHandler.BuildFilter(request) with { Modalidad = null };
+        filter = await ListProcedureInstancesFilteredHandler.AplicarBusquedaRapidaAsync(
+            repo, busquedaRapida, request, filter, ct);
+
+        var conteos = await repo.CountByFamilyFilteredAsync(request.TenantId, filter, ct);
+        return FamiliaCountsResult.From(conteos, request.AllowedFamilies);
+    }
+}

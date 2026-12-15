@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { TOKEN_STORAGE_KEY } from '@/lib/auth/jwt';
 
 const mocks = vi.hoisted(() => ({
@@ -41,6 +42,10 @@ function token(permissions: string[], extra: object = {}) {
   return `${b({ alg: 'none' })}.${b({ sub: 'u', role: 'Gestor', permissions, ...extra })}.`;
 }
 
+async function abrirAcciones() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Acciones masivas de trámites' }));
+}
+
 describe('TramitesTable — acción «Cambio masivo a entregado» (HU #14910)', () => {
   beforeEach(() => sessionStorage.clear());
   afterEach(() => window.localStorage.clear());
@@ -48,12 +53,14 @@ describe('TramitesTable — acción «Cambio masivo a entregado» (HU #14910)', 
   it('se ofrece con el permiso tramites.enviar-al-ot.masivo', async () => {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token(['tramites.enviar-al-ot.masivo']));
     render(<ToastProvider><TramitesTable /></ToastProvider>);
+    await abrirAcciones();
     expect(await screen.findByTestId('tramites-cambio-masivo-entregado')).toBeInTheDocument();
   });
 
   it('SuperAdmin sin el slug también la ve (bypass del backend)', async () => {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token([], { role: 'SuperAdmin' }));
     render(<ToastProvider><TramitesTable /></ToastProvider>);
+    await abrirAcciones();
     expect(await screen.findByTestId('tramites-cambio-masivo-entregado')).toBeInTheDocument();
   });
 
@@ -61,6 +68,8 @@ describe('TramitesTable — acción «Cambio masivo a entregado» (HU #14910)', 
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token(['tramites.create']));
     render(<ToastProvider><TramitesTable /></ToastProvider>);
     await screen.findByTestId('tramites-export-xlsx');
+    // Sin permiso de ninguna acción masiva, «Acciones» ni existe.
+    expect(screen.queryByRole('button', { name: 'Acciones masivas de trámites' })).toBeNull();
     expect(screen.queryByTestId('tramites-cambio-masivo-entregado')).toBeNull();
   });
 });

@@ -31,6 +31,11 @@ const DOCUMENT_LABELS: Record<string, string> = {
   paz_salvo_rnmc: 'Paz y salvo RNMC',
 };
 
+/** Códigos y etiquetas del catálogo global (solo lectura). */
+export const TIPOS_CATALOGO_DOCUMENTOS: readonly { docTipo: string; label: string }[] = Object.entries(DOCUMENT_LABELS).map(
+  ([docTipo, label]) => ({ docTipo, label }),
+);
+
 /** Nombre visible de un tipo de documento; si no está mapeado, humaniza el código crudo. */
 export function documentLabel(tipo: string): string {
   const known = DOCUMENT_LABELS[tipo];

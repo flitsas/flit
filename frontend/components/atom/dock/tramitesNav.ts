@@ -149,6 +149,14 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
           icon: iconoComo("alerta"),
           ...navGatingFor("admin-contingencia-runt"),
         },
+        // Épica #14676 (HU #15010) — por permiso (`carga_documentos_ocr.manage`); hijo de Plataforma.
+        {
+          key: "admin-carga-documentos-ocr",
+          label: "Carga masiva (OCR)",
+          href: "/admin/plataforma/carga-documentos-ocr",
+          icon: iconoComo("documento"),
+          ...navGatingFor("admin-carga-documentos-ocr"),
+        },
         superAdmin("admin-mandatos", "Mandatos", "/admin/plataforma/mandatos", iconoComo("firma")),
         superAdmin("admin-fur", "FUR", "/admin/plataforma/fur", iconoComo("documento")),
         superAdmin("admin-notificaciones", "Notificaciones", "/admin/plataforma/notificaciones", iconoComo("campana")),

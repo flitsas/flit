@@ -77,6 +77,7 @@ export const MANUAL_PATH_ARTICLES: readonly { prefix: string; slug: string }[] =
   { prefix: "/admin/improntas", slug: "4-superadmin/2-documental-e-improntas" },
   // Persona Natural va antes: el prefijo `/admin/plataforma` también lo cubriría.
   { prefix: "/admin/plataforma/persona-natural", slug: "4-superadmin/7-plataforma-persona-natural" },
+  { prefix: "/admin/plataforma/carga-documentos-ocr", slug: "4-superadmin/14-configurar-carga-documentos-ocr" },
   { prefix: "/admin/plataforma", slug: "4-superadmin/3-plataforma" },
   { prefix: "/admin/banners", slug: "4-superadmin/3-plataforma" },
   { prefix: "/admin/quipux", slug: "4-superadmin/4-integraciones-y-procesos" },

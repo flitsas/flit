@@ -30,6 +30,23 @@ public static class TramitesEventos
     public const string Productor = "tramites";
     public const string EstadoCambiado = "tramites.procedure.state_changed";
 
+    /// <summary>HU #15006 (Épica #14676): el lote de carga masiva de documentos terminó (<c>completado</c> o <c>completado_parcial</c>).</summary>
+    public const string CargaDocumentosLoteTerminado = "tramites.carga_documentos.lote_terminado";
+
+    /// <summary>Carga útil del evento de lote terminado: identificadores, estado y contadores; sin nombres de archivo ni datos personales.</summary>
+    public static object Datos(Flit.Tramites.Domain.Repositories.LoteConfirmacionCerrado l, Guid principalKey, string canal) => new
+    {
+        loteId = l.LoteId,
+        tenantId = l.TenantId,
+        principalKey,
+        canal,
+        estado = l.EstadoFinal,
+        adjuntados = l.Adjuntados,
+        noCargados = l.Fallidos + l.Omitidos,
+        fallidos = l.Fallidos,
+        omitidos = l.Omitidos,
+    };
+
     /// <summary><c>identity_validation.requested</c> → <c>tramites.identity_validation.requested</c>.</summary>
     public static string DeValidacion(IdentityValidationEvent evt) => $"{Productor}.{evt.EventType}";
 

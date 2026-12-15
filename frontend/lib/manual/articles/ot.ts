@@ -127,6 +127,9 @@ export const OT_ARTICLES: ManualArticle[] = [
       "liberar placa",
       "corregir placa",
       "licencia de transito",
+      "cargar licencias",
+      "licencias en bloque",
+      "adjuntar licencias",
       "motivo del rechazo",
       "pdf licencia",
       "arrastrar pdf",
@@ -145,7 +148,7 @@ export const OT_ARTICLES: ManualArticle[] = [
       "filtro de empresa",
       "tramite fuera de alcance",
     ],
-    summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas.",
+    summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas; cargar licencias de tránsito en bloque.",
     blocks: [
       {
         id: "acceso",
@@ -157,7 +160,7 @@ export const OT_ARTICLES: ManualArticle[] = [
         bullets: [
           "Búsqueda libre «Radicado, placa o VIN · varios con coma»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial. Para buscar varios radicados, placas o VIN a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222»): la bandeja trae los que coincidan con cualquiera.",
           "«Búsqueda rápida»: los atajos «Por aprobar» (entregados a la espera de tu decisión), «Por preasignar» (radicados sin placa) y «Revocatorias» (aprobados con una solicitud de revocatoria activa) resaltan y filtran de una vez la tarjeta correspondiente, sin tener que ubicarla en la cabecera.",
-          "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
+          "La barra de la bandeja es la misma barra clara del listado, sin «Prioritarios» ni «Acciones»: las pestañas Todos, Matrículas, Traspaso y Otros trámites traen su total (por ejemplo «Matrículas (256)») y ese total respeta la búsqueda y los filtros puestos; a la izquierda están el buscador y los botones «Periodo», «Filtros» (con el número de filtros aplicados) y «Columnas»; a la derecha, «Actualizar» (solo el icono) y «Exportar». Los filtros aplicados se ven como chips, con «Limpiar todo». «Periodo» filtra por fecha de radicación y «Filtros» usa la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
           "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
           "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
           "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
@@ -220,6 +223,27 @@ export const OT_ARTICLES: ManualArticle[] = [
             id: "flujo-decision-ot",
             alt: "Diagrama del flujo de decisión del organismo: revisar el expediente, asignar placa si aplica, y aprobar o rechazar con causal, con retorno a subsanación si se rechaza",
             caption: "La decisión de punta a punta: revisar, placa si aplica, aprobar o rechazar con causal.",
+          },
+        ],
+      },
+      {
+        id: "cargar-licencias",
+        title: "4. Cargar licencias de tránsito en bloque",
+        paragraphs: [
+          "Para adjuntar la Licencia de Tránsito (LT) a muchos trámites ya Entregados o Aprobados sin abrirlos uno por uno. Solo adjunta: el trámite sigue en su estado y no se aprueba ni se cambia nada.",
+        ],
+        bullets: [
+          "1. Marca los trámites con las casillas (o «Seleccionar todos (del filtro)»). Junto a «Descargar ZIP» aparece «Cargar licencias». Si ninguno marcado está Entregado o Aprobado, el botón queda apagado y dice «Solo se cargan licencias en trámites Entregados o Aprobados.»; si tu organismo radica con Quipux, dice «Tu organismo radica con Quipux: aquí no se cargan licencias.». Entran hasta 100 trámites por carga.",
+          "2. En «Cargar licencias · N trámites» suelta los PDF (máx. 20 MB cada uno) en la zona general o pulsa «elige archivos». No hay que decir a qué trámite va cada uno: se asigna por el ID, la placa o el VIN del nombre del archivo, o por lo que se lee en el documento. Pulsa «Analizar licencias».",
+          "3. Sigue trabajando: la tarjeta «Carga de licencias» dice «Analizando licencias…» y, al terminar, «Lista para revisar» con «Revisar» y «Descartar». Solo puedes tener una carga en curso a la vez; si intentas otra, «Retomar» abre la que ya existe.",
+          "4. En «Revisa antes de cargar» cada licencia muestra su trámite, cómo se asignó («Por el ID en el nombre», «Por la placa leída en el documento»…) y el cotejo de placa y VIN: si no coinciden, lo ves en rojo con lo que dice el trámite y lo que dice la licencia. Lo dudoso llega desmarcado con su razón: «Sin asignar» (elige el trámite en «Asignar a trámite…» y márcala), «Otro vehículo», «No parece licencia», «Revisar» (placa o VIN con un carácter distinto) o «Repetida» (dos archivos para el mismo trámite: marca el que sirve y el otro se desmarca solo). Si el trámite ya tiene una licencia aparece «Ya tiene una» y «Reemplazar por este». Abre cualquier archivo con «Ver». Si el OCR no responde, la licencia se carga sin validar y no se bloquea nada.",
+          "5. Pulsa «Cargar N licencias». El resultado dice «N licencias adjuntadas. Los trámites siguen en su estado.» y lista cada trámite como Adjuntada, Reemplazada o «No se cargó» con el motivo. «Cerrar» recarga la bandeja; «Nueva carga» vuelve a abrir la ventana con los mismos trámites.",
+        ],
+        callouts: [
+          {
+            variant: "warning",
+            title: "Antes de confirmar",
+            text: "Nada se adjunta hasta que pulses «Cargar N licencias». Lo desmarcado no se carga, y reemplazar una licencia que el trámite ya tiene solo ocurre si tú lo decides en esa fila.",
           },
         ],
       },
@@ -1064,3 +1088,4 @@ export const OT_ARTICLES: ManualArticle[] = [
     ],
   },
 ];
+

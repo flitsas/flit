@@ -53,6 +53,15 @@ export function useMostrarLoteDescarga(): AccionesLoteDescarga {
   return useContext(AccionesCtx);
 }
 
+/**
+ * Épica #14676 (HU 5.4) — ¿se está pintando el aviso de la descarga masiva? Solo lectura: lo usa la tarjeta de
+ * carga de documentos para apilarse debajo sin tapar a esta. No cambia el comportamiento del aviso.
+ */
+export function useHayAvisoDescarga(): boolean {
+  const s = useContext(EstadoCtx);
+  return Boolean(s?.lote && !s.oculto);
+}
+
 export function LoteDescargaTrackerProvider({
   habilitado,
   children,

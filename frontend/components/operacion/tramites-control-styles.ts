@@ -50,3 +50,29 @@ export const TRAMITES_INPUT_CLS =
 export function controlCls(activo: boolean): string {
   return activo ? `${TRAMITES_CONTROL_CLS} ${TRAMITES_CONTROL_ACTIVO_CLS}` : TRAMITES_CONTROL_CLS;
 }
+
+/**
+ * Rediseño de la barra del listado de Trámites (mejora sin HU, propuesta A): los controles de vista y datos
+ * —Periodo, Filtros, Columnas, Prioritarios, Actualizar, Exportar— son botones CLAROS con borde (ya no navy), y solo
+ * «Acciones» va relleno. Mismo alto (36 px) y, en celular y tableta, 44 px táctiles con `!` porque la regla global
+ * `button { min-height }` está fuera de `@layer` y le gana a las utilidades.
+ */
+export const TRAMITES_CONTROL_CLARO_CLS =
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border ' +
+  'border-[color:var(--di-border-control)] bg-[var(--di-surface-elevated)] px-3 text-sm font-semibold ' +
+  'text-[color:var(--di-action)] transition hover:bg-[var(--kit-hover)] ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kit-azul-relleno)] focus-visible:ring-offset-2 ' +
+  'disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11! max-lg:min-w-11!';
+
+/** «Tiene algo aplicado» en un control claro: borde de acción y fondo azul suave (nunca relleno navy). */
+const TRAMITES_CONTROL_CLARO_ACTIVO_CLS = 'border-[color:var(--di-action)]! bg-[var(--kit-hover)]!';
+
+/** Prioritarios encendido: ámbar del kit (`--badge-warning-*`, #bd3a00 sobre #ffede5 ≥ 4,5:1). */
+const TRAMITES_CONTROL_AMBAR_CLS =
+  'border-[color:var(--badge-warning-border)]! bg-[var(--badge-warning-bg)]! text-[color:var(--badge-warning-fg)]!';
+
+/** Clase del control claro según tenga algo aplicado (`'ambar'` para Prioritarios). */
+export function controlClaroCls(activo: boolean, tono: 'accion' | 'ambar' = 'accion'): string {
+  if (!activo) return TRAMITES_CONTROL_CLARO_CLS;
+  return `${TRAMITES_CONTROL_CLARO_CLS} ${tono === 'ambar' ? TRAMITES_CONTROL_AMBAR_CLS : TRAMITES_CONTROL_CLARO_ACTIVO_CLS}`;
+}
