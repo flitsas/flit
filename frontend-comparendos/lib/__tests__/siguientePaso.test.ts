@@ -38,6 +38,7 @@ describe("agruparEventos", () => {
     expect(g.map((x) => x.eventos.length)).toEqual([2, 1, 1]);
     expect(agruparEventos([ev("1", "ComunicacionEstado", "Entregado"), ev("2", "ComunicacionEstado", "Rebotado")]).length).toBe(2);
     expect(agruparEventos([ev("1", "ComunicacionEstado", "Abierto", "m1"), ev("2", "ComunicacionEstado", "Abierto", "m2")]).length).toBe(2);
+    expect(agruparEventos([ev("1", "AvisoEnviado"), ev("2", "AvisoEnviado")]).length).toBe(2);
     expect(agruparEventos([ev("1", "DpEnviado"), ev("2", "DpEnviado")]).length).toBe(2);
   });
 });
