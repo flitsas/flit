@@ -16,6 +16,13 @@ public static class ReporteCorreo
     /// <summary>Un correo con miles de filas no se lee: el resto va en el Excel o en Reportes.</summary>
     public const int MaxFilasEnCorreo = 200;
 
+    /// <summary>
+    /// En el correo, la columna de la etapa se llama «Cambio de estado» y dice QUÉ cambió («Pago registrado el 15 dic 2026»,
+    /// «Etapa: Multa desde el 8 oct 2026», «Nuevo»), porque una fila entra al reporte por cualquiera de esos tres motivos.
+    /// En el Excel y en la pantalla sigue siendo «Etapa en SIMIT».
+    /// </summary>
+    internal const string ColumnaCambio = "etapaSimit";
+
     private static readonly string[] Meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
     private static readonly HashSet<string> Dinero = new(StringComparer.Ordinal) { "valorCapital", "valorAdicional", "valorTotal", "pagoValor" };
@@ -29,7 +36,7 @@ public static class ReporteCorreo
 
     /// <summary>El texto de una celda, como se lee en el correo (pesos con punto, fechas largas, Sí/No).</summary>
     internal static string TextoDeCelda(string columna, ComparendoQueryRow fila) =>
-        EnvioConsultasProgramadas.Columnas[columna].Celda(fila) switch
+        columna == ColumnaCambio && fila.UltimoCambio is { Length: > 0 } cambio ? cambio : EnvioConsultasProgramadas.Columnas[columna].Celda(fila) switch
         {
             Cell.Str s => s.Value,
             Cell.Num n when Dinero.Contains(columna) => Formato.Pesos((decimal)n.Value) ?? string.Empty,
@@ -47,7 +54,7 @@ public static class ReporteCorreo
         sb.Append("<thead><tr>");
         Th(sb, "#", false);
         foreach (var c in columnas)
-            Th(sb, EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c));
+            Th(sb, c == ColumnaCambio ? "Cambio de estado" : EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c));
         sb.Append("</tr></thead><tbody>");
         var n = 0;
         foreach (var f in filas.Take(MaxFilasEnCorreo))
@@ -81,16 +88,13 @@ public static class ReporteCorreo
     // ── Texto sugerido ────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Saludo, la tabla donde va <c>{{tabla}}</c> y un análisis de reglas fijas con las filas de ese momento. Una frase por
-    /// regla, nada más: el cliente lo edita antes de guardarlo.
+    /// Saludo, la tabla donde va <c>{{tabla}}</c> y <c>{{analisis}}</c>. El análisis NO se escribe aquí: es una variable que se
+    /// calcula en cada envío (y en la vista previa) con las filas de ese momento. Si se guardara ya escrito, cada correo
+    /// saldría con las cifras de cuando el cliente pidió el texto.
     /// </summary>
-    public static (string Asunto, string Cuerpo) TextoSugerido(IReadOnlyList<ComparendoQueryRow> filas, int total)
-    {
-        var sb = new StringBuilder();
-        sb.Append("Hola,\n\nEstos son los comparendos que quedaron en la cuenta de {{empresa}}.\n\n{{tabla}}\n\n");
-        sb.Append(Analisis(filas, total));
-        return ("Reporte de comparendos — {{empresa}}", sb.ToString().TrimEnd());
-    }
+    public static (string Asunto, string Cuerpo) TextoSugerido() =>
+        ("Reporte de comparendos — {{empresa}}",
+            "Hola,\n\nEstos son los comparendos que quedaron en la cuenta de {{empresa}}.\n\n{{tabla}}\n\n{{analisis}}");
 
     internal static string Analisis(IReadOnlyList<ComparendoQueryRow> filas, int total)
     {

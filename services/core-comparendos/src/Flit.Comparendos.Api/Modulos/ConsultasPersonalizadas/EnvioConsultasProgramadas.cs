@@ -250,7 +250,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         else
         {
             var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total, p.AdjuntarExcel);
-            var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy);
+            var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy, ReporteCorreo.Analisis(r.Filas, r.Total));
             html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo");
         }
 
@@ -349,19 +349,11 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             ["pagoTipo"] = ("Tipo de pago", 22, f => Etiqueta(F.PagoTipo, f.PagoTipo)),
             ["pagoValor"] = ("Valor pagado", 14, f => Pesos(f.PagoValor)),
             ["pagoFecha"] = ("Fecha de pago", 14, f => Fecha(f.PagoFecha)),
-            ["etapaSimit"] = ("Cambio de estado", 24, f => Cell.Of(EtapaConFecha(f))),
+            ["etapaSimit"] = ("Etapa en SIMIT", 16, f => Cell.Of(f.EtapaSimit is null ? null : F.EtiquetaDe(F.EtapaSimit, f.EtapaSimit))),
+            ["ultimoCambio"] = ("Cambio de estado", 34, f => Cell.Of(f.UltimoCambio)),
             ["numeroResolucion"] = ("No. de resolución", 24, f => Cell.Of(f.NumeroResolucion)),
             ["fechaCambioEstado"] = ("Fecha del cambio de estado", 16, f => Fecha(f.FechaCambioEstado)),
         };
-
-    /// <summary>«Multa desde el 14 dic 2026»; vacío si la fuente no dice la etapa (municipales y manuales).</summary>
-    private static string? EtapaConFecha(ComparendoQueryRow f)
-    {
-        if (f.EtapaSimit is null)
-            return null;
-        var etapa = F.EtiquetaDe(F.EtapaSimit, f.EtapaSimit);
-        return f.FechaCambioEstado is { } d ? $"{etapa} desde el {ReporteCorreo.FechaConAnio(d)}" : etapa;
-    }
 
     /// <summary>Las columnas de la consulta que sabemos dibujar; las de siempre si no eligió ninguna.</summary>
     internal static List<string> ColumnasDe(QueryDefinition? definicion)
