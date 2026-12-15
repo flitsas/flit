@@ -55,7 +55,7 @@ const programado = (parcial: Partial<InformeProgramado> = {}): InformeProgramado
   asunto: null,
   cuerpo: null,
   activa: true,
-  periodoTexto: "Del 1 del mes a hoy",
+  periodoTexto: "Los últimos 30 días",
   ultimaEjecucion: null,
   proximaEjecucion: "2026-12-18T12:00:00Z",
   ultimoResultado: null,
@@ -133,12 +133,12 @@ function pendiente<T>() {
 
 describe("periodo del informe (regla 2 del contrato)", () => {
   it.each([
-    ["semanal", [1], "De lunes a hoy"],
-    ["semanal", [5], "De lunes a hoy"],
-    ["semanal", [2, 5], "Del 1 del mes a hoy"],
-    ["semanal", [1, 2, 3, 4, 5, 6, 7], "Del 1 del mes a hoy"],
-    ["mensual", [], "Del 1 del mes a hoy"],
-    ["mensual", [3], "Del 1 del mes a hoy"],
+    ["semanal", [1], "Los últimos 7 días"],
+    ["semanal", [5], "Los últimos 7 días"],
+    ["semanal", [2, 5], "Los últimos 30 días"],
+    ["semanal", [1, 2, 3, 4, 5, 6, 7], "Los últimos 30 días"],
+    ["mensual", [], "Los últimos 30 días"],
+    ["mensual", [3], "Los últimos 30 días"],
   ] as const)("%s %j → %s", (periodicidad, dias, esperado) => {
     expect(periodoDelInforme(periodicidad, [...dias])).toBe(esperado);
   });
@@ -146,13 +146,13 @@ describe("periodo del informe (regla 2 del contrato)", () => {
   it("se actualiza en el formulario al marcar días y al pasar a mensual", async () => {
     montar();
     await nuevoListo();
-    expect(t("periodo-texto").textContent).toBe("De lunes a hoy");
+    expect(t("periodo-texto").textContent).toBe("Los últimos 7 días");
     fireEvent.click(t("dia-4"));
-    expect(t("periodo-texto").textContent).toBe("Del 1 del mes a hoy");
+    expect(t("periodo-texto").textContent).toBe("Los últimos 30 días");
     fireEvent.click(t("dia-4"));
-    expect(t("periodo-texto").textContent).toBe("De lunes a hoy");
+    expect(t("periodo-texto").textContent).toBe("Los últimos 7 días");
     fireEvent.change(t("periodicidad"), { target: { value: "mensual" } });
-    expect(t("periodo-texto").textContent).toBe("Del 1 del mes a hoy");
+    expect(t("periodo-texto").textContent).toBe("Los últimos 30 días");
   });
 });
 
@@ -395,12 +395,12 @@ describe("guardar y enviar", () => {
 
 describe("programadas existentes", () => {
   it("muestra frecuencia, periodo del servidor y último resultado", async () => {
-    lista = [programado({ periodoTexto: "Del 1 del mes a hoy", ultimoResultado: "No se pudo generar el informe gerencial." })];
+    lista = [programado({ periodoTexto: "Los últimos 30 días", ultimoResultado: "No se pudo generar el informe gerencial." })];
     montar();
     await abrir();
     const tarjeta = t("envio-p1").textContent;
     expect(tarjeta).toContain("Cada martes y viernes a las 07:00");
-    expect(tarjeta).toContain("Del 1 del mes a hoy");
+    expect(tarjeta).toContain("Los últimos 30 días");
     expect(tarjeta).toContain("No se pudo generar el informe gerencial.");
   });
 

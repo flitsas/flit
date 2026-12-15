@@ -26,7 +26,7 @@ export type InformeProgramado = {
   asunto: string | null;
   cuerpo: string | null;
   activa: boolean;
-  /** La regla de periodo en palabras: «De lunes a hoy», «Del 1 del mes a hoy». */
+  /** La regla de periodo en palabras: «Los últimos 7 días», «Los últimos 30 días». */
   periodoTexto: string;
   ultimaEjecucion: string | null;
   proximaEjecucion: string | null;
