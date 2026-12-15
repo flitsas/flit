@@ -23,6 +23,28 @@ public static class ReporteCorreo
     /// </summary>
     internal const string ColumnaCambio = "etapaSimit";
 
+    /// <summary>Encabezados cortos del correo: los del Excel («Fecha de imposición», «Descuento vigente») empujan la tabla más allá del ancho del correo.</summary>
+    private static readonly Dictionary<string, string> EncabezadoCorreo = new(StringComparer.Ordinal)
+    {
+        ["municipio"] = "Ciudad", ["numero"] = "No.", ["fechaImposicion"] = "Fecha", ["fechaIngreso"] = "Ingreso", ["valorTotal"] = "Valor",
+        [ColumnaCambio] = "Cambio de estado", ["pagado"] = "Pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
+    };
+
+    /// <summary>Lo que dice la celda en el correo: palabras cortas donde el Excel usa frases («Descuento del 50 % vigente»).</summary>
+    internal static string TextoCorreo(string columna, ComparendoQueryRow f) => columna switch
+    {
+        "pagado" => f.Pagado ? "Pagado" : "Pendiente",
+        "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Físico",
+        "ventanaDescuento" => f.VentanaDescuento switch
+        {
+            "Descuento50" => "50\u00a0%",
+            "Descuento25" => "25\u00a0%",
+            "SinDescuento" => "Sin desc.",
+            _ => string.Empty,
+        },
+        _ => TextoDeCelda(columna, f),
+    };
+
     private static readonly string[] Meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
     private static readonly HashSet<string> Dinero = new(StringComparer.Ordinal) { "valorCapital", "valorAdicional", "valorTotal", "pagoValor" };
@@ -46,28 +68,37 @@ public static class ReporteCorreo
             _ => string.Empty,
         };
 
-    /// <summary>«#» más las columnas de la consulta, con los estilos del kit en línea (los correos no cargan hojas de estilo).</summary>
+    /// <summary>Columnas cortas que no se parten (la placa, el valor, sí/no): partirlas las vuelve ilegibles.</summary>
+    private static readonly HashSet<string> SinPartir = new(StringComparer.Ordinal) { "placa", "valorTotal", "valorCapital", "valorAdicional", "pagoValor", "pagado", "esFotomulta", "activo" };
+
+    /// <summary>
+    /// «#» más las columnas de la consulta, con los estilos del kit en línea (los correos no cargan hojas de estilo). Tiene que
+    /// CABER en el correo (~540–580 px de contenido): letra de 12 px, relleno corto, encabezados que se parten en dos líneas y
+    /// el número del comparendo, que es largo, en letra menor y partible solo si no queda otra.
+    /// </summary>
     public static string Tabla(IReadOnlyList<string> columnas, IReadOnlyList<ComparendoQueryRow> filas, int total, bool excelAdjunto)
     {
         var sb = new StringBuilder();
-        sb.Append("<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;font-size:13px;color:#162744\">");
+        // El contenedor desplaza solo la tabla si el correo es más angosto (celular): el título y el resto no se mueven.
+        sb.Append("<div style=\"overflow-x:auto\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;color:#162744\">");
         sb.Append("<thead><tr>");
-        Th(sb, "#", false);
+        Th(sb, "#", false, false);
         foreach (var c in columnas)
-            Th(sb, c == ColumnaCambio ? "Cambio de estado" : EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c));
+            Th(sb, EncabezadoCorreo.GetValueOrDefault(c) ?? EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c), false);
         sb.Append("</tr></thead><tbody>");
         var n = 0;
         foreach (var f in filas.Take(MaxFilasEnCorreo))
         {
             n++;
             sb.Append("<tr>");
-            Td(sb, n.ToString(CultureInfo.InvariantCulture), false);
+            Td(sb, n.ToString(CultureInfo.InvariantCulture), false, null);
             foreach (var c in columnas)
-                Td(sb, TextoDeCelda(c, f), Dinero.Contains(c));
+                Td(sb, TextoCorreo(c, f), Dinero.Contains(c), c);
             sb.Append("</tr>");
         }
 
-        sb.Append("</tbody></table>");
+        sb.Append("</tbody></table></div>");
         if (total > MaxFilasEnCorreo)
         {
             var resto = EnvioConsultasProgramadas.Cantidad(total - MaxFilasEnCorreo);
@@ -77,13 +108,20 @@ public static class ReporteCorreo
         return sb.ToString();
     }
 
-    private static void Th(StringBuilder sb, string texto, bool derecha) =>
-        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" style=\"background:#a9c9fc;color:#162744;padding:6px 8px;font-weight:600;white-space:nowrap\">")
+    private static void Th(StringBuilder sb, string texto, bool derecha, bool sinPartir) =>
+        sb.Append("<th align=\"").Append(derecha ? "right" : "left").Append("\" valign=\"bottom\" style=\"background:#a9c9fc;color:#162744;padding:3px 3px;font-size:11px;font-weight:600;line-height:1.25")
+            .Append(sinPartir ? ";white-space:nowrap" : string.Empty).Append("\">")
             .Append(WebUtility.HtmlEncode(texto)).Append("</th>");
 
-    private static void Td(StringBuilder sb, string texto, bool derecha) =>
-        sb.Append("<td align=\"").Append(derecha ? "right" : "left").Append("\" style=\"border-bottom:1px solid #a9c9fc;padding:6px 8px;vertical-align:top\">")
-            .Append(WebUtility.HtmlEncode(texto)).Append("</td>");
+    private static void Td(StringBuilder sb, string texto, bool derecha, string? columna)
+    {
+        var estilo = "border-bottom:1px solid #a9c9fc;padding:3px 3px;vertical-align:top";
+        if (columna is not null && SinPartir.Contains(columna))
+            estilo += ";white-space:nowrap";
+        else if (columna == "numero")
+            estilo += ";font-size:11px;min-width:52px;overflow-wrap:anywhere;word-break:break-all";
+        sb.Append("<td align=\"").Append(derecha ? "right" : "left").Append("\" style=\"").Append(estilo).Append("\">").Append(WebUtility.HtmlEncode(texto)).Append("</td>");
+    }
 
     // ── Texto sugerido ────────────────────────────────────────────────────────────────────────
 
