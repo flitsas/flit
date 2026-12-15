@@ -81,9 +81,20 @@ public sealed class ReporteCorreoTests
         var una = new[] { Fila("1", "AAA101", 90_000m, new DateOnly(2026, 10, 8)) };
         var seis = Enumerable.Range(0, 6).Select(i => Fila($"N{i}", $"PL{i}", 1_000m * (i + 1), new DateOnly(2026, 10, 8))).ToList();
 
-        ReporteCorreo.Analisis(una, 1).Should().Contain("Son 1 comparendo por un total de $ 90.000.").And.Contain("AAA101");
+        ReporteCorreo.Analisis(una, 1).Should().Contain("Es 1 comparendo por un total de $ 90.000.").And.Contain("AAA101");
         ReporteCorreo.Analisis(seis, 6).Should().Contain("Son 6 comparendos por un total de $ 21.000.").And.Contain("El de mayor valor es PL5")
             .And.NotContain("AAA101");
+    }
+
+    [Fact]
+    public void Analisis_ConcuerdaElVerbo_EsConUno_SonDesdeDos()
+    {
+        var una = new[] { Fila("1", "AAA101", 90_000m, new DateOnly(2026, 10, 8)) };
+        var dos = new[] { una[0], Fila("2", "BBB210", 10_000m, new DateOnly(2026, 10, 8)) };
+
+        ReporteCorreo.Analisis(una, 1).Should().StartWith("Análisis. Es 1 comparendo por un total de $ 90.000.");
+        ReporteCorreo.Analisis(dos, 2).Should().StartWith("Análisis. Son 2 comparendos por un total de $ 100.000.");
+        ReporteCorreo.Analisis(una, 1).Should().NotContain("Son 1");
     }
 
     [Fact]

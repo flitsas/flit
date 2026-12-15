@@ -171,7 +171,7 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         });
         api.Reloj.En(t0.AddMinutes(6));
         var conUna = await VistaConAnalisisAsync();
-        conUna.Should().Contain("Son 1 comparendo por un total de $ 70.000.").And.Contain("El de mayor valor es EEE505").And.Contain("Nuevo")
+        conUna.Should().Contain("Es 1 comparendo por un total de $ 70.000.").And.Contain("El de mayor valor es EEE505").And.Contain("Nuevo")
             .And.NotContain("No hay comparendos nuevos");
         (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
         (await CorreosAsync()).Should().Be(4);

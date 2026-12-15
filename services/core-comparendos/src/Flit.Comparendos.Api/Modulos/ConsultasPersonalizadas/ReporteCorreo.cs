@@ -101,7 +101,7 @@ public static class ReporteCorreo
         if (filas.Count == 0)
             return "Análisis. No hay comparendos nuevos ni con cambio de estado en este periodo.";
 
-        var frases = new List<string> { $"Son {EnvioConsultasProgramadas.Cantidad(total)}{(filas.All(f => f.ValorTotal is null) ? string.Empty : $" por un total de {Formato.Pesos(filas.Sum(f => f.ValorTotal ?? 0m))}")}." };
+        var frases = new List<string> { $"{(total == 1 ? "Es" : "Son")} {EnvioConsultasProgramadas.Cantidad(total)}{(filas.All(f => f.ValorTotal is null) ? string.Empty : $" por un total de {Formato.Pesos(filas.Sum(f => f.ValorTotal ?? 0m))}")}." };
 
         // Mayor valor.
         if (filas.Where(f => f.ValorTotal is > 0).OrderByDescending(f => f.ValorTotal).ThenBy(f => f.Numero, StringComparer.Ordinal).FirstOrDefault() is { } mayor)
