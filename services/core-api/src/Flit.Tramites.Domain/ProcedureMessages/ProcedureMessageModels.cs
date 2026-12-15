@@ -53,6 +53,21 @@ public static class ProcedureMessageErrorCodes
     public const string MaxCharactersExceeded = "limite_caracteres_excedido";
     public const string NoChanges = "sin_cambios";
     public const string HiloSoloLectura = "hilo_solo_lectura";
+
+    /// <summary>SP-19 (decisión del usuario 2026-12-15): el mensaje ya tiene <see cref="ProcedureMessageLimits.MaxRevisionsPerMessage"/> revisiones ⇒ 422.</summary>
+    public const string LimiteRevisionesExcedido = "limite_revisiones_excedido";
+}
+
+/// <summary>
+/// Topes fijos del muro de mensajes (no configurables).
+/// </summary>
+public static class ProcedureMessageLimits
+{
+    /// <summary>SP-19: máximo de revisiones por mensaje; la edición número 21 se rechaza sin crear revisión.</summary>
+    public const int MaxRevisionsPerMessage = 20;
+
+    /// <summary>Literal mostrado al usuario cuando se alcanza <see cref="MaxRevisionsPerMessage"/> (contrato §4).</summary>
+    public const string MaxRevisionsMessage = "Este mensaje alcanzó el límite de ediciones; publica uno nuevo.";
 }
 
 /// <summary>
