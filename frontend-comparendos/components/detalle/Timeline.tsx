@@ -174,6 +174,8 @@ export function Timeline({
 
       {resultado && <ResultadoDelDp r={resultado} />}
 
+      {/* El botón flotante vive dentro de este bloque: nunca sube sobre el filtro ni sobre el «Resultado». */}
+      <div className="flex flex-col gap-3">
       <ol className="relative ml-2 border-l-2 border-border">
         {(todos ? grupos : grupos.slice(0, EVENTOS_VISIBLES)).map((g) => {
           const [ultimo] = g.eventos;
@@ -223,6 +225,7 @@ export function Timeline({
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }
