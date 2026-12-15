@@ -847,7 +847,8 @@ describe("HU #15082 (B5) — SuperAdmin: hilos del gestor", () => {
     });
     render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="superadmin" readOnly />);
 
-    for (const pestana of ["Organismo", "Empresa"]) {
+    // UA-3: con readOnly de la superficie, todas las pestañas llevan candado y «(solo lectura)».
+    for (const pestana of ["Organismo (solo lectura)", "Empresa (solo lectura)"]) {
       await user.click(await screen.findByRole("tab", { name: pestana }));
       const panel = panelActivo();
       expect(await within(panel).findByTestId("muro-mensajes-solo-lectura")).toHaveTextContent(
@@ -951,4 +952,77 @@ describe("Seguridad, accesibilidad y tokens (SP-23, SP-24, A-16, A-20, A-21)", (
     expect(src).toMatch(/bg-\[var\(--di-action\)\] text-\[var\(--di-on-action-tinta\)\]/);
     expect(src).not.toMatch(/--di-on-action\)/);
   });
+});
+
+describe("Tramo de corrección por auditoría UI (UA-2, UA-3)", () => {
+  it("UA-2/A-8: mientras carga el hilo por defecto, la barra de pestañas ya es operable con los hilos permitidos", async () => {
+    const user = userEvent.setup();
+    vi.mocked(procedureMessagesApi.listMessages).mockReturnValue(new Promise(() => undefined));
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    expect(screen.getByRole("tablist", { name: "Canales de mensajes del trámite" })).toBeInTheDocument();
+    expect(nombresPestanas()).toEqual(["Organismo", "Plataforma"]);
+    expect(screen.getByRole("tab", { name: "Organismo" })).toHaveAttribute("aria-selected", "true");
+    expect(within(panelActivo()).getByTestId("muro-mensajes-loading")).toHaveTextContent("Cargando mensajes…");
+
+    await user.click(screen.getByRole("tab", { name: "Plataforma" }));
+    expect(screen.getByRole("tab", { name: "Plataforma" })).toHaveAttribute("aria-selected", "true");
+    expect(hilosPedidos()).toEqual(["gestor-organismo", "gestor-plataforma"]);
+  });
+
+  it("UA-2/G5: durante la carga el organismo solo ve sus hilos permitidos (nunca Gestor↔Plataforma)", () => {
+    vi.mocked(procedureMessagesApi.listMessages).mockReturnValue(new Promise(() => undefined));
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="ot" />);
+    expect(nombresPestanas()).toEqual(["Plataforma", "Empresa"]);
+    expect(hilosPedidos()).toEqual(["organismo-plataforma"]);
+  });
+
+  it("UA-2/A-9: si falla el hilo por defecto, las pestañas siguen y se puede abrir otro canal", async () => {
+    const user = userEvent.setup();
+    servir({
+      "gestor-organismo": new Error("detalle interno del servidor"),
+      "gestor-plataforma": hilo("gestor-plataforma"),
+    });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    const error = await within(panelActivo()).findByTestId("muro-mensajes-error");
+    expect(error).toHaveTextContent("No se pudieron cargar los mensajes");
+    expect(nombresPestanas()).toEqual(["Organismo", "Plataforma"]);
+
+    await user.click(screen.getByRole("tab", { name: "Plataforma" }));
+    expect(
+      await within(panelActivo()).findByText(
+        "Canal escrito con el equipo de la plataforma. El organismo de tránsito no lo ve.",
+      ),
+    ).toBeInTheDocument();
+    expect(hilosPedidos()).toEqual(["gestor-organismo", "gestor-plataforma"]);
+  });
+
+  it("UA-2/G3: al llegar availableThreads la intersección manda y retira la pestaña no ofrecida", async () => {
+    servir({ "gestor-organismo": hilo("gestor-organismo", { availableThreads: [cap("gestor-organismo")] }) });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    expect(nombresPestanas()).toEqual(["Organismo", "Plataforma"]);
+    await waitFor(() => expect(nombresPestanas()).toEqual(["Organismo"]));
+    expect(screen.queryByRole("tab", { name: "Plataforma" })).toBeNull();
+    expect(hilosPedidos()).toEqual(["gestor-organismo"]);
+  });
+
+  it.each([
+    ["gestor", "gestor-organismo", ["Organismo (solo lectura)", "Plataforma (solo lectura)"], CAPS_GESTOR],
+    ["ot", "organismo-plataforma", ["Plataforma (solo lectura)", "Empresa (solo lectura)"], CAPS_OT],
+  ] as const)(
+    "UA-3: %s con readOnly de la superficie ⇒ candado y «(solo lectura)» en cada pestaña",
+    async (viewer, porDefecto, esperadas, caps) => {
+      servir({ [porDefecto]: hilo(porDefecto, { availableThreads: [...caps] }) });
+      render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer={viewer} readOnly />);
+
+      await screen.findByTestId("muro-mensajes-solo-lectura");
+      expect(nombresPestanas()).toEqual([...esperadas]);
+      for (const nombre of esperadas) {
+        const tab = screen.getByRole("tab", { name: nombre });
+        expect(tab.querySelector("svg")).not.toBeNull();
+      }
+    },
+  );
 });
