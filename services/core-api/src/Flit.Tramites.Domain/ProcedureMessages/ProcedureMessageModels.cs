@@ -8,6 +8,7 @@ public static class ProcedureMessageAuthorSide
 {
     public const string SuperAdmin = "SUPER_ADMIN";
     public const string Ot = "OT";
+    public const string Gestor = "GESTOR";
 
     public static string Counterpart(string authorSide) =>
         string.Equals(authorSide, SuperAdmin, StringComparison.Ordinal) ? Ot : SuperAdmin;
@@ -46,6 +47,7 @@ public static class ProcedureMessageErrorCodes
     public const string EmptyBody = "mensaje_vacio";
     public const string MaxCharactersExceeded = "limite_caracteres_excedido";
     public const string NoChanges = "sin_cambios";
+    public const string HiloSoloLectura = "hilo_solo_lectura";
 }
 
 /// <summary>
@@ -108,6 +110,7 @@ public enum ProcedureMessageOperationStatus
     Forbidden,
     OrganismoNoAsignado,
     ValidationError,
+    ReadOnly,
 }
 
 public sealed record ProcedureMessageOperationResult<T>(
