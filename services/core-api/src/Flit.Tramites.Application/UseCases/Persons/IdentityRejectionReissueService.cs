@@ -19,7 +19,8 @@ internal sealed class IdentityRejectionReissueService(
     IIdentityValidationEventPublisher events,
     IIdentityValidationAuditLog audit,
     IIdentityRoundsPolicy? rounds = null,
-    ILogger<IdentityRejectionReissueService>? logger = null) : IIdentityRejectionReissue
+    ILogger<IdentityRejectionReissueService>? logger = null,
+    IIdentityActorNotifier? actorMail = null) : IIdentityRejectionReissue
 {
     private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
 
@@ -47,6 +48,7 @@ internal sealed class IdentityRejectionReissueService(
 
             var subject = new IdentitySubjectStandalone(validation.Name, validation.DocumentType, validation.DocumentNumber, validation.Email);
             // El error (p. ej. limite_rondas_alcanzado) no es una falla: significa que la persona ya no tiene rondas.
+            var reenviosAntes = validation.ResendCount;
             var (error, _, _, captureUrl) = await _resend.ResendAsync(validation.TenantId, validation, subject, now, ct);
             if (error is not null)
             {
@@ -56,6 +58,7 @@ internal sealed class IdentityRejectionReissueService(
                     PartyRole: validation.PartyRole, ErrorType: error,
                     Message: "Sin rondas disponibles: el rechazo queda como final.",
                     Detail: $"ronda={rondaCerrada}; motivo={error}"), ct);
+                await AvisarActorAsync(validation, captureUrl: null, ct);
             }
             else if (!string.IsNullOrWhiteSpace(captureUrl))
             {
@@ -70,6 +73,11 @@ internal sealed class IdentityRejectionReissueService(
                     TenantId: validation.TenantId, ValidationId: validation.Id, KyverumVerificationId: validation.KyverumVerificationId,
                     PartyRole: validation.PartyRole,
                     Message: "Enlace de captura reenviado a la persona tras el rechazo (reemisión automática)."), ct);
+                // Bug #14720 — el correo al titular lo manda FLIT. La ronda también cuenta si ese envío sale,
+                // aunque Kyverum no haya confirmado el suyo (enviado: false).
+                var salio = await AvisarActorAsync(validation, captureUrl, ct);
+                if (salio && validation.ResendCount == reenviosAntes)
+                    validation.ResendCount += 1;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -82,7 +90,17 @@ internal sealed class IdentityRejectionReissueService(
             // Solo tipo de excepción e ids: nunca datos personales.
             if (logger is not null)
                 ReissueLog.Failed(logger, ex.GetType().Name, validation.Id, validation.TenantId, validation.ProcedureInstanceId);
+            await AvisarActorAsync(validation, captureUrl: null, ct);
         }
+    }
+
+    /// <summary>Correo al titular. <c>false</c> si no hay notificador, no hay correo o el canal no aceptó el envío.</summary>
+    private async Task<bool> AvisarActorAsync(ProcedureInstanceBiometricValidation validation, string? captureUrl, CancellationToken ct)
+    {
+        if (actorMail is null)
+            return false;
+        return await actorMail.NotifyAsync(new IdentityActorNotice(
+            validation.Id, validation.TenantId, validation.Email, validation.Name, captureUrl), ct);
     }
 }
 

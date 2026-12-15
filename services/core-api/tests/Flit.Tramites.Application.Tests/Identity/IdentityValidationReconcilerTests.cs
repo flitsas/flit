@@ -143,15 +143,33 @@ public sealed class IdentityValidationReconcilerTests
     }
 
     [Fact]
+    public async Task Enviado_CopiaIntentosDeLaPersona_SinRechazarLaValidacion()
+    {
+        // Kyverum deja status=enviado y el intento va en la persona. La grilla tiene que mostrar 1 de 3.
+        var ct = TestContext.Current.CancellationToken;
+        var v = Seed(attempts: 0, maxAttempts: 3, procedureInstanceId: null);
+        var status = new KyverumVerifyStatus("enviado", null, "{\"status\":\"enviado\"}", Intentos: 1, MaxIntentos: 3);
+
+        var updated = await IdentityValidationReconciler.ApplyStatusAsync(_applier, v, status, _now, ct);
+
+        updated.Should().BeTrue();
+        v.Status.Should().Be(BiometricEstados.EnProceso);
+        v.Attempts.Should().Be(1);
+        await _events.DidNotReceive().PublishAsync(Arg.Any<IdentityValidationEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RechazadoIntento_IntentosDeKyverumDisponibles_NoTerminaliza()
     {
         var ct = TestContext.Current.CancellationToken;
         var v = Seed(attempts: 0, maxAttempts: 3, procedureInstanceId: Guid.NewGuid());
         var status = new KyverumVerifyStatus("rechazado_intento", null, "{\"status\":\"rechazado_intento\"}", Intentos: 1, MaxIntentos: 3);
 
-        await IdentityValidationReconciler.ApplyStatusAsync(_applier, v, status, _now, ct);
+        var updated = await IdentityValidationReconciler.ApplyStatusAsync(_applier, v, status, _now, ct);
 
+        updated.Should().BeTrue();
         v.Status.Should().NotBe(BiometricEstados.Rechazado);
+        v.Attempts.Should().Be(1, "el sondeo copia el intento que informó Kyverum aunque el webhook no lo contara");
     }
 
     [Fact]
