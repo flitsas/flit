@@ -404,7 +404,7 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
             correos.Should().HaveCount(2);
             foreach (var c in correos)
             {
-                var d = JsonDocument.Parse(c.Destinatarios).RootElement;
+                var d = JsonElement.Parse(c.Destinatarios);
                 d.GetProperty("bcc").EnumerateArray().Select(x => x.GetString()).Should().Equal(interno);
                 d.GetProperty("para").GetRawText().Should().NotContain(interno);
                 d.GetProperty("cc").GetRawText().Should().NotContain(interno);
