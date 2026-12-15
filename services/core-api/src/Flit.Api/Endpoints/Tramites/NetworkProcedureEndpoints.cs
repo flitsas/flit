@@ -196,6 +196,43 @@ internal static class NetworkProcedureEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
+        // POST /network/instances/familia-counts — total por familia (pestañas del listado) del universo consolidado.
+        // Mismo cuerpo que estado-counts; ignora la familia del cuerpo y respeta Ver por familia.
+        group.MapPost("/instances/familia-counts", async (
+            HttpContext http,
+            NetworkCountProcedureInstancesByFamilyHandler handler,
+            IProcedureFamilyPermissionGate familyGate, // HU #13664
+            [FromBody] NetworkTramitesSearchRequest body,
+            CancellationToken ct) =>
+        {
+            if (TramitesQueryConditions.Validate(body.Condiciones) is { } problema)
+                return Results.BadRequest(new { error = problema });
+            if (BusquedaRapida.Validate(body.BusquedaRapida) is { } atajoInvalido)
+                return Results.BadRequest(new { error = atajoInvalido });
+
+            var request = body.ToRequest(tenantId: null) with { UsuarioActualId = UsuarioActual(http.User), AllowedFamilies = familyGate.ReadableFamilyCodes() }; // HU #13664
+            FamiliaCountsResult? result;
+            IReadOnlyList<Guid> alcanzados;
+            string? error;
+            try
+            {
+                (result, alcanzados, error) = await handler.HandleAsync(
+                    RequestTenantResolver.ScopeFromItems(http), body.ChildTenantId, request, ct);
+            }
+            catch (BusquedaRapidaDemasiadoAmpliaException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            PublishListOutcome(http, NetworkAccessVocabulary.Resources.StatsOverview, body.ChildTenantId, request, alcanzados, error);
+            return error is not null ? Forbidden(error) : Results.Ok(new { total = result!.Total, porFamilia = result.PorFamilia });
+        })
+            .WithName("NetworkProcedureInstanceFamiliaCounts")
+            .WithSummary("Conteo por familia del universo consolidado de la red")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
         // GET /network/instances/{id} — detalle en solo lectura. 404 escueto si el id no está en el
         // conjunto de lectura (mismo mensaje que el detalle propio: no se distingue «ajeno» de «no existe»).
         group.MapGet("/instances/{id:guid}", async (

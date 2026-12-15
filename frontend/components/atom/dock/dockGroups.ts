@@ -160,6 +160,7 @@ export const DOCK_ITEM_DESCRIPCION: Record<string, string> = {
   "admin-quipux": "Radicación por Quipux",
   "admin-tipos-tramite": "Qué trámites están activos",
   "admin-confirmacion-runt": "Radicados por confirmar",
+  "admin-carga-documentos-ocr": "Lectura OCR y tamaño del zip",
   "admin-runt-persona-overrides": "Substituir respuesta RUNT por persona",
   "admin-contingencia-runt": "Proveedor ante una caída",
   "admin-mandatos": "Plantillas de mandato",

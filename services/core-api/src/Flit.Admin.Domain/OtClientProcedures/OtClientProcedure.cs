@@ -205,6 +205,13 @@ public sealed record OtClientProcedure
     public string? MotivoRechazo { get; init; }
 
     /// <summary>
+    /// Épica #14676 — el trámite admite carga de documentos por subsanación: misma regla que la carga masiva
+    /// (<c>CargaDocumentosElegibilidad</c> → <c>TramiteEstado.PermiteEdicionDatos</c>): borrador, rechazado con
+    /// subsanación activa o el legado <c>subsanacion</c>. Un rechazo definitivo u otro estado da <c>false</c>.
+    /// </summary>
+    public bool SubsanacionActiva { get; init; }
+
+    /// <summary>
     /// HU #12791 (Épica #12760) — vigencia + sello del consolidado del wizard (adjunto <c>consolidado</c>).
     /// Lo proyectan la bandeja (listado) y el detalle en la MISMA consulta de la fila; <c>null</c> en las
     /// respuestas de las acciones (aprobar/rechazar/revocar), que no lo recalculan.

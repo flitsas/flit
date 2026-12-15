@@ -104,3 +104,22 @@ button {
     flex-shrink: 0;
   }
 }
+
+/* Pestañas de familia del listado de trámites: tipo oración, sin línea gris por pestaña y la activa con 3 px azul; con
+ * `--linea`, una sola línea continua bajo toda la fila que la activa cruza (modificador local; `.kit-pestana` del kit
+ * no se toca). */
+.kit-pestanas--oracion .kit-pestana {
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 3px solid transparent;
+}
+.kit-pestanas--oracion .kit-pestana[aria-selected="true"] {
+  border-bottom-color: var(--kit-azul-texto);
+}
+.kit-pestanas--linea {
+  overflow: visible;
+  border-bottom: 2px solid var(--kit-linea);
+}
+.kit-pestanas--linea .kit-pestana {
+  margin-bottom: -2px;
+}

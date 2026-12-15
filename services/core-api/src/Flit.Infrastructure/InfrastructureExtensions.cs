@@ -374,6 +374,51 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.UseCases.ConsolidadoLotes.ILoteSeleccionResolver,
             ConsolidadoLotes.Ot.OtBandejaSeleccionResolver>();
 
+        // Épica #14676 (HU #14994) — lectura lean del estado de los trámites de la carga masiva de documentos.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosEstadoReader,
+            CargaDocumentos.CargaDocumentosEstadoReader>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader,
+            CargaDocumentos.CargaDocumentosFaltantesReader>();
+        // Épica #14676 (HU #14997) — lote de carga masiva: persistencia, lectura de trámites y temporales cifrados.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosLoteRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // HU #15001 — puerto del worker de análisis (mismo repositorio) y su BackgroundService.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosProcesoRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddHostedService<CargaDocumentosProcessor>();
+        // HU #15003 — lectura y decisiones de la revisión del lote (mismo repositorio).
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosRevisionRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // Ruta «ver archivo» de la revisión (mismo repositorio).
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosArchivoLector,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // Ruta «ver archivo»: tope de aperturas simultáneas (por proceso y por persona) y barrido de temporales en claro al arrancar.
+        services.AddSingleton<Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.IAperturasArchivoGate>(_ =>
+            new Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.AperturasArchivoGate(
+                configuration.GetValue("CargaDocumentos:Aperturas:MaxGlobal", 4),
+                configuration.GetValue("CargaDocumentos:Aperturas:MaxPorUsuario", 2)));
+        services.AddHostedService<CargaDocumentosVerTemporalesLimpieza>();
+
+        // HU #15004 — confirmación del lote: cola de adjuntado del worker y revalidación del acceso del dueño.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosConfirmacionRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // HU #15004 (AC «Fallo parcial») — reintento manual de los archivos con fallo técnico.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReintentoRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddScoped<Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion.ICargaDocumentosAccesoDueno,
+            CargaDocumentos.CargaDocumentosAccesoDueno>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,
+            CargaDocumentos.CargaDocumentosTramiteReader>();
+        services.AddScoped<Flit.Tramites.Application.Storage.ICargaDocumentosTemporales,
+            CargaDocumentos.CargaDocumentosTemporales>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReferenciaReader,
+            CargaDocumentos.CargaDocumentosReferenciaReader>();
+        // HU #15066 — lote de licencias del OT: lectura cruzada de estado y licencia vigente, y el puerto hacia Quipux y la LT individual.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaLicenciasOtLector,
+            CargaDocumentos.CargaLicenciasOtLector>();
+        services.AddScoped<Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt.ICargaLicenciasOtPuerto,
+            CargaDocumentos.CargaLicenciasOtPuerto>();
+
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.
         services.AddScoped<IConsolidadoLoteRepository, ConsolidadoLoteRepository>();
@@ -571,6 +616,9 @@ public static class InfrastructureExtensions
         // HU13379: carril de purga a las 24 h (cada 10 min). Corre aunque el motor esté apagado (is_active = false): la
         // retención de 24 h es una garantía de privacidad (CF-12, Ley 1581), no un trabajo del motor.
         services.AddHostedService<ConsolidadoLotePurgaProcessor>();
+        // Épica #14676 (HU #14999): expiración y purga de los temporales de la carga masiva de documentos entre trámites (cada 10 min).
+        // Corre aunque el interruptor de OCR esté apagado: la retención es una garantía de privacidad, no un trabajo del motor.
+        services.AddHostedService<CargaDocumentosPurgaProcessor>();
 
         // Plano C (ICT §A.3/§A.9): reflejo de estado hacia core-ict. Añade el sink ICT al notifier
         // COMPUESTO (junto a los webhooks OT) cuando hay Ict:StateCallback:Address; sin endpoint es no-op.

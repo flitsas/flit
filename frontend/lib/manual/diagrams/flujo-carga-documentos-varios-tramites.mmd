@@ -1,0 +1,13 @@
+flowchart TD
+    A["Marca borradores o trámites\nen subsanación (máx. 100)"] --> B["Cargar documentos:\nsube archivos por trámite\no un zip con plantilla"]
+    B --> C["Analizar documentos:\nse leen en segundo plano\n(tarjeta flotante)"]
+    C --> D["Revisa antes de cargar:\nlo dudoso viene desmarcado"]
+    D --> E{"¿Hay documentos\nya cargados?"}
+    E -- "Sí" --> F["Elige Reemplazar\no Conservar el actual"]
+    E -- "No" --> G["Cargar N documentos"]
+    F --> G
+    G --> H["Carga terminada:\ncargados, no cargados\ny lo que sigue faltando"]
+    H --> I{"¿Fallos técnicos?"}
+    I -- "Sí" --> J["Reintentar N pendientes"]
+    J --> H
+    I -- "No" --> K["Nueva carga\no volver al listado"]

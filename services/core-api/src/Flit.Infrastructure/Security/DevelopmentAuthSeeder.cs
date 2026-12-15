@@ -164,6 +164,7 @@ public static class DevelopmentAuthSeeder
         await SeedRuntConfirmationPermissionsAsync(db, cancellationToken);
         await SeedRuntContingencyPermissionsAsync(db, cancellationToken); // Épica #14644 — HU14648
         await SeedIdentityRoundsPermissionsAsync(db, cancellationToken); // configurador global de rondas de identidad
+        await SeedCargaDocumentosOcrPermissionsAsync(db, cancellationToken); // Épica #14676 — HU15009
         await SeedBannersPermissionsAsync(db, cancellationToken);
         await SeedResetPasswordPermissionsAsync(db, cancellationToken);
         await SeedAdminTramiteAdvancedPermissionsAsync(db, cancellationToken);
@@ -2047,6 +2048,73 @@ public static class DevelopmentAuthSeeder
                 Name = "Administrar la contingencia de proveedor RUNT",
                 HttpMethod = "PUT",
                 RoutePattern = "/api/v1/admin/platform/runt-contingency/{kind}",
+                IsActive = true,
+                CreatedAt = now,
+            };
+            db.RbacActions.Add(action);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var superAdminRoles = await db.Roles
+            .Where(r => r.Code == "SuperAdmin" && r.DeletedAt == null)
+            .ToListAsync(ct);
+        foreach (var role in superAdminRoles)
+        {
+            var alreadyGranted = await db.RoleGrants
+                .AnyAsync(g => g.RoleId == role.Id && g.PermissionId == action.Id, ct);
+            if (!alreadyGranted)
+            {
+                db.RoleGrants.Add(new RoleGrant
+                {
+                    Id = Guid.CreateVersion7(),
+                    RoleId = role.Id,
+                    PermissionId = action.Id,
+                    CreatedAt = now,
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Interruptor de OCR y límite de zip de la carga masiva de documentos (Épica #14676, HU #15009) — módulo <c>carga-documentos-ocr</c> con el
+    /// permiso <c>carga_documentos_ocr.manage</c>, concedido SOLO a SuperAdmin (<c>PrivilegeCeiling.IsSuperAdminOnly</c>). Mismo patrón idempotente
+    /// que <see cref="SeedRuntContingencyPermissionsAsync"/>; el DDL <c>216-Epica14676-carga-documentos-ocr-enforced.sql</c> lo marca exigido.
+    /// </summary>
+    private static async Task SeedCargaDocumentosOcrPermissionsAsync(FlitDbContext db, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var module = await db.SecurityModules
+            .FirstOrDefaultAsync(m => m.Code == "carga-documentos-ocr" && m.DeletedAt == null, ct);
+        if (module is null)
+        {
+            module = new SecurityModule
+            {
+                Id = Guid.CreateVersion7(),
+                Code = "carga-documentos-ocr",
+                Name = "Plataforma · Carga masiva de documentos",
+                SortOrder = 15,
+                IsActive = true,
+                CreatedAt = now,
+            };
+            db.SecurityModules.Add(module);
+            await db.SaveChangesAsync(ct);
+        }
+
+        const string slug = "carga_documentos_ocr.manage";
+        var action = await db.RbacActions.FirstOrDefaultAsync(a => a.Slug == slug, ct);
+        if (action is null)
+        {
+            action = new RbacAction
+            {
+                Id = Guid.CreateVersion7(),
+                ModuleId = module.Id,
+                Slug = slug,
+                Name = "Administrar el OCR y el límite de zip de la carga masiva de documentos",
+                HttpMethod = "PUT",
+                RoutePattern = "/api/v1/admin/platform/carga-documentos-ocr",
                 IsActive = true,
                 CreatedAt = now,
             };

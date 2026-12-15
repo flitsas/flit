@@ -100,6 +100,11 @@ export interface OtClientProcedure {
   submittedAt?: string | null;
   /** HU #10536 — trámite marcado como prioritario: el OT lo revisa con primacía (solo indicador). */
   prioritario?: boolean;
+  /**
+   * Épica #14676 — `true` solo si el trámite admite carga de documentos por subsanación (un `rechazado` puede ser
+   * definitivo). Ausente = backend anterior: el `rechazado` se trata como candidato y el servidor decide.
+   */
+  subsanacionActiva?: boolean;
   /** Propietario/vendedor (null en matrícula inicial). */
   vendedorNombre?: string | null;
   compradorNombre?: string | null;
