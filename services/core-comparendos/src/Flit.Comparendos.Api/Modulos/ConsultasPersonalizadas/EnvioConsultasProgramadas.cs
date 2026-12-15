@@ -34,6 +34,13 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
 
     public async Task EjecutarAsync(Guid? soloEmpresa, CancellationToken ct)
     {
+        await EjecutarConsultasAsync(soloEmpresa, ct).ConfigureAwait(false);
+        // Frente 6: el mismo trabajo manda los informes gerenciales programados. Va aparte: lo que corte la pasada de consultas no lo salta.
+        await new InformesProgramados.EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, logger).EjecutarAsync(soloEmpresa, ct).ConfigureAwait(false);
+    }
+
+    private async Task EjecutarConsultasAsync(Guid? soloEmpresa, CancellationToken ct)
+    {
         var ahora = reloj.Ahora;
         var vencidas = await db.ConsultasProgramadas.AsNoTracking()
             .Where(p => p.Activa && p.ProximaEjecucion != null && p.ProximaEjecucion <= ahora && (soloEmpresa == null || p.TenantId == soloEmpresa))

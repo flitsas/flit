@@ -125,6 +125,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
 
         app.MapModulosComparendos(Prefijo);
         Modulos.ConsultasPersonalizadas.ConsultasPersonalizadasEndpoints.MapConsultasPersonalizadas(app, Prefijo);
+        Modulos.InformesProgramados.InformesProgramadosEndpoints.MapInformesProgramados(app, Prefijo);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
