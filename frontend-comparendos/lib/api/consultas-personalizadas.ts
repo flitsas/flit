@@ -293,7 +293,9 @@ export function fuenteComparendos(empresa: string | null, todas = false): QueryS
         signal,
         query: { empresa, page: page ?? 1, pageSize: pageSize ?? QUERY_PAGE_SIZE },
       }),
-    fetchSaved: (signal) => apiFetch<SavedQuery[]>(`${BASE}/saved`, { signal, query: { empresa } }),
+    // «Todas las empresas» no tiene consultas propias de ninguna: solo las del sistema. Las de cada empresa se ven al elegirla,
+    // nunca mezcladas.
+    fetchSaved: (signal) => apiFetch<SavedQuery[]>(`${BASE}/saved`, { signal, query: { empresa } }).then((lista) => (todas ? lista.filter((q) => q.deFabrica) : lista)),
     save: (input) => apiFetch<SavedQuery>(`${BASE}/saved`, { method: "POST", body: input, query: { empresa } }),
     remove: (id) => apiFetch<void>(`${BASE}/saved/${encodeURIComponent(id)}`, { method: "DELETE", query: { empresa } }),
   };

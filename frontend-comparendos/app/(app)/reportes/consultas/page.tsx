@@ -63,9 +63,13 @@ function Contenido() {
   const puedeProgramar = tienePermiso(sesion, P.reportesProgramar);
   // Nombre de la empresa para la que se programa: la de la sesión, o la que el SuperAdmin eligió en el selector.
   const [empresas, setEmpresas] = useState<EmpresaResumen[]>([]);
-  const empresaNombre = esSuperAdmin ? (empresas.find((e) => e.id === empresa)?.nombre ?? null) : (sesion?.empresa?.nombre ?? null);
-  const [programando, setProgramando] = useState<SavedQuery | null>(null);
-  const abrirProgramar = useCallback((q: SavedQuery) => setProgramando(q), []);
+  // Si el selector no trae el nombre, se muestra el id: el diálogo nunca queda sin decir para qué empresa es.
+  const empresaNombre = esSuperAdmin ? (empresas.find((e) => e.id === empresa)?.nombre ?? empresa) : (sesion?.empresa?.nombre ?? null);
+  // El diálogo recuerda para qué empresa se abrió. Si la empresa del selector cambia, se cierra y se descarta lo escrito:
+  // nada se guarda ni se envía con la empresa vieja, ni al volver a ella.
+  const [programando, setProgramando] = useState<{ consulta: SavedQuery; empresa: string | null } | null>(null);
+  if (programando && programando.empresa !== empresa) setProgramando(null);
+  const abrirProgramar = useCallback((q: SavedQuery) => setProgramando({ consulta: q, empresa }), [empresa]);
 
   // El origen se memoriza por empresa: la consola lo usa como dependencia de sus efectos.
   const source = useMemo(
@@ -105,7 +109,8 @@ function Contenido() {
         columnasFijas={fijas}
       />
       {puedeProgramar && (
-        <ProgramarEnvio consulta={programando} empresa={empresa} empresaNombre={empresaNombre} sinEmpresa={todas} onCerrar={() => setProgramando(null)} />
+        // `key` propia (distinta de la de la consola, que es su hermana): otra empresa es otro diálogo, con su estado limpio.
+        <ProgramarEnvio key={`programar-${empresa ?? "todas"}`} consulta={programando?.consulta ?? null} empresa={empresa} empresaNombre={empresaNombre} sinEmpresa={todas} onCerrar={() => setProgramando(null)} />
       )}
     </section>
   );
