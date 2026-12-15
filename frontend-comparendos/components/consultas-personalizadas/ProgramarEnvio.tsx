@@ -60,9 +60,9 @@ export const MARCA_TABLA = "{{tabla}}";
 
 /** Las variables que el servidor reemplaza en el cuerpo (contrato S3). */
 export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string }[] = [
-  { marca: MARCA_TABLA, id: "tabla", descripcion: "la tabla con las filas (úsala una sola vez)" },
+  { marca: MARCA_TABLA, id: "tabla", descripcion: "las primeras 10 filas; el resto va en el Excel adjunto. Úsala una sola vez" },
   { marca: "{{analisis}}", id: "analisis", descripcion: "el resumen de las filas de cada envío" },
-  { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de tu empresa" },
+  { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de la empresa elegida, por ejemplo Renting Colombia S.A.S" },
   { marca: "{{total}}", id: "total", descripcion: "cuántos comparendos trae el reporte" },
   { marca: "{{fecha}}", id: "fecha", descripcion: "la fecha del envío" },
 ];
@@ -82,6 +82,11 @@ export function clasificarResultado(resultado: string): { texto: string; tono: T
  * en lenguaje de la empresa y se muestra tal cual, como aviso, no como falla. Los 401/403/404 sí son fallas.
  */
 export const esNegativaDeNegocio = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403, 404].includes(e.status);
+
+/** Con la empresa conocida, {{empresa}} se explica con su nombre real; sin ella, con el ejemplo. */
+export function descripcionVariable(v: { id: string; descripcion: string }, empresaNombre: string | null | undefined): string {
+  return v.id === "empresa" && empresaNombre ? `el nombre de la empresa elegida: ${empresaNombre}` : v.descripcion;
+}
 
 /** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
 export const esSinNovedades = (resultado: string | null | undefined): boolean => !!resultado && /^Sin novedades/i.test(resultado.trim());
@@ -147,11 +152,10 @@ interface Borrador {
   cc: string[];
   asunto: string;
   cuerpo: string;
-  adjuntarExcel: boolean;
   activa: boolean;
 }
 
-const BORRADOR_NUEVO: Borrador = { periodicidad: "semanal", diasSemana: [1], diaMes: 1, hora: "07:00", destinatarios: [], cc: [], asunto: "", cuerpo: "", adjuntarExcel: true, activa: true };
+const BORRADOR_NUEVO: Borrador = { periodicidad: "semanal", diasSemana: [1], diaMes: 1, hora: "07:00", destinatarios: [], cc: [], asunto: "", cuerpo: "", activa: true };
 
 function desde(p: ConsultaProgramada): Borrador {
   return {
@@ -165,7 +169,6 @@ function desde(p: ConsultaProgramada): Borrador {
     cc: [...(p.cc ?? [])],
     asunto: p.asunto ?? "",
     cuerpo: p.cuerpo ?? "",
-    adjuntarExcel: p.adjuntarExcel ?? true,
     activa: p.activa,
   };
 }
@@ -184,7 +187,8 @@ function aEntrada(consultaId: string, b: Borrador): GuardarProgramacion {
     // Vacío = el servidor usa su asunto y su cuerpo de fábrica.
     asunto: b.asunto.trim() || null,
     cuerpo: b.cuerpo.trim() || null,
-    adjuntarExcel: b.adjuntarExcel,
+    // El Excel con todas las filas va siempre adjunto: no se puede quitar.
+    adjuntarExcel: true,
     activa: b.activa,
   };
 }
@@ -198,21 +202,42 @@ function textoDestinatarios(b: Pick<Borrador, "destinatarios" | "cc">): string {
   return b.cc.length > 0 ? `${para} (y ${b.cc.length} en copia)` : para;
 }
 
-export function ProgramarEnvio({
-  consulta,
-  empresa,
-  onCerrar,
-  soloLectura = false,
-}: {
+/**
+ * «Programar envío». El SuperAdmin arma y programa los reportes de cada empresa: con una empresa elegida usa el mismo
+ * formulario que un admin de empresa (todas las llamadas llevan `?empresa=`); sin empresa no hay a quién programarle, y
+ * el diálogo lo dice en vez de ofrecer un formulario que no podría guardar.
+ */
+export function ProgramarEnvio(props: {
   /** La consulta guardada (propia) cuyo envío se programa; `null` cierra el modal. */
   consulta: SavedQuery | null;
   empresa: string | null;
+  /** Nombre de la empresa para la que se programa (cabecera del diálogo y explicación de {{empresa}}). */
+  empresaNombre?: string | null;
+  /** SuperAdmin sin empresa elegida. */
+  sinEmpresa?: boolean;
   onCerrar: () => void;
-  /**
-   * El SuperAdmin ve los envíos (sirve para soporte) pero no los crea, edita, pausa ni borra: el servidor se lo
-   * rechaza (`SUPERADMIN_SOLO_LECTURA`). Sin esto vería controles que fallan siempre.
-   */
-  soloLectura?: boolean;
+}) {
+  if (props.sinEmpresa)
+    return (
+      <Modal open={props.consulta !== null} onClose={props.onCerrar} title="Programar envío" icono="calendario" size="md">
+        <div data-testid={`${PREFIJO}-sin-empresa`}>
+          <InlineAlert tone="info">Elige una empresa para programar el envío</InlineAlert>
+        </div>
+      </Modal>
+    );
+  return <ProgramarEnvioDeEmpresa {...props} />;
+}
+
+function ProgramarEnvioDeEmpresa({
+  consulta,
+  empresa,
+  empresaNombre = null,
+  onCerrar,
+}: {
+  consulta: SavedQuery | null;
+  empresa: string | null;
+  empresaNombre?: string | null;
+  onCerrar: () => void;
 }) {
   const [todas, setTodas] = useState<ConsultaProgramada[] | null>(null);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
@@ -438,7 +463,19 @@ export function ProgramarEnvio({
       onClose={onCerrar}
       title="Programar envío"
       icono="calendario"
-      description={consulta ? <>«{consulta.nombre}» llega por correo cuando tú digas, con el texto que tú escribas.</> : undefined}
+      description={
+        consulta ? (
+          <>
+            «{consulta.nombre}» llega por correo cuando tú digas, con el texto que tú escribas.
+            {empresaNombre && (
+              // Para quién se programa: el SuperAdmin arma reportes de varias empresas y no debe dudar de cuál es esta.
+              <span className="mt-1 block font-semibold text-[color:var(--di-heading)]" data-testid={`${PREFIJO}-para-empresa`}>
+                Para: {empresaNombre}
+              </span>
+            )}
+          </>
+        ) : undefined
+      }
       size="2xl"
       busy={guardando || operando !== null}
       footer={
@@ -507,11 +544,6 @@ export function ProgramarEnvio({
       }
     >
       <div className="flex flex-col gap-4" data-testid={PREFIJO}>
-        {soloLectura && (
-          <p className="rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-2 text-xs text-[color:var(--badge-info-fg)]" data-testid={`${PREFIJO}-solo-lectura`}>
-            La empresa programa el envío desde su cuenta. Aquí se consultan los envíos, para soporte.
-          </p>
-        )}
         {aviso && (
           // «Sin novedades» no es éxito ni error: el correo no salió porque no había nada nuevo (aviso neutro).
           <div data-testid={`${PREFIJO}-aviso`} data-tono={tonoAviso === "info" ? "neutro" : tonoAviso === "warning" ? "aviso" : "exito"}>
@@ -552,7 +584,6 @@ export function ProgramarEnvio({
                   confirmando={porBorrar === p.id}
                   ocupada={operando === p.id}
                   bloqueada={borrador !== null}
-                  soloLectura={soloLectura}
                   error={errorTarjeta?.id === p.id ? errorTarjeta.mensaje : null}
                   errorEsAviso={errorTarjeta?.id === p.id && !!errorTarjeta.aviso}
                   onEditar={() => {
@@ -576,10 +607,8 @@ export function ProgramarEnvio({
         </section>
 
         {/* Debajo, «Nuevo envío» o la edición en línea. */}
-        {soloLectura && todas !== null && <VistaSoloLectura key={consultaId} base={deEsta[0] ?? null} consultaId={consultaId} empresa={empresa} />}
-        {!soloLectura &&
-          (borrador ? (
-            <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={setPendiente} consultaId={consultaId} empresa={empresa} />
+        {borrador ? (
+            <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={setPendiente} consultaId={consultaId} empresa={empresa} empresaNombre={empresaNombre} />
           ) : (
             <button
               ref={nuevoRef}
@@ -598,16 +627,10 @@ export function ProgramarEnvio({
               <Icono nombre="calendario" className="h-4 w-4" />
               Nuevo envío
             </button>
-          ))}
+          )}
       </div>
     </Modal>
   );
-}
-
-/** SuperAdmin: el editor en solo lectura, con su propio borrador local. Sirve para ver la vista previa y probar el texto sugerido. */
-function VistaSoloLectura({ base, consultaId, empresa }: { base: ConsultaProgramada | null; consultaId: string | null; empresa: string | null }) {
-  const [borrador, setBorrador] = useState<Borrador>(() => (base ? desde(base) : { ...BORRADOR_NUEVO }));
-  return <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={() => {}} consultaId={consultaId} empresa={empresa} soloLectura />;
 }
 
 function Formulario({
@@ -616,22 +639,21 @@ function Formulario({
   onPendiente,
   consultaId,
   empresa,
-  soloLectura = false,
+  empresaNombre = null,
 }: {
   borrador: Borrador;
   onCambio: (b: Borrador) => void;
   onPendiente: (pendiente: boolean) => void;
   consultaId: string | null;
   empresa: string | null;
-  /** SuperAdmin: ve el editor para probar la vista previa y el texto sugerido; no puede guardar ni enviar. */
-  soloLectura?: boolean;
+  empresaNombre?: string | null;
 }) {
   const set = (parcial: Partial<Borrador>) => onCambio({ ...borrador, ...parcial });
   // Al abrir, el botón que tenía el foco («Nuevo envío» o «Editar») desaparece: el foco va al primer control.
   const raiz = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    if (!soloLectura) raiz.current?.querySelector<HTMLElement>("select, input, textarea, button")?.focus();
-  }, [soloLectura]);
+    raiz.current?.querySelector<HTMLElement>("select, input, textarea, button")?.focus();
+  }, []);
   // Para y CC pueden tener, cada uno, un correo inválido sin agregar: Guardar espera a que no quede ninguno.
   const [pendientes, setPendientes] = useState({ para: false, cc: false });
   const avisarPendiente = (campo: "para" | "cc") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
@@ -685,17 +707,10 @@ function Formulario({
       className="flex min-w-0 flex-col gap-4 rounded-[9px] border border-[color:var(--di-border)] p-4"
       data-testid={`${PREFIJO}-formulario`}
     >
-      <legend className="px-1 text-sm font-semibold text-[color:var(--di-heading)]">{soloLectura ? "Vista previa del correo" : borrador.id ? "Editar envío" : "Nuevo envío"}</legend>
-      {soloLectura && (
-        <p className="m-0 text-xs text-muted-foreground" data-testid={`${PREFIJO}-prueba`}>
-          Prueba el asunto, el cuerpo y el texto sugerido con las filas de la empresa. Nada de esto se guarda ni se envía.
-        </p>
-      )}
+      <legend className="px-1 text-sm font-semibold text-[color:var(--di-heading)]">{borrador.id ? "Editar envío" : "Nuevo envío"}</legend>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
-          {/* Lo que programa el envío (cuándo y a quién) no se toca en solo lectura. */}
-          <fieldset disabled={soloLectura} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={ETIQUETA_CLS}>
               Periodicidad
@@ -778,7 +793,6 @@ function Formulario({
             onCambio={(cc) => set({ cc })}
             onPendiente={avisarPendiente("cc")}
           />
-          </fieldset>
 
           <label className={ETIQUETA_CLS}>
             Asunto
@@ -840,7 +854,7 @@ function Formulario({
                 Toca una variable para ponerla donde está el cursor; el correo la reemplaza con el dato real. Sin texto, sale el cuerpo de siempre.
               </p>
               <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-                {VARIABLES_CUERPO.map((v) => (
+                {VARIABLES_CUERPO.map((v) => ({ ...v, descripcion: descripcionVariable(v, empresaNombre) })).map((v) => (
                   <li key={v.id}>
                     <button
                       type="button"
@@ -856,7 +870,7 @@ function Formulario({
                 ))}
               </ul>
               <dl className="m-0 grid grid-cols-1 gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground sm:grid-cols-[auto_1fr]">
-                {VARIABLES_CUERPO.map((v) => (
+                {VARIABLES_CUERPO.map((v) => ({ ...v, descripcion: descripcionVariable(v, empresaNombre) })).map((v) => (
                   <div key={v.id} className="contents">
                     <dt className="font-mono font-semibold">{v.marca}</dt>
                     <dd className="m-0">{v.descripcion}</dd>
@@ -881,17 +895,9 @@ function Formulario({
             )}
           </div>
 
-          <fieldset disabled={soloLectura} className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-          <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
-            <input
-              type="checkbox"
-              checked={borrador.adjuntarExcel}
-              onChange={(e) => set({ adjuntarExcel: e.target.checked })}
-              className="h-4 w-4 accent-flit-brand"
-              data-testid={`${PREFIJO}-adjuntar-excel`}
-            />
-            Adjuntar el resultado en Excel
-          </label>
+          <p className="m-0 text-sm text-flit-primary" data-testid={`${PREFIJO}-excel-fijo`}>
+            Siempre va el Excel con todas las filas
+          </p>
 
           <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
             <input
@@ -903,7 +909,6 @@ function Formulario({
             />
             Activo
           </label>
-          </fieldset>
         </div>
 
         <VistaPrevia entrada={consultaId ? aEntrada(consultaId, borrador) : null} empresa={empresa} />
@@ -1149,7 +1154,6 @@ function Tarjeta({
   confirmando,
   ocupada,
   bloqueada,
-  soloLectura,
   error,
   errorEsAviso,
   confirmandoEnvio,
@@ -1167,8 +1171,6 @@ function Tarjeta({
   ocupada: boolean;
   /** Hay un envío abierto en el formulario: las demás tarjetas no se tocan mientras tanto. */
   bloqueada: boolean;
-  /** SuperAdmin: el estado va como texto y no hay acciones. */
-  soloLectura: boolean;
   error: string | null;
   /** El mensaje es una negativa de negocio del servidor (aviso), no una falla. */
   errorEsAviso: boolean;
@@ -1191,27 +1193,26 @@ function Tarjeta({
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[color:var(--di-heading)]">{frecuencia}</p>
           <p className="break-all text-xs text-[color:var(--di-text-tertiary)]">{p.destinatarios.join(", ")}</p>
+          {p.programadoPor && (
+            // Si lo armó otra persona (p. ej. FLIT, el SuperAdmin), la empresa entiende de dónde salió el envío.
+            <p className="text-xs font-medium text-[color:var(--di-text-tertiary)]" data-testid={`${PREFIJO}-programado-por-${p.id}`}>
+              Programado por {p.programadoPor}
+            </p>
+          )}
           {(p.cc?.length ?? 0) > 0 && <p className="break-all text-xs text-[color:var(--di-text-tertiary)]" data-testid={`${PREFIJO}-cc-${p.id}`}>Copia: {p.cc!.join(", ")}</p>}
         </div>
-        {soloLectura ? (
-          // En solo lectura el estado es texto: una casilla deshabilitada se lee como algo que se podría marcar.
-          <span className="text-xs font-semibold text-muted-foreground" data-testid={`${PREFIJO}-estado-${p.id}`}>
-            {p.activa ? "Activo" : "En pausa"}
-          </span>
-        ) : (
-          <label className="flex min-h-9 items-center gap-2 text-xs font-semibold text-flit-primary">
-            <input
-              type="checkbox"
-              checked={p.activa}
-              disabled={inactiva}
-              onChange={(e) => onPausar(e.target.checked)}
-              aria-label={`Envío activo: ${frecuencia}`}
-              className="h-4 w-4 accent-flit-brand"
-              data-testid={`${PREFIJO}-activo-${p.id}`}
-            />
-            {p.activa ? "Activo" : "En pausa"}
-          </label>
-        )}
+        <label className="flex min-h-9 items-center gap-2 text-xs font-semibold text-flit-primary">
+          <input
+            type="checkbox"
+            checked={p.activa}
+            disabled={inactiva}
+            onChange={(e) => onPausar(e.target.checked)}
+            aria-label={`Envío activo: ${frecuencia}`}
+            className="h-4 w-4 accent-flit-brand"
+            data-testid={`${PREFIJO}-activo-${p.id}`}
+          />
+          {p.activa ? "Activo" : "En pausa"}
+        </label>
       </div>
 
       <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
@@ -1244,7 +1245,7 @@ function Tarjeta({
         </div>
       )}
 
-      {soloLectura ? null : confirmandoEnvio ? (
+      {confirmandoEnvio ? (
         <div
           className="flex flex-wrap items-center gap-2 rounded-[9px] bg-[var(--badge-warning-bg)] p-2 text-[color:var(--badge-warning-fg)]"
           data-testid={`${PREFIJO}-confirmar-envio-${p.id}`}

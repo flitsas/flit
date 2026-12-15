@@ -60,7 +60,6 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     escribir("cc", "jefe@ejemplo.test, Gerencia@ejemplo.test copia@ejemplo.test");
     fireEvent.change(screen.getByTestId(`${T}-asunto`), { target: { value: "  Comparendos de la semana " } });
     fireEvent.change(screen.getByTestId(`${T}-cuerpo`), { target: { value: "Hola,\n\n{{tabla}}" } });
-    fireEvent.click(screen.getByTestId(`${T}-adjuntar-excel`));
     expect(fichas()).toEqual(["gerencia@ejemplo.test"]);
     expect(fichas(true)).toEqual(["jefe@ejemplo.test", "gerencia@ejemplo.test", "copia@ejemplo.test"]);
     fireEvent.click(screen.getByTestId(`${T}-guardar`));
@@ -68,7 +67,7 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     expect(guardados(peticiones)[0]).toEqual({
       consultaId: "mia-1", periodicidad: "semanal", diasSemana: [1, 3, 4], diaMes: null, hora: "07:00",
       destinatarios: ["gerencia@ejemplo.test"], cc: ["jefe@ejemplo.test", "gerencia@ejemplo.test", "copia@ejemplo.test"],
-      asunto: "Comparendos de la semana", cuerpo: "Hola,\n\n{{tabla}}", adjuntarExcel: false, activa: true,
+      asunto: "Comparendos de la semana", cuerpo: "Hola,\n\n{{tabla}}", adjuntarExcel: true, activa: true,
     });
     expect(await screen.findByText(/Listo: cada lunes, miércoles y jueves a las 07:00, a 1 destinatario/)).toBeInTheDocument();
   });
@@ -81,11 +80,12 @@ describe("Frente 7 · el formulario guarda lo nuevo", () => {
     expect(within(tarjeta).getByTestId(`${T}-cc-prog-1`)).toHaveTextContent("Copia: copia@ejemplo.test");
     fireEvent.click(within(tarjeta).getByTestId(`${T}-activo-prog-1`));
     await waitFor(() => expect(guardados(peticiones)).toHaveLength(1));
-    expect(guardados(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, diasSemana: [1, 4], cc: ["copia@ejemplo.test"], asunto: "Mi asunto", cuerpo: "Hola {{tabla}}", adjuntarExcel: false });
+    expect(guardados(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, diasSemana: [1, 4], cc: ["copia@ejemplo.test"], asunto: "Mi asunto", cuerpo: "Hola {{tabla}}", adjuntarExcel: true });
     fireEvent.click(await within(panel).findByTestId(`${T}-editar-prog-1`));
     expect(screen.getByTestId(`${T}-asunto`)).toHaveValue("Mi asunto");
     expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola {{tabla}}");
-    expect(screen.getByTestId(`${T}-adjuntar-excel`)).not.toBeChecked();
+    // Aunque el envío viejo lo tuviera sin Excel, ahora va siempre.
+    expect(screen.queryByTestId(`${T}-adjuntar-excel`)).not.toBeInTheDocument();
     expect(fichas(true)).toEqual(["copia@ejemplo.test"]);
   });
 
@@ -294,17 +294,6 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     expect(screen.queryByTestId(`${T}-confirmar-envio-prog-1`)).not.toBeInTheDocument();
     expect(screen.getByTestId(T)).toBeInTheDocument();
   });
-
-  it("el SuperAdmin no ve «Enviar ahora» (solo lectura)", async () => {
-    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
-    window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
-    instalarServidor({ programaciones: [PROGRAMADA] });
-    render(<Page />);
-    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
-    const panel = await screen.findByTestId(T);
-    await within(panel).findByTestId(`${T}-envio-prog-1`);
-    expect(within(panel).queryByTestId(`${T}-enviar-ahora-prog-1`)).not.toBeInTheDocument();
-  });
 });
 
 describe("Frente 7 · variables del cuerpo", () => {
@@ -312,8 +301,8 @@ describe("Frente 7 · variables del cuerpo", () => {
     await abrirNuevo();
     const zona = screen.getByTestId(`${T}-variables`);
     for (const v of ["{{tabla}}", "{{analisis}}", "{{empresa}}", "{{total}}", "{{fecha}}"]) expect(within(zona).getAllByText(v).length).toBeGreaterThan(0);
-    expect(zona).toHaveTextContent("la tabla con las filas (úsala una sola vez)");
-    expect(zona).toHaveTextContent("el nombre de tu empresa");
+    expect(zona).toHaveTextContent("las primeras 10 filas; el resto va en el Excel adjunto");
+    expect(zona).toHaveTextContent("el nombre de la empresa elegida: Mi empresa");
     expect(zona).toHaveTextContent("el resumen de las filas de cada envío");
     expect(screen.getByRole("button", { name: "Insertar {{analisis}}: el resumen de las filas de cada envío" })).toBeInTheDocument();
     const cuerpo = screen.getByTestId(`${T}-cuerpo`) as HTMLTextAreaElement;
@@ -421,49 +410,6 @@ describe("Frente 7 · «Reporte de comparendos» del sistema se programa con una
     fireEvent.click(boton);
     expect(await screen.findByText("No se pudo guardar ahora.")).toBeInTheDocument();
     expect(screen.queryByTestId(T)).not.toBeInTheDocument();
-  });
-});
-
-describe("Frente 7 · SuperAdmin: ve la vista previa y el texto sugerido, no guarda ni envía", () => {
-  async function comoSuperAdmin() {
-    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
-    window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
-    const servidor = instalarServidor({ programaciones: [PROGRAMADA] });
-    render(<Page />);
-    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
-    return { ...servidor, panel: await screen.findByTestId(T) };
-  }
-
-  it("muestra el editor de prueba con la vista previa de la empresa, y sin «Nuevo envío», «Guardar días» ni «Enviar ahora»", async () => {
-    const { panel, peticiones } = await comoSuperAdmin();
-    expect(await within(panel).findByTestId(`${T}-prueba`)).toHaveTextContent("Nada de esto se guarda ni se envía");
-    expect(await screen.findByTestId(`${T}-vista-asunto`, undefined, { timeout: 3000 })).toHaveTextContent("Reporte de comparendos");
-    expect(screen.getByTestId(`${T}-vista-filas`)).toHaveTextContent("2 filas de hoy");
-    const vista = de(peticiones, "POST", "/programaciones/vista-previa");
-    expect(vista.length).toBeGreaterThan(0);
-    expect(vista[0].query.get("empresa")).toBe("e1");
-    expect(within(panel).queryByTestId(`${T}-nuevo`)).not.toBeInTheDocument();
-    expect(within(panel).queryByTestId(`${T}-guardar`)).not.toBeInTheDocument();
-    expect(within(panel).queryByTestId(`${T}-enviar-ahora`)).not.toBeInTheDocument();
-    expect(within(panel).getByTestId(`${T}-solo-lectura`)).toHaveTextContent("La empresa programa el envío desde su cuenta.");
-  });
-
-  it("cuándo y a quién (periodicidad, días, hora, Para, CC) quedan sin tocar; el texto sugerido sí funciona, con ?empresa=", async () => {
-    const { peticiones } = await comoSuperAdmin();
-    await screen.findByTestId(`${T}-formulario`);
-    expect(screen.getByTestId(`${T}-periodicidad`)).toBeDisabled();
-    expect(screen.getByTestId(`${T}-hora`)).toBeDisabled();
-    expect(screen.getByTestId(`${T}-dia-1`)).toBeDisabled();
-    expect(screen.getByTestId(`${T}-destinatarios-input`)).toBeDisabled();
-    expect(screen.getByTestId(`${T}-cc-input`)).toBeDisabled();
-    fireEvent.change(screen.getByTestId(`${T}-asunto`), { target: { value: "Probando" } });
-    fireEvent.click(screen.getByTestId(`${T}-texto-sugerido`));
-    fireEvent.click(await screen.findByTestId(`${T}-reemplazar-texto`));
-    await waitFor(() => expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330."));
-    expect(de(peticiones, "GET", "/programaciones/texto-sugerido")[0].query.get("empresa")).toBe("e1");
-    // Nada se guarda ni se envía.
-    expect(peticiones.some((p) => p.metodo === "POST" && p.ruta === "/programaciones")).toBe(false);
-    expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
   });
 });
 
@@ -600,5 +546,69 @@ describe("Frente 7 · tras el aviso del límite, la pantalla queda limpia", () =
     expect(screen.queryByTestId(`${T}-confirmar-envio-prog-1`)).not.toBeInTheDocument();
     expect(screen.queryByText("Listo: Enviado a 3 destinatarios")).not.toBeInTheDocument();
     expect(screen.queryByTestId(`${T}-aviso`)).not.toBeInTheDocument();
+  });
+});
+
+describe("Frente 7 · el SuperAdmin programa por empresa", () => {
+  async function comoSuperAdmin(opciones: OpcionesMock = {}) {
+    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
+    window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
+    const servidor = instalarServidor(opciones);
+    render(<Page />);
+    return servidor;
+  }
+  const conEmpresa = (peticiones: Peticion[]) => peticiones.filter((p) => p.ruta.startsWith("/programaciones")).every((p) => p.query.get("empresa") === "e1");
+
+  it("la cabecera dice para qué empresa programa y {{empresa}} se explica con ese nombre", async () => {
+    await comoSuperAdmin();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    await waitFor(() => expect(screen.getByTestId(`${T}-para-empresa`)).toHaveTextContent("Para: Renting Colombia"));
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    expect(screen.getByTestId(`${T}-variables`)).toHaveTextContent("el nombre de la empresa elegida: Renting Colombia");
+  });
+
+  it("vista previa, texto sugerido, guardar y enviar ahora funcionan, todo con ?empresa=", async () => {
+    const { peticiones } = await comoSuperAdmin();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test");
+    await screen.findByTestId(`${T}-vista-asunto`, undefined, { timeout: 3000 });
+    fireEvent.click(screen.getByTestId(`${T}-texto-sugerido`));
+    await waitFor(() => expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330."));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
+    await screen.findByText("Listo: Enviado a 3 destinatarios");
+    expect(guardados(peticiones)).toHaveLength(1);
+    expect(de(peticiones, "POST", "/programaciones/prog-1/enviar-ahora")).toHaveLength(1);
+    expect(conEmpresa(peticiones)).toBe(true);
+  });
+
+  it("el reporte del sistema se copia con ?empresa= y la copia se programa en esa empresa", async () => {
+    const { peticiones } = await comoSuperAdmin({ conReporteDeFabrica: true });
+    fireEvent.click(await screen.findByTestId(`cmp-query-programar-${DE_FABRICA_REPORTE.id}`));
+    await screen.findByTestId(T);
+    const copia = peticiones.find((p) => p.metodo === "POST" && p.ruta === "/saved")!;
+    expect(copia.query.get("empresa")).toBe("e1");
+    expect(copia.cuerpo).toMatchObject({ id: DE_FABRICA_REPORTE.id });
+  });
+
+  it("sin empresa elegida no se guarda copia del reporte del sistema: solo el aviso", async () => {
+    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
+    window.history.replaceState(null, "", "/reportes/consultas");
+    const { peticiones } = instalarServidor({ conReporteDeFabrica: true });
+    render(<Page />);
+    fireEvent.click(await screen.findByTestId(`cmp-query-programar-${DE_FABRICA_REPORTE.id}`));
+    expect(await screen.findByTestId(`${T}-sin-empresa`)).toHaveTextContent("Elige una empresa para programar el envío");
+    expect(peticiones.some((p) => p.metodo === "POST" && p.ruta === "/saved")).toBe(false);
+  });
+});
+
+describe("Frente 7 · quién programó el envío", () => {
+  it("si lo armó otra persona, la tarjeta dice «Programado por …»; si es del propio usuario, no dice nada", async () => {
+    const { panel } = await abrirPanel({ programaciones: [{ ...PROGRAMADA, programadoPor: "FLIT" }, { ...PROGRAMADA, id: "prog-2", programadoPor: "Ana Pérez" }, { ...PROGRAMADA, id: "prog-3", programadoPor: null }] });
+    expect(await within(panel).findByTestId(`${T}-programado-por-prog-1`)).toHaveTextContent("Programado por FLIT");
+    expect(within(panel).getByTestId(`${T}-programado-por-prog-2`)).toHaveTextContent("Programado por Ana Pérez");
+    await within(panel).findByTestId(`${T}-envio-prog-3`);
+    expect(within(panel).queryByTestId(`${T}-programado-por-prog-3`)).not.toBeInTheDocument();
   });
 });

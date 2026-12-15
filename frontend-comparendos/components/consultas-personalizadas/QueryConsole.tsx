@@ -412,7 +412,7 @@ export function QueryConsole<TRow>({
   const programar = useMemo(() => {
     if (!alProgramar) return undefined;
     return async (q: SavedQuery) => {
-      if (!q.deFabrica) return alProgramar(q);
+      if (!q.deFabrica || source.programarSinCopia) return alProgramar(q);
       const propia = saved.find((x) => !x.deFabrica && x.nombre === q.nombre);
       if (propia) return alProgramar(propia);
       setErrorProgramar(null);
