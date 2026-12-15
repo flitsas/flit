@@ -178,7 +178,6 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     const tarjeta = await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
     expect(tarjeta).toHaveTextContent("Cada lunes a las 07:00");
     // Sin la nota de solo lectura y con todos los controles.
-    expect(within(panel).queryByTestId("cmp-query-programar-solo-lectura")).not.toBeInTheDocument();
     expect(within(tarjeta).getByTestId("cmp-query-programar-activo-prog-1")).toBeEnabled();
     expect(within(tarjeta).getByTestId("cmp-query-programar-editar-prog-1")).toBeInTheDocument();
     expect(within(tarjeta).getByTestId("cmp-query-programar-borrar-prog-1")).toBeInTheDocument();
@@ -194,11 +193,20 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     for (const p of peticiones.filter((x) => x.ruta.startsWith("/programaciones"))) expect(p.query.get("empresa")).toBe("e1");
   });
 
-  it("cmp-query: el usuario de la empresa no ve la nota de solo lectura", async () => {
-    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA] });
+  it("cmp-query: el usuario de la empresa programa solo para la suya: «Para:» dice su empresa y ninguna llamada lleva ?empresa=", async () => {
+    const { panel, peticiones } = await abrirPanel({ programaciones: [PROGRAMADA] });
     await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
-    expect(within(panel).queryByTestId("cmp-query-programar-solo-lectura")).not.toBeInTheDocument();
+    // La cabecera es la de su empresa (la de la sesión); no hay selector ni otra empresa a la vista.
+    expect(screen.getByTestId("cmp-query-programar-para-empresa")).toHaveTextContent("Para: Mi empresa");
+    expect(screen.queryByText(/Renting Colombia|Mobilize/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Empresa")).not.toBeInTheDocument();
     expect(within(panel).getByTestId("cmp-query-programar-nuevo")).toBeInTheDocument();
+    // El servidor fija la empresa por la sesión: el front no manda ninguna.
+    fireEvent.click(within(panel).getByTestId("cmp-query-programar-nuevo"));
+    escribirCorreos("a@b.co");
+    fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
+    await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
+    for (const p of peticiones.filter((x) => x.ruta.startsWith("/programaciones"))) expect(p.query.has("empresa")).toBe(false);
   });
 
   it("cmp-query: editar precarga el envío y lo reemplaza sin duplicarlo", async () => {
