@@ -373,7 +373,9 @@ public sealed class UsuariosEndpointsTests
 
         (await cliente.GetAsync(Base, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         logs.Lineas.Should().Contain(l => l.StartsWith("[Warning]", StringComparison.Ordinal) && l.Contains("se omiten", StringComparison.Ordinal));
-        logs.Lineas.Should().NotContain(l => l.StartsWith("[Error]", StringComparison.Ordinal) && l.Contains("fila", StringComparison.OrdinalIgnoreCase));
+        // La purga del outbox corre en segundo plano y, sin base, registra «error en la purga de filas»: no es del módulo de usuarios.
+        logs.Lineas.Should().NotContain(l => l.StartsWith("[Error]", StringComparison.Ordinal) && l.Contains("fila", StringComparison.OrdinalIgnoreCase)
+            && !l.Contains("Outbox", StringComparison.Ordinal));
 
         var respuesta = await cliente.PutAsync($"{Base}/{objetivo}/rol", Json("""{ "rol": "usuario_diagnostico" }"""), ct);
 
