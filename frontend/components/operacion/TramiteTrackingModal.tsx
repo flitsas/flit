@@ -138,14 +138,11 @@ export function TramiteTrackingModal({
           {!loading && !error ? <Historial movimientos={movimientos} /> : null}
         </section>
 
-        {/* Épica #14775 (HU 2.4) — Muro espejo de mensajes exclusivo para SuperAdmin.
-            Gestores (AdminCompany / Radicador / cabezas de red) no lo ven ni disparan peticiones. */}
+        {/* Épica #14775 (HU 2.4) + ola muro-gestor (HU #15082 B5) — tarjeta del SuperAdmin con sus tres
+            pestañas. El gestor y la cabeza no tienen mensajes en este modal (UI D-8): su lugar es
+            /tramites/{id} y el detalle del listado; aquí no disparan ninguna petición al muro. */}
         {esSuperAdmin && instanceId ? (
-          <TramiteMuroMensajesCard
-            procedureInstanceId={instanceId}
-            surface="superadmin"
-            isSuperAdmin
-          />
+          <TramiteMuroMensajesCard procedureInstanceId={instanceId} viewer="superadmin" />
         ) : null}
       </div>
     </Modal>
