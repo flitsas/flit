@@ -3,6 +3,9 @@
 //  - HU #15082 (B5): SuperAdmin fuera de consulta ⇒ viewer «superadmin».
 //  - HU #15076 (A5) + decisión D-2 (arq): gestor sin `consultaMode` ⇒ viewer «gestor» también aquí.
 //  - El `initialHilo` del enlace profundo llega a la tarjeta (A-23).
+//  - CR-fe1-1: un SuperAdmin nunca monta «gestor-cabeza», aunque el modal llegue en `consultaMode`.
+//  - Decisión de producto 2026-12-14: el modal en `readOnly` (p. ej. HistorialPlaca) monta la tarjeta del
+//    gestor en solo lectura.
 //
 // Uso de ejemplo: <TramiteDetalleModal open instanceId={id} item={fila} initialHilo="gestor-plataforma" … />
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,10 +59,16 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 vi.mock("@/components/tramites/mensajes/TramiteMuroMensajesCard", () => ({
-  TramiteMuroMensajesCard: (props: { viewer: string; surface?: string; initialHilo?: string | null }) => (
+  TramiteMuroMensajesCard: (props: {
+    viewer: string;
+    surface?: string;
+    initialHilo?: string | null;
+    readOnly?: boolean;
+  }) => (
     <div
       data-testid="muro-card-stub"
       data-viewer={props.viewer}
+      data-readonly={String(Boolean(props.readOnly))}
       data-surface={props.surface ?? ""}
       data-hilo={props.initialHilo ?? ""}
     />
@@ -131,5 +140,32 @@ describe("TramiteDetalleModal — tarjeta de mensajes por viewer", () => {
     abrir();
     const card = await screen.findByTestId("muro-card-stub");
     expect(card).toHaveAttribute("data-hilo", "");
+  });
+
+  it("CR-fe1-1: SuperAdmin en consultaMode ⇒ viewer superadmin, nunca gestor-cabeza", async () => {
+    permisos.isSuperAdmin = true;
+    abrir({ consultaMode: true, readOnly: true, initialHilo: "gestor-plataforma" });
+    const seccion = await screen.findByTestId("superadmin-muro-mensajes-section");
+    const card = within(seccion).getByTestId("muro-card-stub");
+    expect(card).toHaveAttribute("data-viewer", "superadmin");
+    expect(card).toHaveAttribute("data-hilo", "gestor-plataforma");
+    expect(screen.getAllByTestId("muro-card-stub")).toHaveLength(1);
+    expect(screen.queryByTestId("cabeza-muro-mensajes-section")).toBeNull();
+    expect(screen.queryByTestId("gestor-muro-mensajes-section")).toBeNull();
+  });
+
+  it("decisión 2026-12-14: modal en readOnly (HistorialPlaca) ⇒ tarjeta del gestor en solo lectura", async () => {
+    abrir({ readOnly: true });
+    const seccion = await screen.findByTestId("gestor-muro-mensajes-section");
+    const card = within(seccion).getByTestId("muro-card-stub");
+    expect(card).toHaveAttribute("data-viewer", "gestor");
+    expect(card).toHaveAttribute("data-readonly", "true");
+  });
+
+  it("decisión 2026-12-14: sin readOnly la tarjeta del gestor sigue escribible", async () => {
+    abrir();
+    const card = await screen.findByTestId("muro-card-stub");
+    expect(card).toHaveAttribute("data-viewer", "gestor");
+    expect(card).toHaveAttribute("data-readonly", "false");
   });
 });

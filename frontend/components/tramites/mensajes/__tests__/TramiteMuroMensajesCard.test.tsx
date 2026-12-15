@@ -21,6 +21,8 @@ import {
   type ProcedureMessageThreadResult,
 } from "@/lib/api/procedure-messages";
 import { formatFechaHora } from "@/lib/format/date";
+import { contrastRatio } from "@/lib/brand/contrast";
+import { readDesignCss } from "../../../../__tests__/helpers/read-design-css";
 
 vi.mock("@/lib/api/procedure-messages", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/procedure-messages")>();
@@ -496,6 +498,36 @@ describe("HU #15076 (A5) — gestor: pestaña Organismo", () => {
   );
 });
 
+describe("Tramo de corrección (CR-fe1-2, decisión 2026-12-14)", () => {
+  it("CR-fe1-2 A-25 servidor: initialHilo gestor-plataforma con 404 ⇒ Organismo activa, ambos hilos pedidos y sin error", async () => {
+    servir({ "gestor-organismo": hilo("gestor-organismo") });
+    render(
+      <TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" initialHilo="gestor-plataforma" />,
+    );
+
+    expect(await screen.findByRole("tab", { name: "Organismo" })).toHaveAttribute("aria-selected", "true");
+    expect(hilosPedidos()).toEqual(["gestor-plataforma", "gestor-organismo"]);
+    expect(screen.queryByTestId("muro-mensajes-error")).toBeNull();
+  });
+
+  it("decisión 2026-12-14: gestor en readOnly ⇒ aviso fijo de solo lectura, sin compositor ni «Editar»", async () => {
+    servir({
+      "gestor-organismo": hilo("gestor-organismo", {
+        messages: [msg("m-mio", { authorSide: "GESTOR", isOwnMessage: true, authorEntityName: EMP })],
+      }),
+      "gestor-plataforma": hilo("gestor-plataforma"),
+    });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" readOnly />);
+
+    expect(await screen.findByTestId("muro-mensajes-solo-lectura")).toHaveTextContent(
+      "Solo lectura: abre el trámite para publicar mensajes.",
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publicar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
+  });
+});
+
 describe("HU #15077 (A6) — organismo: pestañas Plataforma y Empresa", () => {
   it("A-1/A-6: Plataforma por defecto, Empresa con su ayuda; ruta OT con transitOfficeId", async () => {
     const user = userEvent.setup();
@@ -864,5 +896,22 @@ describe("Seguridad, accesibilidad y tokens (SP-23, SP-24, A-16, A-20, A-21)", (
       expect(src, f).not.toMatch(/\b(?:text|bg|border|ring)-(?:white|black)\b|-(?:red|amber|yellow|green|blue|slate|gray)-\d/);
       expect(src, f).not.toMatch(/dangerouslySetInnerHTML|localStorage|sessionStorage/);
     }
+  });
+
+  it("A-18 tema oscuro: el texto sobre --di-action usa --di-on-action-tinta con ≥ 4,5:1 en claro y oscuro", () => {
+    const css = readDesignCss();
+    const [claro, oscuro = ""] = css.split(/\.dark\s*\{/);
+    const valor = (bloque: string, token: string) =>
+      bloque.match(new RegExp(`${token}:\\s*(?:var\\(--brand-ink,\\s*)?(#[0-9a-fA-F]{6})`))?.[1];
+    for (const bloque of [claro, oscuro]) {
+      const fondo = valor(bloque, "--di-action");
+      const texto = valor(bloque, "--di-on-action-tinta");
+      expect(fondo, "--di-action").toBeTruthy();
+      expect(texto, "--di-on-action-tinta").toBeTruthy();
+      expect(contrastRatio(texto as string, fondo as string)).toBeGreaterThanOrEqual(4.5);
+    }
+    const src = readFileSync(join(__dirname, "..", "MuroHilo.tsx"), "utf8");
+    expect(src).toMatch(/bg-\[var\(--di-action\)\] text-\[var\(--di-on-action-tinta\)\]/);
+    expect(src).not.toMatch(/--di-on-action\)/);
   });
 });

@@ -81,6 +81,7 @@ const LIT = {
   noDisponibleFallback: "Este canal aún no está disponible para este trámite.",
   soloLecturaSa: "Solo lectura: la plataforma supervisa este canal, pero no publica ni recibe avisos en él.",
   soloLecturaOt: "Solo lectura: no tienes permiso para publicar en este trámite.",
+  soloLecturaGestorDetalle: "Solo lectura: abre el trámite para publicar mensajes.",
   plataforma: "Plataforma",
 } as const;
 
@@ -126,8 +127,17 @@ function motivoNoDisponible(d: ProcedureMessageThreadResult): string {
   return LIT.noDisponibleFallback;
 }
 
-/** Aviso de solo lectura (spec-ui §2.8). */
-function avisoSoloLectura(viewer: MuroViewer, contraparte: MuroContraparte, d: ProcedureMessageThreadResult) {
+/**
+ * Aviso de solo lectura (spec-ui §2.8). El gestor con `readOnly` de la superficie (detalle abierto en
+ * solo lectura, p. ej. Historial por placa) lleva su propio literal (decisión de producto 2026-12-14).
+ */
+function avisoSoloLectura(
+  viewer: MuroViewer,
+  contraparte: MuroContraparte,
+  d: ProcedureMessageThreadResult,
+  modo: ModoPanel,
+) {
+  if (viewer === "gestor" && modo === "lectura-ot") return LIT.soloLecturaGestorDetalle;
   if (viewer === "gestor-cabeza") {
     return `Solo lectura: tu empresa consulta este trámite de ${nombreEmpresa(d)} y no puede publicar mensajes.`;
   }
@@ -170,7 +180,7 @@ function modoDelPanel(
 const FOCO =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]";
 const FOCO_SOBRE_ACCION =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-on-action)]";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-on-action-tinta)]";
 
 export interface MuroHiloProps {
   viewer: MuroViewer;
@@ -420,7 +430,7 @@ export function MuroHilo({
                       <div
                         className={`max-w-full rounded-2xl px-3.5 py-2.5 text-xs sm:max-w-[88%] ${
                           isOwn
-                            ? "rounded-br-sm bg-[var(--di-action)] text-[var(--di-on-action)]"
+                            ? "rounded-br-sm bg-[var(--di-action)] text-[var(--di-on-action-tinta)]"
                             : "rounded-bl-sm border border-[var(--di-border)] bg-[var(--di-surface-elevated)] text-[var(--di-text-primary)]"
                         }`}
                       >
@@ -577,7 +587,7 @@ export function MuroHilo({
               className="flex items-start gap-2 rounded-xl border border-[var(--badge-neutral-border)] bg-[var(--badge-neutral-bg)] px-3.5 py-2.5 text-xs text-[var(--badge-neutral-fg)]"
             >
               <Icono nombre="candado" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{avisoSoloLectura(viewer, contraparte, data)}</span>
+              <span>{avisoSoloLectura(viewer, contraparte, data, modo)}</span>
             </div>
           ) : null}
 
@@ -625,7 +635,7 @@ export function MuroHilo({
                   type="button"
                   onClick={() => void handlePublish()}
                   disabled={!canSend}
-                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--di-action)] px-4 py-1.5 text-xs font-semibold text-[var(--di-on-action)] transition disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${FOCO}`}
+                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--di-action)] px-4 py-1.5 text-xs font-semibold text-[var(--di-on-action-tinta)] transition disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${FOCO}`}
                 >
                   {publishing ? "Publicando…" : "Publicar"}
                 </button>
