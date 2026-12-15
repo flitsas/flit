@@ -177,7 +177,7 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     const panel = await screen.findByTestId("cmp-query-programar");
     const tarjeta = await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
     expect(tarjeta).toHaveTextContent("Cada lunes a las 07:00");
-    // Sin la nota de solo lectura y con todos los controles.
+    // El mismo formulario completo que la empresa: todos los controles, sin restricciones.
     expect(within(tarjeta).getByTestId("cmp-query-programar-activo-prog-1")).toBeEnabled();
     expect(within(tarjeta).getByTestId("cmp-query-programar-editar-prog-1")).toBeInTheDocument();
     expect(within(tarjeta).getByTestId("cmp-query-programar-borrar-prog-1")).toBeInTheDocument();
