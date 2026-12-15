@@ -11,8 +11,8 @@ namespace Flit.Comparendos.Tests.ConsultasPersonalizadas;
 public sealed class ReporteCorreoTests
 {
     private static ComparendoQueryRow Fila(string numero, string placa, decimal valor, DateOnly ingreso, string? etapa = null, DateOnly? cambio = null,
-        string ventana = "SinDescuento", bool pagado = false, string? ultimoCambio = null) =>
-        new(Guid.NewGuid(), numero, placa, null, null, null, null, null, null, true, null, null, null, "Medellín", "Antioquia", "Medellín",
+        string ventana = "SinDescuento", bool pagado = false, string? ultimoCambio = null, bool fotomulta = true) =>
+        new(Guid.NewGuid(), numero, placa, null, null, null, null, null, null, fotomulta, null, null, null, "Medellín", "Antioquia", "Medellín",
             new DateOnly(2026, 9, 28), new DateOnly(2026, 10, 1), ingreso, null, null, null, null, null, null, null, valor, true, "EnTiempo", ventana,
             false, "SinGestion", false, pagado, false, null, null, null, null, null, null, null, "SinNotificar", false, "SinSolicitar", "NoAplica", null, null, null,
             etapa, null, cambio, ultimoCambio);
@@ -27,7 +27,7 @@ public sealed class ReporteCorreoTests
         var html = ReporteCorreo.Tabla(columnas, filas, 1, porCorte: true);
 
         html.Split("<th ").Length.Should().Be(12, "«#» y las 10 columnas son 11 encabezados");
-        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("50&#160;%", "con espacio duro: «50 %» no se parte en dos líneas").And.Contain("Pendiente").And.Contain("Fotomulta");
+        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("Descuento 50&#160;%", "con espacio duro: «50 %» no se parte en dos líneas").And.Contain("Pendiente").And.Contain("Fotomulta");
         html.Should().NotContainAny("Verifik", "SmartCloud", "API");
     }
 
@@ -47,6 +47,31 @@ public sealed class ReporteCorreoTests
         tres.Split("<tr>").Length.Should().Be(1 + 3 + 1);
         tres.Should().NotContain("más, en");
         ReporteCorreo.Tabla(["numero"], Filas(10), 10, porCorte: false).Should().NotContain("más, en", "con exactamente 10 no sobra nada");
+    }
+
+    [Fact]
+    public void Tabla_UsaLosEncabezadosYLosTextosDeLaEpica()
+    {
+        var filas = new[]
+        {
+            Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8), ventana: "Descuento50"),
+            Fila("2", "BBB202", 1m, new DateOnly(2026, 10, 8), ventana: "Descuento25", fotomulta: false),
+            Fila("3", "CCC303", 1m, new DateOnly(2026, 10, 8), ventana: "SinDescuento"),
+            Fila("4", "DDD404", 1m, new DateOnly(2026, 10, 8), ventana: "Descuento50", pagado: true),
+        };
+        string[] columnas = ["placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta"];
+
+        var html = ReporteCorreo.Tabla(columnas, filas, 4, porCorte: true);
+
+        // Encabezados, en el orden de la épica.
+        var encabezados = System.Text.RegularExpressions.Regex.Matches(html, "<th [^>]*>([^<]*)</th>").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
+        encabezados.Should().Equal("#", "Placa", "Ciudad / OT", "Número", "Fecha del comparendo", "Fecha sistema", "Valor a pagar", "Cambio de estado", "Estado de pago", "Beneficio", "Tipo");
+        // Beneficio: descuento vigente, o «Sin beneficio» (ventana cerrada o pagado). Tipo: «Fotomulta» o «Comparendo físico».
+        var celdas = System.Text.RegularExpressions.Regex.Matches(html, "<td [^>]*>([^<]*)</td>").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
+        celdas.Should().Contain(["Descuento 50\u00a0%", "Descuento 25\u00a0%"]);
+        celdas.Count(c => c == "Sin beneficio").Should().Be(2, "ventana cerrada y pagado");
+        celdas.Should().Contain("Comparendo físico").And.Contain("Fotomulta");
+        celdas.Should().NotContain("Físico");
     }
 
     [Fact]
@@ -149,7 +174,7 @@ public sealed class ReporteCorreoTests
     public void Analisis_SinFilas_EsNeutro_YSinDescuentoCierraDistinto()
     {
         ReporteCorreo.Analisis([], 0).Should().Be("Análisis. No hay comparendos nuevos ni con cambio de estado en este periodo.");
-        ReporteCorreo.Analisis([Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8))], 1).Should().EndWith("Revise en FLIT los que siguen pendientes de pago.");
+        ReporteCorreo.Analisis([Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8))], 1).Should().EndWith("Actúe primero sobre lo pendiente de pago que todavía tiene descuento.", "la frase de cierre es siempre la de la épica");
     }
 
     [Fact]
