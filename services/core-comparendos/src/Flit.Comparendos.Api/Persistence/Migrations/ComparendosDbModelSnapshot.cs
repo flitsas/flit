@@ -923,6 +923,15 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("estado_pago");
 
+                    b.Property<string>("EtapaSimit")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("etapa_simit");
+
+                    b.Property<DateTimeOffset?>("EtapaSimitCambiadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("etapa_simit_cambiada_en");
+
                     b.Property<DateOnly?>("FechaCaducidad")
                         .HasColumnType("date")
                         .HasColumnName("fecha_caducidad");
@@ -996,6 +1005,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<bool?>("LiquidacionImpresa")
                         .HasColumnType("boolean")
                         .HasColumnName("liquidacion_impresa");
+
+                    b.Property<string>("ListaSimit")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("lista_simit");
 
                     b.Property<string>("MotivoInactivacion")
                         .HasMaxLength(40)
@@ -1708,6 +1722,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("conjunto_plantillas");
 
+                    b.Property<bool>("ConsultarResoluciones")
+                        .HasColumnType("boolean")
+                        .HasColumnName("consultar_resoluciones");
+
                     b.Property<string>("CorreoRespuesta")
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)")
@@ -1932,6 +1950,20 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("activa");
 
+                    b.Property<bool>("AdjuntarExcel")
+                        .HasColumnType("boolean")
+                        .HasColumnName("adjuntar_excel");
+
+                    b.Property<string>("Asunto")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("asunto");
+
+                    b.PrimitiveCollection<List<string>>("Cc")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("cc");
+
                     b.Property<Guid>("ConsultaId")
                         .HasColumnType("uuid")
                         .HasColumnName("consulta_id");
@@ -1943,6 +1975,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<Guid>("CreadoPor")
                         .HasColumnType("uuid")
                         .HasColumnName("creado_por");
+
+                    b.Property<string>("Cuerpo")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("cuerpo");
 
                     b.PrimitiveCollection<List<string>>("Destinatarios")
                         .IsRequired()
@@ -1956,6 +1993,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<int?>("DiaSemana")
                         .HasColumnType("integer")
                         .HasColumnName("dia_semana");
+
+                    b.PrimitiveCollection<List<int>>("DiasSemana")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("dias_semana");
 
                     b.Property<TimeOnly>("Hora")
                         .HasColumnType("time without time zone")
@@ -1978,6 +2020,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("UltimaEjecucion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ultima_ejecucion");
+
+                    b.Property<DateTimeOffset?>("UltimoCorte")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_corte");
 
                     b.Property<string>("UltimoResultado")
                         .HasMaxLength(300)
@@ -4358,9 +4404,17 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("estado_fuente");
 
+                    b.Property<DateOnly?>("FechaComparendo")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_comparendo");
+
                     b.Property<DateOnly?>("FechaResolucion")
                         .HasColumnType("date")
                         .HasColumnName("fecha_resolucion");
+
+                    b.Property<bool?>("Fotodeteccion")
+                        .HasColumnType("boolean")
+                        .HasColumnName("fotodeteccion");
 
                     b.Property<string>("IdResolucionFuente")
                         .HasMaxLength(60)
@@ -4376,6 +4430,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("nit_consultado");
 
+                    b.Property<string>("NombreInfractor")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("nombre_infractor");
+
                     b.Property<string>("Numero")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -4386,6 +4445,12 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("numero_comparendo");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
 
                     b.Property<string>("Secretaria")
                         .HasMaxLength(250)
@@ -4426,6 +4491,9 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.HasIndex("TenantId", "Numero")
                         .IsUnique()
                         .HasDatabaseName("ux_resolucion_tenant_numero");
+
+                    b.HasIndex("TenantId", "NumeroComparendo")
+                        .HasDatabaseName("ix_resolucion_tenant_id_numero_comparendo");
 
                     b.ToTable("resolucion", "comparendos", t =>
                         {

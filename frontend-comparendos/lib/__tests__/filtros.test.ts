@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aQuery, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, leerLista, quitarEtiqueta, VISTA_POR_DEFECTO, type FiltrosBandeja, type VistaBandeja } from "@/lib/filtros";
+import { aQuery, contarFiltros, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, leerLista, quitarEtiqueta, VISTA_POR_DEFECTO, type FiltrosBandeja, type VistaBandeja } from "@/lib/filtros";
 
 const f = (cambios: Partial<FiltrosBandeja>): FiltrosBandeja => ({ ...FILTROS_VACIOS, ...cambios });
 const textos = (x: FiltrosBandeja, nombres: Record<string, string> = {}) => etiquetasAplicadas(x, nombres).map((e) => e.texto);
@@ -28,7 +28,7 @@ describe("menú «Filtros» y etiquetas (HU #13868)", () => {
       textos(
         f({
           rapido: "Radar",
-          estadoLegal: ["Vencido"],
+          estadoLegal: ["Caducado"],
           organismos: ["o1"],
           negar: ["organismos"],
           placas: ["A", "B", "C"],
@@ -40,7 +40,7 @@ describe("menú «Filtros» y etiquetas (HU #13868)", () => {
       ),
     ).toEqual([
       "Radar de vencimientos (7 días hábiles)",
-      "Estado legal: Vencido",
+      "Plazo legal: Caducado",
       "Activos",
       "Organismo de tránsito no es Bogotá",
       "Placa es 3 valores",
@@ -76,7 +76,7 @@ describe("filtros de la bandeja en la URL (rediseño S1)", () => {
       negar: ["organismos"],
       imposicionDesde: "2026-01-01",
       imposicionHasta: "2026-02-01",
-      estadoLegal: ["Vencido"],
+      estadoLegal: ["Caducado"],
       pagado: "false",
       conDp: "true",
       resultadoDp: "Favorable",
@@ -102,7 +102,7 @@ describe("filtros de la bandeja en la URL (rediseño S1)", () => {
       ["rapido=RechazadosOt", { rapido: "RechazadosOt" }],
       ["rapido=Radar", { rapido: "Radar" }],
       ["sinGestion=true", { sinGestion: true }],
-      ["estadoLegal=Vencido", { estadoLegal: ["Vencido"] }],
+      ["estadoLegal=Caducado", { estadoLegal: ["Caducado"] }],
       ["cobroCoactivo=true", { cobroCoactivo: "true" }],
       ["juridico=CaducidadInmediata", { juridico: "CaducidadInmediata" }],
     ];
@@ -116,9 +116,9 @@ describe("filtros de la bandeja en la URL (rediseño S1)", () => {
 
   it("ignora lo que no reconoce sin romper la bandeja", () => {
     const { filtros, vista } = filtrosDeParams(
-      new URLSearchParams("rapido=Otro&pagado=quizas&estadoLegal=Vencido,Inventado&imposicionDesde=ayer&negar=nada&orden=hack&descendente=true&pagina=-2&tamano=999&activos=raro"),
+      new URLSearchParams("rapido=Otro&pagado=quizas&estadoLegal=Caducado,Inventado&imposicionDesde=ayer&negar=nada&orden=hack&descendente=true&pagina=-2&tamano=999&activos=raro"),
     );
-    expect(filtros).toEqual(f({ estadoLegal: ["Vencido"] }));
+    expect(filtros).toEqual(f({ estadoLegal: ["Caducado"] }));
     expect(vista).toEqual(VISTA_POR_DEFECTO);
   });
 });
@@ -205,5 +205,41 @@ describe("filtros que llegan desde Reportes y el Inicio (Epic #14971, HU #14977)
     const p = filtrosAParams(x);
     expect([...p.keys()]).toEqual(["mismoConductorQue"]);
     expect(etiquetasAplicadas(x)).toEqual([expect.objectContaining({ clave: "activos" }), { clave: "mismoConductorQue", texto: "Mismo conductor" }]);
+  });
+
+  it("Frente 7: ventana de descuento y etapa en SIMIT viajan a la API y a la URL, y se leen de vuelta", () => {
+    const x = f({ ventanaDescuento: ["Descuento50"], etapaSimit: ["Multa", "CobroCoactivo"] });
+    expect(aQuery(x)).toMatchObject({ ventanaDescuento: "Descuento50", etapaSimit: "Multa,CobroCoactivo" });
+    expect(aQuery(FILTROS_VACIOS).ventanaDescuento).toBeUndefined();
+    expect(filtrosDeParams(filtrosAParams(x)).filtros).toEqual(x);
+    expect(textos(x)).toEqual(expect.arrayContaining(["Ventana de descuento: Descuento 50%", "Etapa en SIMIT: Multa, Cobro coactivo"]));
+    expect(quitarEtiqueta(x, "ventanaDescuento")).toEqual({ ...x, ventanaDescuento: [] });
+    expect(quitarEtiqueta(x, "etapaSimit")).toEqual({ ...x, etapaSimit: [] });
+  });
+
+  it("Frente 7: lo que no es de los catálogos se ignora (enlace viejo o editado a mano)", () => {
+    const { filtros } = filtrosDeParams(new URLSearchParams("ventanaDescuento=Descuento50,Otra&etapaSimit=Multa,Inventada"));
+    expect(filtros.ventanaDescuento).toEqual(["Descuento50"]);
+    expect(filtros.etapaSimit).toEqual(["Multa"]);
+  });
+
+  it("Frente 7: la etapa en SIMIT cuenta como un filtro del menú; la ventana no (la eligen las tarjetas)", () => {
+    expect(contarFiltros(f({ etapaSimit: ["Multa"] }))).toBe(1);
+    expect(contarFiltros(f({ ventanaDescuento: ["Descuento25"] }))).toBe(0);
+  });
+
+  it("Frente 7: un enlace viejo con Vencido o En tiempo se ignora; Caducado, Prescrito y Sin notificación valen", () => {
+    expect(filtrosDeParams(new URLSearchParams("estadoLegal=Vencido")).filtros.estadoLegal).toEqual([]);
+    expect(filtrosDeParams(new URLSearchParams("estadoLegal=EnTiempo")).filtros.estadoLegal).toEqual([]);
+    expect(filtrosDeParams(new URLSearchParams("estadoLegal=Vencido,Caducado,EnTiempo,Prescrito")).filtros.estadoLegal).toEqual(["Caducado", "Prescrito"]);
+    // El reporte del gerente enlaza con SinNotificar: sin filtro abriría toda la bandeja.
+    expect(filtrosDeParams(new URLSearchParams("estadoLegal=SinNotificar&pagado=false")).filtros.estadoLegal).toEqual(["SinNotificar"]);
+  });
+
+  it("Frente 7: la etiqueta dice «Plazo legal» para Caducado/Prescrito y «Estado legal» para Sin notificación; nunca «Plazo legal: Vencido»", () => {
+    expect(textos(f({ estadoLegal: ["Caducado"] }))).toContain("Plazo legal: Caducado");
+    expect(textos(f({ estadoLegal: ["Caducado", "Prescrito"] }))).toContain("Plazo legal: Caducado, Prescrito");
+    expect(textos(f({ estadoLegal: ["SinNotificar"] }))).toContain("Estado legal: Sin notificación");
+    expect(textos(filtrosDeParams(new URLSearchParams("estadoLegal=Vencido")).filtros).join("|")).not.toMatch(/Vencido/);
   });
 });

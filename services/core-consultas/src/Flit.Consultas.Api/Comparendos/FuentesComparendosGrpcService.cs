@@ -9,7 +9,7 @@ namespace Flit.Consultas.Api.Comparendos;
 /// elige canal y proveedor; aquí se valida, se ejecuta y se mide el consumo (fuente «comparendos»). Separado de
 /// <c>ConsultarMultas</c> a propósito (decisión del 2026-10-13).
 /// </summary>
-internal sealed class FuentesComparendosGrpcService(IEnumerable<IProveedorComparendos> proveedores, ProveedorContratosRenting contratos, ConsumoRecorder consumo)
+internal sealed class FuentesComparendosGrpcService(IEnumerable<IProveedorComparendos> proveedores, IEnumerable<IProveedorResoluciones> proveedoresResoluciones, ProveedorContratosRenting contratos, ConsumoRecorder consumo)
     : FuentesComparendosService.FuentesComparendosServiceBase
 {
     public override Task<ListarProveedoresComparendosResponse> ListarProveedoresComparendos(ListarProveedoresComparendosRequest request, ServerCallContext context)
@@ -44,6 +44,22 @@ internal sealed class FuentesComparendosGrpcService(IEnumerable<IProveedorCompar
         return consumo.MedirAsync(context, "comparendos", () => proveedor.ConsultarAsync(request, context.CancellationToken), r =>
             (r.Proveedor, r.Parciales.Any(p => p.Resultado == ResultadoFuente.Error) ? "error"
                 : r.Parciales.All(p => p.Resultado == ResultadoFuente.ExitosaVacia) ? "vacia" : "con_datos", false));
+    }
+
+    public override Task<ConsultarResolucionesResponse> ConsultarResoluciones(ConsultarResolucionesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.NumeroDocumento))
+            throw Invalido("Se necesita el número de documento.");
+        if (string.IsNullOrWhiteSpace(request.TipoDocumento))
+            throw Invalido("Se necesita el tipo de documento.");
+        var proveedor = proveedoresResoluciones.FirstOrDefault(p => string.Equals(p.ClaveResoluciones, request.Proveedor, StringComparison.OrdinalIgnoreCase))
+            ?? throw new RpcException(new Status(StatusCode.FailedPrecondition, $"Proveedor desconocido: «{request.Proveedor}»."));
+        if (proveedor.NoConectado is { } motivo)
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, motivo));
+
+        return consumo.MedirAsync(context, "comparendos", () => proveedor.ConsultarResolucionesAsync(request, context.CancellationToken), r =>
+            (r.Proveedor, r.HasError ? "error" : r.Resoluciones.Count == 0 ? "vacia" : "con_datos", false));
     }
 
     public override Task<ConsultarContratoConductorResponse> ConsultarContratoConductor(ConsultarContratoConductorRequest request, ServerCallContext context)

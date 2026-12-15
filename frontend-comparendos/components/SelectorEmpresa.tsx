@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { InlineAlert } from "@flit/ui";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { EmpresaResumen } from "@/lib/tipos";
@@ -18,6 +18,7 @@ export function SelectorEmpresa({
   onCambio,
   etiquetaArriba = false,
   textoVacio = "Elige una empresa…",
+  onCargadas,
 }: {
   valor: string | null;
   onCambio: (id: string | null) => void;
@@ -28,6 +29,8 @@ export function SelectorEmpresa({
   etiquetaArriba?: boolean;
   /** Texto de la opción vacía (Reportes: «Todas las empresas»). */
   textoVacio?: string;
+  /** Avisa con las empresas cuando llegan (quien necesita el nombre de la elegida, no solo su id). */
+  onCargadas?: (empresas: EmpresaResumen[]) => void;
 }) {
   const empresas = useCarga("empresas", async (signal) => {
     try {
@@ -38,6 +41,10 @@ export function SelectorEmpresa({
     }
   });
   const [texto, setTexto] = useState(valor ?? "");
+  const lista = empresas.datos;
+  useEffect(() => {
+    if (lista) onCargadas?.(lista);
+  }, [lista, onCargadas]);
 
   if (etiquetaArriba && (empresas.estado === "loading" || empresas.datos)) {
     const cargando = empresas.estado === "loading";

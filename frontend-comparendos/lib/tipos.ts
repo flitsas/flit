@@ -8,6 +8,18 @@ export interface Pagina<T> {
   tamanoPagina: number;
 }
 
+export type EtapaSimit = "Comparendo" | "Multa" | "CobroCoactivo";
+export type ListaSimit = "Comparendos" | "Multas" | "Resoluciones";
+
+/** Frente 7: una resolución de SIMIT unida al comparendo (detalle). */
+export interface ResolucionDetalle {
+  numero: string;
+  fecha: string | null;
+  estado: string | null;
+  /** «simit» o «resoluciones»: de qué consulta salió. */
+  origen: string;
+}
+
 export interface FilaBandeja {
   id: string;
   numero: string;
@@ -42,6 +54,14 @@ export interface FilaBandeja {
   motivoInactivacion: string | null;
   enCobroCoactivo: boolean;
   esFotomulta: boolean;
+  /** Frente 7: en qué etapa está en SIMIT; null si la fuente no lo dice (municipal, OCR). */
+  etapaSimit?: EtapaSimit | null;
+  /** Frente 7: de qué lista de SIMIT vino la fila. */
+  listaSimit?: ListaSimit | null;
+  numeroResolucion?: string | null;
+  /** Frente 7: base de «Plazo legal» (yyyy-MM-dd). */
+  fechaCaducidad?: string | null;
+  fechaPrescripcion?: string | null;
   ultimoEventoEn: string;
   creadoEn: string;
 }
@@ -53,6 +73,8 @@ export interface Contadores {
   rechazadosOt: number;
   /** HU #13869: cuántos comparendos hay en cada estado legal con los demás filtros aplicados. */
   estadosLegales: Record<string, number>;
+  /** Frente 7: cuántos comparendos hay en cada ventana de descuento (nombres del enum VentanaDescuento). */
+  ventanasDescuento?: Record<string, number>;
 }
 
 export interface EmpresaResumen {
@@ -150,6 +172,11 @@ export interface DetalleComparendo {
     finDescuentoVigente: string | null;
     diasHabilesDescuento: number | null;
   };
+  /** Frente 7: etapa en SIMIT y sus resoluciones. */
+  etapaSimit?: EtapaSimit | null;
+  listaSimit?: ListaSimit | null;
+  numeroResolucion?: string | null;
+  resoluciones?: ResolucionDetalle[];
   plazos: { limiteGestion: string | null; limite50: string | null; limite25: string | null; caducidad: string | null; prescripcion: string | null };
   fuente: string;
   tipoIngreso: string;
@@ -402,6 +429,8 @@ export interface ConfiguracionEmpresa {
   tipoIntegracionConductor: string;
   conjuntoPlantillas: string;
   requiereRepresentanteLegal: boolean;
+  /** Frente 7: lectura y escritura donde hoy se editan los módulos de la empresa. Ausente hasta que el servidor lo mande. */
+  consultarResoluciones?: boolean;
   destinatariosReportes: string[];
   correosAlertaOperativa: string[];
   /** Con DV («900123456-8»); sale en el membrete de los documentos ({{empresa.nit}}). */

@@ -299,4 +299,24 @@ public sealed class VerifikSimitResultMapperTests
 
         result.Checks.Should().AllSatisfy(c => c.Status.Should().Be("unknown"));
     }
+
+    [Theory]
+    [InlineData("""{"x":1}""")]
+    [InlineData("\"texto\"")]
+    [InlineData("null")]
+    [InlineData("""[{"a":1},"b",3]""")]
+    [InlineData("12")]
+    public void Frente7_ComparendosYResolucionesConFormaInesperada_NoTumbanLaLecturaDeMultas(string forma)
+    {
+        // Frente 7: «comparendos» y «resoluciones» son JsonElement? y los lee core-consultas con tolerancia. Aquí solo se
+        // exige que cualquier forma deserialice y que las multas (lo que usa Trámites) se sigan leyendo igual.
+        var json = "{\"data\":{\"multas\":[{\"numeroComparendo\":\"1\",\"placa\":\"AAA111\",\"valorPagar\":100}],\"comparendos\":" + forma + ",\"resoluciones\":" + forma + "}}";
+
+        var r = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(json, Web)!;
+
+        r.Data!.Multas.Should().ContainSingle().Which.NumeroComparendo.Should().Be("1");
+        (r.Data.Comparendos is null || r.Data.Comparendos.Value.ValueKind is not System.Text.Json.JsonValueKind.Undefined).Should().BeTrue();
+        // null JSON: la propiedad Nullable queda sin valor o con Null, nunca excepción.
+        VerifikSimitResultMapper.Map(r).Should().NotBeNull();
+    }
 }

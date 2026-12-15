@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { etiquetaPlantilla } from "@/components/reportes/plataforma/tipos";
 import { TIPOS_AVISO } from "@/lib/avisos";
-import { TIPO_COMUNICACION, TIPO_PLANTILLA, EVENTO_TIMELINE, cambioContraventor, estadoProceso, nombreActor, textoParaGestora, textoSemaforo, tonoSemaforo, ultimoHito } from "@/lib/etiquetas";
+import { TIPO_COMUNICACION, TIPO_PLANTILLA, EVENTO_TIMELINE, cambioContraventor, estadoProceso, etapaSimit, nombreActor, plazoLegal, textoParaGestora, textoSemaforo, tonoSemaforo, ultimoHito } from "@/lib/etiquetas";
 import { aQuery, contarFiltros, FILTROS_VACIOS, resumenPagina } from "@/lib/filtros";
 
 describe("semáforo legal", () => {
@@ -105,5 +105,23 @@ describe("etiquetas del correo de evidencia", () => {
   });
   it("no es un aviso: el envío manual y masivo no lo ofrece", () => {
     expect(TIPOS_AVISO.map((t) => t.valor)).not.toContain("Evidencia");
+  });
+});
+
+describe("Frente 7: plazo legal de la bandeja", () => {
+  const fmt = (f: string) => `<${f}>`;
+  it("solo dice Caducado o Prescrito, con su fecha; en lo demás no hay nada", () => {
+    expect(plazoLegal("Caducado", "2026-11-03", "2029-11-03", fmt)).toEqual({ texto: "Caducado el <2026-11-03>", tono: "danger" });
+    expect(plazoLegal("Prescrito", "2026-11-03", "2029-11-03", fmt)).toEqual({ texto: "Prescrito el <2029-11-03>", tono: "info" });
+    for (const e of ["SinNotificar", "EnTiempo", "Vencido"]) expect(plazoLegal(e, "2026-11-03", "2029-11-03", fmt)).toBeNull();
+  });
+  it("sin fecha de la fuente dice solo el estado, sin inventarla", () => {
+    expect(plazoLegal("Caducado", null, null, fmt)?.texto).toBe("Caducado");
+    expect(plazoLegal("Prescrito", "2026-11-03", undefined, fmt)?.texto).toBe("Prescrito");
+  });
+  it("la etapa en SIMIT tiene texto para las tres y guion si no aplica", () => {
+    expect(etapaSimit("Multa").texto).toBe("Multa");
+    expect(etapaSimit("CobroCoactivo").texto).toBe("Cobro coactivo");
+    expect(etapaSimit(null).texto).toBe("—");
   });
 });

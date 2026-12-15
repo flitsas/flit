@@ -56,7 +56,11 @@ public sealed record ComparendoQueryRow(
     string EstadoConsultaContraventor,
     string? PagoTipo,
     decimal? PagoValor,
-    DateOnly? PagoFecha);
+    DateOnly? PagoFecha,
+    string? EtapaSimit = null,
+    string? NumeroResolucion = null,
+    DateOnly? FechaCambioEstado = null,
+    string? UltimoCambio = null);
 
 /// <summary>
 /// El resultado, con la misma forma que el de Trámites (<c>frontend/lib/api/queries.ts</c>, <c>QueryResult</c>).

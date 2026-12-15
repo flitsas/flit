@@ -11,6 +11,8 @@ export interface CapacidadesForm {
   tipoIntegracionConductor: string;
   conjuntoPlantillas: string;
   requiereRepresentanteLegal: boolean;
+  /** Frente 7: consulta las resoluciones de SIMIT de la empresa. Apagado de fábrica. */
+  consultarResoluciones: boolean;
 }
 
 /** El cuerpo de PUT /admin/empresas/{id}/capacidades a partir de la configuración leída. */
@@ -24,6 +26,7 @@ export function capacidadesDeConfiguracion(c: ConfiguracionEmpresa): Capacidades
     tipoIntegracionConductor: c.tipoIntegracionConductor,
     conjuntoPlantillas: c.conjuntoPlantillas,
     requiereRepresentanteLegal: c.requiereRepresentanteLegal,
+    consultarResoluciones: c.consultarResoluciones ?? false,
   };
 }
 

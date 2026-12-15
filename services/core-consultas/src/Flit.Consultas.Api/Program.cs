@@ -144,6 +144,7 @@ public static class Program
             c.Timeout = TimeSpan.FromSeconds(o.TimeoutSeconds);
         });
         builder.Services.AddScoped<Comparendos.IProveedorComparendos, Comparendos.ProveedorVerifikSimit>();
+        builder.Services.AddScoped<Comparendos.IProveedorResoluciones>(sp => (Comparendos.ProveedorVerifikSimit)sp.GetServices<Comparendos.IProveedorComparendos>().First(p => p is Comparendos.ProveedorVerifikSimit));
         // SmartCloud = los SOAP del SIMIT y la API municipal, con el contrato del BackCrudSmartCloud de V1 (HU #13465-#13467).
         var smartCloud = Comparendos.SmartCloudOpciones.Desde(builder.Configuration);
         // SMARTCLOUD_PROXY_URL: proxy solo para este cliente (en PDN, flit-egress de la 177; ver SmartCloudOpciones).

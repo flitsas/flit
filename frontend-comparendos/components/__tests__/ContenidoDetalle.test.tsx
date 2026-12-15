@@ -430,3 +430,71 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     await waitFor(() => expect(apiFetch.mock.calls.some(([r]) => String(r).endsWith("/cambios"))).toBe(true));
   });
 });
+
+describe("Frente 7: etapa en SIMIT y resoluciones en el detalle", () => {
+  const conEtapa = {
+    ...detalle,
+    etapaSimit: "Multa",
+    listaSimit: "Multas",
+    numeroResolucion: "R-2026-77",
+    resoluciones: [
+      { numero: "R-2026-77", fecha: "2026-11-24", estado: "Notificada", origen: "simit" },
+      { numero: "R-2026-90", fecha: null, estado: null, origen: "resoluciones" },
+    ],
+  };
+
+  it("la cabecera dice la etapa y el número de resolución; la sección lista las resoluciones sin nombrar proveedores", async () => {
+    apiFetch.mockImplementation((ruta: string) => (ruta === "/comparendos/c1" ? Promise.resolve(conEtapa) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta))));
+    montar();
+    const etapa = await screen.findByTestId("detalle-etapa-simit");
+    expect(etapa).toHaveTextContent("Multa");
+    expect(etapa).toHaveTextContent("Resolución R-2026-77");
+    const seccion = screen.getByTestId("detalle-resoluciones");
+    expect(seccion).toHaveTextContent("R-2026-90");
+    expect(seccion).toHaveTextContent("Con el comparendo");
+    expect(seccion).toHaveTextContent("Consulta de resoluciones");
+    expect(document.body.textContent).not.toMatch(/Verifik|SmartCloud|\bAPI\b/);
+    // Va después de la línea de tiempo y antes del contraventor, y la barra la ofrece.
+    expect(screen.getByTestId("detalle-timeline").compareDocumentPosition(seccion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(seccion.compareDocumentPosition(screen.getByTestId("detalle-contraventor")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId("detalle-barra")).getAllByText(/Resoluciones|Resol\./).length).toBeGreaterThan(0);
+  });
+
+  it("sin etapa ni resoluciones (municipal, OCR) no aparece nada de eso", async () => {
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    expect(screen.queryByTestId("detalle-etapa-simit")).toBeNull();
+    expect(screen.queryByTestId("detalle-resoluciones")).toBeNull();
+  });
+});
+
+describe("Frente 7: la cabecera del detalle ya no tiene semáforo", () => {
+  const con = (situacion: object, plazos: object = {}) => {
+    apiFetch.mockImplementation((ruta: string) =>
+      ruta === "/comparendos/c1" ? Promise.resolve({ ...detalle, situacion: { ...detalle.situacion, ...situacion }, plazos: { ...detalle.plazos, ...plazos } }) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta)),
+    );
+  };
+
+  it("en tiempo, próximo a vencer o vencido no dice «días hábiles», «Vence hoy» ni «Vencido»; sí el descuento y su fecha fin", async () => {
+    for (const [estado, dias] of [["EnTiempo", 9], ["EnTiempo", 0], ["Vencido", null]] as const) {
+      con({ estadoLegal: estado, diasHabilesRestantes: dias, proximoAVencer: dias === 0 });
+      const { unmount } = montar();
+      const cabecera = await screen.findByTestId("detalle-cabecera");
+      expect(cabecera).not.toHaveTextContent(/Vence hoy|Vencido|\d+ días? hábiles? restantes?/);
+      expect(cabecera).not.toHaveTextContent(/^.*En tiempo/);
+      expect(cabecera).toHaveTextContent("Descuento 50%");
+      expect(cabecera).toHaveTextContent("hasta 12 de dic de 2026");
+      unmount();
+    }
+  });
+
+  it("caducado o prescrito muestra «Caducado el …» / «Prescrito el …» con su fecha", async () => {
+    con({ estadoLegal: "Caducado", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { caducidad: "2026-11-03" });
+    const { unmount } = montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Caducado el 03 de nov de 2026");
+    unmount();
+    con({ estadoLegal: "Prescrito", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { prescripcion: "2029-11-03" });
+    montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Prescrito el 03 de nov de 2029");
+  });
+});
