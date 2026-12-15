@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Flit.Admin.Domain.Companies.Settings;
+using Flit.Infrastructure.Notifications.Routing;
 using Flit.Infrastructure.Notifications.Theme;
 using Flit.Infrastructure.Persistence;
 using Flit.Infrastructure.Persistence.Entities.Tramites;
+using Flit.Modules.Security.Application.Auth.Network;
 using Flit.Modules.Security.Domain.Auth;
 using Flit.Platform.Sdk;
 using Flit.Tramites.Domain.ProcedureMessages;
@@ -23,21 +26,31 @@ public readonly record struct ProcedureMessageDispatchSummary(
 /// (Épica #14775, HU 2.2, ADR-0091).
 /// <para>
 /// Toma despachos en estado <c>pendiente</c> o <c>fallido</c> con <c>next_attempt_at &lt;= now</c>
-/// y sin arriendo vigente (<c>lease_until</c>), nunca reintenta <c>omitido</c>, compone el correo
-/// con <see cref="ProcedureMessageEmailComposer"/> y envía vía <see cref="IEmailSender"/> con
-/// <see cref="PlatformTenants.Plataforma"/> (canal <c>flit_smtp</c>) y TODOS los correos en el
-/// encabezado <c>Para</c> (<c>ToEmail</c> + <c>AdditionalToEmails</c>).
+/// y sin arriendo vigente (<c>lease_until</c>), nunca reintenta <c>omitido</c> y compone el correo
+/// con <see cref="ProcedureMessageEmailComposer"/>. Ramifica por <c>recipient_side</c> (HU #15075/#15080, diseño §3.3):
 /// </para>
+/// <list type="bullet">
+/// <item>OT / SUPER_ADMIN (como siempre): <see cref="PlatformTenants.Plataforma"/>, tema FLIT, todos en <c>Para</c>
+/// (<c>ToEmail</c> + <c>AdditionalToEmails</c>) y enlace con <c>PublicBranding:PublicBaseUrl</c>.</item>
+/// <item>GESTOR: canal, tema y dominio de la empresa del trámite (mismo resolvedor que el correo de cambio de estado),
+/// <c>TenantId</c> del trámite, primer destinatario en <c>Para</c> y el resto en CCO (el canal Renting no garantiza
+/// <c>AdditionalToEmails</c>). Un solo envío por despacho: el reintento no duplica.</item>
+/// </list>
 /// <para><b>Ley 1581:</b> nunca se registran correos electrónicos ni el cuerpo del mensaje en logs.</para>
 /// </summary>
-public sealed partial class ProcedureMessageEmailDispatcher(
+internal sealed partial class ProcedureMessageEmailDispatcher(
     FlitDbContext db,
     IEmailSender emailSender,
+    Flit.Infrastructure.Notifications.Routing.INotificationChannelResolver channelResolver,
+    IEmailThemeResolver themeResolver,
+    Flit.Modules.Security.Application.Auth.Network.INetworkUrlBaseResolver urlBaseResolver,
     EmailThemePublicBrandingOptions branding,
     IOptions<ProcedureMessageEmailOptions> options,
     TimeProvider clock,
     ILogger<ProcedureMessageEmailDispatcher> logger)
 {
+    private const string PlatformThemeKind = "flit";
+
     public async Task<ProcedureMessageDispatchSummary> RunAsync(CancellationToken ct = default)
     {
         var opts = options.Value;
@@ -124,18 +137,24 @@ public sealed partial class ProcedureMessageEmailDispatcher(
             return SingleOutcome.Skipped;
         }
 
-        var (subject, html) = ProcedureMessageEmailComposer.Compose(emailContext, branding.PublicBaseUrl);
-        var message = new EmailMessage(
-            TenantId: PlatformTenants.Plataforma,
-            TemplateKey: ProcedureMessageEmailComposer.TemplateId,
-            ToEmail: recipients[0],
-            ToName: string.Empty,
-            Subject: subject,
-            HtmlBody: html)
+        EmailMessage message;
+        try
         {
-            AdditionalToEmails = recipients.Count > 1 ? recipients.Skip(1).ToList() : [],
-            ThemeKind = "flit",
-        };
+            message = string.Equals(emailContext.RecipientSide, ProcedureMessageAuthorSide.Gestor, StringComparison.Ordinal)
+                ? await BuildGestorMessageAsync(emailContext, recipients, ct).ConfigureAwait(false)
+                : BuildPlatformMessage(emailContext, recipients);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogDispatchException(logger, dispatch.Id, dispatch.MessageId, ex.GetType().Name);
+            var reasonCompose = $"{ProcedureMessageFailureReasons.ErrorEnvioSmtp}:{EmailSendOutcome.ProviderUnavailable}";
+            var attemptsCompose = dispatch.Attempts + 1;
+            var terminalCompose = attemptsCompose >= maxAttempts;
+            var at = clock.GetUtcNow();
+            await MarkFailedAsync(dispatch.Id, attemptsCompose, terminalCompose ? null : at.Add(ComputeBackoff(attemptsCompose)), reasonCompose, at, ct)
+                .ConfigureAwait(false);
+            return terminalCompose ? SingleOutcome.Failed : SingleOutcome.Retried;
+        }
 
         EmailSendResult sendResult;
         try
@@ -169,6 +188,88 @@ public sealed partial class ProcedureMessageEmailDispatcher(
         LogDispatchFailed(logger, dispatch.Id, dispatch.MessageId, nextAttempts, maxAttempts, sendResult.Outcome);
         return terminal ? SingleOutcome.Failed : SingleOutcome.Retried;
     }
+
+    /// <summary>OT y Super Admin: sin cambios salvo el <c>&amp;hilo=</c> del enlace (diseño §3.4).</summary>
+    private EmailMessage BuildPlatformMessage(ProcedureMessageEmailContext context, IReadOnlyList<string> recipients)
+    {
+        var (subject, html) = ProcedureMessageEmailComposer.Compose(context, branding.PublicBaseUrl, EmailTheme.Flit);
+        return new EmailMessage(
+            TenantId: PlatformTenants.Plataforma,
+            TemplateKey: ProcedureMessageEmailComposer.TemplateId,
+            ToEmail: recipients[0],
+            ToName: string.Empty,
+            Subject: subject,
+            HtmlBody: html)
+        {
+            AdditionalToEmails = recipients.Count > 1 ? recipients.Skip(1).ToList() : [],
+            ThemeKind = PlatformThemeKind,
+        };
+    }
+
+    /// <summary>
+    /// Lado gestor (D-marca): canal, tema y dominio de la empresa del trámite, como el correo de cambio de estado
+    /// (<c>ProcedureStateChangeEmailDispatchProcessor</c>). El canal Renting (TenantApi) nunca resuelve marca.
+    /// </summary>
+    private async Task<EmailMessage> BuildGestorMessageAsync(
+        ProcedureMessageEmailContext context,
+        IReadOnlyList<string> recipients,
+        CancellationToken ct)
+    {
+        var tenantId = context.TenantId;
+        var channel = await channelResolver.ResolveAsync(tenantId, ct).ConfigureAwait(false);
+        var isTenantApi = channel == NotificationChannel.TenantApi;
+        var theme = isTenantApi
+            ? EmailTheme.Flit
+            : await themeResolver.ResolveAsync(tenantId, ct).ConfigureAwait(false);
+        var linkBase = await ResolveGestorLinkBaseAsync(tenantId, ct).ConfigureAwait(false);
+
+        var (subject, html) = ProcedureMessageEmailComposer.Compose(context, linkBase, theme);
+        return new EmailMessage(
+            TenantId: tenantId,
+            TemplateKey: ProcedureMessageEmailComposer.TemplateId,
+            ToEmail: recipients[0],
+            ToName: string.Empty,
+            Subject: subject,
+            HtmlBody: html)
+        {
+            BccEmails = recipients.Count > 1 ? recipients.Skip(1).ToList() : [],
+            ThemeKind = isTenantApi ? null : theme.KindWireValue,
+            ThemeVersion = isTenantApi ? null : (theme.IsBrand ? theme.Version : null),
+            SenderDisplayName = theme.IsBrand ? theme.PlatformName : null,
+        };
+    }
+
+    /// <summary>
+    /// SP-14 — base del enlace del gestor solo desde configuración del servidor: dominio activo de la red de marca
+    /// blanca (debe ser https) o <c>PublicBranding:PublicBaseUrl</c>. Nunca de la petición. Vacío ⇒ correo sin enlace.
+    /// </summary>
+    private async Task<string> ResolveGestorLinkBaseAsync(Guid tenantId, CancellationToken ct)
+    {
+        var platformBase = branding.PublicBaseUrl ?? string.Empty;
+        var resolved = await urlBaseResolver.ForTenantAsync(tenantId, platformBase, ct).ConfigureAwait(false);
+        return Uri.TryCreate(resolved?.Trim(), UriKind.Absolute, out var uri)
+               && uri.Scheme == Uri.UriSchemeHttps
+               && !string.IsNullOrEmpty(uri.Host)
+            ? resolved!.Trim()
+            : platformBase;
+    }
+
+    /// <summary>
+    /// Hilo del mensaje deducido de (autor, destinatario): la tabla del diseño §3.1 es biyectiva.
+    /// Pendiente de integración con be1: cuando <c>ProcedureInstanceMessageRow.Thread</c> exista, se lee de la fila.
+    /// Una combinación fuera de la tabla (imposible por el CHECK de BD) devuelve <c>null</c>: el enlace sale sin
+    /// <c>hilo</c> y el compositor rechaza el autor desconocido dentro del manejo de fallo del despacho.
+    /// </summary>
+    internal static string? ThreadFor(string authorSide, string recipientSide) => (authorSide, recipientSide) switch
+    {
+        (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.SuperAdmin) => ProcedureMessageThread.OrganismoPlataforma,
+        (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Ot) => ProcedureMessageThread.OrganismoPlataforma,
+        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.Ot) => ProcedureMessageThread.GestorOrganismo,
+        (ProcedureMessageAuthorSide.Ot, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorOrganismo,
+        (ProcedureMessageAuthorSide.Gestor, ProcedureMessageAuthorSide.SuperAdmin) => ProcedureMessageThread.GestorPlataforma,
+        (ProcedureMessageAuthorSide.SuperAdmin, ProcedureMessageAuthorSide.Gestor) => ProcedureMessageThread.GestorPlataforma,
+        _ => null,
+    };
 
     private Task<(ProcedureMessageEmailDispatchRow Dispatch, ProcedureMessageEmailContext? Context, IReadOnlyList<string> Recipients)?> LoadDispatchPayloadAsync(
         Guid dispatchId,
@@ -206,6 +307,19 @@ public sealed partial class ProcedureMessageEmailDispatcher(
                     .ConfigureAwait(false)
                 : null;
 
+            // Entidad del autor (SP-13). Pendiente de integración con be1: leer author_entity_name de la fila.
+            var authorEntityName = messageRow.AuthorSide switch
+            {
+                ProcedureMessageAuthorSide.Gestor => await db.Tenants
+                    .AsNoTracking()
+                    .Where(t => t.Id == procedure.TenantId)
+                    .Select(t => t.LegalName)
+                    .FirstOrDefaultAsync(ct)
+                    .ConfigureAwait(false),
+                ProcedureMessageAuthorSide.Ot => officeName,
+                _ => null,
+            };
+
             var context = new ProcedureMessageEmailContext(
                 ProcedureInstanceId: procedure.Id,
                 TenantId: procedure.TenantId,
@@ -218,7 +332,9 @@ public sealed partial class ProcedureMessageEmailDispatcher(
                 AuthorDisplayName: messageRow.AuthorDisplayName,
                 RecipientSide: dispatch.RecipientSide,
                 MessageBody: messageRow.Body,
-                PublishedAtUtc: messageRow.CreatedAt);
+                PublishedAtUtc: messageRow.CreatedAt,
+                Thread: ThreadFor(messageRow.AuthorSide, dispatch.RecipientSide) ?? string.Empty,
+                AuthorEntityName: authorEntityName);
 
             return (dispatch, context, recipients);
         }, ct);

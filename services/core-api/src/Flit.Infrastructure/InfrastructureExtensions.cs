@@ -204,6 +204,10 @@ public static class InfrastructureExtensions
             configuration.GetSection(ProcedureMessages.ProcedureMessageEmailOptions.SectionName));
         services.AddScoped<ProcedureMessages.ProcedureMessageEmailDispatcher>();
         services.AddHostedService<ProcedureMessages.ProcedureMessageEmailDispatchProcessor>();
+        // HU #15075/#15080 (F#15070/F#15071) — lado destinatario y correos del despacho por hilo (gestor ↔ organismo/plataforma).
+        services.AddScoped<ProcedureMessages.ITenantContactEmailReader, ProcedureMessages.TenantProfileContactEmailReader>();
+        services.AddScoped<Flit.Tramites.Domain.ProcedureMessages.IProcedureMessageRecipientResolver,
+            ProcedureMessages.ProcedureMessageRecipientResolver>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
