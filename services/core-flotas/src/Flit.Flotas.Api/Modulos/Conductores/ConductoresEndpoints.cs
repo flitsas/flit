@@ -36,7 +36,7 @@ internal static class ConductoresEndpoints
         c.MapDelete("/{codigo}", RetirarAsync).RequirePermiso(Permisos.ConductoresGestionar).WithName("RetirarConductor");
     }
 
-    private static bool Pendiente(ComparendoDeFlota k) => string.Equals(k.Situacion, "Pendiente", StringComparison.OrdinalIgnoreCase);
+    private static bool Pendiente(ComparendoDeFlota k) => k.EsPendiente;
 
     /// <summary>Atribuye cada comparendo al conductor que tenía la placa el día de la infracción; si hay dos, el de inicio más reciente.</summary>
     private static async Task<List<(ComparendoDeFlota K, string? Conductor, bool PlacaConAsignaciones)>> AtribuirAsync(FlotasDb db, IFuenteDeComparendos fuente, CancellationToken ct)

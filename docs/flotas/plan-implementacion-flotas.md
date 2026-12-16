@@ -139,3 +139,25 @@ Decisiones del usuario:
   y documentación del Responsable. Tampoco el reporte anual en PDF del paso 20 ni el exporte `.xlsx` (aplazados con los demás exportes).
 - Verificado: `dotnet test` de core-flotas 100/100 con Postgres (códigos internos, atribución por fecha, nivel PESV, indicadores calculados,
   mediciones manuales, permisos y fuga entre empresas); `frontend-flotas` typecheck, lint, 19 pruebas y build.
+
+- **F5 (2026-12-16) — Integraciones, primera entrega, en la misma rama:**
+  - **Verificación de SOAT y técnico-mecánica en el RUNT (completa, sin cambio de contrato):** `POST /api/v1/flotas/flota/verificar` (hasta 100 placas,
+    permiso `flotas.flota.gestionar`) consulta `RuntIntempoService.ConsultarPorPlaca` de core-consultas y guarda solo las dos fechas (la más lejana de
+    SOAT y de revisión); lo que el RUNT dice del propietario se descarta en el adaptador (Ley 1581) y los logs no llevan placas. Con `ok` actualiza sin borrar
+    la fecha que el RUNT no trae y marca origen `plataforma`; `sin_datos` solo deja el resultado; ante un error no toca nada (reintentable). Apagada hasta
+    que se configure `FLOTAS_CONSULTAS_ADDRESS` (responde 409 `VERIFICACION_NO_DISPONIBLE`); `svc-flotas` ya tenía el scope `platform.consultas`.
+    `frontend-flotas`: botón «Verificar en el RUNT» en `/flota` (placas de la página).
+  - **Comparendos por placa (contrato nuevo, falta el servidor):** `ComparendosService.ListarComparendosPorPlacas` (aditivo; `buf lint` y `buf breaking`
+    limpios) con scope nuevo `platform.comparendos.placas` (audiencia `comparendos`, solo `svc-flotas`; registrado en `OidcDefaults`, `appsettings` de
+    core-api y la prueba de scopes de core-identity). Flotas ya trae el adaptador (`FuenteComparendosGrpc`, lotes de 500 placas, empresa en la metadata) y
+    `SenalesDeComparendos` (pendientes, valor pendiente y cobro coactivo del riesgo), apagados hasta configurar `FLOTAS_COMPARENDOS_ADDRESS`. Hasta que
+    core-comparendos implemente el rpc responde UNIMPLEMENTED y Flotas sigue sin comparendos (se registra el código gRPC).
+  - Verificado: `dotnet test` de core-flotas 115/115 con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
+    permisos y fuga entre empresas); `ServiceTokenAudienceTests` 34/34; `frontend-flotas` typecheck, lint y 19 pruebas.
+- **Pendiente de F5 (requiere al líder / otros equipos):**
+  1. Servidor de `ListarComparendosPorPlacas` en core-comparendos (filtrar por la empresa de la metadata; «pendiente» lo decide Comparendos).
+  2. Impuestos: rpc por placa (mora/cobro) para `SenalesDePlaca.ImpuestoMora|ImpuestoCobro`; hoy en cero.
+  3. Verificación nocturna: ejecutarla con flit-scheduler (ADR-0059) llamando al endpoint por empresa, en lotes y con pausas; hoy es manual.
+  4. Eventos (`asyncapi/flotas-events.v1.yaml`: vencimientos próximos, comparendo atribuido) y alertas por core-notificaciones (scope ya está en `svc-flotas`).
+  5. Enlaces cruzados desde Trámites/Comparendos/Impuestos/Diagnóstico a la ficha de la placa (`/activos/vehiculo/{placa}`), y gRPC de Trámites/Diagnóstico.
+  6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS` y `FLOTAS_COMPARENDOS_ADDRESS` en `flit-gitops` (ConfigMap) por ambiente.

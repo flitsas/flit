@@ -4,6 +4,7 @@ using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
+using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -52,10 +53,12 @@ public static class Program
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAutorizacionFlotas();
         builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddFuenteComparendos(builder.Configuration);
         builder.Services.TryAddScoped<IFuentesDeSenales, SinSenales>();
         builder.Services.AddScoped<CalculadoraRiesgo>();
         builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();
         builder.Services.AddScoped<ServicioRecobro>();
+        builder.Services.AddFuenteRunt(builder.Configuration);
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
         builder.Services.AddFlitGrpcServer();
@@ -112,6 +115,7 @@ public static class Program
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);
         PesvEndpoints.Map(api);
+        VerificacionEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

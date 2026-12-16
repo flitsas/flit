@@ -14,6 +14,7 @@ import {
   cargarResumen,
   listarVehiculos,
   quitarVehiculo,
+  verificarDocumentos,
   type EstadoDocumento,
   type FiltroDocumentos,
   type ListadoFlota,
@@ -64,6 +65,7 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [version, setVersion] = useState(0);
   const [modal, setModal] = useState<"alta" | "carga" | null>(null);
   const [editando, setEditando] = useState<VehiculoFlota | null>(null);
+  const [verificando, setVerificando] = useState(false);
 
   // La búsqueda espera a que se deje de escribir.
   useEffect(() => {
@@ -88,6 +90,22 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const estado: UiStatus = resultado?.clave !== clave ? "loading" : resultado.error ? "error" : (listado?.filas.length ?? 0) === 0 ? "empty" : "ready";
 
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
+
+  /** Verifica en el RUNT las placas que se ven en la página (hasta 50). */
+  const verificar = async () => {
+    const placas = (listado?.filas ?? []).map((v) => v.placa);
+    if (placas.length === 0) return;
+    setVerificando(true);
+    try {
+      const r = await verificarDocumentos(placas);
+      toast.show(`Verificadas en el RUNT: ${r.actualizados} actualizadas, ${r.sinDatos} sin datos${r.errores ? `, ${r.errores} con error (se pueden reintentar)` : ""}.`, r.errores ? "error" : "success");
+      recargar();
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : "No se pudo verificar en el RUNT.", "error");
+    } finally {
+      setVerificando(false);
+    }
+  };
 
   const quitar = async (v: VehiculoFlota) => {
     if (!window.confirm(`¿Quitar la placa ${v.placa} de la flota?`)) return;
@@ -132,6 +150,7 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
         acciones={
           puedeGestionar ? (
             <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => void verificar()} cargando={verificando} disabled={estado !== "ready"}>Verificar en el RUNT</Button>
               <Button variant="secondary" onClick={() => setModal("carga")}>Cargar vencimientos</Button>
               <Button onClick={() => setModal("alta")}>Agregar placas</Button>
             </div>

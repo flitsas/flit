@@ -6,6 +6,7 @@ using System.Text.Json;
 using Flit.Flotas.Api;
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Contratos;
+using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
@@ -41,6 +42,9 @@ public sealed class ApiDePrueba : IAsyncDisposable
 
     /// <summary>Comparendos que informa el producto Comparendos (doble de la fuente real, F5).</summary>
     public ComparendosDePrueba Comparendos { get; } = new();
+
+    /// <summary>RUNT que informa core-consultas (doble de la fuente real).</summary>
+    public RuntDePrueba Runt { get; } = new();
 
     /// <summary>Señales de comparendos e impuesto que informan los otros productos (doble de la fuente real, F5).</summary>
     public SenalesDePrueba Senales { get; } = new();
@@ -151,6 +155,7 @@ public sealed class ApiDePrueba : IAsyncDisposable
         b.Services.AddHttpClient(PlatformAuthenticationExtensions.JwksHttpClientName).ConfigurePrimaryHttpMessageHandler(() => new Jwks(_llave));
         b.Services.AddSingleton<IProductosHabilitados>(Productos);
         b.Services.AddSingleton<IFuenteDeComparendos>(Comparendos);
+        b.Services.AddSingleton<IFuenteRunt>(Runt);
         b.Services.AddSingleton<IFuentesDeSenales>(Senales);
     });
 
@@ -199,4 +204,22 @@ public sealed class SenalesDePrueba : IFuentesDeSenales
 
     public Task<IReadOnlyDictionary<string, SenalesDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, SenalesDePlaca>>(_porPlaca.Where(p => placas.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
+}
+
+/// <summary>Doble de la verificación en el RUNT: lo que la prueba diga de cada placa; una placa sin respuesta cargada falla como el proveedor caído.</summary>
+public sealed class RuntDePrueba : IFuenteRunt
+{
+    private readonly Dictionary<string, DocumentosRunt> _porPlaca = new(StringComparer.Ordinal);
+
+    public bool Disponible { get; set; } = true;
+
+    public int Consultas { get; private set; }
+
+    public void Poner(string placa, DocumentosRunt documentos) => _porPlaca[placa] = documentos;
+
+    public Task<DocumentosRunt> ConsultarAsync(string placa, CancellationToken ct)
+    {
+        Consultas++;
+        return Task.FromResult(_porPlaca.GetValueOrDefault(placa) ?? new DocumentosRunt(ResultadosVerificacion.Error, null, null));
+    }
 }

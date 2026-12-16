@@ -17,6 +17,8 @@
     <ProjectReference Include="..\Flit.Flotas.Grpc.Contracts\Flit.Flotas.Grpc.Contracts.csproj" />
     <!-- Suscripción por petición (ObtenerProductosHabilitados de Identidad). -->
     <ProjectReference Include="..\..\..\core-identity\src\Flit.Identidad.Grpc.Contracts\Flit.Identidad.Grpc.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\core-consultas\src\Flit.Consultas.Grpc.Contracts\Flit.Consultas.Grpc.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\core-comparendos\src\Flit.Comparendos.Grpc.Contracts\Flit.Comparendos.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

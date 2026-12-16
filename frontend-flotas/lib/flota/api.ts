@@ -86,3 +86,7 @@ export async function cargarVencimientosEnLotes(filas: FilaVencimiento[], agrega
   }
   return total;
 }
+
+export interface ResultadoVerificacion { ok: number; sinDatos: number; errores: number; actualizados: number; fueraDeFlota: number }
+/** Verifica en el RUNT (por core-consultas) el SOAT y la revisión de hasta 100 placas. */
+export const verificarDocumentos = (placas: string[]) => apiFetch<ResultadoVerificacion>("/flota/verificar", { method: "POST", body: { placas } });

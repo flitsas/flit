@@ -811,6 +811,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # Guard de suscripción: Identidad por gRPC. Vacía = ninguna compañía tiene Flotas (fail-closed).
       Flotas__Identidad__Address: ${FLOTAS_IDENTIDAD_ADDRESS:-http://core-identity:8083}
+      # Verificación de SOAT y técnico-mecánica en el RUNT por core-consultas (F5). Vacía = apagada: POST /flota/verificar responde 409.
+      Flotas__Consultas__Address: ${FLOTAS_CONSULTAS_ADDRESS:-}
+      # Comparendos de las placas de la flota por core-comparendos (F5). Vacía = apagada: Flotas sigue sin comparendos.
+      Flotas__Comparendos__Address: ${FLOTAS_COMPARENDOS_ADDRESS:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:${CORE_FLOTAS_PORT:-4038}/health/ready"]
       interval: 30s

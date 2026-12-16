@@ -62,6 +62,8 @@ public static class OidcDefaults
         ["platform.personanatural.caja"] = ServiceAudiences.PersonaNatural,
         // ADR-0094 (HU #14761, Épica #12553): métricas por NIT de comparendos para el dashboard de Trámites; las atiende core-comparendos (la usa core-api, svc-tramites).
         ["platform.comparendos.metricas"] = ServiceAudiences.Comparendos,
+        // ADR-0102 (F5): comparendos por placa para Flotas (riesgo, recobro, conductores, PESV); los atiende core-comparendos (solo svc-flotas).
+        ["platform.comparendos.placas"] = ServiceAudiences.Comparendos,
         // ADR-0094 (HU #14778, Épica #12553): el SuperAdmin de Trámites administra NITs y agenda de consultas de Comparendos; las atiende core-comparendos (la usa core-api, svc-tramites).
         ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
         // HU #14959 (D4, D5 y D8): ImpuestosService de core-impuestos, contactos de liquidación de la compañía (solo svc-diagnostico).

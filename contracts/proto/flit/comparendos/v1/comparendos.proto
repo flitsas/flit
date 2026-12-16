@@ -27,6 +27,38 @@ service ComparendosService {
   // Resoluciones de un NIT monitoreado de la empresa de la metadata, paginadas (HU #14758). Mismo criterio que la tarjeta: las que
   // la ingesta guardó con ese número base de NIT (haya o no una identificación monitoreada detrás). Mismos errores que el anterior.
   rpc ListarResolucionesPorNit(ListarResolucionesPorNitRequest) returns (ListarResolucionesPorNitResponse);
+
+  // Comparendos de una lista de placas, para Flotas (ADR-0102, F5): riesgo del activo, recobro por contrato, atribución a conductores y PESV.
+  // Autenticación propia: scope `platform.comparendos.placas` (solo svc-flotas); empresa en `x-flit-tenant-id`. Devuelve únicamente los de la
+  // empresa de la metadata: una placa que solo tiene comparendos de otra empresa responde vacía, nunca con sus datos. Mismo criterio que
+  // ListarMetricasPorNit (todos salvo los desaparecidos de la fuente). Solo lectura: idempotente.
+  // Hasta que core-comparendos lo implemente responde UNIMPLEMENTED y Flotas sigue sin comparendos (puerto IFuenteDeComparendos).
+  rpc ListarComparendosPorPlacas(ListarComparendosPorPlacasRequest) returns (ListarComparendosPorPlacasResponse);
+}
+
+message ListarComparendosPorPlacasRequest {
+  // Placas normalizadas (mayúsculas, sin espacios ni guiones), de 1 a 500; sin repetir. Fuera de rango: INVALID_ARGUMENT.
+  repeated string placas = 1;
+}
+
+message ListarComparendosPorPlacasResponse {
+  // Ordenados por placa y luego por fecha de imposición (más reciente primero) y número. Sin paginar: el tope de placas acota la respuesta.
+  repeated ComparendoPlaca comparendos = 1;
+}
+
+message ComparendoPlaca {
+  string numero = 1;
+  string placa = 2;
+  // Fecha de imposición "yyyy-MM-dd"; vacío si la fuente no la trae (Flotas no atribuye un comparendo sin fecha).
+  string fecha_imposicion = 3;
+  string codigo_infraccion = 4;
+  string descripcion_infraccion = 5;
+  // Estado que reporta la fuente (p. ej. "Cobro coactivo"); vacío si no hay.
+  string estado_juridico = 6;
+  // Valor total en pesos como decimal en texto ("1234567.00"); "0.00" si no hay.
+  string valor = 7;
+  // True si sigue por pagar (ni pagado ni prescrito). Lo decide Comparendos: Flotas no interpreta los estados de la fuente.
+  bool pendiente = 8;
 }
 
 message ObtenerResumenEmpresaRequest {}
