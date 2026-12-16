@@ -1,0 +1,26 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
+import { iconoComo } from "@flit/ui/iconoComo";
+
+export interface UsuarioShell extends ShellUser {
+  permissions: string[];
+  roles: string[];
+  isSuperAdmin: boolean;
+}
+
+/** Módulos del producto, en el dock. Cada entrada nombra el permiso que la muestra; la API vuelve a exigirlo. */
+export const NAV: NavCatalog = {
+  sections: [{ id: "flota", label: "Flota", icon: iconoComo("placa"), side: "left" }],
+  items: [{ key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" }],
+};
+
+/** Barra y dock de la suite para Flotas. */
+export function FlotasShell({ user, tramitesUrl, children }: { user: UsuarioShell; tramitesUrl: string; children: ReactNode }) {
+  return (
+    <SuiteShell productCode="flotas" productName="Flotas" nav={NAV} user={user} accountUrl={tramitesUrl} layout="app" dockDistribucion="equilibrada">
+      <div className="flex min-h-full flex-col gap-4 px-4 pt-6 text-flit-primary md:px-6">{children}</div>
+    </SuiteShell>
+  );
+}

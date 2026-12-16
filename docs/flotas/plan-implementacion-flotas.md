@@ -82,3 +82,15 @@ Decisiones del usuario:
 - Verificado: `dotnet test` de core-flotas (12/12 con Postgres), `ProductCodesTests` y `Flit.Modules.Platform.Tests`, integración de catálogo de
   productos (37/37), `frontend-flotas` (typecheck, lint, test, build), pruebas de despliegue. No se pudieron correr localmente las
   `Flit.Admin.Tests` de plataforma (requieren la base del entorno).
+
+- **F1 (2026-12-16) — Flota, en la misma rama:** `core-flotas` con entidad `Vehiculo` y tabla de auditoría (migración `F1_Flota_Vehiculos_Auditoria`),
+  filtro global por empresa y validación al guardar (ADR-0072), permisos `flotas.flota.ver|gestionar` y roles `usuario_flotas`/`admin_flotas`
+  en el manifiesto (registro al arrancar), `GET /sesion`, y bajo `/api/v1/flotas/flota`: `GET /resumen`, `GET /vehiculos` (q, doc, paginación),
+  `POST /vehiculos` (placas, ≤5.000), `DELETE /vehiculos/{id}`, `PUT /vehiculos/{id}/vencimientos` (fecha vacía borra) y `POST /vencimientos`
+  (≤2.000 filas, `agregar`, fecha vacía no borra). Lectura de placas y estados (`AVISO_DIAS=30`, día de Bogotá) portados de Kyverum con sus pruebas.
+  `frontend-flotas`: shell con dock, pantalla `/flota` (KPIs filtrables, búsqueda, tabla, alta de placas por texto/archivo, carga de
+  vencimientos por CSV con reconocimiento de columnas, edición y baja).
+- **Aplazado de F1:** exportes xlsx/PDF y carga desde `.xlsx` (hoy CSV/TXT); verificación automática de SOAT/RTM contra el RUNT (job sobre
+  core-consultas, ADR-0059) — necesita RPC nuevos de plataforma, que revisa el líder; llega en F5. Mientras, `documentos_origen` es siempre `empresa`.
+- Verificado: `dotnet test` de core-flotas 46/46 con Postgres (incluye fuga entre empresas, permisos y suscripción); `frontend-flotas`
+  typecheck, lint, 7 pruebas y build.
