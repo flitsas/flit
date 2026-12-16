@@ -4,6 +4,8 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Flit.Flotas.Api;
+using Flit.Flotas.Api.Modulos.Activos;
+using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
@@ -36,6 +38,12 @@ public sealed class ApiDePrueba : IAsyncDisposable
 
     /// <summary>Suscripción de prueba: toda compañía con Flotas activo salvo que la prueba la apague.</summary>
     public ProductosDePrueba Productos { get; } = new(todas: true);
+
+    /// <summary>Comparendos que informa el producto Comparendos (doble de la fuente real, F5).</summary>
+    public ComparendosDePrueba Comparendos { get; } = new();
+
+    /// <summary>Señales de comparendos e impuesto que informan los otros productos (doble de la fuente real, F5).</summary>
+    public SenalesDePrueba Senales { get; } = new();
 
     /// <summary>Motivo para omitir la prueba (sin Postgres en local); null si la API está arriba.</summary>
     public string? Omitir { get; private set; }
@@ -142,6 +150,8 @@ public sealed class ApiDePrueba : IAsyncDisposable
         b.Configuration.AddInMemoryCollection(Configuracion(BaseDeDatos));
         b.Services.AddHttpClient(PlatformAuthenticationExtensions.JwksHttpClientName).ConfigurePrimaryHttpMessageHandler(() => new Jwks(_llave));
         b.Services.AddSingleton<IProductosHabilitados>(Productos);
+        b.Services.AddSingleton<IFuenteDeComparendos>(Comparendos);
+        b.Services.AddSingleton<IFuentesDeSenales>(Senales);
     });
 
     private sealed class Jwks(RsaSecurityKey key) : HttpMessageHandler
@@ -164,4 +174,26 @@ public sealed class ProductosDePrueba(bool todas) : IProductosHabilitados
     public void Apagar(Guid empresa) => _apagadas.Add(empresa);
 
     public Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct) => Task.FromResult(todas && !_apagadas.Contains(tenant));
+}
+
+/// <summary>Doble de core-comparendos: los comparendos de las placas que la prueba le cargue.</summary>
+public sealed class ComparendosDePrueba : IFuenteDeComparendos
+{
+    private readonly List<ComparendoDeFlota> _lista = [];
+
+    public void Agregar(string numero, string placa, DateOnly fecha, decimal valor) => _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, "Pendiente"));
+
+    public Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ComparendoDeFlota>>([.. _lista.Where(k => placas.Contains(k.Placa))]);
+}
+
+/// <summary>Doble de las señales de otros productos: lo que la prueba diga de cada placa.</summary>
+public sealed class SenalesDePrueba : IFuentesDeSenales
+{
+    private readonly Dictionary<string, SenalesDePlaca> _porPlaca = new(StringComparer.Ordinal);
+
+    public void Poner(string placa, SenalesDePlaca senales) => _porPlaca[placa] = senales;
+
+    public Task<IReadOnlyDictionary<string, SenalesDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, SenalesDePlaca>>(_porPlaca.Where(p => placas.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
 }

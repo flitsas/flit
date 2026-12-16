@@ -1,6 +1,7 @@
 using Flit.Api.Telemetry;
 using Flit.Flotas.Api;
 using Flit.Flotas.Api.Modulos.Activos;
+using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -51,6 +52,8 @@ public static class Program
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddScoped<IFuentesDeSenales, SinSenales>();
         builder.Services.AddScoped<CalculadoraRiesgo>();
+        builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();
+        builder.Services.AddScoped<ServicioRecobro>();
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
         builder.Services.AddFlitGrpcServer();
@@ -100,10 +103,11 @@ public static class Program
         // API de negocio: autenticada y detrás del guard de suscripción. F0 solo expone el estado del producto; Flota, Activos,
         // Contratos, Conductores y PESV se montan aquí en las fases F1 a F4 (docs/flotas/plan-implementacion-flotas.md).
         var api = app.MapGroup(Prefijo).RequireAuthorization();
-        api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F2" }));
+        api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F3" }));
         SesionEndpoints.Map(api);
         FlotaEndpoints.Map(api);
         ActivosEndpoints.Map(api);
+        ContratosEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

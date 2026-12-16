@@ -1,3 +1,4 @@
+using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +14,12 @@ public sealed record ActivoConRiesgo(
     DateOnly? Soat,
     DateOnly? Rtm,
     Nivel Nivel,
-    IReadOnlyList<Motivo> Motivos);
+    IReadOnlyList<Motivo> Motivos,
+    int Pendientes,
+    decimal ValorPendiente,
+    int ImpuestoMora,
+    int Siniestros12,
+    string? Contrato);
 
 /// <summary>
 /// Reúne lo propio de Flotas (documentos, estado, siniestros de 12 meses) con las señales de otros productos
@@ -37,6 +43,11 @@ internal sealed class CalculadoraRiesgo(FlotasDb db, IFuentesDeSenales fuentes)
             .GroupBy(s => s.Placa)
             .Select(g => new { Placa = g.Key, Total = g.Count(), Graves = g.Count(x => graves.Contains(x.Tipo)) })
             .ToDictionaryAsync(x => x.Placa, StringComparer.Ordinal, ct).ConfigureAwait(false);
+        var usaContratos = await db.Contratos.AsNoTracking().AnyAsync(ct).ConfigureAwait(false);
+        var vigentes = usaContratos
+            ? (await db.Contratos.AsNoTracking().Where(c => c.Desde <= hoy && (c.Hasta == null || c.Hasta >= hoy) && (placa == null || c.Placa == placa)).ToListAsync(ct).ConfigureAwait(false))
+                .GroupBy(c => c.Placa, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.Desde).First().Referencia, StringComparer.Ordinal)
+            : [];
         var senales = await fuentes.ParaPlacasAsync([.. filas.Select(f => f.Placa)], ct).ConfigureAwait(false);
 
         return [.. filas.Select(f =>
@@ -47,8 +58,10 @@ internal sealed class CalculadoraRiesgo(FlotasDb db, IFuentesDeSenales fuentes)
             var (nivel, motivos) = RiesgoActivo.Calcular(new DatosRiesgo(
                 f.EstadoActivo, f.DocumentosResultado == "otro_propietario", f.SoatVence, f.RtmVence, hoy,
                 x.Pendientes, x.EnCobroCoactivo, x.ImpuestoMora, x.ImpuestoCobro,
-                s?.Total ?? 0, s?.Graves ?? 0, UsaContratos: false, ContratoVigente: false));
-            return new ActivoConRiesgo(f.Id, f.Placa, f.Marca, f.Linea, f.EstadoActivo, f.SoatVence, f.RtmVence, nivel, motivos);
+                s?.Total ?? 0, s?.Graves ?? 0, usaContratos, vigentes.ContainsKey(f.Placa)));
+            vigentes.TryGetValue(f.Placa, out var contrato);
+            return new ActivoConRiesgo(f.Id, f.Placa, f.Marca, f.Linea, f.EstadoActivo, f.SoatVence, f.RtmVence, nivel, motivos,
+                x.Pendientes, x.ValorPendiente, x.ImpuestoMora, s?.Total ?? 0, contrato);
         })];
     }
 }

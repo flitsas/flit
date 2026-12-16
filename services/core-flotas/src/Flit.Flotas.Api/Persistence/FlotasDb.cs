@@ -1,5 +1,6 @@
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Comun;
+using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Platform.Sdk.Messaging;
 using Flit.Platform.Sdk.Tenancy;
@@ -26,6 +27,10 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
     public DbSet<Mantenimiento> Mantenimientos => Set<Mantenimiento>();
 
     public DbSet<LecturaOdometro> Lecturas => Set<LecturaOdometro>();
+
+    public DbSet<Contrato> Contratos => Set<Contrato>();
+
+    public DbSet<Recobro> Recobros => Set<Recobro>();
 
     /// <summary>Empresa del token de la petición en curso; null si no hay (entonces el filtro no deja ver nada).</summary>
     public Guid? EmpresaActual => empresa.Current.TenantId;

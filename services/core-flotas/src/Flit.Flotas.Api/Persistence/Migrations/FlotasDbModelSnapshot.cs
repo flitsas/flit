@@ -262,6 +262,104 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Contratos.Contrato", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<DateOnly?>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<string>("Referencia")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("referencia");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Placa", "Desde")
+                        .HasDatabaseName("ix_contratos_empresa_placa");
+
+                    b.HasIndex("TenantId", "Placa", "Referencia")
+                        .IsUnique()
+                        .HasDatabaseName("ux_contratos_empresa_placa_referencia");
+
+                    b.ToTable("contratos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_contratos_fechas", "hasta IS NULL OR hasta >= desde");
+
+                            t.HasCheckConstraint("ck_contratos_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+
+                            t.HasCheckConstraint("ck_contratos_referencia", "length(referencia) BETWEEN 1 AND 40");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Contratos.Recobro", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Numero")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("numero");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nota");
+
+                    b.HasKey("TenantId", "Numero");
+
+                    b.ToTable("recobros", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_recobros_estado", "estado IN ('cobrado','recuperado','no_aplica')");
+
+                            t.HasCheckConstraint("ck_recobros_nota", "nota IS NULL OR length(nota) <= 300");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Flota.AuditoriaFlota", b =>
                 {
                     b.Property<Guid>("Id")
