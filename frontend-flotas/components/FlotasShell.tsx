@@ -16,6 +16,8 @@ export const NAV: NavCatalog = {
     { id: "flota", label: "Flota", icon: iconoComo("placa"), side: "left" },
     { id: "activos", label: "Activos", icon: iconoComo("escudo"), side: "left" },
     { id: "contratos", label: "Contratos", icon: iconoComo("documento"), side: "left" },
+    { id: "conductores", label: "Conductores", icon: iconoComo("placa"), side: "left" },
+    { id: "pesv", label: "PESV", icon: iconoComo("reportes"), side: "left" },
   ],
   items: [
     { key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" },
@@ -25,6 +27,10 @@ export const NAV: NavCatalog = {
     { key: "contratos", label: "Contratos", href: "/contratos", section: "contratos", icon: iconoComo("documento"), permission: "flotas.contratos.ver" },
     { key: "recobro", label: "Recobro", href: "/contratos/recobro", section: "contratos", icon: iconoComo("pago"), permission: "flotas.contratos.ver" },
     { key: "cumplimiento", label: "Cumplimiento", href: "/contratos/cumplimiento", section: "contratos", icon: iconoComo("reportes"), permission: "flotas.contratos.ver" },
+    { key: "conductores", label: "Conductores", href: "/conductores", section: "conductores", icon: iconoComo("placa"), permission: "flotas.conductores.ver" },
+    { key: "pesv", label: "Plan de seguridad vial", href: "/pesv", section: "pesv", icon: iconoComo("escudo"), permission: "flotas.pesv.ver" },
+    { key: "pesv-plan", label: "Metas y plan anual", href: "/pesv/plan", section: "pesv", icon: iconoComo("documento"), permission: "flotas.pesv.ver" },
+    { key: "pesv-indicadores", label: "Indicadores", href: "/pesv/indicadores", section: "pesv", icon: iconoComo("reportes"), permission: "flotas.pesv.ver" },
   ],
 };
 

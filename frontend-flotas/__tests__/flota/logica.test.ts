@@ -93,3 +93,52 @@ describe("contratos y recobro", () => {
     expect(PASOS_RECOBRO.recuperado).toEqual(["cobrado"]);
   });
 });
+
+import { categoriaDeCelda, codigoDeCelda, conductoresDeTabla } from "@/lib/flota/conductores";
+import { formatoIndicador, periodosDe } from "@/lib/flota/pesv";
+
+describe("conductores", () => {
+  it("solo acepta códigos internos, nunca nombres ni documentos", () => {
+    expect(codigoDeCelda(" c-014 ")).toBe("C-014");
+    expect(codigoDeCelda("7.0")).toBe("7");
+    expect(codigoDeCelda("1032456789")).toBeNull();
+    expect(codigoDeCelda("1.032.456")).toBeNull();
+    expect(codigoDeCelda("Juan Perez 1")).toBeNull();
+    expect(codigoDeCelda("JUAN")).toBeNull();
+    expect(categoriaDeCelda(" b 1 ")).toBe("B1");
+    expect(categoriaDeCelda("Z9")).toBeNull();
+  });
+
+  it("lee asignaciones y licencias por el título de las columnas y descarta lo que parece una persona", () => {
+    const x = conductoresDeTabla([
+      ["Placa", "Código conductor", "Fecha inicio", "Fecha fin", "Categoría licencia", "Vencimiento licencia"],
+      ["abc-123", "C-01", "2026-01-10", "", "B1", "2027-03-01"],
+      ["DEF456", "1032456789", "2026-01-10", "", "", ""],
+      ["GHI789", "C-02", "2026-05-01", "2026-04-01", "", ""],
+      ["JKL012", "C-03", "", "", "", ""],
+    ]);
+    expect(x.asignaciones).toEqual([{ placa: "ABC123", conductor: "C-01", desde: "2026-01-10", hasta: null }]);
+    expect(x.licencias).toEqual([{ conductor: "C-01", categoria: "B1", vence: "2027-03-01" }]);
+    expect(x.descartadas).toBe(1);
+    expect(x.finAntes).toBe(1);
+    expect(x.incompletas).toBe(1);
+  });
+
+  it("no carga nada si no encuentra la columna del código", () => {
+    const x = conductoresDeTabla([["Placa", "Nombre", "Cédula"], ["ABC123", "Ana", "123"]]);
+    expect(x.asignaciones).toEqual([]);
+    expect(x.columnas.conductor).toBeNull();
+  });
+});
+
+describe("pesv", () => {
+  it("da formato a cada unidad y los periodos de cada frecuencia", () => {
+    expect(formatoIndicador(null, "%")).toBe("Sin dato");
+    expect(formatoIndicador(80, "%")).toContain("80");
+    expect(formatoIndicador(1500000, "$")).toContain("1.500.000");
+    expect(periodosDe("anual")).toEqual([{ valor: "A", texto: "Año" }]);
+    expect(periodosDe("trimestral").map((p) => p.valor)).toEqual(["T1", "T2", "T3", "T4"]);
+    expect(periodosDe("mensual")).toHaveLength(12);
+    expect(periodosDe("mensual")[0]).toEqual({ valor: "M01", texto: "Enero" });
+  });
+});

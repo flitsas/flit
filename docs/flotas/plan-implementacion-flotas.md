@@ -122,3 +122,20 @@ Decisiones del usuario:
   valor, situación) y a Impuestos (mora/cobro por placa) es un cambio de contrato de plataforma.
 - Verificado: `dotnet test` de core-flotas 69/69 con Postgres (atribución por fecha, pasos de recobro, cumplimiento, indicadores, permisos y
   fuga entre empresas, con dobles de las fuentes); `frontend-flotas` typecheck, lint, 15 pruebas y build.
+
+- **F4 (2026-12-16) — Conductores y PESV, en la misma rama:** `core-flotas` suma `Conductor` (código interno de la empresa, categoría y vencimiento
+  de la licencia) y `Asignacion` (placa, conductor, desde, hasta), más `PesvConfig`, `PesvPaso`, `PesvMeta`, `PesvActividad`, `PesvMedicion` y
+  `PesvHallazgo` (migración `F4_Conductores_Pesv`), con permisos `flotas.conductores.ver|gestionar` y `flotas.pesv.ver|gestionar`. Sin personas: el
+  código del conductor no puede parecer un nombre ni un documento (cinco o más cifras seguidas se rechazan, en API y en la lectura del archivo) y
+  los responsables del PESV van por cargo. Bajo `/api/v1/flotas/conductores`: `resumen`, lista (por pendientes, vista por licencia), `{codigo}/comparendos`,
+  `carga` (asignaciones y licencias; vacío no borra) y `DELETE` (en cascada). Bajo `/pesv`: `tablero`, `indicadores`, `infracciones`, `PUT config`,
+  `PUT pasos`, metas, actividades, mediciones y hallazgos. El nivel (básico/estándar/avanzado) se calcula con la regla de la Res. 40595 de 2022;
+  los indicadores 1, 2, 4, 5, 10, 11 y 13 los calcula el sistema (siniestros, kilometraje por trimestre, metas, plan y auditoría) y los demás se
+  registran por periodo. La atribución comparendo→conductor es de Flotas (conductor vigente la fecha de la infracción); los comparendos llegan por
+  el mismo puerto `IFuenteDeComparendos` (hoy `SinComparendos`). `frontend-flotas`: `/conductores`, `/pesv` (24 pasos y configuración),
+  `/pesv/plan` (metas, plan anual, hallazgos) y `/pesv/indicadores` (incluye infracciones por código, literal k).
+- **No migrado de Kyverum en F4:** el *tenedor* cifrado (tipo, número y nombre del tenedor en leasing). Es dato personal de un tercero (Ley 1581)
+  y solo sirve para consultar portales de impuesto departamental, que es integración de F5; requiere decisión del líder sobre cifrado en reposo
+  y documentación del Responsable. Tampoco el reporte anual en PDF del paso 20 ni el exporte `.xlsx` (aplazados con los demás exportes).
+- Verificado: `dotnet test` de core-flotas 100/100 con Postgres (códigos internos, atribución por fecha, nivel PESV, indicadores calculados,
+  mediciones manuales, permisos y fuga entre empresas); `frontend-flotas` typecheck, lint, 19 pruebas y build.
