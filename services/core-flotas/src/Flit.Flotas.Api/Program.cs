@@ -1,5 +1,6 @@
 using Flit.Api.Telemetry;
 using Flit.Flotas.Api;
+using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
@@ -7,6 +8,7 @@ using Flit.Platform.Sdk.Grpc;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Flit.Flotas.Api;
 
@@ -44,10 +46,22 @@ public static class Program
         var connectionString = builder.Configuration.GetConnectionString("Servicio")!;
         builder.Services.AddDbContext<FlotasDb>(o => FlotasDb.Configure(o, connectionString));
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
-        builder.Services.AddAuthorization();
+        builder.Services.AddAutorizacionFlotas();
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddExceptionHandler<ManejadorReglas>();
+        builder.Services.AddProblemDetails();
         builder.Services.AddFlitGrpcServer();
         builder.Services.AddFlitOutbox<FlotasDb>(builder.Configuration);
         builder.Services.AddSuscripcionFlotas(builder.Configuration);
+        // Tokens de servicio de svc-flotas para registrar el manifiesto (mismo registro que hace el SDK para sus clientes gRPC).
+        builder.Services.Configure<PlatformServiceClientOptions>(builder.Configuration.GetSection(PlatformServiceClientOptions.SectionName));
+        builder.Services.AddHttpClient(ServiceTokenProvider.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.TryAddSingleton<ServiceTokenProvider>();
+        builder.Services.AddHttpClient(RegistroManifiesto.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
+        if (builder.Configuration.GetValue(RegistroManifiesto.RegistrarKey, true))
+        {
+            builder.Services.AddHostedService<RegistroManifiesto>();
+        }
 
         // h2c necesita un endpoint solo HTTP/2: se vuelven a declarar las URLs del REST (Kestrel ignora ASPNETCORE_URLS
         // cuando se declaran endpoints por código) y se suma el del gRPC.
@@ -67,6 +81,7 @@ public static class Program
         });
 
         var app = builder.Build();
+        app.UseExceptionHandler();
         app.UseFlitCorrelationId();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -82,7 +97,9 @@ public static class Program
         // API de negocio: autenticada y detrás del guard de suscripción. F0 solo expone el estado del producto; Flota, Activos,
         // Contratos, Conductores y PESV se montan aquí en las fases F1 a F4 (docs/flotas/plan-implementacion-flotas.md).
         var api = app.MapGroup(Prefijo).RequireAuthorization();
-        api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F0" }));
+        api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F1" }));
+        SesionEndpoints.Map(api);
+        FlotaEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

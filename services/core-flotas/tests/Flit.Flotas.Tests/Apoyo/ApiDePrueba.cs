@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Flit.Flotas.Api;
+using Flit.Flotas.Api.Persistence;
+using Flit.Flotas.Api.Plataforma;
+using Flit.Platform.Sdk.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+
+namespace Flit.Flotas.Tests.Apoyo;
+
+/// <summary>
+/// La API de Flotas de verdad (<c>Program.Build</c>) con tokens de producto firmados con una llave propia servida como JWKS. Con
+/// base: una base efímera en el Postgres de <c>ConnectionStrings__Core</c>, migrada como al arrancar; sin Postgres se omite en
+/// local y falla en CI. La suscripción es un doble que la prueba enciende o apaga (por defecto, todas las compañías la tienen).
+/// </summary>
+public sealed class ApiDePrueba : IAsyncDisposable
+{
+    public const string Issuer = "https://hub.prueba/";
+    public const int GrpcPort = 5995;
+
+    private readonly RsaSecurityKey _llave = new(RSA.Create(2048)) { KeyId = "prueba-flotas" };
+    private bool _baseCreada;
+
+    private ApiDePrueba(string baseDeDatos) => BaseDeDatos = baseDeDatos;
+
+    /// <summary>Suscripción de prueba: toda compañía con Flotas activo salvo que la prueba la apague.</summary>
+    public ProductosDePrueba Productos { get; } = new(todas: true);
+
+    /// <summary>Motivo para omitir la prueba (sin Postgres en local); null si la API está arriba.</summary>
+    public string? Omitir { get; private set; }
+
+    public WebApplication App { get; private set; } = null!;
+
+    public string BaseDeDatos { get; }
+
+    public static async Task<ApiDePrueba> ConBaseAsync()
+    {
+        var enCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+        var server = Environment.GetEnvironmentVariable("ConnectionStrings__Core");
+        if (server is null && enCi)
+            throw new InvalidOperationException("CI=true sin ConnectionStrings__Core: en CI las pruebas con base no se omiten.");
+        server ??= $"Host=127.0.0.1;Port=5432;Username={Environment.UserName}";
+        var api = new ApiDePrueba(new NpgsqlConnectionStringBuilder(server) { Database = $"flit_flo_{Guid.NewGuid():N}"[..30] }.ConnectionString);
+        try
+        {
+            await using var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(server) { Database = "postgres" }.ConnectionString);
+            await admin.OpenAsync();
+            await using var crear = new NpgsqlCommand($"CREATE DATABASE \"{new NpgsqlConnectionStringBuilder(api.BaseDeDatos).Database}\"", admin);
+            await crear.ExecuteNonQueryAsync();
+            api._baseCreada = true;
+        }
+        catch (NpgsqlException ex) when (!enCi)
+        {
+            api.Omitir = $"Postgres no alcanzable: {ex.Message}";
+            return api;
+        }
+
+        api.App = api.Construir();
+        await Program.MigrateAsync(api.App);
+        await api.App.StartAsync();
+        return api;
+    }
+
+    public static Dictionary<string, string?> Configuracion(string baseDeDatos) => new()
+    {
+        ["ConnectionStrings:Servicio"] = baseDeDatos,
+        ["Servicio:MigrateOnStartup"] = "true",
+        ["Platform:ServiceClient:ClientSecret"] = "secreto-de-prueba",
+        ["Platform:ServiceClient:TokenEndpoint"] = "http://core-identity/connect/token",
+        ["Platform:Auth:JwksUri"] = "http://core-identity/.well-known/jwks.json",
+        ["Platform:Auth:Issuers:0"] = Issuer,
+        ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
+        [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["Flotas:Plataforma:RegistrarManifiesto"] = "false",
+    };
+
+    public HttpClient Anonimo() => App.GetTestClient();
+
+    public HttpClient Cliente(string token)
+    {
+        var client = App.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    /// <summary>Token de producto firmado con la llave del JWKS de prueba: permisos como arreglo JSON y un <c>role_code</c> por rol.</summary>
+    public string Token(Guid? empresa = null, IReadOnlyList<string>? permisos = null, string audiencia = ServicioSettings.Codigo, bool superAdmin = false)
+    {
+        var claims = new List<Claim>
+        {
+            new("sub", Guid.NewGuid().ToString()),
+            new("email", "operador@empresa.test"),
+            new("tenant_id", (empresa ?? Guid.NewGuid()).ToString()),
+            new("company_name", "Empresa de prueba"),
+            new("permissions", JsonSerializer.Serialize(permisos ?? []), JsonClaimValueTypes.JsonArray),
+            new("role_code", "admin_flotas"),
+        };
+        if (superAdmin)
+            claims.Add(new Claim("role_code", "SuperAdmin"));
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = Issuer,
+            Audience = audiencia,
+            Subject = new ClaimsIdentity(claims),
+            Expires = DateTime.UtcNow.AddMinutes(30),
+            SigningCredentials = new SigningCredentials(_llave, SecurityAlgorithms.RsaSha256),
+        });
+    }
+
+    /// <summary>Contexto de la base efímera con la empresa fijada, para sembrar y leer filas de una compañía.</summary>
+    public FlotasDb Contexto(Guid? empresa) =>
+        new(new DbContextOptionsBuilder<FlotasDb>().UseNpgsql(BaseDeDatos).Options, new EmpresaDePrueba(empresa));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (App is not null)
+            await App.DisposeAsync();
+        if (!_baseCreada)
+            return;
+
+        NpgsqlConnection.ClearAllPools();
+        await using var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(BaseDeDatos) { Database = "postgres" }.ConnectionString);
+        await admin.OpenAsync();
+        await using var borrar = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{new NpgsqlConnectionStringBuilder(BaseDeDatos).Database}\" WITH (FORCE)", admin);
+        await borrar.ExecuteNonQueryAsync();
+    }
+
+    private WebApplication Construir() => Program.Build([], b =>
+    {
+        b.WebHost.UseTestServer();
+        b.Configuration.AddInMemoryCollection(Configuracion(BaseDeDatos));
+        b.Services.AddHttpClient(PlatformAuthenticationExtensions.JwksHttpClientName).ConfigurePrimaryHttpMessageHandler(() => new Jwks(_llave));
+        b.Services.AddSingleton<IProductosHabilitados>(Productos);
+    });
+
+    private sealed class Jwks(RsaSecurityKey key) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var jwk = JsonWebKeyConverter.ConvertFromRSASecurityKey(new RsaSecurityKey(key.Rsa.ExportParameters(false)) { KeyId = key.KeyId });
+            jwk.Use = "sig";
+            jwk.Alg = SecurityAlgorithms.RsaSha256;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { keys = new[] { jwk } })) });
+        }
+    }
+}
+
+/// <summary>Doble de la suscripción: por defecto toda compañía tiene Flotas activo; <see cref="Apagar"/> suspende una.</summary>
+public sealed class ProductosDePrueba(bool todas) : IProductosHabilitados
+{
+    private readonly HashSet<Guid> _apagadas = [];
+
+    public void Apagar(Guid empresa) => _apagadas.Add(empresa);
+
+    public Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct) => Task.FromResult(todas && !_apagadas.Contains(tenant));
+}

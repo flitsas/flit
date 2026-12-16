@@ -59,7 +59,7 @@ public sealed class ServicioHostTests : IAsyncLifetime
         if (_skip is null)
         {
             NpgsqlConnection.ClearAllPools();
-            await using var db = new FlotasDb(new DbContextOptionsBuilder<FlotasDb>().UseNpgsql(_database).Options);
+            await using var db = new FlotasDb(new DbContextOptionsBuilder<FlotasDb>().UseNpgsql(_database).Options, new Apoyo.EmpresaDePrueba());
             await db.Database.EnsureDeletedAsync();
         }
     }

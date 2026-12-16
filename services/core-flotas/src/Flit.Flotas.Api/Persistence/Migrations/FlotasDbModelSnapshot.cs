@@ -23,6 +23,114 @@ namespace Flit.Flotas.Api.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Flota.AuditoriaFlota", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Accion")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("accion");
+
+                    b.Property<string>("Detalle")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("detalle");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Fecha")
+                        .HasDatabaseName("ix_auditoria_empresa_fecha");
+
+                    b.ToTable("auditoria", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Flota.Vehiculo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<DateTimeOffset?>("DocumentosAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("documentos_at");
+
+                    b.Property<string>("DocumentosOrigen")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("documentos_origen");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<DateOnly?>("RtmVence")
+                        .HasColumnType("date")
+                        .HasColumnName("rtm_vence");
+
+                    b.Property<DateOnly?>("SoatVence")
+                        .HasColumnType("date")
+                        .HasColumnName("soat_vence");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Placa")
+                        .IsUnique()
+                        .HasDatabaseName("ux_vehiculos_empresa_placa");
+
+                    b.HasIndex("TenantId", "RtmVence")
+                        .HasDatabaseName("ix_vehiculos_empresa_rtm");
+
+                    b.HasIndex("TenantId", "SoatVence")
+                        .HasDatabaseName("ix_vehiculos_empresa_soat");
+
+                    b.ToTable("vehiculos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_vehiculos_documentos_origen", "documentos_origen IS NULL OR documentos_origen IN ('empresa','plataforma')");
+
+                            t.HasCheckConstraint("ck_vehiculos_origen", "origen IN ('manual','nit')");
+
+                            t.HasCheckConstraint("ck_vehiculos_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")
