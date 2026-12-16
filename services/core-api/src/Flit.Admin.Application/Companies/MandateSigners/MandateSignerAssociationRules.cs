@@ -9,9 +9,12 @@ namespace Flit.Admin.Application.Companies.MandateSigners;
 /// <c>CreateMandateSignerHandler</c> / <c>UpdateMandateSignerHandler</c>.
 ///
 /// <list type="bullet">
-///   <item>Admin de Compañía (origen <c>compania</c>): solo sus hijas directas activas; una que no lo sea se
-///   rechaza con <see cref="AssociatedCompanyOutOfScopeException"/> (403) y NO se guarda nada.</item>
-///   <item>OT / Super Admin: cualquier compañía gestora activa, y además RF33: debe operar en el organismo
+///   <item>Ficha de la compañía (origen <c>compania</c>, o <c>super_admin</c> con
+///   <c>limitarAsociadasAHijas</c>): solo las hijas directas activas de esa ficha; una que no lo sea se
+///   rechaza con <see cref="AssociatedCompanyOutOfScopeException"/> (403) y NO se guarda nada. El origen
+///   que se persiste no cambia.</item>
+///   <item>Ruta del organismo (origen <c>organismo</c> o <c>super_admin</c> sin ese límite): cualquier
+///   compañía gestora activa, y además RF33: debe operar en el organismo
 ///   (lista efectiva de red, <see cref="OtCompanyVisibility.WholeNetwork"/>), sin exigir trámites previos.</item>
 ///   <item>Para todos: la compañía propia del mandatario, una inactiva o un id inexistente dan 422 con el motivo
 ///   por elemento.</item>
@@ -44,7 +47,8 @@ public static class MandateSignerAssociationRules
         IReadOnlyList<Guid> ownerCompanyTenantIds,
         IReadOnlyCollection<Guid> mandatarioOfficeIds,
         string configuredByScope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool limitarAsociadasAHijas = false)
     {
         var errors = new List<MandateSignerValidationError>();
         if (service is null || officeCompanies is null)
@@ -71,8 +75,11 @@ public static class MandateSignerAssociationRules
             return errors;
         }
 
-        var porCompania = string.Equals(configuredByScope, OrigenCompania, StringComparison.Ordinal);
-        Guid? scope = porCompania && ownerCompanyTenantIds.Count > 0 ? ownerCompanyTenantIds[0] : null;
+        // La ficha (Admin de Compañía o Super Admin) limita a las hijas. El origen guardado no decide el alcance:
+        // en la ruta del organismo el Super Admin también queda como super_admin y sigue viendo el catálogo.
+        var porFicha = limitarAsociadasAHijas
+            || string.Equals(configuredByScope, OrigenCompania, StringComparison.Ordinal);
+        Guid? scope = porFicha && ownerCompanyTenantIds.Count > 0 ? ownerCompanyTenantIds[0] : null;
 
         var rechazos = await service
             .RejectionsAsync(scope, ownerCompanyTenantIds, candidates, cancellationToken)
@@ -89,7 +96,7 @@ public static class MandateSignerAssociationRules
             errors.Add(new MandateSignerValidationError(Field, MessageFor(motivo), id.ToString()));
         }
 
-        if (!porCompania)
+        if (!porFicha)
         {
             await AddOperaEnOrganismoErrorsAsync(errors, reader, officeCompanies, rechazos.Keys.ToHashSet(), cancellationToken)
                 .ConfigureAwait(false);

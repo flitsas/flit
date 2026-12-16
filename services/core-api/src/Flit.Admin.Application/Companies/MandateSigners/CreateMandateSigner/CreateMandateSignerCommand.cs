@@ -66,6 +66,12 @@ public sealed class CreateMandateSignerCommand
     /// </summary>
     public string ConfiguredByScope { get; init; } = "organismo";
 
+    /// <summary>
+    /// HU #15112 — verdadero solo en la ficha de la compañía. Las asociadas se validan contra las hijas
+    /// directas de la compañía propietaria. No cambia el origen que se persiste.
+    /// </summary>
+    public bool LimitarAsociadasAHijas { get; init; }
+
     public Guid? CreatedBy { get; init; }
     public Guid? CorrelationId { get; init; }
 
