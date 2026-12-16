@@ -1,0 +1,71 @@
+# Plan: nuevo producto «Flotas» en la suite FLIT
+
+## Context
+FLIT es una suite de productos separados (hub + frontend-X Next.js + core-X .NET con esquema Postgres propio). Se quiere sumar **Flotas**, que migra los módulos `/flota` y `/activos` de la rama `feature/kyverum-comparendos` (subcarpeta `kyverum-comparendos/`, app Node/tRPC/React con SQL crudo) y que **se apoye en Trámites, Diagnóstico, Impuestos y Comparendos** en vez de duplicar su información (en Kyverum todo vivía en una sola base: `cartera`, `impuestos`, etc.).
+
+Decisiones del usuario:
+- **Dueño del vehículo/placa**: Flotas (esquema `flotas` propio). Consume a los otros productos por gRPC/RabbitMQ; nunca lee sus tablas (ADR-0064).
+- **Alcance**: todo, incluido PESV, conductores y contratos/recobro — entregado por **fases** (abajo).
+- **Rama**: `feature/suite-flotas-jcopete-20261215`, desde `develop`.
+
+## Paso 0 (primero al aprobar): crear la rama
+`git fetch origin develop && git switch -c feature/suite-flotas-jcopete-20261215 origin/develop` (el árbol local está limpio). Primer commit: este plan en `docs/flotas/plan-implementacion-flotas.md` + ADR «Propuesto» (siguiente número tras ADR-0101: `ADR-0102-flotas-producto-propio-vehiculo-dueno.md`; solo un humano lo acepta).
+
+## Qué hay que migrar (Kyverum)
+- **Flota** (`pages/Flota.tsx`, `pages/flota/Vencimientos.tsx`; router `flota` y `vencimientos`): alta de placas por archivo/texto (lotes 4.000, tope 5.000), quitar, vista vehículos con SOAT/RTM, carga/edición de vencimientos, KPIs, exportes xlsx/PDF.
+- **Activos** (`pages/Activos.tsx`, `pages/activos/*`; routers `activos`, `hojaVida`): riesgo por vehículo, indicadores de gerencia, cumplimiento por contrato, siniestros, mantenimiento, conciliación (`por_conciliar/por_aclarar/fuera`), cargas masivas (datos/siniestros/mantenimientos), ficha del vehículo con odómetro.
+- **Vecinos (fases posteriores)**: `conductores`, `pesv` (24 pasos, 13 indicadores, Res. 40595/2022), `contratos`/`recobros`, tablero de tareas.
+- Tablas Kyverum: `vehiculos` (+ columnas de 0009/0021/0030/0039), `siniestros`, `mantenimientos`, `lecturas_odometro`, `contratos`, `recobros`, `conductores`, `asignaciones`, `pesv_*`; auditoría `audit_log`.
+- Lógica pura reusable (portar a TS en el front y a C# en el back con las mismas pruebas): `shared/{activos,vencimientos,placas,habiles,recomendacion,pesv,conductores}.ts` (~650 líneas). Hay fixtures compartidos de identificadores en `contracts/fixtures/validacion/identificadores-vehiculo.json` y `PlacaNormalizer` de Trámites: **reusar para placas**, no reescribir `shared/placas.ts`.
+
+## Arquitectura destino (según `docs/suite/servicio-nuevo.md`)
+- `services/core-flotas/` generado con `dotnet new flit-servicio -n Flotas -o core-flotas` desde `services/core-plantilla` (SDK de plataforma, outbox/inbox, `/health`, gRPC health). Esquema `flotas`, usuario `flit_flotas`. Aislamiento por tenant con filtro global EF `IEntidadDeEmpresa` + `TenantFilter` (patrón de `core-diagnostico/.../Modulos/Comun/TenantFilter.cs`, ADR-0072) y prueba de fuga por endpoint.
+- `frontend-flotas/` (Next.js 16) clonando el patrón de `frontend-impuestos`/`frontend-diagnostico`: `middleware.ts` con `claimsTokenFromCookieHeader(…, "flotas")`, `app/auth`, `app/api` (BFF), `healthz`, `403`, `@flit/{ui,brand,auth,shell}`, prueba de independencia.
+- Rutas front: `/flota` (+`/vencimientos`), `/activos` (+`/vehiculo/[placa]`, cargas, conciliación), luego `/conductores`, `/pesv`, `/contratos`.
+- Puertos (confirmar con el líder, registrar en `docs/despliegue-y-puertos.md` §2.d): API 4038/5038/6038, web 4036/5036/6036, gRPC 8091 (siguientes libres tras IRUC).
+
+## Cómo interactúa con los otros productos
+| Necesidad de Flotas | Fuente | Mecanismo |
+|---|---|---|
+| Comparendos pendientes/cobro coactivo por placa (riesgo, costo 12 m, recobro) | core-comparendos | gRPC nuevo `ListarComparendosPorPlacas` (ya hay precedente `ListarMetricasPorNit`, ADR-0094) + evento de cambio |
+| Impuesto vehicular por placa/vigencia | core-impuestos | gRPC (ADR-0093/0098) |
+| SOAT/RTM/datos de matrícula, propietario | core-consultas (RUNT) | gRPC `consultas.proto` o bus (ADR-0065/0075) — reemplaza `documentosVehiculo.ts` y el cron `verificar-documentos.ts` |
+| Dictamen/estado vehicular | core-diagnostico | gRPC/evento (ADR-0079) |
+| Trámites en curso/historial de la placa | core-api (Trámites) | gRPC (ver `docs/PLACA-historial-operativo.md`) |
+| Alertas/correos de vencimiento | core-notificaciones | evento por RabbitMQ |
+- Contratos nuevos: `contracts/proto/flit/flotas/v1/flotas.proto`, `contracts/asyncapi/flotas-events.v1.yaml`, `contracts/openapi/flotas.v1.yaml`; los RPC que Flotas pide a otros servicios se agregan como **cambios de contrato en rama/PR propio revisado por el líder** (regla de contrato de plataforma v1.3). Mientras no existan, se usan **stubs** detrás de bandera (regla de trabajo paralelo).
+- Desacoplar `situacionDe` (SQL con joins a cartera/impuestos): en Flotas se reemplaza por un **agregador de «señales»** (puerto `IFuentesDeSenales`) con un adaptador gRPC por producto y caché corta; `riesgoDelActivo` queda como función pura que recibe esas señales.
+
+## Alta del producto en la suite (lista de archivos)
+1. `services/core-flotas/**`, `frontend-flotas/**`.
+2. `docker-compose.prod.yml` (bloques `core-flotas`, `frontend-flotas`, `profiles:["flotas"]`, `SVC_FLOTAS_CLIENT_SECRET`, `RABBITMQ_URL_FLOTAS`) y `.env.prod.example`.
+3. `.github/workflows/cd.yml` (imágenes, puertos en `setup`, jobs `build-*`, `needs`, `case` de deploy, `deploy-gitops`), `despliegue-config.yml` + `.github/scripts/test_despliegue_flotas.py`; CI de servicios es automático.
+4. `deploy/postgres/servicio-con-esquema-propio.sql` (servicio=flotas), `deploy/rabbitmq/{usuario-de-servicio.sh,definitions.json}`, `deploy/edge/nginx/flit-suite-hosts.conf.example`.
+5. Gateway: ruta `/api/v1/flotas/{**catch-all}` + cluster `core-flotas-cluster` en `services/core-api/src/Flit.Gateway/appsettings.json` (+ `.example`).
+6. core-api: `Flit.Modules.Security.Application/Products/ProductCodes.cs` (+`ProductCodesTests`), `Flit.Platform.Sdk/Identity/OidcDefaults.cs` (scope `platform.flotas`, cliente `svc-flotas`), `appsettings.json` (`ServiceClients`, `Suite:Hosts:ComingSoon`), DDL `NNN-flotas-producto-y-admin.sql` + migración EF (modelo: `210-iruc-producto-y-admin.sql`): producto, rol `admin_flotas`, roles de lectura/gestión.
+7. Hub/UI: `frontend-hub/lib/products.ts`, `components/ui/ProductIcon.tsx`, tests; `packages/shell/src/apps.ts`, `ProductMenu.tsx`; `packages/ui` (`iconos-mapas.ts`, `ilustraciones.ts`, `Ingreso.tsx`). Reusar ilustraciones `flota.webp`, `activos.webp`, `ficha-vehiculo.webp` de Kyverum.
+8. Docs: `docs/despliegue-y-puertos.md`, `docs/suite/handoff-vps-flotas.md`, modelo `docs/arquitectura/*.c4`. GitOps (`flit-gitops`, repo aparte) se hace en PR separado, no aquí.
+9. Todo lo visible detrás de **bandera apagada por defecto**.
+
+## Fases (un PR por feature hacia `develop`, commits `HU<id>: …`)
+- **F0 — Esqueleto y puerta de plataforma**: plan+ADR, generar servicio y frontend, alta en core-api/gateway/hub/compose/CD, guard de suscripción (patrón `Plataforma/GuardSuscripcion.cs` de Diagnóstico), roles. Verde sin lógica de negocio.
+- **F1 — Flota**: entidad `Vehiculo`, alta/baja de placas (archivo/texto), listado, vencimientos SOAT/RTM (carga, edición, estados con `AVISO_DIAS=30`, zona America/Bogota), exportes, auditoría. Verificación de documentos vía core-consultas (job con lotes/pausas/reintentos del estándar `docs/estandar-jobs-periodicos-flit.md`, ADR-0059).
+- **F2 — Activos y hoja de vida**: datos del activo, estado/conciliación por lote, siniestros, mantenimientos, odómetro (no retrocede), cargas masivas, ficha del vehículo, `riesgoDelActivo` con señales de comparendos/impuestos (stubs → gRPC reales).
+- **F3 — Contratos y recobro**: contratos por placa, atribución por fecha, recobros, cumplimiento por contrato, indicadores de gerencia completos.
+- **F4 — Conductores y PESV**: códigos internos (sin PII; tenedor cifrado), asignaciones, nivel PESV, 24 pasos, 13 indicadores.
+- **F5 — Integraciones e interacción**: RPC reales en comparendos/impuestos/diagnóstico/trámites, eventos, alertas por notificaciones, enlaces cruzados desde esos productos a la ficha de la placa.
+- Pendiente a confirmar al ejecutar F2/F5: si «Qué conviene»/ficha de comparendo (argumentos, derecho de petición) se queda en Comparendos (recomendado: sí, no se migra a Flotas).
+
+## Riesgos / puntos a validar con el líder
+- Puertos y host (p. ej. `flotas.flitsas.com`), ubicación de `flit-gitops`.
+- Nuevos RPC en otros servicios son contrato de plataforma: requieren revisión del líder.
+- Privacidad: Kyverum no guarda personas (códigos internos); mantener esa regla (Ley 1581).
+- Existen ramas `feature/AB-14933-ajustes-flota*` en remoto: revisar que no choquen.
+- Kyverum usa Postgres+SQL crudo con `jsonb_to_recordset`/`LATERAL`: reescribir con EF Core + consultas por lote, con índices equivalentes.
+
+## Verificación
+- `cd services/core-flotas && dotnet test Flit.Flotas.slnx`; pruebas portadas de `activos.test.ts`, `vencimientos.test.ts`, `habiles.test.ts`, `placas.test.ts`; prueba de fuga entre tenants por endpoint.
+- `cd contracts/proto && npx -y @bufbuild/buf@1.73.0 lint`.
+- `pnpm --filter frontend-flotas test` y `lint`; prueba de independencia entre frontends.
+- `docker build -f services/core-flotas/Dockerfile --build-context contracts=contracts/proto services` (`--platform linux/amd64` en Apple Silicon); sin configuración el contenedor debe fallar nombrando las variables.
+- E2E local con compose (perfil `flotas`): login desde el hub, tarjeta del producto, 403 `PRODUCT_NOT_ENABLED` sin suscripción, alta de placas, carga de vencimientos, ficha con señales de comparendos.
