@@ -21,6 +21,7 @@ public sealed class FuenteDePrueba : IFuenteComparendos
     public ConcurrentDictionary<string, int> Llamadas { get; } = new();
 
     public ConcurrentDictionary<string, string> ProveedorUsado { get; } = new();
+    public Func<ClaveConsulta, CancellationToken, Task>? AntesDeResponderAsync { get; set; }
 
     /// <summary>Por qué empresa se pidió cada clave (la metadata x-flit-tenant-id hacia core-consultas).</summary>
     public ConcurrentDictionary<string, Guid> EmpresaUsada { get; } = new();
@@ -28,16 +29,20 @@ public sealed class FuenteDePrueba : IFuenteComparendos
     public Task<IReadOnlyList<ProveedorFuente>> ProveedoresAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ProveedorFuente>>([
             new ProveedorFuente("prueba", "Fuente de prueba", [CanalIngesta.SimitNit, CanalIngesta.SimitPlaca, CanalIngesta.MunicipalNit, CanalIngesta.MunicipalPlaca], true, null),
+            new ProveedorFuente("verifik_simit", "Verifik", [CanalIngesta.SimitNit], true, null),
+            new ProveedorFuente("smartcloud", "SmartCloud", [CanalIngesta.SimitNit], true, null),
             new ProveedorFuente("otra", "Otra fuente de prueba", [CanalIngesta.SimitNit], true, null),
             new ProveedorFuente("sin_contrato", "Sin contrato", [CanalIngesta.SimitNit], false, "Falta el contrato."),
         ]);
 
-    public Task<RespuestaFuente> ConsultarAsync(ClaveConsulta clave, string proveedor, Guid empresa, CancellationToken ct)
+    public async Task<RespuestaFuente> ConsultarAsync(ClaveConsulta clave, string proveedor, Guid empresa, CancellationToken ct)
     {
         Llamadas.AddOrUpdate($"{clave.Canal}:{clave.Clave}", 1, (_, n) => n + 1);
         ProveedorUsado[$"{clave.Canal}:{clave.Clave}"] = proveedor;
         EmpresaUsada[$"{clave.Canal}:{clave.Clave}"] = empresa;
-        return Task.FromResult(Respuestas.TryGetValue($"{clave.Canal}:{clave.Clave}", out var r) ? r() : RespuestaFuente.Exitosa([]));
+        if (AntesDeResponderAsync is { } antes)
+            await antes(clave, ct);
+        return Respuestas.TryGetValue($"{clave.Canal}:{clave.Clave}", out var r) ? r() : RespuestaFuente.Exitosa([]);
     }
 }
 
@@ -155,6 +160,23 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         api.Fuente.EmpresaUsada["SimitNit:800197268"].Should().Be(a.CompareTo(b) < 0 ? a : b);
         (await Comparendo(a, "11001000000000001")).Should().NotBeNull();
         (await Comparendo(b, "11001000000000001")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task VariantesDelNit_MismoComparendo_SeReparteUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "900197269";
+        const string numero = "11001000000041236969";
+        var empresa = await EmpresaConNit(nit);
+        foreach (var variante in Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit))
+            api.Fuente.Respuestas[$"SimitNit:{variante}"] = () => RespuestaFuente.Exitosa([Item(numero)]);
+
+        var ciclo = await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        var log = await api.EnDbAsync(db => db.LogMigracion.SingleAsync(l => l.CicloId == ciclo && l.TenantId == empresa));
+        (log.CantidadObtenidas, log.CantidadNuevas, log.Resultado).Should().Be((1, 1, ResultadoCiclo.Exitoso));
+        (await api.EnDbAsync(db => db.Comparendos.CountAsync(c => c.TenantId == empresa && c.Numero == numero))).Should().Be(1);
     }
 
     [Fact]

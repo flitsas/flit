@@ -1,0 +1,31 @@
+{
+  "paramEntradaPlaca": true,
+  "pazSalvo": false,
+  "multas": [
+    {
+      "numeroComparendo": "11001000000041234567",
+      "placa": "abc123",
+      "organismoTransito": "BOGOTA D.C.",
+      "infracciones": [
+        { "codigoInfraccion": "C29", "descripcionInfraccion": "Velocidad", "valorInfraccion": 580000 },
+        { "codigoInfraccion": "C35", "descripcionInfraccion": "Otra infracción de prueba", "valorInfraccion": 10000 }
+      ],
+      "fechaComparendo": "28/09/2026 14:35:00",
+      "fechaNotificacion": "02/10/2026",
+      "fechaResolucion": "05/10/2026",
+      "fechaCoactivo": "06/10/2026",
+      "valor": 580000,
+      "valorPagar": 604100,
+      "estadoComparendo": "Pendiente de pago",
+      "estadoCartera": "Cobro coactivo",
+      "idEstadoCartera": 12,
+      "numeroResolucion": "R-PRUEBA",
+      "nroCoactivo": "C-PRUEBA",
+      "estadoPago": "En proceso",
+      "referenciaPago": "P-PRUEBA",
+      "impreso": true,
+      "poseeCurso": "S",
+      "comparendoElectronico": true
+    }
+  ]
+}
