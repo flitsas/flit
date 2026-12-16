@@ -64,7 +64,7 @@ public sealed class ConsultaExternaRepositorio(ConsultasDb db) : IConsultaExtern
     }
 }
 
-/// <summary>Bandera de la consulta externa: apagada por defecto. Con <c>true</c> el servicio registra y expone el contrato.</summary>
+/// <summary>Bandera de la consulta externa: encendida por defecto. Con <c>false</c> el servicio no registra ni expone el contrato.</summary>
 public static class ConsultaExternaFlags
 {
     public const string ClaveHabilitado = "Consultas:ConsultaExterna:Habilitado";

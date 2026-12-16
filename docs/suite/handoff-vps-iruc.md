@@ -75,6 +75,8 @@ Comunes a los tres, con valor propio en cada uno:
 - `CORE_IDENTITY_GRPC_PORT=8083` en core-identity
 - `IRUC_IDENTIDAD_ADDRESS=http://core-identity:8083`
 - `IRUC_CONSULTAS_ADDRESS=http://core-consultas:8084`
+- En core-consultas, encendidas (el código ya nace así; hay que repetirlas en gitops para que el pod no las pise): `Consultas__Cupos__Habilitado=true` y `Consultas__ConsultaExterna__Habilitado=true`
+- `CONSULTAS_CREDENCIALES_LLAVE_1` en core-consultas (base64 de 32 bytes, distinta de `IRUC_CREDENCIALES_LLAVE_1`). Sin ella el cupo se reserva y la llamada al proveedor no abre la credencial
 
 ## 4. DNS, certificado y nginx
 
