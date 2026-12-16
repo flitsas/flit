@@ -12,23 +12,104 @@ import { Interruptor } from "@/components/ui/Interruptor";
 import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
 import { CANAL, canal, opciones, RESULTADO_CICLO, resultadoCiclo } from "@/lib/etiquetas";
-import { formatoFechaHora } from "@/lib/format/date";
-import type { LogMigracion, Pagina } from "@/lib/tipos";
+import { formatoFechaHora, formatoPesos } from "@/lib/format/date";
+import type { AusenciasDeLog, LogMigracion, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
-function Ausencias({ log, onAceptar }: { log: LogMigracion; onAceptar: () => void }) {
-  if (log.ausenciasMasivasAceptadas) return <Chip e={{ texto: "Aceptadas", tono: "neutral" }} />;
+function Ausencias({ log, onRevisar }: { log: LogMigracion; onRevisar: () => void }) {
+  if (log.ausenciasMasivasAceptadas)
+    return (
+      <Chip
+        e={{ texto: log.revisionAusenciasAbierta ? `${log.ausentes} aceptadas · se aplica en la próxima consulta` : "Aceptadas", tono: "neutral" }}
+      />
+    );
   if (!log.revisionAusenciasAbierta) return "—";
   return (
     <div className="flex flex-col items-start gap-1">
       <Chip
-        e={{ texto: "En revisión", tono: "warning" }}
+        e={{ texto: `${log.ausentes} ausentes · En revisión`, tono: "warning" }}
         title="La consulta trajo un vacío total de al menos 5 comparendos que estaban presentes; no se inactivó ni se tocó el portal ni los derechos de petición."
       />
-      <button type="button" className="whitespace-nowrap text-xs font-semibold text-flit-brand-ink hover:underline" onClick={onAceptar}>
-        Aceptar ausencias
+      <button type="button" className="whitespace-nowrap text-xs font-semibold text-flit-brand-ink hover:underline" onClick={onRevisar}>
+        Revisar {log.ausentes} ausentes
       </button>
     </div>
+  );
+}
+
+function RevisionAusencias({ log, ocupado, onCerrar, onAceptar }: { log: LogMigracion; ocupado: boolean; onCerrar: () => void; onAceptar: () => void }) {
+  const detalle = useCarga(log.id, (signal) => apiFetch<AusenciasDeLog>(`/admin/log-migracion/${log.id}/ausencias`, { signal }));
+  // Sin la lista en pantalla no se puede aceptar.
+  const datos = detalle.estado === "ready" ? detalle.datos : null;
+  const restantes = datos ? datos.total - datos.items.length : 0;
+  return (
+    <Modal
+      icono="alerta"
+      open
+      onClose={onCerrar}
+      busy={ocupado}
+      title="¿Aceptar ausencias de esta consulta?"
+      description="Se permitirá inactivar en la próxima consulta completa de esta empresa y clave. No se aplica ahora: los comparendos siguen activos hasta esa corrida."
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={controlCls(false)} disabled={ocupado} onClick={onCerrar}>
+            Cancelar
+          </button>
+          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || !datos} onClick={onAceptar}>
+            {ocupado ? "Aceptando…" : `Aceptar los ${datos?.total ?? log.ausentes}`}
+          </button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt className="font-semibold">Empresa</dt>
+          <dd>{log.empresa ?? log.empresaId}</dd>
+          <dt className="font-semibold">NIT o placa</dt>
+          <dd>{log.clave ?? "—"}</dd>
+          {log.municipio && (
+            <>
+              <dt className="font-semibold">Municipio</dt>
+              <dd>{log.municipio}</dd>
+            </>
+          )}
+        </dl>
+        {detalle.estado === "loading" && <p role="status">Cargando los comparendos ausentes…</p>}
+        {detalle.estado === "error" && (
+          <div role="alert" className="flex flex-col items-start gap-1">
+            <p>{detalle.error}</p>
+            <button type="button" className="text-xs font-semibold text-flit-brand-ink hover:underline" onClick={detalle.recargar}>
+              Reintentar
+            </button>
+          </div>
+        )}
+        {datos && (
+          <>
+            <div className="max-h-56 overflow-y-auto">
+              <table className="w-full text-left text-xs" aria-label="Comparendos ausentes">
+                <thead>
+                  <tr>
+                    <th scope="col" className="py-1 pr-2 font-semibold">Número</th>
+                    <th scope="col" className="py-1 pr-2 font-semibold">Placa</th>
+                    <th scope="col" className="py-1 text-right font-semibold">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {datos.items.map((c) => (
+                    <tr key={c.numero} className="border-t border-current/10">
+                      <td className="break-all py-1 pr-2 font-mono">{c.numero}</td>
+                      <td className="py-1 pr-2">{c.placa ?? "—"}</td>
+                      <td className="whitespace-nowrap py-1 text-right">{formatoPesos(c.valor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {restantes > 0 && <p>y {restantes} más</p>}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -138,6 +219,7 @@ function Log() {
           { key: "empresa", header: "Empresa", render: (l) => l.empresa ?? l.empresaId },
           { key: "canal", header: "Canal", render: (l) => <Chip e={canal(l.canal)} /> },
           { key: "clave", header: "Clave", render: (l) => `${l.clave ?? "—"}${l.municipio ? ` · ${l.municipio}` : ""}` },
+          { key: "aus", header: "Ausencias", render: (l) => <Ausencias log={l} onRevisar={() => setConfirmar(l)} /> },
           { key: "obt", header: "Obtenidos", align: "right", render: (l) => l.obtenidas },
           { key: "nue", header: "Nuevos", align: "right", render: (l) => l.nuevas },
           { key: "act", header: "Actualizados", align: "right", render: (l) => l.actualizadas },
@@ -146,34 +228,10 @@ function Log() {
           { key: "rea", header: "Reactivados", align: "right", render: (l) => l.reactivadas },
           { key: "dp", header: "DP favorables", align: "right", render: (l) => l.dpFavorableAutomatico },
           { key: "res", header: "Resultado", render: (l) => <Chip e={resultadoCiclo(l.resultado)} title={l.mensajeError ?? undefined} /> },
-          { key: "aus", header: "Ausencias", render: (l) => <Ausencias log={l} onAceptar={() => setConfirmar(l)} /> },
         ]}
         pagination={{ page: pg.page, pageSize: pg.pageSize, totalCount: lista.datos?.total ?? 0, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
       />
-      {confirmar && (
-        <Modal
-          icono="alerta"
-          open
-          onClose={() => setConfirmar(null)}
-          busy={aceptando}
-          title="¿Aceptar ausencias de esta consulta?"
-          description="Se permitirá inactivar en la próxima consulta completa de esta empresa y clave. No se aplica ahora: los comparendos siguen activos hasta esa corrida."
-          footer={
-            <div className="flex justify-end gap-2">
-              <button type="button" className={controlCls(false)} disabled={aceptando} onClick={() => setConfirmar(null)}>
-                Cancelar
-              </button>
-              <button type="button" className={BOTON_PRIMARIO_CLS} disabled={aceptando} onClick={() => aceptar(confirmar.id)}>
-                {aceptando ? "Aceptando…" : "Sí, aceptar"}
-              </button>
-            </div>
-          }
-        >
-          <p className="text-sm">
-            {confirmar.empresa ?? confirmar.empresaId} · {confirmar.clave ?? "—"}
-          </p>
-        </Modal>
-      )}
+      {confirmar && <RevisionAusencias log={confirmar} ocupado={aceptando} onCerrar={() => setConfirmar(null)} onAceptar={() => aceptar(confirmar.id)} />}
     </section>
   );
 }
