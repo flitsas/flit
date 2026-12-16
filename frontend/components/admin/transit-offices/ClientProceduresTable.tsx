@@ -76,6 +76,16 @@ export interface ClientProceduresTableProps {
    * placa» y devuelve un `asignado` a `preasignacion` — otro flujo y otro rótulo.
    */
   onDecideRevocation?: (row: OtClientProcedure) => void;
+  /**
+   * HU #15124 — el organismo de tránsito pide devolver el estado de un trámite Aprobado o Asignado.
+   * Solo visible cuando el estado es `aprobado` o `asignado` y `devolucionEstadoStatus` es null.
+   */
+  onPedirDevolucionEstado?: (row: OtClientProcedure) => void;
+  /**
+   * HU #15125 — el super admin decide la solicitud de devolución de estado.
+   * Solo visible para super admin cuando `devolucionEstadoStatus === 'pendiente'`.
+   */
+  onDecidirDevolucionEstado?: (row: OtClientProcedure) => void;
   /** HU #12167 (Feature #12156) — corregir la placa dentro de la ventana de 1 hora (una única vez). */
   onUpdatePlate?: (row: OtClientProcedure) => void;
   /** Id de la fila con accion de consolidado en curso (deshabilita sus botones). */
@@ -484,6 +494,8 @@ export function ClientProceduresTable({
   onRevoke,
   onDecideRevocation,
   onUpdatePlate,
+  onPedirDevolucionEstado,
+  onDecidirDevolucionEstado,
   consolidadoActingId = null,
   onVerDocumentos,
   onVerDetalle,
@@ -566,6 +578,29 @@ export function ClientProceduresTable({
         disabled: !conSolicitudActiva,
         disabledReason: "El gestor no ha solicitado la revocatoria de este trámite.",
         onSelect: () => onDecideRevocation(row),
+      });
+    }
+
+    // HU #15124 — pedir devolver estado (organismo): aprobado o asignado, sin solicitud previa.
+    const puedeDevolucion =
+      (row.status === "aprobado" || row.status === "asignado") &&
+      !row.devolucionEstadoStatus;
+    if (puedeDevolucion && onPedirDevolucionEstado) {
+      items.push({
+        key: "pedir-devolucion-estado",
+        label: "Pedir devolver estado",
+        icon: Undo2,
+        onSelect: () => onPedirDevolucionEstado(row),
+      });
+    }
+
+    // HU #15125 — decidir devolución de estado (super admin): solo cuando hay solicitud pendiente.
+    if (row.devolucionEstadoStatus === "pendiente" && onDecidirDevolucionEstado) {
+      items.push({
+        key: "decidir-devolucion-estado",
+        label: "Decidir devolución de estado",
+        icon: Scale,
+        onSelect: () => onDecidirDevolucionEstado(row),
       });
     }
 

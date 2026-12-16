@@ -17,6 +17,9 @@ import type {
   CreateOtWebhookRequest,
   CreateOtDocumentTagRequest,
   CreateOtRuleRequest,
+  DevolucionEstadoDecision,
+  DevolucionEstadoDetalle,
+  DevolucionEstadoResponse,
   OtApiLogsPagedResult,
   OtApiLogsParams,
   OtBandejaHealth,
@@ -394,6 +397,68 @@ export function fetchOtRevocationRequests(
     signal,
   });
 }
+
+// ─── HU #15124 / #15125 — devolución de estado ──────────────────────────────
+
+/**
+ * HU #15124 — el organismo (ot_admin) solicita devolver el estado del trámite.
+ * El backend comprueba el RUNT en el momento del envío.
+ * Errores esperados:
+ *  - 409 `RUNT_ALREADY_REGISTERED` → trámite ya confirmado en el RUNT (bloqueante, no reintentar).
+ *  - 503 / red → fallo técnico del RUNT (no es un rechazo; se puede reintentar).
+ */
+export function pedirDevolucionEstado(
+  procedureId: string,
+  observaciones: string,
+  scope?: OtApiScope,
+): Promise<DevolucionEstadoResponse> {
+  return apiFetch<DevolucionEstadoResponse>(
+    `/api/v1/tramites/${procedureId}/devolucion-estado`,
+    {
+      method: "POST",
+      body: { observaciones },
+      query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    },
+  );
+}
+
+/**
+ * HU #15125 — obtiene el detalle de la solicitud de devolución de estado activa (super admin).
+ * 404 si el trámite no tiene solicitud pendiente.
+ */
+export function fetchDevolucionEstadoDetalle(
+  procedureId: string,
+  scope?: OtApiScope,
+): Promise<DevolucionEstadoDetalle> {
+  return apiFetch<DevolucionEstadoDetalle>(
+    `/api/v1/tramites/${procedureId}/devolucion-estado`,
+    {
+      query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    },
+  );
+}
+
+/**
+ * HU #15125 — el super admin decide la solicitud de devolución de estado (aprobar o rechazar).
+ * `observaciones` es obligatorio en el frontend; el backend igual valida.
+ */
+export function decidirDevolucionEstado(
+  procedureId: string,
+  decision: "aprobar" | "rechazar",
+  observaciones: string,
+  scope?: OtApiScope,
+): Promise<DevolucionEstadoDecision> {
+  return apiFetch<DevolucionEstadoDecision>(
+    `/api/v1/admin/tramites/${procedureId}/devolucion-estado/decision`,
+    {
+      method: "POST",
+      body: { decision, observaciones },
+      query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    },
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 /** Adjunto devuelto por los endpoints de expediente OT (shape del AttachmentDto de trámites). */
 export interface OtProcedureAttachment {

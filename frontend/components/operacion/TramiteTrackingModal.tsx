@@ -430,6 +430,40 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
     };
   }
 
+  // HU #15124 / #15125 — devolución de estado
+  if (e.tipo === "devolucion_estado_solicitada") {
+    return {
+      key,
+      kind: "evento",
+      fecha: e.createdAt,
+      titulo: "Solicitud de devolución de estado",
+      quien: e.createdByName ? `Solicitado por ${e.createdByName}` : "Solicitado por el organismo",
+      motivo: (e as { observaciones?: string }).observaciones?.trim() || "Sin observaciones registradas",
+    };
+  }
+
+  if (e.tipo === "devolucion_estado_aprobada") {
+    return {
+      key,
+      kind: "evento",
+      fecha: e.createdAt,
+      titulo: "Devolución de estado aprobada",
+      quien: e.createdByName ? `Aprobada por ${e.createdByName}` : "Aprobada por administrador",
+      motivo: (e as { observaciones?: string }).observaciones?.trim() || "Sin observaciones registradas",
+    };
+  }
+
+  if (e.tipo === "devolucion_estado_rechazada") {
+    return {
+      key,
+      kind: "evento",
+      fecha: e.createdAt,
+      titulo: "Devolución de estado rechazada",
+      quien: e.createdByName ? `Rechazada por ${e.createdByName}` : "Rechazada por administrador",
+      motivo: (e as { observaciones?: string }).observaciones?.trim() || "Sin observaciones registradas",
+    };
+  }
+
   // reenvio_validacion_admin
   const parte = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
   // Correo en claro (a pedido del producto): el admin necesita ver la dirección exacta reenviada.
