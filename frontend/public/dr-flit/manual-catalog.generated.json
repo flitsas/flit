@@ -2911,7 +2911,7 @@
           ],
           "bullets": [
             "Agregar cliente a la red: razón social, NIT y tipo de compañía. El código lo asigna el sistema (COMP-XXXX). Nace vinculado a tu red.",
-            "Activar / Desactivar cliente, con confirmación. Para desactivar varios a la vez, marca sus casillas (solo los activos tienen casilla; la del encabezado marca los activos de la página) y pulsa «Desactivar seleccionadas»: confirmas una sola vez con la lista de nombres. Se desactivan todos o, si algo falla, ninguno.",
+            "Activar / Desactivar cliente, con confirmación. El interruptor de la fila (el mismo de la lista de compañías) desactiva si está encendido y reactiva si está apagado. Para hacerlo con varias a la vez, marca sus casillas (activas e inactivas; la del encabezado marca la página) y pulsa «Desactivar seleccionadas» o «Activar seleccionadas»: confirmas una sola vez con la lista de nombres. Cambian todas o, si algo falla, ninguna. Mientras el cliente está inactivo, sus usuarios no pueden iniciar sesión; al reactivarlo entran otra vez, con los mismos roles.",
             "Si invitaste a un usuario de un cliente con el rol equivocado, en la pestaña Usuarios de su ficha abre «Acciones» → «Corregir rol» mientras la invitación siga pendiente.",
             "Encontrar un cliente: la tabla del Panel de red no tiene filtros arriba: usa el embudo del encabezado de cada columna (Cliente, NIT, Tipo, Estado y la fecha de vinculación).",
             "Invitar usuario a un cliente: eliges el cliente como destino y el rol (Administrador de compañía, Radicador, Gestor, Documentador, Validador u Operario full).",
@@ -3349,7 +3349,7 @@
           "id": "rbac",
           "title": "1. RBAC Admin",
           "paragraphs": [
-            "Gestiona módulos, permisos y roles del sistema, en 2 pestañas: Módulos y Permisos (las entradas navegables del sistema, con sus acciones) y Roles del sistema (que agrupan permisos y se separan en dos sub-pestañas: «Compañía» y «Organismo de Tránsito»). En cada fila, el botón «Acciones» reúne lo que puedes hacer: en un módulo, «Agregar permiso», desactivarlo o activarlo y eliminarlo; en un rol, «Editar permisos», desactivarlo o activarlo y eliminarlo (un rol de sistema no se puede eliminar). El dock de cada usuario se filtra por los módulos accesibles de su rol; la API vuelve a validar cada permiso."
+            "Gestiona módulos, permisos y roles del sistema, en 2 pestañas: Módulos y Permisos (las entradas navegables del sistema, con sus acciones) y Roles del sistema (que agrupan permisos y se separan en dos sub-pestañas: «Compañía» y «Organismo de Tránsito»). En cada fila, el botón «Acciones» reúne lo que puedes hacer: en un módulo, «Agregar permiso», desactivarlo o activarlo y eliminarlo; en un rol, «Editar permisos», desactivarlo o activarlo y eliminarlo (un rol de sistema no se puede eliminar, pero sí puedes corregir su nombre). El dock de cada usuario se filtra por los módulos accesibles de su rol; la API vuelve a validar cada permiso."
           ],
           "bullets": [],
           "callouts": [
@@ -3361,7 +3361,7 @@
             {
               "variant": "info",
               "title": null,
-              "text": "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre. «Crear rol» y «Guardar permisos» guardan todo. Al editar un rol personalizado, el cuadro «Editar rol» también trae el campo «Nombre del rol»: corriges el nombre y los permisos y se guardan juntos (el nombre no puede quedar vacío; el de un rol de sistema no se puede cambiar); si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos."
+              "text": "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre y ese código no cambia al renombrar. «Crear rol» y «Guardar permisos» guardan todo. Al editar cualquier rol ya creado, el cuadro «Editar rol» trae el campo «Nombre del rol»: corriges el nombre y los permisos y se guardan juntos (el nombre no puede quedar vacío); si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos."
             },
             {
               "variant": "info",

@@ -799,9 +799,10 @@ function EditRolePermissionsModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const ids = [...selected].filter((id) => catalogIds.has(id));
-    // HU #14958: el nombre vacío gana sobre el de «mínimo un permiso» y no se envía nada.
+    // HU #14958 / Bug #15093: el nombre vacío gana sobre el de «mínimo un permiso» y no se envía nada.
+    // Vale también para un rol de sistema: el nombre visible se puede corregir; el código no cambia.
     const trimmedName = name.trim();
-    if (!role.isSystem && !trimmedName) {
+    if (!trimmedName) {
       setNameError("El nombre no puede quedar vacío.");
       document.getElementById("edit-role-name")?.focus();
       return;
@@ -815,8 +816,8 @@ function EditRolePermissionsModal({
     setBusy(true);
     setError(null);
     try {
-      // Una sola llamada: nombre (solo si cambió y el rol no es de sistema) y permisos en la misma transacción.
-      const renamed = !role.isSystem && trimmedName !== role.name;
+      // Una sola llamada: nombre (solo si cambió) y permisos en la misma transacción. El código del rol no viaja.
+      const renamed = trimmedName !== role.name;
       const detail = renamed
         ? await superadminClient.setRolePermissions(role.id, ids, { name: trimmedName })
         : await superadminClient.setRolePermissions(role.id, ids);
@@ -841,16 +842,12 @@ function EditRolePermissionsModal({
             value={name}
             onChange={(e) => { setName(e.target.value); setNameError(null); }}
             maxLength={100}
-            readOnly={role.isSystem}
             aria-invalid={nameError ? true : undefined}
-            aria-describedby={nameError ? "edit-role-name-error" : role.isSystem ? "edit-role-name-note" : undefined}
-            className="w-full text-sm px-3 py-2.5 rounded-xl border bg-transparent outline-none focus:border-flit-brand read-only:opacity-70"
+            aria-describedby={nameError ? "edit-role-name-error" : undefined}
+            className="w-full text-sm px-3 py-2.5 rounded-xl border bg-transparent outline-none focus:border-flit-brand"
           />
           {nameError && (
             <p id="edit-role-name-error" role="alert" className="mt-1 text-xs font-semibold text-destructive">{nameError}</p>
-          )}
-          {role.isSystem && (
-            <p id="edit-role-name-note" className="mt-1 text-xs opacity-70">El nombre de un rol de sistema no se puede cambiar.</p>
           )}
         </div>
         {loadingCurrent ? (
