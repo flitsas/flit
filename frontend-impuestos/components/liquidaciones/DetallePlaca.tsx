@@ -59,6 +59,8 @@ interface Props {
   puedeVerPropietario: boolean;
   /** impuestos.recibos.descargar. */
   puedeDescargar: boolean;
+  /** El código, el status y la frase del portal solo se ofrecen a este rol. */
+  esSuperAdmin?: boolean;
 }
 
 const CELDA = CELDA_TABLA_CLS;
@@ -72,7 +74,7 @@ const COLUMNAS_VIGENCIA = ["Vigencia", "Avalúo", "Impuesto", "Sanción", "Inter
  * propietario va la franja «Cambió el propietario», sin datos del propietario. Se sondea mientras alguna está en curso.
  * Cuatro estados: cargando, error con Reintentar (404 = placa de otra compañía), vacío y lleno; «Ver más» pagina de a 20.
  */
-export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeDescargar }: Props) {
+export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeDescargar, esSuperAdmin = false }: Props) {
   const { empresa } = useEmpresaSeleccionada();
   const { visorRunt } = useBanderas();
   const enfocada = useSearchParams().get("ejecucion");
@@ -179,6 +181,7 @@ export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeD
                 abierta={e.id === abiertaPorDefecto}
                 empresa={empresa}
                 puedeDescargar={puedeDescargar}
+                esSuperAdmin={esSuperAdmin}
                 verRunt={visorRunt && puedeVerPropietario && e.tieneRunt ? () => setRunt(e) : null}
               />
             </Fragment>
@@ -210,12 +213,14 @@ function AcordeonEjecucion({
   abierta,
   empresa,
   puedeDescargar,
+  esSuperAdmin,
   verRunt,
 }: {
   ejecucion: Ejecucion;
   abierta: boolean;
   empresa: string | null;
   puedeDescargar: boolean;
+  esSuperAdmin: boolean;
   verRunt: (() => void) | null;
 }) {
   const marca = marcaEjecucion(e);
@@ -238,7 +243,8 @@ function AcordeonEjecucion({
       </span>
     </span>
   );
-  const tecnico = e.errorMensaje?.trim() || e.errorCodigo;
+  const detalleTecnico = [e.errorDetalle, e.errorMensaje].map((t) => t?.trim()).find(Boolean) ?? null;
+  const hayTecnico = Boolean(e.errorCodigo || e.errorHttpStatus || detalleTecnico);
   const omision = textoOmision(e);
   return (
     <TarjetaPlegable titulo={titulo} abiertaInicial={abierta} nivelTitulo={3}>
@@ -254,10 +260,13 @@ function AcordeonEjecucion({
             <CapaError fuente={e} />
           </div>
         ) : null}
-        {tecnico ? (
+        {marca.texto === "Fallida" && !esSuperAdmin ? (
+          <p className="text-sm text-muted-foreground">Ver detalle técnico no está para este rol. El código y la frase del portal quedan ocultos.</p>
+        ) : null}
+        {marca.texto === "Fallida" && esSuperAdmin && hayTecnico ? (
           <details className="text-xs">
             <summary className={ENLACE_ACCION_CLS}>Ver detalle técnico</summary>
-            <p className="mt-1 break-all text-muted-foreground">{[e.errorCodigo, e.errorMensaje?.trim()].filter(Boolean).join(" · ")}</p>
+            <p className="mt-1 break-all text-muted-foreground">{[e.errorCodigo, e.errorHttpStatus, detalleTecnico].filter((v) => v !== null && v !== undefined && v !== "").join(" · ")}</p>
           </details>
         ) : null}
         {e.vigencias.length > 0 ? <TablaVigenciasEjecucion ejecucion={e} /> : null}

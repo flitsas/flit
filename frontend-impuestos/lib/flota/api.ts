@@ -258,10 +258,12 @@ export function adaptarEjecucion(v: unknown): Ejecucion {
     parcial: e.parcial === true,
     capa: (txt(e.capa) as Ejecucion["capa"]) ?? null,
     errorCodigo: txt(e.errorCodigo),
+    errorHttpStatus: num(e.errorHttpStatus),
+    errorDetalle: txt(e.errorDetalle),
     errorClase: (txt(e.errorClase) as Ejecucion["errorClase"]) ?? null,
     campoFaltante: txt(e.campoFaltante),
     mensajeAmigable: txt(e.mensajeAmigable),
-    errorMensaje: txt(e.errorMensaje),
+    errorMensaje: txt(e.errorDetalle) ?? txt(e.errorMensaje),
     departamento: departamento(e.departamento),
     secretaria: (e.secretaria as Ejecucion["secretaria"]) ?? null,
     total: num(e.total),
@@ -714,7 +716,8 @@ export function adaptarAlerta(v: unknown, i: number): Alerta {
   if (typeof a.titulo === "string") return a as unknown as Alerta;
   const placas = lista(a.placas).map(String);
   const dep = departamento(a.departamento)?.nombre;
-  const detalle = [dep, num(a.diasMinimos) !== null ? `vence en ${num(a.diasMinimos)} días o menos` : null].filter(Boolean).join(" · ");
+  const frase = txt(a.frase);
+  const detalle = frase || [dep, num(a.diasMinimos) !== null ? `vence en ${num(a.diasMinimos)} días o menos` : null].filter(Boolean).join(" · ");
   return {
     id: `${String(a.tipo)}-${String(a.codigo ?? "")}-${i}`,
     tipo: String(a.tipo ?? ""),

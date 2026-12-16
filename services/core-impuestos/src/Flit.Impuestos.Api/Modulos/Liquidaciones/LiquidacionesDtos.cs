@@ -103,7 +103,9 @@ public sealed record ReciboDto(Guid Id, string Tipo, IReadOnlyList<string> Perio
 /// Esquema <c>IntentoItem</c> (1.3.0): un intento cerrado del ítem al relanzarlo. <see cref="TotalAPagar"/> null = «Sin dato».
 /// </summary>
 public sealed record IntentoItemDto(
-    int Numero, string Estado, string? ErrorCodigo, string? ErrorMensaje, decimal? TotalAPagar, DateTimeOffset RegistradoEn, string? RelanzadoPor);
+    int Numero, string Estado, string? ErrorCodigo, string? ErrorMensaje, decimal? TotalAPagar, DateTimeOffset RegistradoEn, string? RelanzadoPor,
+    [property: System.Text.Json.Serialization.JsonIgnore] int? ErrorHttpStatus = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? ErrorDetalle = null);
 
 /// <summary>
 /// Esquema <c>ItemDetalle</c>: el <see cref="ItemDto"/> más la compañía, quién y cuándo creó la liquidación, <c>consultaStatus</c>, el

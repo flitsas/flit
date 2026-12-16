@@ -1126,6 +1126,15 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(48)")
                         .HasColumnName("error_codigo");
 
+                    b.Property<string>("ErrorDetalle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error_detalle");
+
+                    b.Property<int?>("ErrorHttpStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("error_http_status");
+
                     b.Property<string>("ErrorMensaje")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -1383,6 +1392,15 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasMaxLength(48)
                         .HasColumnType("character varying(48)")
                         .HasColumnName("error_codigo");
+
+                    b.Property<string>("ErrorDetalle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error_detalle");
+
+                    b.Property<int?>("ErrorHttpStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("error_http_status");
 
                     b.Property<string>("ErrorMensaje")
                         .HasMaxLength(500)
@@ -2170,6 +2188,65 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                             t.HasComment("Presupuesto anual de impuestos por compañía (D2).");
 
                             t.HasCheckConstraint("ck_presupuesto_monto", "monto > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.RachaDepartamento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<bool>("Avisada")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("avisada");
+
+                    b.Property<int>("Conteo")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("conteo");
+
+                    b.Property<string>("DepartamentoCodigo")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("departamento_codigo");
+
+                    b.Property<string>("DepartamentoNombre")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("departamento_nombre");
+
+                    b.Property<string>("Frase")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("frase");
+
+                    b.PrimitiveCollection<string[]>("Placas")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("placas")
+                        .HasDefaultValueSql("'{}'");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_rachas_departamento");
+
+                    b.HasIndex("TenantId", "DepartamentoCodigo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_rachas_departamento_tenant_codigo");
+
+                    b.ToTable("rachas_departamento", "impuestos", t =>
+                        {
+                            t.HasComment("Racha de fallas del portal por compañía y departamento (épica 15107).");
                         });
                 });
 

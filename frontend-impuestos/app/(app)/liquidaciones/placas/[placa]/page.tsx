@@ -16,6 +16,7 @@ export default function PaginaDetallePlaca() {
       puedeLiquidar={tienePermiso(sesion, PERMISOS.liquidacionesCrear)}
       puedeVerPropietario={tienePermiso(sesion, PERMISOS.liquidacionesVer)}
       puedeDescargar={tienePermiso(sesion, PERMISOS.recibosDescargar)}
+      esSuperAdmin={sesion?.esSuperAdmin === true}
     />
   );
 }

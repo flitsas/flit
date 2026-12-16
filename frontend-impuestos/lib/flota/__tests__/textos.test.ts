@@ -40,7 +40,9 @@ describe("C6 — textos de los códigos del contrato del scraper", () => {
   });
 
   it("parse_error y auth_failed pasan a operación; solver_unavailable tiene texto propio", () => {
-    expect(mensajeError(err("parse_error"))).toBe("El portal cambió y no se pudo leer. Lo resuelve operación.");
+    expect(mensajeError(err("parse_error"))).toBe(
+      "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.",
+    );
     expect(mensajeError(err("auth_failed"))).toBe("No se pudo ingresar al portal. Lo resuelve operación.");
     expect(mensajeError(err("solver_unavailable"))).toBe("El servicio de captcha no está disponible. Se reintentará; operación está avisada.");
   });
