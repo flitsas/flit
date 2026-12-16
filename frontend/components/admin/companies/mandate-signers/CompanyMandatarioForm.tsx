@@ -1,7 +1,7 @@
 "use client";
 
 import { buttonClass } from "@flit/ui/Button";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { Modal } from "@/components/atom/Modal";
 import {
@@ -140,6 +140,9 @@ export function CompanyMandatarioForm({
     ),
   );
   const [erroresAsociadas, setErroresAsociadas] = useState<Record<string, string>>({});
+  // HU #15113 — una asociada ya guardada que dejó de ser hija bloquea el guardado hasta quitarla.
+  const [asociadasFuera, setAsociadasFuera] = useState(false);
+  const avisarAsociadasFuera = useCallback((hay: boolean) => setAsociadasFuera(hay), []);
   // Verdadero cuando el Admin de Compañía no tiene hijas: no hay lista y el mandatario es solo suyo.
   const [sinRed, setSinRed] = useState(false);
   const isHub = variant === "hub";
@@ -273,7 +276,7 @@ export function CompanyMandatarioForm({
     setFieldErrors(errores);
     setError(null);
     setErroresAsociadas({});
-    if (Object.keys(errores).length > 0) {
+    if (Object.keys(errores).length > 0 || asociadasFuera) {
       irAlPrimerError();
       return;
     }
@@ -693,6 +696,7 @@ export function CompanyMandatarioForm({
                   excluirIds={ownerCompanyIds}
                   errores={erroresAsociadas}
                   onSinRed={setSinRed}
+                  onFueraDeAlcance={avisarAsociadasFuera}
                   ayuda={
                     isHub && ownerCompanyIds.length === 0
                       ? "Opcional. Si no eliges ninguna, el mandatario queda en el organismo y puedes asignarlo después a una compañía."

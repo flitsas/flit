@@ -42,7 +42,7 @@ import {
   type MandateSigner,
 } from "@/lib/api/admin-mandate-signers";
 import { getToken } from "@/lib/api/client";
-import { decodeJwtPayload, isSuperAdmin } from "@/lib/auth/jwt";
+import { decodeJwtPayload } from "@/lib/auth/jwt";
 import { formatDocumentWithType } from "@/lib/display/document-number";
 import { motivoSinFirma, organismosSinMedioDeFirma } from "@/lib/plataforma/mandatario-firma";
 import { etiquetaModelo, modeloDe, presentarVigencia } from "@/lib/plataforma/mandatario-vigencia";
@@ -82,7 +82,6 @@ import { FormatosContratoModal } from "./FormatosContratoModal";
 import { MandatarioBajaDialog } from "./MandatarioBajaDialog";
 import { MandatarioCandado } from "./MandatarioCandado";
 import { MandatarioOrganismos } from "./MandatarioOrganismos";
-import type { FuenteAsociadas } from "./MandatarioCompaniasAsociadas";
 import { MandatarioVigenciaBadge } from "./MandatarioVigenciaBadge";
 
 /** Vigencia tal como la pinta `MandatarioVigenciaBadge` (sin vigencia y desconocido se ven igual: «—»). */
@@ -329,14 +328,6 @@ export function CompanyMandatariosPanel({
 
   const sinOrganismos = offices.length === 0;
   const conFormato = offices.some((o) => o.formatName);
-
-  // HU #13181 — lista de compañías asociables según el perfil: el Super Admin busca entre todas (por
-  // la ruta del organismo); el Admin de Compañía ve solo sus hijas.
-  const [esSuperAdmin] = useState(() => isSuperAdmin(decodeJwtPayload(getToken())));
-  const asociadas: FuenteAsociadas | undefined =
-    esSuperAdmin && offices[0]
-      ? { modo: "ot", transitOfficeId: offices[0].transitOfficeId }
-      : undefined;
 
   return (
     <div className="space-y-4">
@@ -662,7 +653,6 @@ export function CompanyMandatariosPanel({
           tenantId={tenantId}
           networkHeadId={networkHeadId}
           offices={offices}
-          asociadas={asociadas}
           ownerCompanyIds={[tenantId]}
           editing={editing}
           onCancel={() => {

@@ -8,6 +8,7 @@ using Flit.Modules.Security.Application.Auth.Network;
 using Flit.Modules.Security.Domain.Auth;
 using Flit.Platform.Sdk;
 using Flit.Tramites.Domain.ProcedureMessages;
+using Flit.Tramites.Domain.Tramites.Estados;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -119,6 +120,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
             }
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
             return candidates.Select(c => c.Id).ToList();
         }, ct);
 
@@ -128,12 +130,24 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
         if (loaded is null)
             return SingleOutcome.Skipped;
 
-        var (dispatch, emailContext, recipients) = loaded.Value;
+        var (dispatch, emailContext, recipients, procedureStatus) = loaded.Value;
         var now = clock.GetUtcNow();
+
+        if (procedureStatus is not null && TramiteEstado.EsFinal(procedureStatus))
+        {
+            await MarkSkippedAsync(
+                    dispatch.Id,
+                    now,
+                    FailureReasonForFinalProcedure(procedureStatus),
+                    ct)
+                .ConfigureAwait(false);
+            return SingleOutcome.Skipped;
+        }
 
         if (recipients.Count == 0 || emailContext is null)
         {
-            await MarkSkippedAsync(dispatch.Id, now, ct).ConfigureAwait(false);
+            await MarkSkippedAsync(dispatch.Id, now, ProcedureMessageFailureReasons.SinDestinatarioConfigurado, ct)
+                .ConfigureAwait(false);
             return SingleOutcome.Skipped;
         }
 
@@ -260,7 +274,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
         && uri.Scheme == Uri.UriSchemeHttps
         && !string.IsNullOrEmpty(uri.Host);
 
-    private Task<(ProcedureMessageEmailDispatchRow Dispatch, ProcedureMessageEmailContext? Context, IReadOnlyList<string> Recipients)?> LoadDispatchPayloadAsync(
+    private Task<(ProcedureMessageEmailDispatchRow Dispatch, ProcedureMessageEmailContext? Context, IReadOnlyList<string> Recipients, string? ProcedureStatus)?> LoadDispatchPayloadAsync(
         Guid dispatchId,
         CancellationToken ct) =>
         ExecuteCrossTenantAsync(async () =>
@@ -271,7 +285,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
                 .ConfigureAwait(false);
 
             if (dispatch is null)
-                return ((ProcedureMessageEmailDispatchRow, ProcedureMessageEmailContext?, IReadOnlyList<string>)?)null;
+                return ((ProcedureMessageEmailDispatchRow, ProcedureMessageEmailContext?, IReadOnlyList<string>, string?)?)null;
 
             var recipients = ParseRecipients(dispatch.RecipientsJson);
             var messageRow = await db.ProcedureInstanceMessages
@@ -285,7 +299,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
                 .ConfigureAwait(false);
 
             if (messageRow is null || procedure is null)
-                return (dispatch, null, recipients);
+                return (dispatch, null, recipients, null);
 
             var officeName = procedure.TransitOfficeId.HasValue
                 ? await db.TransitOffices
@@ -332,8 +346,16 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
                 Thread: messageRow.Thread,
                 AuthorEntityName: authorEntityName);
 
-            return (dispatch, context, recipients);
+            return (dispatch, context, recipients, procedure.Status);
         }, ct);
+
+    internal static string FailureReasonForFinalProcedure(string status) => status switch
+    {
+        TramiteEstado.Anulado => ProcedureMessageFailureReasons.TramiteAnulado,
+        TramiteEstado.Aprobado => ProcedureMessageFailureReasons.TramiteAprobado,
+        TramiteEstado.Revocado => ProcedureMessageFailureReasons.TramiteRevocado,
+        _ => ProcedureMessageFailureReasons.TramiteAnulado,
+    };
 
     private Task<int> MarkDeliveredAsync(Guid dispatchId, string status, DateTimeOffset now, CancellationToken ct) =>
         ExecuteCrossTenantAsync(async () =>
@@ -374,7 +396,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
             return 1;
         }, ct);
 
-    private Task<int> MarkSkippedAsync(Guid dispatchId, DateTimeOffset now, CancellationToken ct) =>
+    private Task<int> MarkSkippedAsync(Guid dispatchId, DateTimeOffset now, string reason, CancellationToken ct) =>
         ExecuteCrossTenantAsync(async () =>
         {
             var row = await db.ProcedureMessageEmailDispatches.FirstOrDefaultAsync(d => d.Id == dispatchId, ct).ConfigureAwait(false);
@@ -383,7 +405,7 @@ internal sealed partial class ProcedureMessageEmailDispatcher(
             row.Status = ProcedureMessageDispatchStatus.Omitido;
             row.NextAttemptAt = null;
             row.LeaseUntil = null;
-            row.FailureReason = ProcedureMessageFailureReasons.SinDestinatarioConfigurado;
+            row.FailureReason = reason.Length > 80 ? reason[..80] : reason;
             row.UpdatedAt = now;
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return 1;
