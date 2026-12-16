@@ -369,6 +369,11 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // una fila por intento (attempt_number), ortogonal a TramiteEstado/TramiteStateMachine (ADR-0022).
     public DbSet<ProcedureRevocationRequest> ProcedureRevocationRequests => Set<ProcedureRevocationRequest>();
 
+    // Trámites — solicitudes de devolución de estado (HU #15121–#15123, Feature "devolver estado"):
+    // una sola fila por trámite (definitiva). Tabla creada por HU #15120 (database-agent).
+    public DbSet<Flit.Tramites.Domain.ReturnRequests.ProcedureReturnRequest> ProcedureReturnRequests =>
+        Set<Flit.Tramites.Domain.ReturnRequests.ProcedureReturnRequest>();
+
     // Trámites — cola de despachos de correo por hito del sub-flujo de revocatoria (HU #12579,
     // Feature #12565, ADR-0046 Opción B extendido).
     public DbSet<RevocationRequestEmailDispatch> RevocationRequestEmailDispatches =>
