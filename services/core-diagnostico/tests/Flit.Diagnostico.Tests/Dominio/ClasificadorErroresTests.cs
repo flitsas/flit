@@ -67,6 +67,11 @@ public sealed class ClasificadorErroresTests
     [InlineData("PROPIETARIO_NO_COINCIDE")]
     [InlineData("PORTAL_RECHAZO")]
     [InlineData("SOLICITUD_INVALIDA")]
+    [InlineData("PORTAL_FALLO")]
+    [InlineData("PORTAL_CAMBIO")]
+    [InlineData("PORTAL_TIEMPO")]
+    [InlineData("PORTAL_ACCESO")]
+    [InlineData("PLACA_NO_INSCRITA")]
     public void Codigos_del_impuesto_son_definitivos_y_conocidos(string codigo)
     {
         ClasificadorErrores.EsConocido(codigo).Should().BeTrue();

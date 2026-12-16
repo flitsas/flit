@@ -79,7 +79,18 @@ export default function ConfiguracionPagina() {
   } else {
     const configuracion = carga.tipo === "listo" ? carga.configuracion : null;
     const pestanas: Pestana[] = [
-      { id: "contrato", etiqueta: "Contrato", icono: "documento", contenido: <PestanaContrato contrato={configuracion?.contrato ?? null} puedeEditar={editarContrato} /> },
+      {
+        id: "contrato",
+        etiqueta: "Contrato",
+        icono: "documento",
+        contenido: (
+          <PestanaContrato
+            contrato={configuracion?.contrato ?? null}
+            puedeEditar={editarContrato}
+            verCambios={sesion?.usuario.esSuperAdmin === true}
+          />
+        ),
+      },
     ];
     if (configuracion)
       pestanas.push({

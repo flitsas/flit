@@ -86,6 +86,12 @@ public sealed record ResultadoLeido(
     /// <summary><c>result.vehicle</c> (E4): datos no personales del vehículo; null si el portal no lo trae.</summary>
     public VehiculoLeido? Vehiculo { get; init; }
 
+    /// <summary><c>result.error.httpStatus</c>. Null si la corrida no nació de un status HTTP o el aviso es anterior al campo.</summary>
+    public int? ErrorHttpStatus { get; init; }
+
+    /// <summary><c>result.error.detail</c>: texto del portal o detalle técnico redactado. No es la frase que ve el gestor.</summary>
+    public string? ErrorDetalle { get; init; }
+
     public override string ToString() =>
         $"ResultadoLeido {{ ConsultaId = {ConsultaId}, Status = {Status}, Attempt = {Attempt}, ErrorCodigo = {ErrorCodigo}, Periodos = {Periodos.Count}, [cuerpo REDACTADO] }}";
 }
@@ -271,6 +277,8 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
             Vehiculo = vehiculo is { } v
                 ? new VehiculoLeido(Texto(v, "fuelType"), Texto(v, "class"), Texto(v, "serviceType"), TextoONumero(v, "model"), Monto(v, "appraisal"))
                 : null,
+            ErrorHttpStatus = error is { } eh ? Entero(eh, "httpStatus") : null,
+            ErrorDetalle = error is { } ed ? Texto(ed, "detail") : null,
         };
     }
 

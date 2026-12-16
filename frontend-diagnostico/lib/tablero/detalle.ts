@@ -605,6 +605,11 @@ const TIPOS_ERROR: Record<string, string> = {
   NO_CONFIRMADO_TIEMPO: "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
   PROPIETARIO_NO_COINCIDE: "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
   PORTAL_RECHAZO: "El portal del departamento rechazó la consulta de esta placa.",
+  PORTAL_FALLO: "El portal del departamento falló al responder. Puedes relanzar la placa.",
+  PORTAL_CAMBIO: "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.",
+  PORTAL_TIEMPO: "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
+  PORTAL_ACCESO: "No se pudo ingresar al portal. Lo resuelve operación.",
+  PLACA_NO_INSCRITA: "La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.",
   CAPTCHA_BLOQUEADO: "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
   SOLICITUD_INVALIDA: "Los datos enviados para esta placa no son válidos.",
 };
