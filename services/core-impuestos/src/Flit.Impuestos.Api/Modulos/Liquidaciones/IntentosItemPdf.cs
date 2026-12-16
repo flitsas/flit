@@ -3,6 +3,7 @@ using Flit.Impuestos.Api.Modulos.Backoffice;
 using Flit.Impuestos.Api.Modulos.Comun;
 using Flit.Impuestos.Api.Modulos.Configuracion;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain.Liquidaciones;
 
 namespace Flit.Impuestos.Api.Modulos.Liquidaciones;
 
