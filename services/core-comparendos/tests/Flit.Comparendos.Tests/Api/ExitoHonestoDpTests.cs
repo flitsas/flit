@@ -278,6 +278,33 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await EnRevisionAsync(apertura.Id)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task DesaparicionMasiva_CambioDeProveedorNoLiberaLaRevisionAbierta()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41010";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+
+        Ausente(e.Nit);
+        var apertura = await CicloConLogAsync(e);
+        apertura.ComparendosEnRevisionPorAusencia.Should().HaveCount(5);
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
+
+        Responder(e, numero);
+        var referencia = await CicloConLogAsync(e);
+        referencia.ConsultaDeReferenciaProveedor.Should().BeTrue();
+
+        var reabierta = await CicloConLogAsync(e);
+        reabierta.CantidadInactivadas.Should().Be(0, "nadie aceptó la revisión abierta con el proveedor anterior");
+        reabierta.DesaparicionMasivaPendiente.Should().BeTrue();
+        reabierta.ComparendosEnRevisionPorAusencia.Should().HaveCount(4);
+        (await EnRevisionAsync(apertura.Id)).Should().BeNull();
+
+        await AceptarAsync(reabierta.Id);
+        (await CicloConLogAsync(e)).CantidadInactivadas.Should().Be(4);
+    }
+
     private void Responder(Escenario e, params string[] numeros)
     {
         var items = numeros.Select(n => Item(n)).ToList();

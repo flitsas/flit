@@ -229,13 +229,17 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     {
         var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
         // Antes del umbral: una revisión abierta sigue reteniendo aunque ya queden pocos.
-        var revision = await db.LogMigracion.SingleOrDefaultAsync(l => l.ComparendosEnRevisionPorAusencia != null
-            && l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.RevisionProveedor == clave.RevisionProveedor
+        // Sin filtrar por proveedor: cambiarlo no libera lo que quedó retenido con el anterior.
+        var abiertas = await db.LogMigracion.Where(l => l.ComparendosEnRevisionPorAusencia != null
+            && l.TenantId == clave.TenantId && l.Canal == clave.Canal
             && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
-            && l.MunicipioCodigo == clave.MunicipioCodigo, ct).ConfigureAwait(false);
+            && l.MunicipioCodigo == clave.MunicipioCodigo).ToListAsync(ct).ConfigureAwait(false);
+        var revision = abiertas.SingleOrDefault(l => l.RevisionProveedor == clave.RevisionProveedor);
+        var deOtroProveedor = abiertas.Where(l => l != revision).ToList();
+        var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
+        var heredados = deOtroProveedor.SelectMany(l => l.ComparendosEnRevisionPorAusencia!).Where(ausentes.Contains).ToHashSet();
         if (revision is not null)
         {
-            var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
             var retenidos = revision.ComparendosEnRevisionPorAusencia!.Where(ausentes.Contains).ToArray();
             if (retenidos.Length > 0)
             {
@@ -249,6 +253,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 }
 
                 revision.ComparendosEnRevisionPorAusencia = null;
+                deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
                 contadores.AusenciasAutorizadas = retenidos.ToHashSet();
                 ausentes.ExceptWith(retenidos);
                 if (ausentes.Count > 0)
@@ -257,6 +262,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             }
 
             revision.ComparendosEnRevisionPorAusencia = null;
+        }
+
+        deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
+        if (heredados.Count > 0)
+        {
+            // Se reabre con el proveedor actual, para que se pueda revisar; la aceptación anterior no se hereda.
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = [.. heredados];
+            return;
         }
 
         if (anteriores.Length >= UmbralDesaparicionMasiva && !anteriores.Any(vistos.Contains))
