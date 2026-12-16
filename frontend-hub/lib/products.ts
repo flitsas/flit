@@ -117,6 +117,26 @@ export const PRODUCTS: ProductInfo[] = [
     audiences: ["Flotas", "Concesionarios", "Gestores de trámites"],
     status: "soon",
   },
+  {
+    // ADR-0102. `truck` es el ícono de platform.products; @flit/shell lo dibuja con el glifo de placa del kit.
+    code: "flotas",
+    name: "Flotas",
+    icon: "truck",
+    tagline: "Vehículos, vencimientos y activos de tu flota",
+    description:
+      "Administra los vehículos de tu empresa en un solo lugar: vencimientos de SOAT y revisión técnico-mecánica, " +
+      "hoja de vida, siniestros y mantenimientos, apoyado en la información de Trámites, Comparendos, Impuestos y Diagnóstico.",
+    features: [
+      "Alta de flota por archivo o por placas, con datos del RUNT",
+      "Vencimientos de SOAT y revisión técnico-mecánica con alertas",
+      "Ficha del vehículo con comparendos, impuestos y trámites",
+      "Siniestros, mantenimientos y odómetro",
+      "Conciliación del inventario de activos",
+      "Contratos, conductores y plan estratégico de seguridad vial",
+    ],
+    audiences: ["Renting y leasing", "Administradores de flotas", "Empresas de transporte"],
+    status: "soon",
+  },
 ];
 
 export function productInfo(code: string): ProductInfo | null {
