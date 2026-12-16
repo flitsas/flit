@@ -270,6 +270,10 @@ public sealed class TenantEnforcementMiddleware(RequestDelegate next)
         // seguridad: sin esta entrada el tenant saldría del header crudo y se podría crear o leer un lote de OTRA compañía. El
         // tenant se impone desde el JWT; el Super Admin acota con X-Tenant-Id. Prefix: cubre faltantes, plantilla, lotes y archivos.
         new("/api/v1/tramites/carga-documentos", RouteMatch.Prefix),
+        // HU #14910 — cambio masivo asignado → entregado («Enviar al OT» en lote). BLOQUEANTE de seguridad: sin esta
+        // entrada el tenant saldría del header crudo y un operador podría ver/aplicar/reintentar lotes de OTRA compañía.
+        // Prefix: cubre vista-previa, lotes, items y reintentar.
+        new("/api/v1/tramites/envio-ot-masivo", RouteMatch.Prefix),
     ];
 
     /// <summary>Endpoints runtime tenant-scoped (excluye parametrización y portal público).</summary>
