@@ -37,7 +37,13 @@ public static class PlatformGrpcClientExtensions
                 var token = await sp.GetRequiredService<ServiceTokenProvider>().GetTokenAsync(scope, context.CancellationToken).ConfigureAwait(false);
                 metadata.Add("Authorization", "Bearer " + token);
             })
-            .ConfigureChannel(channel => channel.UnsafeUseInsecureChannelCallCredentials = true)
+            .ConfigureChannel(channel =>
+            {
+                channel.UnsafeUseInsecureChannelCallCredentials = true;
+                // Mismo tope que el servidor: certificados Kyverum > 4 MB (DescargarCertificado → FUR).
+                channel.MaxReceiveMessageSize = PlatformGrpcLimits.MaxMessageBytes;
+                channel.MaxSendMessageSize = PlatformGrpcLimits.MaxMessageBytes;
+            })
             // traceparent lo pone el interceptor; sin esto HttpClient lo agregaría otra vez.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {

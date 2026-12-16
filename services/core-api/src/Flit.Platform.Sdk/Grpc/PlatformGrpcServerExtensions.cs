@@ -9,7 +9,13 @@ public static class PlatformGrpcServerExtensions
     public static IGrpcServerBuilder AddFlitGrpcServer(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var grpc = services.AddGrpc(options => options.Interceptors.Add<PlatformErrorInterceptor>());
+        var grpc = services.AddGrpc(options =>
+        {
+            options.Interceptors.Add<PlatformErrorInterceptor>();
+            // Certificados Kyverum / PDFs por gRPC: el default (~4 MB) omitía adjuntos > 4 MB en el FUR.
+            options.MaxReceiveMessageSize = PlatformGrpcLimits.MaxMessageBytes;
+            options.MaxSendMessageSize = PlatformGrpcLimits.MaxMessageBytes;
+        });
         // Estado en el momento de la consulta (sin esperar al publicador periódico) y un chequeo de vida propio; cada
         // servicio agrega los suyos (base, broker) al mismo builder de health checks.
         services.AddGrpcHealthChecks(options => options.UseHealthChecksCache = false)
