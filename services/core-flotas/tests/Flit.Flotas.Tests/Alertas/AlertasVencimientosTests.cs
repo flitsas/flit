@@ -53,7 +53,7 @@ public sealed class AlertasVencimientosTests
     {
         await using var db = api.Contexto(null);
         var filas = await db.Set<OutboxMessage>().Where(m => m.RoutingKey == "notificaciones.email.send").Select(m => m.Payload).ToListAsync(ct);
-        return [.. filas.Select(p => JsonDocument.Parse(p).RootElement.Clone())];
+        return [.. filas.Select(p => JsonElement.Parse(p))];
     }
 
     [Fact]
