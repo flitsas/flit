@@ -720,7 +720,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Bajo el estado, «1 / 3 intentos» cuenta los intentos de la persona con el enlace vigente y se mueve en cada intento. La columna Rondas es el cupo de esa persona en la compañía (las validaciones no aprobadas, no solo el enlace de esta fila). Si ya está en el máximo, no sale otro enlace.",
           "Al reenviar, el aviso «Validación reenviada» muestra «Rondas: N de M» con el mismo número de esa columna.",
           "Cuando se agotan los intentos, la persona recibe un correo de FLIT. Si queda otra ronda, el correo trae el enlace nuevo. Si no queda, el correo lo dice y no adjunta enlace.",
-          "Cuando se agotan los intentos de una ronda, el historial lo muestra una sola vez como «Identidad rechazada», con su motivo. Si ya salió el enlace nuevo, ese rechazo queda antes del reenvío y la acción dice que el enlace ya se envió: no se repite el rechazo encima del reenvío.",
+          "Cuando se agotan los intentos de una ronda, el historial lo muestra una sola vez como «Identidad rechazada», con su motivo. Si ya salió el enlace nuevo, ese rechazo queda antes del reenvío y la acción dice que el enlace ya se envió. El aviso tardío de ese mismo cierre no aparece encima como otro rechazo ni como «Intento rechazado».",
           "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
           "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
         ],

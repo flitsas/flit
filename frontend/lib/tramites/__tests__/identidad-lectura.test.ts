@@ -162,6 +162,38 @@ describe('hitosDeIdentidad', () => {
     expect(rechazo?.accion).toBe('Acción: El enlace nuevo ya se envió.');
   });
 
+  it('el aviso tardío del mismo cierre no queda como intento rechazado encima del reenvío', () => {
+    const hitos = hitosDeIdentidad(validacion({ status: 'en_proceso', email: 'willyn.londono@flitsas.com' }), [
+      evento('send', '2026-12-16T12:58:00Z'),
+      evento('ronda_rechazada', '2026-12-16T13:01:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        rejectionReasonLabel: 'El documento presentado no es un documento de identidad aceptado en Colombia.',
+        accionSugerida: 'El enlace nuevo ya se envió.',
+      }),
+      evento('ronda_reemitida', '2026-12-16T13:01:05Z', {
+        outcome: 'ok',
+        message: 'Ronda 2 abierta: enlace nuevo con 0 de 3 intentos.',
+      }),
+      evento('resend', '2026-12-16T13:01:06Z'),
+      evento('webhook_received', '2026-12-16T13:01:20Z', {
+        outcome: 'pendiente',
+        resultado: null,
+        rejectionReasonLabel: 'El documento presentado no es un documento de identidad aceptado en Colombia.',
+      }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual([
+      'Se reenvió el enlace',
+      'Se abrió una ronda nueva con enlace nuevo',
+      'Identidad rechazada',
+      'Se envió el enlace',
+    ]);
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo?.detalle).toContain('documento de identidad');
+    expect(rechazo?.accion).toBe('Acción: El enlace nuevo ya se envió.');
+    expect(hitos.some((h) => h.titulo === 'Intento rechazado')).toBe(false);
+  });
+
   it('con las rondas agotadas, el rechazo no pide otro enlace', () => {
     const hitos = hitosDeIdentidad(validacion(), [
       evento('send', '2026-08-27T11:42:00Z'),
