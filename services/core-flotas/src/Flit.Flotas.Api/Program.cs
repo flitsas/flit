@@ -61,6 +61,7 @@ public static class Program
         builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();
         builder.Services.AddScoped<ServicioRecobro>();
         builder.Services.AddFuenteRunt(builder.Configuration);
+        builder.Services.AddVerificacionNocturna(builder.Configuration); // F5, ADR-0059: apagada hasta habilitarla en verificacion_programada
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
         builder.Services.AddFlitGrpcServer();

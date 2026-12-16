@@ -98,6 +98,8 @@ public sealed class ApiDePrueba : IAsyncDisposable
         ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
         [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ["Flotas:Plataforma:RegistrarManifiesto"] = "false",
+        // La corrida nocturna se prueba llamándola a mano: el trabajador de fondo no compite por el día.
+        [TrabajadorVerificacionNocturna.ClaveTrabajador] = "false",
     };
 
     public HttpClient Anonimo() => App.GetTestClient();

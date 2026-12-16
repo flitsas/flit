@@ -952,6 +952,69 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Verificacion.ProgramacionVerificacion", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Habilitada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("habilitada");
+
+                    b.Property<int>("HoraBogota")
+                        .HasColumnType("integer")
+                        .HasColumnName("hora_bogota");
+
+                    b.Property<int>("Lote")
+                        .HasColumnType("integer")
+                        .HasColumnName("lote");
+
+                    b.Property<int>("PausaSegundos")
+                        .HasColumnType("integer")
+                        .HasColumnName("pausa_segundos");
+
+                    b.Property<DateOnly?>("UltimoDia")
+                        .HasColumnType("date")
+                        .HasColumnName("ultimo_dia");
+
+                    b.Property<DateTimeOffset?>("UltimoFin")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_fin");
+
+                    b.Property<DateTimeOffset?>("UltimoInicio")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_inicio");
+
+                    b.Property<string>("UltimoResumen")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("ultimo_resumen");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("verificacion_programada", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_verificacion_hora", "hora_bogota BETWEEN 0 AND 23");
+
+                            t.HasCheckConstraint("ck_verificacion_lote", "lote BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_verificacion_pausa", "pausa_segundos BETWEEN 0 AND 600");
+
+                            t.HasCheckConstraint("ck_verificacion_unica", "id = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Habilitada = false,
+                            HoraBogota = 2,
+                            Lote = 50,
+                            PausaSegundos = 5
+                        });
+                });
+
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")

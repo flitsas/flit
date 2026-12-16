@@ -157,12 +157,19 @@ Decisiones del usuario:
     para la empresa de la metadata. Flotas lo consume con `FuenteImpuestosGrpc` y `SenalesDePlataforma` suma comparendos e impuesto (mora y cobro) a las señales
     del riesgo; apagado hasta configurar `FLOTAS_IMPUESTOS_ADDRESS`. Las pruebas de servidor de core-impuestos (`SituacionPorPlacasGrpcTests`) compilan pero en
     este Mac no corren (la API de prueba no carga el certificado: `EphemeralKeySet` no soportado); deben correr en CI.
-  - Verificado: `dotnet test` de core-flotas 116/116; core-comparendos 16/16 en las pruebas de gRPC con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
+  - **Verificación nocturna (hecha):** `TrabajadorVerificacionNocturna` (BackgroundService de core-flotas, sondeo de 5 min, `Flotas__Verificacion__Trabajador=false` lo
+    quita). Configuración en la fila única `flotas.verificacion_programada` (`habilitada` = false al nacer, `hora_bogota` = 2, `lote` = 50, `pausa_segundos` = 5; editable
+    sin redeploy). El `UPDATE` condicionado por `ultimo_dia` es el claim entre réplicas: corre una vez al día y no gasta el día si el RUNT no está conectado.
+    Recorre las empresas con flota, primero las placas nunca verificadas o con la verificación más vieja, en lotes con pausa; un fallo de una empresa no detiene
+    a las demás; deja `flota.verificada_nocturna` en la auditoría (conteos, sin placas). Misma regla que la manual (`ServicioVerificacion`). Para encenderla:
+    `UPDATE flotas.verificacion_programada SET habilitada = true;`.
+  - Verificado: `dotnet test` de core-flotas 118/118; core-comparendos 16/16 en las pruebas de gRPC con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
     permisos y fuga entre empresas); `ServiceTokenAudienceTests` 34/34; `frontend-flotas` typecheck, lint y 19 pruebas.
 - **Pendiente de F5 (requiere al líder / otros equipos):**
   1. (Hecho) Servidor de `ListarComparendosPorPlacas` en core-comparendos.
   2. (Hecho) Impuestos: rpc por placa para `ImpuestoMora|ImpuestoCobro`; falta correr sus pruebas en CI.
-  3. Verificación nocturna: ejecutarla con flit-scheduler (ADR-0059) llamando al endpoint por empresa, en lotes y con pausas; hoy es manual.
+  3. (Hecho, falta pantalla) Verificación nocturna: `TrabajadorVerificacionNocturna` (ADR-0059, in-process como pide el estándar; no usa flit-scheduler). Falta la
+     pantalla SuperAdmin del catálogo `/admin/jobs` para editar `flotas.verificacion_programada`; hoy se enciende por SQL.
   4. Eventos (`asyncapi/flotas-events.v1.yaml`: vencimientos próximos, comparendo atribuido) y alertas por core-notificaciones (scope ya está en `svc-flotas`).
   5. Enlaces cruzados desde Trámites/Comparendos/Impuestos/Diagnóstico a la ficha de la placa (`/activos/vehiculo/{placa}`), y gRPC de Trámites/Diagnóstico.
   6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS`, `FLOTAS_COMPARENDOS_ADDRESS` y `FLOTAS_IMPUESTOS_ADDRESS` (gRPC de impuestos: puerto 8089) en `flit-gitops` (ConfigMap) por ambiente.

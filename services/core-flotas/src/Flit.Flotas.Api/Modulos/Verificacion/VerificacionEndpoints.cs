@@ -32,42 +32,7 @@ internal static class VerificacionEndpoints
 
         var vehiculos = await db.Vehiculos.Where(v => pedidas.Contains(v.Placa)).ToDictionaryAsync(v => v.Placa, StringComparer.Ordinal, ct).ConfigureAwait(false);
         var ahora = reloj.GetUtcNow();
-        var resultados = new List<object>();
-        int ok = 0, sinDatos = 0, errores = 0, actualizados = 0;
-        foreach (var placa in pedidas)
-        {
-            if (!vehiculos.TryGetValue(placa, out var v))
-            {
-                resultados.Add(new { placa, resultado = "fuera_de_flota" });
-                continue;
-            }
-
-            var r = await runt.ConsultarAsync(placa, ct).ConfigureAwait(false);
-            switch (r.Resultado)
-            {
-                case ResultadosVerificacion.Ok:
-                    ok++;
-                    if (r.SoatVence is not null)
-                        v.SoatVence = r.SoatVence;
-                    if (r.RtmVence is not null)
-                        v.RtmVence = r.RtmVence;
-                    v.DocumentosOrigen = "plataforma";
-                    v.DocumentosResultado = ResultadosVerificacion.Ok;
-                    v.DocumentosAt = ahora;
-                    actualizados++;
-                    break;
-                case ResultadosVerificacion.SinDatos:
-                    sinDatos++;
-                    v.DocumentosResultado = ResultadosVerificacion.SinDatos;
-                    v.DocumentosAt = ahora;
-                    break;
-                default:
-                    errores++;
-                    break;
-            }
-
-            resultados.Add(new { placa, resultado = r.Resultado, soatVence = r.SoatVence, rtmVence = r.RtmVence });
-        }
+        var (resultados, ok, sinDatos, errores, actualizados) = await ServicioVerificacion.VerificarAsync(runt, pedidas, vehiculos, ahora, ct).ConfigureAwait(false);
 
         Auditoria.Registrar(db, empresa, actor, "flota.verificada", new { placas = pedidas.Count, ok, sinDatos, errores }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

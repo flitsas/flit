@@ -4,6 +4,7 @@ using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Platform.Sdk.Messaging;
 using Flit.Platform.Sdk.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +50,9 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
     public DbSet<PesvMedicion> PesvMediciones => Set<PesvMedicion>();
 
     public DbSet<PesvHallazgo> PesvHallazgos => Set<PesvHallazgo>();
+
+    /// <summary>Programación de la verificación nocturna (fila única, sin empresa).</summary>
+    public DbSet<ProgramacionVerificacion> ProgramacionVerificacion => Set<ProgramacionVerificacion>();
 
     /// <summary>Empresa del token de la petición en curso; null si no hay (entonces el filtro no deja ver nada).</summary>
     public Guid? EmpresaActual => empresa.Current.TenantId;
