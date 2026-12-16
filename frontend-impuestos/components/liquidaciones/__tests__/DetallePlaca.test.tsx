@@ -184,12 +184,21 @@ describe("HU14960 — documentos del portal en la ejecución", () => {
 });
 
 describe("C4 — capa y error en el acordeón", () => {
-  it("el mensaje del portal solo se ve en «Ver detalle técnico»", async () => {
-    montar([ejecucion({ estado: "ERROR", resultadoStatus: "error", capa: "IMPUESTO", errorCodigo: "captcha_blocked", errorMensaje: "403 captcha del portal", vigencias: [], recibos: [] })]);
-    expect(await screen.findByText("El portal del departamento bloqueó el ingreso. Relánzala en unos minutos.")).toBeInTheDocument();
+  it("el mensaje del portal solo se ve en «Ver detalle técnico» del super admin", async () => {
+    montar([ejecucion({ estado: "ERROR", resultadoStatus: "error", capa: "IMPUESTO", errorCodigo: "http_status", errorHttpStatus: 500, errorMensaje: "status 500 en el portal", mensajeAmigable: "El portal del departamento falló al responder. Puedes relanzar la placa.", vigencias: [], recibos: [] })], { esSuperAdmin: true });
+    expect(await screen.findByText("El portal del departamento falló al responder. Puedes relanzar la placa.")).toBeInTheDocument();
     const tecnico = screen.getByText("Ver detalle técnico");
     expect(tecnico.closest("details")).not.toHaveAttribute("open");
-    expect(screen.getByText(/403 captcha del portal/)).not.toBeVisible();
+    expect(screen.getByText(/status 500 en el portal/)).not.toBeVisible();
+    expect(screen.getByText(/http_status · 500 · status 500 en el portal/)).toBeInTheDocument();
+  });
+
+  it("gestor y administrador no tienen el detalle técnico", async () => {
+    montar([ejecucion({ estado: "ERROR", resultadoStatus: "error", capa: "IMPUESTO", errorCodigo: "http_status", errorMensaje: "status 500 en el portal", mensajeAmigable: "El portal del departamento falló al responder. Puedes relanzar la placa.", vigencias: [], recibos: [] })]);
+    expect(await screen.findByText("El portal del departamento falló al responder. Puedes relanzar la placa.")).toBeInTheDocument();
+    expect(screen.getByText("Ver detalle técnico no está para este rol. El código y la frase del portal quedan ocultos.")).toBeInTheDocument();
+    expect(screen.queryByText("Ver detalle técnico")).toBeNull();
+    expect(screen.queryByText(/status 500 en el portal/)).toBeNull();
   });
 
   it("parcial: «Exitosa» con el aviso «Faltó descargar un recibo»", async () => {

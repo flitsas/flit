@@ -59,6 +59,25 @@ describe("G6 — alertas accionables", () => {
     expect(cuerpoReproceso).toEqual({ placas: PLACAS });
   });
 
+  it("la racha de cinco fallas ofrece «Liquidar ahora»", async () => {
+    conSesion(["impuestos.alertas.ver", "impuestos.liquidaciones.crear"]);
+    const racha = {
+      id: "racha-05",
+      tipo: "RACHA_FALLAS",
+      titulo: "Antioquia sumó cinco fallas seguidas",
+      detalle: "El portal del departamento falló al responder. Puedes relanzar la placa.",
+      placas: ["ABC123"],
+      accionable: true,
+    };
+    api([racha]);
+    render(<Alertas />);
+    expect(await screen.findByText("Antioquia sumó cinco fallas seguidas")).toBeInTheDocument();
+    expect(screen.getByText("El portal del departamento falló al responder. Puedes relanzar la placa.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Liquidar ahora: Antioquia sumó cinco fallas seguidas" }));
+    expect(await screen.findByText("12 placas enviadas")).toBeInTheDocument();
+    expect(cuerpoReproceso).toEqual({ placas: ["ABC123"] });
+  });
+
   it("sin impuestos.alertas.ver: «No tienes permiso» y no se pide nada", () => {
     conSesion(["impuestos.liquidaciones.ver"]);
     const fetchMock = vi.fn();

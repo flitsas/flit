@@ -57,7 +57,7 @@ public enum Aplicacion
 /// </example>
 public sealed partial class AplicadorResultado(
     ImpuestosDb db, EmpresaDelTrabajo empresaDelTrabajo, IPlatformOutbox outbox, IProteccionImpuestos proteccion, EvaluadorTerminacion evaluador,
-    TimeProvider reloj, Ejecucion.DespachadorEnvio envio, ILogger<AplicadorResultado> log)
+    TimeProvider reloj, Ejecucion.DespachadorEnvio envio, IConfiguration configuracion, ILogger<AplicadorResultado> log)
 {
     /// <summary>Evento interno de M11 (asyncapi <c>impuestos-events.v1.yaml</c>): solo el id del ítem.</summary>
     public const string TipoRecibos = "impuestos.recibos.descargar";
@@ -192,6 +192,8 @@ public sealed partial class AplicadorResultado(
         if (!exitoso && ClasificacionErrores.FueraDeContrato(item.ErrorCodigo))
             FueraDeContrato(log, item.ErrorCodigo!);
         item.ErrorMensaje = exitoso ? null : Recortar(r.ErrorMensaje, 500);
+        item.ErrorHttpStatus = exitoso ? null : r.ErrorHttpStatus;
+        item.ErrorDetalle = exitoso ? null : Recortar(r.ErrorDetalle, 500);
         item.Parcial = t.Parcial;
         if (!reemplaza)
             item.ResultadoTardio |= t.ResultadoTardio;
@@ -243,6 +245,7 @@ public sealed partial class AplicadorResultado(
         // E3: el libro mayor se proyecta en la misma transacción (un failed no toca obligaciones).
         if (Libro.ProyectorLibro.Observacion(item, intento, r, ahora) is { } observacion)
             await Libro.ProyectorLibro.ProyectarAsync(db, observacion, ct).ConfigureAwait(false);
+        await ContadorRacha.AplicarAsync(db, outbox, configuracion, item, r.Status, ahora, ct).ConfigureAwait(false);
         return Aplicacion.Aplicado;
     }
 
@@ -267,6 +270,8 @@ public sealed partial class AplicadorResultado(
         intento.ErrorCodigo = item.ErrorCodigo;
         intento.ErrorClase = item.ErrorClase;
         intento.ErrorMensaje = item.ErrorMensaje;
+        intento.ErrorHttpStatus = item.ErrorHttpStatus;
+        intento.ErrorDetalle = item.ErrorDetalle;
         intento.CapaFallo = item.CapaFallo;
         intento.ResultadoStatus = Recortar(r.ResultadoStatus, 16);
         intento.StatusMotivo = Recortar(r.StatusMotivo, 32);

@@ -183,12 +183,16 @@ internal static class EntornoResultados
         string warnings = "[]",
         string fileId = "\"f1a2\"",
         string callbackUrl = "null",
-        string fileErrors = "[]")
+        string fileErrors = "[]",
+        int? httpStatus = null,
+        string? errorDetail = null)
     {
         string result;
         if (status == "failed")
         {
-            result = $$$"""{"status":"error","plateNumber":"LHQ479","department":{"code":"25","name":"CUNDINAMARCA"},"pendingPeriods":[],"totals":null,"lastPayment":null,"clearance":null,"consolidatedFileId":null,"validations":[{"field":"OwnerName","sent":"PROPIETARIO PRUEBA","portal":null,"result":"mismatch"}],"warnings":{{{warnings}}},"error":{"code":"{{{errorCode}}}","message":"{{{errorMessage}}}"}}""";
+            var estadoHttp = httpStatus is null ? string.Empty : $",\"httpStatus\":{httpStatus.Value}";
+            var detalle = errorDetail is null ? string.Empty : $",\"detail\":\"{errorDetail}\"";
+            result = $$$"""{"status":"error","plateNumber":"LHQ479","department":{"code":"25","name":"CUNDINAMARCA"},"pendingPeriods":[],"totals":null,"lastPayment":null,"clearance":null,"consolidatedFileId":null,"validations":[{"field":"OwnerName","sent":"PROPIETARIO PRUEBA","portal":null,"result":"mismatch"}],"warnings":{{{warnings}}},"error":{"code":"{{{errorCode}}}","message":"{{{errorMessage}}}"{estadoHttp}{detalle}}}""";
         }
         else
         {

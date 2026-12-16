@@ -39,6 +39,12 @@ public sealed class LiquidacionItemIntento : IEntidadDeEmpresa
 
     public string? ErrorMensaje { get; set; }
 
+    /// <summary><c>result.error.httpStatus</c> de esta ejecución. Null si no nació de un status HTTP.</summary>
+    public int? ErrorHttpStatus { get; set; }
+
+    /// <summary>Texto del portal o detalle técnico redactado de esta ejecución.</summary>
+    public string? ErrorDetalle { get; set; }
+
     public string? CampoFaltante { get; set; }
 
     /// <summary>Total a pagar del intento; null no es 0 (F2-CF14).</summary>
@@ -124,6 +130,8 @@ public sealed class LiquidacionItemIntento : IEntidadDeEmpresa
             Numero = item.NumeroIntento,
             Estado = item.Estado,
             ErrorMensaje = item.ErrorMensaje,
+            ErrorHttpStatus = item.ErrorHttpStatus,
+            ErrorDetalle = item.ErrorDetalle,
             Disparo = disparo,
             IniciadoEn = ahora,
             RegistradoEn = ahora,
@@ -149,6 +157,8 @@ public sealed class LiquidacionItemIntento : IEntidadDeEmpresa
         ErrorCodigo = item.ErrorCodigo;
         ErrorClase = item.ErrorClase;
         ErrorMensaje = item.ErrorMensaje;
+        ErrorHttpStatus = item.ErrorHttpStatus;
+        ErrorDetalle = item.ErrorDetalle;
         CampoFaltante = item.CampoFaltante;
         TotalAPagar = item.TotalAPagar;
         CapaFallo = item.CapaFallo;
@@ -199,6 +209,8 @@ internal sealed class LiquidacionItemIntentoConfig : IEntityTypeConfiguration<Li
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);
         builder.Property(x => x.ErrorMensaje).HasMaxLength(500);
+        builder.Property(x => x.ErrorHttpStatus);
+        builder.Property(x => x.ErrorDetalle).HasMaxLength(500);
         builder.Property(x => x.CampoFaltante).HasMaxLength(64);
         builder.Property(x => x.TotalAPagar).HasPrecision(18, 2).HasComment("NULL no es 0 (F2-CF14).");
         builder.Property(x => x.RelanzadoPor).HasMaxLength(200).HasComment(ComentariosPii.NombreUsuarioInterno);

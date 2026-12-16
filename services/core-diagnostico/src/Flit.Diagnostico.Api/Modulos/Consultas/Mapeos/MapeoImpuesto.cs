@@ -13,7 +13,10 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Mapeos;
 /// síncrono) es <c>ESTADO_NO_OK</c> e <c>impuesto_solicitud_invalida</c> (la fuente aceptó y luego rechazó los parámetros) pasa tal
 /// cual como <c>SOLICITUD_INVALIDA</c> (tipo propio desde la revisión 2026-12-09); ambos definitivos y sin reintento. <c>impuesto_fuente_inactiva</c>, <c>impuesto_no_confirmado_tiempo</c> e
 /// <c>impuesto_captcha_bloqueado</c> pasan tal cual y son transitorios (se reintentan); <c>impuesto_propietario_no_coincide</c> e
-/// <c>impuesto_portal_rechazo</c> pasan tal cual y son definitivos (ajuste 2026-12-09). <see cref="ClaveDepartamentoNoSoportado"/> no es un error: la API no tiene fuente para
+/// <c>impuesto_portal_rechazo</c> pasan tal cual y son definitivos (ajuste 2026-12-09). Épica 15107:
+/// <c>impuesto_portal_fallo</c>, <c>impuesto_portal_cambio</c>, <c>impuesto_portal_tiempo</c>, <c>impuesto_portal_acceso</c> e
+/// <c>impuesto_placa_no_inscrita</c> son definitivos y usan la frase clara de Impuestos; el status y el texto del portal no salen
+/// de la celda. <see cref="ClaveDepartamentoNoSoportado"/> no es un error: la API no tiene fuente para
 /// el departamento y <see cref="EjecutorCeldaImpuesto"/> cierra la celda en N/A <c>DEPARTAMENTO_NO_SOPORTADO</c> antes de mapear
 /// (<see cref="DepartamentoNoSoportado"/>). El resto de chequeos en ERROR sigue por <see cref="TraductorErroresConsultas"/>
 /// (<c>HTTP_5XX</c>). <c>dato_parcial</c> no arma resultado.

@@ -143,6 +143,19 @@ describe("adaptadores del contrato 1.4.0", () => {
     const a = adaptarAlerta({ tipo: "RECIBO_POR_VENCER", codigo: "05", texto: "12 placas con recibo por vencer · $14,2 M", conteo: 12, monto: 14200000, placas: ["AAA111"] }, 0);
     expect(a).toMatchObject({ titulo: "12 placas con recibo por vencer · $14,2 M", total: 14200000, accionable: true, placas: ["AAA111"] });
   });
+
+  it("la racha usa la frase clara como detalle y sigue siendo accionable", () => {
+    const a = adaptarAlerta(
+      { tipo: "RACHA_FALLAS", codigo: "05", texto: "Antioquia sumó cinco fallas seguidas", frase: "El portal del departamento falló al responder. Puedes relanzar la placa.", conteo: 1, placas: ["ABC123"], departamento: { codigo: "05", nombre: "Antioquia" } },
+      0,
+    );
+    expect(a).toMatchObject({
+      titulo: "Antioquia sumó cinco fallas seguidas",
+      detalle: "El portal del departamento falló al responder. Puedes relanzar la placa.",
+      accionable: true,
+      placas: ["ABC123"],
+    });
+  });
 });
 
 // Contrato 1.4.0: GET …/placas/{placa}/ejecuciones admite pageSize hasta 100. «Ver más» acumula de a 20; pasadas las 100
