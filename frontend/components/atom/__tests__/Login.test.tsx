@@ -56,6 +56,20 @@ describe("Login (Feature #10113 — login real)", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/acceso restringido/i));
   });
 
+  it("compañía inactiva (403 COMPANY_INACTIVE) explica que no puede entrar hasta reactivarla", async () => {
+    loginMock.mockRejectedValue(
+      Object.assign(new Error("403"), { status: 403, body: { code: "COMPANY_INACTIVE" } }),
+    );
+    render(<Login onAuthenticated={vi.fn()} />);
+
+    fillCreds();
+    fireEvent.click(screen.getByRole("button", { name: /iniciar sesión/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/compañía está inactiva/i),
+    );
+  });
+
   // HU #10511 AC1 — todos los roles del usuario están inactivos.
   it("todos los roles desactivados (403 ALL_ROLES_INACTIVE) → mensaje específico de rol desactivado", async () => {
     loginMock.mockRejectedValue(

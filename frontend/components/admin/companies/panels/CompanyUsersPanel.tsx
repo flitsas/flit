@@ -9,6 +9,7 @@ import {
   getUsers,
   updateUser,
   updateChildInvitationRoles,
+  updateInvitationRoles,
   type TenantRole,
   type TenantUser,
 } from "@/lib/api/security";
@@ -50,6 +51,8 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
   const [editRolesLoading, setEditRolesLoading] = useState(false);
   const [inviteRoles, setInviteRoles] = useState<TenantRole[]>([]);
   const [inviteRolesLoading, setInviteRolesLoading] = useState(false);
+  const [roleFixRoles, setRoleFixRoles] = useState<TenantRole[]>([]);
+  const [roleFixRolesLoading, setRoleFixRolesLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -137,7 +140,7 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
   }, [editTarget]);
 
   useEffect(() => {
-    if ((!inviteOpen && !roleFixTarget) || !managingChild) return;
+    if (!managingChild || !inviteOpen) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setInviteRolesLoading(true);
     void getRoles()
@@ -154,15 +157,44 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
       })
       .catch(() => setInviteRoles([]))
       .finally(() => setInviteRolesLoading(false));
-  }, [inviteOpen, roleFixTarget, managingChild]);
+  }, [inviteOpen, managingChild]);
+
+  useEffect(() => {
+    // Bug #15093: corregir el rol de una invitación pendiente en la hija y en la ficha propia,
+    // con cualquier rol activo (también uno personalizado), no solo los seis del alta.
+    if (!roleFixTarget) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRoleFixRolesLoading(true);
+    const pedido = managingChild
+      ? getRoles().then((list) => list.filter((r) => r.isActive !== false && !isSuperAdminRole(r.code)))
+      : superadminClient.listRoles("COMPANY").then((list) =>
+          list
+            .filter((r) => r.isActive && !isSuperAdminRole(r.code))
+            .map((r) => ({
+              id: r.id,
+              code: r.code,
+              name: r.name,
+              description: r.description,
+              isSystem: r.isSystem,
+              permissionCount: r.permissionCount,
+              createdAt: r.createdAt,
+              productCode: r.productCode,
+            })),
+        );
+    void pedido
+      .then((list) => setRoleFixRoles(list))
+      .catch(() => setRoleFixRoles([]))
+      .finally(() => setRoleFixRolesLoading(false));
+  }, [roleFixTarget, managingChild]);
 
   function actionsFor(userId: string): RowAction[] {
     const u = users.find((x) => x.id === userId);
     // HU #11552 / ADR-0048: `status === "pending"` dejaba de excluir "cancelled" — con solo ese
     // guarda, una invitación cancelada ofrecía "Ver historial" y "Editar" sobre un id que es un
     // invitationId, no un userId.
-    // HU #14956: en una hija, la invitación pendiente solo ofrece «Corregir rol» (misma regla de roles que al invitar).
-    if (u && managingChild && u.status === "pending") {
+    // HU #14956 / Bug #15093: la invitación pendiente ofrece «Corregir rol» en la hija y en la ficha propia.
+    // El rol elegido trae sus permisos; la persona sigue pendiente hasta que acepte.
+    if (u && u.status === "pending") {
       return [
         {
           icon: iconoComo("lapiz"),
@@ -246,7 +278,7 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
         />
       )}
 
-      {roleFixTarget && managingChild && networkHeadId && (
+      {roleFixTarget && (
         <EditInvitationRoleModal
           invitation={{
             id: roleFixTarget.id,
@@ -254,10 +286,12 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
             email: roleFixTarget.email,
             roleId: roleFixTarget.roleId,
           }}
-          roles={inviteRoles}
-          rolesLoading={inviteRolesLoading}
+          roles={roleFixRoles}
+          rolesLoading={roleFixRolesLoading}
           onSave={(invitationId, roleIds) =>
-            updateChildInvitationRoles(networkHeadId, tenantId, invitationId, roleIds)
+            managingChild && networkHeadId
+              ? updateChildInvitationRoles(networkHeadId, tenantId, invitationId, roleIds)
+              : updateInvitationRoles(invitationId, roleIds)
           }
           onClose={() => setRoleFixTarget(null)}
           onSaved={() => void load()}

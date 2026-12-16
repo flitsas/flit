@@ -9,6 +9,7 @@ import { usePaginacion } from "@/components/atom/usePaginacion";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { RowActions } from "@/components/atom/RowActions";
+import { SwitchToggle } from "@/components/ui/SwitchToggle";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { InviteUserModal } from "@/components/atom/modules/users/InviteUserModal";
 import {
@@ -69,6 +70,7 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
   // HU #14954 — selección múltiple de hijas activas; se limpia al cambiar página o filtro.
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkActivar, setBulkActivar] = useState(false);
   const filtros = useTablaFiltros({
     columnas: COLUMNAS,
     onCambio: () => {
@@ -150,10 +152,11 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
   };
 
   const paginaActual = pg.paginar(visibles);
-  const activasPagina = paginaActual.filter((c) => c.estadoActivo);
   const todasMarcadas =
-    activasPagina.length > 0 && activasPagina.every((c) => seleccion.has(c.id));
-  const seleccionadas = children.filter((c) => seleccion.has(c.id) && c.estadoActivo);
+    paginaActual.length > 0 && paginaActual.every((c) => seleccion.has(c.id));
+  const seleccionadas = children.filter((c) => seleccion.has(c.id));
+  const activasSeleccionadas = seleccionadas.filter((c) => c.estadoActivo);
+  const inactivasSeleccionadas = seleccionadas.filter((c) => !c.estadoActivo);
 
   const toggleUna = (id: string) =>
     setSeleccion((prev) => {
@@ -163,7 +166,7 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
       return next;
     });
   const toggleTodas = () =>
-    setSeleccion(todasMarcadas ? new Set() : new Set(activasPagina.map((c) => c.id)));
+    setSeleccion(todasMarcadas ? new Set() : new Set(paginaActual.map((c) => c.id)));
 
   const handleBulkConfirmed = (updated: CompanyListItem[]) => {
     const porId = new Map(updated.map((u) => [u.id, u]));
@@ -242,12 +245,27 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBulkOpen(true)}
-                    disabled={seleccionadas.length === 0}
+                    onClick={() => {
+                      setBulkActivar(false);
+                      setBulkOpen(true);
+                    }}
+                    disabled={activasSeleccionadas.length === 0}
                     className="rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
                     style={{ background: "var(--destructive)", color: "var(--destructive-foreground)" }}
                   >
                     Desactivar seleccionadas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkActivar(true);
+                      setBulkOpen(true);
+                    }}
+                    disabled={inactivasSeleccionadas.length === 0}
+                    className="rounded-xl px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                    style={{ background: "var(--gradient-action)" }}
+                  >
+                    Activar seleccionadas
                   </button>
                 </span>
               </div>
@@ -267,10 +285,10 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                       >
                         <input
                           type="checkbox"
-                          aria-label="Seleccionar todas las hijas activas de esta página"
+                          aria-label="Seleccionar todas las hijas de esta página"
                           className="h-4 w-4 accent-flit-brand"
                           checked={todasMarcadas}
-                          disabled={activasPagina.length === 0}
+                          disabled={paginaActual.length === 0}
                           onChange={toggleTodas}
                         />
                       </th>
@@ -351,7 +369,6 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                             aria-label={`Seleccionar ${child.razonSocial}`}
                             className="h-4 w-4 accent-flit-brand"
                             checked={seleccion.has(child.id)}
-                            disabled={!child.estadoActivo}
                             onChange={() => toggleUna(child.id)}
                           />
                         </td>
@@ -391,33 +408,36 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                           className={`rounded-r-xl border-y border-r px-4 py-3 text-right ${TABLA_MOVIL_CELL_CLS}`}
                           style={{ borderColor: "var(--border)" }}
                         >
-                          <RowActions
-                            actions={[
-                              {
-                                icon: iconoComo("ajustes"),
-                                label: `Abrir configuración de ${child.razonSocial}`,
-                                tone: "primary",
-                                onClick: () =>
-                                  router.push(
-                                    `/admin/companies/${child.id}?networkHead=${headTenantId}`,
-                                  ),
-                              },
-                              {
-                                icon: iconoComo("correo"),
-                                label: `Invitar usuario a ${child.razonSocial}`,
-                                tone: "primary",
-                                onClick: () => setInviteTarget(child),
-                              },
-                              {
-                                icon: iconoComo("persona"),
-                                label: child.estadoActivo
-                                  ? `Desactivar ${child.razonSocial}`
-                                  : `Activar ${child.razonSocial}`,
-                                tone: child.estadoActivo ? "danger" : "primary",
-                                onClick: () => setStatusTarget(child),
-                              },
-                            ]}
-                          />
+                          <div className="flex items-center justify-end gap-1">
+                            <RowActions
+                              actions={[
+                                {
+                                  icon: iconoComo("correo"),
+                                  label: `Invitar usuario a ${child.razonSocial}`,
+                                  tone: "primary",
+                                  onClick: () => setInviteTarget(child),
+                                },
+                              ]}
+                            />
+                            <SwitchToggle
+                              checked={child.estadoActivo}
+                              onChange={() => setStatusTarget(child)}
+                              label={`${child.estadoActivo ? "Desactivar" : "Activar"} ${child.razonSocial}`}
+                            />
+                            <RowActions
+                              actions={[
+                                {
+                                  icon: iconoComo("ajustes"),
+                                  label: `Abrir configuración de ${child.razonSocial}`,
+                                  tone: "primary",
+                                  onClick: () =>
+                                    router.push(
+                                      `/admin/companies/${child.id}?networkHead=${headTenantId}`,
+                                    ),
+                                },
+                              ]}
+                            />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -464,10 +484,11 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
         />
       )}
 
-      {bulkOpen && seleccionadas.length > 0 && (
+      {bulkOpen && (bulkActivar ? inactivasSeleccionadas : activasSeleccionadas).length > 0 && (
         <BulkDeactivateChildrenDialog
           headTenantId={headTenantId}
-          selected={seleccionadas}
+          selected={bulkActivar ? inactivasSeleccionadas : activasSeleccionadas}
+          activar={bulkActivar}
           onClose={() => setBulkOpen(false)}
           onConfirmed={handleBulkConfirmed}
         />

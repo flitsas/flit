@@ -87,27 +87,29 @@ public sealed class HU14957GuardarNombreYPermisosTests
     }
 
     [Fact]
-    public async Task AC4_RolDeSistema_NoSeRenombra_SuperAdmin()
+    public async Task AC4_RolDeSistema_SeRenombra_ElCodeNoViaja_Bug15093()
     {
         _repo.GetByIdAsync(RoleId, Arg.Any<CancellationToken>()).Returns(Role("SuperAdmin", "Super Administrador", system: true));
         var handler = new SetRolePermissionsHandler(_repo);
 
-        await handler
-            .Invoking(h => h.HandleAsync(new SetRolePermissionsCommand(RoleId, [PermId], null, "Otro nombre"), TestContext.Current.CancellationToken))
-            .Should().ThrowAsync<RoleSystemRenameException>();
+        await handler.HandleAsync(
+            new SetRolePermissionsCommand(RoleId, [PermId], null, "Otro nombre"),
+            TestContext.Current.CancellationToken);
 
+        await _repo.Received(1).SaveDetailsAndPermissionsAsync(
+            RoleId, "Otro nombre", "desc", Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>());
         await _repo.DidNotReceiveWithAnyArgs().SetPermissionsAsync(default, default!, TestContext.Current.CancellationToken);
     }
 
     [Fact]
-    public async Task AC4b_RolAdminProducto_NoSeRenombra_PeroMismoNombreSiPasa()
+    public async Task AC4b_RolAdminProducto_SeRenombra_MismoNombreSoloPermisos()
     {
         _repo.GetByIdAsync(RoleId, Arg.Any<CancellationToken>()).Returns(Role("admin_tramites", "Admin Trámites"));
         var handler = new SetRolePermissionsHandler(_repo);
 
-        await handler
-            .Invoking(h => h.HandleAsync(new SetRolePermissionsCommand(RoleId, [], null, "Otro"), TestContext.Current.CancellationToken))
-            .Should().ThrowAsync<RoleSystemRenameException>();
+        await handler.HandleAsync(new SetRolePermissionsCommand(RoleId, [], null, "Otro"), TestContext.Current.CancellationToken);
+        await _repo.Received(1).SaveDetailsAndPermissionsAsync(
+            RoleId, "Otro", "desc", Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>());
 
         // Mismo nombre que el actual = no es un renombrado: solo permisos.
         await handler.HandleAsync(new SetRolePermissionsCommand(RoleId, [], null, "Admin Trámites"), TestContext.Current.CancellationToken);

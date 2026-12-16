@@ -62,6 +62,12 @@ public static class AuthEndpoints
                     new ErrorResponse("ACCOUNT_TEMPORARILY_BLOCKED", "La cuenta está bloqueada temporalmente."),
                     statusCode: StatusCodes.Status403Forbidden);
             }
+            catch (CompanyInactiveException)
+            {
+                return Results.Json(
+                    new ErrorResponse("COMPANY_INACTIVE", "La compañía está inactiva. No puedes iniciar sesión hasta que la reactiven."),
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
             catch (AllRolesInactiveException)
             {
                 // HU #10507 AC2 — todos los roles asignados al usuario están inactivos.
