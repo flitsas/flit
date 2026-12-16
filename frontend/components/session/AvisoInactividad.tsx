@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@flit/ui/Button";
 import { Modal } from "@flit/ui/Modal";
 import { getToken } from "@/lib/api/client";
+import { cerrarSesionHub } from "@/lib/auth/cerrar-sesion";
 import { emitSessionExpired, IDLE_REASON } from "@/lib/auth/session";
 import { ACTIVITY_AT_KEY, isHeartbeatStopped } from "@/lib/session/activity-heartbeat";
 import {
@@ -78,10 +79,11 @@ export function AvisoInactividad() {
     const idle = idleSeconds(b, actividadLocal.current, performance.now());
     const fase = phaseOf(idle, b);
     if (fase === "expired") {
-      // A los 60 min se cierra aunque el aviso siga visible.
+      // Épica #14492: a la hora se cierra la sesión del hub. /login la volvería a abrir.
       cerrada.current = true;
       setAviso(null);
       emitSessionExpired(IDLE_REASON);
+      cerrarSesionHub();
       return;
     }
     setAviso(fase === "warn" ? b : null);
