@@ -262,6 +262,37 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Alertas.AlertaVencimientos", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.PrimitiveCollection<string[]>("Correos")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("correos");
+
+                    b.Property<bool>("Habilitada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("habilitada");
+
+                    b.Property<DateOnly?>("UltimoEnvio")
+                        .HasColumnType("date")
+                        .HasColumnName("ultimo_envio");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("alertas_vencimientos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_alertas_correos", "cardinality(correos) <= 5 AND (NOT habilitada OR cardinality(correos) > 0)");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Conductores.Asignacion", b =>
                 {
                     b.Property<Guid>("Id")

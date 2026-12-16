@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Flit.Flotas.Api;
 using Flit.Flotas.Api.Modulos.Activos;
+using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
@@ -100,6 +101,7 @@ public sealed class ApiDePrueba : IAsyncDisposable
         ["Flotas:Plataforma:RegistrarManifiesto"] = "false",
         // La corrida nocturna se prueba llamándola a mano: el trabajador de fondo no compite por el día.
         [TrabajadorVerificacionNocturna.ClaveTrabajador] = "false",
+        [TrabajadorAlertasVencimientos.ClaveTrabajador] = "false",
     };
 
     public HttpClient Anonimo() => App.GetTestClient();

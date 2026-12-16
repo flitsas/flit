@@ -3,6 +3,7 @@ using Flit.Flotas.Api.Modulos.Comun;
 using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
+using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Platform.Sdk.Messaging;
@@ -50,6 +51,8 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
     public DbSet<PesvMedicion> PesvMediciones => Set<PesvMedicion>();
 
     public DbSet<PesvHallazgo> PesvHallazgos => Set<PesvHallazgo>();
+
+    public DbSet<AlertaVencimientos> Alertas => Set<AlertaVencimientos>();
 
     /// <summary>Programación de la verificación nocturna (fila única, sin empresa).</summary>
     public DbSet<ProgramacionVerificacion> ProgramacionVerificacion => Set<ProgramacionVerificacion>();

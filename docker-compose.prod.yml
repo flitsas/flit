@@ -805,7 +805,7 @@ services:
       Platform__ServiceClient__TokenEndpoint: http://gateway:${GATEWAY_PORT:-4002}/connect/token
       Platform__Auth__JwksUri: http://gateway:${GATEWAY_PORT:-4002}/.well-known/jwks.json
       Platform__Auth__Issuers__0: ${FLIT_HUB_URL:-https://dev.flitsas.online}/
-      # Usuario del broker (deploy/rabbitmq/usuario-de-servicio.sh flotas <clave>): publica en flit.flotas.
+      # Usuario del broker (deploy/rabbitmq/usuario-de-servicio.sh flotas <clave> notificaciones): publica en flit.flotas y deja los correos en flit.notificaciones.
       # Sin valor por defecto y sin «:?».
       Platform__Messaging__ConnectionString: ${RABBITMQ_URL_FLOTAS:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -817,6 +817,8 @@ services:
       Flotas__Comparendos__Address: ${FLOTAS_COMPARENDOS_ADDRESS:-}
       # Situación del impuesto de las placas por core-impuestos (F5). Vacía = apagada: el riesgo no cuenta impuesto.
       Flotas__Impuestos__Address: ${FLOTAS_IMPUESTOS_ADDRESS:-}
+      # URL pública de Flotas para el enlace del resumen de vencimientos y los enlaces de otros productos (sin barra final).
+      Flotas__Alertas__UrlFrontend: ${FLOTAS_URL_FRONTEND:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:${CORE_FLOTAS_PORT:-4038}/health/ready"]
       interval: 30s

@@ -4,6 +4,7 @@ using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
+using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
@@ -61,6 +62,7 @@ public static class Program
         builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();
         builder.Services.AddScoped<ServicioRecobro>();
         builder.Services.AddFuenteRunt(builder.Configuration);
+        builder.Services.AddAlertasVencimientos(builder.Configuration); // F5: resumen diario por correo, apagado por empresa hasta configurarlo
         builder.Services.AddVerificacionNocturna(builder.Configuration); // F5, ADR-0059: apagada hasta habilitarla en verificacion_programada
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
@@ -119,6 +121,7 @@ public static class Program
         ConductoresEndpoints.Map(api);
         PesvEndpoints.Map(api);
         VerificacionEndpoints.Map(api);
+        AlertasEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
