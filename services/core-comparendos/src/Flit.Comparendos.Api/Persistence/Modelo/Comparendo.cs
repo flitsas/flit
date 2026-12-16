@@ -110,6 +110,7 @@ public sealed class ComparendoFuente
     public DateTimeOffset UltimaVezVistaEn { get; set; }
     public DateTimeOffset? AusenteDesde { get; set; }
     public Guid UltimoCicloId { get; set; }
+    public Guid? RevisionProveedor { get; set; }
 }
 
 /// <summary>Cualquier cambio de un campo que traiga la fuente (§3.16) [Excel C2].</summary>
@@ -186,6 +187,14 @@ public sealed class ConsultaFuente
     public const int MaxRespuestaError = 4000;
 }
 
+/// <summary>Qué ausencias puede acreditar la consulta de una clave después de cambiar de proveedor.</summary>
+public enum CoberturaCambioProveedor
+{
+    Pendiente = 1,
+    Acreditada = 2,
+    SoloRevisionActual = 3,
+}
+
 /// <summary>Resultado por gestora y clave monitoreada en un ciclo (§3.12): lo que ve el log de migración.</summary>
 public sealed class LogMigracion
 {
@@ -208,7 +217,8 @@ public sealed class LogMigracion
     public int CantidadReactivadas { get; set; }
     public int CantidadDpFavorableAutomatico { get; set; }
     public Guid? RevisionProveedor { get; set; }
-    public bool PrimeraConsultaTrasCambio { get; set; }
+    public bool ConsultaDeReferenciaProveedor { get; set; }
+    public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
     public ResultadoCiclo Resultado { get; set; }
     public string? MensajeError { get; set; }
 }

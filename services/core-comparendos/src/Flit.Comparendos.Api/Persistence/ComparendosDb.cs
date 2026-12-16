@@ -561,7 +561,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.MunicipioCodigo).HasMaxLength(60);
             e.HasIndex(x => new { x.TenantId, x.InicioEn });
             e.HasIndex(x => new { x.Canal, x.Resultado, x.InicioEn });
-            e.Property(x => x.PrimeraConsultaTrasCambio).HasDefaultValue(false);
+            e.Property(x => x.ConsultaDeReferenciaProveedor).HasColumnName("primera_consulta_tras_cambio").HasDefaultValue(false);
+            e.Property(x => x.CoberturaProveedor).HasConversion<string>().HasMaxLength(24);
             e.HasIndex(x => x.RevisionProveedor).HasFilter("primera_consulta_tras_cambio");
             e.HasOne<CicloIngesta>().WithMany().HasForeignKey(x => x.CicloId);
         });

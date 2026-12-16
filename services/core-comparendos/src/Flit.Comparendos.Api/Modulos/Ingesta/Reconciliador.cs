@@ -18,7 +18,7 @@ namespace Flit.Comparendos.Api.Modulos.Ingesta;
 
 /// <summary>La clave monitoreada de una empresa que se está reconciliando (un NIT con sus variantes, o una placa).</summary>
 /// <param name="Documento">Identificación consultada (sin DV), para <c>nit_consultado</c>; null en los canales por placa.</param>
-public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null);
+public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null, Guid? RevisionProveedor = null);
 
 /// <summary>Contadores de una clave para el log de migración.</summary>
 public sealed class Contadores
@@ -31,6 +31,8 @@ public sealed class Contadores
     public int Inactivadas { get; set; }
     public int Reactivadas { get; set; }
     public int DpFavorableAutomatico { get; set; }
+    public bool ConsultaDeReferenciaProveedor { get; set; }
+    public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
 }
 
 /// <summary>
@@ -52,7 +54,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     /// con la consulta encendida); null si no se consultaron. Se guardan en la misma transacción que los comparendos.
     /// </param>
     public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct,
-        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null)
+        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null, bool coberturaAcreditada = false)
     {
         ArgumentNullException.ThrowIfNull(clave);
         ArgumentNullException.ThrowIfNull(items);
@@ -77,11 +79,29 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             .Where(c => c.TenantId == clave.TenantId && numeros.Contains(c.NumeroNormalizado))
             .ToDictionaryAsync(c => c.NumeroNormalizado, ct).ConfigureAwait(false);
         var fotos = await FotosDeLaClave(clave).ToListAsync(ct).ConfigureAwait(false);
+        if (reconciliar && clave.RevisionProveedor is { } revision)
+        {
+            if (coberturaAcreditada)
+                contadores.CoberturaProveedor = CoberturaCambioProveedor.Acreditada;
+            else
+            {
+                var anteriores = fotos.Where(f => f.Presente && f.RevisionProveedor != revision).ToList();
+                if (anteriores.Count == 0)
+                    contadores.CoberturaProveedor = CoberturaCambioProveedor.SoloRevisionActual;
+                else
+                {
+                    var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+                    contadores.ConsultaDeReferenciaProveedor = anteriores.Exists(f => vistos.Contains(f.ComparendoId));
+                    contadores.CoberturaProveedor = contadores.ConsultaDeReferenciaProveedor
+                        ? CoberturaCambioProveedor.Acreditada : CoberturaCambioProveedor.Pendiente;
+                }
+            }
+        }
 
         foreach (var (numero, item) in porNumero)
         {
             if (existentes.TryGetValue(numero, out var c))
-                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), motor, contadores, ct).ConfigureAwait(false);
+                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), reconciliar, motor, contadores, ct).ConfigureAwait(false);
             else
                 existentes[numero] = await CrearAsync(clave, cicloId, numero, item, config, motor, contadores, ct).ConfigureAwait(false);
         }
@@ -95,7 +115,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         // Frente 7: lista y etapa en SIMIT de todo lo que trajo este ciclo, cambie o no su foto (así se calculan también los ya existentes).
         await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
 
-        if (reconciliar)
+        if (reconciliar && !contadores.ConsultaDeReferenciaProveedor && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente)
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
 
         return contadores;
@@ -220,7 +240,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         return c;
     }
 
-    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
+    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, bool consultaCompleta, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
         var reaparece = foto is null || !foto.Presente;
@@ -238,6 +258,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
         // La identificación que lo trajo primero se conserva; si entró por placa, la primera que lo reporte la llena.
         c.NitConsultado ??= clave.Documento;
+        // Un resultado parcial aporta datos, pero conserva una presencia anterior como referencia para el cambio.
+        if (consultaCompleta || !foto.Presente)
+            foto.RevisionProveedor = clave.RevisionProveedor;
         foto.Presente = true;
         foto.AusenteDesde = null;
         foto.UltimaVezVistaEn = ahora;
@@ -431,6 +454,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         PrimeraVezEn = ahora,
         UltimaVezVistaEn = ahora,
         UltimoCicloId = cicloId,
+        RevisionProveedor = clave.RevisionProveedor,
     };
 
     public static TipoIngreso Codigo(CanalIngesta canal) => canal switch

@@ -376,13 +376,15 @@ public sealed partial class CicloDeIngesta(
             if (mismaRevision && exitosas.Count > 0)
             {
                 var reconciliador = scope.ServiceProvider.GetRequiredService<Reconciliador>();
-                var clave = new ClaveEmpresa(m.TenantId, ciclo.Canal, m.IdentificacionId, m.PlacaId, municipio, m.Etiqueta, m.Documento);
-                log.PrimeraConsultaTrasCambio = completa && m.RevisionProveedor is { } revision
-                    && !await db.LogMigracion.AnyAsync(l => l.PrimeraConsultaTrasCambio && l.RevisionProveedor == revision
-                        && l.TenantId == m.TenantId && l.Canal == ciclo.Canal && l.IdentificacionMonitoreadaId == m.IdentificacionId
-                        && l.PlacaMonitoreadaId == m.PlacaId && l.MunicipioCodigo == municipio, ct).ConfigureAwait(false);
+                var clave = new ClaveEmpresa(m.TenantId, ciclo.Canal, m.IdentificacionId, m.PlacaId, municipio, m.Etiqueta, m.Documento, m.RevisionProveedor);
+                var coberturaAcreditada = completa && m.RevisionProveedor is { } revision
+                    && await db.LogMigracion.AnyAsync(l => l.ConsultaDeReferenciaProveedor && l.CoberturaProveedor == CoberturaCambioProveedor.Acreditada
+                        && l.RevisionProveedor == revision && l.TenantId == m.TenantId && l.Canal == ciclo.Canal
+                        && l.IdentificacionMonitoreadaId == m.IdentificacionId && l.PlacaMonitoreadaId == m.PlacaId && l.MunicipioCodigo == municipio, ct).ConfigureAwait(false);
                 var c = await reconciliador.AplicarAsync(clave, ciclo.Id, exitosas.SelectMany(h => h.Parcial.Items).ToList(),
-                    completa && !log.PrimeraConsultaTrasCambio, motor, ct, resoluciones).ConfigureAwait(false);
+                    completa, motor, ct, resoluciones, coberturaAcreditada).ConfigureAwait(false);
+                log.CoberturaProveedor = c.CoberturaProveedor;
+                log.ConsultaDeReferenciaProveedor = c.ConsultaDeReferenciaProveedor;
                 (log.CantidadObtenidas, log.CantidadNuevas, log.CantidadActualizadas, log.CantidadSinCambios) = (c.Obtenidas, c.Nuevas, c.Actualizadas, c.SinCambios);
                 (log.CantidadDuplicadasOtraFuente, log.CantidadInactivadas, log.CantidadReactivadas, log.CantidadDpFavorableAutomatico) = (c.DuplicadasOtraFuente, c.Inactivadas, c.Reactivadas, c.DpFavorableAutomatico);
             }

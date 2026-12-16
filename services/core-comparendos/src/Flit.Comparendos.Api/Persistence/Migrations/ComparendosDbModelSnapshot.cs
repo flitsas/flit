@@ -1304,6 +1304,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("primera_vez_en");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -3310,6 +3314,17 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("clave");
 
+                    b.Property<string>("CoberturaProveedor")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("cobertura_proveedor");
+
+                    b.Property<bool>("ConsultaDeReferenciaProveedor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("primera_consulta_tras_cambio");
+
                     b.Property<DateTimeOffset?>("FinEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fin_en");
@@ -3334,12 +3349,6 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<Guid?>("PlacaMonitoreadaId")
                         .HasColumnType("uuid")
                         .HasColumnName("placa_monitoreada_id");
-
-                    b.Property<bool>("PrimeraConsultaTrasCambio")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("primera_consulta_tras_cambio");
 
                     b.Property<string>("Resultado")
                         .IsRequired()

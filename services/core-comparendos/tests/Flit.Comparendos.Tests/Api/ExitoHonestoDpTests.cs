@@ -172,11 +172,11 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     [Theory]
     [InlineData("verifik_simit", "smartcloud")]
     [InlineData("smartcloud", "verifik_simit")]
-    public async Task CambioDeProveedor_PrimeraConsultaCompleta_ConservaPresenciaPortalYDp(string anterior, string nuevo)
+    public async Task CambioDeProveedor_DosVacios_ConservanPresenciaPortalYDp(string anterior, string nuevo)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync("FH-F502");
-        await GuardarProveedorAsync(e, anterior);
+        await GuardarProveedorAsync(e.Empresa, anterior);
         await CicloAsync(e);
         var enlaceId = Guid.NewGuid();
         await api.EnDbAsync(async db =>
@@ -189,7 +189,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
             });
             await db.SaveChangesAsync();
         });
-        await GuardarProveedorAsync(e, nuevo);
+        await GuardarProveedorAsync(e.Empresa, nuevo);
         api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
         await CicloAsync(e);
 
@@ -201,41 +201,105 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == e.ComparendoId).Select(f => f.Presente).SingleAsync())).Should().BeTrue();
         (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlaceId).Select(p => p.RevocadoEn).SingleAsync())).Should().BeNull();
 
-        await GuardarProveedorAsync(e, nuevo, hora: "08:00");
+        await GuardarProveedorAsync(e.Empresa, nuevo, hora: "08:00");
         await CicloAsync(e);
 
-        (await ComparendoAsync(e)).Activo.Should().BeFalse("la segunda consulta completa sí reconcilia ausencias");
-        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
-        (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlaceId).Select(p => p.RevocadoEn).SingleAsync())).Should().NotBeNull();
+        (await ComparendoAsync(e)).Activo.Should().BeTrue("dos respuestas vacías no acreditan cobertura");
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+        (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlaceId).Select(p => p.RevocadoEn).SingleAsync())).Should().BeNull();
+
+        Presente(e.Nit, "FH-NUEVO");
+        await CicloAsync(e);
+        await DesaparecerAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue("un comparendo nuevo tampoco acredita cobertura histórica");
     }
 
     [Fact]
-    public async Task CambioDeProveedor_PrimerLogExitoso_NoConfirmaUnDpPrevio()
+    public async Task CambioDeProveedor_TrasDosVacios_UnaCoincidenciaHabilitaAusenciasPosteriores()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-F506");
+        await GuardarProveedorAsync(e.Empresa, "verifik_simit");
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Exitosa([Item("FH-F506"), Item("FH-CONOCIDO")]);
+        await CicloAsync(e);
+
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+
+        var conDv = Flit.Comparendos.Domain.Identificadores.Nit.Variantes(e.Nit)[1];
+        api.Fuente.Respuestas[$"SimitNit:{conDv}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "No disponible.");
+        Presente(e.Nit, "FH-CONOCIDO");
+        await CicloAsync(e);
+        api.Fuente.Respuestas.TryRemove($"SimitNit:{conDv}", out _);
+        await DesaparecerAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue("una coincidencia en una consulta parcial no acredita cobertura");
+
+        Presente(e.Nit, "FH-CONOCIDO");
+        await CicloAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue("la consulta que demuestra cobertura establece la referencia");
+        await CicloAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeFalse();
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        await CicloAsync(e);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CambioDeProveedor_SinComparendosPrevios_ReconciliaLosNuevosDesdeLaPrimeraCompleta()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api, dp: true);
+        const string nit = "900888776";
+        using var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar]));
+        (await cliente.PostAsJsonAsync($"{Base}/monitoreo/nits", new { numero = nit }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+
+        await api.ConfigurarConsultasAsync();
+        await GuardarProveedorAsync(empresa, "verifik_simit");
+        await GuardarProveedorAsync(empresa, "smartcloud");
+        var conDv = Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit)[1];
+        api.Fuente.Respuestas[$"SimitNit:{conDv}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "No disponible.");
+        Presente(nit, "FH-F507");
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        api.Fuente.Respuestas.TryRemove($"SimitNit:{conDv}", out _);
+        Ausente(nit);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        (await api.EnDbAsync(db => db.Comparendos.Where(c => c.TenantId == empresa).Select(c => c.Activo).SingleAsync())).Should().BeFalse(
+            "el registro ingresó con el mismo proveedor y no pertenece al conjunto que hay que proteger");
+    }
+
+    [Fact]
+    public async Task CambioDeProveedor_SinCoincidencia_NoConfirmaUnDpPrevio()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync("FH-F503");
-        await GuardarProveedorAsync(e, "verifik_simit");
+        await GuardarProveedorAsync(e.Empresa, "verifik_simit");
         await CicloAsync(e);
         await DesaparecerAsync(e);
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
 
         api.Reloj.Hoy(Dia0.AddDays(4));
-        await GuardarProveedorAsync(e, "smartcloud");
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
         await CicloAsync(e);
 
         (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1));
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
 
         await CicloAsync(e);
-        (await ConfirmarAsync(e)).Confirmados.Should().Be(1);
+        (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1), "los vacíos no verifican el DP del proveedor anterior");
     }
 
     [Fact]
-    public async Task CambioDeProveedor_PrimerLogExitoso_NoAdelantaLaVerificacionDePago()
+    public async Task CambioDeProveedor_SinCoincidencia_NoAdelantaLaVerificacionDePago()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync("FH-F505");
-        await GuardarProveedorAsync(e, "verifik_simit");
+        await GuardarProveedorAsync(e.Empresa, "verifik_simit");
         await CicloAsync(e);
         await DesaparecerAsync(e);
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
@@ -249,10 +313,14 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var antes = await VerificacionAlAsync();
         api.Reloj.Hoy(Dia0.AddDays(4));
-        await GuardarProveedorAsync(e, "smartcloud");
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
         await CicloAsync(e);
 
         (await VerificacionAlAsync()).Should().Be(antes, "el primer resultado del proveedor nuevo no verifica la ausencia");
+
+        api.Reloj.Hoy(Dia0.AddDays(5));
+        await CicloAsync(e);
+        (await VerificacionAlAsync()).Should().Be(antes, "otro vacío tampoco verifica la ausencia");
     }
 
     [Fact]
@@ -260,7 +328,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync("FH-F504");
-        await GuardarProveedorAsync(e, "verifik_simit");
+        await GuardarProveedorAsync(e.Empresa, "verifik_simit");
         await CicloAsync(e);
         Ausente(e.Nit);
 
@@ -277,7 +345,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         try
         {
             await consultaIniciada.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-            await GuardarProveedorAsync(e, "smartcloud");
+            await GuardarProveedorAsync(e.Empresa, "smartcloud");
         }
         finally
         {
@@ -293,10 +361,10 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
             .Should().Be(ResultadoCiclo.Fallido);
     }
 
-    private async Task GuardarProveedorAsync(Escenario e, string proveedor, string hora = "07:00")
+    private async Task GuardarProveedorAsync(Guid empresa, string proveedor, string hora = "07:00")
     {
         using var admin = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
-        using var respuesta = await admin.PutAsJsonAsync($"{Base}/admin/empresas/{e.Empresa}/consultas/canales/SimitNit",
+        using var respuesta = await admin.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/consultas/canales/SimitNit",
             new { encendido = true, proveedor, modo = "HorasFijas", horas = new[] { hora } }, TestContext.Current.CancellationToken);
         respuesta.EnsureSuccessStatusCode();
     }

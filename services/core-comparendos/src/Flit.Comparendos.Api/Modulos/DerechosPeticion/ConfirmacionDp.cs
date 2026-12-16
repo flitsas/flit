@@ -52,15 +52,21 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
         var fotos = (await db.ComparendoFuentes.AsNoTracking().Where(f => ids.Contains(f.ComparendoId)).ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(f => f.ComparendoId);
         // Una sola consulta (sin N+1): la última consulta completa de cada clave de estas empresas, posterior a la más antigua
-        // desaparición. La primera completa tras cambiar de proveedor nunca acredita ausencias.
+        // desaparición. Si el proveedor no tiene presencia previa en esa clave, la evidencia se limita a su revisión.
         var tenants = dps.Select(d => d.TenantId).Distinct().ToList();
         var desde = dps.Min(d => d.RespuestaRegistradaEn!.Value);
         var ultimas = (await db.LogMigracion.AsNoTracking()
-                .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && !l.PrimeraConsultaTrasCambio && l.InicioEn > desde)
-                .GroupBy(l => new { l.TenantId, l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo })
-                .Select(g => new { g.Key.TenantId, g.Key.Canal, g.Key.IdentificacionMonitoreadaId, g.Key.PlacaMonitoreadaId, g.Key.MunicipioCodigo, Ultima = g.Max(l => l.InicioEn) })
+                .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && !l.ConsultaDeReferenciaProveedor
+                    && l.CoberturaProveedor != CoberturaCambioProveedor.Pendiente
+                    && (l.RevisionProveedor == null || l.CoberturaProveedor != null) && l.InicioEn > desde)
+                .GroupBy(l => new
+                {
+                    l.TenantId, l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo,
+                    RevisionRequerida = l.CoberturaProveedor == CoberturaCambioProveedor.SoloRevisionActual ? l.RevisionProveedor : null,
+                })
+                .Select(g => new { g.Key, Ultima = g.Max(l => l.InicioEn) })
                 .ToListAsync(ct).ConfigureAwait(false))
-            .ToDictionary(x => (x.TenantId, x.Canal, x.IdentificacionMonitoreadaId, x.PlacaMonitoreadaId, x.MunicipioCodigo), x => x.Ultima);
+            .ToLookup(x => (x.Key.TenantId, x.Key.Canal, x.Key.IdentificacionMonitoreadaId, x.Key.PlacaMonitoreadaId, x.Key.MunicipioCodigo));
 
         int confirmados = 0, revertidos = 0, enEspera = 0;
         foreach (var dp in dps)
@@ -85,7 +91,8 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
             var suyas = fotos[c.Id].ToList();
             if (suyas.Any(f => f.Presente) || c.EstadoCambioContraventor == EstadoCambioContraventor.AceptadoOt
                 || RespuestaAutomaticaDp.EnCobroCoactivo(c) || RespuestaAutomaticaDp.HayPagoEnCurso(c)
-                || !suyas.Any(f => ultimas.TryGetValue((c.TenantId, f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo), out var u) && u > dp.RespuestaRegistradaEn!.Value))
+                || !suyas.Any(f => ultimas[(c.TenantId, f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo)]
+                    .Any(u => u.Ultima > dp.RespuestaRegistradaEn!.Value && (u.Key.RevisionRequerida is null || u.Key.RevisionRequerida == f.RevisionProveedor))))
             {
                 enEspera++;
                 continue;
