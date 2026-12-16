@@ -52,6 +52,12 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
 
     public string? ErrorMensaje { get; set; }
 
+    /// <summary><c>result.error.httpStatus</c>. Null si la corrida no nació de un status HTTP.</summary>
+    public int? ErrorHttpStatus { get; set; }
+
+    /// <summary>Texto del portal o detalle técnico redactado. No es la frase que ve el gestor.</summary>
+    public string? ErrorDetalle { get; set; }
+
     public string? CampoFaltante { get; set; }
 
     public string? DepartamentoCodigo { get; set; }
@@ -164,6 +170,8 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);
         builder.Property(x => x.ErrorMensaje).HasMaxLength(500);
+        builder.Property(x => x.ErrorHttpStatus);
+        builder.Property(x => x.ErrorDetalle).HasMaxLength(500);
         builder.Property(x => x.CampoFaltante).HasMaxLength(64);
         builder.Property(x => x.DepartamentoCodigo).HasMaxLength(2);
         builder.Property(x => x.DepartamentoNombre).HasMaxLength(80);

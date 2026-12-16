@@ -71,7 +71,8 @@ public sealed record SituacionItem(
     int IntentosReenvio = 0,
     ClaseError? ClaseError = null,
     string? ErrorCodigo = null,
-    string? ErrorMensaje = null);
+    string? ErrorMensaje = null,
+    string? ErrorDetalle = null);
 
 /// <summary>
 /// Resultado de una transición del ítem: la situación nueva y lo que quien la aplica debe hacer o guardar (código y campo del
@@ -212,7 +213,7 @@ public static class TransicionesItem
     {
         EstadoItem.InciertoRequiereDecision or EstadoItem.DatosIncompletos => true,
         EstadoItem.Error => actual.ClaseError == ClaseError.Reintentable
-            || ClasificacionErrores.EsPlacaNoInscrita(actual.ErrorCodigo, actual.ErrorMensaje),
+            || ClasificacionErrores.EsPlacaNoInscrita(actual.ErrorCodigo, actual.ErrorMensaje, actual.ErrorDetalle),
         _ => false,
     };
 

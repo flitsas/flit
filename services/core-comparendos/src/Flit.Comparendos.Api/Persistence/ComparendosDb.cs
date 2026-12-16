@@ -76,6 +76,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
     public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
     public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
+    public DbSet<InformeProgramado> InformesProgramados => Set<InformeProgramado>();
     public DbSet<CorreoEntrante> CorreosEntrantes => Set<CorreoEntrante>();
     public DbSet<CorreoEntranteAdjunto> CorreoEntranteAdjuntos => Set<CorreoEntranteAdjunto>();
     public DbSet<BuzonEstado> BuzonEstado => Set<BuzonEstado>();
@@ -185,6 +186,17 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Asunto).HasMaxLength(200);
             e.Property(x => x.Cuerpo).HasMaxLength(20000);
             e.HasOne<ConsultaGuardada>().WithMany().HasForeignKey(x => x.ConsultaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
+            e.HasIndex(x => x.TenantId);
+        });
+        m.Entity<InformeProgramado>(e =>
+        {
+            e.ToTable("informe_programado");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Periodicidad).HasMaxLength(10);
+            e.Property(x => x.UltimoResultado).HasMaxLength(300);
+            e.Property(x => x.Asunto).HasMaxLength(200);
+            e.Property(x => x.Cuerpo).HasMaxLength(20000);
             e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
             e.HasIndex(x => x.TenantId);
         });
@@ -549,6 +561,10 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.MunicipioCodigo).HasMaxLength(60);
             e.HasIndex(x => new { x.TenantId, x.InicioEn });
             e.HasIndex(x => new { x.Canal, x.Resultado, x.InicioEn });
+            e.Property(x => x.ConsultaDeReferenciaProveedor).HasColumnName("primera_consulta_tras_cambio").HasDefaultValue(false);
+            e.Property(x => x.CoberturaProveedor).HasConversion<string>().HasMaxLength(24);
+            e.HasIndex(x => x.RevisionProveedor).HasFilter("primera_consulta_tras_cambio");
+            e.HasIndex(x => new { x.TenantId, x.Canal }).HasFilter("comparendos_en_revision_por_ausencia IS NOT NULL");
             e.HasOne<CicloIngesta>().WithMany().HasForeignKey(x => x.CicloId);
         });
     }

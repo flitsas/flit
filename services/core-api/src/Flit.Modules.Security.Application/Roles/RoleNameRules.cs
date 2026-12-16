@@ -1,10 +1,10 @@
-using Flit.Modules.Security.Application.Products;
 using Flit.Modules.Security.Domain.Roles;
 
 namespace Flit.Modules.Security.Application.Roles;
 
 /// <summary>
 /// HU #14957 — reglas del nombre al guardar nombre y permisos en una sola operación.
+/// Bug #15093: el nombre visible se puede corregir en cualquier rol ya creado (también de sistema).
 /// <c>name</c> ausente = no se renombra (retrocompatible). Nombre repetido se permite; el <c>code</c> no cambia.
 /// </summary>
 internal static class RoleNameRules
@@ -13,8 +13,7 @@ internal static class RoleNameRules
 
     /// <summary>
     /// Devuelve el nombre a guardar, o <c>null</c> si no hay renombrado (ausente o igual al actual).
-    /// Lanza <see cref="RoleNameEmptyException"/>, <see cref="RoleNameTooLongException"/> o
-    /// <see cref="RoleSystemRenameException"/> sin haber escrito nada.
+    /// Lanza <see cref="RoleNameEmptyException"/> o <see cref="RoleNameTooLongException"/> sin haber escrito nada.
     /// </summary>
     internal static string? Resolve(RoleDetail role, string? requestedName)
     {
@@ -29,12 +28,6 @@ internal static class RoleNameRules
 
         if (string.Equals(name, role.Name, StringComparison.Ordinal))
             return null;
-
-        var isSystem = role.IsSystem
-            || string.Equals(role.Code, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || ProductRoleCodes.IsProductAdmin(role.Code);
-        if (isSystem)
-            throw new RoleSystemRenameException();
 
         return name;
     }

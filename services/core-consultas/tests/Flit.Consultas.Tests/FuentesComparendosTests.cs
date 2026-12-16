@@ -125,6 +125,49 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
             new Metadata { { "x-flit-tenant-id", _empresa.ToString() } }, cancellationToken: TestContext.Current.CancellationToken).ResponseAsync;
 
     [Fact]
+    public async Task Fcm_ApareceDesconectadoEnAmbosCanales_YElRpcRechazaLaConsulta()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var lista = await Cliente("platform.consultas").ListarProveedoresComparendosAsync(new ListarProveedoresComparendosRequest(),
+            new Metadata { { "x-flit-tenant-id", _empresa.ToString() } }, cancellationToken: TestContext.Current.CancellationToken);
+        var fcm = lista.Proveedores.Should().ContainSingle(p => p.Clave == "fcm_simit").Subject;
+        fcm.Canales.Should().BeEquivalentTo([CanalComparendos.SimitIdentificacion, CanalComparendos.SimitPlaca]);
+        fcm.Conectado.Should().BeFalse();
+        fcm.Motivo.Should().Be("La fuente no está conectada en este ambiente.");
+
+        (await Assert.ThrowsAsync<RpcException>(() => Consultar(fcm.Clave, CanalComparendos.SimitPlaca, placa: "ABC123")))
+            .StatusCode.Should().Be(StatusCode.FailedPrecondition);
+        (await Assert.ThrowsAsync<RpcException>(() => Consultar(fcm.Clave, CanalComparendos.SimitIdentificacion, "900123456")))
+            .StatusCode.Should().Be(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
+    public async Task Fcm_ComparacionPorPlaca_ConRespuestasGuardadasYErroresSeparados()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var pedido = new ConsultarComparendosRequest { Canal = CanalComparendos.SimitPlaca, Placa = "ABC123" };
+        var fcm = await new ProveedorFcmSimit(new ConexionFcmDePrueba(ProveedorFcmSimitTests.Fixture("placa-con-datos")), habilitado: true)
+            .ConsultarAsync(pedido, TestContext.Current.CancellationToken);
+        var verifik = await Consultar("verifik_simit", pedido.Canal, placa: pedido.Placa);
+        var smartcloud = await Consultar("smartcloud", pedido.Canal, placa: pedido.Placa);
+        var conVerifik = ComparacionSimitDePrueba.Comparar(fcm, verifik);
+        var conSmartCloud = ComparacionSimitDePrueba.Comparar(fcm, smartcloud);
+
+        conVerifik.EstadoFcm.Should().Be(ResultadoFuente.ExitosaConDatos);
+        conVerifik.EstadoReferencia.Should().Be(ResultadoFuente.ExitosaConDatos);
+        conVerifik.SoloFcm.Should().BeEmpty();
+        conVerifik.SoloReferencia.Should().BeEmpty();
+        conVerifik.ConDatosDistintos.Should().BeEmpty();
+        conSmartCloud.EstadoReferencia.Should().Be(ResultadoFuente.ExitosaConDatos);
+        conSmartCloud.ConDatosDistintos.Should().Equal("11001000000041234567");
+
+        var error = Fuente.Error("fcm_simit", TipoErrorFuente.Red, "Fuente no disponible.", null, 0);
+        var comparacionFallida = ComparacionSimitDePrueba.Comparar(error, verifik);
+        comparacionFallida.EstadoFcm.Should().Be(ResultadoFuente.Error);
+        comparacionFallida.SoloReferencia.Should().BeEmpty("un fallo no acredita una ausencia");
+    }
+
+    [Fact]
     public async Task AC1_Verifik_DevuelveElRegistroCompleto_YMideElConsumo()
     {
         Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);

@@ -1605,7 +1605,8 @@ paths:
         Permiso impuestos.alertas.ver (G4, G6). Errores: solo placas cuya ÚLTIMA ejecución tiene el código, dentro de la
         ventana de la compañía (24 h por defecto). Reprocesos detenidos: más viejos que el umbral (15 min por defecto).
         Recibos por vencer: obligaciones ABIERTAS con fecha límite dentro de la ventana D5; sin dueDate no entran.
-        Paginado, sin corte en 50.
+        Racha de fallas: un departamento que ya sumó cinco fallas seguidas (HTTP 400, 5xx o parse_error) y avisó; `frase`
+        es la frase clara de la quinta y `placas` las de esa racha. No reemplaza los otros tipos. Paginado, sin corte en 50.
       parameters:
         - name: tipo
           in: query
@@ -2723,7 +2724,7 @@ components:
         estado: { $ref: "#/components/schemas/EstadoItem" }
         errorCodigo: { type: string, nullable: true, description: "Código del proveedor (guía §9) o RUNT_*." }
         errorClase: { $ref: "#/components/schemas/ClaseError" }
-        errorMensaje: { type: string, nullable: true, description: "Texto del proveedor para el usuario (result.error.message)." }
+        errorMensaje: { type: string, nullable: true, description: "Frase clara de la placa. No es el texto crudo del portal ni la URL." }
         campoFaltante: { $ref: "#/components/schemas/CampoFaltante" }
         departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
         propietario: { $ref: "#/components/schemas/Propietario" }
@@ -2749,7 +2750,7 @@ components:
           enum: [RUNT, IMPUESTO]
           deprecated: true
           description: "Alias de `capa` (mismo valor) para clientes de 1.3.x; se retira cuando el front lea solo `capa`."
-        mensajeAmigable: { type: string, nullable: true, description: "Texto amigable del código (1.4.0); el detail técnico nunca viaja." }
+        mensajeAmigable: { type: string, nullable: true, description: "Frase clara de la placa (épica 15107). El código, el status y el texto del portal no viajan en el ítem del lote." }
 
     PaginaItems:
       type: object
@@ -2856,7 +2857,7 @@ components:
         numero: { type: integer, minimum: 1 }
         estado: { $ref: "#/components/schemas/EstadoItem" }
         errorCodigo: { type: string, nullable: true }
-        errorMensaje: { type: string, nullable: true }
+        errorMensaje: { type: string, nullable: true, description: "Frase clara del intento. No es el texto crudo del portal." }
         totalAPagar: { type: number, nullable: true, description: "null = «Sin dato» (nunca 0)." }
         registradoEn: { type: string, format: date-time, description: "Cuándo se cerró el intento (el relanzamiento)." }
         relanzadoPor: { type: string, nullable: true, description: "Nombre de quien relanzó, tal como venía en su token." }
@@ -3517,9 +3518,11 @@ components:
         resultadoMotivo: { $ref: "#/components/schemas/MotivoSinObligacion" }
         parcial: { type: boolean }
         capa: { $ref: "#/components/schemas/CapaFallo" }
-        errorCodigo: { type: string, nullable: true }
+        errorCodigo: { type: string, nullable: true, description: "Código del proveedor. Null si quien consulta no es Super Admin." }
+        errorHttpStatus: { type: integer, nullable: true, description: "Status HTTP de la consulta. Null si no nació de un status, o si quien consulta no es Super Admin." }
+        errorDetalle: { type: string, nullable: true, maxLength: 500, description: "Texto del portal o detalle técnico redactado. Null si quien consulta no es Super Admin." }
         errorClase: { $ref: "#/components/schemas/ClaseError" }
-        mensajeAmigable: { type: string, nullable: true }
+        mensajeAmigable: { type: string, nullable: true, description: "Frase clara. La ven gestor, administrador y Super Admin." }
         departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
         secretaria: { $ref: "#/components/schemas/Secretaria" }
         total: { type: number, nullable: true }
@@ -3593,9 +3596,11 @@ components:
         marca: { $ref: "#/components/schemas/MarcaEjecucion" }
         resultado: { $ref: "#/components/schemas/ResultadoStatus" }
         capa: { $ref: "#/components/schemas/CapaFallo" }
-        errorCodigo: { type: string, nullable: true }
+        errorCodigo: { type: string, nullable: true, description: "Código del proveedor. Null si quien consulta no es Super Admin." }
+        errorHttpStatus: { type: integer, nullable: true, description: "Status HTTP de la consulta. Null si no nació de un status, o si quien consulta no es Super Admin." }
+        errorDetalle: { type: string, nullable: true, maxLength: 500, description: "Texto del portal o detalle técnico redactado. Null si quien consulta no es Super Admin." }
         errorClase: { $ref: "#/components/schemas/ClaseError" }
-        mensajeAmigable: { type: string, nullable: true }
+        mensajeAmigable: { type: string, nullable: true, description: "Frase clara. La ven gestor, administrador y Super Admin." }
         total: { type: number, nullable: true }
         ejecuciones: { type: integer }
         departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
@@ -3760,11 +3765,12 @@ components:
 
     TipoAlerta:
       type: string
-      enum: [ERROR_RECIENTE, REPROCESO_DETENIDO, RECIBO_POR_VENCER]
+      enum: [ERROR_RECIENTE, REPROCESO_DETENIDO, RECIBO_POR_VENCER, RACHA_FALLAS]
       x-flit-etiquetas:
         ERROR_RECIENTE: Errores recientes
         REPROCESO_DETENIDO: Reproceso detenido
         RECIBO_POR_VENCER: Recibos por vencer
+        RACHA_FALLAS: Cinco fallas seguidas del portal
 
     PaginaAlertas:
       type: object
@@ -3784,6 +3790,7 @@ components:
               departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
               diasMinimos: { type: integer, nullable: true }
               placas: { type: array, maxItems: 5000, items: { type: string } }
+              frase: { type: string, nullable: true, description: "En RACHA_FALLAS, la frase clara de la quinta falla. Null en los demás tipos." }
         total: { type: integer }
         page: { type: integer }
         pageSize: { type: integer }

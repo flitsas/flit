@@ -3,6 +3,7 @@ using Flit.Impuestos.Api.Modulos.Backoffice;
 using Flit.Impuestos.Api.Modulos.Comun;
 using Flit.Impuestos.Api.Modulos.Configuracion;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain.Liquidaciones;
 
 namespace Flit.Impuestos.Api.Modulos.Liquidaciones;
 
@@ -58,11 +59,11 @@ internal static class IntentosItemPdf
         ["auth_failed"] = _ => $"No se pudo ingresar al portal del departamento. {MasTarde}",
         ["rate_limited"] = _ => "El portal del departamento recibió demasiadas consultas. Relánzala en unos minutos.",
         ["timeout"] = _ => "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
-        ["http_status"] = _ => $"El portal del departamento respondió con una falla. {MasTarde}",
+        ["http_status"] = _ => FraseErrorPlaca.PortalFallo,
         ["proxy_failed"] = _ => $"No se pudo conectar con el portal del departamento. {MasTarde}",
         ["source_inactive"] = d => $"La consulta está deshabilitada temporalmente para {(d is null ? "este departamento" : $"el departamento de {d}")}. {MasTarde}",
         ["adapter_unavailable"] = _ => $"La consulta para este departamento no está disponible por ahora. {MasTarde}",
-        ["parse_error"] = _ => "No se pudo leer la respuesta del portal del departamento. Puedes relanzar la placa.",
+        ["parse_error"] = _ => FraseErrorPlaca.PortalCambio,
         ["unexpected"] = _ => "Ocurrió una falla inesperada al liquidar esta placa. Puedes relanzarla.",
         ["worker_lost"] = _ => "La consulta se interrumpió antes de terminar. Puedes relanzar la placa.",
         ["servicio_publico"] = _ => "El RUNT reporta el vehículo como de servicio público. Los vehículos de servicio público no pagan impuesto vehicular.",
@@ -122,7 +123,7 @@ internal static class IntentosItemPdf
         var campos = new List<CampoTarjeta>();
         DocumentoPdfTexto.Campo(campos, "Fecha", FechaColombia.FechaHora(i.RegistradoEn));
         DocumentoPdfTexto.Campo(campos, "Estado", estado ?? "Sin clasificar");
-        DocumentoPdfTexto.Campo(campos, "Mensaje", MensajeDe(i.Estado, i.ErrorCodigo, i.ErrorMensaje, departamento));
+        DocumentoPdfTexto.Campo(campos, "Mensaje", MensajeDe(i.Estado, i.ErrorCodigo, i.ErrorMensaje, departamento, i.ErrorDetalle, i.ErrorHttpStatus));
         DocumentoPdfTexto.Campo(campos, "Total a pagar", DocumentoPdfRespuestas.Pesos(i.TotalAPagar));
         DocumentoPdfTexto.Campo(campos, "Relanzó", Relanzador(i.RelanzadoPor));
         var alerta = i.Estado is "ERROR" or "INCIERTO" or "INCIERTO_REQUIERE_DECISION" or "DATOS_INCOMPLETOS";
@@ -134,14 +135,17 @@ internal static class IntentosItemPdf
     /// El mensaje del intento: sin código ni mensaje → nada; placa no inscrita → texto fijo; código conocido → su texto; código
     /// desconocido o solo un mensaje → <see cref="DocumentoPdfTexto.MotivoNoMostrable"/> (existe, pero no se imprime crudo).
     /// </summary>
-    internal static string? MensajeDe(string estado, string? codigo, string? mensaje, string? departamento)
+    internal static string? MensajeDe(string estado, string? codigo, string? mensaje, string? departamento, string? detalle = null, int? httpStatus = null)
     {
         var c = DocumentoPdfTexto.Presente(codigo);
         var m = DocumentoPdfTexto.Presente(mensaje);
-        if (c is null && m is null)
+        var d = DocumentoPdfTexto.Presente(detalle);
+        if (c is null && m is null && d is null)
             return null;
-        if (estado == "ERROR" && c == "portal_rejected" && m is not null && m.Contains("no se encuentra inscrita", StringComparison.OrdinalIgnoreCase))
+        if (estado == "ERROR" && ClasificacionErrores.EsPlacaNoInscrita(c, m, d))
             return PlacaNoInscrita;
+        if (estado == "ERROR" && (c is "http_status" or "parse_error" || httpStatus is 400 or >= 500 and <= 599))
+            return FraseErrorPlaca.De(c, httpStatus, d, m, departamento);
         return c is not null && Mensaje.TryGetValue(c, out var texto) ? texto(departamento) : DocumentoPdfTexto.MotivoNoMostrable;
     }
 

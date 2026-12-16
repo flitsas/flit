@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.13.0"
+  version: "1.14.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -81,6 +81,14 @@ info:
     la vigencia tiene proceso si no está vacío) y valor_por_confirmar (boolean): el portal no dio el monto de la vigencia, valor
     sigue en 0 solo por compatibilidad y la pantalla y el PDF dicen «Por confirmar», nunca $ 0. Las celdas guardadas antes se
     leen con [] y false. Ningún campo existente cambia de forma.
+
+    Versión 1.14.0 (épica 15107, impuesto dentro de Diagnóstico): cambio aditivo. El cierre fallido del portal distingue
+    el status HTTP del contrato del scraper (`result.error.httpStatus`) y el texto del portal (`result.error.detail`).
+    tipo_error del impuesto suma PORTAL_FALLO (el portal falló; 5xx o http_status sin número), PORTAL_CAMBIO (el portal
+    cambió; 400 o parse_error), PORTAL_TIEMPO (el portal no respondió a tiempo), PORTAL_ACCESO (no se pudo ingresar; auth_failed
+    u otro 4xx) y PLACA_NO_INSCRITA (la placa no está inscrita). Los cinco son definitivos: no se reintentan solos. La frase
+    que ve la compañía es la misma de Impuestos. El código de status, la URL y el texto crudo del portal no viajan en la celda.
+    Un portal_rejected sin ese status sigue en PORTAL_RECHAZO. Ningún campo existente cambia de forma.
 
     Versión 1.13.0 (HU #14959, documentos del portal y constancia de consulta del impuesto; webhook §4.4 y §4.6): cambio
     aditivo. ResultadoImpuestoDetalle trae documentos_portal (siempre arreglo, [] si no hay, en el orden del resultado; cada uno
@@ -274,8 +282,9 @@ paths:
       summary: Configuración de la compañía del token (dos niveles)
       description: >
         Permiso diagnostico.configuracion.ver. Devuelve el nivel contractual marcado de solo lectura y el
-        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida ni el autor de los
-        cambios contractuales. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
+        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida. contrato.cambios
+        trae el historial reciente solo si quien lee es SuperAdmin; para cualquier otro rol el arreglo va vacío
+        y no incluye autor ni valores. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
         NO_MOSTRAR) sin escribir.
       responses:
         "200":
@@ -1922,8 +1931,8 @@ paths:
         consultadas, Personas con error, Documentos («TIPO ****1234» separados por «; »; los locatarios son solo los del RUNT: las
         personas históricas declaradas por el cliente no se pintan, HU #14582); SIMIT propietarios / SIMIT locatarios → las mismas más Comparendos y Valor total sumados de las
         personas, y en SIMIT locatarios además Detalle de comparendos del locatario («[TIPO-DOCUMENTO EN CLARO] Número: … | Fecha:
-        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido, Fuente principal, Sin
-        valor comercial (Sí/No); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
+        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido y Sin
+        valor comercial (Sí si Fasecolda no trae avalúo de ese vehículo, No si lo trae); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
         de vigencias no pagadas), HU #13864, y Estado del impuesto (VIGENTE, CON DEUDA, NO DISPONIBLE o vacío). Al final, siempre
         y vacías (sin fuente): Tipo de locatario, Normalización / saneamiento, N.º de serie, Licencia de tránsito de importación,
         Empresa transportadora, Tomador póliza RC y Análisis de saneamiento.
@@ -3078,7 +3087,8 @@ paths:
       description: >
         Política diagnostico.backoffice de configuración (SuperAdmin de cualquier compañía, o diagnostico.backoffice.ver + tenant_type=FLIT) y además
         diagnostico.configuracion.contrato.editar (HU #13741). La lectura queda en diagnostico.lecturas_backoffice
-        antes de leer. Sin fila guardada devuelve los valores por defecto.
+        antes de leer. Sin fila guardada devuelve los valores por defecto. cambios solo trae filas si quien lee
+        es SuperAdmin; un operador FLIT que no lo es recibe el arreglo vacío.
       responses:
         "200":
           description: Contrato de la compañía indicada.
@@ -3111,8 +3121,9 @@ paths:
         interruptor de emergencia redaccion_ia_suspendida (R-2) de la compañía de la ruta, por la vía de
         escritura entre compañías del módulo Backoffice (ADR-0073). Se guardan los campos que llegan. Reducir
         las habilitadas recorta fuentes_por_defecto en el mismo comando. Cada campo que cambia (también el
-        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo;
-        el PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
+        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo.
+        Esa lista solo vuelve en la respuesta si quien edita es SuperAdmin; el resto recibe cambios vacío.
+        El PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
         403 CAMPO_NO_EDITABLE; un valor fuera de conjunto, 422 VALOR_FUERA_DE_CONJUNTO; un límite que no es un
         entero positivo, 422 LIMITE_INVALIDO; habilitar una fuente sin adaptador registrado (en D2 solo RUNT lo
         tiene, HU #13733) o IMPUESTO_DEPARTAMENTAL mientras no esté disponible (C3, R-9; HU #13863: bandera
@@ -5706,7 +5717,7 @@ components:
           description: La compañía del token.
         contrato:
           type: object
-          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en]
+          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en, cambios]
           properties:
             solo_lectura:
               type: boolean
@@ -5723,6 +5734,13 @@ components:
               type: string
               format: date-time
               nullable: true
+            cambios:
+              type: array
+              description: >
+                Historial reciente del contrato, del más reciente al más antiguo. Solo el SuperAdmin recibe filas;
+                cualquier otro rol recibe un arreglo vacío.
+              items:
+                $ref: "#/components/schemas/CambioContrato"
         operacion:
           type: object
           required: [visibilidad_usuario, fuentes_por_defecto, estimado_consultas, actualizado_por, actualizado_en]
@@ -5753,6 +5771,7 @@ components:
           fuentes_habilitadas: [RUNT, AVALUO, IMPUESTO_DEPARTAMENTAL]
           limite_vehiculos_lote: 500
           actualizado_en: "2026-10-22T14:00:00Z"
+          cambios: []
         operacion:
           visibilidad_usuario: EMPRESA
           fuentes_por_defecto: [RUNT]
@@ -5799,7 +5818,7 @@ components:
 
     ContratoBackoffice:
       type: object
-      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles]
+      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles, cambios]
       properties:
         empresa:
           type: string
@@ -5832,6 +5851,13 @@ components:
           nullable: true
         fuentes_disponibles:
           $ref: "#/components/schemas/FuentesDisponibles"
+        cambios:
+          type: array
+          description: >
+            Historial reciente del contrato de la compañía de la ruta. Solo el SuperAdmin recibe filas; un operador
+            FLIT que no lo es recibe un arreglo vacío.
+          items:
+            $ref: "#/components/schemas/CambioContrato"
       example:
         empresa: 3f1c2b9e-0d4a-4c1e-9a77-2b5d8e6f1a10
         fuentes_habilitadas: [RUNT, AVALUO]
@@ -5841,6 +5867,27 @@ components:
         actualizado_por: 7a0e5d3c-1b2f-4e8a-9c6d-5f4e3d2c1b0a
         actualizado_en: "2026-10-22T14:00:00Z"
         fuentes_disponibles: [RUNT, RUNT_PROPIETARIO, RUNT_LOCATARIO, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, AVALUO]
+        cambios: []
+
+    CambioContrato:
+      type: object
+      description: Una fila de diagnostico.cambios_contrato. Solo la recibe el SuperAdmin.
+      required: [campo, valor_anterior, valor_nuevo, fecha, usuario]
+      properties:
+        campo:
+          type: string
+          description: Columna contractual que cambió (p. ej. limite_vehiculos_lote).
+        valor_anterior:
+          type: string
+          nullable: true
+        valor_nuevo:
+          type: string
+        fecha:
+          type: string
+          format: date-time
+        usuario:
+          type: string
+          description: Nombre del autor, o «No disponible» si Identidad no responde.
 
     EdicionContrato:
       type: object
@@ -7547,6 +7594,8 @@ components:
             definitivo), CAPTCHA_BLOQUEADO (el portal bloqueó el ingreso; transitorio) y FUENTE_INACTIVA (el proveedor
             deshabilitó el departamento; transitorio). NO_CONFIRMADO_TIEMPO también es transitorio: se reintenta solo.
             SOLICITUD_INVALIDA (1.8.1): los datos enviados para la placa no son válidos; definitivo.
+            1.14.0: PORTAL_FALLO, PORTAL_CAMBIO, PORTAL_TIEMPO, PORTAL_ACCESO y PLACA_NO_INSCRITA, definitivos, con la
+            misma frase clara de Impuestos. El status HTTP y el texto del portal no salen en este contrato.
         dato_parcial:
           type: boolean
           description: >

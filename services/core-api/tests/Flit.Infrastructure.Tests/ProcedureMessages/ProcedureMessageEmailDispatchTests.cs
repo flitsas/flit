@@ -15,6 +15,7 @@ using Flit.Tramites.Domain.ProcedureMessages;
 using Flit.Tramites.Domain.Tramites.Estados;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -32,10 +33,212 @@ public sealed class ProcedureMessageEmailDispatchTests
 {
     private static readonly string[] ExpectedAdditionalTo = ["ot2@gov.co"];
 
-    private static FlitDbContext CreateDb() =>
-        new(new DbContextOptionsBuilder<FlitDbContext>()
-            .UseInMemoryDatabase($"proc-msg-dispatch-{Guid.NewGuid():N}")
-            .Options);
+    private static FlitDbContext CreateDb(string? databaseName = null, SaveChangesInterceptor? interceptor = null)
+    {
+        var name = databaseName ?? $"proc-msg-dispatch-{Guid.NewGuid():N}";
+        var builder = new DbContextOptionsBuilder<FlitDbContext>().UseInMemoryDatabase(name);
+        if (interceptor is not null)
+            builder.AddInterceptors(interceptor);
+
+        return new FlitDbContext(builder.Options);
+    }
+
+    /// <summary>
+    /// Bug #15095: simula <c>tr_pm_email_dispatches_row_version</c> — sube <c>row_version</c> en el store tras cada UPDATE
+    /// sin actualizar el token rastreado del contexto del despachador.
+    /// </summary>
+    [Fact]
+    public async Task Dispatcher_TrasReclamoConTriggerRowVersion_CierraFilaEncolado_SinReencolar()
+    {
+        var dbName = $"proc-msg-rv-{Guid.NewGuid():N}";
+        var ct = TestContext.Current.CancellationToken;
+        var tenantId = Guid.NewGuid();
+        var officeId = Guid.NewGuid();
+        var procId = Guid.NewGuid();
+        var msgId = Guid.NewGuid();
+        var dispatchId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var seed = CreateDb(dbName))
+        {
+            seed.TransitOffices.Add(new TransitOffice { Id = officeId, Code = "05001", Name = "OT Test", CityName = "Medellín", DepartmentName = "Antioquia", IsActive = true });
+            seed.ProcedureInstances.Add(new ProcedureInstance
+            {
+                Id = procId,
+                TenantId = tenantId,
+                ProcedureTypeId = Guid.NewGuid(),
+                ReferenceNumber = "FT1-BUG15095",
+                Consecutivo = 15095,
+                Status = TramiteEstado.Entregado,
+                TransitOfficeId = officeId,
+                Plate = "ABC123",
+            });
+            seed.ProcedureInstanceMessages.Add(new ProcedureInstanceMessageRow
+            {
+                Id = msgId, TenantId = tenantId, ProcedureInstanceId = procId,
+                AuthorSide = ProcedureMessageAuthorSide.SuperAdmin, AuthorUserId = Guid.NewGuid(),
+                AuthorDisplayName = "SA", Body = "Un solo aviso", CreatedAt = now, UpdatedAt = now,
+            });
+            seed.ProcedureMessageEmailDispatches.Add(new ProcedureMessageEmailDispatchRow
+            {
+                Id = dispatchId, TenantId = tenantId, ProcedureInstanceId = procId, MessageId = msgId,
+                RecipientSide = ProcedureMessageAuthorSide.Ot, RecipientsJson = "[\"ot1@gov.co\"]",
+                Status = ProcedureMessageDispatchStatus.Pendiente, RowVersion = 1,
+                NextAttemptAt = now.AddMinutes(-1), CreatedAt = now, UpdatedAt = now,
+            });
+            await seed.SaveChangesAsync(ct);
+        }
+
+        await using var db = CreateDb(dbName, new ProcedureMessageEmailDispatchRowVersionBumpInterceptor(dbName));
+        var sender = Substitute.For<IEmailSender>();
+        sender.SendAsync(Arg.Any<EmailMessage>(), Arg.Any<CancellationToken>())
+            .Returns(EmailSendResult.Queued);
+
+        var channels = Substitute.For<INotificationChannelResolver>();
+        var themes = Substitute.For<IEmailThemeResolver>();
+        var urls = Substitute.For<INetworkUrlBaseResolver>();
+        var dispatcher = NewDispatcher(db, sender, channels, themes, urls, "https://dev.flitsas.online");
+
+        var summary = await dispatcher.RunAsync(ct);
+
+        summary.Dispatched.Should().Be(1);
+        await sender.Received(1).SendAsync(Arg.Any<EmailMessage>(), Arg.Any<CancellationToken>());
+
+        await using var verify = CreateDb(dbName);
+        var row = await verify.ProcedureMessageEmailDispatches.AsNoTracking().SingleAsync(x => x.Id == dispatchId, ct);
+        row.Status.Should().Be(ProcedureMessageDispatchStatus.Encolado);
+        row.Attempts.Should().Be(1);
+        row.LeaseUntil.Should().BeNull();
+        row.NextAttemptAt.Should().BeNull();
+        row.DispatchedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Dispatcher_TramiteAnulado_NoEncolaCorreo_MarcaOmitidoTramiteAnulado()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = CreateDb();
+        var tenantId = Guid.NewGuid();
+        var officeId = Guid.NewGuid();
+        var procId = Guid.NewGuid();
+        var msgId = Guid.NewGuid();
+        var dispatchId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        db.TransitOffices.Add(new TransitOffice { Id = officeId, Code = "05001", Name = "OT Test", CityName = "Medellín", DepartmentName = "Antioquia", IsActive = true });
+        db.ProcedureInstances.Add(new ProcedureInstance
+        {
+            Id = procId,
+            TenantId = tenantId,
+            ProcedureTypeId = Guid.NewGuid(),
+            ReferenceNumber = "FT1-ANUL",
+            Consecutivo = 15096,
+            Status = TramiteEstado.Anulado,
+            TransitOfficeId = officeId,
+            Plate = "XYZ789",
+        });
+        db.ProcedureInstanceMessages.Add(new ProcedureInstanceMessageRow
+        {
+            Id = msgId, TenantId = tenantId, ProcedureInstanceId = procId,
+            AuthorSide = ProcedureMessageAuthorSide.Ot, AuthorUserId = Guid.NewGuid(),
+            AuthorDisplayName = "OT", Body = "Mensaje previo a anular", CreatedAt = now, UpdatedAt = now,
+        });
+        db.ProcedureMessageEmailDispatches.Add(new ProcedureMessageEmailDispatchRow
+        {
+            Id = dispatchId, TenantId = tenantId, ProcedureInstanceId = procId, MessageId = msgId,
+            RecipientSide = ProcedureMessageAuthorSide.SuperAdmin, RecipientsJson = "[\"ops@flit.co\"]",
+            Status = ProcedureMessageDispatchStatus.Pendiente, NextAttemptAt = now.AddMinutes(-1),
+            CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+
+        var sender = Substitute.For<IEmailSender>();
+        var channels = Substitute.For<INotificationChannelResolver>();
+        var themes = Substitute.For<IEmailThemeResolver>();
+        var urls = Substitute.For<INetworkUrlBaseResolver>();
+        var dispatcher = NewDispatcher(db, sender, channels, themes, urls, "https://dev.flitsas.online");
+
+        var summary = await dispatcher.RunAsync(ct);
+
+        summary.Skipped.Should().Be(1);
+        summary.Dispatched.Should().Be(0);
+        await sender.DidNotReceiveWithAnyArgs().SendAsync(default!, ct);
+
+        var row = await db.ProcedureMessageEmailDispatches.AsNoTracking().SingleAsync(x => x.Id == dispatchId, ct);
+        row.Status.Should().Be(ProcedureMessageDispatchStatus.Omitido);
+        row.FailureReason.Should().Be(ProcedureMessageFailureReasons.TramiteAnulado);
+        row.LeaseUntil.Should().BeNull();
+        row.NextAttemptAt.Should().BeNull();
+    }
+
+    private sealed class ProcedureMessageEmailDispatchRowVersionBumpInterceptor(string dbName) : SaveChangesInterceptor
+    {
+        private readonly List<Guid> _modifiedDispatchIds = [];
+
+        public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+        {
+            CaptureModifiedDispatches(eventData.Context);
+            return base.SavingChanges(eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            CaptureModifiedDispatches(eventData.Context);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
+        {
+            if (result > 0)
+                BumpRowVersionsAsync(CancellationToken.None).GetAwaiter().GetResult();
+            return base.SavedChanges(eventData, result);
+        }
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (result > 0)
+                await BumpRowVersionsAsync(cancellationToken).ConfigureAwait(false);
+            return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
+        }
+
+        private void CaptureModifiedDispatches(DbContext? context)
+        {
+            _modifiedDispatchIds.Clear();
+            if (context is not FlitDbContext db)
+                return;
+
+            foreach (var entry in db.ChangeTracker.Entries<ProcedureMessageEmailDispatchRow>())
+            {
+                if (entry.State == EntityState.Modified)
+                    _modifiedDispatchIds.Add(entry.Entity.Id);
+            }
+        }
+
+        private async Task BumpRowVersionsAsync(CancellationToken ct)
+        {
+            if (_modifiedDispatchIds.Count == 0)
+                return;
+
+            await using var sync = CreateDb(dbName);
+            foreach (var id in _modifiedDispatchIds)
+            {
+                var row = await sync.ProcedureMessageEmailDispatches.FirstOrDefaultAsync(d => d.Id == id, ct).ConfigureAwait(false);
+                if (row is null)
+                    continue;
+
+                row.RowVersion += 1;
+            }
+
+            await sync.SaveChangesAsync(ct).ConfigureAwait(false);
+            _modifiedDispatchIds.Clear();
+        }
+    }
 
     [Fact]
     public void SmtpBuildMimeMessage_AgregaTodosLosDestinatariosEnEncabezadoParaSinDuplicar()

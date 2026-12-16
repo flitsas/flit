@@ -854,6 +854,13 @@ services:
       # Su usuario del broker (deploy/rabbitmq/usuario-de-servicio.sh consultas).
       Platform__Messaging__ConnectionString: ${RABBITMQ_URL_CONSULTAS:-amqp://consultas:sin-clave@rabbitmq:5672/flit}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # IRUC (Épica #14780): cupo y llamada al proveedor. Encendidos para que una compañía habilitada pueda consultar.
+      # La llave cifra la credencial del proveedor aquí (distinta de IRUC_CREDENCIALES_LLAVE_1). Sin ella el proceso
+      # arranca, pero la consulta al proveedor no abre la credencial.
+      Consultas__Cupos__Habilitado: ${CONSULTAS_CUPOS_HABILITADO:-true}
+      Consultas__ConsultaExterna__Habilitado: ${CONSULTAS_CONSULTA_EXTERNA_HABILITADO:-true}
+      Consultas__Credenciales__Llaves__1: ${CONSULTAS_CREDENCIALES_LLAVE_1:-}
+      Consultas__Credenciales__VersionActiva: ${CONSULTAS_CREDENCIALES_VERSION_ACTIVA:-1}
       # Proveedores: desde el corte (HU #13348) solo aquí; los nombres son los que tenía core-api.
       VERIFIK_API_TOKEN: ${VERIFIK_API_TOKEN:-}
       VERIFIK_BASE_URL: ${VERIFIK_BASE_URL:-https://api.verifik.co}

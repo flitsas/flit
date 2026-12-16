@@ -40,6 +40,11 @@ public sealed class MapeoImpuestoTests
     [InlineData("impuesto_captcha_bloqueado", "CAPTCHA_BLOQUEADO", ClaseError.Transitorio)]
     [InlineData("impuesto_propietario_no_coincide", "PROPIETARIO_NO_COINCIDE", ClaseError.Definitivo)]
     [InlineData("impuesto_portal_rechazo", "PORTAL_RECHAZO", ClaseError.Definitivo)]
+    [InlineData("impuesto_portal_fallo", "PORTAL_FALLO", ClaseError.Definitivo)]
+    [InlineData("impuesto_portal_cambio", "PORTAL_CAMBIO", ClaseError.Definitivo)]
+    [InlineData("impuesto_portal_tiempo", "PORTAL_TIEMPO", ClaseError.Definitivo)]
+    [InlineData("impuesto_portal_acceso", "PORTAL_ACCESO", ClaseError.Definitivo)]
+    [InlineData("impuesto_placa_no_inscrita", "PLACA_NO_INSCRITA", ClaseError.Definitivo)]
     public void Cada_clave_de_chequeo_produce_su_tipo_error_y_su_clase(string clave, string tipo, ClaseError clase)
     {
         var respuesta = ConChequeo(clave);

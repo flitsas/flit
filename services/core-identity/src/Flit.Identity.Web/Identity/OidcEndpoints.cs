@@ -62,6 +62,10 @@ public static class OidcEndpoints
         {
             return Error("ACCOUNT_TEMPORARILY_BLOCKED", "La cuenta está bloqueada temporalmente.", StatusCodes.Status403Forbidden);
         }
+        catch (CompanyInactiveException)
+        {
+            return Error("COMPANY_INACTIVE", "La compañía está inactiva. No puedes iniciar sesión hasta que la reactiven.", StatusCodes.Status403Forbidden);
+        }
         catch (AllRolesInactiveException)
         {
             return Error("ALL_ROLES_INACTIVE", "Todos los roles asignados al usuario están inactivos.", StatusCodes.Status403Forbidden);

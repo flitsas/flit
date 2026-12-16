@@ -147,7 +147,7 @@ public sealed partial class RelanzamientoItem(
         try
         {
             return TransicionesItem.Aplicar(
-                new SituacionItem(item.Estado, item.IntentosRunt, item.IntentosReenvio, item.ErrorClase, item.ErrorCodigo, item.ErrorMensaje),
+                new SituacionItem(item.Estado, item.IntentosRunt, item.IntentosReenvio, item.ErrorClase, item.ErrorCodigo, item.ErrorMensaje, item.ErrorDetalle),
                 new EventoItem.Relanzar()).Nueva;
         }
         catch (TransicionInvalida)
@@ -166,6 +166,8 @@ public sealed partial class RelanzamientoItem(
         item.ErrorClase = nueva.ClaseError;
         item.ErrorCodigo = null;
         item.ErrorMensaje = null;
+        item.ErrorHttpStatus = null;
+        item.ErrorDetalle = null;
         item.CampoFaltante = null;
         item.ConsultaApiId = null;
         item.TokenHash = null;

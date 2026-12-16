@@ -1053,7 +1053,8 @@ function VistaPrevia({ entrada, empresa }: { entrada: GuardarProgramacion | null
  * Destinatarios en fichas, como `RecipientsInput` de Trámites: Enter, coma o salir del campo agregan; Backspace en
  * vacío quita la última. Además acepta pegar una lista entera (de Excel o de un correo) y nombra los inválidos.
  */
-function Destinatarios({
+export function Destinatarios({
+  prefijo = PREFIJO,
   campo,
   etiqueta,
   placeholder = "correo@empresa.com",
@@ -1061,6 +1062,8 @@ function Destinatarios({
   onCambio,
   onPendiente,
 }: {
+  /** Raíz de los data-testid; «Programar informe» (Frente 6) usa la suya. */
+  prefijo?: string;
   /** «destinatarios» (Para) o «cc»: de ahí salen los data-testid. */
   campo: "destinatarios" | "cc";
   etiqueta: string;
@@ -1102,12 +1105,12 @@ function Destinatarios({
       </label>
       <div
         className={`flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-[9px] border bg-card px-2 py-1.5 ${error ? "border-destructive" : "border-input"}`}
-        data-testid={`${PREFIJO}-${campo}`}
+        data-testid={`${prefijo}-${campo}`}
       >
         {valor.map((correo) => (
           <span
             key={correo}
-            data-testid={campo === "cc" ? `${PREFIJO}-cc-chip` : `${PREFIJO}-chip`}
+            data-testid={campo === "cc" ? `${prefijo}-cc-chip` : `${prefijo}-chip`}
             className="flex max-w-full items-center gap-1 rounded-full bg-[var(--badge-info-bg)] py-1 pl-2.5 pr-1 text-xs font-medium text-[color:var(--badge-info-fg)]"
           >
             <span className="break-all">{correo}</span>
@@ -1153,14 +1156,14 @@ function Destinatarios({
           onBlur={() => {
             if (borrador.trim()) agregar(borrador);
           }}
-          data-testid={`${PREFIJO}-${campo}-input`}
+          data-testid={`${prefijo}-${campo}-input`}
         />
       </div>
       <p id={`${id}-ayuda`} className="text-[11px] text-muted-foreground">
         {campo === "cc" ? `Con copia visible. Máximo ${MAX_DESTINATARIOS}.` : `Presiona Enter o coma para agregar. Máximo ${MAX_DESTINATARIOS} destinatarios.`}
       </p>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-destructive" data-testid={campo === "cc" ? `${PREFIJO}-cc-correos-invalidos` : `${PREFIJO}-correos-invalidos`}>
+        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-destructive" data-testid={campo === "cc" ? `${prefijo}-cc-correos-invalidos` : `${prefijo}-correos-invalidos`}>
           {error}
         </p>
       )}

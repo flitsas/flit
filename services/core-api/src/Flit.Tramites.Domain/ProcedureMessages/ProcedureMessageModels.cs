@@ -38,6 +38,13 @@ public static class ProcedureMessageFailureReasons
     /// antes de llegar al proveedor. Sin sufijo ni detalle de la excepción (sin PII, SP-17).
     /// </summary>
     public const string ErrorComposicion = "error_composicion";
+
+    /// <summary>Bug #15095: el trámite quedó en estado final antes de encolar el aviso del muro.</summary>
+    public const string TramiteAnulado = "tramite_anulado";
+
+    public const string TramiteAprobado = "tramite_aprobado";
+
+    public const string TramiteRevocado = "tramite_revocado";
 }
 
 /// <summary>

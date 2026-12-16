@@ -25,6 +25,18 @@ public sealed class AccountSuspendedException : Exception
 }
 
 /// <summary>
+/// Bug #15093: la compañía del usuario está inactiva. No abre sesión. Los roles y la
+/// configuración se conservan y el ingreso vuelve cuando la compañía se reactiva.
+/// </summary>
+public sealed class CompanyInactiveException : Exception
+{
+    public CompanyInactiveException()
+        : base("The company is inactive.")
+    {
+    }
+}
+
+/// <summary>
 /// El usuario tuvo al menos una asignación de rol alguna vez, pero TODAS fueron desactivadas
 /// (HU #10507 AC2). Distinto de un usuario que nunca tuvo rol asignado (AC3), caso en el que
 /// el login debe proceder con normalidad.

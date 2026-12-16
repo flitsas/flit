@@ -230,6 +230,9 @@ public enum TipoComunicacion
     /// evento, NO un <see cref="TipoAviso"/>: no entra en la secuencia 1-2-3 ni cambia <see cref="EstadoNotificacionConductor"/>.
     /// </summary>
     Evidencia,
+
+    /// <summary>Frente 6: el informe gerencial en PDF que la empresa programó por correo.</summary>
+    InformeProgramado,
 }
 
 /// <summary>Solo correo en la primera entrega; WhatsApp y SMS quedan en el backlog [Excel C11].</summary>
