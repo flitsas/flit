@@ -1,3 +1,4 @@
+using Flit.Impuestos.Api.Modulos.Comun;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
