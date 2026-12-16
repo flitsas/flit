@@ -1,0 +1,17 @@
+{
+  "paramEntradaPlaca": false,
+  "multas": [
+    {
+      "numeroComparendo": "01001000000041234568",
+      "placa": null,
+      "organismoTransito": null,
+      "infracciones": [],
+      "fechaComparendo": "28/09/2026",
+      "fechaNotificacion": "01/01/1900",
+      "valor": 580000,
+      "valorPagar": null,
+      "impreso": false,
+      "poseeCurso": "N"
+    }
+  ]
+}

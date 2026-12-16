@@ -145,6 +145,27 @@ public static class Program
         builder.Services.AddHttpClient(Comparendos.ProveedorSmartCloud.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(smartCloud.TimeoutSegundos))
             .ConfigurePrimaryHttpMessageHandler(smartCloud.CrearManejador);
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorSmartCloud(sp.GetRequiredService<IHttpClientFactory>(), smartCloud));
+        var fcmHabilitado = builder.Configuration.GetValue<bool>("Comparendos:Fcm:Habilitado");
+        if (fcmHabilitado)
+        {
+            builder.Services.AddHttpClient(Comparendos.ConexionEstadoCuentaFcmHttp.HttpClientName, c =>
+            {
+                c.Timeout = Timeout.InfiniteTimeSpan;
+                c.DefaultRequestHeaders.Add("Origin", "https://www.fcm.org.co");
+                c.DefaultRequestHeaders.Referrer = new Uri("https://www.fcm.org.co/");
+                c.DefaultRequestHeaders.UserAgent.ParseAdd("Flit-Comparendos/1.0");
+                c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            builder.Services.AddSingleton<Comparendos.IConexionEstadoCuentaFcm>(sp =>
+                new Comparendos.ConexionEstadoCuentaFcmHttp(sp.GetRequiredService<IHttpClientFactory>(), TimeProvider.System));
+        }
+        else
+        {
+            builder.Services.AddSingleton<Comparendos.IConexionEstadoCuentaFcm, Comparendos.ConexionEstadoCuentaFcmNoDisponible>();
+        }
+
+        builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorFcmSimit(
+            sp.GetRequiredService<Comparendos.IConexionEstadoCuentaFcm>(), fcmHabilitado));
         var municipal = Comparendos.MunicipalOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(Comparendos.ProveedorMunicipal.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(municipal.TimeoutSegundos));
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorMunicipal(sp.GetRequiredService<IHttpClientFactory>(), municipal));
