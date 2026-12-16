@@ -233,8 +233,9 @@ paths:
       summary: Configuración de la compañía del token (dos niveles)
       description: >
         Permiso diagnostico.configuracion.ver. Devuelve el nivel contractual marcado de solo lectura y el
-        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida ni el autor de los
-        cambios contractuales. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
+        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida. contrato.cambios
+        trae el historial reciente solo si quien lee es SuperAdmin; para cualquier otro rol el arreglo va vacío
+        y no incluye autor ni valores. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
         NO_MOSTRAR) sin escribir.
       responses:
         "200":
@@ -2716,7 +2717,8 @@ paths:
       description: >
         Política diagnostico.backoffice de configuración (SuperAdmin de cualquier compañía, o diagnostico.backoffice.ver + tenant_type=FLIT) y además
         diagnostico.configuracion.contrato.editar (HU #13741). La lectura queda en diagnostico.lecturas_backoffice
-        antes de leer. Sin fila guardada devuelve los valores por defecto.
+        antes de leer. Sin fila guardada devuelve los valores por defecto. cambios solo trae filas si quien lee
+        es SuperAdmin; un operador FLIT que no lo es recibe el arreglo vacío.
       responses:
         "200":
           description: Contrato de la compañía indicada.
@@ -2749,8 +2751,9 @@ paths:
         interruptor de emergencia redaccion_ia_suspendida (R-2) de la compañía de la ruta, por la vía de
         escritura entre compañías del módulo Backoffice (ADR-0073). Se guardan los campos que llegan. Reducir
         las habilitadas recorta fuentes_por_defecto en el mismo comando. Cada campo que cambia (también el
-        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo;
-        el PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
+        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo.
+        Esa lista solo vuelve en la respuesta si quien edita es SuperAdmin; el resto recibe cambios vacío.
+        El PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
         403 CAMPO_NO_EDITABLE; un valor fuera de conjunto, 422 VALOR_FUERA_DE_CONJUNTO; un límite que no es un
         entero positivo, 422 LIMITE_INVALIDO; habilitar una fuente sin adaptador registrado (en D2 solo RUNT lo
         tiene, HU #13733) o IMPUESTO_DEPARTAMENTAL mientras no esté disponible (C3, R-9; HU #13863: bandera
@@ -5344,7 +5347,7 @@ components:
           description: La compañía del token.
         contrato:
           type: object
-          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en]
+          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en, cambios]
           properties:
             solo_lectura:
               type: boolean
@@ -5361,6 +5364,13 @@ components:
               type: string
               format: date-time
               nullable: true
+            cambios:
+              type: array
+              description: >
+                Historial reciente del contrato, del más reciente al más antiguo. Solo el SuperAdmin recibe filas;
+                cualquier otro rol recibe un arreglo vacío.
+              items:
+                $ref: "#/components/schemas/CambioContrato"
         operacion:
           type: object
           required: [visibilidad_usuario, fuentes_por_defecto, estimado_consultas, actualizado_por, actualizado_en]
@@ -5391,6 +5401,7 @@ components:
           fuentes_habilitadas: [RUNT, AVALUO, IMPUESTO_DEPARTAMENTAL]
           limite_vehiculos_lote: 500
           actualizado_en: "2026-10-22T14:00:00Z"
+          cambios: []
         operacion:
           visibilidad_usuario: EMPRESA
           fuentes_por_defecto: [RUNT]
@@ -5437,7 +5448,7 @@ components:
 
     ContratoBackoffice:
       type: object
-      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles]
+      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles, cambios]
       properties:
         empresa:
           type: string
@@ -5470,6 +5481,13 @@ components:
           nullable: true
         fuentes_disponibles:
           $ref: "#/components/schemas/FuentesDisponibles"
+        cambios:
+          type: array
+          description: >
+            Historial reciente del contrato de la compañía de la ruta. Solo el SuperAdmin recibe filas; un operador
+            FLIT que no lo es recibe un arreglo vacío.
+          items:
+            $ref: "#/components/schemas/CambioContrato"
       example:
         empresa: 3f1c2b9e-0d4a-4c1e-9a77-2b5d8e6f1a10
         fuentes_habilitadas: [RUNT, AVALUO]
@@ -5479,6 +5497,27 @@ components:
         actualizado_por: 7a0e5d3c-1b2f-4e8a-9c6d-5f4e3d2c1b0a
         actualizado_en: "2026-10-22T14:00:00Z"
         fuentes_disponibles: [RUNT, RUNT_PROPIETARIO, RUNT_LOCATARIO, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, AVALUO]
+        cambios: []
+
+    CambioContrato:
+      type: object
+      description: Una fila de diagnostico.cambios_contrato. Solo la recibe el SuperAdmin.
+      required: [campo, valor_anterior, valor_nuevo, fecha, usuario]
+      properties:
+        campo:
+          type: string
+          description: Columna contractual que cambió (p. ej. limite_vehiculos_lote).
+        valor_anterior:
+          type: string
+          nullable: true
+        valor_nuevo:
+          type: string
+        fecha:
+          type: string
+          format: date-time
+        usuario:
+          type: string
+          description: Nombre del autor, o «No disponible» si Identidad no responde.
 
     EdicionContrato:
       type: object

@@ -6,8 +6,9 @@ namespace Flit.Diagnostico.Api.Modulos.Configuracion;
 
 /// <summary>
 /// <c>GET/PUT /configuracion</c> (HU #13741, plan §6.1): los dos niveles de la compañía del token. El contractual va marcado
-/// de solo lectura. Nunca trae <c>redaccion_ia_suspendida</c>. Trae el historial reciente del contrato con el autor de
-/// cada cambio (HU #14872 H-03). Los valores son los códigos de la base (<c>RUNT</c>, <c>EMPRESA</c>, <c>NO_MOSTRAR</c>).
+/// de solo lectura. Nunca trae <c>redaccion_ia_suspendida</c>. <c>contrato.cambios</c> trae el historial reciente solo
+/// para el SuperAdmin; para el resto el arreglo va vacío (HU #14872 H-03, restringido al rol SuperAdmin). Los valores
+/// son los códigos de la base (<c>RUNT</c>, <c>EMPRESA</c>, <c>NO_MOSTRAR</c>).
 /// <c>fuentes_disponibles</c> (HU #13863) son las que hoy se pueden habilitar y pedir, en el orden del enum, con la misma regla
 /// del 422 <c>FUENTE_NO_DISPONIBLE</c> (<see cref="Consultas.FuentesDisponibles.Todas"/>).
 /// </summary>
