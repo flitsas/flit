@@ -139,6 +139,13 @@ public static class InfrastructureExtensions
         // cola real de correo (ver XML doc de la clase).
         services.AddScoped<Flit.Tramites.Domain.Integration.IRevocationRequestNotifier,
             RevocationRequestNotificationEnqueuer>();
+        // HU #15121–#15123 (Feature "devolver estado") — consulta RUNT y aviso del sub-flujo.
+        services.AddScoped<Flit.Tramites.Application.UseCases.ReturnRequests.IRuntReturnRequestChecker,
+            Flit.Infrastructure.Runt.RuntReturnRequestChecker>();
+        services.AddScoped<Flit.Tramites.Domain.Integration.IReturnRequestNotifier,
+            Flit.Infrastructure.Messaging.ReturnRequestNotificationEnqueuer>();
+        services.Configure<Flit.Infrastructure.Messaging.TramitesNotificacionesSettings>(
+            configuration.GetSection("Tramites:Notificaciones"));
         services.AddScoped<IIdentityValidationOutboxRepository, IdentityValidationOutboxRepository>();
         services.AddScoped<ICatalogRepository, CatalogRepository>();
         // HU #12520 (Feature #12519) — plantillas XLSX de carga masiva de trámites.
