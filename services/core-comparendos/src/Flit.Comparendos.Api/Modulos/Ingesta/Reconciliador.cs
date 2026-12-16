@@ -91,7 +91,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 else
                 {
                     var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
-                    contadores.ConsultaDeReferenciaProveedor = anteriores.Exists(f => vistos.Contains(f.ComparendoId));
+                    contadores.ConsultaDeReferenciaProveedor = await TieneCoincidenciaAcreditableAsync(clave, anteriores, vistos, ct).ConfigureAwait(false);
                     contadores.CoberturaProveedor = contadores.ConsultaDeReferenciaProveedor
                         ? CoberturaCambioProveedor.Acreditada : CoberturaCambioProveedor.Pendiente;
                 }
@@ -191,6 +191,21 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
     /// <summary>La fecha de la fuente como momento del evento (a mediodía de Colombia, para que ninguna zona la corra de día).</summary>
     private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime() : null;
+
+    /// <summary>Las observaciones de una revisión pendiente no pueden acreditar a otro proveedor.</summary>
+    private async Task<bool> TieneCoincidenciaAcreditableAsync(ClaveEmpresa clave, IEnumerable<ComparendoFuente> anteriores, HashSet<Guid> vistos, CancellationToken ct)
+    {
+        var revisionesVistas = anteriores.Where(f => vistos.Contains(f.ComparendoId)).Select(f => f.RevisionProveedor).Distinct().ToArray();
+        if (revisionesVistas.Contains(null))
+            return true;
+
+        return revisionesVistas.Length > 0 && await db.LogMigracion.AnyAsync(l =>
+            l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.IdentificacionMonitoreadaId == clave.IdentificacionId
+            && l.PlacaMonitoreadaId == clave.PlacaId && l.MunicipioCodigo == clave.MunicipioCodigo
+            && l.Resultado == ResultadoCiclo.Exitoso && revisionesVistas.Contains(l.RevisionProveedor)
+            && (l.CoberturaProveedor == CoberturaCambioProveedor.Acreditada || l.CoberturaProveedor == CoberturaCambioProveedor.SoloRevisionActual),
+            ct).ConfigureAwait(false);
+    }
 
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
         db.ComparendoFuentes.Where(f => f.TenantId == clave.TenantId && f.Canal == clave.Canal

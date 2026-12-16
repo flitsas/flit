@@ -10,6 +10,7 @@ using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -178,17 +179,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         var e = await PrepararAsync("FH-F502");
         await GuardarProveedorAsync(e.Empresa, anterior);
         await CicloAsync(e);
-        var enlaceId = Guid.NewGuid();
-        await api.EnDbAsync(async db =>
-        {
-            db.PortalEnlaces.Add(new PortalEnlace
-            {
-                Id = enlaceId, ComparendoId = e.ComparendoId, TenantId = e.Empresa,
-                ContraventorDocumento = "000000", TokenHash = enlaceId.ToString("N"),
-                CreadoEn = DateTimeOffset.UtcNow, ExpiraEn = DateTimeOffset.UtcNow.AddDays(30),
-            });
-            await db.SaveChangesAsync();
-        });
+        var enlaceId = await CrearEnlaceAsync(e);
         await GuardarProveedorAsync(e.Empresa, nuevo);
         api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
         await CicloAsync(e);
@@ -212,6 +203,42 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         await CicloAsync(e);
         await DesaparecerAsync(e);
         (await ComparendoAsync(e)).Activo.Should().BeTrue("un comparendo nuevo tampoco acredita cobertura histórica");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CambioDeProveedor_RevisionPendiente_NoAcreditaLaSiguienteAunqueReporteLoMismo(bool volverAlInicial)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string historico = "FH-HISTORICO";
+        const string nuevo = "FH-SIN-COBERTURA";
+        var e = await PrepararAsync(historico);
+        var enlace = await CrearEnlaceAsync(e);
+        await GuardarProveedorAsync(e.Empresa, "verifik_simit");
+        await CicloAsync(e);
+
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
+        Presente(e.Nit, nuevo);
+        await CicloAsync(e);
+        (await api.EnDbAsync(db => db.Comparendos.AnyAsync(c => c.TenantId == e.Empresa && c.Numero == nuevo))).Should().BeTrue();
+
+        if (volverAlInicial)
+        {
+            await GuardarProveedorAsync(e.Empresa, "verifik_simit");
+            Presente(e.Nit, historico);
+            await CicloAsync(e);
+        }
+
+        await GuardarProveedorAsync(e.Empresa, volverAlInicial ? "smartcloud" : "otra");
+        Presente(e.Nit, nuevo);
+        await CicloAsync(e);
+        await CicloAsync(e);
+
+        using var assertions = new AssertionScope();
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+        (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlace).Select(p => p.RevocadoEn).SingleAsync())).Should().BeNull();
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
     }
 
     [Fact]
@@ -359,6 +386,22 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
         (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.CicloId == ciclo).Select(l => l.Resultado).SingleAsync()))
             .Should().Be(ResultadoCiclo.Fallido);
+    }
+
+    private async Task<Guid> CrearEnlaceAsync(Escenario e)
+    {
+        var enlaceId = Guid.NewGuid();
+        await api.EnDbAsync(async db =>
+        {
+            db.PortalEnlaces.Add(new PortalEnlace
+            {
+                Id = enlaceId, ComparendoId = e.ComparendoId, TenantId = e.Empresa,
+                ContraventorDocumento = "000000", TokenHash = enlaceId.ToString("N"),
+                CreadoEn = DateTimeOffset.UtcNow, ExpiraEn = DateTimeOffset.UtcNow.AddDays(30),
+            });
+            await db.SaveChangesAsync();
+        });
+        return enlaceId;
     }
 
     private async Task GuardarProveedorAsync(Guid empresa, string proveedor, string hora = "07:00")
