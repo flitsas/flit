@@ -113,6 +113,28 @@ public sealed class ConexionEstadoCuentaFcmHttpTests
         respuesta.HasRespuestaCruda.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("""{"multas":[]}""", ResultadoFuente.Error)]
+    [InlineData("""{"error":true,"multas":[]}""", ResultadoFuente.Error)]
+    [InlineData("""{"error":true,"paramEntradaPlaca":false,"multas":[]}""", ResultadoFuente.Error)]
+    [InlineData("""{"mensaje":"Consulta bloqueada","multas":[]}""", ResultadoFuente.Error)]
+    [InlineData("""{"paramEntradaPlaca":null,"multas":[]}""", ResultadoFuente.Error)]
+    [InlineData("""{"multas":[{"numeroComparendo":"12345"}]}""", ResultadoFuente.Error)]
+    [InlineData("""{"paramEntradaPlaca":false,"multas":[]}""", ResultadoFuente.ExitosaVacia)]
+    public async Task Nit_SoloAceptaMultasConLaSenalExplicitaDelCanal(string cuerpo, ResultadoFuente resultado)
+    {
+        using var http = new FcmFalso((HttpStatusCode.OK, RetoValido), (HttpStatusCode.OK, cuerpo));
+        var pedido = new ConsultarComparendosRequest { Canal = CanalComparendos.SimitIdentificacion, TipoDocumento = "NIT", NumeroDocumento = "900123456" };
+
+        var respuesta = await CrearProveedor(http).ConsultarAsync(pedido, Ct);
+
+        var parcial = respuesta.Parciales.Should().ContainSingle().Subject;
+        parcial.Resultado.Should().Be(resultado);
+        parcial.Comparendos.Should().BeEmpty();
+        parcial.TipoError.Should().Be(resultado == ResultadoFuente.Error ? TipoErrorFuente.RespuestaInvalida : TipoErrorFuente.Unspecified);
+        respuesta.HttpStatus.Should().Be(200);
+    }
+
     private static ConsultarComparendosRequest PorPlaca() => new() { Canal = CanalComparendos.SimitPlaca, Placa = "ABC123" };
 
     private static ProveedorFcmSimit CrearProveedor(FcmFalso http) =>

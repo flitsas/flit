@@ -58,6 +58,7 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
         var ultimas = (await db.LogMigracion.AsNoTracking()
                 .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && !l.ConsultaDeReferenciaProveedor
                     && l.CoberturaProveedor != CoberturaCambioProveedor.Pendiente
+                    && !l.DesaparicionMasivaPendiente
                     && (l.RevisionProveedor == null || l.CoberturaProveedor != null) && l.InicioEn > desde)
                 .GroupBy(l => new
                 {

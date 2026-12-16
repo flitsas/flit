@@ -3267,6 +3267,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AusenciasMasivasAceptadas")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ausencias_masivas_aceptadas");
+
                     b.Property<string>("Canal")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -3319,11 +3323,19 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("cobertura_proveedor");
 
+                    b.PrimitiveCollection<Guid[]>("ComparendosEnRevisionPorAusencia")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("comparendos_en_revision_por_ausencia");
+
                     b.Property<bool>("ConsultaDeReferenciaProveedor")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("primera_consulta_tras_cambio");
+
+                    b.Property<bool>("DesaparicionMasivaPendiente")
+                        .HasColumnType("boolean")
+                        .HasColumnName("desaparicion_masiva_pendiente");
 
                     b.Property<DateTimeOffset?>("FinEn")
                         .HasColumnType("timestamp with time zone")
@@ -3373,6 +3385,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.HasIndex("RevisionProveedor")
                         .HasDatabaseName("ix_log_migracion_revision_proveedor")
                         .HasFilter("primera_consulta_tras_cambio");
+
+                    b.HasIndex("TenantId", "Canal")
+                        .HasDatabaseName("ix_log_migracion_tenant_id_canal")
+                        .HasFilter("comparendos_en_revision_por_ausencia IS NOT NULL");
 
                     b.HasIndex("TenantId", "InicioEn")
                         .HasDatabaseName("ix_log_migracion_tenant_id_inicio_en");

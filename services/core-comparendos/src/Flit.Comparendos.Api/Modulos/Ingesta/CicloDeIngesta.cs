@@ -351,11 +351,7 @@ public sealed partial class CicloDeIngesta(
                 return confirmado.MensajeError != configuracionCambio;
 
             // Serializa el reparto de esta empresa y canal con otro ciclo o con la edición del proveedor.
-            var configuraciones = await db.ConfiguracionConsultaCanales.FromSqlInterpolated($"""
-                SELECT * FROM comparendos.configuracion_consulta_canal
-                WHERE tenant_id = {m.TenantId} AND canal = {ciclo.Canal.ToString()} FOR UPDATE
-                """).AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
-            var vigente = configuraciones.SingleOrDefault();
+            var vigente = await BloquearConfiguracionAsync(db, m.TenantId, ciclo.Canal, ct).ConfigureAwait(false);
             var mismaRevision = vigente is not null && vigente.Proveedor == m.Proveedor && vigente.RevisionProveedor == m.RevisionProveedor;
             var log = new LogMigracion
             {
@@ -383,6 +379,8 @@ public sealed partial class CicloDeIngesta(
                         && l.IdentificacionMonitoreadaId == m.IdentificacionId && l.PlacaMonitoreadaId == m.PlacaId && l.MunicipioCodigo == municipio, ct).ConfigureAwait(false);
                 var c = await reconciliador.AplicarAsync(clave, ciclo.Id, exitosas.SelectMany(h => h.Parcial.Items).ToList(),
                     completa, motor, ct, resoluciones, coberturaAcreditada).ConfigureAwait(false);
+                log.DesaparicionMasivaPendiente = c.DesaparicionMasivaPendiente;
+                log.ComparendosEnRevisionPorAusencia = c.ComparendosEnRevisionPorAusencia;
                 log.CoberturaProveedor = c.CoberturaProveedor;
                 log.ConsultaDeReferenciaProveedor = c.ConsultaDeReferenciaProveedor;
                 (log.CantidadObtenidas, log.CantidadNuevas, log.CantidadActualizadas, log.CantidadSinCambios) = (c.Obtenidas, c.Nuevas, c.Actualizadas, c.SinCambios);
@@ -395,6 +393,15 @@ public sealed partial class CicloDeIngesta(
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return mismaRevision;
         }).ConfigureAwait(false);
+    }
+
+    internal static async Task<ConfiguracionConsultaCanal?> BloquearConfiguracionAsync(ComparendosDb db, Guid empresa, CanalIngesta canal, CancellationToken ct)
+    {
+        var filas = await db.ConfiguracionConsultaCanales.FromSqlInterpolated($"""
+            SELECT * FROM comparendos.configuracion_consulta_canal
+            WHERE tenant_id = {empresa} AND canal = {canal.ToString()} FOR UPDATE
+            """).AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        return filas.SingleOrDefault();
     }
 
     private async Task CerrarAsync(CicloIngesta ciclo, List<Guid> empresas)

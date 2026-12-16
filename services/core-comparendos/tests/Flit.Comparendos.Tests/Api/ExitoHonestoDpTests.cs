@@ -171,6 +171,157 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Theory]
+    [InlineData(5, true)]
+    [InlineData(4, false)]
+    public async Task MismoProveedor_DesaparicionTotal_RespetaElUmbral(int cantidad, bool retenida)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41001";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, cantidad - 1, numero);
+        var enlace = await CrearEnlaceAsync(e);
+
+        Ausente(e.Nit);
+        var log = await CicloConLogAsync(e);
+
+        log.Resultado.Should().Be(ResultadoCiclo.Exitoso);
+        log.DesaparicionMasivaPendiente.Should().Be(retenida);
+        log.CantidadInactivadas.Should().Be(retenida ? 0 : cantidad);
+        log.CantidadDpFavorableAutomatico.Should().Be(retenida ? 0 : 1);
+        (await api.EnDbAsync(db => db.ComparendoFuentes.CountAsync(f => f.TenantId == e.Empresa && f.Presente))).Should().Be(retenida ? cantidad : 0);
+        (await ComparendoAsync(e)).Activo.Should().Be(retenida);
+        (await DpAsync(e)).Estado.Should().Be(retenida ? EstadoDp.Enviado : EstadoDp.Respondido);
+        (await api.EnDbAsync(db => db.PortalEnlaces.AnyAsync(p => p.Id == enlace && p.RevocadoEn != null))).Should().Be(!retenida);
+    }
+
+    [Fact]
+    public async Task DesaparicionMasiva_SoloReaparicionDelGrupoOriginalDesbloquea()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41002";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+
+        Presente(e.Nit, "FH-41003");
+        var apertura = await CicloConLogAsync(e);
+        apertura.ComparendosEnRevisionPorAusencia.Should().HaveCount(5);
+        var repetida = await CicloConLogAsync(e);
+        repetida.DesaparicionMasivaPendiente.Should().BeTrue("repetir un comparendo nuevo no recupera ninguno del grupo original");
+        repetida.ComparendosEnRevisionPorAusencia.Should().BeNull("la revisión ya está abierta en el primer log");
+
+        Presente(e.Nit, "FH-42000");
+        var recuperada = await CicloConLogAsync(e);
+
+        recuperada.DesaparicionMasivaPendiente.Should().BeFalse();
+        recuperada.CantidadInactivadas.Should().Be(5);
+        (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.Id == apertura.Id).Select(l => l.ComparendosEnRevisionPorAusencia).SingleAsync())).Should().BeNull();
+        (await ComparendoAsync(e)).Activo.Should().BeFalse();
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+    }
+
+    [Fact]
+    public async Task DesaparicionMasiva_AceptacionSoloSuperAdmin_HabilitaLaProximaConsultaCompleta()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41004";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+        var enlace = await CrearEnlaceAsync(e);
+        Ausente(e.Nit);
+        var apertura = await CicloConLogAsync(e);
+        var ruta = $"{Base}/admin/log-migracion/{apertura.Id}/aceptar-ausencias";
+        var ct = TestContext.Current.CancellationToken;
+
+        using var gestora = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.MonitoreoGestionar]));
+        using var denegada = await gestora.PostAsync(ruta, null, ct);
+        denegada.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using var admin = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+        var pagina = await admin.GetFromJsonAsync<JsonElement>($"{Base}/admin/log-migracion?ciclo={apertura.CicloId}", ct);
+        var registro = pagina.GetProperty("items")[0];
+        registro.GetProperty("id").GetGuid().Should().Be(apertura.Id);
+        registro.GetProperty("desaparicionMasivaPendiente").GetBoolean().Should().BeTrue();
+        registro.GetProperty("revisionAusenciasAbierta").GetBoolean().Should().BeTrue();
+        using var aprobada = await admin.PostAsync(ruta, null, ct);
+        aprobada.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var repetida = await admin.PostAsync(ruta, null, ct);
+        repetida.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var referencia = apertura.Id.ToString();
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.EntidadId == referencia && a.Accion == "ACEPTAR_AUSENCIAS"))).Should().Be(1);
+
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
+        (await CicloConLogAsync(e)).Resultado.Should().Be(ResultadoCiclo.Parcial);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+
+        Ausente(e.Nit);
+        var aplicadas = await CicloConLogAsync(e);
+        aplicadas.DesaparicionMasivaPendiente.Should().BeFalse();
+        aplicadas.CantidadInactivadas.Should().Be(5);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        (await api.EnDbAsync(db => db.PortalEnlaces.AnyAsync(p => p.Id == enlace && p.RevocadoEn != null))).Should().BeTrue();
+        (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.Id == apertura.Id).Select(l => l.ComparendosEnRevisionPorAusencia).SingleAsync())).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DesaparicionMasiva_NoConfirmaDpPrevioNiAdelantaVerificacionDePago()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-41005");
+        await DesaparecerAsync(e);
+        await AgregarPresentesAsync(e, 5);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+
+        using var cliente = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]));
+        async Task<DateTimeOffset> VerificacionAlAsync()
+        {
+            var detalle = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", TestContext.Current.CancellationToken);
+            return detalle.GetProperty("dp").GetProperty("verificacionPagoAl").GetDateTimeOffset();
+        }
+
+        var antes = await VerificacionAlAsync();
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        Ausente(e.Nit);
+        (await CicloConLogAsync(e)).DesaparicionMasivaPendiente.Should().BeTrue();
+
+        (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1));
+        (await VerificacionAlAsync()).Should().Be(antes);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+    }
+
+    [Fact]
+    public async Task CambioDeProveedor_TienePrioridadSobreDesaparicionMasiva()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41006";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+        await GuardarProveedorAsync(e.Empresa, "smartcloud");
+
+        Ausente(e.Nit);
+        var log = await CicloConLogAsync(e);
+
+        log.CoberturaProveedor.Should().Be(CoberturaCambioProveedor.Pendiente);
+        log.DesaparicionMasivaPendiente.Should().BeFalse();
+        log.ComparendosEnRevisionPorAusencia.Should().BeNull();
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+    }
+
+    private async Task AgregarPresentesAsync(Escenario e, int cantidad, params string[] numerosPrevios)
+    {
+        var items = numerosPrevios.Concat(Enumerable.Range(42000, cantidad).Select(n => $"FH-{n}")).Select(n => Item(n)).ToList();
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Exitosa(items);
+        await CicloAsync(e);
+    }
+
+    private async Task<LogMigracion> CicloConLogAsync(Escenario e)
+    {
+        var ciclo = await api.CicloAsync(CanalIngesta.SimitNit, e.Empresa);
+        return await api.EnDbAsync(db => db.LogMigracion.SingleAsync(l => l.CicloId == ciclo));
+    }
+
+    [Theory]
     [InlineData("verifik_simit", "smartcloud")]
     [InlineData("smartcloud", "verifik_simit")]
     public async Task CambioDeProveedor_DosVacios_ConservanPresenciaPortalYDp(string anterior, string nuevo)

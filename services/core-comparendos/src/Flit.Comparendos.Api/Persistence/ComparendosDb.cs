@@ -564,6 +564,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.ConsultaDeReferenciaProveedor).HasColumnName("primera_consulta_tras_cambio").HasDefaultValue(false);
             e.Property(x => x.CoberturaProveedor).HasConversion<string>().HasMaxLength(24);
             e.HasIndex(x => x.RevisionProveedor).HasFilter("primera_consulta_tras_cambio");
+            e.HasIndex(x => new { x.TenantId, x.Canal }).HasFilter("comparendos_en_revision_por_ausencia IS NOT NULL");
             e.HasOne<CicloIngesta>().WithMany().HasForeignKey(x => x.CicloId);
         });
     }

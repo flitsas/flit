@@ -224,6 +224,7 @@ public static class DetalleEndpoints
                 .Where(l => l.TenantId == c.TenantId && l.Canal == f.Canal && l.IdentificacionMonitoreadaId == f.IdentificacionMonitoreadaId
                     && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo
                     && l.Resultado == ResultadoCiclo.Exitoso && !l.ConsultaDeReferenciaProveedor && l.CoberturaProveedor != CoberturaCambioProveedor.Pendiente
+                    && !l.DesaparicionMasivaPendiente
                     && (l.RevisionProveedor == null || l.CoberturaProveedor != null)
                     && (l.CoberturaProveedor != CoberturaCambioProveedor.SoloRevisionActual || l.RevisionProveedor == f.RevisionProveedor))
                 .MaxAsync(l => (DateTimeOffset?)l.InicioEn, ct).ConfigureAwait(false);

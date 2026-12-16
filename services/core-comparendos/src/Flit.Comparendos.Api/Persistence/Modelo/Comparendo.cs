@@ -219,6 +219,10 @@ public sealed class LogMigracion
     public Guid? RevisionProveedor { get; set; }
     public bool ConsultaDeReferenciaProveedor { get; set; }
     public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
+    public bool DesaparicionMasivaPendiente { get; set; }
+    /// <summary>Fotos presentes al abrir la revisión. Solo el log que la abrió guarda la lista, hasta resolverla.</summary>
+    public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    public bool AusenciasMasivasAceptadas { get; set; }
     public ResultadoCiclo Resultado { get; set; }
     public string? MensajeError { get; set; }
 }

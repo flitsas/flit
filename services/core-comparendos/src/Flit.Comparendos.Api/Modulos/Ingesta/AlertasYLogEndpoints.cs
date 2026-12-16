@@ -27,7 +27,7 @@ public static class AlertasYLogEndpoints
 
     public sealed record LogDto(Guid Id, Guid CicloId, Guid EmpresaId, string? Empresa, string Canal, string? Clave, string? Municipio, DateTimeOffset InicioEn,
         int Obtenidas, int Nuevas, int Actualizadas, int SinCambios, int DuplicadasOtraFuente, int Inactivadas, int Reactivadas, int DpFavorableAutomatico,
-        string Resultado, string? MensajeError);
+        string Resultado, string? MensajeError, bool DesaparicionMasivaPendiente, bool RevisionAusenciasAbierta, bool AusenciasMasivasAceptadas);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -39,6 +39,7 @@ public static class AlertasYLogEndpoints
         g.MapPatch("/alertas/destinatarios/{id:guid}", CambiarDestinatario);
         g.MapGet("/log-migracion", ListarLog);
         g.MapGet("/log-migracion/excel", ExportarLog);
+        g.MapPost("/log-migracion/{id:guid}/aceptar-ausencias", AceptarAusencias);
     }
 
     private static async Task<IResult> ObtenerConfig(ComparendosDb db, CancellationToken ct)
@@ -108,6 +109,33 @@ public static class AlertasYLogEndpoints
         return Results.Ok(Dto(d));
     }
 
+    private static async Task<IResult> AceptarAusencias(Guid id, ComparendosDb db, IServiceScopeFactory scopes, CancellationToken ct)
+    {
+        var objetivo = await db.LogMigracion.AsNoTracking().Where(l => l.Id == id)
+            .Select(l => new { l.TenantId, l.Canal }).SingleOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("La consulta");
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var escritura = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+            await using var tx = await escritura.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var configuracion = await CicloDeIngesta.BloquearConfiguracionAsync(escritura, objetivo.TenantId, objetivo.Canal, ct).ConfigureAwait(false);
+            var log = await escritura.LogMigracion.SingleOrDefaultAsync(l => l.Id == id, ct).ConfigureAwait(false)
+                ?? throw ReglaException.NoEncontrado("La consulta");
+            if (log.AusenciasMasivasAceptadas)
+                return;
+            if (configuracion is null || configuracion.RevisionProveedor != log.RevisionProveedor || log.ComparendosEnRevisionPorAusencia is null)
+                throw ReglaException.Conflicto("REVISION_AUSENCIAS_NO_VIGENTE", "La consulta ya no tiene una revisión de ausencias vigente.");
+
+            log.AusenciasMasivasAceptadas = true;
+            scope.ServiceProvider.GetRequiredService<Auditoria>().Registrar(log.TenantId, "log_migracion", log.Id, "ACEPTAR_AUSENCIAS",
+                new CambioCampo("ausencias_masivas_aceptadas", false, true));
+            await escritura.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
     private static IQueryable<LogMigracion> Filtrar(ComparendosDb db, Guid? empresa, string? clave, string? canal, string? resultado, Guid? ciclo, DateOnly? desde, DateOnly? hasta)
     {
         var q = db.LogMigracion.AsNoTracking();
@@ -131,10 +159,20 @@ public static class AlertasYLogEndpoints
     private static async Task<List<LogDto>> Leer(ComparendosDb db, IQueryable<LogMigracion> q, CancellationToken ct)
     {
         var empresas = await db.ConfiguracionesEmpresa.AsNoTracking().ToDictionaryAsync(e => e.TenantId, e => e.EmpresaNombre, ct).ConfigureAwait(false);
-        var filas = await q.ToListAsync(ct).ConfigureAwait(false);
-        return filas.Select(l => new LogDto(l.Id, l.CicloId, l.TenantId, empresas.GetValueOrDefault(l.TenantId), l.Canal.ToString(), l.Clave, l.MunicipioCodigo, l.InicioEn,
-            l.CantidadObtenidas, l.CantidadNuevas, l.CantidadActualizadas, l.CantidadSinCambios, l.CantidadDuplicadasOtraFuente, l.CantidadInactivadas,
-            l.CantidadReactivadas, l.CantidadDpFavorableAutomatico, l.Resultado.ToString(), l.MensajeError)).ToList();
+        var filas = await q.Select(l => new
+        {
+            Log = l,
+            RevisionAbierta = l.ComparendosEnRevisionPorAusencia != null && db.ConfiguracionConsultaCanales.Any(c =>
+                c.TenantId == l.TenantId && c.Canal == l.Canal && c.RevisionProveedor == l.RevisionProveedor),
+        }).ToListAsync(ct).ConfigureAwait(false);
+        return filas.Select(f =>
+        {
+            var l = f.Log;
+            return new LogDto(l.Id, l.CicloId, l.TenantId, empresas.GetValueOrDefault(l.TenantId), l.Canal.ToString(), l.Clave, l.MunicipioCodigo, l.InicioEn,
+                l.CantidadObtenidas, l.CantidadNuevas, l.CantidadActualizadas, l.CantidadSinCambios, l.CantidadDuplicadasOtraFuente, l.CantidadInactivadas,
+                l.CantidadReactivadas, l.CantidadDpFavorableAutomatico, l.Resultado.ToString(), l.MensajeError,
+                l.DesaparicionMasivaPendiente, f.RevisionAbierta, l.AusenciasMasivasAceptadas);
+        }).ToList();
     }
 
     private static async Task<IResult> ListarLog(Guid? empresa, string? clave, string? canal, string? resultado, Guid? ciclo, DateOnly? desde, DateOnly? hasta, int? pagina, int? tamano, ComparendosDb db, CancellationToken ct)

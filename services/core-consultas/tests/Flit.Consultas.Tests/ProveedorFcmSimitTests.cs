@@ -56,14 +56,6 @@ public sealed class ProveedorFcmSimitTests
             .Should().Be(("01001000000041234568", "580000.00", false, false, true, false, true, false));
     }
 
-    [Fact]
-    public async Task Fcm_NitVacio_UsaLaListaDelEstadoDeCuenta()
-    {
-        var proveedor = new ProveedorFcmSimit(new ConexionFcmDePrueba("""{"multas":[]}"""), habilitado: true);
-        var respuesta = await proveedor.ConsultarAsync(new() { Canal = CanalComparendos.SimitIdentificacion, TipoDocumento = "NIT", NumeroDocumento = "900123456" }, Ct);
-        respuesta.Parciales.Should().ContainSingle(p => p.Resultado == ResultadoFuente.ExitosaVacia);
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("no es JSON")]

@@ -64,7 +64,7 @@ internal sealed class ProveedorFcmSimit(IConexionEstadoCuentaFcm conexion, bool 
         {
             var cuenta = resultado.Cuerpo is null ? null : JsonSerializer.Deserialize<EstadoCuenta>(resultado.Cuerpo, Json);
             // La marca de paz y salvo corresponde a personas. Para placa se verifica el tipo de consulta y la lista.
-            if (cuenta?.Multas is not { } multas || cuenta.Error == true || (porPlaca ? cuenta.ParamEntradaPlaca != true : cuenta.ParamEntradaPlaca == true)
+            if (cuenta?.Multas is not { } multas || cuenta.Error == true || cuenta.ParamEntradaPlaca != porPlaca
                 || multas.Any(m => !NumeroValido(m?.NumeroComparendo)
                     || (porPlaca && Texto(m?.Placa) is { } placa && !string.Equals(placa, clave, StringComparison.OrdinalIgnoreCase))))
                 return Error(TipoErrorFuente.RespuestaInvalida, "La respuesta de la fuente está incompleta o no es válida.", resultado.HttpStatus);

@@ -33,6 +33,8 @@ public sealed class Contadores
     public int DpFavorableAutomatico { get; set; }
     public bool ConsultaDeReferenciaProveedor { get; set; }
     public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
+    public bool DesaparicionMasivaPendiente { get; set; }
+    public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
 }
 
 /// <summary>
@@ -44,6 +46,7 @@ public sealed class Contadores
 /// </summary>
 public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj, Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
+    private const int UmbralDesaparicionMasiva = 5;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Prioridad para elegir la fuente principal cuando la actual deja de traerlo (S-51).</summary>
@@ -98,6 +101,14 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             }
         }
 
+        var puedeMarcarAusencias = reconciliar && !contadores.ConsultaDeReferenciaProveedor
+            && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente;
+        if (puedeMarcarAusencias)
+        {
+            var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+            await EvaluarDesaparicionMasivaAsync(clave, fotos, vistos, contadores, ct).ConfigureAwait(false);
+        }
+
         foreach (var (numero, item) in porNumero)
         {
             if (existentes.TryGetValue(numero, out var c))
@@ -115,7 +126,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         // Frente 7: lista y etapa en SIMIT de todo lo que trajo este ciclo, cambie o no su foto (así se calculan también los ya existentes).
         await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
 
-        if (reconciliar && !contadores.ConsultaDeReferenciaProveedor && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente)
+        if (puedeMarcarAusencias && !contadores.DesaparicionMasivaPendiente)
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
 
         return contadores;
@@ -202,9 +213,34 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         return revisionesVistas.Length > 0 && await db.LogMigracion.AnyAsync(l =>
             l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.IdentificacionMonitoreadaId == clave.IdentificacionId
             && l.PlacaMonitoreadaId == clave.PlacaId && l.MunicipioCodigo == clave.MunicipioCodigo
-            && l.Resultado == ResultadoCiclo.Exitoso && revisionesVistas.Contains(l.RevisionProveedor)
+            && l.Resultado == ResultadoCiclo.Exitoso && !l.DesaparicionMasivaPendiente && revisionesVistas.Contains(l.RevisionProveedor)
             && (l.CoberturaProveedor == CoberturaCambioProveedor.Acreditada || l.CoberturaProveedor == CoberturaCambioProveedor.SoloRevisionActual),
             ct).ConfigureAwait(false);
+    }
+
+    private async Task EvaluarDesaparicionMasivaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos,
+        Contadores contadores, CancellationToken ct)
+    {
+        var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
+        if (anteriores.Length < UmbralDesaparicionMasiva)
+            return;
+
+        var revision = await db.LogMigracion.SingleOrDefaultAsync(l => l.ComparendosEnRevisionPorAusencia != null
+            && l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.RevisionProveedor == clave.RevisionProveedor
+            && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
+            && l.MunicipioCodigo == clave.MunicipioCodigo, ct).ConfigureAwait(false);
+        if (revision is not null)
+        {
+            if (revision.AusenciasMasivasAceptadas || revision.ComparendosEnRevisionPorAusencia!.Any(vistos.Contains))
+                revision.ComparendosEnRevisionPorAusencia = null;
+            else
+                contadores.DesaparicionMasivaPendiente = true;
+        }
+        else if (!anteriores.Any(vistos.Contains))
+        {
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = anteriores;
+        }
     }
 
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
