@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Text.Json;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -231,8 +230,5 @@ internal static class FlotaEndpoints
     }
 
     private static void Auditar(FlotasDb db, Guid empresa, Guid actor, string accion, object detalle, DateTimeOffset ahora) =>
-        db.Auditoria.Add(new AuditoriaFlota
-        {
-            TenantId = empresa, UsuarioId = actor, Accion = accion, Detalle = JsonSerializer.Serialize(detalle), Fecha = ahora,
-        });
+        Auditoria.Registrar(db, empresa, actor, accion, detalle, ahora);
 }

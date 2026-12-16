@@ -10,6 +10,8 @@ public static class Permisos
 {
     public const string FlotaVer = "flotas.flota.ver";
     public const string FlotaGestionar = "flotas.flota.gestionar";
+    public const string ActivosVer = "flotas.activos.ver";
+    public const string ActivosGestionar = "flotas.activos.gestionar";
 
     /// <summary>
     /// Módulos del manifiesto (<c>security.modules</c>) con sus permisos y el nombre que ve el administrador de roles. El código de
@@ -22,14 +24,19 @@ public static class Permisos
             (FlotaVer, "Ver los vehículos de la flota y sus vencimientos"),
             (FlotaGestionar, "Agregar y quitar vehículos y cargar o corregir vencimientos"),
         ]),
+        ("flotas_activos", "Flotas · Activos y hoja de vida",
+        [
+            (ActivosVer, "Ver el riesgo de cada activo, su ficha, siniestros, mantenimientos y odómetro"),
+            (ActivosGestionar, "Conciliar el estado del activo y registrar o cargar datos, siniestros, mantenimientos y lecturas"),
+        ]),
     ];
 
-    private static readonly string[] Consulta = [FlotaVer];
+    private static readonly string[] Consulta = [FlotaVer, ActivosVer];
 
     public static IReadOnlyList<(string Codigo, string Nombre, string[] Permisos)> RolesPorDefecto { get; } =
     [
         ("usuario_flotas", "Usuario de Flotas", Consulta),
-        ("admin_flotas", "Administrador de Flotas", [.. Consulta, FlotaGestionar]),
+        ("admin_flotas", "Administrador de Flotas", [.. Consulta, FlotaGestionar, ActivosGestionar]),
     ];
 
     /// <summary>Todos los slugs del manifiesto.</summary>

@@ -1,4 +1,5 @@
 using Flit.Flotas.Api.Modulos.Comun;
+using Flit.Flotas.Api.Modulos.Activos;
 
 namespace Flit.Flotas.Api.Modulos.Flota;
 
@@ -28,6 +29,32 @@ public sealed class Vehiculo : IEntidadDeEmpresa
 
     /// <summary>Quién aportó los vencimientos: <c>empresa</c> o <c>plataforma</c> (verificación RUNT, F5).</summary>
     public string? DocumentosOrigen { get; set; }
+
+    /// <summary>Resultado de la última verificación en el RUNT (F5): <c>ok</c>, <c>otro_propietario</c> o <c>sin_datos</c>; null si nunca se verificó.</summary>
+    public string? DocumentosResultado { get; set; }
+
+    // ── Control del activo (F2): lo que la empresa sabe de cada vehículo como propietaria ─────────────────────────────
+    public string? Marca { get; set; }
+
+    public string? Linea { get; set; }
+
+    /// <summary>VIN o número de chasis: 17 caracteres sin I, O ni Q.</summary>
+    public string? Vin { get; set; }
+
+    public DateOnly? Entregado { get; set; }
+
+    public decimal? ValorActivo { get; set; }
+
+    /// <summary>Situación en el inventario: <c>activo</c>, <c>por_aclarar</c>, <c>vendido</c>, <c>traspasado</c> o <c>baja</c>.</summary>
+    public string EstadoActivo { get; set; } = EstadosActivo.Activo;
+
+    public string? EstadoNota { get; set; }
+
+    public DateOnly? EstadoDesde { get; set; }
+
+    public DateTimeOffset? EstadoAt { get; set; }
+
+    public Guid? EstadoPor { get; set; }
 
     public DateTimeOffset CreadoEn { get; set; }
 

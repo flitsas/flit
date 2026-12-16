@@ -23,6 +23,245 @@ namespace Flit.Flotas.Api.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Activos.LecturaOdometro", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Placa")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<DateOnly>("Leido")
+                        .HasColumnType("date")
+                        .HasColumnName("leido");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<int>("Kilometraje")
+                        .HasColumnType("integer")
+                        .HasColumnName("kilometraje");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)")
+                        .HasColumnName("origen");
+
+                    b.HasKey("TenantId", "Placa", "Leido");
+
+                    b.ToTable("lecturas_odometro", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_lecturas_km", "kilometraje BETWEEN 0 AND 5000000");
+
+                            t.HasCheckConstraint("ck_lecturas_origen", "origen IN ('empresa','archivo','mantenimiento','api')");
+
+                            t.HasCheckConstraint("ck_lecturas_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Activos.Mantenimiento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("Costo")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("costo");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha");
+
+                    b.Property<int?>("Kilometraje")
+                        .HasColumnType("integer")
+                        .HasColumnName("kilometraje");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<string>("Taller")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("taller");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Placa", "Fecha")
+                        .HasDatabaseName("ix_mantenimientos_empresa_placa");
+
+                    b.HasIndex("TenantId", "Placa", "Fecha", "Tipo", "Descripcion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_mantenimientos_fila");
+
+                    b.ToTable("mantenimientos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_mantenimientos_costo", "costo IS NULL OR costo >= 0");
+
+                            t.HasCheckConstraint("ck_mantenimientos_km", "kilometraje IS NULL OR kilometraje BETWEEN 0 AND 5000000");
+
+                            t.HasCheckConstraint("ck_mantenimientos_origen", "origen IN ('empresa','archivo','api')");
+
+                            t.HasCheckConstraint("ck_mantenimientos_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+
+                            t.HasCheckConstraint("ck_mantenimientos_tipo", "tipo IN ('preventivo','correctivo')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Activos.Siniestro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("Conductor")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("conductor");
+
+                    b.Property<decimal?>("CostoDirecto")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("costo_directo");
+
+                    b.Property<decimal?>("CostoIndirecto")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("costo_indirecto");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<int>("Fallecidos")
+                        .HasColumnType("integer")
+                        .HasColumnName("fallecidos");
+
+                    b.Property<int>("Heridos")
+                        .HasColumnType("integer")
+                        .HasColumnName("heridos");
+
+                    b.Property<decimal?>("Indemnizado")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("indemnizado");
+
+                    b.Property<bool?>("Laboral")
+                        .HasColumnType("boolean")
+                        .HasColumnName("laboral");
+
+                    b.Property<string>("Municipio")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("municipio");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nota");
+
+                    b.Property<DateOnly>("Ocurrido")
+                        .HasColumnType("date")
+                        .HasColumnName("ocurrido");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<string>("Reclamo")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("reclamo");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Placa", "Ocurrido")
+                        .HasDatabaseName("ix_siniestros_empresa_placa");
+
+                    b.ToTable("siniestros", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_siniestros_heridos", "heridos BETWEEN 0 AND 500 AND fallecidos BETWEEN 0 AND 500");
+
+                            t.HasCheckConstraint("ck_siniestros_origen", "origen IN ('locatario','aseguradora','empresa')");
+
+                            t.HasCheckConstraint("ck_siniestros_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+
+                            t.HasCheckConstraint("ck_siniestros_reclamo", "reclamo IN ('sin_reclamo','en_tramite','pagado','negado')");
+
+                            t.HasCheckConstraint("ck_siniestros_tipo", "tipo IN ('solo_danos','heridos_leves','heridos_graves','fatalidad','hurto','otro')");
+
+                            t.HasCheckConstraint("ck_siniestros_valores", "costo_directo >= 0 AND costo_indirecto >= 0 AND indemnizado >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Flota.AuditoriaFlota", b =>
                 {
                     b.Property<Guid>("Id")
@@ -85,6 +324,50 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         .HasColumnType("character varying(12)")
                         .HasColumnName("documentos_origen");
 
+                    b.Property<string>("DocumentosResultado")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("documentos_resultado");
+
+                    b.Property<DateOnly?>("Entregado")
+                        .HasColumnType("date")
+                        .HasColumnName("entregado");
+
+                    b.Property<string>("EstadoActivo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasDefaultValue("activo")
+                        .HasColumnName("estado_activo");
+
+                    b.Property<DateTimeOffset?>("EstadoAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("estado_at");
+
+                    b.Property<DateOnly?>("EstadoDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("estado_desde");
+
+                    b.Property<string>("EstadoNota")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("estado_nota");
+
+                    b.Property<Guid?>("EstadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estado_por");
+
+                    b.Property<string>("Linea")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("linea");
+
+                    b.Property<string>("Marca")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("marca");
+
                     b.Property<string>("Origen")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -109,7 +392,20 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<decimal?>("ValorActivo")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor_activo");
+
+                    b.Property<string>("Vin")
+                        .HasMaxLength(17)
+                        .HasColumnType("character varying(17)")
+                        .HasColumnName("vin");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EstadoActivo")
+                        .HasDatabaseName("ix_vehiculos_empresa_estado");
 
                     b.HasIndex("TenantId", "Placa")
                         .IsUnique()
@@ -125,9 +421,17 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_vehiculos_documentos_origen", "documentos_origen IS NULL OR documentos_origen IN ('empresa','plataforma')");
 
+                            t.HasCheckConstraint("ck_vehiculos_documentos_resultado", "documentos_resultado IS NULL OR documentos_resultado IN ('ok','otro_propietario','sin_datos')");
+
+                            t.HasCheckConstraint("ck_vehiculos_estado_activo", "estado_activo IN ('activo','por_aclarar','vendido','traspasado','baja')");
+
                             t.HasCheckConstraint("ck_vehiculos_origen", "origen IN ('manual','nit')");
 
                             t.HasCheckConstraint("ck_vehiculos_placa", "placa ~ '^[A-Z0-9]{4,8}$'");
+
+                            t.HasCheckConstraint("ck_vehiculos_valor_activo", "valor_activo IS NULL OR valor_activo >= 0");
+
+                            t.HasCheckConstraint("ck_vehiculos_vin", "vin IS NULL OR vin ~ '^[A-HJ-NPR-Z0-9]{17}$'");
                         });
                 });
 
