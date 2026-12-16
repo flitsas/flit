@@ -55,7 +55,8 @@ public enum UrgenciaPaso
 /// <summary>
 /// La acción sugerida ya resuelta, con su texto de negocio. <see cref="Dias"/> solo en los pasos del 50 % (días hábiles
 /// que quedan); <see cref="Fecha"/> solo en <see cref="SiguientePaso.SinAccionesCerrado"/> con pago (fecha del pago).
-/// El permiso del botón lo decide la pantalla con la sesión; aquí no se filtra por usuario.
+/// El permiso del botón lo decide la pantalla con la sesión; aquí no se filtra por usuario. <see cref="Ademas"/> es el
+/// aviso de plazo vencido cuando otra acción tiene más prioridad (Epic #15109): se muestra junto al paso, no lo reemplaza.
 /// </summary>
 public sealed record PasoSugerido(
     SiguientePaso Codigo,
@@ -63,4 +64,5 @@ public sealed record PasoSugerido(
     SeccionPaso Seccion,
     UrgenciaPaso Urgencia,
     int? Dias = null,
-    DateOnly? Fecha = null);
+    DateOnly? Fecha = null,
+    string? Ademas = null);

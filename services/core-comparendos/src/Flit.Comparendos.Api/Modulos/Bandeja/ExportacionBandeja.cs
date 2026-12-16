@@ -37,10 +37,11 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ("aviso", [("Último hito de notificación", 30, f => Cell.Of(ConsultaBandeja.TextoHito(f.UltimoHito)))]),
         ("cambio", [("Cambio de contraventor", 16, f => Cell.Of(Texto(f.CambioContraventor)))]),
         ("dp", [("Radicado DP", 18, f => Cell.Of(f.DpRadicado)), ("Resultado DP", 14, f => Cell.Of(Texto(f.DpResultado)))]),
+        ("plazoRespuesta", [("Fecha límite de respuesta", 24, f => Fecha(f.PlazoRespuesta?.FechaLimite)), ("Días vencidos", 14, f => f.PlazoRespuesta is { } p ? Cell.Of(p.DiasVencidos) : Cell.Empty)]),
         ("pagado", [("Pagado", 8, f => Cell.Of(f.Pagado ? "Sí" : "No"))]),
         ("activo", [("Activo", 8, f => Cell.Of(f.Activo ? "Sí" : "No"))]),
         ("cobroCoactivo", [("Cobro coactivo", 10, f => Cell.Of(f.EnCobroCoactivo ? "Sí" : "No"))]),
-        ("siguientePaso", [("Siguiente paso", 40, f => Cell.Of(f.SiguientePaso.Texto))]),
+        ("siguientePaso", [("Siguiente paso", 40, f => Cell.Of(f.SiguientePaso.Ademas is { } aviso ? $"{f.SiguientePaso.Texto}. {aviso}" : f.SiguientePaso.Texto))]),
         ("actividad", [("Última actividad", 17, f => Cell.Of(f.UltimoEventoEn.ToOffset(ColombiaTime.Offset).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)))]),
     ];
 
