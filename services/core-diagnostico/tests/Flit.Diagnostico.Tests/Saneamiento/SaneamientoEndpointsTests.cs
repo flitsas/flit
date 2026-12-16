@@ -134,7 +134,8 @@ public sealed class SaneamientoEndpointsTests
         (await db.Set<SaneamientoEntidad>().CountAsync(s => s.VehiculoId == v3, ct)).Should().Be(2, "el anulado se conserva");
     }
 
-    // AC4 — dos marcas a la vez: una 201 y la otra 409; queda uno solo.
+    // AC4 — dos marcas a la vez. Si se cruzan en el bloqueo, la segunda es 409 YA_SOLICITADO.
+    // Si la primera ya confirmó antes de que la segunda lea, la segunda es 200 (idempotente, AC3). Queda uno solo.
     [Fact]
     public async Task HU14576_AC4_dos_marcas_simultaneas_una_gana_y_la_otra_es_409()
     {
@@ -149,8 +150,11 @@ public sealed class SaneamientoEndpointsTests
 
         var respuestas = await Task.WhenAll(uno.PutAsync(ruta, null, ct), dos.PutAsync(ruta, null, ct));
 
-        respuestas.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.Created, HttpStatusCode.Conflict]);
-        (await SaneamientoDePrueba.CodigoAsync(respuestas.Single(r => r.StatusCode == HttpStatusCode.Conflict), ct)).Should().Be("YA_SOLICITADO");
+        var creada = respuestas.Should().ContainSingle(r => r.StatusCode == HttpStatusCode.Created).Which;
+        var otra = respuestas.Single(r => !ReferenceEquals(r, creada));
+        otra.StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.OK);
+        if (otra.StatusCode == HttpStatusCode.Conflict)
+            (await SaneamientoDePrueba.CodigoAsync(otra, ct)).Should().Be("YA_SOLICITADO");
         await using var db = empresa.Db();
         (await db.Set<SaneamientoEntidad>().CountAsync(s => s.Estado != EstadoSaneamiento.Anulado, ct)).Should().Be(1);
     }
