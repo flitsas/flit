@@ -15,12 +15,16 @@ export const NAV: NavCatalog = {
   sections: [
     { id: "flota", label: "Flota", icon: iconoComo("placa"), side: "left" },
     { id: "activos", label: "Activos", icon: iconoComo("escudo"), side: "left" },
+    { id: "contratos", label: "Contratos", icon: iconoComo("documento"), side: "left" },
   ],
   items: [
     { key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" },
     { key: "activos", label: "Riesgo de activos", href: "/activos", section: "activos", icon: iconoComo("escudo"), permission: "flotas.activos.ver" },
     { key: "siniestros", label: "Siniestros", href: "/activos/siniestros", section: "activos", icon: iconoComo("alerta"), permission: "flotas.activos.ver" },
     { key: "mantenimientos", label: "Mantenimientos", href: "/activos/mantenimientos", section: "activos", icon: iconoComo("ajustes"), permission: "flotas.activos.ver" },
+    { key: "contratos", label: "Contratos", href: "/contratos", section: "contratos", icon: iconoComo("documento"), permission: "flotas.contratos.ver" },
+    { key: "recobro", label: "Recobro", href: "/contratos/recobro", section: "contratos", icon: iconoComo("pago"), permission: "flotas.contratos.ver" },
+    { key: "cumplimiento", label: "Cumplimiento", href: "/contratos/cumplimiento", section: "contratos", icon: iconoComo("reportes"), permission: "flotas.contratos.ver" },
   ],
 };
 

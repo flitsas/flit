@@ -8,6 +8,8 @@ import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import type { UiStatus } from "@flit/ui/UiStateBoundary";
+import { cargarIndicadores, type Indicadores } from "@/lib/contratos/api";
+import { pesos } from "./utiles";
 import { cargarDatosActivos, cargarResumenActivos, listarActivos, type ActivoFila, type ListadoActivos, type ResumenActivos } from "@/lib/activos/api";
 import { ESTADOS_ACTIVO, ESTADO_ACTIVO_TEXTO } from "@/lib/activos/catalogos";
 import { activosDeTabla } from "@/lib/activos/lectura";
@@ -28,6 +30,8 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [pagina, setPagina] = useState(1);
   const [version, setVersion] = useState(0);
   const [carga, setCarga] = useState(false);
+  const [ind, setInd] = useState<Indicadores | null>(null);
+  useEffect(() => { void cargarIndicadores().then(setInd).catch(() => undefined); }, []);
 
   useEffect(() => {
     const t = setTimeout(() => { setBusqueda(q); setPagina(1); }, 300);
@@ -75,6 +79,16 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
         <TarjetaMetrica etiqueta="Riesgo medio" cifra={resumen?.medio ?? "—"} activa={nivel === "medio"} onAlternar={filtrarNivel("medio")} pendiente={!resumen} />
         <TarjetaMetrica etiqueta="Sin alertas" cifra={resumen?.bajo ?? "—"} activa={nivel === "bajo"} onAlternar={filtrarNivel("bajo")} pendiente={!resumen} />
       </div>
+      {ind && (
+        <section aria-label="Indicadores de gerencia" className={METRICAS_GRID_CLS}>
+          <TarjetaMetrica etiqueta="Exposición por comparendos" cifra={pesos(ind.exposicion.valor)} pie={`${ind.exposicion.vehiculos} de ${ind.exposicion.base} vehículos`} />
+          <TarjetaMetrica etiqueta="Por cobrar al cliente" cifra={pesos(ind.recobro.porCobrar)} pie={`Cobrado ${pesos(ind.recobro.cobrado)} · Recuperado ${pesos(ind.recobro.recuperado)}`} />
+          <TarjetaMetrica etiqueta="Siniestros (12 meses)" cifra={ind.siniestralidad.siniestros} pie={`${ind.siniestralidad.base} vehículos en inventario`} />
+          <TarjetaMetrica etiqueta="Con documentos vencidos" cifra={ind.documentos.vencidos} pie={`de ${ind.documentos.base} vehículos`} />
+          <TarjetaMetrica etiqueta="Sin control del inventario" cifra={ind.sinControl.vehiculos} pie="Por conciliar o por aclarar" />
+          <TarjetaMetrica etiqueta="Contratos en causal" cifra={ind.contratosEnCausal} pie={`de ${ind.contratos} contratos`} />
+        </section>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar placa" aria-label="Buscar placa" className={`${CAMPO} !w-60`} />
         <select value={estado} onChange={(e) => { setEstado(e.target.value); setPagina(1); }} aria-label="Filtrar por estado" className={`${CAMPO} !w-auto`}>

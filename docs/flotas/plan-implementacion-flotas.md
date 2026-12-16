@@ -109,3 +109,16 @@ Decisiones del usuario:
   señales reales de comparendos/impuesto (F5); exportes y carga `.xlsx`.
 - Verificado: `dotnet test` de core-flotas 61/61 con Postgres (riesgo, ficha, conciliación, cargas, odómetro, permisos y fuga entre empresas);
   `frontend-flotas` typecheck, lint, 11 pruebas y build.
+
+- **F3 (2026-12-16) — Contratos y recobro, en la misma rama:** `core-flotas` suma `Contrato` (placa, referencia, vigencia; sin datos del cliente) y
+  `Recobro` (estado por número de comparendo) con migración `F3_Contratos_Recobro` y permisos `flotas.contratos.ver|gestionar`. Bajo
+  `/api/v1/flotas/contratos`: `resumen`, lista, `carga` (actualiza por placa+referencia; avisa las placas fuera de la flota), `DELETE`, `recobro`
+  (por estado), `recobro/marcar` (solo pasos permitidos y solo comparendos con contrato en su fecha) y `cumplimiento`; más
+  `/activos/indicadores` (indicadores de gerencia). El riesgo del activo ya usa los contratos (vehículo sin contrato vigente → riesgo medio cuando
+  la empresa usa contratos). La atribución comparendo→contrato es de Flotas; los comparendos llegan por el puerto `IFuenteDeComparendos`, hoy sin
+  adaptador (`SinComparendos`): el recobro queda vacío hasta F5 (ADR-0064). `frontend-flotas`: `/contratos`, `/contratos/recobro`,
+  `/contratos/cumplimiento` y los indicadores en `/activos`.
+- **Decisión a validar con el líder (F5):** el contrato gRPC que Flotas pide a Comparendos (`ListarComparendosPorPlacas`: número, placa, fecha,
+  valor, situación) y a Impuestos (mora/cobro por placa) es un cambio de contrato de plataforma.
+- Verificado: `dotnet test` de core-flotas 69/69 con Postgres (atribución por fecha, pasos de recobro, cumplimiento, indicadores, permisos y
+  fuga entre empresas, con dobles de las fuentes); `frontend-flotas` typecheck, lint, 15 pruebas y build.

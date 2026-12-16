@@ -72,3 +72,24 @@ describe("lectura de archivos del activo", () => {
     expect(JSON.stringify(r.filas)).not.toContain("Juan");
   });
 });
+
+import { PASOS_RECOBRO, contratosDeTabla, referenciaDeCelda } from "@/lib/flota/contratos";
+
+describe("contratos y recobro", () => {
+  it("lee contratos por título y no toma la cédula del cliente como contrato", () => {
+    const r = contratosDeTabla(leerTabla("Placa;No. Contrato;Cédula cliente;Fecha inicio;Fecha terminación\nabc123;LS-100;1032456789;01/02/2025;31/01/2028\nDEF456;;123;01/02/2025;\nGHI789;LS-3;9;01/02/2025;01/01/2025"));
+    expect(r.filas).toEqual([{ placa: "ABC123", referencia: "LS-100", desde: "2025-02-01", hasta: "2028-01-31" }]);
+    expect(r.incompletas).toBe(1);
+    expect(r.finAntes).toBe(1);
+  });
+  it("sin fila de títulos no carga nada", () => {
+    expect(contratosDeTabla(leerTabla("ABC123;LS-1;01/02/2025")).filas).toEqual([]);
+  });
+  it("quita el .0 que deja una hoja de cálculo en la referencia", () => {
+    expect(referenciaDeCelda("1234.0")).toBe("1234");
+  });
+  it("los pasos de recobro son los mismos que en el servidor", () => {
+    expect(PASOS_RECOBRO.por_cobrar).toEqual(["no_aplica", "cobrado"]);
+    expect(PASOS_RECOBRO.recuperado).toEqual(["cobrado"]);
+  });
+});
