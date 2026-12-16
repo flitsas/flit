@@ -11562,6 +11562,12 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("life_right_photo_path");
 
+                    b.Property<bool>("LimiteRondasActivo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("limite_rondas_activo");
+
                     b.Property<Guid?>("MandateSignerId")
                         .HasColumnType("uuid")
                         .HasColumnName("mandate_signer_id");
@@ -11652,6 +11658,12 @@ namespace Flit.Infrastructure.Migrations
                     b.Property<Guid?>("ReviewedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("reviewed_by");
+
+                    b.Property<int>("RondasMaximasAplicables")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("rondas_maximas_aplicables");
 
                     b.Property<int?>("Score")
                         .HasColumnType("integer")

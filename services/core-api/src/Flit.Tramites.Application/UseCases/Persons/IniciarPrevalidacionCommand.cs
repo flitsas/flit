@@ -343,6 +343,7 @@ public sealed class IniciarPrevalidacionHandler(
                 provider: BiometricProviders.Kyverum,
                 now: queuedAt,
                 maxAttempts: BiometricRules.KyverumMaxIntentos);
+            await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, queued, ct);
             queued.Attempts = 1;
             procedureRepo.Add(queued);
 
@@ -376,6 +377,7 @@ public sealed class IniciarPrevalidacionHandler(
             now: now,
             maxAttempts: BiometricRules.KyverumMaxIntentos,
             expiresAt: provider.ExpiresAt);
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         validation.KyverumVerificationId = provider.VerificationId;
         validation.CaptureUrl = provider.CaptureUrl;
@@ -435,6 +437,7 @@ public sealed class IniciarPrevalidacionHandler(
             now: now,
             maxAttempts: BiometricRules.MaxIntentos,
             tokenHash: BiometricToken.Hash(token));
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         procedureRepo.Add(validation);
 

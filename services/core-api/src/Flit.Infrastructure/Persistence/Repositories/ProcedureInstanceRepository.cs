@@ -1373,6 +1373,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     v.attempts,
                     v.max_attempts,
                     v.resend_count,
+                    v.rondas_maximas_aplicables,
+                    v.limite_rondas_activo,
                     -- La validación PROPIA del mandatario se lista, pero como persona aparte: nunca se mezcla con
                     -- las del trámite o la prevalidación del mismo documento (no se apalancan entre sí).
                     (v.mandate_signer_id IS NOT NULL) AS es_mandatario
@@ -1489,6 +1491,8 @@ internal sealed partial class ProcedureInstanceRepository(
                 attempts,
                 max_attempts,
                 resend_count,
+                rondas_maximas_aplicables,
+                limite_rondas_activo,
                 es_mandatario,
                 validation_count,
                 COUNT(*) OVER() AS total_persons
@@ -1718,6 +1722,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     Attempts = latest.Attempts,
                     MaxAttempts = latest.MaxAttempts,
                     ResendCount = latest.ResendCount,
+                    RondasMaximasAplicables = latest.RondasMaximasAplicables,
+                    LimiteRondasActivo = latest.LimiteRondasActivo,
                     EsMandatario = g.Key.EsMandatario,
                 };
             })
@@ -1820,6 +1826,8 @@ internal sealed partial class ProcedureInstanceRepository(
         public int Attempts { get; init; }
         public int MaxAttempts { get; init; }
         public int ResendCount { get; init; }
+        public int RondasMaximasAplicables { get; init; }
+        public bool LimiteRondasActivo { get; init; }
         public bool EsMandatario { get; init; }
         public int ValidationCount { get; init; }
         public int TotalPersons { get; init; }
@@ -1850,6 +1858,8 @@ internal sealed partial class ProcedureInstanceRepository(
             Attempts = Attempts,
             MaxAttempts = MaxAttempts,
             ResendCount = ResendCount,
+            RondasMaximasAplicables = RondasMaximasAplicables,
+            LimiteRondasActivo = LimiteRondasActivo,
             EsMandatario = EsMandatario,
         };
     }

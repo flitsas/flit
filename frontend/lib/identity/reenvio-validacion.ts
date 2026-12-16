@@ -63,6 +63,8 @@ export function modoReenvio(v: ValidacionReenviable, canAdminReenviar: boolean):
 export interface RondasEnvio {
   usadas: number;
   max: number;
+  /** `false` cuando la validación nació sin límite. Si falta, el tope sí aplica. */
+  limiteActivo?: boolean;
 }
 
 /**
@@ -73,6 +75,7 @@ export interface RondasEnvio {
 export function rondasDeFila(r: {
   rondas?: number;
   rondasMaximas?: number;
+  limiteRondasActivo?: boolean;
   /** Se ignoran: son los intentos del enlace, no las rondas. */
   intentos?: number;
   maxIntentos?: number;
@@ -81,7 +84,7 @@ export function rondasDeFila(r: {
     Number.isFinite(r.rondas) &&
     typeof r.rondasMaximas === 'number' &&
     Number.isFinite(r.rondasMaximas)
-    ? { usadas: r.rondas, max: r.rondasMaximas }
+    ? { usadas: r.rondas, max: r.rondasMaximas, limiteActivo: r.limiteRondasActivo !== false }
     : null;
 }
 
@@ -96,7 +99,7 @@ export function motivoReenvioBloqueado(
   rondas?: RondasEnvio | null,
 ): string | null {
   if (rondas) {
-    if (rondas.usadas >= rondas.max) return `Ya usó los ${rondas.max} envíos.`;
+    if (rondas.limiteActivo !== false && rondas.usadas >= rondas.max) return `Ya usó los ${rondas.max} envíos.`;
   } else if (meta && meta.count >= MAX_REENVIOS) {
     return 'Se agotó el tope de 3 reenvíos.';
   }

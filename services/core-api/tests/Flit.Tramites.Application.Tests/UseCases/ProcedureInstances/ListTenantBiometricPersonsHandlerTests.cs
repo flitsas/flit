@@ -206,7 +206,7 @@ public sealed class ListTenantBiometricPersonsHandlerTests
         result!.Persons[0].Intentos.Should().Be(2, "intentos del enlace, los mismos de la proyección");
         result.Persons[0].MaxIntentos.Should().Be(5);
         result.Persons[0].Rondas.Should().Be(2, "sin el almacén de rondas, 1 ronda inicial + 1 reenvío de esta fila");
-        result.Persons[0].RondasMaximas.Should().Be(3, "máximo global de rondas por defecto");
+        result.Persons[0].RondasMaximas.Should().Be(3, "tope de fábrica cuando la validación no trae otro");
     }
 
     [Fact]
@@ -242,6 +242,7 @@ public sealed class ListTenantBiometricPersonsHandlerTests
                         ResendCount = 1,
                         Attempts = 3,
                         MaxAttempts = 3,
+                        RondasMaximasAplicables = 5,
                     },
                 ],
                 1));
@@ -254,7 +255,7 @@ public sealed class ListTenantBiometricPersonsHandlerTests
 
         error.Should().BeNull();
         result!.Persons[0].Rondas.Should().Be(4, "el cupo junta las validaciones no aprobadas de la persona");
-        result.Persons[0].RondasMaximas.Should().Be(3);
+        result.Persons[0].RondasMaximas.Should().Be(5, "se muestra el tope congelado en la validación, no el configurador de hoy");
     }
 
     /// <summary>

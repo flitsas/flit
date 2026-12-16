@@ -64,6 +64,11 @@ internal sealed class ProcedureInstanceBiometricValidationConfiguration
         // HU #10943 (CF-03) — tope + cooldown de reenvíos de la prevalidación standalone.
         builder.Property(x => x.ResendCount).HasColumnName("resend_count").IsRequired().HasDefaultValue(0);
         builder.Property(x => x.LastResentAt).HasColumnName("last_resent_at");
+        // Épica #14777 — cupo de rondas congelado al crear la validación (DDL 222).
+        builder.Property(x => x.RondasMaximasAplicables).HasColumnName("rondas_maximas_aplicables")
+            .IsRequired().HasDefaultValue(3);
+        builder.Property(x => x.LimiteRondasActivo).HasColumnName("limite_rondas_activo")
+            .IsRequired().HasDefaultValue(true);
 
         // HU #13283 — identidad manual (DDL 130). Todas NULL; CHECKs de status/provider/approval_origin viven en el DDL.
         builder.Property(x => x.ApprovalOrigin).HasColumnName("approval_origin");

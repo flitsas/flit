@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Flit.Tramites.Application.Biometrics;
 using Flit.Tramites.Application.Identity;
+using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.Storage;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Identity;
@@ -221,7 +222,8 @@ public static class BiometricToken
 /// </summary>
 public sealed class IniciarBiometriaHandler(
     IProcedureInstanceRepository repo,
-    ISignatureVaultPolicy? vaultPolicy = null)
+    ISignatureVaultPolicy? vaultPolicy = null,
+    IIdentityRoundsPolicy? rondas = null)
 {
     private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
 
@@ -321,6 +323,7 @@ public sealed class IniciarBiometriaHandler(
             MaxAttempts = BiometricRules.MaxIntentos,
             CreatedAt = now,
         };
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         instance.BiometricValidations.Add(validation);
         // PK store-generated con Id ya seteado: marcar Added explícito para forzar INSERT
@@ -943,7 +946,8 @@ public sealed class CompletarBiometriaHandler(
 /// </summary>
 public sealed class SimularBiometriaHandler(
     IProcedureInstanceRepository repo,
-    IdentityValidationResultApplier? bitacora = null)
+    IdentityValidationResultApplier? bitacora = null,
+    IIdentityRoundsPolicy? rondas = null)
 {
     private const int MockScore = 95;
 
@@ -1051,6 +1055,7 @@ public sealed class SimularBiometriaHandler(
                 ValidUntil = BiometricRules.FechaFinVigencia(now), // estampa el fin de vigencia
                 CreatedAt = now,
             };
+            await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
             instance.BiometricValidations.Add(validation);
             // PK store-generated (uuidv7) con Id ya seteado: marcar Added explícito para forzar INSERT.
             repo.Add(validation);
