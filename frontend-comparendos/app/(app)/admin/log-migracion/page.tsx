@@ -16,22 +16,24 @@ import { formatoFechaHora, formatoPesos } from "@/lib/format/date";
 import type { AusenciasDeLog, LogMigracion, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
+const ausentesTexto = (n: number) => `${n} ${n === 1 ? "ausente" : "ausentes"}`;
+
 function Ausencias({ log, onRevisar }: { log: LogMigracion; onRevisar: () => void }) {
   if (log.ausenciasMasivasAceptadas)
     return (
       <Chip
-        e={{ texto: log.revisionAusenciasAbierta ? `${log.ausentes} aceptadas · se aplica en la próxima consulta` : "Aceptadas", tono: "neutral" }}
+        e={{ texto: log.revisionAusenciasAbierta ? `${log.ausentes} ${log.ausentes === 1 ? "aceptada" : "aceptadas"} · se aplica en la próxima consulta` : "Aceptadas", tono: "neutral" }}
       />
     );
   if (!log.revisionAusenciasAbierta) return "—";
   return (
     <div className="flex flex-col items-start gap-1">
       <Chip
-        e={{ texto: `${log.ausentes} ausentes · En revisión`, tono: "warning" }}
-        title="La consulta trajo un vacío total de al menos 5 comparendos que estaban presentes; no se inactivó ni se tocó el portal ni los derechos de petición."
+        e={{ texto: `${ausentesTexto(log.ausentes)} · En revisión`, tono: "warning" }}
+        title="Estos comparendos dejaron de llegar. No se inactivan, ni se toca el portal ni los derechos de petición, hasta que se acepten sus ausencias."
       />
       <button type="button" className="whitespace-nowrap text-xs font-semibold text-flit-brand-ink hover:underline" onClick={onRevisar}>
-        Revisar {log.ausentes} ausentes
+        Revisar {ausentesTexto(log.ausentes)}
       </button>
     </div>
   );
@@ -56,7 +58,7 @@ function RevisionAusencias({ log, ocupado, onCerrar, onAceptar }: { log: LogMigr
             Cancelar
           </button>
           <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || !datos} onClick={onAceptar}>
-            {ocupado ? "Aceptando…" : `Aceptar los ${datos?.total ?? log.ausentes}`}
+            {ocupado ? "Aceptando…" : (datos?.total ?? log.ausentes) === 1 ? "Aceptar 1" : `Aceptar los ${datos?.total ?? log.ausentes}`}
           </button>
         </div>
       }

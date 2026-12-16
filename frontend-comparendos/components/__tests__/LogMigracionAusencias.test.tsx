@@ -136,6 +136,13 @@ describe("Log de migración: revisión de ausencias masivas", () => {
     expect(dialogo.getByRole("button", { name: "Aceptar los 12" })).toBeDisabled();
   });
 
+  it("con un solo ausente habla en singular", async () => {
+    abrir({ ...enRevision, ausentes: 1 }, undefined, async () => ({ total: 1, items: detalle.items.slice(0, 1) }));
+    fireEvent.click(await screen.findByRole("button", { name: "Revisar 1 ausente" }));
+    expect(screen.getByText("1 ausente · En revisión")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Aceptar 1" })).toBeInTheDocument();
+  });
+
   it("cancelar no llama al servidor", async () => {
     abrir(enRevision);
     const dialogo = await abrirConfirmacion();
