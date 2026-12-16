@@ -150,6 +150,8 @@ public sealed class CreateCompanyMandateSignerHandler
                 CreatedBy = createdBy,
                 // HU #13195c — origen según el actor (Super Admin → super_admin; compañía → compania).
                 ConfiguredByScope = configuredByScope,
+                // HU #15112 — la ficha solo asocia hijas directas, también si quien guarda es Super Admin.
+                LimitarAsociadasAHijas = true,
                 // La compañía configura sus propios mandatarios: ve toda la red (Bug #12912).
                 CompanyVisibility = OtCompanyVisibility.WholeNetwork,
             },
@@ -369,6 +371,8 @@ public sealed class UpdateCompanyMandateSignerHandler
                 ActualizaFirma = true,
                 UpdatedBy = updatedBy,
                 ConfiguredByScope = configuredByScope,
+                // HU #15112 — la ficha solo asocia hijas directas, también si quien guarda es Super Admin.
+                LimitarAsociadasAHijas = true,
                 // La compañía configura sus propios mandatarios: ve toda la red (Bug #12912).
                 CompanyVisibility = OtCompanyVisibility.WholeNetwork,
             },

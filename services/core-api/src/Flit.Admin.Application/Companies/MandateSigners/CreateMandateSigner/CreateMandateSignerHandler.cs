@@ -86,7 +86,7 @@ public sealed class CreateMandateSignerHandler
             : [command.TransitOfficeId];
         var associationErrors = await MandateSignerAssociationRules.ValidateAsync(
                 _associable, _reader, command.OfficeCompanies, companyIds, mandatarioOffices,
-                command.ConfiguredByScope, cancellationToken)
+                command.ConfiguredByScope, cancellationToken, command.LimitarAsociadasAHijas)
             .ConfigureAwait(false);
 
         var otStatus = await _otStatus
