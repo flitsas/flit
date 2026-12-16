@@ -20,6 +20,7 @@ vi.mock("@/lib/api/admin-signature-vault", () => ({
 }));
 
 import * as api from "@/lib/api/admin-mandate-signers";
+import type { MandateSigner } from "@/lib/api/admin-mandate-signers";
 import { CompanyMandatarioForm } from "../CompanyMandatarioForm";
 
 const OFICINAS = [{ transitOfficeId: "ot-1", code: "05001000", name: "Tránsito de Medellín" }];
@@ -248,5 +249,50 @@ describe("HU #13181 AC6 — carga y vacío", () => {
     expect(await screen.findByText("No se pudieron cargar las compañías.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("checkbox", { name: "ACME SAS (NIT 900111111)" })).toBeInTheDocument();
+  });
+});
+
+describe("HU #15113 — asociada que ya no es hija", () => {
+  it("no la ofrece como casilla, avisa para quitarla y no deja guardar", async () => {
+    fetchHijas.mockResolvedValue(pagina([ACME]));
+    const user = userEvent.setup();
+    const editing = {
+      id: "ms-1",
+      signerModel: "natural",
+      fullName: "Ana Restrepo",
+      documentType: "CC",
+      documentNumber: "1020304050",
+      email: "ana@ejemplo.com",
+      signatureMethod: "biometria",
+      transitOfficeIds: ["ot-1"],
+      officeCompanies: [
+        {
+          transitOfficeId: "ot-1",
+          associatedCompanyTenantIds: ["t-banco"],
+          associatedCompanies: [{ id: "t-banco", name: "BANCOLOMBIA", nit: "890903938" }],
+        },
+      ],
+    } as MandateSigner;
+    render(
+      <CompanyMandatarioForm
+        tenantId="t-1"
+        offices={OFICINAS}
+        editing={editing}
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(await screen.findByText(/BANCOLOMBIA ya no es hija de esta compañía/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /BANCOLOMBIA/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "ACME SAS (NIT 900111111)" })).toBeInTheDocument();
+    expect(fetchOt).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Quitar BANCOLOMBIA" }));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
   });
 });

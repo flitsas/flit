@@ -10,8 +10,9 @@ import {
 } from "@/lib/api/admin-mandate-signers";
 
 /**
- * De dónde salen las compañías que se pueden asociar (HU #13181): el OT y el Super Admin buscan entre
- * todas las compañías activas; el Admin de Compañía solo ve sus hijas.
+ * De dónde salen las compañías que se pueden asociar (HU #13181, HU #15113): en la ficha de la
+ * compañía, Admin y Super Admin ven las hijas directas activas; en el hub del organismo, el catálogo
+ * completo de compañías activas.
  */
 export type FuenteAsociadas =
   | { modo: "ot"; transitOfficeId: string }
@@ -62,6 +63,7 @@ export function MandatarioCompaniasAsociadas({
   excluirIds = [],
   errores = {},
   onSinRed,
+  onFueraDeAlcance,
   ayuda,
 }: {
   fuente: FuenteAsociadas;
@@ -72,6 +74,8 @@ export function MandatarioCompaniasAsociadas({
   /** Motivo 422 por compañía (id de tenant → mensaje). */
   errores?: Record<string, string>;
   onSinRed?: (sinRed: boolean) => void;
+  /** Verdadero mientras haya una asociada guardada que ya no es hija (modo hijas). */
+  onFueraDeAlcance?: (hay: boolean) => void;
   /** Texto bajo el selector. Por defecto explica que, sin selección, aplica solo a su compañía. */
   ayuda?: string;
 }) {
@@ -147,7 +151,30 @@ export function MandatarioCompaniasAsociadas({
     onChange(out);
   };
 
-  if (soloPropia && !error && companias) {
+  // HU #15113 — una asociada ya guardada que dejó de ser hija no vuelve a la lista: queda como chip
+  // para quitarla. El guardado sigue bloqueado mientras permanezca.
+  const erroresVisibles = useMemo(() => {
+    if (fuente.modo !== "hijas" || !companias) return errores;
+    const ids = new Set(companias.map((c) => c.id));
+    const fuera: Record<string, string> = {};
+    for (const c of Object.values(seleccion)) {
+      if (ids.has(c.id) || excluirIds.includes(c.id) || errores[c.id]) continue;
+      const nombre = c.name?.trim() || "Esta compañía";
+      fuera[c.id] = `${nombre} ya no es hija de esta compañía. Quítala para poder guardar.`;
+    }
+    return { ...fuera, ...errores };
+  }, [fuente.modo, companias, seleccion, excluirIds, errores]);
+
+  const hayGuardadasFuera =
+    fuente.modo === "hijas" &&
+    !!companias &&
+    Object.values(seleccion).some((c) => !companias.some((h) => h.id === c.id) && !excluirIds.includes(c.id));
+
+  useEffect(() => {
+    onFueraDeAlcance?.(hayGuardadasFuera);
+  }, [hayGuardadasFuera, onFueraDeAlcance]);
+
+  if (soloPropia && !error && companias && !hayGuardadasFuera) {
     return (
       <p className="text-xs leading-tight opacity-70" data-testid="mandatario-asociadas-sin-red">
         {TEXTO_SOLO_SU_COMPANIA}
@@ -170,7 +197,7 @@ export function MandatarioCompaniasAsociadas({
         textoCargando="Cargando compañías…"
         textoError="No se pudieron cargar las compañías."
         textoVacio="No hay compañías para asociar."
-        errores={errores}
+        errores={erroresVisibles}
       />
       <p className="text-xs leading-tight opacity-70">{ayuda ?? TEXTO_OPCIONAL}</p>
     </div>
