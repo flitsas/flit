@@ -52,11 +52,11 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
         var fotos = (await db.ComparendoFuentes.AsNoTracking().Where(f => ids.Contains(f.ComparendoId)).ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(f => f.ComparendoId);
         // Una sola consulta (sin N+1): la última consulta completa de cada clave de estas empresas, posterior a la más antigua
-        // desaparición. Luego, en memoria, se compara cada clave con el momento en que su DP quedó por confirmar.
+        // desaparición. La primera completa tras cambiar de proveedor nunca acredita ausencias.
         var tenants = dps.Select(d => d.TenantId).Distinct().ToList();
         var desde = dps.Min(d => d.RespuestaRegistradaEn!.Value);
         var ultimas = (await db.LogMigracion.AsNoTracking()
-                .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && l.InicioEn > desde)
+                .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && !l.PrimeraConsultaTrasCambio && l.InicioEn > desde)
                 .GroupBy(l => new { l.TenantId, l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo })
                 .Select(g => new { g.Key.TenantId, g.Key.Canal, g.Key.IdentificacionMonitoreadaId, g.Key.PlacaMonitoreadaId, g.Key.MunicipioCodigo, Ultima = g.Max(l => l.InicioEn) })
                 .ToListAsync(ct).ConfigureAwait(false))

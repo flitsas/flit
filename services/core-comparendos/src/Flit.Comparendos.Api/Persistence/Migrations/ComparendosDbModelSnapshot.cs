@@ -1596,6 +1596,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("proveedor");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<bool>("SoloDiasHabiles")
                         .HasColumnType("boolean")
                         .HasColumnName("solo_dias_habiles");
@@ -3331,11 +3335,21 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("placa_monitoreada_id");
 
+                    b.Property<bool>("PrimeraConsultaTrasCambio")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("primera_consulta_tras_cambio");
+
                     b.Property<string>("Resultado")
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("resultado");
+
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -3346,6 +3360,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
                     b.HasIndex("CicloId")
                         .HasDatabaseName("ix_log_migracion_ciclo_id");
+
+                    b.HasIndex("RevisionProveedor")
+                        .HasDatabaseName("ix_log_migracion_revision_proveedor")
+                        .HasFilter("primera_consulta_tras_cambio");
 
                     b.HasIndex("TenantId", "InicioEn")
                         .HasDatabaseName("ix_log_migracion_tenant_id_inicio_en");

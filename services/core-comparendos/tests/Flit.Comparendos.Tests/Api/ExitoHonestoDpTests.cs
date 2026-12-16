@@ -170,6 +170,113 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Theory]
+    [InlineData("verifik_simit", "smartcloud")]
+    [InlineData("smartcloud", "verifik_simit")]
+    public async Task CambioDeProveedor_PrimeraConsultaCompleta_ConservaPresenciaPortalYDp(string anterior, string nuevo)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-F502");
+        await GuardarProveedorAsync(e, anterior);
+        await CicloAsync(e);
+        var enlaceId = Guid.NewGuid();
+        await api.EnDbAsync(async db =>
+        {
+            db.PortalEnlaces.Add(new PortalEnlace
+            {
+                Id = enlaceId, ComparendoId = e.ComparendoId, TenantId = e.Empresa,
+                ContraventorDocumento = "000000", TokenHash = enlaceId.ToString("N"),
+                CreadoEn = DateTimeOffset.UtcNow, ExpiraEn = DateTimeOffset.UtcNow.AddDays(30),
+            });
+            await db.SaveChangesAsync();
+        });
+        await GuardarProveedorAsync(e, nuevo);
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
+        await CicloAsync(e);
+
+        await DesaparecerAsync(e);
+
+        api.Fuente.ProveedorUsado[$"SimitNit:{e.Nit}"].Should().Be(nuevo);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue("la primera consulta completa con el nuevo proveedor no prueba ausencias");
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+        (await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == e.ComparendoId).Select(f => f.Presente).SingleAsync())).Should().BeTrue();
+        (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlaceId).Select(p => p.RevocadoEn).SingleAsync())).Should().BeNull();
+
+        await GuardarProveedorAsync(e, nuevo, hora: "08:00");
+        await CicloAsync(e);
+
+        (await ComparendoAsync(e)).Activo.Should().BeFalse("la segunda consulta completa sí reconcilia ausencias");
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        (await api.EnDbAsync(db => db.PortalEnlaces.Where(p => p.Id == enlaceId).Select(p => p.RevocadoEn).SingleAsync())).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CambioDeProveedor_PrimerLogExitoso_NoConfirmaUnDpPrevio()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-F503");
+        await GuardarProveedorAsync(e, "verifik_simit");
+        await CicloAsync(e);
+        await DesaparecerAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        await GuardarProveedorAsync(e, "smartcloud");
+        await CicloAsync(e);
+
+        (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1));
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+
+        await CicloAsync(e);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CambioDeProveedor_DuranteLaConsulta_DescartaLaRespuestaAnterior()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-F504");
+        await GuardarProveedorAsync(e, "verifik_simit");
+        await CicloAsync(e);
+        Ausente(e.Nit);
+
+        var consultaIniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var puedeResponder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Fuente.AntesDeResponderAsync = async (clave, ct) =>
+        {
+            if (clave.Clave != e.Nit)
+                return;
+            consultaIniciada.SetResult();
+            await puedeResponder.Task.WaitAsync(ct);
+        };
+        var cicloEnCurso = api.CicloAsync(CanalIngesta.SimitNit, e.Empresa);
+        try
+        {
+            await consultaIniciada.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            await GuardarProveedorAsync(e, "smartcloud");
+        }
+        finally
+        {
+            puedeResponder.TrySetResult();
+            api.Fuente.AntesDeResponderAsync = null;
+            await cicloEnCurso;
+        }
+
+        var ciclo = await cicloEnCurso;
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+        (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.CicloId == ciclo).Select(l => l.Resultado).SingleAsync()))
+            .Should().Be(ResultadoCiclo.Fallido);
+    }
+
+    private async Task GuardarProveedorAsync(Escenario e, string proveedor, string hora = "07:00")
+    {
+        using var admin = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+        using var respuesta = await admin.PutAsJsonAsync($"{Base}/admin/empresas/{e.Empresa}/consultas/canales/SimitNit",
+            new { encendido = true, proveedor, modo = "HorasFijas", horas = new[] { hora } }, TestContext.Current.CancellationToken);
+        respuesta.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
     [InlineData("referencia")]
     [InlineData("coactivo")]
     public async Task AC3_Confirmacion_NoConfirmaConPagoEnCursoOCoactivo(string senal)

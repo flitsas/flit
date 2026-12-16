@@ -207,6 +207,8 @@ public sealed class LogMigracion
     public int CantidadInactivadas { get; set; }
     public int CantidadReactivadas { get; set; }
     public int CantidadDpFavorableAutomatico { get; set; }
+    public Guid? RevisionProveedor { get; set; }
+    public bool PrimeraConsultaTrasCambio { get; set; }
     public ResultadoCiclo Resultado { get; set; }
     public string? MensajeError { get; set; }
 }
