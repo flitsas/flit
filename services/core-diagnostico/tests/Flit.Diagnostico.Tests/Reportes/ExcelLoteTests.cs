@@ -779,12 +779,47 @@ public sealed class ExcelLoteTests
         libro.Hojas["Diagnóstico"].Should().ContainSingle(f => f[0] == "Aviso").Which[1].Should().Be(AvisoD4);
     }
 
-    // HU #14752 AC4 / SP-4 (integración) — VersionPlantilla = 4; una evidencia anterior (huella de v3 sembrada) se reemplaza en la próxima
+    // «Sin valor comercial» mira solo Fasecolda: No si esa fuente trae avalúo, Sí si no (aunque otra fuente sí tenga valor).
+    [Fact]
+    public void Sin_valor_comercial_es_no_solo_cuando_fasecolda_trae_avaluo()
+    {
+        var conFasecolda = Guid.Parse("0199f000-0000-7000-8000-00000000a101");
+        var sinFasecolda = Guid.Parse("0199f000-0000-7000-8000-00000000a102");
+        var sinNinguna = Guid.Parse("0199f000-0000-7000-8000-00000000a103");
+        var lote = new ContenidoReporteLote(
+            new EncabezadoLoteReporte(conFasecolda, "Lote avalúo", "Empresa", "Ana", Dato, "Diagnóstico Simple"),
+            [
+                VehiculoAvaluo(conFasecolda, 1, "TST4F1", new ResultadoAvaluoDetalle(false, 97_500_000, "fasecolda",
+                    [new FuenteAvaluoDetalle("fasecolda", "OK", 97_500_000, 2, "2026-10-22")])),
+                VehiculoAvaluo(sinFasecolda, 2, "TST4F2", new ResultadoAvaluoDetalle(false, 45_000_000, "mercado_libre",
+                    [new FuenteAvaluoDetalle("fasecolda", "SIN_DATOS", null, null, "2026-10-22"), new FuenteAvaluoDetalle("mercado_libre", "OK", 45_000_000, 8, "2026-10-22")])),
+                VehiculoAvaluo(sinNinguna, 3, "TST4F3", new ResultadoAvaluoDetalle(true, null, null,
+                    [new FuenteAvaluoDetalle("fasecolda", "SIN_DATOS", null, null, "2026-10-22")])),
+            ]);
+
+        var libro = ExcelDePrueba.Leer(TabularWorkbookWriter.Write(ExcelLote.Hojas(lote, new Dictionary<Guid, DatosTecnicosVehiculo>(), null)));
+
+        var con = libro.Fila("Vehículos", "TST4F1");
+        libro.Valor("Vehículos", con, "Avalúo — Valor sugerido").Should().Be("97500000");
+        libro.Valor("Vehículos", con, "Avalúo — Sin valor comercial").Should().Be("No");
+        libro.Valor("Vehículos", con, "Tipo de locatario").Should().BeEmpty();
+        var sin = libro.Fila("Vehículos", "TST4F2");
+        libro.Valor("Vehículos", sin, "Avalúo — Valor sugerido").Should().Be("45000000");
+        libro.Valor("Vehículos", sin, "Avalúo — Sin valor comercial").Should().Be("Sí");
+        libro.Valor("Vehículos", libro.Fila("Vehículos", "TST4F3"), "Avalúo — Sin valor comercial").Should().Be("Sí");
+        libro.Valor("Vehículos", libro.Fila("Vehículos", "TST4F3"), "Avalúo — Valor sugerido").Should().BeEmpty();
+    }
+
+    private static VehiculoReporte VehiculoAvaluo(Guid id, int orden, string placa, ResultadoAvaluoDetalle avaluo) =>
+        new(id, orden, placa, "PLACA_CARRO", placa, null,
+            [new SeccionReporte("AVALUO", "POR_VEHICULO", EstadoSeccion.Completado, null, null, Dato, avaluo, null)]);
+
+    // HU #14752 AC4 / SP-4 (integración) — la plantilla vigente invalida una evidencia anterior (huella de v3 sembrada) en la próxima
     // descarga: queda una sola vigente, la anterior se conserva no vigente.
     [Fact]
     public async Task HU14752_SP4_version_4_y_una_evidencia_anterior_deja_una_sola_vigente()
     {
-        ExcelLote.VersionPlantilla.Should().Be(4);
+        ExcelLote.VersionPlantilla.Should().Be(5);
         var ct = TestContext.Current.CancellationToken;
         await using var api = await ListadoDePrueba.ArrancarAsync(new UsuariosIdentidadDePrueba());
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
