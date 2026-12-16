@@ -249,6 +249,7 @@ public sealed class ConfiguracionConsultaCanal : Auditada
     public CanalIngesta Canal { get; set; }
     public bool Encendido { get; set; }
     public string Proveedor { get; set; } = string.Empty;
+    public Guid? RevisionProveedor { get; set; }
     public Domain.Ingesta.ModoAgenda Modo { get; set; } = Domain.Ingesta.ModoAgenda.HorasFijas;
     public List<string> Horas { get; set; } = [];
     public int? IntervaloMinutos { get; set; }

@@ -1304,6 +1304,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("primera_vez_en");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -1595,6 +1599,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("proveedor");
+
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
 
                     b.Property<bool>("SoloDiasHabiles")
                         .HasColumnType("boolean")
@@ -3259,6 +3267,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AusenciasMasivasAceptadas")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ausencias_masivas_aceptadas");
+
                     b.Property<string>("Canal")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -3306,6 +3318,25 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("clave");
 
+                    b.Property<string>("CoberturaProveedor")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("cobertura_proveedor");
+
+                    b.PrimitiveCollection<Guid[]>("ComparendosEnRevisionPorAusencia")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("comparendos_en_revision_por_ausencia");
+
+                    b.Property<bool>("ConsultaDeReferenciaProveedor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("primera_consulta_tras_cambio");
+
+                    b.Property<bool>("DesaparicionMasivaPendiente")
+                        .HasColumnType("boolean")
+                        .HasColumnName("desaparicion_masiva_pendiente");
+
                     b.Property<DateTimeOffset?>("FinEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fin_en");
@@ -3337,6 +3368,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("resultado");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -3346,6 +3381,14 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
                     b.HasIndex("CicloId")
                         .HasDatabaseName("ix_log_migracion_ciclo_id");
+
+                    b.HasIndex("RevisionProveedor")
+                        .HasDatabaseName("ix_log_migracion_revision_proveedor")
+                        .HasFilter("primera_consulta_tras_cambio");
+
+                    b.HasIndex("TenantId", "Canal")
+                        .HasDatabaseName("ix_log_migracion_tenant_id_canal")
+                        .HasFilter("comparendos_en_revision_por_ausencia IS NOT NULL");
 
                     b.HasIndex("TenantId", "InicioEn")
                         .HasDatabaseName("ix_log_migracion_tenant_id_inicio_en");
