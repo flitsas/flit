@@ -33,6 +33,7 @@ export function TarjetaSiguientePaso({ d, soloLectura, onIr }: { d: DetalleCompa
           <StatusBadge label={urgencia.texto} tone={urgencia.tono} />
         </div>
         <p className="m-0 break-words text-base font-semibold">{p.texto}</p>
+        {p.ademas && <p className="m-0 break-words text-sm font-medium">Además: {p.ademas.charAt(0).toLowerCase() + p.ademas.slice(1)}</p>}
         {contexto && <p className="m-0 text-sm text-muted-foreground">{contexto}</p>}
       </div>
       {boton && (

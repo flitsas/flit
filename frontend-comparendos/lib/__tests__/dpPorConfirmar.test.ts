@@ -21,7 +21,7 @@ describe("vistaRespuestaDp", () => {
     expect(v.estado).toEqual({ texto: "Por confirmar", tono: "warning" });
     expect(v.origen).toBe("El comparendo dejó de aparecer en la fuente el «2026-11-07»");
     expect(v.verificacionPago).toBe("Sin pago registrado · información al «2026-12-11»");
-    expect(v.seConfirma).toMatch(/próximo ciclo/);
+    expect(v.seConfirma).toBe("Cuando lo hayamos revisado 3 veces, siga sin aparecer y no tenga pago");
   });
 
   it("sin fecha de la respuesta usa la ausencia más reciente de las fuentes; sin fecha del dato no la inventa", () => {

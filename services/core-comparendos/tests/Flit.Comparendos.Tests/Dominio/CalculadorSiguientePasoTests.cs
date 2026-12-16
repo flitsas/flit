@@ -41,6 +41,37 @@ public sealed class CalculadorSiguientePasoTests
         p.Fecha.Should().BeNull();
     }
 
+    public static TheoryData<string> AccionesQueLeGananAlPlazoVencido => new() { "sinConductor", "sinAviso", "rechazo" };
+
+    [Theory]
+    [MemberData(nameof(AccionesQueLeGananAlPlazoVencido))]
+    public void Plazo_vencido_se_avisa_junto_a_la_accion_que_tiene_mas_prioridad(string caso)
+    {
+        var (h, esperado) = caso switch
+        {
+            "sinConductor" => (Tranquilo() with { TieneConductor = false }, SiguientePaso.AsignarConductor),
+            "sinAviso" => (Tranquilo() with { EstadoNotificacion = EstadoNotificacionConductor.SinNotificar }, SiguientePaso.EnviarAviso),
+            _ => (Tranquilo() with { EstadoCambio = EstadoCambioContraventor.RechazadoOt }, SiguientePaso.RevisarRechazoCambio),
+        };
+        var p = Calcular(h with { Dp = DpEnviadoVencido() });
+        p.Codigo.Should().Be(esperado);
+        p.Ademas.Should().Be("El organismo no ha respondido en el plazo");
+        p.Should().Be(Calcular(h) with { Ademas = p.Ademas }, "la acción principal no cambia");
+    }
+
+    [Fact]
+    public void Plazo_vencido_no_se_repite_ni_sale_donde_no_aplica()
+    {
+        var vencido = Tranquilo() with { Dp = DpEnviadoVencido() };
+        Calcular(vencido).Ademas.Should().BeNull("ya es el paso principal");
+        Calcular(vencido with { Pagado = true }).Ademas.Should().BeNull();
+        Calcular(vencido with { Activo = false }).Ademas.Should().BeNull();
+        Calcular(vencido with { CorreoConfirmable = true }).Ademas.Should().BeNull("el organismo sí respondió, por correo");
+        var sinConductor = Tranquilo() with { TieneConductor = false };
+        Calcular(sinConductor with { Dp = new HechosDp(EstadoDp.Enviado, null, true, Hoy) }).Ademas.Should().BeNull("hoy es el último día del plazo");
+        Calcular(sinConductor with { Dp = new HechosDp(EstadoDp.Respondido, SentidoRespuestaOt.Desfavorable, false, Hoy.AddDays(-1)) }).Ademas.Should().BeNull();
+    }
+
     [Fact]
     public void R1_Inactivo()
     {

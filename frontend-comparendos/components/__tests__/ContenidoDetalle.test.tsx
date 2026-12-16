@@ -396,6 +396,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     const dp = {
       id: "dp1", radicado: "DA-261104114736-112", tipologia: null, estado: "Respondido", fechaRadicacion: "2026-11-04", fechaLimiteRespuestaOt: null,
       correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, verificacionPagoAl: "2026-12-11T12:00:00Z",
+      confirmacion: { frecuencia: "Días hábiles a las 07:00, 13:00", consultas: 2, necesarias: 3 },
       respuesta: { sentido: "FavorablePorConfirmar", origen: "AutomaticaDesaparicion", respuestaRadicadoOt: null, respuestaFecha: "2026-11-07", respuestaArchivoId: null, respuestaRegistradaEn: null },
     };
     apiFetch.mockImplementation((ruta: string) => {
@@ -411,8 +412,12 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     expect(within(seccion).getByText("Por confirmar")).toBeInTheDocument();
     expect(within(seccion).getByText(/^El comparendo dejó de aparecer en la fuente el 07 de nov\.? de 2026$/)).toBeInTheDocument();
     expect(within(seccion).getByText(/^Sin pago registrado · información al 11 de dic\.? de 2026$/)).toBeInTheDocument();
-    expect(within(seccion).getByText(/próximo ciclo/)).toBeInTheDocument();
+    expect(within(seccion).getByText("Cuando lo hayamos revisado 3 veces, siga sin aparecer y no tenga pago")).toBeInTheDocument();
     expect(within(seccion).getByText(/no cuenta como ahorro/)).toBeInTheDocument();
+    expect(within(seccion).getByRole("heading", { name: "Frecuencia de esta compañía" })).toBeInTheDocument();
+    expect(within(seccion).getByText("Días hábiles a las 07:00, 13:00")).toBeInTheDocument();
+    expect(within(seccion).getByText("2 de 3 consultas")).toBeInTheDocument();
+    expect(within(seccion).getByText("Cuando hayamos revisado 3 veces y el comparendo siga sin aparecer, confirmaremos el resultado automáticamente.")).toBeInTheDocument();
     expect(screen.getAllByText("Favorable por confirmar").length).toBeGreaterThanOrEqual(2);
   });
 

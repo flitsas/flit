@@ -408,6 +408,14 @@ function ContenidoBandeja() {
             </div>
           )}
 
+          {lista.estado === "loading" && (
+            <p className="m-0 text-center text-sm text-muted-foreground" aria-hidden="true">Cargando la bandeja</p>
+          )}
+          {lista.estado === "error" ? (
+            <InlineAlert tone="error" title="No se pudo cargar la bandeja" action={<button type="button" onClick={lista.recargar}>Reintentar</button>}>
+              {lista.error}
+            </InlineAlert>
+          ) : (
           <DataTable
             ariaLabel="Comparendos"
             columns={[...(seleccionable ? [columnaSeleccion] : []), ...columnas, columnaAcciones]}
@@ -435,6 +443,7 @@ function ContenidoBandeja() {
               onPageSizeChange: pg.setPageSize,
             }}
           />
+          )}
         </>
       )}
 

@@ -56,10 +56,26 @@ public static class CalculadorSiguientePaso
 
     private static readonly string[] Meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+    /// <summary>El aviso del DP enviado, sin respuesta y con el plazo del organismo vencido.</summary>
+    public const string TextoOrganismoSinResponder = "El organismo no ha respondido en el plazo";
+
     public static PasoSugerido Calcular(HechosSiguientePaso h, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(h);
         ArgumentNullException.ThrowIfNull(h.Situacion);
+        var paso = Principal(h, hoy);
+        // Epic #15109: el plazo vencido se sigue viendo aunque gane otra acción. No aplica si ya está cerrado, si es el
+        // propio paso, o si hay un correo del organismo por revisar (ahí sí respondió).
+        return SinResponder(h.Dp, hoy) && paso.Codigo is not (SiguientePaso.SinAccionesCerrado or SiguientePaso.RevisarRespuestaCorreo or SiguientePaso.OrganismoSinResponder)
+            ? paso with { Ademas = TextoOrganismoSinResponder }
+            : paso;
+    }
+
+    private static bool SinResponder(HechosDp? dp, DateOnly hoy) =>
+        dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && hoy > limite;
+
+    private static PasoSugerido Principal(HechosSiguientePaso h, DateOnly hoy)
+    {
 
         // 1. Cerrado.
         if (h.Pagado)
@@ -104,8 +120,8 @@ public static class CalculadorSiguientePaso
             return new(SiguientePaso.EnviarAviso, "Avise al conductor", SeccionPaso.Aviso, UrgenciaPaso.Revisar);
 
         // 10. El organismo no contestó a tiempo.
-        if (dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && hoy > limite)
-            return new(SiguientePaso.OrganismoSinResponder, "El organismo no ha respondido en el plazo", SeccionPaso.Dp, UrgenciaPaso.Revisar);
+        if (SinResponder(dp, hoy))
+            return new(SiguientePaso.OrganismoSinResponder, TextoOrganismoSinResponder, SeccionPaso.Dp, UrgenciaPaso.Revisar);
 
         // 11. Cobro coactivo.
         if (h.EnCobroCoactivo)

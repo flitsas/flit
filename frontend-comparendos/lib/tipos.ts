@@ -49,6 +49,7 @@ export interface FilaBandeja {
   dpRadicado: string | null;
   dpEstado: string | null;
   dpResultado: string | null;
+  plazoRespuesta: { fechaLimite: string; diasVencidos: number } | null;
   pagado: boolean;
   activo: boolean;
   motivoInactivacion: string | null;
@@ -268,6 +269,8 @@ export interface DetalleComparendo {
     puedeRegistrarRespuesta?: boolean;
     /** Frente 2: fecha de la última consulta exitosa a la fuente de este comparendo; null si no se sabe. */
     verificacionPagoAl?: string | null;
+    /** Epic #15109: solo en «favorable por confirmar». La frecuencia de la compañía y cuántas consultas lleva a favor. */
+    confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean } | null;
     /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
     valorAlRadicar?: number | null;
   } | null;
@@ -647,4 +650,6 @@ export interface PasoSugerido {
   urgencia: UrgenciaPaso;
   dias: number | null;
   fecha: string | null;
+  /** Epic #15109: aviso de plazo vencido cuando otra acción tiene más prioridad. */
+  ademas?: string | null;
 }

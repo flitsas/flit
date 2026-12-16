@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.Ingesta.Fuentes;
+using Flit.Comparendos.Api.Modulos.Ingesta;
 using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -60,7 +61,14 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
 
     private void Ausente(string nit) => api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([]);
 
-    private async Task CicloAsync(Escenario e) => await api.CicloAsync(CanalIngesta.SimitNit, e.Empresa);
+    private async Task CicloAsync(Escenario e, Disparo disparo = Disparo.Programado)
+    {
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(1);
+        await api.ConfigurarConsultasAsync();
+        await using var scope = api.App.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CicloDeIngesta>()
+            .EjecutarAsync(CanalIngesta.SimitNit, disparo, e.Empresa, null, CancellationToken.None);
+    }
 
     private async Task DesaparecerAsync(Escenario e)
     {
@@ -141,25 +149,25 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
-    public async Task AC3_Confirmacion_EsperaTresDiasYUnCicloPosterior_LuegoConfirma_YSiReapareceRevierteTambien()
+    public async Task AC3_Confirmacion_TerceraProgramadaMismoDia_LuegoReapareceYRevierte()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync("FH-0004");
         await DesaparecerAsync(e);
 
-        api.Reloj.Hoy(Dia0.AddDays(1));
-        (await ConfirmarAsync(e)).Confirmados.Should().Be(0, "aún no lleva 3 días");
-        api.Reloj.Hoy(Dia0.AddDays(4));
-        (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1), "lleva 3 días, pero no ha habido un ciclo completo después");
-
-        await CicloAsync(e); // sigue ausente
-        (await ConfirmarAsync(e)).Confirmados.Should().Be(1);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0, "primera consulta");
+        await CicloAsync(e);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0, "segunda consulta");
+        await CicloAsync(e);
+        // Se confirmó inmediatamente al persistir el tercer cierre, sin esperar al trabajo diario.
         var dp = await DpAsync(e);
         dp.RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
         dp.RespuestaOrigen.Should().Be(OrigenRespuestaOt.AutomaticaDesaparicion);
         dp.ConfirmadaEn.Should().NotBeNull();
         dp.ConfirmadaPor.Should().BeNull("lo confirmó el sistema");
-        dp.ConfirmacionMotivo.Should().Contain("días sin aparecer");
+        dp.ConfirmacionMotivo.Should().Be(ConfirmacionDp.MotivoConfirmacion);
+        (await EventosAsync(e)).Count(t => t == TipoEventoTimeline.DpConfirmado).Should().Be(1);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
         (await EventosAsync(e)).Should().Contain(TipoEventoTimeline.DpConfirmado);
 
         api.Reloj.Hoy(Dia0.AddDays(5));
@@ -167,6 +175,132 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         await CicloAsync(e);
         dp = await DpAsync(e);
         (dp.Estado, dp.RespuestaSentido, dp.ConfirmadaEn).Should().Be((EstadoDp.Enviado, (SentidoRespuestaOt?)null, (DateTimeOffset?)null), "confirmado automático también revierte");
+    }
+
+    [Fact]
+    public async Task AC3_ElDetalleMuestraLaFrecuenciaYCuantasConsultasLleva()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0093");
+        async Task<JsonElement> Dp() => (await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]))
+            .GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp");
+
+        (await Dp()).GetProperty("confirmacion").ValueKind.Should().Be(JsonValueKind.Null, "todavía no está por confirmar");
+
+        await DesaparecerAsync(e);
+        var conf = (await Dp()).GetProperty("confirmacion");
+        conf.GetProperty("consultas").GetInt32().Should().Be(1);
+        conf.GetProperty("necesarias").GetInt32().Should().Be(3);
+        conf.GetProperty("detenida").GetBoolean().Should().BeFalse();
+        var agenda = await api.EnDbAsync(db => db.ConfiguracionConsultaCanales.AsNoTracking()
+            .SingleAsync(k => k.TenantId == e.Empresa && k.Canal == CanalIngesta.SimitNit, ct));
+        conf.GetProperty("frecuencia").GetString().Should().Be(agenda.Agenda().Describir());
+
+        await CicloAsync(e);
+        (await Dp()).GetProperty("confirmacion").GetProperty("consultas").GetInt32().Should().Be(2);
+        await CicloAsync(e, Disparo.Manual);
+        (await Dp()).GetProperty("confirmacion").GetProperty("consultas").GetInt32().Should().Be(2, "la manual no suma");
+
+        await CicloAsync(e);
+        (await Dp()).GetProperty("confirmacion").ValueKind.Should().Be(JsonValueKind.Null, "ya quedó confirmado");
+    }
+
+    [Fact]
+    public async Task AC3_ManualesNoSuman_YReaparicionReinicia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-0090");
+        Ausente(e.Nit);
+        await CicloAsync(e, Disparo.Manual);
+        await CicloAsync(e, Disparo.Manual);
+        await CicloAsync(e, Disparo.Manual);
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
+        await CicloAsync(e);
+        await CicloAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        Presente(e.Nit, "FH-0090");
+        await CicloAsync(e);
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        await CicloAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
+    }
+
+    [Theory]
+    [InlineData("manual", false)]
+    [InlineData("fallida", false)]
+    [InlineData("parcial", false)]
+    [InlineData("abierta", false)]
+    [InlineData("sinCierreLog", false)]
+    [InlineData("otraEmpresa", false)]
+    [InlineData("otraClave", false)]
+    [InlineData("otroCanal", false)]
+    [InlineData("otroMunicipio", false)]
+    [InlineData("repetida", false)]
+    [InlineData("cicloParcial", true)]
+    public async Task AC3_SoloCuentaEvidenciaVerificableDeLaMismaClave(string caso, bool confirma)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-0092");
+        await DesaparecerAsync(e);
+        await api.EnDbAsync(async db =>
+        {
+            var log = await db.LogMigracion.AsNoTracking().Where(l => l.TenantId == e.Empresa).OrderByDescending(l => l.InicioEn).FirstAsync();
+            var compartido = Guid.NewGuid();
+            for (var i = 0; i < 2; i++)
+            {
+                var compartirCiclo = caso is "repetida" or "abierta";
+                var cicloId = compartirCiclo ? compartido : Guid.NewGuid();
+                if (i == 0 || !compartirCiclo)
+                    db.CiclosIngesta.Add(new CicloIngesta { Id = cicloId, Canal = log.Canal,
+                        Disparo = caso == "manual" ? Disparo.Manual : Disparo.Programado,
+                        InicioEn = api.Reloj.Ahora, FinEn = caso == "abierta" ? null : api.Reloj.Ahora,
+                        Resultado = caso == "abierta" ? ResultadoCiclo.EnCurso : ResultadoCiclo.Parcial });
+                db.LogMigracion.Add(new LogMigracion { Id = Guid.NewGuid(), CicloId = cicloId,
+                    TenantId = caso == "otraEmpresa" ? Guid.NewGuid() : e.Empresa,
+                    Canal = caso == "otroCanal" ? CanalIngesta.MunicipalNit : log.Canal,
+                    IdentificacionMonitoreadaId = caso == "otraClave" ? null : log.IdentificacionMonitoreadaId,
+                    MunicipioCodigo = caso == "otroMunicipio" ? "05001" : null,
+                    InicioEn = api.Reloj.Ahora, FinEn = caso == "sinCierreLog" ? null : api.Reloj.Ahora,
+                    Resultado = caso == "fallida" ? ResultadoCiclo.Fallido : caso == "parcial" ? ResultadoCiclo.Parcial : ResultadoCiclo.Exitoso });
+            }
+            await db.SaveChangesAsync();
+        });
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(confirma ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AC3_RecuperacionesSimultaneas_UnSoloEvento(bool manual)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-0091");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        // Tercera evidencia conservada: simula un cierre persistido cuyo hook se interrumpió.
+        await api.EnDbAsync(async db =>
+        {
+            var log = await db.LogMigracion.AsNoTracking().Where(l => l.TenantId == e.Empresa).OrderByDescending(l => l.InicioEn).FirstAsync();
+            var ciclo = new CicloIngesta { Id = Guid.NewGuid(), Canal = log.Canal, Disparo = Disparo.Programado,
+                InicioEn = api.Reloj.Ahora, FinEn = api.Reloj.Ahora, Resultado = ResultadoCiclo.Exitoso };
+            db.CiclosIngesta.Add(ciclo);
+            db.LogMigracion.Add(new LogMigracion { Id = Guid.NewGuid(), CicloId = ciclo.Id, TenantId = e.Empresa,
+                Canal = log.Canal, IdentificacionMonitoreadaId = log.IdentificacionMonitoreadaId,
+                InicioEn = api.Reloj.Ahora, FinEn = api.Reloj.Ahora, Resultado = ResultadoCiclo.Exitoso });
+            await db.SaveChangesAsync();
+        });
+        async Task ConfirmarManualAsync()
+        {
+            var cliente = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder]));
+            var r = await cliente.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/confirmar", new { motivo = "Verificado con el organismo" });
+            r.StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.Conflict);
+        }
+        await Task.WhenAll(new Task[] { ConfirmarAsync(e), manual ? ConfirmarManualAsync() : ConfirmarAsync(e) });
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
+        (await EventosAsync(e)).Count(t => t == TipoEventoTimeline.DpConfirmado).Should().Be(1);
     }
 
     [Theory]
@@ -185,9 +319,17 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         });
         api.Reloj.Hoy(Dia0.AddDays(4));
         await CicloAsync(e);
+        await CicloAsync(e);
 
-        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
+        // Con evidencia de sobra: lo que lo detiene tiene que ser la guarda, no la falta de consultas.
+        var dp = await DpAsync(e);
+        var evidencia = await api.EnDbAsync(db => ConfirmacionDp.ConsultasQueCuentanAsync(db, e.ComparendoId, e.Empresa, dp.RespuestaRegistradaEn!.Value, CancellationToken.None));
+        evidencia.Should().Contain(x => x.Cantidad >= ConfirmacionDp.ConsultasMinimas);
+        (await ConfirmarAsync(e)).Should().Be(new ConfirmacionDp.Resultado(0, 0, 1));
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        var detalle = await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]))
+            .GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", TestContext.Current.CancellationToken);
+        detalle.GetProperty("dp").GetProperty("confirmacion").GetProperty("detenida").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
@@ -201,7 +343,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         api.Reloj.Hoy(Dia0.AddDays(4));
         await CicloAsync(e);
 
-        (await ConfirmarAsync(e)).Revertidos.Should().Be(1, "un comparendo trasladado no es ahorro ni puede quedar por confirmar para siempre");
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
         var dp = await DpAsync(e);
         dp.Estado.Should().Be(EstadoDp.Enviado);
         dp.RespuestaSentido.Should().BeNull();
@@ -218,7 +360,8 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         api.Reloj.Hoy(Dia0.AddDays(4));
         await CicloAsync(e);
 
-        (await ConfirmarAsync(e)).Confirmados.Should().Be(1, "misma regla de coactivo que la ingesta: el número solo decide sin estado de cartera");
+        await CicloAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable, "misma regla de coactivo que la ingesta");
     }
 
     [Fact]

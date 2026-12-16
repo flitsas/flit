@@ -32,7 +32,7 @@ const GRUPOS: { titulo: string; campos: ClaveEtiqueta[] }[] = [
   { titulo: "Vehículo y propietario", campos: ["placas", "nits"] },
   { titulo: "Fechas", campos: ["imposicion", "notificacion", "registro"] },
   { titulo: "Conductor y avisos", campos: ["conContraventor", "cambioContraventor", "ultimoAviso"] },
-  { titulo: "Derecho de petición y pago", campos: ["conDp", "resultadoDp", "pagado"] },
+  { titulo: "Derecho de petición y pago", campos: ["conDp", "resultadoDp", "sinRespuestaFueraDePlazo", "pagado"] },
 ];
 
 const RANGOS = {
@@ -337,6 +337,15 @@ function Editor({
           ]}
           valor={borrador[clave]}
           onCambio={(v) => onCambio({ ...borrador, [clave]: v })}
+        />
+      );
+    case "sinRespuestaFueraDePlazo":
+      return (
+        <Opciones
+          nombre={NOMBRE_CAMPO.sinRespuestaFueraDePlazo}
+          opciones={[{ valor: "", texto: "Sin filtrar" }, { valor: "true", texto: "Sin respuesta fuera de plazo" }]}
+          valor={borrador.sinRespuestaFueraDePlazo ? "true" : ""}
+          onCambio={(v) => onCambio({ ...borrador, sinRespuestaFueraDePlazo: v === "true" })}
         />
       );
     case "resultadoDp":
