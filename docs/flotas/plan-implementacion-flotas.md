@@ -147,17 +147,22 @@ Decisiones del usuario:
     la fecha que el RUNT no trae y marca origen `plataforma`; `sin_datos` solo deja el resultado; ante un error no toca nada (reintentable). Apagada hasta
     que se configure `FLOTAS_CONSULTAS_ADDRESS` (responde 409 `VERIFICACION_NO_DISPONIBLE`); `svc-flotas` ya tenía el scope `platform.consultas`.
     `frontend-flotas`: botón «Verificar en el RUNT» en `/flota` (placas de la página).
-  - **Comparendos por placa (contrato nuevo, falta el servidor):** `ComparendosService.ListarComparendosPorPlacas` (aditivo; `buf lint` y `buf breaking`
-    limpios) con scope nuevo `platform.comparendos.placas` (audiencia `comparendos`, solo `svc-flotas`; registrado en `OidcDefaults`, `appsettings` de
-    core-api y la prueba de scopes de core-identity). Flotas ya trae el adaptador (`FuenteComparendosGrpc`, lotes de 500 placas, empresa en la metadata) y
-    `SenalesDeComparendos` (pendientes, valor pendiente y cobro coactivo del riesgo), apagados hasta configurar `FLOTAS_COMPARENDOS_ADDRESS`. Hasta que
-    core-comparendos implemente el rpc responde UNIMPLEMENTED y Flotas sigue sin comparendos (se registra el código gRPC).
-  - Verificado: `dotnet test` de core-flotas 115/115 con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
+  - **Comparendos por placa (contrato y servidor hechos):** servicio propio `ComparendosPlacasService.ListarComparendosPorPlacas` (aditivo; `buf lint` y
+    `buf breaking` limpios; servicio aparte porque `RequireServiceToken` es por servicio y el scope es nuevo: `platform.comparendos.placas`, audiencia
+    `comparendos`, solo `svc-flotas`, registrado en `OidcDefaults`, `appsettings` de core-api y la prueba de scopes de core-identity). core-comparendos lo
+    atiende (`ServicioComparendosPorPlacas`: empresa de la metadata, sin desaparecidos de la fuente ni DP favorable respondido, «pendiente» = no pagado y
+    activo; 1 a 500 placas). Flotas lo consume con `FuenteComparendosGrpc` (lotes de 500), apagado hasta configurar `FLOTAS_COMPARENDOS_ADDRESS`.
+  - **Impuesto por placa (contrato y servidor hechos):** servicio propio `ImpuestosPlacasService.ListarSituacionPorPlacas` (scope `platform.impuestos.placas`,
+    audiencia `impuestos`, solo `svc-flotas`). core-impuestos reutiliza la clasificación del listado de la flota (`ListadoPlacas`: CON_DEUDA, COACTIVO, AL_DIA…)
+    para la empresa de la metadata. Flotas lo consume con `FuenteImpuestosGrpc` y `SenalesDePlataforma` suma comparendos e impuesto (mora y cobro) a las señales
+    del riesgo; apagado hasta configurar `FLOTAS_IMPUESTOS_ADDRESS`. Las pruebas de servidor de core-impuestos (`SituacionPorPlacasGrpcTests`) compilan pero en
+    este Mac no corren (la API de prueba no carga el certificado: `EphemeralKeySet` no soportado); deben correr en CI.
+  - Verificado: `dotnet test` de core-flotas 116/116; core-comparendos 16/16 en las pruebas de gRPC con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
     permisos y fuga entre empresas); `ServiceTokenAudienceTests` 34/34; `frontend-flotas` typecheck, lint y 19 pruebas.
 - **Pendiente de F5 (requiere al líder / otros equipos):**
-  1. Servidor de `ListarComparendosPorPlacas` en core-comparendos (filtrar por la empresa de la metadata; «pendiente» lo decide Comparendos).
-  2. Impuestos: rpc por placa (mora/cobro) para `SenalesDePlaca.ImpuestoMora|ImpuestoCobro`; hoy en cero.
+  1. (Hecho) Servidor de `ListarComparendosPorPlacas` en core-comparendos.
+  2. (Hecho) Impuestos: rpc por placa para `ImpuestoMora|ImpuestoCobro`; falta correr sus pruebas en CI.
   3. Verificación nocturna: ejecutarla con flit-scheduler (ADR-0059) llamando al endpoint por empresa, en lotes y con pausas; hoy es manual.
   4. Eventos (`asyncapi/flotas-events.v1.yaml`: vencimientos próximos, comparendo atribuido) y alertas por core-notificaciones (scope ya está en `svc-flotas`).
   5. Enlaces cruzados desde Trámites/Comparendos/Impuestos/Diagnóstico a la ficha de la placa (`/activos/vehiculo/{placa}`), y gRPC de Trámites/Diagnóstico.
-  6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS` y `FLOTAS_COMPARENDOS_ADDRESS` en `flit-gitops` (ConfigMap) por ambiente.
+  6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS`, `FLOTAS_COMPARENDOS_ADDRESS` y `FLOTAS_IMPUESTOS_ADDRESS` (gRPC de impuestos: puerto 8089) en `flit-gitops` (ConfigMap) por ambiente.

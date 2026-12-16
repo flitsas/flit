@@ -1,4 +1,5 @@
 using Flit.Comparendos.Grpc.V1;
+using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Tests.Apoyo;
 using FluentAssertions;
@@ -39,20 +40,35 @@ public sealed class FuenteComparendosGrpcTests
     }
 
     [Fact]
-    public async Task Las_senales_cuentan_solo_los_pendientes_y_los_coactivos_por_placa()
+    public async Task Las_senales_suman_comparendos_pendientes_coactivos_e_impuesto_por_placa()
     {
-        var fuente = new ComparendosDePrueba();
+        var comparendos = new ComparendosDePrueba();
         var hoy = new DateOnly(2026, 5, 1);
-        fuente.Agregar("K-1", "ABC123", hoy, 100_000m, "Pendiente", "C02");
-        fuente.Agregar("K-2", "ABC123", hoy, 200_000m, "Cobro coactivo pendiente", "C14");
-        fuente.Agregar("K-3", "ABC123", hoy, 999_000m, "Pagado", "C02");
-        fuente.Agregar("K-4", "DEF456", hoy, 50_000m, "Pendiente", "C02");
+        comparendos.Agregar("K-1", "ABC123", hoy, 100_000m, "Pendiente", "C02");
+        comparendos.Agregar("K-2", "ABC123", hoy, 200_000m, "Cobro coactivo pendiente", "C14");
+        comparendos.Agregar("K-3", "ABC123", hoy, 999_000m, "Pagado", "C02");
+        comparendos.Agregar("K-4", "DEF456", hoy, 50_000m, "Pendiente", "C02");
+        var impuestos = new ImpuestosDePrueba();
+        impuestos.Poner(new ImpuestoDePlaca("ABC123", "CON_DEUDA", true, 884_000m));
+        impuestos.Poner(new ImpuestoDePlaca("GHI789", "COACTIVO", true, null));
+        impuestos.Poner(new ImpuestoDePlaca("JKL012", "AL_DIA", false, null));
 
-        var senales = await new SenalesDeComparendos(fuente).ParaPlacasAsync(["ABC123", "DEF456", "GHI789"], TestContext.Current.CancellationToken);
+        var senales = await new SenalesDePlataforma(comparendos, impuestos).ParaPlacasAsync(["ABC123", "DEF456", "GHI789", "JKL012", "MNO345"], TestContext.Current.CancellationToken);
 
-        senales["ABC123"].Pendientes.Should().Be(1, "K-2 no dice «Pendiente» exacto: sin dato de la fuente solo cuenta la situación Pendiente");
-        senales["ABC123"].ValorPendiente.Should().Be(100_000m);
-        senales["DEF456"].Pendientes.Should().Be(1);
-        senales.ContainsKey("GHI789").Should().BeFalse();
+        senales["ABC123"].Should().Be(new SenalesDePlaca(Pendientes: 1, ValorPendiente: 100_000m, EnCobroCoactivo: 0, ImpuestoMora: 1, ImpuestoCobro: 0),
+            "K-2 no dice «Pendiente» exacto: sin dato de la fuente solo cuenta la situación Pendiente");
+        senales["DEF456"].Should().Be(new SenalesDePlaca(Pendientes: 1, ValorPendiente: 50_000m));
+        senales["GHI789"].Should().Be(new SenalesDePlaca(ImpuestoMora: 1, ImpuestoCobro: 1), "el coactivo con deuda cuenta en mora y en cobro");
+        senales.ContainsKey("JKL012").Should().BeFalse("al día no aporta señales");
+        senales.ContainsKey("MNO345").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Mapea_la_situacion_del_impuesto()
+    {
+        var s = FuenteImpuestosGrpc.Mapear(new Flit.Impuestos.Grpc.V1.SituacionImpuestoPlaca { Placa = "ABC123", Situacion = "COACTIVO", ConDeuda = true, TotalAPagar = "884000.00" });
+
+        (s.Placa, s.ConDeuda, s.EnCobro, s.TotalAPagar).Should().Be(("ABC123", true, true, 884_000m));
+        FuenteImpuestosGrpc.Mapear(new Flit.Impuestos.Grpc.V1.SituacionImpuestoPlaca { Placa = "A", Situacion = "CON_DEUDA", ConDeuda = true }).TotalAPagar.Should().BeNull("sin valor del portal");
     }
 }

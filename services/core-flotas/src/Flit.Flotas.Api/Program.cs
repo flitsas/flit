@@ -54,6 +54,8 @@ public static class Program
         builder.Services.AddAutorizacionFlotas();
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddFuenteComparendos(builder.Configuration);
+        builder.Services.AddFuenteImpuestos(builder.Configuration);
+        builder.Services.TryAddScoped<IFuenteDeImpuestos, SinImpuestos>();
         builder.Services.TryAddScoped<IFuentesDeSenales, SinSenales>();
         builder.Services.AddScoped<CalculadoraRiesgo>();
         builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();

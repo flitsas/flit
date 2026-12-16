@@ -82,6 +82,7 @@ public static class Modulos
         services.AddScoped<Reportes.ServicioReportes>();
         services.AddScoped<Plataforma.RegistroEmpresaBajoDemanda>(); // HU #14778: registra la empresa al configurarla desde Trámites
         services.AddScoped<Reportes.ServicioMetricasPorNit>(); // HU #14761 (ADR-0094): métricas por NIT para Trámites
+        services.AddScoped<Reportes.ServicioComparendosPorPlacas>(); // ADR-0102 (F5): comparendos por placa para Flotas
         services.AddScoped<Reportes.ServicioListadosPorNit>(); // HU #14758: listados de comparendos y resoluciones por NIT para Trámites
         services.AddScoped<Reportes.IFuenteResolucionesPorNit, Reportes.ResolucionesPorNitDb>(); // HU #14761: resoluciones por NIT (modelo de la HU #14757)
         services.AddScoped<Trabajos.IEjecutorTrabajo, Reportes.ReportesAutomaticos>();

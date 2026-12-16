@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\..\core-identity\src\Flit.Identidad.Grpc.Contracts\Flit.Identidad.Grpc.Contracts.csproj" />
     <ProjectReference Include="..\..\..\core-consultas\src\Flit.Consultas.Grpc.Contracts\Flit.Consultas.Grpc.Contracts.csproj" />
     <ProjectReference Include="..\..\..\core-comparendos\src\Flit.Comparendos.Grpc.Contracts\Flit.Comparendos.Grpc.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\core-impuestos\src\Flit.Impuestos.Grpc.Contracts\Flit.Impuestos.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

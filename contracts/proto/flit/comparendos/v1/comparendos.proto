@@ -27,12 +27,14 @@ service ComparendosService {
   // Resoluciones de un NIT monitoreado de la empresa de la metadata, paginadas (HU #14758). Mismo criterio que la tarjeta: las que
   // la ingesta guardó con ese número base de NIT (haya o no una identificación monitoreada detrás). Mismos errores que el anterior.
   rpc ListarResolucionesPorNit(ListarResolucionesPorNitRequest) returns (ListarResolucionesPorNitResponse);
+}
 
-  // Comparendos de una lista de placas, para Flotas (ADR-0102, F5): riesgo del activo, recobro por contrato, atribución a conductores y PESV.
-  // Autenticación propia: scope `platform.comparendos.placas` (solo svc-flotas); empresa en `x-flit-tenant-id`. Devuelve únicamente los de la
-  // empresa de la metadata: una placa que solo tiene comparendos de otra empresa responde vacía, nunca con sus datos. Mismo criterio que
-  // ListarMetricasPorNit (todos salvo los desaparecidos de la fuente). Solo lectura: idempotente.
-  // Hasta que core-comparendos lo implemente responde UNIMPLEMENTED y Flotas sigue sin comparendos (puerto IFuenteDeComparendos).
+// Comparendos por placa para Flotas (ADR-0102, F5). Servicio propio, con su scope, porque quien lee tarjetas por NIT no tiene por qué leer
+// por placa. Autenticación: token de servicio con `aud=comparendos` y scope `platform.comparendos.placas` (solo svc-flotas); la empresa en
+// `x-flit-tenant-id`. Solo devuelve los comparendos de la empresa de la metadata: una placa con comparendos solo de otra empresa responde vacía.
+service ComparendosPlacasService {
+  // Comparendos de una lista de placas. Mismo criterio que ListarMetricasPorNit: todos salvo los desaparecidos de la fuente y los ya resueltos a
+  // favor por derecho de petición. Solo lectura: idempotente.
   rpc ListarComparendosPorPlacas(ListarComparendosPorPlacasRequest) returns (ListarComparendosPorPlacasResponse);
 }
 

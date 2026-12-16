@@ -68,6 +68,8 @@ public static class OidcDefaults
         ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
         // HU #14959 (D4, D5 y D8): ImpuestosService de core-impuestos, contactos de liquidación de la compañía (solo svc-diagnostico).
         ["platform.impuestos"] = ServiceAudiences.Impuestos,
+        // ADR-0102 (F5): situación del impuesto por placa para Flotas; la atiende core-impuestos (solo svc-flotas).
+        ["platform.impuestos.placas"] = ServiceAudiences.Impuestos,
     };
 
     /// <summary>Prefijo de los clientes de servicio (contrato §3, <c>svc-&lt;código&gt;</c>): su <c>sub</c> en el token.</summary>

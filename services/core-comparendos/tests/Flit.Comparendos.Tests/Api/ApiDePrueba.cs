@@ -176,6 +176,10 @@ public class ApiDePrueba : IAsyncLifetime
     public Flit.Comparendos.Grpc.V1.ComparendosService.ComparendosServiceClient ClienteGrpc() =>
         new(global::Grpc.Net.Client.GrpcChannel.ForAddress($"http://localhost:{GrpcPort}", new global::Grpc.Net.Client.GrpcChannelOptions { HttpHandler = App.GetTestServer().CreateHandler() }));
 
+    /// <summary>Cliente gRPC de <c>ComparendosPlacasService</c> (Flotas, ADR-0102) sobre el puerto interno del TestServer.</summary>
+    public Flit.Comparendos.Grpc.V1.ComparendosPlacasService.ComparendosPlacasServiceClient ClienteGrpcPlacas() =>
+        new(global::Grpc.Net.Client.GrpcChannel.ForAddress($"http://localhost:{GrpcPort}", new global::Grpc.Net.Client.GrpcChannelOptions { HttpHandler = App.GetTestServer().CreateHandler() }));
+
     /// <summary>Cliente gRPC de <c>ComparendosAdminService</c> (HU #14778) sobre el puerto interno del TestServer.</summary>
     public Flit.Comparendos.Grpc.V1.ComparendosAdminService.ComparendosAdminServiceClient ClienteGrpcAdmin() =>
         new(global::Grpc.Net.Client.GrpcChannel.ForAddress($"http://localhost:{GrpcPort}", new global::Grpc.Net.Client.GrpcChannelOptions { HttpHandler = App.GetTestServer().CreateHandler() }));

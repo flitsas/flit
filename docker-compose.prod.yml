@@ -815,6 +815,8 @@ services:
       Flotas__Consultas__Address: ${FLOTAS_CONSULTAS_ADDRESS:-}
       # Comparendos de las placas de la flota por core-comparendos (F5). Vacía = apagada: Flotas sigue sin comparendos.
       Flotas__Comparendos__Address: ${FLOTAS_COMPARENDOS_ADDRESS:-}
+      # Situación del impuesto de las placas por core-impuestos (F5). Vacía = apagada: el riesgo no cuenta impuesto.
+      Flotas__Impuestos__Address: ${FLOTAS_IMPUESTOS_ADDRESS:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:${CORE_FLOTAS_PORT:-4038}/health/ready"]
       interval: 30s

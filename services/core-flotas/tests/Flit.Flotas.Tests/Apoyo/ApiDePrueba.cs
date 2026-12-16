@@ -46,6 +46,9 @@ public sealed class ApiDePrueba : IAsyncDisposable
     /// <summary>RUNT que informa core-consultas (doble de la fuente real).</summary>
     public RuntDePrueba Runt { get; } = new();
 
+    /// <summary>Situación del impuesto que informa core-impuestos (doble de la fuente real).</summary>
+    public ImpuestosDePrueba Impuestos { get; } = new();
+
     /// <summary>Señales de comparendos e impuesto que informan los otros productos (doble de la fuente real, F5).</summary>
     public SenalesDePrueba Senales { get; } = new();
 
@@ -156,6 +159,7 @@ public sealed class ApiDePrueba : IAsyncDisposable
         b.Services.AddSingleton<IProductosHabilitados>(Productos);
         b.Services.AddSingleton<IFuenteDeComparendos>(Comparendos);
         b.Services.AddSingleton<IFuenteRunt>(Runt);
+        b.Services.AddSingleton<IFuenteDeImpuestos>(Impuestos);
         b.Services.AddSingleton<IFuentesDeSenales>(Senales);
     });
 
@@ -222,4 +226,15 @@ public sealed class RuntDePrueba : IFuenteRunt
         Consultas++;
         return Task.FromResult(_porPlaca.GetValueOrDefault(placa) ?? new DocumentosRunt(ResultadosVerificacion.Error, null, null));
     }
+}
+
+/// <summary>Doble de core-impuestos: lo que la prueba diga de cada placa.</summary>
+public sealed class ImpuestosDePrueba : IFuenteDeImpuestos
+{
+    private readonly List<ImpuestoDePlaca> _lista = [];
+
+    public void Poner(ImpuestoDePlaca impuesto) => _lista.Add(impuesto);
+
+    public Task<IReadOnlyList<ImpuestoDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ImpuestoDePlaca>>([.. _lista.Where(i => placas.Contains(i.Placa))]);
 }

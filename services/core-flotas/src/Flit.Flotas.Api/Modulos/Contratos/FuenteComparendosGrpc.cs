@@ -13,7 +13,7 @@ namespace Flit.Flotas.Api.Modulos.Contratos;
 /// (la pone el SDK). Si core-comparendos no responde (o aún no implementa el rpc: UNIMPLEMENTED) devuelve vacío y deja un aviso con el
 /// código; los logs nunca llevan placas ni números de comparendo.
 /// </summary>
-internal sealed partial class FuenteComparendosGrpc(ComparendosService.ComparendosServiceClient cliente, ILogger<FuenteComparendosGrpc> log) : IFuenteDeComparendos
+internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.ComparendosPlacasServiceClient cliente, ILogger<FuenteComparendosGrpc> log) : IFuenteDeComparendos
 {
     public const string Scope = "platform.comparendos.placas";
     public const string ClaveDireccion = "Flotas:Comparendos:Address";
@@ -60,22 +60,8 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosService.Comparend
 }
 
 /// <summary>
-/// Señales de comparendos de cada placa a partir de la fuente de comparendos: pendientes, valor pendiente y en cobro coactivo. Las de impuesto
-/// siguen en cero hasta que Impuestos exponga un rpc por placa (decisión de plataforma pendiente).
-/// </summary>
-internal sealed class SenalesDeComparendos(IFuenteDeComparendos comparendos) : IFuentesDeSenales
-{
-    public async Task<IReadOnlyDictionary<string, SenalesDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
-    {
-        var lista = await comparendos.ParaPlacasAsync(placas, ct).ConfigureAwait(false);
-        return lista.Where(k => k.EsPendiente).GroupBy(k => k.Placa, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => new SenalesDePlaca(Pendientes: g.Count(), ValorPendiente: g.Sum(k => k.Valor), EnCobroCoactivo: g.Count(k => k.EnCobroCoactivo)), StringComparer.Ordinal);
-    }
-}
-
-/// <summary>
 /// Registro de los adaptadores de comparendos: con <see cref="FuenteComparendosGrpc.ClaveDireccion"/> (URL http o https) Flotas pide los
-/// comparendos a core-comparendos y calcula las señales de comparendos del riesgo; sin ella quedan los puertos vacíos (<see cref="SinComparendos"/>).
+/// comparendos a core-comparendos y calcula las señales del riesgo (<see cref="SenalesDePlataforma"/>); sin ella quedan los puertos vacíos (<see cref="SinComparendos"/>).
 /// </summary>
 internal static class RegistroFuenteComparendos
 {
@@ -90,9 +76,9 @@ internal static class RegistroFuenteComparendos
         {
             if (!Uri.TryCreate(direccion, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                 throw new InvalidOperationException($"core-flotas no puede arrancar: {Variable(FuenteComparendosGrpc.ClaveDireccion)} no es una URL http o https (p. ej. http://core-comparendos:8086).");
-            services.AddFlitGrpcClient<ComparendosService.ComparendosServiceClient>(configuration, uri, FuenteComparendosGrpc.Scope, o => o.Deadline = TimeSpan.FromSeconds(segundos));
+            services.AddFlitGrpcClient<ComparendosPlacasService.ComparendosPlacasServiceClient>(configuration, uri, FuenteComparendosGrpc.Scope, o => o.Deadline = TimeSpan.FromSeconds(segundos));
             services.TryAddScoped<IFuenteDeComparendos, FuenteComparendosGrpc>();
-            services.TryAddScoped<IFuentesDeSenales, SenalesDeComparendos>();
+            services.TryAddScoped<IFuentesDeSenales, SenalesDePlataforma>();
         }
 
         return services;

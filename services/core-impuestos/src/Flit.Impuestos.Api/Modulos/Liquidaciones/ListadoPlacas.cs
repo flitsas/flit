@@ -307,6 +307,41 @@ internal static class ListadoPlacas
         }
     }
 
+    /// <summary>Situación de cada placa pedida: la misma clasificación del listado (última ejecución exitosa y obligaciones en proceso fiscal).</summary>
+    private const string SituacionDePlacas = Clasificadas + """
+        SELECT placa, situacion, COALESCE(hay_exitosa AND exitosa_resultado = 'con_deuda', false) AS con_deuda, exitosa_total
+          FROM clasificadas
+         WHERE placa = ANY(@placas)
+         ORDER BY placa
+        """;
+
+    /// <summary>
+    /// Situación del impuesto de las placas pedidas de la empresa de <paramref name="db"/> (consumo de Flotas por gRPC, ADR-0102): solo las
+    /// que la empresa tiene en Impuestos. El SQL filtra por la empresa; no pasa por el filtro de EF.
+    /// </summary>
+    internal static async Task<List<SituacionPlaca>> SituacionPorPlacasAsync(ImpuestosDb db, Guid empresa, IReadOnlyCollection<string> placas, CancellationToken ct)
+    {
+        var filas = new List<SituacionPlaca>();
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var cmd = Comando(db, SituacionDePlacas, empresa, soloExpress: false);
+            var parametro = new NpgsqlParameter("placas", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = placas.ToArray() };
+            cmd.Parameters.Add(parametro);
+            await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await lector.ReadAsync(ct).ConfigureAwait(false))
+                filas.Add(new SituacionPlaca(lector.GetString(0), lector.GetString(1), lector.GetBoolean(2), lector.IsDBNull(3) ? null : lector.GetDecimal(3)));
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+
+        return filas;
+    }
+
+    internal sealed record SituacionPlaca(string Placa, string Situacion, bool ConDeuda, decimal? TotalAPagar);
+
     private sealed record CifrasResumen(
         int ConDeuda, decimal Total, int SinValor, int Coactivo, int AlDia, int SinObligacion, int SinInformacion, int NoAplica);
 
