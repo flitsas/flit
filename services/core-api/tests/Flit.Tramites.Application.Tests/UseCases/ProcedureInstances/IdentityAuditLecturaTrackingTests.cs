@@ -332,6 +332,46 @@ public sealed class IdentityAuditLecturaTrackingTests
     }
 
     [Fact]
+    public void El_intento_avisado_despues_de_abrir_la_ronda_no_es_un_intento_del_enlace_nuevo()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=1; intentos=1/3"),
+            Ev(IdentityValidationAuditStages.RoundReissued, "ok", "ronda=2"),
+            Ev(IdentityValidationAuditStages.Resend),
+            Ev(IdentityValidationAuditStages.WebhookReceived, "pendiente",
+                "conteo=1/3; motivo=El documento presentado no es un documento de identidad aceptado",
+                "validation.rejected"));
+
+        e.Should().NotContain(x => x.Resultado == "intento_rechazado");
+        var rechazo = e.Single(x => x.Resultado == "rechazado");
+        rechazo.Stage.Should().Be("ronda_rechazada");
+        rechazo.RejectionReasonLabel.Should().Be("El documento presentado no es un documento de identidad aceptado");
+        rechazo.AccionSugerida.Should().Be(ManualRejectionReasons.AccionEnlaceYaEnviado);
+    }
+
+    [Fact]
+    public void Un_intento_posterior_con_otro_motivo_sigue_siendo_del_enlace_nuevo()
+    {
+        var cierre = Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=1; intentos=1/3");
+        var reemite = Ev(IdentityValidationAuditStages.RoundReissued, "ok", "ronda=2");
+        var reenvio = Ev(IdentityValidationAuditStages.Resend);
+        var intento = Ev(IdentityValidationAuditStages.WebhookReceived, "pendiente",
+            "conteo=1/3; motivo=Foto borrosa", "validation.rejected");
+        intento.OccurredAt = reemite.OccurredAt.AddMinutes(10);
+
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            cierre,
+            reemite,
+            reenvio,
+            intento);
+
+        e.Single(x => x.Stage == "webhook_received").Resultado.Should().Be("intento_rechazado");
+        e.Single(x => x.Resultado == "rechazado").RejectionReasonLabel.Should().BeNull();
+    }
+
+    [Fact]
     public void Ronda_reemitida_abre_ronda_y_el_resend_que_la_sigue_no_abre_otra()
     {
         var e = Leer(
