@@ -69,11 +69,20 @@ internal static partial class Validacion
         var v = (valor ?? string.Empty).Trim().ToUpperInvariant();
         if (v.Length == 0)
             return null;
-        var pareceDocumento = v.All(char.IsDigit) && v.Length >= 6;
-        if (!FormaCodigo().IsMatch(v) || !v.Any(char.IsDigit) || pareceDocumento)
+        if (!EsCodigoInterno(v))
             throw Invalido("El conductor va por su código interno (con algún número, sin espacios y sin parecer un documento).", campo);
         return v;
     }
+
+    /// <summary>
+    /// Código interno: sin espacios (un nombre los tiene), con al menos un número y sin parecer un documento de identidad (cinco o más
+    /// cifras seguidas, con o sin separadores, pueden ser una cédula).
+    /// </summary>
+    public static bool EsCodigoInterno(string v) =>
+        FormaCodigo().IsMatch(v) && v.Any(char.IsDigit) && !CincoCifras().IsMatch(v.Replace(".", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal).Replace("_", string.Empty, StringComparison.Ordinal));
+
+    [GeneratedRegex(@"\d{5,}", RegexOptions.CultureInvariant)]
+    private static partial Regex CincoCifras();
 
     public static string Elegir(string? valor, string[] permitidos, string mensaje, string campo) =>
         valor is not null && permitidos.Contains(valor, StringComparer.Ordinal) ? valor : throw Invalido(mensaje, campo);

@@ -1,6 +1,8 @@
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Comun;
+using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
+using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Platform.Sdk.Messaging;
 using Flit.Platform.Sdk.Tenancy;
@@ -31,6 +33,22 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
     public DbSet<Contrato> Contratos => Set<Contrato>();
 
     public DbSet<Recobro> Recobros => Set<Recobro>();
+
+    public DbSet<Conductor> Conductores => Set<Conductor>();
+
+    public DbSet<Asignacion> Asignaciones => Set<Asignacion>();
+
+    public DbSet<PesvConfig> PesvConfigs => Set<PesvConfig>();
+
+    public DbSet<PesvPaso> PesvPasos => Set<PesvPaso>();
+
+    public DbSet<PesvMeta> PesvMetas => Set<PesvMeta>();
+
+    public DbSet<PesvActividad> PesvActividades => Set<PesvActividad>();
+
+    public DbSet<PesvMedicion> PesvMediciones => Set<PesvMedicion>();
+
+    public DbSet<PesvHallazgo> PesvHallazgos => Set<PesvHallazgo>();
 
     /// <summary>Empresa del token de la petición en curso; null si no hay (entonces el filtro no deja ver nada).</summary>
     public Guid? EmpresaActual => empresa.Current.TenantId;

@@ -1,7 +1,7 @@
 namespace Flit.Flotas.Api.Modulos.Contratos;
 
 /// <summary>Un comparendo de una placa de la flota, tal como lo informa el producto Comparendos.</summary>
-public sealed record ComparendoDeFlota(string Numero, string Placa, DateOnly Fecha, decimal Valor, string Situacion);
+public sealed record ComparendoDeFlota(string Numero, string Placa, DateOnly Fecha, decimal Valor, string Situacion, string? CodigoInfraccion = null, string? Descripcion = null);
 
 /// <summary>
 /// Comparendos de las placas de la flota. Los conoce core-comparendos: Flotas no lee sus tablas (ADR-0064) y los pide por gRPC (F5).

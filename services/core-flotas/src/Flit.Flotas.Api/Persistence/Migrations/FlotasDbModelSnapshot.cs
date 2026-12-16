@@ -262,6 +262,96 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Conductores.Asignacion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Conductor")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("conductor");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<DateOnly?>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("placa");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Conductor");
+
+                    b.HasIndex("TenantId", "Placa", "Desde")
+                        .HasDatabaseName("ix_asignaciones_empresa_placa");
+
+                    b.HasIndex("TenantId", "Placa", "Conductor", "Desde")
+                        .IsUnique()
+                        .HasDatabaseName("ux_asignaciones_fila");
+
+                    b.ToTable("asignaciones", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_asignaciones_fechas", "hasta IS NULL OR hasta >= desde");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Conductores.Conductor", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Codigo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("codigo");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("Categoria")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("categoria");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<DateOnly?>("LicenciaVence")
+                        .HasColumnType("date")
+                        .HasColumnName("licencia_vence");
+
+                    b.HasKey("TenantId", "Codigo");
+
+                    b.ToTable("conductores", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_conductores_categoria", "categoria IS NULL OR categoria IN ('A1','A2','B1','B2','B3','C1','C2','C3')");
+
+                            t.HasCheckConstraint("ck_conductores_codigo", "codigo ~ '^[A-Z0-9][A-Z0-9._-]{0,19}$' AND codigo ~ '[0-9]' AND regexp_replace(codigo, '[._-]', '', 'g') !~ '[0-9]{5,}'");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Contratos.Contrato", b =>
                 {
                     b.Property<Guid>("Id")
@@ -533,6 +623,335 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvActividad", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<DateOnly?>("Ejecutada")
+                        .HasColumnType("date")
+                        .HasColumnName("ejecutada");
+
+                    b.Property<int?>("Paso")
+                        .HasColumnType("integer")
+                        .HasColumnName("paso");
+
+                    b.Property<DateOnly>("Programada")
+                        .HasColumnType("date")
+                        .HasColumnName("programada");
+
+                    b.Property<string>("Responsable")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("responsable");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Anio", "Programada")
+                        .HasDatabaseName("ix_pesv_actividades_empresa_anio");
+
+                    b.ToTable("pesv_actividades", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_actividades_anio", "anio BETWEEN 2022 AND 2100 AND (paso IS NULL OR paso BETWEEN 1 AND 24)");
+
+                            t.HasCheckConstraint("ck_pesv_actividades_descripcion", "length(descripcion) BETWEEN 3 AND 300");
+
+                            t.HasCheckConstraint("ck_pesv_actividades_tipo", "tipo IN ('general','formacion','mantenimiento','inspeccion','comunicacion','simulacro','auditoria')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvConfig", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<string>("CargoLider")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("cargo_lider");
+
+                    b.Property<int>("Colaboradores")
+                        .HasColumnType("integer")
+                        .HasColumnName("colaboradores");
+
+                    b.Property<int>("Conductores")
+                        .HasColumnType("integer")
+                        .HasColumnName("conductores");
+
+                    b.Property<int>("Contratistas")
+                        .HasColumnType("integer")
+                        .HasColumnName("contratistas");
+
+                    b.Property<int>("Misionalidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("misionalidad");
+
+                    b.Property<int?>("Vehiculos")
+                        .HasColumnType("integer")
+                        .HasColumnName("vehiculos");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("pesv_config", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_config", "misionalidad IN (1,2) AND conductores BETWEEN 0 AND 1000000 AND colaboradores BETWEEN 0 AND 1000000 AND contratistas BETWEEN 0 AND 1000000 AND (vehiculos IS NULL OR vehiculos BETWEEN 0 AND 1000000)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvHallazgo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Accion")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("accion");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<DateOnly?>("Cerrado")
+                        .HasColumnType("date")
+                        .HasColumnName("cerrado");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Responsable")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("responsable");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateOnly?>("Vence")
+                        .HasColumnType("date")
+                        .HasColumnName("vence");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Anio")
+                        .HasDatabaseName("ix_pesv_hallazgos_empresa_anio");
+
+                    b.ToTable("pesv_hallazgos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_hallazgos_anio", "anio BETWEEN 2022 AND 2100");
+
+                            t.HasCheckConstraint("ck_pesv_hallazgos_descripcion", "length(descripcion) BETWEEN 3 AND 400");
+
+                            t.HasCheckConstraint("ck_pesv_hallazgos_origen", "origen IN ('auditoria','inspeccion','siniestro','otro')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvMedicion", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<int>("Indicador")
+                        .HasColumnType("integer")
+                        .HasColumnName("indicador");
+
+                    b.Property<string>("Periodo")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("periodo");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<decimal?>("Denominador")
+                        .HasPrecision(16, 2)
+                        .HasColumnType("numeric(16,2)")
+                        .HasColumnName("denominador");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nota");
+
+                    b.Property<decimal>("Numerador")
+                        .HasPrecision(16, 2)
+                        .HasColumnType("numeric(16,2)")
+                        .HasColumnName("numerador");
+
+                    b.HasKey("TenantId", "Anio", "Indicador", "Periodo");
+
+                    b.ToTable("pesv_mediciones", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_mediciones_periodo", "periodo ~ '^(A|T[1-4]|M(0[1-9]|1[0-2]))$'");
+
+                            t.HasCheckConstraint("ck_pesv_mediciones_rango", "anio BETWEEN 2022 AND 2100 AND indicador BETWEEN 1 AND 13");
+
+                            t.HasCheckConstraint("ck_pesv_mediciones_valores", "numerador >= 0 AND (denominador IS NULL OR denominador >= 0)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvMeta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool?>("Alcanzada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("alcanzada");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<int?>("Indicador")
+                        .HasColumnType("integer")
+                        .HasColumnName("indicador");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Anio")
+                        .HasDatabaseName("ix_pesv_metas_empresa_anio");
+
+                    b.ToTable("pesv_metas", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_metas_anio", "anio BETWEEN 2022 AND 2100");
+
+                            t.HasCheckConstraint("ck_pesv_metas_descripcion", "length(descripcion) BETWEEN 3 AND 300");
+
+                            t.HasCheckConstraint("ck_pesv_metas_indicador", "indicador IS NULL OR indicador BETWEEN 1 AND 13");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Pesv.PesvPaso", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<int>("Paso")
+                        .HasColumnType("integer")
+                        .HasColumnName("paso");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("Evidencia")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasColumnName("evidencia");
+
+                    b.Property<string>("Responsable")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("responsable");
+
+                    b.Property<DateOnly?>("Revisado")
+                        .HasColumnType("date")
+                        .HasColumnName("revisado");
+
+                    b.HasKey("TenantId", "Anio", "Paso");
+
+                    b.ToTable("pesv_pasos", "flotas", t =>
+                        {
+                            t.HasCheckConstraint("ck_pesv_pasos_estado", "estado IN ('pendiente','en_curso','cumplido','no_aplica')");
+
+                            t.HasCheckConstraint("ck_pesv_pasos_rango", "anio BETWEEN 2022 AND 2100 AND paso BETWEEN 1 AND 24");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")
@@ -608,6 +1027,15 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         .HasFilter("published_at IS NULL");
 
                     b.ToTable("outbox", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Conductores.Asignacion", b =>
+                {
+                    b.HasOne("Flit.Flotas.Api.Modulos.Conductores.Conductor", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "Conductor")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

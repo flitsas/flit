@@ -183,6 +183,9 @@ public sealed class ComparendosDePrueba : IFuenteDeComparendos
 
     public void Agregar(string numero, string placa, DateOnly fecha, decimal valor) => _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, "Pendiente"));
 
+    public void Agregar(string numero, string placa, DateOnly fecha, decimal valor, string situacion, string codigoInfraccion) =>
+        _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, situacion, codigoInfraccion, "Descripción " + codigoInfraccion));
+
     public Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ComparendoDeFlota>>([.. _lista.Where(k => placas.Contains(k.Placa))]);
 }

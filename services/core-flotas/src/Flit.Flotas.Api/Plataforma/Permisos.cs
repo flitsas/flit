@@ -14,6 +14,10 @@ public static class Permisos
     public const string ActivosGestionar = "flotas.activos.gestionar";
     public const string ContratosVer = "flotas.contratos.ver";
     public const string ContratosGestionar = "flotas.contratos.gestionar";
+    public const string ConductoresVer = "flotas.conductores.ver";
+    public const string ConductoresGestionar = "flotas.conductores.gestionar";
+    public const string PesvVer = "flotas.pesv.ver";
+    public const string PesvGestionar = "flotas.pesv.gestionar";
 
     /// <summary>
     /// Módulos del manifiesto (<c>security.modules</c>) con sus permisos y el nombre que ve el administrador de roles. El código de
@@ -36,14 +40,24 @@ public static class Permisos
             (ContratosVer, "Ver los contratos por vehículo, el cumplimiento y el recobro de comparendos"),
             (ContratosGestionar, "Cargar o quitar contratos y cambiar el estado de recobro de los comparendos"),
         ]),
+        ("flotas_conductores", "Flotas · Conductores",
+        [
+            (ConductoresVer, "Ver los conductores (por código interno), sus licencias y los comparendos que se les atribuyen"),
+            (ConductoresGestionar, "Cargar asignaciones y licencias de conductores o retirar un conductor"),
+        ]),
+        ("flotas_pesv", "Flotas · PESV",
+        [
+            (PesvVer, "Ver el Plan Estratégico de Seguridad Vial: nivel, pasos, metas, plan anual, hallazgos e indicadores"),
+            (PesvGestionar, "Configurar el PESV y registrar pasos, metas, actividades, mediciones y hallazgos"),
+        ]),
     ];
 
-    private static readonly string[] Consulta = [FlotaVer, ActivosVer, ContratosVer];
+    private static readonly string[] Consulta = [FlotaVer, ActivosVer, ContratosVer, ConductoresVer, PesvVer];
 
     public static IReadOnlyList<(string Codigo, string Nombre, string[] Permisos)> RolesPorDefecto { get; } =
     [
         ("usuario_flotas", "Usuario de Flotas", Consulta),
-        ("admin_flotas", "Administrador de Flotas", [.. Consulta, FlotaGestionar, ActivosGestionar, ContratosGestionar]),
+        ("admin_flotas", "Administrador de Flotas", [.. Consulta, FlotaGestionar, ActivosGestionar, ContratosGestionar, ConductoresGestionar, PesvGestionar]),
     ];
 
     /// <summary>Todos los slugs del manifiesto.</summary>
