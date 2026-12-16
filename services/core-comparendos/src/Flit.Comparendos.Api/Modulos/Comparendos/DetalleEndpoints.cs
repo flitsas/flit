@@ -221,7 +221,8 @@ public static class DetalleEndpoints
         {
             var fin = await db.LogMigracion.AsNoTracking()
                 .Where(l => l.TenantId == c.TenantId && l.Canal == f.Canal && l.IdentificacionMonitoreadaId == f.IdentificacionMonitoreadaId
-                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo && l.Resultado == ResultadoCiclo.Exitoso)
+                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo
+                    && l.Resultado == ResultadoCiclo.Exitoso && !l.PrimeraConsultaTrasCambio)
                 .MaxAsync(l => (DateTimeOffset?)l.InicioEn, ct).ConfigureAwait(false);
             if (fin is { } v && (ultima is null || v > ultima))
                 ultima = v;

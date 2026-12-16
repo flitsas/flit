@@ -231,6 +231,31 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
+    public async Task CambioDeProveedor_PrimerLogExitoso_NoAdelantaLaVerificacionDePago()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-F505");
+        await GuardarProveedorAsync(e, "verifik_simit");
+        await CicloAsync(e);
+        await DesaparecerAsync(e);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+
+        using var cliente = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]));
+        async Task<DateTimeOffset> VerificacionAlAsync()
+        {
+            var detalle = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", TestContext.Current.CancellationToken);
+            return detalle.GetProperty("dp").GetProperty("verificacionPagoAl").GetDateTimeOffset();
+        }
+
+        var antes = await VerificacionAlAsync();
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        await GuardarProveedorAsync(e, "smartcloud");
+        await CicloAsync(e);
+
+        (await VerificacionAlAsync()).Should().Be(antes, "el primer resultado del proveedor nuevo no verifica la ausencia");
+    }
+
+    [Fact]
     public async Task CambioDeProveedor_DuranteLaConsulta_DescartaLaRespuestaAnterior()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);

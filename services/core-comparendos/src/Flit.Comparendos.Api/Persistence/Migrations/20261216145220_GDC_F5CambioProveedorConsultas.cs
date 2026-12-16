@@ -32,23 +32,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 table: "configuracion_consulta_canal",
                 type: "uuid",
                 nullable: true);
-
-            migrationBuilder.CreateIndex(
-                name: "ix_log_migracion_revision_proveedor",
-                schema: "comparendos",
-                table: "log_migracion",
-                column: "revision_proveedor",
-                filter: "primera_consulta_tras_cambio");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropIndex(
-                name: "ix_log_migracion_revision_proveedor",
-                schema: "comparendos",
-                table: "log_migracion");
-
             migrationBuilder.DropColumn(
                 name: "primera_consulta_tras_cambio",
                 schema: "comparendos",

@@ -3364,10 +3364,6 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.HasIndex("CicloId")
                         .HasDatabaseName("ix_log_migracion_ciclo_id");
 
-                    b.HasIndex("RevisionProveedor")
-                        .HasDatabaseName("ix_log_migracion_revision_proveedor")
-                        .HasFilter("primera_consulta_tras_cambio");
-
                     b.HasIndex("TenantId", "InicioEn")
                         .HasDatabaseName("ix_log_migracion_tenant_id_inicio_en");
 
