@@ -88,6 +88,12 @@ public interface IIdentityRoundsPolicy
     /// <summary><c>true</c> si la fila ya usó todas las rondas permitidas (el reenvío debe responder <c>limite_rondas_alcanzado</c>).</summary>
     Task<bool> IsResendBlockedAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default);
 
+    /// <summary>
+    /// Copia a la validación que se está creando el tope vigente del configurador. Los cambios posteriores
+    /// no reescriben esa fila: solo aplican a las validaciones que nazcan después.
+    /// </summary>
+    Task AplicarCupoAlCrearAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default);
+
     /// <summary><c>true</c> si la persona ya usó todas las rondas permitidas en la empresa: no se puede crear una fila nueva.</summary>
     Task<bool> IsPersonBlockedAsync(Guid tenantId, string documentType, string documentNumber, CancellationToken ct = default);
 
