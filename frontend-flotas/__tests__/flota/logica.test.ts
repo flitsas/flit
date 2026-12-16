@@ -46,3 +46,29 @@ describe("leerTabla", () => {
     expect(leerTabla('a,b\n"x,1",y\n')).toEqual([["a", "b"], ["x,1", "y"]]);
   });
 });
+
+import { activosDeTabla, mantenimientosDeTabla, siniestrosDeTabla, valorDeCelda } from "@/lib/activos/lectura";
+
+describe("lectura de archivos del activo", () => {
+  it("lee pesos en formato colombiano y anglosajón", () => {
+    expect(valorDeCelda("$1.250.000")).toBe(1250000);
+    expect(valorDeCelda("1,250,000.50")).toBe(1250000.5);
+    expect(valorDeCelda("abc")).toBeNull();
+  });
+  it("lee datos del activo por título de columna y descarta VIN inválidos", () => {
+    const r = activosDeTabla(leerTabla("Placa;Marca;VIN;Kilometraje\nabc123;Renault;9FB4SRC15KM123456;45.300 km\nDEF456;Kia;123;"));
+    expect(r.filas[0]).toMatchObject({ placa: "ABC123", marca: "Renault", vin: "9FB4SRC15KM123456", kilometraje: 45300 });
+    expect(r.vinInvalidos).toBe(1);
+  });
+  it("lee mantenimientos y deduce el tipo de la descripción", () => {
+    const r = mantenimientosDeTabla(leerTabla("Placa;Fecha;Trabajo;Costo\nABC123;01/03/2026;Cambio de aceite;$250.000\nABC123;02/03/2026;nada;"));
+    expect(r.filas).toHaveLength(1);
+    expect(r.filas[0]).toMatchObject({ tipo: "preventivo", costo: 250000, fecha: "2026-03-01" });
+    expect(r.sinTipo).toBe(1);
+  });
+  it("lee siniestros sin tomar personas y fija la gravedad por fallecidos", () => {
+    const r = siniestrosDeTabla(leerTabla("Placa;Fecha;Tipo;Fallecidos;Nombre conductor\nABC123;01/03/2026;Choque;1;Juan Perez"));
+    expect(r.filas[0]).toMatchObject({ tipo: "fatalidad", fallecidos: 1 });
+    expect(JSON.stringify(r.filas)).not.toContain("Juan");
+  });
+});

@@ -94,3 +94,18 @@ Decisiones del usuario:
   core-consultas, ADR-0059) — necesita RPC nuevos de plataforma, que revisa el líder; llega en F5. Mientras, `documentos_origen` es siempre `empresa`.
 - Verificado: `dotnet test` de core-flotas 46/46 con Postgres (incluye fuga entre empresas, permisos y suscripción); `frontend-flotas`
   typecheck, lint, 7 pruebas y build.
+
+- **F2 (2026-12-16) — Activos y hoja de vida, en la misma rama:** `core-flotas` amplía `Vehiculo` (marca, línea, VIN, entrega, valor, estado en el
+  inventario con conciliación, resultado de verificación) y suma `Siniestro`, `Mantenimiento` y `LecturaOdometro` (migración
+  `F2_Activos_HojaDeVida`). Permisos `flotas.activos.ver|gestionar`. Bajo `/api/v1/flotas/activos`: `resumen`, `vehiculos` (riesgo, filtros por
+  nivel, estado y motivo), `vehiculos/{placa}` (ficha), `PUT vehiculos/{placa}` (datos; vacío borra), `PUT vehiculos/{placa}/estado`,
+  `datos` (carga masiva; vacío no borra), `siniestros` y `mantenimientos` (alta, corrección, baja y carga por archivo sin duplicar) y `lecturas`
+  (el odómetro no retrocede). `RiesgoActivo` es el port puro de `riesgoDelActivo`; las señales de comparendos e impuesto entran por el puerto
+  `IFuentesDeSenales`, hoy sin adaptadores (`SinSenales`): el riesgo solo usa lo propio de Flotas hasta F5 (ADR-0064). Sin personas: conductor por
+  código interno que no parece documento.
+  `frontend-flotas`: `/activos` (riesgo, filtros, carga de datos), `/activos/vehiculo/[placa]` (ficha, conciliar, datos, siniestro, mantenimiento,
+  kilometraje), `/activos/siniestros` y `/activos/mantenimientos` (listas y carga por CSV con lectura portada de Kyverum).
+- **Aplazado de F2:** indicadores de gerencia y cumplimiento por contrato (necesitan contratos, F3); conciliación automática contra RUNT y
+  señales reales de comparendos/impuesto (F5); exportes y carga `.xlsx`.
+- Verificado: `dotnet test` de core-flotas 61/61 con Postgres (riesgo, ficha, conciliación, cargas, odómetro, permisos y fuga entre empresas);
+  `frontend-flotas` typecheck, lint, 11 pruebas y build.

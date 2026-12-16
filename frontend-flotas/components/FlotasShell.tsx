@@ -12,8 +12,16 @@ export interface UsuarioShell extends ShellUser {
 
 /** Módulos del producto, en el dock. Cada entrada nombra el permiso que la muestra; la API vuelve a exigirlo. */
 export const NAV: NavCatalog = {
-  sections: [{ id: "flota", label: "Flota", icon: iconoComo("placa"), side: "left" }],
-  items: [{ key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" }],
+  sections: [
+    { id: "flota", label: "Flota", icon: iconoComo("placa"), side: "left" },
+    { id: "activos", label: "Activos", icon: iconoComo("escudo"), side: "left" },
+  ],
+  items: [
+    { key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" },
+    { key: "activos", label: "Riesgo de activos", href: "/activos", section: "activos", icon: iconoComo("escudo"), permission: "flotas.activos.ver" },
+    { key: "siniestros", label: "Siniestros", href: "/activos/siniestros", section: "activos", icon: iconoComo("alerta"), permission: "flotas.activos.ver" },
+    { key: "mantenimientos", label: "Mantenimientos", href: "/activos/mantenimientos", section: "activos", icon: iconoComo("ajustes"), permission: "flotas.activos.ver" },
+  ],
 };
 
 /** Barra y dock de la suite para Flotas. */
