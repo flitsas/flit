@@ -10,11 +10,15 @@ namespace Flit.Consultas.Api.Impuesto;
 /// veredicto solo si pasan <c>^[a-z0-9_]{1,64}$</c> (si no, <c>no_reconocido</c>), para el log de quien tiene el logger.
 /// Una validación <c>mismatch</c> (de cualquier campo, incluidos <c>OwnerName</c> y <c>vehicleModel</c>) nunca bloquea el
 /// resultado: viaja aparte como advertencia y el veredicto sale de <c>status</c>/<c>result.status</c> y las vigencias.
-/// En <c>failed</c>/<c>error</c>, el <c>error_code</c> decide el código: <c>invalid_params</c> → <c>SOLICITUD_INVALIDA</c>,
-/// <c>source_inactive</c> (la fuente se desactivó entre el POST y el worker) → <c>FUENTE_INACTIVA</c>,
-/// <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>, <c>owner_validation_failed</c> →
-/// <c>PROPIETARIO_NO_COINCIDE</c>, <c>portal_rejected</c> → <c>PORTAL_RECHAZO</c>, <c>captcha_blocked</c> →
-/// <c>CAPTCHA_BLOQUEADO</c>; cualquier otro → <c>NO_CONFIRMADO</c>.
+/// En <c>failed</c>/<c>error</c>, el código sale de <c>result.error.code</c> y, si no viene, de <c>error_code</c>.
+/// <c>result.error.httpStatus</c> (entero o ausente) y <c>result.error.detail</c> distinguen la frase, igual que Impuestos
+/// (épica 15107): no se copia <c>message</c> ni el texto del portal. <c>invalid_params</c> → <c>SOLICITUD_INVALIDA</c>,
+/// <c>source_inactive</c> → <c>FUENTE_INACTIVA</c>, <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>,
+/// <c>owner_validation_failed</c> → <c>PROPIETARIO_NO_COINCIDE</c>, <c>captcha_blocked</c> → <c>CAPTCHA_BLOQUEADO</c>.
+/// Una placa no inscrita (<c>portal_rejected</c> y «no se encuentra inscrita» en el detalle o en el mensaje legado) →
+/// <c>PLACA_NO_INSCRITA</c>. <c>parse_error</c> o status 400 → <c>PORTAL_CAMBIO</c>; status 5xx o <c>http_status</c> sin
+/// número → <c>PORTAL_FALLO</c>; <c>timeout</c> → <c>PORTAL_TIEMPO</c>; <c>auth_failed</c> u otro 4xx → <c>PORTAL_ACCESO</c>;
+/// <c>portal_rejected</c> sin eso → <c>PORTAL_RECHAZO</c>. Cualquier otro → <c>NO_CONFIRMADO</c>.
 /// </summary>
 internal static class InterpreteImpuesto
 {
@@ -79,21 +83,7 @@ internal static class InterpreteImpuesto
 
         if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
             || string.Equals(resultStatus, "error", StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.Equals(errorCode, "invalid_params", StringComparison.OrdinalIgnoreCase))
-                return Error("SOLICITUD_INVALIDA", advertencias);
-            if (string.Equals(errorCode, "source_inactive", StringComparison.OrdinalIgnoreCase))
-                return Error("FUENTE_INACTIVA", advertencias);
-            if (string.Equals(errorCode, "department_unsupported", StringComparison.OrdinalIgnoreCase))
-                return Error("DEPARTAMENTO_NO_SOPORTADO", advertencias);
-            if (string.Equals(errorCode, "owner_validation_failed", StringComparison.OrdinalIgnoreCase))
-                return Error("PROPIETARIO_NO_COINCIDE", advertencias);
-            if (string.Equals(errorCode, "portal_rejected", StringComparison.OrdinalIgnoreCase))
-                return Error("PORTAL_RECHAZO", advertencias);
-            if (string.Equals(errorCode, "captcha_blocked", StringComparison.OrdinalIgnoreCase))
-                return Error("CAPTCHA_BLOQUEADO", advertencias);
-            return Error("NO_CONFIRMADO", advertencias);
-        }
+            return Error(CodigoDeFallo(raiz, result, errorCode), advertencias);
 
         var (vigencias, parcialPeriodos) = Vigencias(result);
         var deudaLeida = string.Equals(resultStatus, "con_deuda", StringComparison.OrdinalIgnoreCase)
@@ -167,6 +157,68 @@ internal static class InterpreteImpuesto
     {
         var clearance = Objeto(result, "clearance");
         return clearance.ValueKind == JsonValueKind.Object ? IdSeguro(Texto(clearance, "fileId")) : null;
+    }
+
+    /// <summary>Fragmento con el que el portal dice que la placa no está inscrita. No distingue mayúsculas.</summary>
+    private const string FragmentoPlacaNoInscrita = "no se encuentra inscrita";
+
+    /// <summary>
+    /// Código de Diagnóstico para un cierre fallido. El status y el detalle solo eligen el código: ni la URL ni la frase
+    /// del portal salen del intérprete.
+    /// </summary>
+    private static string CodigoDeFallo(JsonElement raiz, JsonElement result, string errorCode)
+    {
+        var error = Objeto(result, "error");
+        var anidado = error.ValueKind == JsonValueKind.Object ? Texto(error, "code") : "";
+        var codigo = string.IsNullOrEmpty(errorCode) ? anidado : errorCode;
+        var http = HttpStatus(error);
+        var detalle = error.ValueKind == JsonValueKind.Object ? Vacio(Texto(error, "detail")) : null;
+        var mensaje = error.ValueKind == JsonValueKind.Object ? Vacio(Texto(error, "message")) : null;
+        var legado = Vacio(Texto(raiz, "error_message"));
+
+        if (PlacaNoInscrita(codigo, detalle, mensaje, legado))
+            return "PLACA_NO_INSCRITA";
+        if (Igual(codigo, "invalid_params"))
+            return "SOLICITUD_INVALIDA";
+        if (Igual(codigo, "source_inactive"))
+            return "FUENTE_INACTIVA";
+        if (Igual(codigo, "department_unsupported"))
+            return "DEPARTAMENTO_NO_SOPORTADO";
+        if (Igual(codigo, "owner_validation_failed"))
+            return "PROPIETARIO_NO_COINCIDE";
+        if (Igual(codigo, "captcha_blocked"))
+            return "CAPTCHA_BLOQUEADO";
+        if (Igual(codigo, "parse_error") || http == 400)
+            return "PORTAL_CAMBIO";
+        if (http is >= 500 and <= 599 || (Igual(codigo, "http_status") && http is null))
+            return "PORTAL_FALLO";
+        if (Igual(codigo, "timeout"))
+            return "PORTAL_TIEMPO";
+        if (Igual(codigo, "auth_failed") || http is >= 401 and <= 499)
+            return "PORTAL_ACCESO";
+        if (Igual(codigo, "portal_rejected"))
+            return "PORTAL_RECHAZO";
+        return "NO_CONFIRMADO";
+    }
+
+    private static bool PlacaNoInscrita(string codigo, string? detalle, string? mensaje, string? legado) =>
+        Igual(codigo, "portal_rejected") && (Contiene(detalle) || Contiene(mensaje) || Contiene(legado));
+
+    private static bool Contiene(string? texto) =>
+        texto is not null && texto.Contains(FragmentoPlacaNoInscrita, StringComparison.OrdinalIgnoreCase);
+
+    private static bool Igual(string codigo, string esperado) =>
+        string.Equals(codigo, esperado, StringComparison.OrdinalIgnoreCase);
+
+    private static string? Vacio(string texto) => string.IsNullOrWhiteSpace(texto) ? null : texto;
+
+    /// <summary><c>result.error.httpStatus</c>. Null si no vino, no es entero o no es un status.</summary>
+    private static int? HttpStatus(JsonElement error)
+    {
+        if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("httpStatus", out var nodo)
+            || nodo.ValueKind != JsonValueKind.Number || !nodo.TryGetInt32(out var status) || status <= 0)
+            return null;
+        return status;
     }
 
     private static VeredictoImpuesto Error(string codigo, IReadOnlyList<AdvertenciaLeida>? advertencias = null) =>

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.8.1"
+  version: "1.9.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,14 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.9.0 en release (1.14.0 en staging; épica 15107, impuesto dentro de Diagnóstico): cambio aditivo. El cierre fallido del portal distingue
+    el status HTTP del contrato del scraper (`result.error.httpStatus`) y el texto del portal (`result.error.detail`).
+    tipo_error del impuesto suma PORTAL_FALLO (el portal falló; 5xx o http_status sin número), PORTAL_CAMBIO (el portal
+    cambió; 400 o parse_error), PORTAL_TIEMPO (el portal no respondió a tiempo), PORTAL_ACCESO (no se pudo ingresar; auth_failed
+    u otro 4xx) y PLACA_NO_INSCRITA (la placa no está inscrita). Los cinco son definitivos: no se reintentan solos. La frase
+    que ve la compañía es la misma de Impuestos. El código de status, la URL y el texto crudo del portal no viajan en la celda.
+    Un portal_rejected sin ese status sigue en PORTAL_RECHAZO. Ningún campo existente cambia de forma.
 
     Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
     (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
@@ -7129,6 +7137,8 @@ components:
             definitivo), CAPTCHA_BLOQUEADO (el portal bloqueó el ingreso; transitorio) y FUENTE_INACTIVA (el proveedor
             deshabilitó el departamento; transitorio). NO_CONFIRMADO_TIEMPO también es transitorio: se reintenta solo.
             SOLICITUD_INVALIDA (1.8.1): los datos enviados para la placa no son válidos; definitivo.
+            1.9.0 (1.14.0 en staging): PORTAL_FALLO, PORTAL_CAMBIO, PORTAL_TIEMPO, PORTAL_ACCESO y PLACA_NO_INSCRITA, definitivos, con la
+            misma frase clara de Impuestos. El status HTTP y el texto del portal no salen en este contrato.
         dato_parcial:
           type: boolean
           description: >

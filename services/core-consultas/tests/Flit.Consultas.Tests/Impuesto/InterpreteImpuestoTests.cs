@@ -47,6 +47,55 @@ public sealed class InterpreteImpuestoTests
         v.TieneDeuda.Should().BeFalse();
     }
 
+    // Épica 15107: el mismo contrato que Impuestos. httpStatus y el detalle eligen el código; message y el texto del portal no viajan.
+    [Theory]
+    [InlineData("http_status", 500, "PORTAL_FALLO")]
+    [InlineData("http_status", 400, "PORTAL_CAMBIO")]
+    [InlineData("http_status", null, "PORTAL_FALLO")]
+    [InlineData("parse_error", null, "PORTAL_CAMBIO")]
+    [InlineData("timeout", null, "PORTAL_TIEMPO")]
+    [InlineData("auth_failed", 401, "PORTAL_ACCESO")]
+    [InlineData("auth_failed", 403, "PORTAL_ACCESO")]
+    [InlineData("portal_rejected", 400, "PORTAL_CAMBIO")]
+    [InlineData("portal_rejected", 500, "PORTAL_FALLO")]
+    [InlineData("rate_limited", 429, "PORTAL_ACCESO")]
+    [InlineData("source_inactive", 409, "FUENTE_INACTIVA")]
+    [InlineData("department_unsupported", 422, "DEPARTAMENTO_NO_SOPORTADO")]
+    public void El_status_del_contrato_distingue_la_falla_del_portal(string codigo, int? http, string esperado)
+    {
+        var status = http is null ? "null" : http.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var json = "{\"status\":\"failed\",\"error_code\":\"" + codigo + "\",\"error_message\":\"status " + (http ?? 0)
+            + " en https://portal.example/secreto\",\"result\":{\"status\":\"error\",\"error\":{\"code\":\"" + codigo
+            + "\",\"message\":\"frase de catalogo\",\"detail\":\"status " + (http ?? 0)
+            + " en https://portal.example/secreto\",\"httpStatus\":" + status + "}}}";
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Codigo.Should().Be(esperado);
+        v.ToString().Should().NotContain("portal.example").And.NotContain("frase de catalogo").And.NotContain("secreto");
+    }
+
+    [Fact]
+    public void La_placa_no_inscrita_se_lee_del_detalle_y_no_del_texto_crudo()
+    {
+        const string json = """
+            {"status":"failed","error_code":"portal_rejected","result":{"status":"error","error":{
+              "code":"portal_rejected","message":"El portal rechazó la consulta.",
+              "detail":"La placa ingresada no se encuentra inscrita en nuestra base de datos.","httpStatus":400}}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Codigo.Should().Be("PLACA_NO_INSCRITA");
+        v.ToString().Should().NotContain("ingresada").And.NotContain("base de datos");
+    }
+
+    [Fact]
+    public void Un_portal_rejected_legado_sin_detalle_detecta_la_placa_en_el_mensaje()
+    {
+        const string json = """
+            {"status":"failed","error_code":"portal_rejected","result":{"status":"error","error":{
+              "code":"portal_rejected","message":"La placa no se encuentra inscrita.","httpStatus":null}}}
+            """;
+        InterpreteImpuesto.Interpretar(json).Codigo.Should().Be("PLACA_NO_INSCRITA");
+    }
+
     [Theory]
     [MemberData(nameof(Casos))]
     public void Cada_fixture_tiene_su_veredicto(string archivo, bool confirmado, string codigo, bool deuda, long monto, bool parcial, int vigencias)

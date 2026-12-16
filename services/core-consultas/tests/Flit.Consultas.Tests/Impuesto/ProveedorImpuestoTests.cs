@@ -449,6 +449,10 @@ public sealed class ProveedorImpuestoTests
         "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.")]
     [InlineData("invalid_params", "impuesto_solicitud_invalida", "Los datos enviados para esta placa no son válidos.")]
     [InlineData("portal_unavailable", "impuesto_no_confirmado", "El impuesto no quedó confirmado.")]
+    [InlineData("http_status", "impuesto_portal_fallo", "El portal del departamento falló al responder. Puedes relanzar la placa.")]
+    [InlineData("parse_error", "impuesto_portal_cambio", "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.")]
+    [InlineData("timeout", "impuesto_portal_tiempo", "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.")]
+    [InlineData("auth_failed", "impuesto_portal_acceso", "No se pudo ingresar al portal. Lo resuelve operación.")]
     public async Task Un_failed_asincrono_del_scraper_cierra_con_su_clave_y_su_mensaje_propio(string codigo, string clave, string mensaje)
     {
         var trabajo = Guid.NewGuid();
@@ -461,6 +465,35 @@ public sealed class ProveedorImpuestoTests
         Clave(respuesta).Should().Be(clave);
         respuesta.Resultado.Chequeos[0].Estado.Should().Be(EstadoChequeo.Error);
         respuesta.Resultado.Chequeos[0].Mensaje.Should().Be(mensaje);
+    }
+
+    [Fact]
+    public async Task Un_500_y_una_placa_no_inscrita_usan_la_frase_clara_sin_el_texto_del_portal()
+    {
+        var transporte = new TransporteGuionado();
+        transporte.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Fallido,
+            """
+            {"id":"ext-1","status":"failed","error_code":"http_status","error_message":"status 500 en https://portal.example/secreto",
+             "result":{"status":"error","error":{"code":"http_status","message":"frase de catalogo","detail":"status 500 en https://portal.example/secreto","httpStatus":500}}}
+            """));
+        var caida = await Proveedor(transporte).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        Clave(caida).Should().Be("impuesto_portal_fallo");
+        caida.Resultado.Chequeos[0].Mensaje.Should().Be("El portal del departamento falló al responder. Puedes relanzar la placa.");
+        caida.ToString().Should().NotContain("portal.example").And.NotContain("frase de catalogo");
+
+        var inscrita = new TransporteGuionado();
+        inscrita.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Fallido,
+            """
+            {"id":"ext-1","status":"failed","error_code":"portal_rejected","result":{"status":"error","error":{
+              "code":"portal_rejected","message":"El portal rechazó la consulta.",
+              "detail":"La placa ingresada no se encuentra inscrita en nuestra base de datos.","httpStatus":400}}}
+            """));
+        var placa = await Proveedor(inscrita).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        Clave(placa).Should().Be("impuesto_placa_no_inscrita");
+        placa.Resultado.Chequeos[0].Mensaje.Should().Be(
+            "La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.");
+        placa.ToString().Should().NotContain("ingresada").And.NotContain("base de datos");
+        TodoElLog().Should().NotContain("portal.example").And.NotContain("frase de catalogo").And.NotContain("ingresada");
     }
 
     [Fact]

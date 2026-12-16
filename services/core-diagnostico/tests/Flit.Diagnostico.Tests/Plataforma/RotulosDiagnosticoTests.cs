@@ -65,6 +65,14 @@ public sealed class RotulosDiagnosticoTests
         RotulosDiagnostico.DeTipoError("PROPIETARIO_NO_COINCIDE")
             .Should().Be("Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.");
         RotulosDiagnostico.DeTipoError("PORTAL_RECHAZO").Should().Be("El portal del departamento rechazó la consulta de esta placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_FALLO").Should().Be("El portal del departamento falló al responder. Puedes relanzar la placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_CAMBIO")
+            .Should().Be("El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.");
+        RotulosDiagnostico.DeTipoError("PORTAL_TIEMPO")
+            .Should().Be("El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_ACCESO").Should().Be("No se pudo ingresar al portal. Lo resuelve operación.");
+        RotulosDiagnostico.DeTipoError("PLACA_NO_INSCRITA")
+            .Should().Be("La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.");
         RotulosDiagnostico.DeTipoError("CAPTCHA_BLOQUEADO")
             .Should().Be("El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.");
     }

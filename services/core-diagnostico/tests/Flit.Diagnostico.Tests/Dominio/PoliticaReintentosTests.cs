@@ -187,6 +187,11 @@ public sealed class PoliticaReintentosTests
     [InlineData("ESTADO_NO_OK")]
     [InlineData("PROPIETARIO_NO_COINCIDE")]
     [InlineData("PORTAL_RECHAZO")]
+    [InlineData("PORTAL_FALLO")]
+    [InlineData("PORTAL_CAMBIO")]
+    [InlineData("PORTAL_TIEMPO")]
+    [InlineData("PORTAL_ACCESO")]
+    [InlineData("PLACA_NO_INSCRITA")]
     public void Un_definitivo_del_impuesto_no_se_reintenta(string codigo) =>
         PorDefecto().Decidir(codigo, 0, new RelojManual().GetUtcNow()).Reintentar.Should().BeFalse();
 }
