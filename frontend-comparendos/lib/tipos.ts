@@ -321,6 +321,9 @@ export interface LogMigracion {
   dpFavorableAutomatico: number;
   resultado: string;
   mensajeError: string | null;
+  desaparicionMasivaPendiente: boolean;
+  revisionAusenciasAbierta: boolean;
+  ausenciasMasivasAceptadas: boolean;
 }
 
 export interface LogDeCiclo {
