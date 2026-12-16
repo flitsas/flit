@@ -156,6 +156,53 @@ public sealed class MandatarioCompaniasAsociadasTests
             .Should().Equal(Hija1);
     }
 
+    // ── HU #15112: la ficha limita a las hijas aunque quien guarda sea Super Admin ────────────────
+
+    [Fact]
+    public async Task HU15112_ElSuperAdminDesdeLaFicha_RechazaUnaQueNoEsHija_YNoGuardaNada()
+    {
+        await using var ctx = await NewSeededContextAsync();
+
+        var act = async () => await CompanyCreate(ctx).HandleAsync(
+            Gestora, Alta(new MandateSignerOfficeCompanies(Ot, [Ajena])), null, "super_admin", Ct);
+
+        await act.Should().ThrowAsync<AssociatedCompanyOutOfScopeException>();
+        (await ctx.MandateSigners.CountAsync(Ct)).Should().Be(0);
+        (await ctx.MandateSignerAssociatedCompanies.CountAsync(Ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HU15112_ElSuperAdminDesdeLaFicha_GuardaLaHija_YConservaElOrigen()
+    {
+        await using var ctx = await NewSeededContextAsync();
+
+        var result = await CompanyCreate(ctx).HandleAsync(
+            Gestora, Alta(new MandateSignerOfficeCompanies(Ot, [Hija1])), null, "super_admin", Ct);
+
+        result.IsValid.Should().BeTrue(string.Join("; ", result.Errors.Select(e => e.Message)));
+        (await ctx.MandateSignerAssociatedCompanies.AsNoTracking().SingleAsync(Ct))
+            .AssociatedCompanyTenantId.Should().Be(Hija1);
+        (await ctx.MandateSignerCompanies.AsNoTracking().Select(c => c.ConfiguredByScope).ToListAsync(Ct))
+            .Should().OnlyContain(s => s == "super_admin");
+    }
+
+    [Fact]
+    public async Task HU15112_ElSuperAdminDesdeLaFicha_EnLaEdicionTambienRechazaLaAjena()
+    {
+        await using var ctx = await NewSeededContextAsync();
+        await CompanyCreate(ctx).HandleAsync(
+            Gestora, Alta(new MandateSignerOfficeCompanies(Ot, [Hija1])), null, "super_admin", Ct);
+        var id = await SignerIdAsync(ctx);
+
+        var act = async () => await CompanyUpdate(ctx).HandleAsync(
+            Gestora, id, Alta(new MandateSignerOfficeCompanies(Ot, [Ajena])), null, "super_admin", Ct);
+
+        await act.Should().ThrowAsync<AssociatedCompanyOutOfScopeException>();
+        (await ctx.MandateSignerAssociatedCompanies.AsNoTracking().Where(f => f.IsActive)
+                .Select(f => f.AssociatedCompanyTenantId).ToListAsync(Ct))
+            .Should().Equal(Hija1);
+    }
+
     [Fact]
     public async Task AC2_ElFiltroDeLaApiLoTraduceA403ConElCodigo()
     {
@@ -206,6 +253,18 @@ public sealed class MandatarioCompaniasAsociadasTests
         await using var ctx = await NewSeededContextAsync();
 
         var result = await OtCreate(ctx, organismo: Ot, [new MandateSignerOfficeCompanies(Ot, [Ajena])], "organismo");
+
+        result.IsValid.Should().BeTrue(string.Join("; ", result.Errors.Select(e => e.Message)));
+        (await ctx.MandateSignerAssociatedCompanies.AsNoTracking().SingleAsync(Ct))
+            .AssociatedCompanyTenantId.Should().Be(Ajena);
+    }
+
+    [Fact]
+    public async Task HU15112_ElSuperAdminDesdeElOrganismo_SigueAceptandoUnaGestoraActiva()
+    {
+        await using var ctx = await NewSeededContextAsync();
+
+        var result = await OtCreate(ctx, organismo: Ot, [new MandateSignerOfficeCompanies(Ot, [Ajena])], "super_admin");
 
         result.IsValid.Should().BeTrue(string.Join("; ", result.Errors.Select(e => e.Message)));
         (await ctx.MandateSignerAssociatedCompanies.AsNoTracking().SingleAsync(Ct))
