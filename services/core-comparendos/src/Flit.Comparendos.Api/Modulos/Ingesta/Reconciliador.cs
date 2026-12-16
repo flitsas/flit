@@ -18,7 +18,7 @@ namespace Flit.Comparendos.Api.Modulos.Ingesta;
 
 /// <summary>La clave monitoreada de una empresa que se está reconciliando (un NIT con sus variantes, o una placa).</summary>
 /// <param name="Documento">Identificación consultada (sin DV), para <c>nit_consultado</c>; null en los canales por placa.</param>
-public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null);
+public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null, Guid? RevisionProveedor = null);
 
 /// <summary>Contadores de una clave para el log de migración.</summary>
 public sealed class Contadores
@@ -31,6 +31,12 @@ public sealed class Contadores
     public int Inactivadas { get; set; }
     public int Reactivadas { get; set; }
     public int DpFavorableAutomatico { get; set; }
+    public bool ConsultaDeReferenciaProveedor { get; set; }
+    public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
+    public bool DesaparicionMasivaPendiente { get; set; }
+    public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    /// <summary>Si la consulta aplica una revisión aceptada: los únicos comparendos que puede marcar ausentes.</summary>
+    public IReadOnlySet<Guid>? AusenciasAutorizadas { get; set; }
 }
 
 /// <summary>
@@ -42,6 +48,7 @@ public sealed class Contadores
 /// </summary>
 public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj, Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
+    private const int UmbralDesaparicionMasiva = 5;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Prioridad para elegir la fuente principal cuando la actual deja de traerlo (S-51).</summary>
@@ -52,7 +59,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     /// con la consulta encendida); null si no se consultaron. Se guardan en la misma transacción que los comparendos.
     /// </param>
     public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct,
-        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null)
+        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null, bool coberturaAcreditada = false)
     {
         ArgumentNullException.ThrowIfNull(clave);
         ArgumentNullException.ThrowIfNull(items);
@@ -77,11 +84,37 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             .Where(c => c.TenantId == clave.TenantId && numeros.Contains(c.NumeroNormalizado))
             .ToDictionaryAsync(c => c.NumeroNormalizado, ct).ConfigureAwait(false);
         var fotos = await FotosDeLaClave(clave).ToListAsync(ct).ConfigureAwait(false);
+        if (reconciliar && clave.RevisionProveedor is { } revision)
+        {
+            if (coberturaAcreditada)
+                contadores.CoberturaProveedor = CoberturaCambioProveedor.Acreditada;
+            else
+            {
+                var anteriores = fotos.Where(f => f.Presente && f.RevisionProveedor != revision).ToList();
+                if (anteriores.Count == 0)
+                    contadores.CoberturaProveedor = CoberturaCambioProveedor.SoloRevisionActual;
+                else
+                {
+                    var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+                    contadores.ConsultaDeReferenciaProveedor = await TieneCoincidenciaAcreditableAsync(clave, anteriores, vistos, ct).ConfigureAwait(false);
+                    contadores.CoberturaProveedor = contadores.ConsultaDeReferenciaProveedor
+                        ? CoberturaCambioProveedor.Acreditada : CoberturaCambioProveedor.Pendiente;
+                }
+            }
+        }
+
+        var puedeMarcarAusencias = reconciliar && !contadores.ConsultaDeReferenciaProveedor
+            && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente;
+        if (puedeMarcarAusencias)
+        {
+            var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+            await EvaluarDesaparicionMasivaAsync(clave, fotos, vistos, contadores, ct).ConfigureAwait(false);
+        }
 
         foreach (var (numero, item) in porNumero)
         {
             if (existentes.TryGetValue(numero, out var c))
-                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), motor, contadores, ct).ConfigureAwait(false);
+                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), reconciliar, motor, contadores, ct).ConfigureAwait(false);
             else
                 existentes[numero] = await CrearAsync(clave, cicloId, numero, item, config, motor, contadores, ct).ConfigureAwait(false);
         }
@@ -95,8 +128,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         // Frente 7: lista y etapa en SIMIT de todo lo que trajo este ciclo, cambie o no su foto (así se calculan también los ya existentes).
         await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
 
-        if (reconciliar)
+        if (puedeMarcarAusencias && !contadores.DesaparicionMasivaPendiente)
+        {
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
+            // Los ausentes que no estaban en la revisión aceptada abren otra: esta consulta no acredita que ya no estén.
+            contadores.DesaparicionMasivaPendiente = contadores.ComparendosEnRevisionPorAusencia is not null;
+        }
 
         return contadores;
     }
@@ -172,6 +209,77 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     /// <summary>La fecha de la fuente como momento del evento (a mediodía de Colombia, para que ninguna zona la corra de día).</summary>
     private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime() : null;
 
+    /// <summary>Las observaciones de una revisión pendiente no pueden acreditar a otro proveedor.</summary>
+    private async Task<bool> TieneCoincidenciaAcreditableAsync(ClaveEmpresa clave, IEnumerable<ComparendoFuente> anteriores, HashSet<Guid> vistos, CancellationToken ct)
+    {
+        var revisionesVistas = anteriores.Where(f => vistos.Contains(f.ComparendoId)).Select(f => f.RevisionProveedor).Distinct().ToArray();
+        if (revisionesVistas.Contains(null))
+            return true;
+
+        return revisionesVistas.Length > 0 && await db.LogMigracion.AnyAsync(l =>
+            l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.IdentificacionMonitoreadaId == clave.IdentificacionId
+            && l.PlacaMonitoreadaId == clave.PlacaId && l.MunicipioCodigo == clave.MunicipioCodigo
+            && l.Resultado == ResultadoCiclo.Exitoso && !l.DesaparicionMasivaPendiente && revisionesVistas.Contains(l.RevisionProveedor)
+            && (l.CoberturaProveedor == CoberturaCambioProveedor.Acreditada || l.CoberturaProveedor == CoberturaCambioProveedor.SoloRevisionActual),
+            ct).ConfigureAwait(false);
+    }
+
+    private async Task EvaluarDesaparicionMasivaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos,
+        Contadores contadores, CancellationToken ct)
+    {
+        var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
+        // Antes del umbral: una revisión abierta sigue reteniendo aunque ya queden pocos.
+        // Sin filtrar por proveedor: cambiarlo no libera lo que quedó retenido con el anterior.
+        var abiertas = await db.LogMigracion.Where(l => l.ComparendosEnRevisionPorAusencia != null
+            && l.TenantId == clave.TenantId && l.Canal == clave.Canal
+            && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
+            && l.MunicipioCodigo == clave.MunicipioCodigo).ToListAsync(ct).ConfigureAwait(false);
+        var revision = abiertas.SingleOrDefault(l => l.RevisionProveedor == clave.RevisionProveedor);
+        var deOtroProveedor = abiertas.Where(l => l != revision).ToList();
+        var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
+        var heredados = deOtroProveedor.SelectMany(l => l.ComparendosEnRevisionPorAusencia!).Where(ausentes.Contains).ToHashSet();
+        if (revision is not null)
+        {
+            var retenidos = revision.ComparendosEnRevisionPorAusencia!.Where(ausentes.Contains).ToArray();
+            if (retenidos.Length > 0)
+            {
+                if (!revision.AusenciasMasivasAceptadas)
+                {
+                    // Los que reaparecen salen de la revisión; los demás esperan la aceptación.
+                    if (retenidos.Length != revision.ComparendosEnRevisionPorAusencia!.Length)
+                        revision.ComparendosEnRevisionPorAusencia = retenidos;
+                    contadores.DesaparicionMasivaPendiente = true;
+                    return;
+                }
+
+                revision.ComparendosEnRevisionPorAusencia = null;
+                deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
+                contadores.AusenciasAutorizadas = retenidos.ToHashSet();
+                ausentes.ExceptWith(retenidos);
+                if (ausentes.Count > 0)
+                    contadores.ComparendosEnRevisionPorAusencia = [.. ausentes];
+                return;
+            }
+
+            revision.ComparendosEnRevisionPorAusencia = null;
+        }
+
+        deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
+        if (heredados.Count > 0)
+        {
+            // Se reabre con el proveedor actual, para que se pueda revisar; la aceptación anterior no se hereda.
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = [.. heredados];
+            return;
+        }
+
+        if (anteriores.Length >= UmbralDesaparicionMasiva && !anteriores.Any(vistos.Contains))
+        {
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = anteriores;
+        }
+    }
+
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
         db.ComparendoFuentes.Where(f => f.TenantId == clave.TenantId && f.Canal == clave.Canal
             && f.IdentificacionMonitoreadaId == clave.IdentificacionId && f.PlacaMonitoreadaId == clave.PlacaId
@@ -220,7 +328,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         return c;
     }
 
-    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
+    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, bool consultaCompleta, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
         var reaparece = foto is null || !foto.Presente;
@@ -238,6 +346,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
         // La identificación que lo trajo primero se conserva; si entró por placa, la primera que lo reporte la llena.
         c.NitConsultado ??= clave.Documento;
+        // Un resultado parcial aporta datos, pero conserva una presencia anterior como referencia para el cambio.
+        if (consultaCompleta || !foto.Presente)
+            foto.RevisionProveedor = clave.RevisionProveedor;
         foto.Presente = true;
         foto.AusenteDesde = null;
         foto.UltimaVezVistaEn = ahora;
@@ -369,7 +480,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         foreach (var foto in ausentes)
         {
             var c = comparendos[foto.ComparendoId];
-            if (presentes.Contains(c.NumeroNormalizado))
+            if (presentes.Contains(c.NumeroNormalizado) || contadores.AusenciasAutorizadas?.Contains(c.Id) == false)
                 continue;
 
             foto.Presente = false;
@@ -431,6 +542,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         PrimeraVezEn = ahora,
         UltimaVezVistaEn = ahora,
         UltimoCicloId = cicloId,
+        RevisionProveedor = clave.RevisionProveedor,
     };
 
     public static TipoIngreso Codigo(CanalIngesta canal) => canal switch

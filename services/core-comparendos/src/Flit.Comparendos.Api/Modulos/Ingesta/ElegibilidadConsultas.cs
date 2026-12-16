@@ -12,19 +12,21 @@ namespace Flit.Comparendos.Api.Modulos.Ingesta;
 /// </summary>
 public sealed class ElegibilidadConsultas(ComparendosDb db, IProductosHabilitados productos)
 {
-    public async Task<Dictionary<Guid, string>> ProveedoresAsync(CanalIngesta canal, Disparo disparo, Guid? tenant, CancellationToken ct)
+    public sealed record ProveedorSeleccionado(string Clave, Guid? Revision);
+
+    public async Task<Dictionary<Guid, ProveedorSeleccionado>> ProveedoresAsync(CanalIngesta canal, Disparo disparo, Guid? tenant, CancellationToken ct)
     {
         var programado = disparo == Disparo.Programado;
         var filas = await (from c in db.ConfiguracionConsultaCanales.AsNoTracking()
                            join cfg in db.ConfiguracionesConsultas.AsNoTracking() on c.TenantId equals cfg.TenantId
                            where c.Canal == canal && c.Proveedor != "" && (tenant == null || c.TenantId == tenant)
                                  && (!programado || (cfg.Estado == EstadoConfiguracionConsultas.Activa && c.Encendido))
-                           select new { c.TenantId, c.Proveedor }).ToListAsync(ct).ConfigureAwait(false);
-        var resultado = new Dictionary<Guid, string>();
+                           select new { c.TenantId, c.Proveedor, c.RevisionProveedor }).ToListAsync(ct).ConfigureAwait(false);
+        var resultado = new Dictionary<Guid, ProveedorSeleccionado>();
         foreach (var f in filas)
         {
             if (await productos.ComparendosHabilitadoAsync(f.TenantId, ct).ConfigureAwait(false))
-                resultado[f.TenantId] = f.Proveedor;
+                resultado[f.TenantId] = new(f.Proveedor, f.RevisionProveedor);
         }
 
         return resultado;
