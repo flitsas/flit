@@ -291,6 +291,50 @@ public sealed class ContratoBackofficeTests
         (await CambiosAsync(api, empresas.B.Id, ct)).Should().BeEmpty();
     }
 
+    // El historial de cambios_contrato solo vuelve en la respuesta para el SuperAdmin: ni el admin de la compañía
+    // ni un operador FLIT que edita el contrato lo reciben, aunque la fila quede guardada.
+    [Fact]
+    public async Task El_historial_del_contrato_solo_lo_recibe_el_super_admin()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresas = DosEmpresas.En(api);
+        var flit = Guid.NewGuid();
+        using var operador = api.Cliente(TokenBackoffice(api, flit));
+
+        var edicion = await operador.PutAsync(Url(empresas.B.Id), Cuerpo("""{ "limite_vehiculos_lote": 10000 }"""), ct);
+
+        var textoEdicion = await edicion.Content.ReadAsStringAsync(ct);
+        edicion.StatusCode.Should().Be(HttpStatusCode.OK, textoEdicion);
+        JsonElement.Parse(textoEdicion).GetProperty("cambios").GetArrayLength().Should().Be(0, "el operador FLIT no es SuperAdmin");
+        (await CambiosAsync(api, empresas.B.Id, ct)).Should().ContainSingle(c => c.Campo == "limite_vehiculos_lote" && c.ValorNuevo == "10000");
+
+        var lecturaFlit = await operador.GetAsync(Url(empresas.B.Id), ct);
+        lecturaFlit.StatusCode.Should().Be(HttpStatusCode.OK, await lecturaFlit.Content.ReadAsStringAsync(ct));
+        (await lecturaFlit.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("cambios").GetArrayLength().Should().Be(0);
+
+        var rutaCompania = Program.Prefijo + ConfiguracionEndpoints.Ruta;
+        var admin = await api.Cliente(TokenAdmin(api, empresas.B.Id)).GetAsync(rutaCompania, ct);
+        var textoAdmin = await admin.Content.ReadAsStringAsync(ct);
+        admin.StatusCode.Should().Be(HttpStatusCode.OK, textoAdmin);
+        var cambiosAdmin = JsonElement.Parse(textoAdmin).GetProperty("contrato").GetProperty("cambios");
+        cambiosAdmin.GetArrayLength().Should().Be(0, "el admin de la compañía no ve el historial");
+
+        using var super = api.Cliente(api.Token(empresa: empresas.B.Id, permisos: [], roles: ["SuperAdmin"]));
+        var deLaCompania = await super.GetAsync(rutaCompania, ct);
+        var textoSuper = await deLaCompania.Content.ReadAsStringAsync(ct);
+        deLaCompania.StatusCode.Should().Be(HttpStatusCode.OK, textoSuper);
+        JsonElement.Parse(textoSuper).GetProperty("contrato").GetProperty("cambios").EnumerateArray()
+            .Should().Contain(c => c.GetProperty("campo").GetString() == "limite_vehiculos_lote" && c.GetProperty("valor_nuevo").GetString() == "10000");
+
+        var delBackoffice = await super.GetAsync(Url(empresas.B.Id), ct);
+        var textoBackoffice = await delBackoffice.Content.ReadAsStringAsync(ct);
+        delBackoffice.StatusCode.Should().Be(HttpStatusCode.OK, textoBackoffice);
+        JsonElement.Parse(textoBackoffice).GetProperty("cambios").EnumerateArray()
+            .Should().Contain(c => c.GetProperty("campo").GetString() == "limite_vehiculos_lote");
+    }
+
     // La empresa de la escritura sale de la ruta (empresa explícita): si ?empresa= no coincide, 400 y no se escribe.
     [Fact]
     public async Task Empresa_de_la_ruta_y_de_la_consulta_distintas_responde_400()

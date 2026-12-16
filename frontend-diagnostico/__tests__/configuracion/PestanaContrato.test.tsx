@@ -13,6 +13,7 @@ import {
   contratoBackoffice,
   cuerpo,
 } from "./datos";
+import type { CambioContratoVista } from "@/lib/configuracion";
 
 // Uso de ejemplo: <PestanaContrato contrato={configuracion.contrato} puedeEditar={sesion.capacidades.editarContrato} />
 // muestra lo contratado en solo lectura y, para el backoffice FLIT, el editor del contrato de la empresa elegida en el
@@ -22,6 +23,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 const SECRETO = "mensaje del servidor que no debe verse";
 const URL_CONTRATO = `/api/v1/diagnostico/backoffice/empresas/${EMPRESA_CLIENTE}/configuracion/contrato`;
+const CAMBIO: CambioContratoVista = {
+  campo: "limite_vehiculos_lote",
+  valor_anterior: "500",
+  valor_nuevo: "10000",
+  fecha: "2026-12-04T03:44:23.509Z",
+  usuario: "No disponible",
+};
 
 /**
  * El listado de empresas responde aparte: `fetchMock` solo ve las llamadas del contrato, así sus índices no cambian.
@@ -92,6 +100,41 @@ describe("pestaña Contrato", () => {
     expect(screen.getByText(/no tiene fuentes habilitadas/i)).toBeInTheDocument();
   });
 
+  it("el admin de la compañía no ve «Cambios del contrato» aunque la respuesta traiga el historial", () => {
+    render(<PestanaContrato contrato={configuracion({ contrato: { cambios: [CAMBIO] } }).contrato} puedeEditar={false} />);
+
+    const lectura = screen.getByRole("region", { name: "Lo contratado por tu compañía" });
+    expect(within(lectura).queryByRole("heading", { name: "Cambios del contrato" })).toBeNull();
+    expect(within(lectura).queryByText("limite_vehiculos_lote")).toBeNull();
+    expect(within(lectura).queryByText("10000")).toBeNull();
+  });
+
+  it("en el editor, el historial solo se muestra al super admin", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(contratoBackoffice({ cambios: [CAMBIO] })));
+    conEmpresas(fetchMock);
+
+    const { unmount } = render(<PestanaContrato contrato={null} puedeEditar />);
+    await cargarEmpresa();
+    expect(screen.queryByRole("heading", { name: "Cambios del contrato" })).toBeNull();
+    expect(screen.queryByText("10000")).toBeNull();
+    unmount();
+
+    conEmpresas(vi.fn().mockResolvedValue(Response.json(contratoBackoffice({ cambios: [CAMBIO] }))));
+    render(<PestanaContrato contrato={null} puedeEditar verCambios />);
+    await cargarEmpresa();
+    expect(screen.getByRole("heading", { name: "Cambios del contrato" })).toBeInTheDocument();
+    expect(screen.getByText("limite_vehiculos_lote")).toBeInTheDocument();
+  });
+
+  it("el super admin ve el historial del contrato de su compañía", () => {
+    render(<PestanaContrato contrato={configuracion({ contrato: { cambios: [CAMBIO] } }).contrato} puedeEditar={false} verCambios />);
+
+    const lectura = screen.getByRole("region", { name: "Lo contratado por tu compañía" });
+    expect(within(lectura).getByRole("heading", { name: "Cambios del contrato" })).toBeInTheDocument();
+    expect(within(lectura).getByText("limite_vehiculos_lote")).toBeInTheDocument();
+    expect(within(lectura).getByText(/10000/)).toBeInTheDocument();
+  });
+
   it("editable para backoffice FLIT: carga el contrato de la empresa elegida y guarda fuentes, límite e interruptor", async () => {
     const fetchMock = vi
       .fn()
@@ -118,6 +161,7 @@ describe("pestaña Contrato", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guardar contrato" }));
 
     expect(await screen.findByText("Contrato guardado.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cambios del contrato" })).toBeNull();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(url).toBe(URL_CONTRATO);
     expect(init.method).toBe("PUT");

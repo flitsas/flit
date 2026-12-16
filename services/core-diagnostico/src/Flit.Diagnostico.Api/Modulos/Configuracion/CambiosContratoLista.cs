@@ -3,10 +3,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Diagnostico.Api.Modulos.Configuracion;
 
-/// <summary>Últimas filas de <c>cambios_contrato</c> para listas de solo lectura (backoffice y compañía, HU #14872 H-03).</summary>
+/// <summary>
+/// Últimas filas de <c>cambios_contrato</c> (HU #14872 H-03). Solo las ve el SuperAdmin: el resto de la configuración
+/// recibe una lista vacía, sin leer la tabla ni preguntar los nombres a Identidad.
+/// </summary>
 internal static class CambiosContratoLista
 {
     public const int Maximo = 20;
+
+    /// <summary>Historial visible: filas reales para el SuperAdmin y lista vacía para cualquier otro rol.</summary>
+    public static Task<IReadOnlyList<CambioContratoDto>> VisiblesAsync(
+        bool esSuperAdmin, IQueryable<CambioContrato> origen, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
+        esSuperAdmin
+            ? UltimosAsync(origen, empresa, nombres, ct)
+            : Task.FromResult<IReadOnlyList<CambioContratoDto>>([]);
 
     /// <summary>
     /// <paramref name="origen"/> ya viene acotado a <paramref name="empresa"/>: la compañía pasa <c>db.Set&lt;CambioContrato&gt;()</c>
