@@ -12,6 +12,7 @@ namespace Flit.Tramites.Domain.Integration;
 /// <param name="ReferenceNumber">Radicado del trámite (para el cuerpo del correo).</param>
 /// <param name="OriginState">Estado desde el que se solicita la devolución (<c>aprobado</c>|<c>asignado</c>).</param>
 /// <param name="RequesterObservations">Observaciones del organismo (para el cuerpo del correo).</param>
+/// <param name="TransitOfficeId">Organismo del trámite. Con él, el correo enlaza la bandeja que abre la ficha.</param>
 public sealed record ReturnRequestCreatedEvent(
     Guid ProcedureInstanceId,
     Guid TenantId,
@@ -20,12 +21,13 @@ public sealed record ReturnRequestCreatedEvent(
     string Placa,
     string ReferenceNumber,
     string OriginState,
-    string RequesterObservations);
+    string RequesterObservations,
+    Guid? TransitOfficeId = null);
 
 /// <summary>
 /// Puerto de notificación del sub-flujo de devolución de estado (HU #15122).
 /// El impl encola un trabajo <c>notificaciones.email.send</c> hacia
-/// <c>operaciones@flitsas.com</c> (best-effort: su fallo no revierte la solicitud).
+/// <c>soporte@flitsas.com</c> (best-effort: su fallo no revierte la solicitud).
 /// </summary>
 public interface IReturnRequestNotifier
 {

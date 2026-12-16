@@ -125,6 +125,9 @@ public sealed class DecideReturnRequestHandlerTests
             Arg.Any<TramiteTransitionRecord>(), Arg.Any<CancellationToken>());
 
         request.Status.Should().Be(ProcedureReturnRequestStatus.Aprobada);
+        instance.Plate.Should().BeNull();
+        await _instanceRepo.Received(1).ReleasePlateReservationAsync(
+            instanceId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     // ── AC3 — Rechazar ────────────────────────────────────────────────────────────

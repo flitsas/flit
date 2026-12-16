@@ -589,7 +589,7 @@ export function ClientProceduresTable({
       items.push({
         key: "pedir-devolucion-estado",
         label: "Pedir devolver estado",
-        icon: Undo2,
+        icon: iconoComo("devolucion"),
         onSelect: () => onPedirDevolucionEstado(row),
       });
     }
@@ -599,7 +599,7 @@ export function ClientProceduresTable({
       items.push({
         key: "decidir-devolucion-estado",
         label: "Decidir devolución de estado",
-        icon: Scale,
+        icon: iconoComo("mazo"),
         onSelect: () => onDecidirDevolucionEstado(row),
       });
     }

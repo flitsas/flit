@@ -31,6 +31,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { pendientesDelTramite } from "./detalle/ot-detalle-pendientes";
 import {
   OT_APROBAR_GRADIENTE,
+  OT_BLUE,
   OT_NAVY,
   OT_ORANGE,
   OT_WARN,

@@ -81,4 +81,10 @@ public enum NotificationTrigger
     /// Épica #14775 (HU 2.2) — despachado por <c>ProcedureMessageEmailDispatcher</c>.
     /// </summary>
     ProcedureMessagePublished,
+
+    /// <summary>
+    /// Solicitud de devolución de estado (plantilla <c>tramites.devolucion-solicitada</c>).
+    /// HU #15122 — aviso al buzón de operaciones, encolado por <c>ReturnRequestNotificationEnqueuer</c>.
+    /// </summary>
+    ReturnRequestSolicitada,
 }

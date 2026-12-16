@@ -117,6 +117,9 @@ public sealed class OtClientProcedureResponse
     /// revocatoria; null si nunca se solicitó o ya se decidió. Indicativo de la bandeja OT.</summary>
     public string? RevocationRequestStatus { get; init; }
 
+    /// <summary>HU #15120 — <c>pendiente</c>, <c>aprobada</c> o <c>rechazada</c>; null si no hay solicitud.</summary>
+    public string? DevolucionEstadoStatus { get; init; }
+
     /// <summary>Feature #12565 — decisión ('aprobada' | 'rechazada') del intento más reciente, para el
     /// detalle del trámite. Null si nunca se decidió una (o la solicitud sigue activa).</summary>
     public string? RevocationDecisionStatus { get; init; }
@@ -374,6 +377,7 @@ internal static class OtClientProcedureMapper
                     LevantamientoEntidad = procedure.Prenda.LevantamientoEntidad,
                 },
             RevocationRequestStatus = procedure.RevocationRequestStatus,
+            DevolucionEstadoStatus = procedure.DevolucionEstadoStatus,
             RevocationDecisionStatus = procedure.RevocationDecisionStatus,
             RevocationDecisionAt = procedure.RevocationDecisionAt,
             RevocationRequestReason = procedure.RevocationRequestReason,

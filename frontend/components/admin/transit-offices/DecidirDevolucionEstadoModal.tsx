@@ -68,7 +68,7 @@ export function DecidirDevolucionEstadoModal({
     setObservaciones("");
     setSubmitError(null);
 
-    fetchDevolucionEstadoDetalle(procedure.id, scope)
+    fetchDevolucionEstadoDetalle(procedure.id, scope, procedure.clientTenantId)
       .then((d) => {
         if (!cancelled) setDetalle(d);
       })
@@ -85,7 +85,7 @@ export function DecidirDevolucionEstadoModal({
     return () => {
       cancelled = true;
     };
-  }, [open, procedure.id, scope, reloadKey]);
+  }, [open, procedure.id, procedure.clientTenantId, scope, reloadKey]);
 
   const decidir = async (decision: "aprobar" | "rechazar") => {
     if (!observaciones.trim()) {
@@ -100,6 +100,7 @@ export function DecidirDevolucionEstadoModal({
         decision,
         observaciones.trim(),
         scope,
+        procedure.clientTenantId,
       );
       onSuccess(decision, res.nuevoEstado ?? null);
       onClose();
@@ -164,6 +165,7 @@ export function DecidirDevolucionEstadoModal({
                     : ""}
                 </p>
               ) : null}
+              <p className="mt-2 font-semibold text-foreground">Observaciones del organismo</p>
               {detalle.observaciones?.trim() ? (
                 <p className="mt-1 whitespace-pre-wrap break-words text-foreground">
                   {detalle.observaciones}

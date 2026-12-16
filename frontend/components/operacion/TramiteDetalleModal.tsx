@@ -855,7 +855,10 @@ export function TramiteDetalleModal({
                                     e.tipo === 'revocatoria_solicitada' ||
                                     e.tipo === 'revocatoria_aprobada' ||
                                     e.tipo === 'revocatoria_rechazada' ||
-                                    e.tipo === 'observacion_fur_actualizada',
+                                    e.tipo === 'observacion_fur_actualizada' ||
+                                    e.tipo === 'solicitud_operaciones_creada' ||
+                                    e.tipo === 'solicitud_superadmin_aprobada' ||
+                                    e.tipo === 'solicitud_superadmin_rechazada',
                                 ),
                               ),
                             )

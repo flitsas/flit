@@ -6,7 +6,7 @@
  *
  * El backend comprueba el RUNT en el momento del envío:
  *  - Trámite ya confirmado → no se puede cambiar (bloqueante, no reintentar).
- *  - Fallo técnico RUNT → se puede reintentar (el trámite no cambió).
+ *  - Fallo técnico RUNT → se puede reintentar.
  */
 import { useEffect, useId, useState } from "react";
 import { Modal } from "@/components/atom/Modal";
@@ -39,15 +39,12 @@ export interface PedirDevolverEstadoModalProps {
  * El backend puede usar varios códigos de error; solo este bloquea definitivamente.
  */
 function esRuntYaRegistrado(err: unknown): boolean {
-  if (err instanceof ApiError) {
-    return (
-      err.status === 409 &&
-      (err.code === "RUNT_ALREADY_REGISTERED" ||
-        err.code === "RUNT_CONFIRMADO" ||
-        err.code === "TRAMITE_RUNT_CONFIRMADO")
-    );
-  }
-  return false;
+  if (!(err instanceof ApiError) || err.status !== 409) return false;
+  const body = (err.body ?? null) as { title?: unknown } | null;
+  const title = typeof body?.title === "string" ? body.title : "";
+  // El API responde 409 con title runt_ya_confirmado_en_envio. Un 409 de solicitud
+  // ya existente no debe caer aquí.
+  return title === "runt_ya_confirmado_en_envio" || err.message.includes("ya está confirmado en el RUNT");
 }
 
 export function PedirDevolverEstadoModal({
@@ -83,7 +80,12 @@ export function PedirDevolverEstadoModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await pedirDevolucionEstado(procedure.id, observaciones.trim(), scope);
+      const res = await pedirDevolucionEstado(
+        procedure.id,
+        observaciones.trim(),
+        scope,
+        procedure.clientTenantId,
+      );
       onSuccess(res.gestorNombre ?? null);
       onClose();
     } catch (err) {
@@ -93,7 +95,7 @@ export function PedirDevolverEstadoModal({
       } else {
         // Fallo técnico del RUNT u otro error de red: se puede reintentar.
         setError(
-          "No se pudo consultar el RUNT. El trámite no cambió. Inténtalo de nuevo.",
+          "No pudimos consultar el RUNT. Inténtalo de nuevo.",
         );
       }
     } finally {

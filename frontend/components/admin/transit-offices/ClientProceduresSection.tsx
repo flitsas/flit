@@ -2714,7 +2714,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           onSuccess={(gestorNombre) => {
             const targetId = pedirDevolucionTarget.id;
             show(
-              `La solicitud fue registrada y se notificará al buzón de operaciones. La asignación no cambió: sigue ${gestorNombre ?? "el gestor asignado"}.`,
+              `La solicitud fue registrada y se notificará al buzón de soporte. La asignación no cambió: sigue ${gestorNombre ?? "el gestor asignado"}.`,
               "success",
             );
             setPedirDevolucionTarget(null);

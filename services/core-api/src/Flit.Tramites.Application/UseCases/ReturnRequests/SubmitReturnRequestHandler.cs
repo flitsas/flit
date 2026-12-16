@@ -123,7 +123,7 @@ public sealed class SubmitReturnRequestHandler(
                     "Este trámite ya está confirmado en el RUNT. El estado no se puede cambiar.");
             case RuntCheckOutcome.Error:
                 return (null, ConsultaRuntFallida,
-                    "No se pudo consultar el RUNT. El trámite no cambió. Inténtalo de nuevo.");
+                    "No pudimos consultar el RUNT. Inténtalo de nuevo.");
         }
 
         // AC1 — crear la solicitud pendiente (el estado del trámite NO cambia aquí)
@@ -153,14 +153,14 @@ public sealed class SubmitReturnRequestHandler(
                 return_request_id = request.Id,
                 origin_state = request.OriginState,
                 requested_by_name = request.RequestedByName,
+                observaciones = request.RequesterObservations,
             }),
             CreatedAt = now,
             CreatedBy = command.RequestedByUserId,
         }, ct).ConfigureAwait(false);
 
-        await returnRepo.SaveChangesAsync(ct).ConfigureAwait(false);
-
-        // HU #15122 — best-effort: un fallo de notificación nunca revierte la solicitud
+        // HU #15122 — el aviso entra en la outbox ANTES del único SaveChanges, para que quede
+        // en la misma confirmación que la solicitud. Un fallo al armarlo no revierte el pedido.
         try
         {
             await notifier.NotifyCreatedAsync(new ReturnRequestCreatedEvent(
@@ -171,12 +171,15 @@ public sealed class SubmitReturnRequestHandler(
                 instance.Plate ?? string.Empty,
                 instance.ReferenceNumber,
                 request.OriginState,
-                request.RequesterObservations), ct).ConfigureAwait(false);
+                request.RequesterObservations,
+                instance.TransitOfficeId), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             SubmitReturnRequestLog.NotifyFailed(logger, request.Id, ex);
         }
+
+        await returnRepo.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return (new SubmitReturnRequestResult(
             request.Id,

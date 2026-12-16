@@ -33,30 +33,31 @@ public sealed class ReturnRequestNotificationEnqueuerTests
             Placa: "ABC123",
             ReferenceNumber: "FT1-0000099",
             OriginState: "aprobado",
-            RequesterObservations: "Datos incorrectos en el vehículo.");
+            RequesterObservations: "Datos incorrectos en el vehículo.",
+            TransitOfficeId: Guid.Parse("11111111-1111-4111-8111-111111111111"));
 
     // ── AC1 — Se encola la plantilla FLIT ─────────────────────────────────────────
 
     [Fact]
     public async Task AC1_SolicitudPendiente_EncolarCorreoHaciaOperaciones()
     {
-        var enqueuer = Enqueuer("operaciones@flitsas.com");
+        var enqueuer = Enqueuer("soporte@flitsas.com");
 
-        await enqueuer.NotifyCreatedAsync(ValidEvent());
+        await enqueuer.NotifyCreatedAsync(ValidEvent(), TestContext.Current.CancellationToken);
 
         _outbox.Received(1).EnqueueJob(
             TrabajoCorreo.Tipo,
             1,
             Arg.Any<Guid>(),
             Arg.Is<TrabajoCorreo>(t =>
-                t.Destinatario.Email == "operaciones@flitsas.com" &&
+                t.Destinatario.Email == "soporte@flitsas.com" &&
                 t.Plantilla == ReturnRequestNotificationEnqueuer.TemplateKey));
     }
 
     [Fact]
     public async Task AC1_HtmlContieneRadicado_Placa_Y_Observaciones()
     {
-        var enqueuer = Enqueuer("operaciones@flitsas.com");
+        var enqueuer = Enqueuer("soporte@flitsas.com");
         TrabajoCorreo? captured = null;
 
         _outbox.EnqueueJob(
@@ -65,12 +66,15 @@ public sealed class ReturnRequestNotificationEnqueuerTests
             .Returns(default(EventEnvelope));
 
         var evt = ValidEvent();
-        await enqueuer.NotifyCreatedAsync(evt);
+        await enqueuer.NotifyCreatedAsync(evt, TestContext.Current.CancellationToken);
 
         captured.Should().NotBeNull();
         captured!.Html.Should().Contain(evt.ReferenceNumber);
         captured.Html.Should().Contain(evt.Placa.ToUpperInvariant());
-        captured.Html.Should().Contain(evt.RequesterObservations);
+        captured.Html.Should().Contain("Datos incorrectos");
+        captured.Html.Should().Contain("flit-banner-correo.png");
+        captured.Html.Should().Contain("Ver el tr&#225;mite");
+        captured.Html.Should().Contain($"procedureId={evt.ProcedureInstanceId:D}");
         captured.Asunto.Should().Contain(evt.ReferenceNumber);
     }
 
@@ -78,9 +82,9 @@ public sealed class ReturnRequestNotificationEnqueuerTests
     public async Task AC1_TenantIdDelEventoSeUsaEnElEncolado()
     {
         var tenantId = Guid.NewGuid();
-        var enqueuer = Enqueuer("operaciones@flitsas.com");
+        var enqueuer = Enqueuer("soporte@flitsas.com");
 
-        await enqueuer.NotifyCreatedAsync(ValidEvent(tenantId));
+        await enqueuer.NotifyCreatedAsync(ValidEvent(tenantId), TestContext.Current.CancellationToken);
 
         _outbox.Received(1).EnqueueJob(
             Arg.Any<string>(), Arg.Any<int>(), tenantId, Arg.Any<TrabajoCorreo>());
@@ -93,7 +97,7 @@ public sealed class ReturnRequestNotificationEnqueuerTests
     {
         var enqueuer = Enqueuer(string.Empty);
 
-        await enqueuer.NotifyCreatedAsync(ValidEvent());
+        await enqueuer.NotifyCreatedAsync(ValidEvent(), TestContext.Current.CancellationToken);
 
         _outbox.DidNotReceive().EnqueueJob(
             Arg.Any<string>(), Arg.Any<int>(), Arg.Any<Guid>(), Arg.Any<TrabajoCorreo>());
@@ -104,7 +108,7 @@ public sealed class ReturnRequestNotificationEnqueuerTests
     {
         var enqueuer = Enqueuer(null!);
 
-        await enqueuer.NotifyCreatedAsync(ValidEvent());
+        await enqueuer.NotifyCreatedAsync(ValidEvent(), TestContext.Current.CancellationToken);
 
         _outbox.DidNotReceive().EnqueueJob(
             Arg.Any<string>(), Arg.Any<int>(), Arg.Any<Guid>(), Arg.Any<TrabajoCorreo>());

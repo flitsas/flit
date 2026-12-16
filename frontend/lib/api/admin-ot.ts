@@ -411,6 +411,7 @@ export function pedirDevolucionEstado(
   procedureId: string,
   observaciones: string,
   scope?: OtApiScope,
+  tenantId?: string,
 ): Promise<DevolucionEstadoResponse> {
   return apiFetch<DevolucionEstadoResponse>(
     `/api/v1/tramites/${procedureId}/devolucion-estado`,
@@ -418,6 +419,7 @@ export function pedirDevolucionEstado(
       method: "POST",
       body: { observaciones },
       query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+      headers: tenantId ? { "X-Tenant-Id": tenantId } : undefined,
     },
   );
 }
@@ -426,16 +428,30 @@ export function pedirDevolucionEstado(
  * HU #15125 — obtiene el detalle de la solicitud de devolución de estado activa (super admin).
  * 404 si el trámite no tiene solicitud pendiente.
  */
-export function fetchDevolucionEstadoDetalle(
+export async function fetchDevolucionEstadoDetalle(
   procedureId: string,
   scope?: OtApiScope,
+  tenantId?: string,
 ): Promise<DevolucionEstadoDetalle> {
-  return apiFetch<DevolucionEstadoDetalle>(
-    `/api/v1/tramites/${procedureId}/devolucion-estado`,
-    {
-      query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
-    },
-  );
+  // La API nombra los campos como el registro (requesterObservations, requestedByName, requestedAt).
+  const raw = await apiFetch<{
+    status: DevolucionEstadoDetalle["status"];
+    requesterObservations?: string | null;
+    observaciones?: string | null;
+    requestedByName?: string | null;
+    solicitadoPorNombre?: string | null;
+    requestedAt?: string | null;
+    solicitadoEn?: string | null;
+  }>(`/api/v1/tramites/${procedureId}/devolucion-estado`, {
+    query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    headers: tenantId ? { "X-Tenant-Id": tenantId } : undefined,
+  });
+  return {
+    status: raw.status,
+    observaciones: (raw.observaciones ?? raw.requesterObservations ?? "").trim(),
+    solicitadoPorNombre: raw.solicitadoPorNombre ?? raw.requestedByName ?? null,
+    solicitadoEn: raw.solicitadoEn ?? raw.requestedAt ?? null,
+  };
 }
 
 /**
@@ -447,6 +463,7 @@ export function decidirDevolucionEstado(
   decision: "aprobar" | "rechazar",
   observaciones: string,
   scope?: OtApiScope,
+  tenantId?: string,
 ): Promise<DevolucionEstadoDecision> {
   return apiFetch<DevolucionEstadoDecision>(
     `/api/v1/admin/tramites/${procedureId}/devolucion-estado/decision`,
@@ -454,6 +471,7 @@ export function decidirDevolucionEstado(
       method: "POST",
       body: { decision, observaciones },
       query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+      headers: tenantId ? { "X-Tenant-Id": tenantId } : undefined,
     },
   );
 }

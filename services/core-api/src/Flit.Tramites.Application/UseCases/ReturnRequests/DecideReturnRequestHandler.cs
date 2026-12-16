@@ -118,7 +118,7 @@ public sealed class DecideReturnRequestHandler(
 
                 await transitionRecorder.RecordAsync(new TramiteTransitionRecord(
                     command.TenantId, instance.Id, from, TramiteEstado.Entregado,
-                    command.DecisionObservations?.Trim(),
+                    FrasePaso(TramiteEstado.Entregado),
                     command.DecidedByUserId, now,
                     Metadata: JsonSerializer.Serialize(new { origin = "devolucion_superadmin" })), ct)
                     .ConfigureAwait(false);
@@ -150,13 +150,20 @@ public sealed class DecideReturnRequestHandler(
                     instance.Id,
                     command.TenantId,
                     TramiteEstado.Preasignacion,
-                    command.DecisionObservations?.Trim(),
+                    FrasePaso(TramiteEstado.Preasignacion),
                     command.DecidedByUserId,
                     Actor: TramiteActor.Ot), ct).ConfigureAwait(false);
 
                 if (!outcome.Success)
                     return (null, outcome.ErrorCode ?? "lifecycle_error",
                         outcome.ErrorDetail ?? "No se pudo realizar la transición de estado.");
+
+                // La transición cambia el estado. La placa sigue en el trámite y en el inventario
+                // hasta que se suelta aquí: vuelve a disponible y desaparece de la fila.
+                var liberada = outcome.Instance ?? instance;
+                liberada.Plate = null;
+                liberada.PlateAssignedAt = null;
+                await instanceRepo.ReleasePlateReservationAsync(instance.Id, now, ct).ConfigureAwait(false);
 
                 await instanceRepo.AddEventAsync(new ProcedureInstanceEvent
                 {
@@ -219,4 +226,12 @@ public sealed class DecideReturnRequestHandler(
             request.Status,
             newTramiteStatus), null, null);
     }
+
+    /// <summary>Frase del historial de estados, la misma de la demo: el resultado del paso, no las observaciones.</summary>
+    private static string FrasePaso(string estado) => estado switch
+    {
+        TramiteEstado.Entregado => "Resultado: el trámite pasó a Entregado.",
+        TramiteEstado.Preasignacion => "Resultado: el trámite pasó a Preasignación.",
+        _ => $"Resultado: el trámite pasó a {estado}.",
+    };
 }
