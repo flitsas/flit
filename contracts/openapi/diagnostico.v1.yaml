@@ -1665,8 +1665,8 @@ paths:
         consultadas, Personas con error, Documentos («TIPO ****1234» separados por «; »; los locatarios son solo los del RUNT: las
         personas históricas declaradas por el cliente no se pintan, HU #14582); SIMIT propietarios / SIMIT locatarios → las mismas más Comparendos y Valor total sumados de las
         personas, y en SIMIT locatarios además Detalle de comparendos del locatario («[TIPO-DOCUMENTO EN CLARO] Número: … | Fecha:
-        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido, Fuente principal, Sin
-        valor comercial (Sí/No); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
+        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido y Sin
+        valor comercial (Sí si Fasecolda no trae avalúo de ese vehículo, No si lo trae); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
         de vigencias no pagadas), HU #13864, y Estado del impuesto (VIGENTE, CON DEUDA, NO DISPONIBLE o vacío). Al final, siempre
         y vacías (sin fuente): Tipo de locatario, Normalización / saneamiento, N.º de serie, Licencia de tránsito de importación,
         Empresa transportadora, Tomador póliza RC y Análisis de saneamiento.
