@@ -86,6 +86,15 @@ public sealed class PlatformGrpcTests : IAsyncLifetime
     // ── AC1: metadata y deadline ─────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public void ElTopeDeMensaje_SuperaElDefaultDeGrpc_YCubreCertificadosKyverumGrandes()
+    {
+        // Default histórico de gRPC ~4 MB; un certificado real de Verify llegó a ~8 MB (FT1-0001237).
+        PlatformGrpcLimits.MaxMessageBytes.Should().Be(20 * 1024 * 1024);
+        PlatformGrpcLimits.MaxMessageBytes.Should().BeGreaterThan(8 * 1024 * 1024);
+        PlatformGrpcLimits.MaxMessageBytes.Should().BeGreaterThan(4 * 1024 * 1024);
+    }
+
+    [Fact]
     public async Task ElCliente_EnviaTokenEmpresaCorrelacionYTraceparent_ConDeadlineDe3s()
     {
         new PlatformGrpcClientOptions().Deadline.Should().Be(TimeSpan.FromSeconds(3), "es el plazo por defecto del SDK");
