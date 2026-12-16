@@ -133,6 +133,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IProcedureInstancePrendaRepository, ProcedureInstancePrendaRepository>();
         // HU #12571 (Feature #12565) — persistencia de solicitudes de revocatoria de trámite Aprobado.
         services.AddScoped<IProcedureRevocationRequestRepository, ProcedureRevocationRequestRepository>();
+        // HU #15120 — persistencia de solicitud de devolución de estado de un trámite.
+        services.AddScoped<IProcedureReturnRequestRepository, ProcedureReturnRequestRepository>();
         // HU #12572/#12576/#12579 (Feature #12565) — sink del sub-flujo de revocatoria: bitácora +
         // cola real de correo (ver XML doc de la clase).
         services.AddScoped<Flit.Tramites.Domain.Integration.IRevocationRequestNotifier,

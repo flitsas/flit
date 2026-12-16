@@ -11,6 +11,7 @@ using Flit.Modules.Quipux.Domain.Envios;
 using Flit.Modules.Quipux.Domain.Trazabilidad;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.RevocationRequests;
+using Flit.Tramites.Domain.ReturnRequests;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Flit.Platform.Sdk.IaConsumo;
 using Flit.Platform.Sdk.Messaging;
@@ -368,6 +369,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // Trámites — solicitudes de revocatoria de un trámite Aprobado (HU #12570/#12571, Feature #12565):
     // una fila por intento (attempt_number), ortogonal a TramiteEstado/TramiteStateMachine (ADR-0022).
     public DbSet<ProcedureRevocationRequest> ProcedureRevocationRequests => Set<ProcedureRevocationRequest>();
+
+    // Trámites — solicitud de devolución del estado de un trámite (HU #15120): una única fila
+    // por procedure_instance_id, para siempre; sin reintentos (distinto de revocatoria).
+    public DbSet<ProcedureReturnRequest> ProcedureReturnRequests => Set<ProcedureReturnRequest>();
 
     // Trámites — cola de despachos de correo por hito del sub-flujo de revocatoria (HU #12579,
     // Feature #12565, ADR-0046 Opción B extendido).
