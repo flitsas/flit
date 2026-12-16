@@ -75,7 +75,7 @@ public sealed class ProductAccessResolverTests
     }
 
     [Theory]
-    [InlineData("flotas")]
+    [InlineData("resoluciones")]
     [InlineData("")]
     [InlineData("TRAMITES")]
     public async Task ProductoDesconocido_SeNiega(string productCode)

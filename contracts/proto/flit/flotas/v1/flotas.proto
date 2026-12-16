@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package flit.flotas.v1;
+
+option csharp_namespace = "Flit.Flotas.Grpc.V1";
+
+// Contrato gRPC de core-flotas (ADR-0070, ADR-0102). En la fase F0 (esqueleto) Flotas aún no expone RPC: solo consumirá
+// señales de Comparendos, Impuestos, Consultas, Diagnóstico y Trámites. El archivo existe para que el CI del servicio
+// compile el proyecto Flit.Flotas.Grpc.Contracts; los RPC se agregan en las fases F2 y F5.

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Flit.Flotas.Api/Flit.Flotas.Api.csproj" />
+    <Project Path="src/Flit.Flotas.Grpc.Contracts/Flit.Flotas.Grpc.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Flit.Flotas.Tests/Flit.Flotas.Tests.csproj" />
+  </Folder>
+</Solution>

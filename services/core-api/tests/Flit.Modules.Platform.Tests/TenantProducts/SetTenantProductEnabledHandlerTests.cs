@@ -82,7 +82,7 @@ public sealed class SetTenantProductEnabledHandlerTests
     [Fact]
     public async Task ProductoInexistente_SeRechaza()
     {
-        var act = () => Handler().HandleAsync(new SetTenantProductEnabledCommand(TenantId, "flotas", true, null), AdminId, TestContext.Current.CancellationToken);
+        var act = () => Handler().HandleAsync(new SetTenantProductEnabledCommand(TenantId, "resoluciones", true, null), AdminId, TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<TenantProductException>()).Which.Code.Should().Be(TenantProductException.ProductNotFound);
     }

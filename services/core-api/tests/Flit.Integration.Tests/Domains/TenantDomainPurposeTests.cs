@@ -80,7 +80,7 @@ public sealed class TenantDomainPurposeTests(PostgresDatabaseFixture fixture) : 
 
     [PostgresTheory]
     [InlineData("plataforma", "ck_tenant_domains_purpose")]
-    [InlineData("flotas", "ck_tenant_domains_purpose_product")]
+    [InlineData("resoluciones", "ck_tenant_domains_purpose_product")]
     public async Task PropositoInvalido_ElMotorLoRechaza(string purpose, string constraint)
     {
         await SeedAsync();

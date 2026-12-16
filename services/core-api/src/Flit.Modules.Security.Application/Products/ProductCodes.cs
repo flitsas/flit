@@ -7,7 +7,7 @@ namespace Flit.Modules.Security.Application.Products;
 /// HU #12898 (B-00) — el código es el mismo en la carpeta del servicio, el host, el schema, el
 /// <c>aud</c> del token, los roles y la aplicación de Argo CD. Son <c>const</c> porque
 /// <c>DomainContext</c> usa <see cref="Plataforma"/> como valor por defecto de un parámetro
-/// (contrato §5), y ese valor tiene que ser constante. Resoluciones y Flotas quedan fuera de v1.
+/// (contrato §5), y ese valor tiene que ser constante. Resoluciones queda fuera de v1; Flotas se agregó después (ADR-0102).
 /// </remarks>
 public static class ProductCodes
 {
@@ -40,7 +40,13 @@ public static class ProductCodes
     /// </summary>
     public const string Iruc = "iruc";
 
+    /// <summary>
+    /// Flotas (ADR-0102): vehículos, vencimientos, activos y hoja de vida de la flota de una empresa. Su servicio es
+    /// <c>core-flotas</c> y su API va por <c>/api/v1/flotas/*</c>.
+    /// </summary>
+    public const string Flotas = "flotas";
+
     /// <summary>Todos los códigos: los de v1 en el orden del contrato §1 y, al final, los agregados después.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Plataforma, Tramites, Comparendos, Diagnostico, Caja, Impuestos, Iruc];
+        [Plataforma, Tramites, Comparendos, Diagnostico, Caja, Impuestos, Iruc, Flotas];
 }

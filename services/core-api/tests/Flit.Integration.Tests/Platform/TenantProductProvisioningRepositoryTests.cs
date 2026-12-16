@@ -62,7 +62,7 @@ public sealed class TenantProductProvisioningRepositoryTests(PostgresDatabaseFix
         var repo = new TenantProductProvisioningRepository(ctx);
 
         var act = () => repo.GuardarSiEsMasNuevoAsync(
-            new TenantProductProvisioning(Tenant, "flotas", "PENDIENTE", null, null, null, null, 1, Momento), ct);
+            new TenantProductProvisioning(Tenant, "resoluciones", "PENDIENTE", null, null, null, null, 1, Momento), ct);
 
         (await act.Should().ThrowAsync<TenantProductException>()).Which.Code.Should().Be(TenantProductException.ProductNotFound);
     }

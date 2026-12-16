@@ -127,4 +127,7 @@ public static class ServiceAudiences
 
     /// <summary>core-iruc (IRUC). Mismo código que <c>Platform:Auth:Audience</c> de ese servicio.</summary>
     public const string Iruc = "iruc";
+
+    /// <summary>core-flotas (Flotas, ADR-0102). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
+    public const string Flotas = "flotas";
 }
