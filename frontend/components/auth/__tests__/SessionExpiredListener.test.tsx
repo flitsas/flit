@@ -5,6 +5,8 @@ import { registerUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { SessionExpiredListener } from "../SessionExpiredListener";
 
 const push = vi.fn();
+const cerrarSesionHub = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/cerrar-sesion", () => ({ cerrarSesionHub }));
 const nav = vi.hoisted(() => ({ pathname: "/admin/companies" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
@@ -171,6 +173,7 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
 describe("SessionExpiredListener · cierre por inactividad (HU #14833)", () => {
   beforeEach(() => {
     push.mockClear();
+    cerrarSesionHub.mockClear();
     reauthenticate.mockReset();
     oidc.mockReturnValue(false);
     nav.pathname = "/admin/companies";
@@ -200,7 +203,8 @@ describe("SessionExpiredListener · cierre por inactividad (HU #14833)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.cookie).not.toContain("flit_token=sesion-vigente");
-    expect(push).toHaveBeenCalledWith("/login?returnUrl=%2Fadmin%2Fcompanies");
+    expect(cerrarSesionHub).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
     act(() => {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
     });
