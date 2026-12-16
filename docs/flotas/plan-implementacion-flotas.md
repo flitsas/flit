@@ -163,13 +163,26 @@ Decisiones del usuario:
     Recorre las empresas con flota, primero las placas nunca verificadas o con la verificación más vieja, en lotes con pausa; un fallo de una empresa no detiene
     a las demás; deja `flota.verificada_nocturna` en la auditoría (conteos, sin placas). Misma regla que la manual (`ServicioVerificacion`). Para encenderla:
     `UPDATE flotas.verificacion_programada SET habilitada = true;`.
-  - Verificado: `dotnet test` de core-flotas 118/118; core-comparendos 16/16 en las pruebas de gRPC con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
+  - **Alertas de vencimientos (hechas):** tabla `flotas.alertas_vencimientos` por empresa (hasta 5 correos de contacto, apagada por defecto) con `GET|PUT
+    /api/v1/flotas/alertas` (ver: `flotas.flota.ver`; guardar: `flotas.flota.gestionar`) y la pantalla `/alertas` de `frontend-flotas`. `TrabajadorAlertasVencimientos`
+    (sondeo de 5 min, desde las 7:00 de Bogotá, `Flotas__Alertas__HoraBogota`; `Flotas__Alertas__Trabajador=false` lo quita) reclama el día con un `UPDATE` condicionado y,
+    en la misma transacción, deja un trabajo `notificaciones.email.send` por correo (plantilla `flotas.vencimientos.resumen`, canal `flit_smtp`) con el resumen de
+    SOAT y revisiones vencidos o a 30 días o menos (hasta 30 placas, el resto contado). Sin nada que avisar marca el día y no envía. `FLOTAS_URL_FRONTEND` pone el enlace
+    a `/flota`. **Para desplegar:** el usuario del broker de `svc-flotas` necesita escribir en `flit.notificaciones`
+    (`deploy/rabbitmq/usuario-de-servicio.sh flotas <clave> notificaciones`, como Impuestos, gate G-8). Eventos por RabbitMQ (`flotas.vencimientos.proximos`,
+    `flotas.comparendo.atribuido`): sin consumidor, se dejan para cuando alguien los pida.
+  - **Enlaces cruzados (hechos en Impuestos y Comparendos):** `@flit/shell/EnlaceFlotas` muestra «Ver en Flotas» junto a la placa y lleva a `/activos/vehiculo/{placa}`. La URL sale
+    de `me/apps` del usuario (host de cada ambiente: DEV `dev.flotas.flitsas.online`, QA `qa.flotas.flitsas.online`, PDN `flotas.flitsas.com` vía `Suite:Hosts` de core-api, que
+    en PDN necesita el override del dominio `.com`); no se muestra si la empresa no tiene Flotas o está en «próximamente». Puesto en el detalle de la placa de Impuestos y en la
+    tarjeta «Vehículo» del detalle de Comparendos. Diagnóstico y Trámites: pendientes (el detalle de Diagnóstico trata un identificador que puede ser placa o VIN; Trámites
+    es de otro equipo).
+  - Verificado: `dotnet test` de core-flotas 121/121; core-comparendos 16/16 en las pruebas de gRPC con Postgres (mapeo de la respuesta del RUNT y de comparendos, verificación de punta a punta, 409,
     permisos y fuga entre empresas); `ServiceTokenAudienceTests` 34/34; `frontend-flotas` typecheck, lint y 19 pruebas.
 - **Pendiente de F5 (requiere al líder / otros equipos):**
   1. (Hecho) Servidor de `ListarComparendosPorPlacas` en core-comparendos.
   2. (Hecho) Impuestos: rpc por placa para `ImpuestoMora|ImpuestoCobro`; falta correr sus pruebas en CI.
   3. (Hecho, falta pantalla) Verificación nocturna: `TrabajadorVerificacionNocturna` (ADR-0059, in-process como pide el estándar; no usa flit-scheduler). Falta la
      pantalla SuperAdmin del catálogo `/admin/jobs` para editar `flotas.verificacion_programada`; hoy se enciende por SQL.
-  4. Eventos (`asyncapi/flotas-events.v1.yaml`: vencimientos próximos, comparendo atribuido) y alertas por core-notificaciones (scope ya está en `svc-flotas`).
-  5. Enlaces cruzados desde Trámites/Comparendos/Impuestos/Diagnóstico a la ficha de la placa (`/activos/vehiculo/{placa}`), y gRPC de Trámites/Diagnóstico.
-  6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS`, `FLOTAS_COMPARENDOS_ADDRESS` y `FLOTAS_IMPUESTOS_ADDRESS` (gRPC de impuestos: puerto 8089) en `flit-gitops` (ConfigMap) por ambiente.
+  4. (Hecho) Alertas por correo vía core-notificaciones. Eventos asyncapi: diferidos hasta que haya consumidor.
+  5. (Parcial) Enlaces cruzados hechos en Impuestos y Comparendos; faltan Diagnóstico y Trámites. gRPC de Trámites/Diagnóstico hacia Flotas: sin pedir.
+  6. Despliegue: variables `FLOTAS_CONSULTAS_ADDRESS`, `FLOTAS_COMPARENDOS_ADDRESS` y `FLOTAS_IMPUESTOS_ADDRESS` (gRPC de impuestos: puerto 8089), más `FLOTAS_URL_FRONTEND`, en `flit-gitops` (ConfigMap) por ambiente.

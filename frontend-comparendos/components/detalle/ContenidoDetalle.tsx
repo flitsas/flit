@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icono } from "@flit/ui/Icono";
+import { EnlaceFlotas } from "@flit/shell/EnlaceFlotas";
 import { Cargador, DataTable, EstadoVacio, InlineAlert, ListaDefinicion, Modal, Pestanas, Placa, type ItemDefinicion } from "@flit/ui";
 import { BarraSecciones, type SeccionBarra } from "@/components/detalle/BarraSecciones";
 import { Estado } from "@/components/detalle/EstadoTexto";
@@ -588,6 +589,7 @@ function TarjetasContexto({ d, soloLectura, onIr, onPestana }: { d: Detalle; sol
     >
       <TarjetaContexto titulo="Vehículo" accion="Ver los datos completos" onIr={() => onPestana("datos")}>
         {d.placa ? <Placa placa={d.placa} className="self-start" /> : <span className="text-muted-foreground">Sin placa</span>}
+        {d.placa ? <EnlaceFlotas placa={d.placa} className="self-start text-xs font-semibold underline underline-offset-2" /> : null}
         {tipoVehiculo && <span className="text-muted-foreground">{tipoVehiculo}</span>}
       </TarjetaContexto>
       <TarjetaContexto titulo="Organismo de tránsito" accion="Ver las fuentes" onIr={() => onPestana("fuentes")}>

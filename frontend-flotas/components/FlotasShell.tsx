@@ -21,6 +21,7 @@ export const NAV: NavCatalog = {
   ],
   items: [
     { key: "flota", label: "Flota", href: "/flota", section: "flota", icon: iconoComo("placa"), permission: "flotas.flota.ver" },
+    { key: "alertas", label: "Alertas de vencimientos", href: "/alertas", section: "flota", icon: iconoComo("alerta"), permission: "flotas.flota.ver" },
     { key: "activos", label: "Riesgo de activos", href: "/activos", section: "activos", icon: iconoComo("escudo"), permission: "flotas.activos.ver" },
     { key: "siniestros", label: "Siniestros", href: "/activos/siniestros", section: "activos", icon: iconoComo("alerta"), permission: "flotas.activos.ver" },
     { key: "mantenimientos", label: "Mantenimientos", href: "/activos/mantenimientos", section: "activos", icon: iconoComo("ajustes"), permission: "flotas.activos.ver" },

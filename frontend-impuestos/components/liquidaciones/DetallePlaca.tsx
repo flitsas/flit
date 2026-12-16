@@ -3,6 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { EnlaceFlotas } from "@flit/shell/EnlaceFlotas";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
@@ -140,11 +141,16 @@ export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeD
   const enfoque = enfocada ? (items.find((e) => e.id === enfocada) ?? items.find((e) => e.itemId === enfocada)) : undefined;
   const abiertaPorDefecto = enfoque?.id ?? ultima?.id ?? null;
 
-  const accion = puedeLiquidar && ultima ? (
-    <Button size="sm" onClick={() => void liquidar()} cargando={enviando}>
-      {conDeuda ? "Verificar pago" : "Liquidar ahora"}
-    </Button>
-  ) : null;
+  const accion = (
+    <>
+      <EnlaceFlotas placa={placa} className={ENLACE_ACCION_CLS} />
+      {puedeLiquidar && ultima ? (
+        <Button size="sm" onClick={() => void liquidar()} cargando={enviando}>
+          {conDeuda ? "Verificar pago" : "Liquidar ahora"}
+        </Button>
+      ) : null}
+    </>
+  );
 
   return (
     <div className="flex flex-col gap-4">
