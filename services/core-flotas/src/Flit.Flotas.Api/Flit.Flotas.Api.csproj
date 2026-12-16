@@ -15,6 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\core-api\src\Flit.Platform.Sdk\Flit.Platform.Sdk.csproj" />
     <ProjectReference Include="..\Flit.Flotas.Grpc.Contracts\Flit.Flotas.Grpc.Contracts.csproj" />
+    <!-- Suscripción por petición (ObtenerProductosHabilitados de Identidad). -->
+    <ProjectReference Include="..\..\..\core-identity\src\Flit.Identidad.Grpc.Contracts\Flit.Identidad.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

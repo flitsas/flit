@@ -84,6 +84,7 @@ class CdFlotas(unittest.TestCase):
         self.assertIn("core-flotas|frontend-flotas", script_gitops)
         self.assertIn("Flit.Platform.Sdk", _texto(DOCKERFILE_API))
         self.assertIn("Flit.Platform.Grpc.Contracts", _texto(DOCKERFILE_API))
+        self.assertIn("Flit.Identidad.Grpc.Contracts", _texto(DOCKERFILE_API))
 
     def test_puertos_documentados_y_unicos(self):
         texto = _texto(PUERTOS)

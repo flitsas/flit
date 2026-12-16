@@ -1,6 +1,7 @@
 using Flit.Api.Telemetry;
 using Flit.Flotas.Api;
 using Flit.Flotas.Api.Persistence;
+using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
 using Flit.Platform.Sdk.Grpc;
 using Flit.Platform.Sdk.Messaging;
@@ -16,6 +17,9 @@ namespace Flit.Flotas.Api;
 /// </summary>
 public static class Program
 {
+    /// <summary>Prefijo de toda la API de negocio de Flotas; el gateway enruta <c>/api/v1/flotas/*</c> a este servicio.</summary>
+    public const string Prefijo = "/api/v1/flotas";
+
     public static async Task Main(string[] args)
     {
         var app = Build(args);
@@ -43,6 +47,7 @@ public static class Program
         builder.Services.AddAuthorization();
         builder.Services.AddFlitGrpcServer();
         builder.Services.AddFlitOutbox<FlotasDb>(builder.Configuration);
+        builder.Services.AddSuscripcionFlotas(builder.Configuration);
 
         // h2c necesita un endpoint solo HTTP/2: se vuelven a declarar las URLs del REST (Kestrel ignora ASPNETCORE_URLS
         // cuando se declaran endpoints por código) y se suma el del gRPC.
@@ -65,6 +70,7 @@ public static class Program
         app.UseFlitCorrelationId();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseGuardSuscripcion(Prefijo);
 
         app.MapGet("/health", () => Results.Ok(new { status = "alive" })).AllowAnonymous();
         app.MapGet("/health/ready", async (FlotasDb db, CancellationToken ct) =>
@@ -72,6 +78,11 @@ public static class Program
             && !(await db.Database.GetPendingMigrationsAsync(ct).ConfigureAwait(false)).Any()
                 ? Results.Ok(new { status = "ready" })
                 : Results.Json(new { status = "not_ready" }, statusCode: StatusCodes.Status503ServiceUnavailable)).AllowAnonymous();
+
+        // API de negocio: autenticada y detrás del guard de suscripción. F0 solo expone el estado del producto; Flota, Activos,
+        // Contratos, Conductores y PESV se montan aquí en las fases F1 a F4 (docs/flotas/plan-implementacion-flotas.md).
+        var api = app.MapGroup(Prefijo).RequireAuthorization();
+        api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F0" }));
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

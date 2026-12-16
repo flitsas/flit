@@ -809,6 +809,8 @@ services:
       # Sin valor por defecto y sin «:?».
       Platform__Messaging__ConnectionString: ${RABBITMQ_URL_FLOTAS:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Guard de suscripción: Identidad por gRPC. Vacía = ninguna compañía tiene Flotas (fail-closed).
+      Flotas__Identidad__Address: ${FLOTAS_IDENTIDAD_ADDRESS:-http://core-identity:8083}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:${CORE_FLOTAS_PORT:-4038}/health/ready"]
       interval: 30s

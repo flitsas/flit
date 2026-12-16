@@ -12,6 +12,7 @@ COPY core-api/Directory.Build.props core-api/Directory.Packages.props /services/
 COPY core-api/src/Flit.Platform.Sdk/ /services/core-api/src/Flit.Platform.Sdk/
 COPY core-identity/Directory.Build.props core-identity/Directory.Packages.props /services/core-identity/
 COPY core-identity/src/Flit.Platform.Grpc.Contracts/ /services/core-identity/src/Flit.Platform.Grpc.Contracts/
+COPY core-identity/src/Flit.Identidad.Grpc.Contracts/ /services/core-identity/src/Flit.Identidad.Grpc.Contracts/
 COPY --from=contracts . /contracts/proto/
 COPY core-flotas/src/ ./src/
 RUN dotnet publish src/Flit.Flotas.Api/Flit.Flotas.Api.csproj \

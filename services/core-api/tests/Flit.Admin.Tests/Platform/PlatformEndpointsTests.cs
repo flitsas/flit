@@ -70,7 +70,7 @@ public sealed class PlatformEndpointsTests : IClassFixture<WebApplicationFactory
         Use(_client, "SuperAdmin", Guid.NewGuid());
 
         // BLOQ-1 (a, HU #14694): `impuestos` nace inactivo en el catálogo; no sale hasta activarlo en el ambiente.
-        (await GetAppCodesAsync(_client)).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "iruc", "resoluciones");
+        (await GetAppCodesAsync(_client)).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "iruc", "flotas");
     }
 
     // ── HU #12967: el Admin de Compañía entra a todo producto encendido ──────────────

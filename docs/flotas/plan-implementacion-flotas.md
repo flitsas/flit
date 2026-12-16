@@ -69,3 +69,16 @@ Decisiones del usuario:
 - `pnpm --filter frontend-flotas test` y `lint`; prueba de independencia entre frontends.
 - `docker build -f services/core-flotas/Dockerfile --build-context contracts=contracts/proto services` (`--platform linux/amd64` en Apple Silicon); sin configuración el contenedor debe fallar nombrando las variables.
 - E2E local con compose (perfil `flotas`): login desde el hub, tarjeta del producto, 403 `PRODUCT_NOT_ENABLED` sin suscripción, alta de placas, carga de vencimientos, ficha con señales de comparendos.
+
+## Estado de la implementación
+
+- **F0 (2026-12-16) — hecha en la rama `feature/suite-flotas-jcopete-20261215`:** `core-flotas` (plantilla + guard de suscripción por Identidad,
+  `GET /api/v1/flotas/estado`), `frontend-flotas` (shell, login por el hub, proxy, 403, inicio), producto `flotas` y rol `admin_flotas`
+  (DDL 222 + migración `20261216120000_Flotas_AdminProducto`), cliente `svc-flotas`, ruta y cluster del gateway, compose, `.env.prod.example`,
+  CD (`build-core-flotas`, `build-frontend-flotas`, `deploy-gitops`), validación de despliegue, nginx de ejemplo, exchange `flit.flotas`,
+  tarjeta en el hub y `docs/suite/handoff-vps-flotas.md`. Todo tras bandera (`Suite:Hosts:ComingSoon`).
+- **Pendiente de F0 con el líder / otros repos:** confirmar puertos; `flit-gitops` (ConfigMap, SealedSecret, app de Argo); base y usuario
+  de broker por ambiente; host y certificado; modelo C4 en `docs/arquitectura`.
+- Verificado: `dotnet test` de core-flotas (12/12 con Postgres), `ProductCodesTests` y `Flit.Modules.Platform.Tests`, integración de catálogo de
+  productos (37/37), `frontend-flotas` (typecheck, lint, test, build), pruebas de despliegue. No se pudieron correr localmente las
+  `Flit.Admin.Tests` de plataforma (requieren la base del entorno).
