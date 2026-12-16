@@ -242,6 +242,20 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         registro.GetProperty("id").GetGuid().Should().Be(apertura.Id);
         registro.GetProperty("desaparicionMasivaPendiente").GetBoolean().Should().BeTrue();
         registro.GetProperty("revisionAusenciasAbierta").GetBoolean().Should().BeTrue();
+        registro.GetProperty("ausentes").GetInt32().Should().Be(5);
+
+        var rutaDetalle = $"{Base}/admin/log-migracion/{apertura.Id}/ausencias";
+        using var detalleDenegado = await gestora.GetAsync(rutaDetalle, ct);
+        detalleDenegado.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var detalle = await admin.GetFromJsonAsync<JsonElement>(rutaDetalle, ct);
+        detalle.GetProperty("total").GetInt32().Should().Be(5);
+        var retenidos = apertura.ComparendosEnRevisionPorAusencia!;
+        var esperados = await api.EnDbAsync(db => db.Comparendos.Where(c => retenidos.Contains(c.Id))
+            .OrderBy(c => c.NumeroNormalizado).Select(c => new { c.Numero, c.Placa, c.ValorTotal }).ToListAsync());
+        detalle.GetProperty("items").EnumerateArray()
+            .Select(i => new { Numero = i.GetProperty("numero").GetString()!, Placa = i.GetProperty("placa").GetString(),
+                ValorTotal = i.GetProperty("valor").ValueKind == JsonValueKind.Null ? (decimal?)null : i.GetProperty("valor").GetDecimal() })
+            .Should().Equal(esperados);
         using var aprobada = await admin.PostAsync(ruta, null, ct);
         aprobada.StatusCode.Should().Be(HttpStatusCode.NoContent);
         using var repetida = await admin.PostAsync(ruta, null, ct);
@@ -261,6 +275,8 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
         (await api.EnDbAsync(db => db.PortalEnlaces.AnyAsync(p => p.Id == enlace && p.RevocadoEn != null))).Should().BeTrue();
         (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.Id == apertura.Id).Select(l => l.ComparendosEnRevisionPorAusencia).SingleAsync())).Should().BeNull();
+        using var detalleResuelto = await admin.GetAsync(rutaDetalle, ct);
+        detalleResuelto.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]

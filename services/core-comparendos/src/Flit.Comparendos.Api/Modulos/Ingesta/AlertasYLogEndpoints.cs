@@ -27,7 +27,14 @@ public static class AlertasYLogEndpoints
 
     public sealed record LogDto(Guid Id, Guid CicloId, Guid EmpresaId, string? Empresa, string Canal, string? Clave, string? Municipio, DateTimeOffset InicioEn,
         int Obtenidas, int Nuevas, int Actualizadas, int SinCambios, int DuplicadasOtraFuente, int Inactivadas, int Reactivadas, int DpFavorableAutomatico,
-        string Resultado, string? MensajeError, bool DesaparicionMasivaPendiente, bool RevisionAusenciasAbierta, bool AusenciasMasivasAceptadas);
+        string Resultado, string? MensajeError, bool DesaparicionMasivaPendiente, bool RevisionAusenciasAbierta, bool AusenciasMasivasAceptadas, int Ausentes);
+
+    public sealed record AusenteDto(string Numero, string? Placa, decimal? Valor);
+
+    /// <param name="Total">Comparendos retenidos al abrir la revisión; <paramref name="Items"/> trae como máximo los primeros 50.</param>
+    public sealed record AusenciasDto(int Total, IReadOnlyList<AusenteDto> Items);
+
+    private const int MaximoAusentesEnDetalle = 50;
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -39,6 +46,7 @@ public static class AlertasYLogEndpoints
         g.MapPatch("/alertas/destinatarios/{id:guid}", CambiarDestinatario);
         g.MapGet("/log-migracion", ListarLog);
         g.MapGet("/log-migracion/excel", ExportarLog);
+        g.MapGet("/log-migracion/{id:guid}/ausencias", ListarAusencias);
         g.MapPost("/log-migracion/{id:guid}/aceptar-ausencias", AceptarAusencias);
     }
 
@@ -109,6 +117,20 @@ public static class AlertasYLogEndpoints
         return Results.Ok(Dto(d));
     }
 
+    private static async Task<IResult> ListarAusencias(Guid id, ComparendosDb db, CancellationToken ct)
+    {
+        var log = await db.LogMigracion.AsNoTracking().Where(l => l.Id == id)
+            .Select(l => new { l.TenantId, l.ComparendosEnRevisionPorAusencia }).SingleOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("La consulta");
+        var ids = log.ComparendosEnRevisionPorAusencia
+            ?? throw ReglaException.Conflicto("REVISION_AUSENCIAS_NO_VIGENTE", "La consulta ya no tiene una revisión de ausencias vigente.");
+        var items = await db.Comparendos.AsNoTracking()
+            .Where(c => c.TenantId == log.TenantId && ids.Contains(c.Id))
+            .OrderBy(c => c.NumeroNormalizado).Take(MaximoAusentesEnDetalle)
+            .Select(c => new AusenteDto(c.Numero, c.Placa, c.ValorTotal)).ToListAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new AusenciasDto(ids.Length, items));
+    }
+
     private static async Task<IResult> AceptarAusencias(Guid id, ComparendosDb db, IServiceScopeFactory scopes, CancellationToken ct)
     {
         var objetivo = await db.LogMigracion.AsNoTracking().Where(l => l.Id == id)
@@ -171,7 +193,7 @@ public static class AlertasYLogEndpoints
             return new LogDto(l.Id, l.CicloId, l.TenantId, empresas.GetValueOrDefault(l.TenantId), l.Canal.ToString(), l.Clave, l.MunicipioCodigo, l.InicioEn,
                 l.CantidadObtenidas, l.CantidadNuevas, l.CantidadActualizadas, l.CantidadSinCambios, l.CantidadDuplicadasOtraFuente, l.CantidadInactivadas,
                 l.CantidadReactivadas, l.CantidadDpFavorableAutomatico, l.Resultado.ToString(), l.MensajeError,
-                l.DesaparicionMasivaPendiente, f.RevisionAbierta, l.AusenciasMasivasAceptadas);
+                l.DesaparicionMasivaPendiente, f.RevisionAbierta, l.AusenciasMasivasAceptadas, l.ComparendosEnRevisionPorAusencia?.Length ?? 0);
         }).ToList();
     }
 
