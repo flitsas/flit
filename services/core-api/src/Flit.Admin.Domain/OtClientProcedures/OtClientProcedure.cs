@@ -185,6 +185,12 @@ public sealed record OtClientProcedure
     public string? RevocationRequestStatus { get; init; }
 
     /// <summary>
+    /// HU #15120 — estado de la única solicitud de devolución del trámite
+    /// (<c>pendiente</c>, <c>aprobada</c> o <c>rechazada</c>). Null si nunca se pidió.
+    /// </summary>
+    public string? DevolucionEstadoStatus { get; init; }
+
+    /// <summary>
     /// Feature #12565 — decisión ('aprobada' | 'rechazada') del intento de revocatoria MÁS RECIENTE,
     /// para el detalle del trámite (no la bandeja): sin esto, tras decidir, el trámite no dejaba rastro
     /// de qué se decidió ni por qué. <c>null</c> si nunca se decidió una (nunca se solicitó, o la

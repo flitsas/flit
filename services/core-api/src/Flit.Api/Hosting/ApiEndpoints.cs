@@ -153,6 +153,7 @@ internal static class ApiEndpoints
         app.MapTramitesFirmaPosteriorEndpoints();
         app.MapTramitesAttachmentEndpoints();
         app.MapTramitesRevocationRequestEndpoints(); // HU #12572 (Feature #12565) — solicitud de revocatoria de trámite Aprobado
+        app.MapReturnRequestEndpoints(); // HU #15121–#15123 (Feature "devolver estado") — devolución de estado
         app.MapTramitesOcrEndpoints();
         app.MapTramitesParticipantEndpoints();
         app.MapTramitesBiometricaEndpoints();

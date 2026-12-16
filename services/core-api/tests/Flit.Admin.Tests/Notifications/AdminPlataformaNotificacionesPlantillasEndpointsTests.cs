@@ -82,7 +82,7 @@ public sealed class AdminPlataformaNotificacionesPlantillasEndpointsTests
         body.Should().NotBeNull();
         // HU #14790 — se suma «identidad.aviso-vencimiento-mandatario» (aviso diario al mandatario).
         // Épica #14775 (HU 2.2) — se suma «tramites.muro-mensaje» (nuevo mensaje en el muro OT ↔ SuperAdmin).
-        body!.Items.Should().HaveCount(17);
+        body!.Items.Should().HaveCount(18);
         body.Items.Select(i => i.Id).Should().OnlyHaveUniqueItems();
         body.Items.Should().Contain(i =>
             i.Id == "tramites.muro-mensaje" && i.Module == "Tramites" && i.Triggers.Contains("ProcedureMessagePublished"));
@@ -112,6 +112,11 @@ public sealed class AdminPlataformaNotificacionesPlantillasEndpointsTests
             && i.Module == "Tramites"
             && i.Triggers.Contains("PlateAssigned"));
         // HU12579 (Feature #12565) — plantillas de notificación del sub-flujo de revocatoria.
+        body.Items.Should().Contain(i =>
+            i.Id == "tramites.devolucion-solicitada"
+            && i.Name == "Devolución de estado solicitada"
+            && i.Module == "Tramites"
+            && i.Triggers.Contains("ReturnRequestSolicitada"));
         body.Items.Should().Contain(i =>
             i.Id == "tramites.revocatoria-solicitada"
             && i.Module == "Tramites"

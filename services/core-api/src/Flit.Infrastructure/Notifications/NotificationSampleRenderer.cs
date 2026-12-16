@@ -72,6 +72,8 @@ public static class NotificationSampleRenderer
             // Épica #14775 (HU 2.2) — aviso del muro. Hacia OT y Super Admin sale como plataforma (tema FLIT); HU #15075:
             // hacia la empresa gestora sale con su marca, así que la muestra aplica el tema recibido y, con marca, usa
             // el caso del gestor (el organismo le escribe en el hilo Gestor ↔ Organismo).
+            ReturnRequestNotificationEnqueuer.TemplateKey =>
+                ReturnRequestEmailComposer.ComposeSample(baseUrl),
             Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.TemplateId =>
                 Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.Compose(
                     effectiveTheme is { IsBrand: true } ? MuroMensajeSampleGestor : MuroMensajeSamplePlataforma,
