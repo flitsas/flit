@@ -420,6 +420,8 @@ public sealed class RequestTenantResolverTests
             ("/api/v1/tramites/revocation-requests", TenantEnforcementMiddleware.RouteMatch.Exact),
             // Épica #13216 (HU #13374, AC5) — lote de descarga masiva: el tenant del Gestor sale del JWT.
             ("/api/v1/tramites/consolidados", TenantEnforcementMiddleware.RouteMatch.Prefix),
+            // HU #14910 — cambio masivo asignado → entregado: el tenant sale del JWT (vista-previa, lotes, items, reintentar).
+            ("/api/v1/tramites/envio-ot-masivo", TenantEnforcementMiddleware.RouteMatch.Prefix),
         });
         routes.Should().OnlyContain(r =>
             r.Path.StartsWith(TenantEnforcementMiddleware.RuntimeRoutePrefix + "/", StringComparison.Ordinal)
