@@ -35,6 +35,8 @@ public sealed class Contadores
     public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
     public bool DesaparicionMasivaPendiente { get; set; }
     public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    /// <summary>Si la consulta aplica una revisión aceptada: los únicos comparendos que puede marcar ausentes.</summary>
+    public IReadOnlySet<Guid>? AusenciasAutorizadas { get; set; }
 }
 
 /// <summary>
@@ -127,7 +129,11 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
 
         if (puedeMarcarAusencias && !contadores.DesaparicionMasivaPendiente)
+        {
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
+            // Los ausentes que no estaban en la revisión aceptada abren otra: esta consulta no acredita que ya no estén.
+            contadores.DesaparicionMasivaPendiente = contadores.ComparendosEnRevisionPorAusencia is not null;
+        }
 
         return contadores;
     }
@@ -222,21 +228,38 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         Contadores contadores, CancellationToken ct)
     {
         var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
-        if (anteriores.Length < UmbralDesaparicionMasiva)
-            return;
-
+        // Antes del umbral: una revisión abierta sigue reteniendo aunque ya queden pocos.
         var revision = await db.LogMigracion.SingleOrDefaultAsync(l => l.ComparendosEnRevisionPorAusencia != null
             && l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.RevisionProveedor == clave.RevisionProveedor
             && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
             && l.MunicipioCodigo == clave.MunicipioCodigo, ct).ConfigureAwait(false);
         if (revision is not null)
         {
-            if (revision.AusenciasMasivasAceptadas || revision.ComparendosEnRevisionPorAusencia!.Any(vistos.Contains))
+            var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
+            var retenidos = revision.ComparendosEnRevisionPorAusencia!.Where(ausentes.Contains).ToArray();
+            if (retenidos.Length > 0)
+            {
+                if (!revision.AusenciasMasivasAceptadas)
+                {
+                    // Los que reaparecen salen de la revisión; los demás esperan la aceptación.
+                    if (retenidos.Length != revision.ComparendosEnRevisionPorAusencia!.Length)
+                        revision.ComparendosEnRevisionPorAusencia = retenidos;
+                    contadores.DesaparicionMasivaPendiente = true;
+                    return;
+                }
+
                 revision.ComparendosEnRevisionPorAusencia = null;
-            else
-                contadores.DesaparicionMasivaPendiente = true;
+                contadores.AusenciasAutorizadas = retenidos.ToHashSet();
+                ausentes.ExceptWith(retenidos);
+                if (ausentes.Count > 0)
+                    contadores.ComparendosEnRevisionPorAusencia = [.. ausentes];
+                return;
+            }
+
+            revision.ComparendosEnRevisionPorAusencia = null;
         }
-        else if (!anteriores.Any(vistos.Contains))
+
+        if (anteriores.Length >= UmbralDesaparicionMasiva && !anteriores.Any(vistos.Contains))
         {
             contadores.DesaparicionMasivaPendiente = true;
             contadores.ComparendosEnRevisionPorAusencia = anteriores;
@@ -443,7 +466,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         foreach (var foto in ausentes)
         {
             var c = comparendos[foto.ComparendoId];
-            if (presentes.Contains(c.NumeroNormalizado))
+            if (presentes.Contains(c.NumeroNormalizado) || contadores.AusenciasAutorizadas?.Contains(c.Id) == false)
                 continue;
 
             foto.Presente = false;

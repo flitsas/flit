@@ -195,7 +195,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
-    public async Task DesaparicionMasiva_SoloReaparicionDelGrupoOriginalDesbloquea()
+    public async Task DesaparicionMasiva_ReaparicionParcialMantieneElRestoEnRevision()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         const string numero = "FH-41002";
@@ -209,14 +209,92 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         repetida.DesaparicionMasivaPendiente.Should().BeTrue("repetir un comparendo nuevo no recupera ninguno del grupo original");
         repetida.ComparendosEnRevisionPorAusencia.Should().BeNull("la revisión ya está abierta en el primer log");
 
-        Presente(e.Nit, "FH-42000");
-        var recuperada = await CicloConLogAsync(e);
+        Responder(e, "FH-41003", "FH-42000");
+        var parcial = await CicloConLogAsync(e);
+        parcial.DesaparicionMasivaPendiente.Should().BeTrue();
+        parcial.CantidadInactivadas.Should().Be(0);
+        (await EnRevisionAsync(apertura.Id)).Should().HaveCount(4);
+        (await ComparendoAsync(e)).Activo.Should().BeTrue();
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
 
-        recuperada.DesaparicionMasivaPendiente.Should().BeFalse();
-        recuperada.CantidadInactivadas.Should().Be(5);
-        (await api.EnDbAsync(db => db.LogMigracion.Where(l => l.Id == apertura.Id).Select(l => l.ComparendosEnRevisionPorAusencia).SingleAsync())).Should().BeNull();
-        (await ComparendoAsync(e)).Activo.Should().BeFalse();
-        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        Responder(e, "FH-41003", "FH-42000", "FH-42001", "FH-42002");
+        (await CicloConLogAsync(e)).CantidadInactivadas.Should().Be(0, "quedar por debajo del umbral no libera la revisión");
+        (await EnRevisionAsync(apertura.Id)).Should().HaveCount(2);
+
+        Responder(e, "FH-41003", numero, "FH-42000", "FH-42001", "FH-42002", "FH-42003");
+        var completa = await CicloConLogAsync(e);
+        completa.DesaparicionMasivaPendiente.Should().BeFalse();
+        completa.CantidadInactivadas.Should().Be(0);
+        (await EnRevisionAsync(apertura.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DesaparicionMasiva_AceptarSoloAutorizaLosQueEstabanEnLaRevision()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41007";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+
+        Presente(e.Nit, "FH-41008");
+        var apertura = await CicloConLogAsync(e);
+        await AceptarAsync(apertura.Id);
+
+        Ausente(e.Nit);
+        var aplicada = await CicloConLogAsync(e);
+        aplicada.CantidadInactivadas.Should().Be(5);
+        aplicada.DesaparicionMasivaPendiente.Should().BeTrue("queda un ausente que nadie ha revisado");
+        aplicada.ComparendosEnRevisionPorAusencia.Should().HaveCount(1);
+        (await EnRevisionAsync(apertura.Id)).Should().BeNull();
+        (await ActivoAsync(e, "FH-41008")).Should().BeTrue();
+
+        (await CicloConLogAsync(e)).CantidadInactivadas.Should().Be(0, "tampoco se inactiva en la corrida siguiente");
+        (await ActivoAsync(e, "FH-41008")).Should().BeTrue();
+
+        await AceptarAsync(aplicada.Id);
+        var final = await CicloConLogAsync(e);
+        final.CantidadInactivadas.Should().Be(1);
+        final.DesaparicionMasivaPendiente.Should().BeFalse();
+        (await ActivoAsync(e, "FH-41008")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DesaparicionMasiva_AceptadoQueReapareceNoSeInactiva()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string numero = "FH-41009";
+        var e = await PrepararAsync(numero);
+        await AgregarPresentesAsync(e, 4, numero);
+
+        Ausente(e.Nit);
+        var apertura = await CicloConLogAsync(e);
+        await AceptarAsync(apertura.Id);
+
+        Responder(e, numero);
+        var aplicada = await CicloConLogAsync(e);
+        aplicada.CantidadInactivadas.Should().Be(4);
+        aplicada.DesaparicionMasivaPendiente.Should().BeFalse();
+        (await ActivoAsync(e, numero)).Should().BeTrue();
+        (await EnRevisionAsync(apertura.Id)).Should().BeNull();
+    }
+
+    private void Responder(Escenario e, params string[] numeros)
+    {
+        var items = numeros.Select(n => Item(n)).ToList();
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Exitosa(items);
+    }
+
+    private Task<Guid[]?> EnRevisionAsync(Guid logId) =>
+        api.EnDbAsync(db => db.LogMigracion.Where(l => l.Id == logId).Select(l => l.ComparendosEnRevisionPorAusencia).SingleAsync());
+
+    private Task<bool> ActivoAsync(Escenario e, string numero) =>
+        api.EnDbAsync(db => db.Comparendos.Where(c => c.TenantId == e.Empresa && c.Numero == numero).Select(c => c.Activo).SingleAsync());
+
+    private async Task AceptarAsync(Guid logId)
+    {
+        using var admin = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+        using var respuesta = await admin.PostAsync($"{Base}/admin/log-migracion/{logId}/aceptar-ausencias", null, TestContext.Current.CancellationToken);
+        respuesta.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]
