@@ -701,7 +701,10 @@ export interface ProcedureInstanceEvent {
   | 'identidad_ayuda_solicitada'
   | 'solicitud_operaciones_creada'
   | 'solicitud_superadmin_aprobada'
-  | 'solicitud_superadmin_rechazada';
+  | 'solicitud_superadmin_rechazada'
+  | 'devolucion_estado_solicitada'
+  | 'devolucion_estado_aprobada'
+  | 'devolucion_estado_rechazada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin
