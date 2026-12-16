@@ -47,8 +47,8 @@ internal sealed partial class ProveedorImpuesto(
     private const string MensajeNoConfirmado = "El impuesto no quedó confirmado.";
 
     /// <summary>
-    /// Mensaje propio de cada rechazo del scraper (ajuste 2026-12-09). La clave que no esté aquí ni en las de arriba conserva
-    /// <see cref="MensajeNoConfirmado"/>.
+    /// Mensaje propio de cada rechazo del scraper (ajuste 2026-12-09 y épica 15107). La frase es la de Impuestos.
+    /// La clave que no esté aquí ni en las de arriba conserva <see cref="MensajeNoConfirmado"/>.
     /// </summary>
     private static readonly Dictionary<string, string> MensajesPorClave = new(StringComparer.Ordinal)
     {
@@ -59,6 +59,12 @@ internal sealed partial class ProveedorImpuesto(
         ["impuesto_no_confirmado_tiempo"] =
             "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
         ["impuesto_solicitud_invalida"] = "Los datos enviados para esta placa no son válidos.",
+        ["impuesto_portal_fallo"] = "El portal del departamento falló al responder. Puedes relanzar la placa.",
+        ["impuesto_portal_cambio"] = "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.",
+        ["impuesto_portal_tiempo"] = "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
+        ["impuesto_portal_acceso"] = "No se pudo ingresar al portal. Lo resuelve operación.",
+        ["impuesto_placa_no_inscrita"] =
+            "La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.",
     };
 
     private static readonly Regex ArchivoId = ArchivoIdRegex();

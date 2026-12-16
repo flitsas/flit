@@ -124,7 +124,8 @@ public sealed class RelanzarItemTests
         intentos[0].GetProperty("numero").GetInt32().Should().Be(1);
         intentos[0].GetProperty("estado").GetString().Should().Be(Codigo(estado));
         intentos[0].GetProperty("errorCodigo").GetString().Should().Be(codigo ?? "CODIGO_PREVIO");
-        intentos[0].GetProperty("errorMensaje").GetString().Should().Be(mensaje ?? "Mensaje previo.");
+        intentos[0].GetProperty("errorMensaje").GetString().Should().Be(
+            FraseErrorPlaca.Visible(codigo ?? "CODIGO_PREVIO", null, null, mensaje ?? "Mensaje previo.", null));
         intentos[0].GetProperty("totalAPagar").GetDecimal().Should().Be(1234.5m);
         intentos[0].GetProperty("relanzadoPor").GetString().Should().Be("operador@empresa.test");
         intentos[0].TryGetProperty("registradoEn", out var registrado).Should().BeTrue();

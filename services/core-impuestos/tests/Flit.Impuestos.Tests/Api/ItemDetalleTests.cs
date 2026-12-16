@@ -192,7 +192,7 @@ public sealed class ItemDetalleTests
         d.GetProperty("estado").GetString().Should().Be("ERROR");
         d.GetProperty("errorCodigo").GetString().Should().Be("portal_unavailable");
         d.GetProperty("errorClase").ValueKind.Should().Be(JsonValueKind.String);
-        d.GetProperty("errorMensaje").GetString().Should().Be("El portal no responde");
+        d.GetProperty("errorMensaje").GetString().Should().Be(FraseErrorPlaca.Respaldo);
         d.GetProperty("resultado").GetProperty("error").GetProperty("code").GetString().Should().Be("portal_unavailable");
         d.GetProperty("periodos").GetArrayLength().Should().Be(0);
     }

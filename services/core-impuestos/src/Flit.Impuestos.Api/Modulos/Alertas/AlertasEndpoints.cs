@@ -31,7 +31,7 @@ internal static class AlertasEndpoints
     {
         var q = http.Request.Query;
         var tipo = q["tipo"].Count == 0 || string.IsNullOrEmpty(q["tipo"][0]) ? null : q["tipo"][0];
-        if (tipo is not (null or ServicioAlertas.ErrorReciente or ServicioAlertas.ReprocesoDetenido or ServicioAlertas.ReciboPorVencer))
+        if (tipo is not (null or ServicioAlertas.ErrorReciente or ServicioAlertas.ReprocesoDetenido or ServicioAlertas.ReciboPorVencer or ServicioAlertas.RachaFallas))
             throw ErroresLiquidaciones.Filtro("tipo");
         var page = Entero(q, "page", 1, int.MaxValue);
         var pageSize = Entero(q, "pageSize", 20, 100);

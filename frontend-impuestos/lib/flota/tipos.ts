@@ -140,10 +140,14 @@ export interface Ejecucion {
   parcial: boolean;
   capa: CapaFallo | null;
   errorCodigo: string | null;
+  /** Status HTTP de la corrida. Solo lo trae el super admin. */
+  errorHttpStatus?: number | null;
+  /** Texto del portal o detalle técnico. Solo lo trae el super admin. */
+  errorDetalle?: string | null;
   errorClase: ClaseErrorFlota;
   campoFaltante?: string | null;
   mensajeAmigable?: string | null;
-  /** `message` del portal: solo en «Ver detalle técnico» (C4). */
+  /** Texto del portal: solo en «Ver detalle técnico» del super admin. */
   errorMensaje?: string | null;
   departamento: Departamento | null;
   secretaria?: { nombre: string | null; ciudad: string | null } | null;

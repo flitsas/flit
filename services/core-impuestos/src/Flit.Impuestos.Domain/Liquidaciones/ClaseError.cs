@@ -108,4 +108,8 @@ public static class ClasificacionErrores
         string.Equals(codigo, CodigoPortalRechazo, StringComparison.Ordinal)
         && mensaje is not null
         && mensaje.Contains(FragmentoPlacaNoInscrita, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Igual que <see cref="EsPlacaNoInscrita(string?, string?)"/>, mirando el mensaje legado y el detalle del portal.</summary>
+    public static bool EsPlacaNoInscrita(string? codigo, string? mensaje, string? detalle) =>
+        EsPlacaNoInscrita(codigo, mensaje) || EsPlacaNoInscrita(codigo, detalle);
 }

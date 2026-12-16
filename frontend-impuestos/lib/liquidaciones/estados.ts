@@ -343,6 +343,7 @@ const FINAL_SIN_VIGENCIAS = " o no tiene vigencias pendientes.";
 /** Mensaje del proveedor con el final ajustado: «…en nuestra base de datos o no tiene vigencias pendientes.». */
 export function mensajePlacaNoInscrita(mensaje: string): string {
   const texto = mensaje.trim();
+  if (texto.includes("no tiene vigencias pendientes")) return texto;
   if (texto.endsWith(FINAL_BASE_DE_DATOS)) return `${texto.slice(0, -1)}${FINAL_SIN_VIGENCIAS}`;
   return `${texto.replace(/\.+$/, "")}${FINAL_SIN_VIGENCIAS}`;
 }
@@ -365,12 +366,12 @@ export const MENSAJES_ERROR: Readonly<Record<string, (departamento: string | nul
   auth_failed: () => "No se pudo ingresar al portal. Lo resuelve operación.",
   rate_limited: () => "El portal del departamento recibió demasiadas consultas. Relánzala en unos minutos.",
   timeout: () => "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
-  http_status: () => `El portal del departamento respondió con una falla. ${PUEDES_MAS_TARDE}`,
+  http_status: () => "El portal del departamento falló al responder. Puedes relanzar la placa.",
   proxy_failed: () => `No se pudo conectar con el portal del departamento. ${PUEDES_MAS_TARDE}`,
   source_inactive: (departamento) =>
     `El proveedor tiene deshabilitado temporalmente ${departamento ? `el departamento de ${departamento}` : "este departamento"}. ${PUEDES_MAS_TARDE}`,
   adapter_unavailable: () => `La consulta para este departamento no está disponible por ahora. ${PUEDES_MAS_TARDE}`,
-  parse_error: () => "El portal cambió y no se pudo leer. Lo resuelve operación.",
+  parse_error: () => "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.",
   // C6 (plan 3f, CONTRATO §6): códigos que antes caían al texto genérico.
   debt_not_liquidable: () => "El portal reconoce deuda pero no la liquida en línea. Gestiónala directamente con el departamento.",
   department_unsupported: () => "El proveedor no liquida este departamento.",

@@ -47,11 +47,11 @@ public static class EjecucionesPlaca
         await using var db = almacen.ContextoDe(empresa);
         var pagina = page is > 0 ? page.Value : 1;
         var tamano = pageSize is > 0 and <= 100 ? pageSize.Value : 20;
-        return Results.Ok(await LeerAsync(db, proteccion, normalizada, pagina, tamano, reloj.GetUtcNow(), ct).ConfigureAwait(false));
+        return Results.Ok(await LeerAsync(db, proteccion, normalizada, pagina, tamano, reloj.GetUtcNow(), usuario.EsSuperAdmin, ct).ConfigureAwait(false));
     }
 
     public static async Task<object> LeerAsync(
-        ImpuestosDb db, IProteccionImpuestos proteccion, string placa, int pagina, int tamano, DateTimeOffset ahora, CancellationToken ct)
+        ImpuestosDb db, IProteccionImpuestos proteccion, string placa, int pagina, int tamano, DateTimeOffset ahora, bool detalleTecnico, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(proteccion);
@@ -79,7 +79,7 @@ public static class EjecucionesPlaca
         {
             placa,
             resumen,
-            items = ordenadas.Skip((pagina - 1) * tamano).Take(tamano).Select(x => Ejecucion(x.v, x.s, proteccion)).ToList(),
+            items = ordenadas.Skip((pagina - 1) * tamano).Take(tamano).Select(x => Ejecucion(x.v, x.s, proteccion, detalleTecnico)).ToList(),
             total = vistas.Count,
             page = pagina,
             pageSize = tamano,
@@ -158,6 +158,7 @@ public static class EjecucionesPlaca
     private sealed record VistaEjecucion(
         LiquidacionItemIntento Intento, LiquidacionItem Item, Liquidacion Lote, int Numero, DateTimeOffset IniciadoEn, DateTimeOffset? TerminadoEn,
         EstadoItem Estado, string? ResultadoStatus, CapaFallo? Capa, string? ErrorCodigo, ClaseError? ErrorClase, string? ErrorMensaje,
+        int? ErrorHttpStatus, string? ErrorDetalle,
         decimal? Total, bool Parcial, byte[]? Propietario, string? OrigenDireccion, string? OrigenCorreo, string? OrigenTelefono, string? ContactoNombre,
         Guid? ConsultaRunt, byte[]? ResultadoCifrado,
         List<LiquidacionPeriodo> Periodos, List<Recibo> Recibos, bool Registrada);
@@ -175,6 +176,8 @@ public static class EjecucionesPlaca
             vivo ? i.ErrorCodigo : t.ErrorCodigo,
             vivo ? i.ErrorClase : t.ErrorClase,
             vivo ? i.ErrorMensaje : t.ErrorMensaje,
+            vivo ? i.ErrorHttpStatus : t.ErrorHttpStatus,
+            vivo ? i.ErrorDetalle : t.ErrorDetalle,
             vivo ? i.TotalAPagar : t.TotalAPagar,
             vivo ? i.Parcial : t.Parcial,
             vivo ? i.DocumentoNumeroCifrado ?? t.PropietarioCifrado : t.PropietarioCifrado,
@@ -205,13 +208,13 @@ public static class EjecucionesPlaca
     private static Dictionary<int, IReadOnlyList<ProcesoFiscal>> Procesos(VistaEjecucion v, IProteccionImpuestos proteccion) =>
         v.Periodos.Count > 0 ? ProcesosFiscalesGuardados.Leer(v.ResultadoCifrado, proteccion) : [];
 
-    private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s, IProteccionImpuestos proteccion)
+    private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s, IProteccionImpuestos proteccion, bool detalleTecnico)
     {
         var motivos = v.Periodos.Any(p => p.NoLiquidable) ? MotivoNoLiquidable.Leer(v.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
-        return EjecucionDto(v, s, motivos, Procesos(v, proteccion));
+        return EjecucionDto(v, s, motivos, Procesos(v, proteccion), detalleTecnico);
     }
 
-    private static object EjecucionDto(VistaEjecucion v, SenalesEjecucion s, Dictionary<int, string> motivos, Dictionary<int, IReadOnlyList<ProcesoFiscal>> procesos) => new
+    private static object EjecucionDto(VistaEjecucion v, SenalesEjecucion s, Dictionary<int, string> motivos, Dictionary<int, IReadOnlyList<ProcesoFiscal>> procesos, bool detalleTecnico) => new
     {
         ejecucionId = v.Registrada ? v.Intento.Id : (Guid?)null,
         numero = v.Numero,
@@ -226,9 +229,11 @@ public static class EjecucionesPlaca
         resultadoMotivo = v.Intento.StatusMotivo,
         parcial = v.Parcial,
         capa = v.Capa is { } c ? CodigosDeEnum.Codigo(c) : null,
-        errorCodigo = v.ErrorCodigo,
+        errorCodigo = detalleTecnico ? v.ErrorCodigo : null,
+        errorHttpStatus = detalleTecnico ? v.ErrorHttpStatus : null,
+        errorDetalle = detalleTecnico ? v.ErrorDetalle : null,
         errorClase = v.ErrorClase is { } k ? CodigosDeEnum.Codigo(k) : null,
-        mensajeAmigable = v.ErrorMensaje,
+        mensajeAmigable = FraseErrorPlaca.Visible(v.ErrorCodigo, v.ErrorHttpStatus, v.ErrorDetalle, v.ErrorMensaje, v.Item.DepartamentoNombre),
         departamento = Departamento(v.Item),
         secretaria = v.Item.SecretariaCiudad is null && v.Item.SecretariaNombre is null
             ? null : new { ciudad = v.Item.SecretariaCiudad, nombre = v.Item.SecretariaNombre },

@@ -10,7 +10,8 @@ using NpgsqlTypes;
 namespace Flit.Impuestos.Api.Modulos.Alertas;
 
 /// <summary>Una alerta agrupada (esquema <c>PaginaAlertas.items</c>).</summary>
-public sealed record AlertaDto(string Tipo, string? Codigo, string Texto, int Conteo, decimal? Monto, DepartamentoDto? Departamento, int? DiasMinimos, IReadOnlyList<string> Placas);
+public sealed record AlertaDto(
+    string Tipo, string? Codigo, string Texto, int Conteo, decimal? Monto, DepartamentoDto? Departamento, int? DiasMinimos, IReadOnlyList<string> Placas, string? Frase = null);
 
 public sealed record PaginaAlertasDto(IReadOnlyList<AlertaDto> Items, int Total, int Page, int PageSize);
 
@@ -30,6 +31,7 @@ public static class ServicioAlertas
     public const string ErrorReciente = "ERROR_RECIENTE";
     public const string ReprocesoDetenido = "REPROCESO_DETENIDO";
     public const string ReciboPorVencer = "RECIBO_POR_VENCER";
+    public const string RachaFallas = "RACHA_FALLAS";
     public const int MaximoPlacas = 5000;
 
     private const string Ultima = """
@@ -101,6 +103,20 @@ public static class ServicioAlertas
             {
                 var depto = g.Departamento is { } d ? new DepartamentoDto(d, nombres.GetValueOrDefault(d, d), true) : null;
                 alertas.Add(new(ReciboPorVencer, g.Departamento, TextoRecibos(g.Conteo, g.Monto, depto?.Nombre), g.Conteo, g.Monto, depto, g.Dias, g.Placas));
+            }
+        }
+
+        if (tipo is null or RachaFallas)
+        {
+            var rachas = await db.Set<RachaDepartamento>().AsNoTracking()
+                .Where(r => r.TenantId == empresa && r.Avisada && r.Conteo >= 5)
+                .OrderBy(r => r.DepartamentoCodigo)
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var r in rachas)
+            {
+                var nombre = string.IsNullOrWhiteSpace(r.DepartamentoNombre) ? r.DepartamentoCodigo : r.DepartamentoNombre;
+                alertas.Add(new(RachaFallas, r.DepartamentoCodigo, $"{nombre} sumó cinco fallas seguidas", r.Placas.Length, null,
+                    new DepartamentoDto(r.DepartamentoCodigo, nombre, true), null, r.Placas, r.Frase));
             }
         }
 
