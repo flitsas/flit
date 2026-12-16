@@ -206,6 +206,30 @@ public sealed class ProcedureInstanceBiometricValidation
     public int ResendCount { get; set; }
 
     /// <summary>
+    /// Épica #14777 — tope de rondas que regía cuando se creó esta validación. Un cambio posterior del
+    /// configurador global no reescribe las validaciones ya creadas: solo entra en las que nazcan después.
+    /// </summary>
+    public int RondasMaximasAplicables { get; set; } = IdentityRoundsConfig.DefaultRondas;
+
+    /// <summary>
+    /// Épica #14777 — si el límite de rondas estaba activo al crear la validación. Se congela con
+    /// <see cref="RondasMaximasAplicables"/>.
+    /// </summary>
+    public bool LimiteRondasActivo { get; set; } = true;
+
+    /// <summary>Copia el cupo vigente del configurador. Se llama una vez, al crear la fila.</summary>
+    public void FijarCupoDeRondas(IdentityRoundsConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        RondasMaximasAplicables = config.RondasMaximas;
+        LimiteRondasActivo = config.LimiteActivo;
+    }
+
+    /// <summary>¿Cabe otra ronda con el cupo que tenía esta validación al nacer, no con el configurador de hoy?</summary>
+    public bool PermiteOtraRonda(int rondasUsadas) =>
+        !LimiteRondasActivo || rondasUsadas < RondasMaximasAplicables;
+
+    /// <summary>
     /// HU #10943 (CF-03) — momento del ÚLTIMO reenvío (manual o por cambio de correo). Solo bitácora:
     /// ya no alimenta ningún cooldown (el cooldown D10 se eliminó a pedido del producto). Null si nunca
     /// se ha reenviado.

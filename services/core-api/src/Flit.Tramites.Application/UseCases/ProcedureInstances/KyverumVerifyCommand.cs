@@ -263,6 +263,7 @@ public sealed class IniciarKyverumVerifyHandler(
                 CreatedAt = queuedAt,
                 Provider = BiometricProviders.Kyverum,
             };
+            await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, queued, ct);
             instance.BiometricValidations.Add(queued);
             repo.Add(queued);
             // Épica #14777 — quién pidió la validación (también cuando queda encolada para reintento).
@@ -314,6 +315,7 @@ public sealed class IniciarKyverumVerifyHandler(
             ProviderStatus = provider.ProviderStatus,
             ProviderPayload = provider.RawPayloadSanitized,
         };
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         instance.BiometricValidations.Add(validation);
         repo.Add(validation);
