@@ -241,13 +241,17 @@ public static class DetalleEndpoints
     private static async Task<DateTimeOffset?> VerificacionPagoAlAsync(ComparendosDb db, Persistence.Modelo.Comparendo c, CancellationToken ct)
     {
         var claves = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == c.Id)
-            .Select(f => new { f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo, f.UltimaVezVistaEn }).ToListAsync(ct).ConfigureAwait(false);
+            .Select(f => new { f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo, f.UltimaVezVistaEn, f.RevisionProveedor }).ToListAsync(ct).ConfigureAwait(false);
         DateTimeOffset? ultima = claves.Count == 0 ? null : claves.Max(f => f.UltimaVezVistaEn);
         foreach (var f in claves)
         {
             var fin = await db.LogMigracion.AsNoTracking()
                 .Where(l => l.TenantId == c.TenantId && l.Canal == f.Canal && l.IdentificacionMonitoreadaId == f.IdentificacionMonitoreadaId
-                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo && l.Resultado == ResultadoCiclo.Exitoso)
+                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo
+                    && l.Resultado == ResultadoCiclo.Exitoso && !l.ConsultaDeReferenciaProveedor && l.CoberturaProveedor != CoberturaCambioProveedor.Pendiente
+                    && !l.DesaparicionMasivaPendiente
+                    && (l.RevisionProveedor == null || l.CoberturaProveedor != null)
+                    && (l.CoberturaProveedor != CoberturaCambioProveedor.SoloRevisionActual || l.RevisionProveedor == f.RevisionProveedor))
                 .MaxAsync(l => (DateTimeOffset?)l.InicioEn, ct).ConfigureAwait(false);
             if (fin is { } v && (ultima is null || v > ultima))
                 ultima = v;

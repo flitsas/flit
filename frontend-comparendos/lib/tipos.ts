@@ -324,6 +324,17 @@ export interface LogMigracion {
   dpFavorableAutomatico: number;
   resultado: string;
   mensajeError: string | null;
+  desaparicionMasivaPendiente: boolean;
+  revisionAusenciasAbierta: boolean;
+  ausenciasMasivasAceptadas: boolean;
+  /** Comparendos retenidos en la revisión; 0 cuando ya se resolvió o esta fila no la abrió. */
+  ausentes: number;
+}
+
+export interface AusenciasDeLog {
+  total: number;
+  /** Como máximo los primeros 50. */
+  items: { numero: string; placa: string | null; valor: number | null }[];
 }
 
 export interface LogDeCiclo {

@@ -42,12 +42,20 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
         var claves = await (from l in db.LogMigracion.AsNoTracking()
                             join ciclo in db.CiclosIngesta.AsNoTracking() on l.CicloId equals ciclo.Id
                             where l.TenantId == tenantId && l.Resultado == ResultadoCiclo.Exitoso
+                                // Frente 5: ni la consulta de referencia tras cambiar de proveedor, ni una con cobertura o
+                                // desaparición masiva sin revisar, prueban que el comparendo ya no exista.
+                                && !l.ConsultaDeReferenciaProveedor
+                                && l.CoberturaProveedor != CoberturaCambioProveedor.Pendiente
+                                && !l.DesaparicionMasivaPendiente
+                                && (l.RevisionProveedor == null || l.CoberturaProveedor != null)
                                 && l.FinEn != null && l.FinEn >= desde
                                 && ciclo.Disparo == Disparo.Programado && ciclo.FinEn != null
                                 && ciclo.FinEn >= desde && ciclo.Resultado != ResultadoCiclo.EnCurso
                                 && db.ComparendoFuentes.Any(f => f.ComparendoId == comparendoId && f.TenantId == tenantId
                                     && f.Canal == l.Canal && f.IdentificacionMonitoreadaId == l.IdentificacionMonitoreadaId
-                                    && f.PlacaMonitoreadaId == l.PlacaMonitoreadaId && f.MunicipioCodigo == l.MunicipioCodigo)
+                                    && f.PlacaMonitoreadaId == l.PlacaMonitoreadaId && f.MunicipioCodigo == l.MunicipioCodigo
+                                    && (l.CoberturaProveedor != CoberturaCambioProveedor.SoloRevisionActual
+                                        || l.RevisionProveedor == null || l.RevisionProveedor == f.RevisionProveedor))
                             group l by new { l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo } into g
                             select new { g.Key.Canal, Cantidad = g.Select(l => l.CicloId).Distinct().Count() })
             .ToListAsync(ct).ConfigureAwait(false);
