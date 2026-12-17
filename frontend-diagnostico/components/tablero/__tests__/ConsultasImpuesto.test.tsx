@@ -46,8 +46,39 @@ describe("B10 — consultas de impuesto en acordeones y «Verificar pago»", () 
     expect(within(botones[0]).getByText("Con deuda")).toBeInTheDocument();
     expect(within(botones[0]).getByText(/884\.000/)).toBeInTheDocument();
     expect(within(botones[1]).getByText("Con error")).toBeInTheDocument();
+    expect(within(botones[1]).queryByText("Sin dato")).toBeNull();
     expect(within(botones[2]).getByText("Paz y salvo")).toBeInTheDocument();
+    expect(within(botones[2]).getByText(/\$\s*0/)).toBeInTheDocument();
     expect(within(botones[0]).getByText(/10\/12\/2026/)).toBeInTheDocument();
+  });
+
+  it("el total solo aparece con un monto ≥ 0 y la consulta no terminó en error", async () => {
+    api([
+      [
+        CONSULTAS,
+        () =>
+          Response.json({
+            items: [
+              consulta("sin-monto", "2026-12-17T15:59:00Z", "COMPLETADO", false, null),
+              consulta("error-con-monto", "2026-12-16T15:59:00Z", "ERROR", null, 120000),
+              consulta("negativo", "2026-12-15T15:59:00Z", "COMPLETADO", true, -1),
+              consulta("deuda", "2026-12-14T15:59:00Z", "COMPLETADO", true, 50000),
+            ],
+          }),
+      ],
+    ]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar={false} />);
+    const botones = await screen.findAllByRole("button", { name: /Consulta del/ });
+    expect(within(botones[0]).getByText("Paz y salvo")).toBeInTheDocument();
+    expect(within(botones[0]).queryByText("Sin dato")).toBeNull();
+    expect(within(botones[0]).queryByText(/\$/)).toBeNull();
+    expect(within(botones[1]).getByText("Con error")).toBeInTheDocument();
+    expect(within(botones[1]).queryByText(/120\.000/)).toBeNull();
+    expect(within(botones[2]).queryByText(/\$/)).toBeNull();
+    expect(within(botones[3]).getByText(/50\.000/)).toBeInTheDocument();
+    fireEvent.click(botones[2]);
+    expect(await screen.findByText("La fuente informó deuda.")).toBeInTheDocument();
+    expect(screen.queryByText(/valor sin dato/)).toBeNull();
   });
 
   it("verificar y ver el cambio: consulta nueva «En curso» y luego el rótulo «Pasó a paz y salvo»", async () => {
