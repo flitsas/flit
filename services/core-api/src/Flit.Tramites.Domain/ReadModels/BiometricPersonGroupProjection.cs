@@ -38,6 +38,12 @@ public sealed class BiometricPersonGroupProjection
     /// <summary>Reenvíos de la fila: rondas usadas = 1 + ResendCount (el reenvío NO reinicia la ronda).</summary>
     public int ResendCount { get; init; }
 
+    /// <summary>Épica #14777 — tope de rondas congelado en la validación más reciente de la persona.</summary>
+    public int RondasMaximasAplicables { get; init; } = 3;
+
+    /// <summary>Épica #14777 — si ese tope estaba activo al crear la validación más reciente.</summary>
+    public bool LimiteRondasActivo { get; init; } = true;
+
     /// <summary>
     /// Es la validación PROPIA de un mandatario (persona aparte en la vista: no se mezcla con el trámite ni la
     /// prevalidación del mismo documento, porque no se apalancan entre sí).

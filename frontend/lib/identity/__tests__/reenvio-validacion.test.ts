@@ -68,9 +68,13 @@ describe('motivoReenvioBloqueado con las rondas del servidor', () => {
     expect(motivoReenvioBloqueado(undefined, now, { usadas: 2, max: 3 })).toBeNull();
   });
 
-  it('respeta el máximo configurado de la compañía', () => {
+  it('respeta el máximo de la validación', () => {
     expect(motivoReenvioBloqueado(undefined, now, { usadas: 5, max: 5 })).toBe('Ya usó los 5 envíos.');
     expect(motivoReenvioBloqueado(undefined, now, { usadas: 3, max: 5 })).toBeNull();
+  });
+
+  it('una validación nacida sin límite no se bloquea por el número', () => {
+    expect(motivoReenvioBloqueado(undefined, now, { usadas: 5, max: 3, limiteActivo: false })).toBeNull();
   });
 
   it('con rondas disponibles, la espera sigue bloqueando', () => {
@@ -85,6 +89,7 @@ describe('rondasDeFila', () => {
     expect(rondasDeFila({ rondas: 2, rondasMaximas: 3, intentos: 0, maxIntentos: 3 })).toEqual({
       usadas: 2,
       max: 3,
+      limiteActivo: true,
     });
     expect(rondasDeFila({ intentos: 2, maxIntentos: 3 })).toBeNull();
     expect(rondasDeFila({ rondas: 2 })).toBeNull();
