@@ -18,16 +18,24 @@ public sealed partial class IdentityRoundsPolicy(
     IIdentityRoundsAlertSender sender,
     ILogger<IdentityRoundsPolicy> logger) : IIdentityRoundsPolicy
 {
-    public async Task<bool> IsResendBlockedAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default)
+    public async Task AplicarCupoAlCrearAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(validation);
         var config = await store.GetConfigAsync(ct).ConfigureAwait(false);
+        validation.FijarCupoDeRondas(config);
+    }
+
+    public async Task<bool> IsResendBlockedAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        // El reenvío sigue en la MISMA validación: el tope es el que tenía al crearse, no el configurador de hoy.
         var usadas = await store.CountRoundsForPersonAsync(validation.TenantId, validation.DocumentType, validation.DocumentNumber, ct).ConfigureAwait(false);
-        return !config.AllowsNewRound(usadas);
+        return !validation.PermiteOtraRonda(usadas);
     }
 
     public async Task<bool> IsPersonBlockedAsync(Guid tenantId, string documentType, string documentNumber, CancellationToken ct = default)
     {
+        // Una fila NUEVA nace con el configurador de ahora. El cupo se le copia en AplicarCupoAlCrearAsync.
         var config = await store.GetConfigAsync(ct).ConfigureAwait(false);
         var usadas = await store.CountRoundsForPersonAsync(tenantId, documentType, documentNumber, ct).ConfigureAwait(false);
         return !config.AllowsNewRound(usadas);
@@ -44,7 +52,11 @@ public sealed partial class IdentityRoundsPolicy(
         var ronda = 0;
         try
         {
-            var config = await store.GetConfigAsync(ct).ConfigureAwait(false);
+            var vigente = await store.GetConfigAsync(ct).ConfigureAwait(false);
+            // Correos y disparador siguen el configurador de hoy (a quién avisar). El tope «X de Y» es el de esta validación.
+            var config = IdentityRoundsConfig.Create(
+                validation.RondasMaximasAplicables, vigente.DisparadorAlerta, vigente.CorreosAlerta,
+                validation.LimiteRondasActivo, vigente.UmbralAlertaSoporte);
             ronda = await store.CountRoundsForPersonAsync(validation.TenantId, validation.DocumentType, validation.DocumentNumber, ct).ConfigureAwait(false);
             if (!config.ShouldAlert(ronda))
                 return;
@@ -105,4 +117,24 @@ public sealed partial class IdentityRoundsPolicy(
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Rondas de identidad: no se pudo procesar la alerta de la ronda {Ronda} de la validación {ValidationId} ({ErrorType}).")]
     private partial void AlertaFallo(Guid validationId, int ronda, string errorType);
+}
+
+/// <summary>
+/// Aplica el cupo al crear una validación. Si no hay política (tests antiguos) la fila se queda con el
+/// valor de fábrica (3 rondas, límite activo). Un sustituto de prueba que no implementa el método no rompe el alta.
+/// </summary>
+public static class IdentityRoundsCupo
+{
+    public static async Task AplicarAlCrearAsync(
+        IIdentityRoundsPolicy? policy,
+        ProcedureInstanceBiometricValidation validation,
+        CancellationToken ct = default)
+    {
+        if (policy is null)
+            return;
+
+        var tarea = policy.AplicarCupoAlCrearAsync(validation, ct);
+        if (tarea is not null)
+            await tarea.ConfigureAwait(false);
+    }
 }

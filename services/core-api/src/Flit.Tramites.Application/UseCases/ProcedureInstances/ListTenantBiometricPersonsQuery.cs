@@ -47,7 +47,9 @@ public sealed record TenantBiometricPersonDto(
     // Bug #14720 — rondas de la persona en la compañía (el mismo cupo que decide si sale otro enlace)
     // y el máximo configurado. Van aparte de Intentos, que son los intentos de captura del enlace vigente.
     int Rondas = 1,
-    int RondasMaximas = 3);
+    int RondasMaximas = 3,
+    // Épica #14777 — el tope mostrado es el de esta validación, no el configurador global de hoy.
+    bool LimiteRondasActivo = true);
 
 /// <summary>
 /// Respuesta del listado agrupado. <see cref="Stats"/> cuenta PERSONAS por el estado de su validación
@@ -210,8 +212,7 @@ public sealed class ListTenantBiometricPersonsHandler(
 
         // Bug #14720 — Intentos/MaxIntentos son los del enlace. Rondas es el cupo de la persona en la
         // compañía (la misma cuenta que bloquea el enlace siguiente), no solo los reenvíos de esta fila.
-        var config = rounds is null ? null : await rounds.GetConfigAsync(ct);
-        var rondasMaximas = config?.RondasMaximas ?? Flit.Tramites.Domain.Identity.IdentityRoundsConfig.DefaultRondas;
+        // Épica #14777 — el máximo que se muestra es el de la validación más reciente, no el configurador de hoy.
         var rondasPorPersona = new Dictionary<string, int>(StringComparer.Ordinal);
         if (rounds is not null)
         {
@@ -233,7 +234,10 @@ public sealed class ListTenantBiometricPersonsHandler(
             var rondas = rondasPorPersona.TryGetValue(clave, out var deLaPersona) ? deLaPersona : rondasFila;
             // Las alertas se calculan sobre las validaciones del trámite y la prevalidación de ese documento: no son de la
             // fila del mandatario.
-            return ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), rondasMaximas, rondas);
+            var maximo = r.RondasMaximasAplicables > 0
+                ? r.RondasMaximasAplicables
+                : Flit.Tramites.Domain.Identity.IdentityRoundsConfig.DefaultRondas;
+            return ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), maximo, rondas);
         }).ToList();
 
         return (new TenantBiometricPersonsResponse(persons, stats, page, pageSize, totalPersons), null);
@@ -366,7 +370,8 @@ public sealed class ListTenantBiometricPersonsHandler(
             tenantName,
             r.EsMandatario,
             rondas,
-            rondasMaximas);
+            rondasMaximas,
+            r.LimiteRondasActivo);
     }
 
     /// <summary>

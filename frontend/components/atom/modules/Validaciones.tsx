@@ -2317,6 +2317,7 @@ function PersonasTable({
     maxIntentos: p.maxIntentos,
     rondas: p.rondas,
     rondasMaximas: p.rondasMaximas,
+    limiteRondasActivo: p.limiteRondasActivo,
     esMandatario: p.esMandatario,
   }));
 

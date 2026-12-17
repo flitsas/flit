@@ -338,6 +338,27 @@ public sealed class IdentityRoundsTests
     }
 
     [Fact]
+    public async Task CambiarElConfigurador_NoReescribeElCupoDeUnaValidacionYaCreada()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var env = new Env(rondas: 3);
+        var vieja = env.SeedStandalone(resendCount: 2);
+
+        (await env.Policy.IsResendBlockedAsync(vieja, ct)).Should().BeTrue();
+
+        await env.Store.SaveConfigAsync(IdentityRoundsConfig.Create(5, "al_maximo", null), null, Now, ct);
+
+        (await env.Policy.IsResendBlockedAsync(vieja, ct)).Should().BeTrue("el reenvío sigue el tope con el que nació");
+        (await env.Policy.IsPersonBlockedAsync(env.TenantId, vieja.DocumentType, vieja.DocumentNumber, ct))
+            .Should().BeFalse("una validación nueva se mide con el configurador de ahora");
+
+        var nueva = Validation(0);
+        await env.Policy.AplicarCupoAlCrearAsync(nueva, ct);
+        nueva.RondasMaximasAplicables.Should().Be(5);
+        vieja.RondasMaximasAplicables.Should().Be(3);
+    }
+
+    [Fact]
     public async Task Alerta_CadaRonda_EnCualquierRondaRechazada()
     {
         var env = new Env(rondas: 3, disparador: "cada_ronda", correos: ["ops@flit.co"]);
@@ -629,6 +650,7 @@ public sealed class IdentityRoundsTests
                 Status = BiometricEstados.Rechazado, Provider = BiometricProviders.Mock, TokenHash = "h",
                 ExpiresAt = Now.AddHours(-1), ResendCount = resendCount, CreatedAt = Now,
             };
+            v.FijarCupoDeRondas(Store.Config);
             Repo.GetBiometricByIdWithPersonAsync(v.Id, TenantId, Arg.Any<CancellationToken>()).Returns(v);
             Store.PersonRounds = 1 + resendCount;
             return v;
@@ -643,6 +665,7 @@ public sealed class IdentityRoundsTests
                 Status = BiometricEstados.Rechazado, Provider = BiometricProviders.Mock, TokenHash = "h",
                 ExpiresAt = Now.AddHours(-1), ResendCount = resendCount, CreatedAt = Now,
             };
+            v.FijarCupoDeRondas(Store.Config);
             Repo.GetBiometricByIdWithPersonAsync(v.Id, TenantId, Arg.Any<CancellationToken>()).Returns(v);
             Store.PersonRounds = 1 + resendCount;
             return v;
