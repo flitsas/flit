@@ -1,6 +1,7 @@
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
+using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,10 +50,10 @@ internal sealed partial class TrabajadorAlertasVencimientos(IServiceProvider ser
     {
         await using var scope = servicios.CreateAsyncScope();
         var configuracion = scope.ServiceProvider.GetRequiredService<IConfiguration>();
-        var local = TimeZoneInfo.ConvertTime(reloj.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("America/Bogota"));
+        var local = ZonaBogota.Local(reloj.GetUtcNow());
         if (local.Hour < Math.Clamp(configuracion.GetValue(ClaveHora, 7), 0, 23))
             return 0;
-        var hoy = DateOnly.FromDateTime(local.DateTime);
+        var hoy = DateOnly.FromDateTime(local);
         var opciones = scope.ServiceProvider.GetRequiredService<DbContextOptions<FlotasDb>>();
         await using var general = new FlotasDb(opciones, new EmpresaDelProceso(null));
         var empresas = await general.Database.SqlQuery<Guid>(
