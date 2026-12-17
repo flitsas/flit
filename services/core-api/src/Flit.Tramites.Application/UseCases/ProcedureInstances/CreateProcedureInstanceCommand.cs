@@ -25,7 +25,11 @@ public sealed record CreateProcedureInstanceRequest(
     // (ICT → integracion, portal → pn_web/pn_punto, resto → tramites), nunca el cliente: no se leen del
     // JSON de POST /instances ([property: JsonIgnore]) y además el endpoint los reescribe.
     [property: JsonIgnore] string Channel = TramiteCanal.Tramites,
-    [property: JsonIgnore] Guid? ChannelTransitOfficeId = null);
+    [property: JsonIgnore] Guid? ChannelTransitOfficeId = null,
+    // Vehículo del trámite (opcional). Si viene, se guarda en el MISMO INSERT: no queda un borrador sin identificar y
+    // la duplicidad se decide antes de crear. Sin él, la creación sigue igual que antes.
+    string? Vin = null,
+    string? Plate = null);
 
 public sealed record ProcedureInstanceSummary(
     Guid Id,
@@ -45,8 +49,14 @@ public sealed class CreateProcedureInstanceHandler(
     ITransitOfficeGrantGate? companyGrant = null,
     IProcedureFamilyCreationGate? familyCreationGate = null,
     IProcedureRadicationGate? radicationGate = null,
-    IProcedureFamilyPermissionGate? familyPermissions = null)
+    IProcedureFamilyPermissionGate? familyPermissions = null,
+    TramiteValidationPolicy? validationPolicy = null)
 {
+    private readonly TramiteValidationPolicy _validationPolicy = validationPolicy ?? TramiteValidationPolicy.BlockAll;
+
+    /// <summary>Error: el VIN o la placa no caben en la columna (400).</summary>
+    public const string IdentificadorInvalidoError = "identificador_invalido";
+
     // M0: mapeo modalidad → código canónico del procedure_type sembrado (dev seed).
     // matricula_inicial → MATRICULA_NUEVA (familia MATRICULAS), traspaso → TRASPASO_STANDARD (familia TRASPASO).
     // Resolvemos por el código estable y publicado para que la selección sea determinista incluso
@@ -71,6 +81,11 @@ public sealed class CreateProcedureInstanceHandler(
         if (!TramiteCanal.EsValido(request.Channel)
             || (request.Channel == TramiteCanal.PersonaNaturalOt) != (request.ChannelTransitOfficeId is { } channelOffice && channelOffice != Guid.Empty))
             return (null, "invalid_request");
+
+        var vin = VinNormalizer.Normalize(request.Vin);
+        var plate = VehiculoLlave.NormalizarPlaca(request.Plate);
+        if (vin?.Length > VehiculoLlave.LargoMaximo || plate?.Length > VehiculoLlave.LargoMaximo)
+            return (null, IdentificadorInvalidoError);
 
         var hasCode = !string.IsNullOrWhiteSpace(request.ProcedureTypeCode);
         var hasTypeId = request.ProcedureTypeId is { } id && id != Guid.Empty;
@@ -138,8 +153,8 @@ public sealed class CreateProcedureInstanceHandler(
         }
 
         // FEATURE-08 / HU-BE-02 (CFD-03): validaciones iniciales configurables por gate_profile,
-        // evaluadas ANTES de persistir. La duplicidad por placa/VIN no se evalúa aquí (la instancia
-        // nace vacía, sin placa/VIN) — se difiere al preflight (VinPolicyEvaluator).
+        // evaluadas ANTES de persistir. La duplicidad por placa/VIN se decide al insertar, si la
+        // petición trae el vehículo; si no lo trae, al guardarlo (PATCH field-values) y en el preflight.
         var gateProfile = ProcedureTypeGateProfile.FromJson(procedureType.GateProfile);
         if (gateProfile.RequiresInitialValidation)
         {
@@ -193,7 +208,25 @@ public sealed class CreateProcedureInstanceHandler(
             ChangedBy = request.CreatedByUserId
         });
 
-        var outcome = await repo.AddWithUniqueReferenceAsync(instance, ct);
+        await AgregarIdentificadorAsync(instance, "vin", vin, now, ct);
+        await AgregarIdentificadorAsync(instance, "plate", plate, now, ct);
+
+        var llave = _validationPolicy.DuplicateActiveProcedure == TramiteValidationMode.Block
+            ? VehiculoLlave.Para(ProcedureFamilyCodes.FromCodeOrOtros(procedureType.Family), vin, plate)
+            : null;
+
+        AddProcedureInstanceOutcome outcome;
+        if (llave is null)
+        {
+            outcome = await repo.AddWithUniqueReferenceAsync(instance, ct);
+        }
+        else
+        {
+            (outcome, var duplicado) = await repo.AddIfVehicleFreeAsync(instance, llave, ct);
+            if (duplicado is { } existente)
+                return (null, TramiteActivoDuplicado.Error(existente));
+        }
+
         if (outcome == AddProcedureInstanceOutcome.ReferenceConflict)
             return (null, "reference_conflict");
         if (outcome == AddProcedureInstanceOutcome.ReferencedEntityMissing)
@@ -211,6 +244,25 @@ public sealed class CreateProcedureInstanceHandler(
         }
 
         return (ToSummary(instance), null);
+    }
+
+    private async Task AgregarIdentificadorAsync(
+        ProcedureInstance instance, string fieldKey, string? valor, DateTimeOffset now, CancellationToken ct)
+    {
+        if (valor is null)
+            return;
+
+        instance.FieldValues.Add(new ProcedureInstanceFieldValue
+        {
+            Id = Guid.NewGuid(),
+            TenantId = instance.TenantId,
+            ProcedureInstanceId = instance.Id,
+            FormFieldId = await repo.GetFormFieldIdByKeyAsync(instance.ProcedureTypeId, fieldKey, ct),
+            FieldKey = fieldKey,
+            ValueText = valor,
+            Source = "user",
+            CreatedAt = now,
+        });
     }
 
     /// <summary>

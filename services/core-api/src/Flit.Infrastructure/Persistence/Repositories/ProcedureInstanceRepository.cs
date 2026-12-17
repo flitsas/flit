@@ -2214,6 +2214,86 @@ internal sealed partial class ProcedureInstanceRepository(
     }
 
 
+    public async Task<(AddProcedureInstanceOutcome Outcome, Guid? DuplicateId)> AddIfVehicleFreeAsync(
+        ProcedureInstance instance, VehiculoLlave llave, CancellationToken ct = default)
+    {
+        instance.ParentTenantIdAtCreation = await ParentTenantIdOfAsync(db, instance.TenantId, ct);
+
+        try
+        {
+            var duplicado = await ConVehiculoLibreAsync(
+                instance.TenantId, llave, instance.Id, () => db.ProcedureInstances.Add(instance), ct);
+            return (AddProcedureInstanceOutcome.Created, duplicado);
+        }
+        catch (DbUpdateException ex) when (IsReferenceUniqueViolation(ex))
+        {
+            return (AddProcedureInstanceOutcome.ReferenceConflict, null);
+        }
+        catch (DbUpdateException ex) when (IsForeignKeyViolation(ex))
+        {
+            return (AddProcedureInstanceOutcome.ReferencedEntityMissing, null);
+        }
+    }
+
+    public async Task<Guid?> SaveChangesIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default)
+    {
+        var ocupado = await ConVehiculoLibreAsync(tenantId, llave, instanceId, preparar: null, ct);
+        // Los cambios rechazados no pueden quedar pendientes: otro guardado de la misma petición los escribiría.
+        if (ocupado is not null)
+            db.ChangeTracker.Clear();
+        return ocupado;
+    }
+
+    /// <summary>
+    /// Candado por (compañía, familia, vehículo) hasta el fin de la transacción → comprobación → guardado. Sin el
+    /// candado, dos peticiones simultáneas leen «libre» y guardan las dos.
+    /// </summary>
+    private async Task<Guid?> ConVehiculoLibreAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, Action? preparar, CancellationToken ct)
+    {
+        // Dentro de una transacción ambiente el candado dura lo que dure ella: no se abre otra.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, ct);
+            if (ocupado is not null)
+                return ocupado;
+            preparar?.Invoke();
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, ct);
+            if (ocupado is not null)
+                return ocupado;
+
+            preparar?.Invoke();
+            // Los cambios se dan por aceptados después del COMMIT: si la conexión cae antes, el reintento los reenvía.
+            await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+            await tx.CommitAsync(ct);
+            db.ChangeTracker.AcceptAllChanges();
+            return (Guid?)null;
+        });
+    }
+
+    private async Task<Guid?> BloquearYBuscarAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct)
+    {
+        var candado = $"tramite_en_proceso|{tenantId}|{llave.Familia}|{llave.Valor}";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({candado}, 0))", ct);
+
+        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(llave.Familia == ProcedureFamily.Matriculas
+            ? (await FindTramitesByVinAsync(tenantId, llave.Valor, instanceId, ct))
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva)).ToList()
+            : (await FindTramitesByPlacaAsync(tenantId, llave.Valor, instanceId, ct))
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva)).ToList());
+    }
+
     /// <summary>
     /// HU #12406 — padre actual de la compañía radicadora (<c>null</c> si no tiene o no existe; la
     /// FK de <c>tenant_id</c> se encarga del tenant inexistente). Compartido con
