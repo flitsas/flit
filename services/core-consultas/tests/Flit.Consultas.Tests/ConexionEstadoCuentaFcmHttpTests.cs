@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Flit.Consultas.Api;
 using Flit.Consultas.Api.Comparendos;
@@ -24,23 +25,7 @@ public sealed class ConexionEstadoCuentaFcmHttpTests
     [InlineData("true", true)]
     public async Task ElFlagSeleccionaLaConexionYDeterminaLaDisponibilidad(string? flag, bool conectado)
     {
-        await using var app = Program.Build([], b =>
-        {
-            b.WebHost.UseTestServer();
-            b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Servicio"] = "Host=127.0.0.1;Database=sin_uso",
-                ["Platform:ServiceClient:ClientSecret"] = "secreto",
-                ["Platform:ServiceClient:TokenEndpoint"] = "http://core-identity/connect/token",
-                ["Platform:Auth:JwksUri"] = "http://core-identity/.well-known/jwks.json",
-                ["Platform:Auth:Issuers:0"] = "https://hub.prueba/",
-                ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
-                ["ImprontaRunt:ApiKey"] = "llave-de-prueba",
-                ["Verifik:BearerToken"] = "llave-verifik-de-prueba",
-                [ServicioSettings.GrpcPortKey] = "5994",
-                ["Comparendos:Fcm:Habilitado"] = flag,
-            });
-        });
+        await using var app = CrearApp(flag);
 
         using var alcance = app.Services.CreateScope();
         var conexion = alcance.ServiceProvider.GetRequiredService<IConexionEstadoCuentaFcm>();
@@ -48,6 +33,24 @@ public sealed class ConexionEstadoCuentaFcmHttpTests
         (conexion is ConexionEstadoCuentaFcmHttp).Should().Be(conectado);
         (conexion is ConexionEstadoCuentaFcmNoDisponible).Should().Be(!conectado);
         (proveedor.NoConectado is null).Should().Be(conectado);
+    }
+
+    [Fact]
+    public async Task ConSmartCloudProxyUrl_LaConsultaFcmSalePorElProxy()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var vistos = new List<string>();
+        var servidor = SmartCloudProxyTests.AtenderComoProxy(listener, vistos);
+        await using var app = CrearApp("true", $"http://svc:tok@127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}");
+        var conexion = app.Services.GetRequiredService<IConexionEstadoCuentaFcm>();
+
+        var act = () => conexion.ConsultarAsync(new(CanalComparendos.SimitPlaca, "ABC123"), Ct);
+
+        await act.Should().ThrowAsync<HttpRequestException>("el proxy de prueba corta el túnel con 502");
+        await servidor.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        vistos.Should().HaveCount(2);
+        vistos[1].Should().StartWith("CONNECT qxcaptcha.fcm.org.co:443 ").And.Contain("Proxy-Authorization: Basic ");
     }
 
     [Theory]
@@ -160,4 +163,23 @@ public sealed class ConexionEstadoCuentaFcmHttpTests
             return new(respuesta.Estado) { Content = new StringContent(respuesta.Cuerpo) };
         }
     }
+
+    private static Microsoft.AspNetCore.Builder.WebApplication CrearApp(string? flag, string? proxy = null) => Program.Build([], b =>
+        {
+            b.WebHost.UseTestServer();
+            b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Servicio"] = "Host=127.0.0.1;Database=sin_uso",
+                ["Platform:ServiceClient:ClientSecret"] = "secreto",
+                ["Platform:ServiceClient:TokenEndpoint"] = "http://core-identity/connect/token",
+                ["Platform:Auth:JwksUri"] = "http://core-identity/.well-known/jwks.json",
+                ["Platform:Auth:Issuers:0"] = "https://hub.prueba/",
+                ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
+                ["ImprontaRunt:ApiKey"] = "llave-de-prueba",
+                ["Verifik:BearerToken"] = "llave-verifik-de-prueba",
+                [ServicioSettings.GrpcPortKey] = "5994",
+                ["Comparendos:Fcm:Habilitado"] = flag,
+                ["SMARTCLOUD_PROXY_URL"] = proxy,
+            });
+        });
 }

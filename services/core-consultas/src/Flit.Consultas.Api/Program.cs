@@ -149,7 +149,7 @@ public static class Program
         builder.Services.AddScoped<Comparendos.IProveedorResoluciones>(sp => (Comparendos.ProveedorVerifikSimit)sp.GetServices<Comparendos.IProveedorComparendos>().First(p => p is Comparendos.ProveedorVerifikSimit));
         // SmartCloud = los SOAP del SIMIT y la API municipal, con el contrato del BackCrudSmartCloud de V1 (HU #13465-#13467).
         var smartCloud = Comparendos.SmartCloudOpciones.Desde(builder.Configuration);
-        // SMARTCLOUD_PROXY_URL: proxy solo para este cliente (en PDN, flit-egress de la 177; ver SmartCloudOpciones).
+        // SMARTCLOUD_PROXY_URL: proxy solo para los clientes del SIMIT, este y el de FCM (en PDN, flit-egress de la 177; ver SmartCloudOpciones).
         builder.Services.AddHttpClient(Comparendos.ProveedorSmartCloud.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(smartCloud.TimeoutSegundos))
             .ConfigurePrimaryHttpMessageHandler(smartCloud.CrearManejador);
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorSmartCloud(sp.GetRequiredService<IHttpClientFactory>(), smartCloud));
@@ -163,7 +163,14 @@ public static class Program
                 c.DefaultRequestHeaders.Referrer = new Uri("https://www.fcm.org.co/");
                 c.DefaultRequestHeaders.UserAgent.ParseAdd("Flit-Comparendos/1.0");
                 c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            }).ConfigurePrimaryHttpMessageHandler(() =>
+            {
+                // Mismo WAF del SIMIT que SmartCloud: en PDN sale por el mismo proxy (SMARTCLOUD_PROXY_URL).
+                var manejador = smartCloud.CrearManejador();
+                manejador.AllowAutoRedirect = false;
+                manejador.UseCookies = false;
+                return manejador;
+            });
             builder.Services.AddSingleton<Comparendos.IConexionEstadoCuentaFcm>(sp =>
                 new Comparendos.ConexionEstadoCuentaFcmHttp(sp.GetRequiredService<IHttpClientFactory>(), TimeProvider.System));
         }
