@@ -85,6 +85,24 @@ public sealed class VehiculoEnProcesoPostgresTests(PostgresDatabaseFixture fixtu
         (await ctx.ProcedureInstances.CountAsync(p => p.Plate == Placa, Ct)).Should().Be(1);
     }
 
+    [PostgresFact]
+    public async Task ElPasoDelBorrador_QuedaGuardado()
+    {
+        var tipo = await TipoAsync("TRASPASO");
+        var creada = await CrearAsync(tipo, HierarchyScenario.C1);
+        await using var ctx = NewContext();
+        var paso = await ctx.ProcedureTypes.Where(t => t.Id == tipo)
+            .SelectMany(t => t.Steps).Where(s => s.IsActive && s.Sections.Any())
+            .OrderBy(s => s.SortOrder).Select(s => s.Code).Skip(1).FirstAsync(Ct);
+
+        await using var guardado = NewContext();
+        var (_, error) = await new SetCurrentStepProcedureInstanceHandler(new ProcedureInstanceRepository(guardado))
+            .HandleAsync(creada.Id!.Value, HierarchyScenario.C1, paso, Ct);
+
+        error.Should().BeNull();
+        (await ctx.ProcedureInstances.Where(p => p.Id == creada.Id).Select(p => p.CurrentStep).SingleAsync(Ct)).Should().Be(paso);
+    }
+
     private async Task<Guid> TipoAsync(string familia)
     {
         var tipo = await HierarchyScenario.SeedAsync(Fixture);
