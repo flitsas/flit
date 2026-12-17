@@ -21,8 +21,13 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// HU #14051: <paramref name="publisher"/> es opcional (sin él, el comportamiento es el de siempre). Con él, justo antes de
 /// guardar se avisa que se abrió la subsanación, en la misma unidad de trabajo (outbox).
 /// </remarks>
-public sealed class StartSubsanacionHandler(IProcedureInstanceRepository repo, ITramiteSubsanacionPublisher? publisher = null)
+public sealed class StartSubsanacionHandler(
+    IProcedureInstanceRepository repo,
+    ITramiteSubsanacionPublisher? publisher = null,
+    TramiteValidationPolicy? validationPolicy = null)
 {
+    private readonly TramiteValidationPolicy _validationPolicy = validationPolicy ?? TramiteValidationPolicy.BlockAll;
+
     // camelCase para el payload — mismo options que el fallback de actores (HU #14172).
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -42,6 +47,11 @@ public sealed class StartSubsanacionHandler(IProcedureInstanceRepository repo, I
 
         if (instance.SubsanacionActiva)
             return (CreateProcedureInstanceHandler.ToSummary(instance), null);
+
+        // Un rechazado sin subsanación libera el vehículo (CF-01 AC4). Si mientras tanto se radicó otro, reabrir este
+        // dejaría dos en proceso.
+        if (await OtroEnProcesoAsync(instance, ct) is { } existente)
+            return (null, TramiteActivoDuplicado.Error(existente));
 
         var now = DateTimeOffset.UtcNow;
         instance.SubsanacionActiva = true;
@@ -90,6 +100,14 @@ public sealed class StartSubsanacionHandler(IProcedureInstanceRepository repo, I
             return (null, TramiteEstadoErrores.ConflictoConcurrencia);
 
         return (CreateProcedureInstanceHandler.ToSummary(instance), null);
+    }
+
+    private async Task<Guid?> OtroEnProcesoAsync(ProcedureInstance instance, CancellationToken ct)
+    {
+        if (_validationPolicy.DuplicateActiveProcedure != TramiteValidationMode.Block)
+            return null;
+
+        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(await VehiculoOcupado.BuscarAsync(repo, instance, ct));
     }
 
     /// <summary>Motivo del rechazo vigente, si el historial lo trae. No inventa uno.</summary>

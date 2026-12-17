@@ -188,6 +188,20 @@ public sealed class TramiteLifecycleService(
                 return TramiteTransitionOutcome.Fail(VehicleStatePolicy.ErrorCode, vehicleStateDetail);
         }
 
+        // CF-01 (HU #10876) — segundo momento de la duplicidad: cubre los trámites que no nacieron con su vehículo
+        // (integración, portal). Solo corta si el otro YA AVANZÓ: dos borradores no se bloquean entre sí, gana el primero.
+        // Quipux queda fuera: entrega DESPUÉS de registrar el documento ante el organismo, y cortar ahí dejaría el
+        // trámite sin la entrega que ya ocurrió.
+        if ((command.ToStatus == TramiteEstado.Preparado || esRadicacion)
+            && command.Actor != TramiteActor.Quipux
+            && affectedGates.Contains(SubsanacionGateMap.VehicleState)
+            && await TieneOtroTramiteAvanzadoAsync(instance, ct).ConfigureAwait(false))
+        {
+            return TramiteTransitionOutcome.Fail(
+                InitialProcedureValidationGate.DuplicateActiveProcedure,
+                "Ya existe otro trámite en proceso para este VIN/placa. Anule uno de los dos para continuar.");
+        }
+
         // RF03/R10 — gate de preparación: SIEMPRE en borrador→preparado; en re-radicación de
         // subsanación SOLO si el diff toca PreparationGate.
         var debeEvaluarGatePreparacion =
@@ -859,6 +873,17 @@ public sealed class TramiteLifecycleService(
         if (approvedParties.Contains(BiometricRules.ParteVendedor)) codes.Add("OWNER");
         if (approvedParties.Contains("locatario")) codes.Add("LESSEE");
         return codes;
+    }
+
+    /// <summary>¿Otro trámite de la compañía con el mismo vehículo está en proceso y ya salió de borrador?</summary>
+    private async Task<bool> TieneOtroTramiteAvanzadoAsync(ProcedureInstance instance, CancellationToken ct)
+    {
+        if (_validationPolicy.DuplicateActiveProcedure != TramiteValidationMode.Block)
+            return false;
+
+        var otros = await VehiculoOcupado.BuscarAsync(repo, instance, ct).ConfigureAwait(false);
+        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(
+            [.. otros.Where(o => !string.Equals(o.Estado, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))]) is not null;
     }
 
     /// <summary>
