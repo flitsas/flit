@@ -652,6 +652,21 @@ public interface IProcedureInstanceRepository
     Task<AddProcedureInstanceOutcome> AddWithUniqueReferenceAsync(ProcedureInstance instance, CancellationToken ct = default);
 
     /// <summary>
+    /// Igual que <see cref="AddWithUniqueReferenceAsync"/>, pero solo inserta si ningún otro trámite EN PROCESO de la
+    /// compañía tiene el mismo vehículo. La comprobación y el INSERT van en una transacción con un candado por
+    /// vehículo: de dos altas simultáneas, una crea y la otra recibe el id de la que ganó.
+    /// </summary>
+    Task<(AddProcedureInstanceOutcome Outcome, Guid? DuplicateId)> AddIfVehicleFreeAsync(
+        ProcedureInstance instance, VehiculoLlave llave, CancellationToken ct = default);
+
+    /// <summary>
+    /// Guarda los cambios pendientes solo si el vehículo está libre (mismo candado que
+    /// <see cref="AddIfVehicleFreeAsync"/>). Devuelve el id del trámite que lo ocupa, sin guardar nada, o <c>null</c>.
+    /// </summary>
+    Task<Guid?> SaveChangesIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default);
+
+    /// <summary>
     /// Resuelve el <c>FormField.Id</c> de un <paramref name="fieldKey"/> dentro del grafo
     /// steps→sections→fields del <paramref name="procedureTypeId"/>. Null si no existe.
     /// </summary>
