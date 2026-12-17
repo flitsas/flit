@@ -150,6 +150,22 @@ public sealed class VehiculoEnProcesoTests
         error.Should().Be(TramiteActivoDuplicado.Error(Existente));
         tramite.SubsanacionActiva.Should().BeFalse();
         await _repo.DidNotReceive().SaveChangesWithConcurrencyGuardAsync(Ct);
+        await _repo.DidNotReceiveWithAnyArgs().SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(default, default!, default, default, Ct);
+    }
+
+    [Fact]
+    public async Task Subsanar_SiOtroLoTomaAlGuardar_SeRechaza()
+    {
+        var tramite = Borrador(ProcedureTypeFixture.Traspaso, ("plate", "ABC123"));
+        tramite.Status = TramiteEstado.Rechazado;
+        _repo.SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+                Tenant, Arg.Is<VehiculoLlave>(l => l.Valor == "ABC123"), tramite.Id, true, Ct)
+            .Returns(((Guid?)Existente, false));
+
+        var (resultado, error) = await new StartSubsanacionHandler(_repo).HandleAsync(tramite.Id, Tenant, Guid.NewGuid(), ct: Ct);
+
+        resultado.Should().BeNull();
+        error.Should().Be(TramiteActivoDuplicado.Error(Existente));
     }
 
     [Fact]

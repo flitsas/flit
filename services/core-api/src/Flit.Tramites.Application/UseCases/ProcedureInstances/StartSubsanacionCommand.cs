@@ -94,8 +94,12 @@ public sealed class StartSubsanacionHandler(
         if (publisher is not null)
             await publisher.EnqueueAsync(instance, ct).ConfigureAwait(false);
 
-        var committed = await repo.SaveChangesWithConcurrencyGuardAsync(ct).ConfigureAwait(false);
-        if (!committed)
+        var (ocupado, conflicto) = await VehiculoOcupado.GuardarAsync(
+            repo, instance, _validationPolicy.DuplicateActiveProcedure == TramiteValidationMode.Block, cuentanBorradores: true, ct)
+            .ConfigureAwait(false);
+        if (ocupado is { } otro)
+            return (null, TramiteActivoDuplicado.Error(otro));
+        if (conflicto)
             return (null, TramiteEstadoErrores.ConflictoConcurrencia);
 
         return (CreateProcedureInstanceHandler.ToSummary(instance), null);
