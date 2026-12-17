@@ -2193,12 +2193,13 @@ internal sealed partial class ProcedureInstanceRepository(
     /// candado, dos peticiones simultáneas leen «libre» y guardan las dos.
     /// </summary>
     private async Task<Guid?> ConVehiculoLibreAsync(
-        Guid tenantId, VehiculoLlave llave, Guid instanceId, Action? preparar, CancellationToken ct)
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, Action? preparar, CancellationToken ct,
+        bool cuentanBorradores = true)
     {
         // Dentro de una transacción ambiente el candado dura lo que dure ella: no se abre otra.
         if (db.Database.CurrentTransaction is not null)
         {
-            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, ct);
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, cuentanBorradores, ct);
             if (ocupado is not null)
                 return ocupado;
             preparar?.Invoke();
@@ -2210,7 +2211,7 @@ internal sealed partial class ProcedureInstanceRepository(
         return await strategy.ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, ct);
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, cuentanBorradores, ct);
             if (ocupado is not null)
                 return ocupado;
 
@@ -2224,17 +2225,19 @@ internal sealed partial class ProcedureInstanceRepository(
     }
 
     private async Task<Guid?> BloquearYBuscarAsync(
-        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct)
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct)
     {
         var candado = $"tramite_en_proceso|{tenantId}|{llave.Familia}|{llave.Valor}";
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({candado}, 0))", ct);
 
-        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(llave.Familia == ProcedureFamily.Matriculas
+        var otros = llave.Familia == ProcedureFamily.Matriculas
             ? (await FindTramitesByVinAsync(tenantId, llave.Valor, instanceId, ct))
-                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva)).ToList()
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva))
             : (await FindTramitesByPlacaAsync(tenantId, llave.Valor, instanceId, ct))
-                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva)).ToList());
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva));
+        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(
+            [.. otros.Where(o => cuentanBorradores || !string.Equals(o.Estado, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))]);
     }
 
     /// <summary>
@@ -2380,17 +2383,38 @@ internal sealed partial class ProcedureInstanceRepository(
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // Bug #13194 — antes se tragaba sin rastro y un 409 «conflicto_concurrencia» persistente no
-            // era diagnosticable. Solo tipo de entidad e id (sin valores: pueden llevar PII).
-            foreach (var entry in ex.Entries)
-            {
-                var id = entry.Metadata.FindPrimaryKey()?.Properties
-                    .Select(p => entry.Property(p.Name).CurrentValue?.ToString())
-                    .FirstOrDefault() ?? "?";
-                LogConflictoConcurrencia(_logger, entry.Metadata.ClrType.Name, id);
-            }
-
+            RegistrarConflicto(ex);
             return false;
+        }
+    }
+
+    public async Task<(Guid? Ocupado, bool Conflicto)> SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct = default)
+    {
+        try
+        {
+            var ocupado = await ConVehiculoLibreAsync(tenantId, llave, instanceId, preparar: null, ct, cuentanBorradores);
+            if (ocupado is not null)
+                db.ChangeTracker.Clear();
+            return (ocupado, false);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            RegistrarConflicto(ex);
+            return (null, true);
+        }
+    }
+
+    // Bug #13194 — antes se tragaba sin rastro y un 409 «conflicto_concurrencia» persistente no era
+    // diagnosticable. Solo tipo de entidad e id (sin valores: pueden llevar PII).
+    private void RegistrarConflicto(DbUpdateConcurrencyException ex)
+    {
+        foreach (var entry in ex.Entries)
+        {
+            var id = entry.Metadata.FindPrimaryKey()?.Properties
+                .Select(p => entry.Property(p.Name).CurrentValue?.ToString())
+                .FirstOrDefault() ?? "?";
+            LogConflictoConcurrencia(_logger, entry.Metadata.ClrType.Name, id);
         }
     }
 

@@ -725,6 +725,15 @@ public interface IProcedureInstanceRepository
     Task<bool> SaveChangesWithConcurrencyGuardAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="SaveChangesWithConcurrencyGuardAsync"/> con el candado por vehículo de
+    /// <see cref="AddIfVehicleFreeAsync"/>: <c>Ocupado</c> es el trámite que tiene el vehículo y <c>Conflicto</c> indica que
+    /// otro proceso cambió la instancia. En ambos casos no se guarda nada. Con <paramref name="cuentanBorradores"/> en
+    /// <c>false</c> un borrador no ocupa el vehículo.
+    /// </summary>
+    Task<(Guid? Ocupado, bool Conflicto)> SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct = default);
+
+    /// <summary>
     /// HU #12797 (Épica #12760) — ¿<paramref name="ex"/> es un conflicto de concurrencia optimista del
     /// guardado (otro proceso cambió o borró las filas entre la carga y el commit)? La capa Application
     /// no referencia EF: el mapeo de <c>DbUpdateConcurrencyException</c> vive en el repositorio. Por

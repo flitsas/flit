@@ -3,6 +3,7 @@ using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Enums;
+using Flit.Tramites.Domain.Tramites.ValueObjects;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -103,6 +104,70 @@ public sealed class VehiculoEnProcesoPostgresTests(PostgresDatabaseFixture fixtu
         (await ctx.ProcedureInstances.Where(p => p.Id == creada.Id).Select(p => p.CurrentStep).SingleAsync(Ct)).Should().Be(paso);
     }
 
+    [PostgresFact]
+    public async Task VariosRechazadosDelMismoVehiculo_SubsanadosALaVez_SoloUnoSeReabre()
+    {
+        var ids = await RechazadosAsync(await TipoAsync("TRASPASO"), 8);
+
+        var errores = await Task.WhenAll(ids.Select(SubsanarAsync));
+
+        errores.Should().ContainSingle(e => e == null);
+        errores.Where(e => e is not null).Should().AllSatisfy(e => TramiteActivoDuplicado.TryParse(e, out _).Should().BeTrue());
+        await using var ctx = NewContext();
+        (await ctx.ProcedureInstances.CountAsync(p => ids.Contains(p.Id) && p.SubsanacionActiva, Ct)).Should().Be(1);
+    }
+
+    [PostgresFact]
+    public async Task SubsanarConElVehiculoOcupado_SeRechazaYNoGuardaNada()
+    {
+        var tipo = await TipoAsync("TRASPASO");
+        var id = (await RechazadosAsync(tipo, 1))[0];
+        var ocupante = await CrearAsync(tipo, HierarchyScenario.C1);
+
+        (await SubsanarAsync(id)).Should().Be(TramiteActivoDuplicado.Error(ocupante.Id!.Value));
+
+        await using var ctx = NewContext();
+        var fila = await ctx.ProcedureInstances.AsNoTracking().SingleAsync(p => p.Id == id, Ct);
+        fila.Status.Should().Be("rechazado");
+        fila.SubsanacionActiva.Should().BeFalse();
+        fila.SubsanacionCount.Should().Be(0);
+    }
+
+    [PostgresFact]
+    public async Task SubsanarYCrearALaVez_DejanUnSoloTramiteEnProceso()
+    {
+        var tipo = await TipoAsync("TRASPASO");
+        var id = (await RechazadosAsync(tipo, 1))[0];
+
+        var alta = CrearAsync(tipo, HierarchyScenario.C1);
+        var errores = new[] { await SubsanarAsync(id), (await alta).Error };
+
+        errores.Should().ContainSingle(e => e == null);
+    }
+
+    [PostgresFact]
+    public async Task VariosBorradoresDelMismoVehiculo_PreparadosALaVez_SoloUnoAvanza()
+    {
+        var ids = await RechazadosAsync(await TipoAsync("TRASPASO"), 6);
+        await using (var ctx = NewContext())
+            await ctx.ProcedureInstances.Where(p => ids.Contains(p.Id)).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, "borrador"), Ct);
+
+        var resultados = await Task.WhenAll(ids.Select(PrepararAsync));
+
+        resultados.Should().ContainSingle(r => r.Ocupado == null && !r.Conflicto);
+        await using var lectura = NewContext();
+        (await lectura.ProcedureInstances.CountAsync(p => ids.Contains(p.Id) && p.Status == "preparado", Ct)).Should().Be(1);
+    }
+
+    private async Task<(Guid? Ocupado, bool Conflicto)> PrepararAsync(Guid id)
+    {
+        await using var ctx = NewContext();
+        var fila = await ctx.ProcedureInstances.SingleAsync(p => p.Id == id, Ct);
+        fila.Status = "preparado";
+        return await new ProcedureInstanceRepository(ctx).SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+            HierarchyScenario.C1, VehiculoLlave.Para(ProcedureFamily.Traspaso, null, Placa)!, id, cuentanBorradores: false, Ct);
+    }
+
     private async Task<Guid> TipoAsync(string familia)
     {
         var tipo = await HierarchyScenario.SeedAsync(Fixture);
@@ -125,6 +190,28 @@ public sealed class VehiculoEnProcesoPostgresTests(PostgresDatabaseFixture fixtu
                     Vin: conVehiculo ? Vin : null, Plate: conVehiculo ? Placa : null),
                 Ct);
         return (resultado?.Id, error);
+    }
+
+    private async Task<Guid[]> RechazadosAsync(Guid tipo, int cuantos)
+    {
+        var ids = new Guid[cuantos];
+        for (var i = 0; i < cuantos; i++)
+        {
+            var id = (await CrearAsync(tipo, HierarchyScenario.C1)).Id!.Value;
+            await using var ctx = NewContext();
+            await ctx.ProcedureInstances.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, "rechazado"), Ct);
+            ids[i] = id;
+        }
+
+        return ids;
+    }
+
+    private async Task<string?> SubsanarAsync(Guid id)
+    {
+        await using var ctx = NewContext();
+        var (_, error) = await new StartSubsanacionHandler(new ProcedureInstanceRepository(ctx))
+            .HandleAsync(id, HierarchyScenario.C1, HierarchyScenario.UserOf(HierarchyScenario.C1), ct: Ct);
+        return error;
     }
 
     private async Task<string?> EditarPlacaAsync(Guid id)

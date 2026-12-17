@@ -457,6 +457,22 @@ public sealed class TramiteLifecycleServiceTests
     }
 
     [Fact]
+    public async Task Preparar_SiOtroTomaElVehiculoAlGuardar_SeBloquea()
+    {
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "9BWZZZ377VT004251");
+        _repo.SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+                i.TenantId, Arg.Any<VehiculoLlave>(), i.Id, false, Arg.Any<CancellationToken>())
+            .Returns(((Guid?)Guid.NewGuid(), false));
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.Success.Should().BeFalse();
+        outcome.ErrorCode.Should().Be("DUPLICATE_ACTIVE_PROCEDURE");
+        await _repo.DidNotReceive().SaveChangesWithConcurrencyGuardAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task GatePreparacion_IdentidadNoAprobada_ConCausaExacta()
     {
         var i = Wire(TramiteEstado.Borrador, conGates: true);
