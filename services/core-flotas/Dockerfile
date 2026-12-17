@@ -13,6 +13,13 @@ COPY core-api/src/Flit.Platform.Sdk/ /services/core-api/src/Flit.Platform.Sdk/
 COPY core-identity/Directory.Build.props core-identity/Directory.Packages.props /services/core-identity/
 COPY core-identity/src/Flit.Platform.Grpc.Contracts/ /services/core-identity/src/Flit.Platform.Grpc.Contracts/
 COPY core-identity/src/Flit.Identidad.Grpc.Contracts/ /services/core-identity/src/Flit.Identidad.Grpc.Contracts/
+# F5: verificación en el RUNT, comparendos e impuesto por placa por gRPC.
+COPY core-consultas/Directory.Build.props core-consultas/Directory.Packages.props /services/core-consultas/
+COPY core-consultas/src/Flit.Consultas.Grpc.Contracts/ /services/core-consultas/src/Flit.Consultas.Grpc.Contracts/
+COPY core-comparendos/Directory.Build.props core-comparendos/Directory.Packages.props /services/core-comparendos/
+COPY core-comparendos/src/Flit.Comparendos.Grpc.Contracts/ /services/core-comparendos/src/Flit.Comparendos.Grpc.Contracts/
+COPY core-impuestos/Directory.Build.props core-impuestos/Directory.Packages.props /services/core-impuestos/
+COPY core-impuestos/src/Flit.Impuestos.Grpc.Contracts/ /services/core-impuestos/src/Flit.Impuestos.Grpc.Contracts/
 COPY --from=contracts . /contracts/proto/
 COPY core-flotas/src/ ./src/
 RUN dotnet publish src/Flit.Flotas.Api/Flit.Flotas.Api.csproj \
