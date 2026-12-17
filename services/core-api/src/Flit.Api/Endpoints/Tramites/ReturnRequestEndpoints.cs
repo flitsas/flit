@@ -116,6 +116,8 @@ internal static class ReturnRequestEndpoints
             .RequireAuthorization();
 
         // POST /api/v1/admin/tramites/{procedureId}/devolucion-estado/decision
+        // procedureId (no id): queda fuera del inventario CanWrite de NetworkWriteRejection;
+        // la autorización real es RequirePermission(tramites.devolucion.decidir).
         adminGroup.MapPost("/{procedureId:guid}/devolucion-estado/decision", async (
             Guid procedureId,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
