@@ -30,8 +30,7 @@ internal static class FlotaEndpoints
     /// <summary>Hoy en Colombia: los vencimientos se cuentan por día calendario de Bogotá, no por el reloj del servidor.</summary>
     public static DateOnly Hoy(TimeProvider reloj)
     {
-        var zona = TimeZoneInfo.FindSystemTimeZoneById("America/Bogota");
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reloj.GetUtcNow(), zona).DateTime);
+        return ZonaBogota.Hoy(reloj);
     }
 
     // ── Filtros por documentos (equivalentes a DOCUMENTOS de server/vencimientos.ts) ─────────────────────────────────────

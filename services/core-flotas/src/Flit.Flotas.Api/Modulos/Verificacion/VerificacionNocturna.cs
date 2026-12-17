@@ -1,5 +1,6 @@
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
+using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -113,10 +114,9 @@ internal sealed partial class TrabajadorVerificacionNocturna(IServiceProvider se
         if (programacion is not { Habilitada: true })
             return null;
 
-        var zona = TimeZoneInfo.FindSystemTimeZoneById("America/Bogota");
         var ahora = reloj.GetUtcNow();
-        var local = TimeZoneInfo.ConvertTime(ahora, zona);
-        var hoy = DateOnly.FromDateTime(local.DateTime);
+        var local = ZonaBogota.Local(ahora);
+        var hoy = DateOnly.FromDateTime(local);
         if (local.Hour < programacion.HoraBogota)
             return null;
         var reclamada = await general.Database.ExecuteSqlAsync(
