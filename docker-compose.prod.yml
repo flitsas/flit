@@ -580,6 +580,8 @@ services:
       Diagnostico__Identidad__Address: ${DIAGNOSTICO_IDENTIDAD_ADDRESS:-}
       # Tipos de trámite publicados (GET /tipos-tramite) por el gRPC ListarTiposTramite de core-api. Sin ella: 503.
       Diagnostico__Tramites__Address: http://core-api:${CORE_API_GRPC_PORT:-8082}
+      # HU #14959 (D8): contactos de liquidación en core-impuestos. Sin esta dirección el BFF responde 503 IMPUESTOS_NO_DISPONIBLE.
+      Diagnostico__Impuestos__Address: http://core-impuestos:${CORE_IMPUESTOS_GRPC_PORT:-8089}
       # Punto 4 (ADR-0084): «Crear trámite» individual y masivo. Apagado por defecto; se enciende junto con
       # Tramites__Derivacion__Habilitada de core-api. El masivo va por la cola diagnostico.derivaciones (deploy/rabbitmq):
       # Concurrencia llamadas a la vez por réplica, CreditoPorCompania ítems en vuelo por compañía (≤ Concurrencia) y
