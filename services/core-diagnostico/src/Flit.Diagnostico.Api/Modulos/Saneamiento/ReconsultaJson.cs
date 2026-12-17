@@ -29,6 +29,17 @@ internal static class MapaReconsulta
     /// <summary>Verdadero si la celda de <paramref name="fuente"/> puede tener reconsulta.</summary>
     public static bool EsCelda(Fuente fuente) => Celdas.Contains(fuente);
 
+    /// <summary>Fuentes de saneamiento que cubre la celda. SOAT y RTM comparten la RUNT.</summary>
+    public static IReadOnlyList<FuenteSaneamiento> FuentesDe(Fuente celda) => celda switch
+    {
+        Fuente.Runt => [FuenteSaneamiento.Soat, FuenteSaneamiento.Rtm],
+        Fuente.SimitVehiculo => [FuenteSaneamiento.SimitVehiculo],
+        Fuente.SimitPropietario => [FuenteSaneamiento.SimitPropietario],
+        Fuente.SimitLocatario => [FuenteSaneamiento.SimitLocatario],
+        Fuente.ImpuestoDepartamental => [FuenteSaneamiento.Impuesto],
+        _ => throw new ArgumentOutOfRangeException(nameof(celda), celda, "La celda no admite reconsulta."),
+    };
+
     /// <summary>La clave del nodo de la celda en <c>consultas</c>; lanza si la fuente está fuera del mapa (antes de escribir nada).</summary>
     public static string Clave(Fuente celda) =>
         EsCelda(celda) ? CodigosDeEnum.Codigo(celda) : throw new ArgumentOutOfRangeException(nameof(celda), celda, "La celda no admite reconsulta.");

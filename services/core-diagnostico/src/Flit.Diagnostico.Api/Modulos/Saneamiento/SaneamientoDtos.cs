@@ -24,7 +24,7 @@ public sealed record SaneamientoClienteDto(
     [property: JsonPropertyName("reconsulta")] ReconsultaSaneamientoDto? Reconsulta = null);
 
 /// <summary>
-/// Reconsulta de las fuentes con novedad al marcar (HU #14810, ADR-0095). No cambia celdas, semáforo, dictamen ni estado del lote. El
+/// Reconsulta de las fuentes aplicables al marcar (HU #14810, ADR-0095). No cambia celdas, semáforo, dictamen ni estado del lote. El
 /// agregado: EN_CURSO si alguna fuente sigue en curso; si no, NO_CONFIRMADO si alguna; si no, NO_SANEADO si alguna; si no, SANEADO.
 /// <c>terminada_en</c> es el mayor cierre cuando ninguna sigue en curso. Una fuente EN_CURSO con <c>vence_en</c> pasado sale
 /// NO_CONFIRMADO / VENCIDA. Nunca trae <c>payload_parcial</c>, <c>trabajo_id</c> ni <c>intentos_auto</c> (SP-4): estos records no
