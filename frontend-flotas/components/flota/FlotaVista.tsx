@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
@@ -11,6 +12,7 @@ import type { UiStatus } from "@flit/ui/UiStateBoundary";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import {
+  cargarExposicion,
   cargarResumen,
   listarVehiculos,
   quitarVehiculo,
@@ -21,6 +23,7 @@ import {
   type ResumenFlota,
   type VehiculoFlota,
 } from "@/lib/flota/api";
+import { tarjetasExposicion, textoComparendos, textoImpuesto, type ExposicionFlota } from "@/lib/flota/pilares";
 import { textoVencimiento } from "@/lib/flota/vencimientos";
 import { AgregarPlacasModal } from "./AgregarPlacasModal";
 import { CargarVencimientosModal } from "./CargarVencimientosModal";
@@ -66,6 +69,7 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [modal, setModal] = useState<"alta" | "carga" | null>(null);
   const [editando, setEditando] = useState<VehiculoFlota | null>(null);
   const [verificando, setVerificando] = useState(false);
+  const [exposicion, setExposicion] = useState<ExposicionFlota | null>(null);
 
   // La búsqueda espera a que se deje de escribir.
   useEffect(() => {
@@ -85,6 +89,15 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
       });
     return () => control.abort();
   }, [clave, busqueda, doc, pagina, toast]);
+
+  // Las cifras de toda la flota llegan aparte: si tardan o fallan, la tabla ya está en pantalla.
+  useEffect(() => {
+    const control = new AbortController();
+    cargarExposicion(control.signal)
+      .then((r) => setExposicion(r.habilitado ? r.exposicion : null))
+      .catch(() => { if (!control.signal.aborted) setExposicion(null); });
+    return () => control.abort();
+  }, [version]);
 
   const listado = resultado?.listado ?? null;
   const estado: UiStatus = resultado?.clave !== clave ? "loading" : resultado.error ? "error" : (listado?.filas.length ?? 0) === 0 ? "empty" : "ready";
@@ -128,6 +141,27 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
       render: (v) => (v.documentosAt ? (v.documentosOrigen === "plataforma" ? "Verificado en RUNT" : "Cargado por la empresa") : "—"),
     },
   ];
+  if (listado?.pilares) {
+    columnas.splice(3, 0,
+      {
+        key: "comparendos",
+        header: "Comparendos pendientes",
+        render: (v) => {
+          const t = textoComparendos(v.comparendos);
+          return <div className="flex flex-col items-start gap-1"><StatusBadge tone={t.tono} label={t.texto} />{t.detalle && <span className="text-xs text-[color:var(--di-text-tertiary)]">{t.detalle}</span>}</div>;
+        },
+      },
+      {
+        key: "impuesto",
+        header: "Impuesto vehicular",
+        render: (v) => {
+          const t = textoImpuesto(v.impuesto);
+          return <div className="flex flex-col items-start gap-1"><StatusBadge tone={t.tono} label={t.texto} />{t.detalle && <span className="text-xs text-[color:var(--di-text-tertiary)]">{t.detalle}</span>}</div>;
+        },
+      },
+    );
+    columnas.push({ key: "ficha", header: "", align: "right", render: (v) => <Link className="text-sm underline" href={`/activos/vehiculo/${v.placa}`}>Ver ficha</Link> });
+  }
   if (puedeGestionar) {
     columnas.push({
       key: "acciones",
@@ -163,6 +197,15 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
         <TarjetaMetrica etiqueta={`Por vencer (${resumen?.avisoDias ?? 30} días)`} cifra={resumen?.porVencer ?? "—"} activa={doc === "por_vencer"} onAlternar={(s) => { setDoc(s ? "por_vencer" : ""); setPagina(1); }} pendiente={!resumen} />
         <TarjetaMetrica etiqueta="Sin fechas" cifra={resumen?.sinDato ?? "—"} activa={doc === "sin_dato"} onAlternar={(s) => { setDoc(s ? "sin_dato" : ""); setPagina(1); }} pendiente={!resumen} />
       </div>
+      {exposicion && (() => {
+        const t = tarjetasExposicion(exposicion);
+        return (
+          <section aria-label="Exposición de la flota" className={METRICAS_GRID_CLS}>
+            <TarjetaMetrica etiqueta="Comparendos por pagar" cifra={t.comparendos.cifra} pie={t.comparendos.pie} colorCifra={exposicion.comparendosCoactivo > 0 ? "var(--kit-rojo)" : undefined} />
+            <TarjetaMetrica etiqueta="Vehículos con impuesto en mora" cifra={t.impuesto.cifra} pie={t.impuesto.pie} />
+          </section>
+        );
+      })()}
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="search"

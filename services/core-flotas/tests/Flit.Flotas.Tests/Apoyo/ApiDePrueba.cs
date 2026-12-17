@@ -99,6 +99,7 @@ public sealed class ApiDePrueba : IAsyncDisposable
         ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
         [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ["Flotas:Plataforma:RegistrarManifiesto"] = "false",
+        ["Flotas:Pilares:Habilitado"] = "true",
         // La corrida nocturna se prueba llamándola a mano: el trabajador de fondo no compite por el día.
         [TrabajadorVerificacionNocturna.ClaveTrabajador] = "false",
         [TrabajadorAlertasVencimientos.ClaveTrabajador] = "false",
@@ -183,10 +184,17 @@ public sealed class ApiDePrueba : IAsyncDisposable
 public sealed class ProductosDePrueba(bool todas) : IProductosHabilitados
 {
     private readonly HashSet<Guid> _apagadas = [];
+    private readonly Dictionary<Guid, IReadOnlySet<string>> _productos = [];
 
     public void Apagar(Guid empresa) => _apagadas.Add(empresa);
 
+    /// <summary>Los productos que Identidad dice que tiene la compañía (por defecto, solo Flotas); null = Identidad no responde.</summary>
+    public void Poner(Guid empresa, params string[] productos) => _productos[empresa] = new HashSet<string>(productos, StringComparer.Ordinal);
+
     public Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct) => Task.FromResult(todas && !_apagadas.Contains(tenant));
+
+    public Task<IReadOnlySet<string>?> ProductosActivosAsync(Guid tenant, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>?>(_productos.TryGetValue(tenant, out var p) ? p : new HashSet<string>(["flotas"], StringComparer.Ordinal));
 }
 
 /// <summary>Doble de core-comparendos: los comparendos de las placas que la prueba le cargue.</summary>
@@ -196,11 +204,27 @@ public sealed class ComparendosDePrueba : IFuenteDeComparendos
 
     public void Agregar(string numero, string placa, DateOnly fecha, decimal valor) => _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, "Pendiente"));
 
+    /// <summary>Un comparendo que Comparendos marca como pendiente (por pagar) con la situación que informa la fuente, p. ej. «Cobro coactivo».</summary>
+    public void AgregarPendiente(string numero, string placa, DateOnly fecha, decimal valor, string situacion) =>
+        _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, situacion, PendienteSegunFuente: true));
+
     public void Agregar(string numero, string placa, DateOnly fecha, decimal valor, string situacion, string codigoInfraccion) =>
         _lista.Add(new ComparendoDeFlota(numero, placa, fecha, valor, situacion, codigoInfraccion, "Descripción " + codigoInfraccion));
 
+    /// <summary>La fuente no responde (como core-comparendos caído).</summary>
+    public bool Fallo { get; set; }
+
+    /// <summary>Cuántas veces se le preguntó (para probar la caché y el cortacircuitos).</summary>
+    public int Llamadas { get; private set; }
+
     public Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ComparendoDeFlota>>([.. _lista.Where(k => placas.Contains(k.Placa))]);
+
+    public Task<LecturaDeFuente<ComparendoDeFlota>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
+    {
+        Llamadas++;
+        return Task.FromResult(Fallo ? new LecturaDeFuente<ComparendoDeFlota>(true, []) : new LecturaDeFuente<ComparendoDeFlota>(false, [.. _lista.Where(k => placas.Contains(k.Placa))]));
+    }
 }
 
 /// <summary>Doble de las señales de otros productos: lo que la prueba diga de cada placa.</summary>
@@ -239,6 +263,16 @@ public sealed class ImpuestosDePrueba : IFuenteDeImpuestos
 
     public void Poner(ImpuestoDePlaca impuesto) => _lista.Add(impuesto);
 
+    public bool Fallo { get; set; }
+
+    public int Llamadas { get; private set; }
+
     public Task<IReadOnlyList<ImpuestoDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ImpuestoDePlaca>>([.. _lista.Where(i => placas.Contains(i.Placa))]);
+
+    public Task<LecturaDeFuente<ImpuestoDePlaca>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
+    {
+        Llamadas++;
+        return Task.FromResult(Fallo ? new LecturaDeFuente<ImpuestoDePlaca>(true, []) : new LecturaDeFuente<ImpuestoDePlaca>(false, [.. _lista.Where(i => placas.Contains(i.Placa))]));
+    }
 }

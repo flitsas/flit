@@ -12,6 +12,12 @@ namespace Flit.Flotas.Api.Plataforma;
 public interface IProductosHabilitados
 {
     Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct);
+
+    /// <summary>
+    /// Códigos de producto activos de la compañía, o null si no se pudo saber. Flotas lo usa para distinguir «sin comparendos» de «la
+    /// compañía no tiene Comparendos» sin preguntarle nada a esos productos.
+    /// </summary>
+    Task<IReadOnlySet<string>?> ProductosActivosAsync(Guid tenant, CancellationToken ct) => Task.FromResult<IReadOnlySet<string>?>(null);
 }
 
 /// <summary>
@@ -26,28 +32,31 @@ internal sealed partial class ProductosHabilitadosIdentidad(IdentidadService.Ide
     /// <summary>Cuánto vale una respuesta de Identidad antes de volver a preguntar: una suspensión se nota en ese plazo.</summary>
     public static readonly TimeSpan Vigencia = TimeSpan.FromMinutes(1);
 
-    public async Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct)
+    public async Task<bool> FlotasHabilitadoAsync(Guid tenant, CancellationToken ct) =>
+        await ProductosActivosAsync(tenant, ct).ConfigureAwait(false) is { } productos && productos.Contains(Producto);
+
+    public async Task<IReadOnlySet<string>?> ProductosActivosAsync(Guid tenant, CancellationToken ct)
     {
-        if (cache.TryGetValue((nameof(ProductosHabilitadosIdentidad), tenant), out bool habilitado))
-            return habilitado;
+        if (cache.TryGetValue((nameof(ProductosHabilitadosIdentidad), tenant), out IReadOnlySet<string>? conocidos))
+            return conocidos;
         try
         {
             var r = await cliente.ObtenerProductosHabilitadosAsync(new ObtenerProductosHabilitadosRequest(),
                 new Metadata { { "x-flit-tenant-id", tenant.ToString() } }, cancellationToken: ct).ConfigureAwait(false);
-            habilitado = r.Productos.Contains(Producto);
-            cache.Set((nameof(ProductosHabilitadosIdentidad), tenant), habilitado, Vigencia);
-            return habilitado;
+            IReadOnlySet<string> habilitados = r.Productos.ToHashSet(StringComparer.Ordinal);
+            cache.Set((nameof(ProductosHabilitadosIdentidad), tenant), habilitados, Vigencia);
+            return habilitados;
         }
         catch (RpcException ex)
         {
             LogNoSePudo(logger, tenant, ex.StatusCode.ToString());
-            return false;
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Token de servicio, red o cualquier otro fallo al preguntar: fail-closed, igual que un RpcException.
             LogNoSePudo(logger, tenant, ex.GetType().Name);
-            return false;
+            return null;
         }
     }
 

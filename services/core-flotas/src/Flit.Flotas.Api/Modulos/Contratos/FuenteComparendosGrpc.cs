@@ -21,7 +21,10 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.Com
     public const int DeadlinePorDefectoSegundos = 30;
     public const int PlacasPorLlamada = 500;
 
-    public async Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
+    public async Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        (await LeerAsync(placas, ct).ConfigureAwait(false)).Filas;
+
+    public async Task<LecturaDeFuente<ComparendoDeFlota>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
     {
         var resultado = new List<ComparendoDeFlota>();
         foreach (var lote in placas.Distinct(StringComparer.Ordinal).Chunk(PlacasPorLlamada))
@@ -36,11 +39,11 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.Com
             catch (RpcException ex) when (!ct.IsCancellationRequested)
             {
                 Fallo(log, ex.StatusCode);
-                return [];
+                return new LecturaDeFuente<ComparendoDeFlota>(true, []);
             }
         }
 
-        return resultado;
+        return new LecturaDeFuente<ComparendoDeFlota>(false, resultado);
     }
 
     /// <summary>Un comparendo sin fecha de imposición o sin placa no se puede atribuir a un contrato ni a un conductor: se descarta.</summary>

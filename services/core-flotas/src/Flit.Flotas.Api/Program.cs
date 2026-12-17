@@ -7,6 +7,7 @@ using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.Pilares;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
@@ -61,6 +62,7 @@ public static class Program
         builder.Services.AddScoped<CalculadoraRiesgo>();
         builder.Services.TryAddScoped<IFuenteDeComparendos, SinComparendos>();
         builder.Services.AddScoped<ServicioRecobro>();
+        builder.Services.AddPilares(); // Fase 1 de los monitores: comparendos e impuesto por placa, solo lectura y apagado por defecto
         builder.Services.AddFuenteRunt(builder.Configuration);
         builder.Services.AddAlertasVencimientos(builder.Configuration); // F5: resumen diario por correo, apagado por empresa hasta configurarlo
         builder.Services.AddVerificacionNocturna(builder.Configuration); // F5, ADR-0059: apagada hasta habilitarla en verificacion_programada

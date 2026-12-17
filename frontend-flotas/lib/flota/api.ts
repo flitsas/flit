@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { FilaVencimiento } from "./vencimientos";
+import type { PilarComparendos, PilarImpuesto, RespuestaExposicion } from "./pilares";
 
 export type ClaveVencimiento = "vencido" | "por_vencer" | "vigente" | "sin_dato";
 export type FiltroDocumentos = "" | "vencidos" | "por_vencer" | "sin_dato";
@@ -30,12 +31,17 @@ export interface VehiculoFlota {
   rtm: EstadoDocumento;
   documentosAt: string | null;
   documentosOrigen: string | null;
+  /** Solo con los pilares encendidos en el servidor; sin ellos la fila es la de siempre. */
+  comparendos?: PilarComparendos | null;
+  impuesto?: PilarImpuesto | null;
 }
 
 export interface ListadoFlota {
   total: number;
   hoy: string;
   avisoDias: number;
+  /** El servidor tiene encendidos los pilares de comparendos e impuesto. */
+  pilares?: boolean;
   filas: VehiculoFlota[];
 }
 
@@ -54,6 +60,9 @@ export interface ResultadoCarga {
 }
 
 export const cargarResumen = () => apiFetch<ResumenFlota>("/flota/resumen");
+
+/** Cifras de comparendos e impuesto de toda la flota; llega aparte para no demorar la tabla. */
+export const cargarExposicion = (signal?: AbortSignal) => apiFetch<RespuestaExposicion>("/flota/exposicion", { signal });
 
 export function listarVehiculos(p: { q?: string; doc?: FiltroDocumentos; pagina?: number; tamano?: number }, signal?: AbortSignal) {
   const qs = new URLSearchParams();
