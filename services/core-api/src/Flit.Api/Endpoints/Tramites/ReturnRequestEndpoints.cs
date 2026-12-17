@@ -32,9 +32,10 @@ internal static class ReturnRequestEndpoints
             .WithTags("Trámites · Devolución de estado")
             .RequireAuthorization();
 
-        // POST /api/v1/tramites/instances/{procedureId}/devolucion-estado
-        orgGroup.MapPost("/{procedureId:guid}/devolucion-estado", async (
-            Guid procedureId,
+        // POST /api/v1/tramites/instances/{id}/devolucion-estado
+        // El parámetro debe llamarse «id» (convención FamilyRead / Tenant middleware).
+        orgGroup.MapPost("/{id:guid}/devolucion-estado", async (
+            Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             ReturnRequestBody? body,
             HttpContext http,
@@ -48,7 +49,7 @@ internal static class ReturnRequestEndpoints
             var userName = ResolveName(http.User);
 
             var (result, error, errorDetail) = await handler.HandleAsync(new SubmitReturnRequestCommand(
-                procedureId,
+                id,
                 tenantId.Value,
                 body?.Observaciones,
                 userId,
@@ -57,7 +58,7 @@ internal static class ReturnRequestEndpoints
             return error switch
             {
                 null => Results.Created(
-                    $"/api/v1/tramites/instances/{procedureId}/devolucion-estado",
+                    $"/api/v1/tramites/instances/{id}/devolucion-estado",
                     result),
                 TramiteEstadoErrores.NoEncontrado => Results.Problem(
                     statusCode: 404, title: "Not Found", detail: "Trámite no encontrado."),
@@ -80,9 +81,9 @@ internal static class ReturnRequestEndpoints
         .Produces(StatusCodes.Status422UnprocessableEntity)
         .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        // GET /api/v1/tramites/instances/{procedureId}/devolucion-estado
-        orgGroup.MapGet("/{procedureId:guid}/devolucion-estado", async (
-            Guid procedureId,
+        // GET /api/v1/tramites/instances/{id}/devolucion-estado
+        orgGroup.MapGet("/{id:guid}/devolucion-estado", async (
+            Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             GetReturnRequestHandler handler,
             CancellationToken ct) =>
@@ -91,7 +92,7 @@ internal static class ReturnRequestEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id.");
 
             var (result, notFound) = await handler.HandleAsync(
-                new GetReturnRequestQuery(procedureId, tenantId.Value), ct);
+                new GetReturnRequestQuery(id, tenantId.Value), ct);
 
             if (notFound)
                 return Results.Problem(statusCode: 404, title: "Not Found", detail: "Trámite no encontrado.");
