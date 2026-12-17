@@ -417,7 +417,29 @@ public sealed partial class CicloDeIngesta(
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.UltimoResultado, ciclo.Resultado), CancellationToken.None).ConfigureAwait(false);
         }
         await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+        if (ciclo.Disparo == Disparo.Programado)
+        {
+            // El cierre debe estar persistido antes de evaluar la tercera consulta. El trabajo diario sirve de recuperación.
+            foreach (var empresa in empresas)
+            {
+                try
+                {
+                    await using var confirmacion = scopes.CreateAsyncScope();
+                    await confirmacion.ServiceProvider.GetRequiredService<DerechosPeticion.ConfirmacionDp>()
+                        .ConfirmarAsync(empresa, CancellationToken.None).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // El ciclo ya quedó persistido; el trabajo diario reintenta la confirmación.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    LogFalloConfirmacion(logger, empresa, ex);
+                }
+            }
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Falló la confirmación de DP de la empresa {Empresa} al cerrar el ciclo; la reintenta el trabajo diario.")]
+    private static partial void LogFalloConfirmacion(ILogger logger, Guid empresa, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No se obtuvieron las resoluciones de {Clave}: {Motivo}. El ciclo sigue sin ellas.")]
     private static partial void LogResolucionesSinDatos(ILogger logger, string clave, string? motivo);

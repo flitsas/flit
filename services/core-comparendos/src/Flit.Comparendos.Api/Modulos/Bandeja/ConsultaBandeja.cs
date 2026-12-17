@@ -49,6 +49,7 @@ public sealed record FiltrosBandeja
     public bool? Pagado { get; init; }
     public bool? ConDp { get; init; }
     public string? ResultadoDp { get; init; }
+    public bool? SinRespuestaFueraDePlazo { get; init; }
 
     /// <summary>activos (por defecto), inactivos o todos.</summary>
     public string? Activos { get; init; }
@@ -127,6 +128,7 @@ public sealed record FiltrosBandeja
             Pagado = B("pagado"),
             ConDp = B("conDp"),
             ResultadoDp = S("resultadoDp"),
+            SinRespuestaFueraDePlazo = B("sinRespuestaFueraDePlazo"),
             Activos = S("activos"),
             CobroCoactivo = B("cobroCoactivo"),
             SinGestion = B("sinGestion"),
@@ -193,7 +195,10 @@ public sealed record FilaBandeja(
     DateOnly? FechaCaducidad,
     DateOnly? FechaPrescripcion,
     PasoSugerido SiguientePaso,
-    int? HabilesDescuento);
+    int? HabilesDescuento,
+    PlazoRespuestaDp? PlazoRespuesta = null);
+
+public sealed record PlazoRespuestaDp(DateOnly FechaLimite, int DiasVencidos);
 
 /// <summary>La bandeja unificada (HU #13496): misma consulta para todos los roles; los permisos deciden las acciones.</summary>
 public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendario, Reloj reloj)
@@ -361,6 +366,10 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             };
         }
 
+        if (f.SinRespuestaFueraDePlazo == true)
+            q = q.Where(c => !c.Pagado && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId
+                && d.Estado == EstadoDp.Enviado && d.RespuestaSentido == null && d.FechaLimiteRespuestaOt < hoy));
+
         if (f.CobroCoactivo is { } coactivo)
             q = q.Where(c => c.EnCobroCoactivo == coactivo);
         if (f.SinGestion == true)
@@ -508,7 +517,9 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion,
                 SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
                     new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
-                s.HabilesRestantesDescuento);
+                s.HabilesRestantesDescuento,
+                !c.Pagado && x.Dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && limite < h.Dia
+                    ? new PlazoRespuestaDp(limite, h.Dia.DayNumber - limite.DayNumber) : null);
         }).ToList();
     }
 

@@ -50,6 +50,10 @@ public static class DetalleEndpoints
             .Select(f => new { canal = f.Canal.ToString(), f.MunicipioCodigo, f.Presente, f.PrimeraVezEn, f.UltimaVezVistaEn, f.AusenteDesde }).ToListAsync(ct).ConfigureAwait(false);
         // Frente 2: «verificación de pago … información al»: la última consulta completa de alguna de sus claves (o cuando se vio por última vez).
         var verificacionPagoAl = dp is null ? null : await VerificacionPagoAlAsync(db, c, ct).ConfigureAwait(false);
+        // Epic #15109: con qué frecuencia se revisa este favorable por confirmar y cuántas consultas lleva a favor.
+        var confirmacion = dp is { RespuestaSentido: SentidoRespuestaOt.FavorablePorConfirmar, RespuestaOrigen: OrigenRespuestaOt.AutomaticaDesaparicion, RespuestaRegistradaEn: { } porConfirmarDesde }
+            ? await ConfirmacionAsync(db, c, porConfirmarDesde, ct).ConfigureAwait(false)
+            : null;
         var historial = await ConsultasSeguimiento.ConductoresAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var documentos = await (from d in db.DocumentosSoporte.AsNoTracking()
                                 join a in db.Archivos.AsNoTracking() on d.ArchivoId equals a.Id
@@ -149,6 +153,7 @@ public static class DetalleEndpoints
                 dp.ValorAlRadicar,
                 puedeRegistrarRespuesta = DerechosPeticion.ServicioDp.PuedeRegistrarRespuesta(dp),
                 verificacionPagoAl,
+                confirmacion,
                 respuesta = dp.RespuestaSentido is null ? null : new
                 {
                     sentido = dp.RespuestaSentido.ToString(), origen = dp.RespuestaOrigen?.ToString(), dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId, dp.RespuestaRegistradaEn,
@@ -160,6 +165,26 @@ public static class DetalleEndpoints
             c.CreadoEn,
             c.UltimoEventoEn,
         });
+    }
+
+    /// <summary>Lo que se muestra de la confirmación: la clave más adelantada y la agenda de su canal (sin proveedor).</summary>
+    private static async Task<object> ConfirmacionAsync(ComparendosDb db, Comparendo c, DateTimeOffset desde, CancellationToken ct)
+    {
+        var evidencia = await DerechosPeticion.ConfirmacionDp.ConsultasQueCuentanAsync(db, c.Id, c.TenantId, desde, ct).ConfigureAwait(false);
+        var mejor = evidencia.OrderByDescending(e => e.Cantidad).ThenBy(e => e.Canal).FirstOrDefault();
+        var canal = mejor?.Canal ?? await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == c.Id && f.TenantId == c.TenantId)
+            .OrderBy(f => f.PrimeraVezEn).Select(f => (CanalIngesta?)f.Canal).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var configurado = canal is null ? null : await db.ConfiguracionConsultaCanales.AsNoTracking()
+            .FirstOrDefaultAsync(k => k.TenantId == c.TenantId && k.Canal == canal && k.Encendido
+                && db.ConfiguracionesConsultas.Any(g => g.TenantId == c.TenantId && g.Estado == EstadoConfiguracionConsultas.Activa), ct).ConfigureAwait(false);
+        return new
+        {
+            frecuencia = configurado?.Agenda().Describir(),
+            consultas = Math.Min(mejor?.Cantidad ?? 0, DerechosPeticion.ConfirmacionDp.ConsultasMinimas),
+            necesarias = DerechosPeticion.ConfirmacionDp.ConsultasMinimas,
+            // Las mismas guardas del confirmador: con esto puesto no se confirma por más consultas que sume.
+            detenida = DerechosPeticion.RespuestaAutomaticaDp.EnCobroCoactivo(c) || DerechosPeticion.RespuestaAutomaticaDp.HayPagoEnCurso(c),
+        };
     }
 
     private static async Task<IResult> Linea(Guid id, string? tipo, AccesoComparendo acceso, ComparendosDb db, CancellationToken ct)

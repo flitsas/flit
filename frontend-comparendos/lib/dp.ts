@@ -227,7 +227,7 @@ export function vistaRespuestaDp(d: DetalleParaDp, fmt: (v: string | null | unde
     estado: porConfirmar ? { texto: "Por confirmar", tono: "warning" } : null,
     origen,
     verificacionPago: automatica ? `${d.pago ? `Pago registrado el ${fmt(d.pago.fechaPago)}` : "Sin pago registrado"}${al}` : null,
-    seConfirma: porConfirmar ? "En el próximo ciclo, si sigue sin aparecer y no hay pago" : null,
+    seConfirma: porConfirmar ? "Cuando lo hayamos revisado 3 veces, siga sin aparecer y no tenga pago" : null,
   };
 }
 
