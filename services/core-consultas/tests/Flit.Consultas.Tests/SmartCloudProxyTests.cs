@@ -63,7 +63,7 @@ public sealed class SmartCloudProxyTests
     }
 
     /// <summary>Proxy mínimo: 407 Basic a la primera petición, 502 a la que trae credenciales (como flit-egress sin destino).</summary>
-    private static async Task AtenderComoProxy(TcpListener listener, List<string> vistos)
+    internal static async Task AtenderComoProxy(TcpListener listener, List<string> vistos)
     {
         while (vistos.Count < 2)
         {
