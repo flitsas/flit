@@ -101,6 +101,8 @@ class PerfilDeCompose(unittest.TestCase):
         env = _servicio("core-diagnostico")["environment"]
         self.assertEqual(env["Diagnostico__Plataforma__GatewayUrl"], "http://gateway:${GATEWAY_PORT:-4002}")
         self.assertEqual(env["Diagnostico__Identidad__Address"], "${DIAGNOSTICO_IDENTIDAD_ADDRESS:-}")
+        # HU #14959: sin esta dirección el BFF de contactos responde 503 IMPUESTOS_NO_DISPONIBLE.
+        self.assertEqual(env["Diagnostico__Impuestos__Address"], "http://core-impuestos:${CORE_IMPUESTOS_GRPC_PORT:-8089}")
         self.assertEqual(env["Platform__ServiceClient__ClientSecret"], "${SVC_DIAGNOSTICO_CLIENT_SECRET:-}")
         for ruta in (COMPOSE, ENV_EJEMPLO):
             self.assertNotIn("SimularSuscripcionActiva", _texto(ruta), f"{ruta.name}: la suscripción simulada no va en ningún ambiente")
