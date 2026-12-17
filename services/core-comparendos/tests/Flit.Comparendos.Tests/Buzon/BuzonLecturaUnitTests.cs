@@ -308,23 +308,38 @@ public sealed class BuzonLecturaUnitTests
 
     private static string Cursor(string desde) => System.Text.Json.JsonSerializer.Serialize(new { desde });
 
+    /// <summary>
+    /// Instante reciente, siempre posterior al arranque sin cursor (hoy menos los días iniciales).
+    /// Un literal fijo queda detrás de esa ventana en cuanto pasa el reloj y la marca no avanza.
+    /// </summary>
+    private static DateTimeOffset Reciente(int horasAtras)
+    {
+        var t = DateTimeOffset.UtcNow.AddHours(-horasAtras);
+        return new DateTimeOffset(t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second, TimeSpan.Zero);
+    }
+
+    private static string Iso(DateTimeOffset instante) =>
+        instante.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
     [Fact]
     public async Task El_real_lee_solo_las_carpetas_que_se_leen_por_paginas_y_solo_con_GET()
     {
         var http = new HttpFalso();
         Carpetas(http);
+        var recibidoBandeja = Reciente(2);
+        var recibidoRenting = Reciente(1);
         http.Responder("mailFolders/F-INBOX/messages?", """
             { "value": [
-                { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "Radicación exitosa", "receivedDateTime": "2026-12-10T15:00:00Z",
+                { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "Radicación exitosa", "receivedDateTime": "«bandeja»",
                   "from": { "emailAddress": { "address": "pqr@transito.gov.co", "name": "PQR" } }, "body": { "content": "texto" }, "hasAttachments": true }
               ],
               "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/F-INBOX/messages?$skiptoken=p2" }
-            """);
+            """.Replace("«bandeja»", Iso(recibidoBandeja), StringComparison.Ordinal));
         http.Responder("mailFolders/F-INBOX/messages?$skiptoken=p2", """{ "value": [] }""");
         http.Responder("mailFolders/F-RENT/messages?", """
-            { "value": [ { "id": "CCC", "internetMessageId": "<dos@org>", "subject": "Respuesta", "receivedDateTime": "2026-12-11T15:00:00Z",
+            { "value": [ { "id": "CCC", "internetMessageId": "<dos@org>", "subject": "Respuesta", "receivedDateTime": "«renting»",
                            "from": { "emailAddress": { "address": "otro@transito.gov.co" } }, "hasAttachments": false } ] }
-            """);
+            """.Replace("«renting»", Iso(recibidoRenting), StringComparison.Ordinal));
         http.Responder("messages/AAA/attachments?", """
             { "value": [
                 { "@odata.type": "#microsoft.graph.fileAttachment", "id": "AT1", "name": "respuesta.pdf", "contentType": "application/pdf", "size": 1234, "isInline": false },
@@ -341,7 +356,7 @@ public sealed class BuzonLecturaUnitTests
         lectura.Excluidos.Should().BeEquivalentTo(new Dictionary<string, int> { ["Elementos enviados"] = 50, ["Correo no deseado"] = 4608, ["Elementos eliminados"] = 12 },
             "las excluidas solo se cuentan con el total de la carpeta (la borrada suma a Eliminados)");
         lectura.Pendiente.Should().BeFalse();
-        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-11T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "la marca es el correo más reciente visto");
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(recibidoRenting, "la marca es el correo más reciente visto");
         var uno = lectura.Mensajes[0];
         uno.Adjuntos.Should().ContainSingle().Which.IdEnBuzon.Should().Be("AAA|AT1");
         (await buzon.DescargarAdjuntoAsync(uno.MessageId, uno.Adjuntos[0].IdEnBuzon, TestContext.Current.CancellationToken)).Should().Equal(Pdf());
@@ -480,14 +495,15 @@ public sealed class BuzonLecturaUnitTests
               ] }
             """);
         http.Responder("mailFolders/F-BUSQ/messages?", """{ "value": null }""");
+        var recibido = Reciente(1);
         http.Responder("mailFolders/F-INBOX/messages?", """
             { "value": [
                 { "id": "A", "internetMessageId": "<a@x>", "subject": null, "receivedDateTime": null, "from": null, "body": "texto", "hasAttachments": "sí" },
-                { "id": "B", "internetMessageId": "<b@x>", "receivedDateTime": "2026-12-10T15:00:00Z", "from": { "emailAddress": null } },
+                { "id": "B", "internetMessageId": "<b@x>", "receivedDateTime": "«recibido»", "from": { "emailAddress": null } },
                 { "id": "C", "internetMessageId": "<c@x>", "receivedDateTime": 12345, "from": { "emailAddress": { "address": null } } },
                 42
               ] }
-            """);
+            """.Replace("«recibido»", Iso(recibido), StringComparison.Ordinal));
         http.Responder("messages/A?$select=internetMessageHeaders", """{ "internetMessageHeaders": [ null, { "name": 1, "value": [] } ] }""");
 
         var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
@@ -496,7 +512,7 @@ public sealed class BuzonLecturaUnitTests
         lectura.Mensajes.Select(m => (m.MessageId, m.Remitente)).Should().BeEquivalentTo(new[] { ("<a@x>", ""), ("<b@x>", ""), ("<c@x>", "") },
             "sin «from», con «emailAddress» nulo o con «address» nulo cuentan como «sin remitente»; lo que no es objeto se ignora");
         lectura.Mensajes.Single(m => m.MessageId == "<a@x>").Adjuntos.Should().BeEmpty();
-        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-10T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(recibido);
     }
 
     [Fact]
@@ -556,11 +572,14 @@ public sealed class BuzonLecturaUnitTests
               "@odata.nextLink": "https://graph.microsoft.com/v1.0/users('guid-buzon')/mailFolders?$skip=1" }
             """);
         http.Responder("mailFolders?$skip=1", """{ "value": [ { "id": "F-ARCH", "displayName": "Archivo", "childFolderCount": 0, "totalItemCount": 1 } ] }""");
+        var recibidoPrimero = Reciente(2);
+        var recibidoSegundo = Reciente(1);
         http.Responder("mailFolders/F-INBOX/messages?", """
-            { "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ],
+            { "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "«primero»", "hasAttachments": false } ],
               "@odata.nextLink": "https://graph.microsoft.com/v1.0/users('guid-buzon')/mailFolders('F-INBOX')/messages?$skip=50" }
-            """);
-        http.Responder("messages?$skip=50", """{ "value": [ { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "2026-12-11T15:00:00Z", "hasAttachments": false } ] }""");
+            """.Replace("«primero»", Iso(recibidoPrimero), StringComparison.Ordinal));
+        http.Responder("messages?$skip=50", """{ "value": [ { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "«segundo»", "hasAttachments": false } ] }"""
+            .Replace("«segundo»", Iso(recibidoSegundo), StringComparison.Ordinal));
         http.Responder("mailFolders/F-ARCH/messages?", """{ "value": [] }""");
 
         var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
@@ -568,7 +587,7 @@ public sealed class BuzonLecturaUnitTests
         lectura.Fallas.Should().BeEmpty();
         lectura.Pendiente.Should().BeFalse();
         lectura.Mensajes.Select(m => m.MessageId).Should().Equal("<a@x>", "<b@x>");
-        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-11T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "la marca avanza");
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(recibidoSegundo, "la marca avanza");
     }
 
     [Fact]
