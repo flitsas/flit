@@ -52,7 +52,7 @@ public sealed class RetryProvisioningHandlerTests
     [Theory]
     [InlineData("diagnostico")]
     [InlineData("tramites")]
-    [InlineData("flotas")]
+    [InlineData("resoluciones")]
     public async Task ProductoSinAprovisionamiento_SeRechazaConProductWithoutProvisioning(string code)
     {
         var act = () => Handler().HandleAsync(new RetryProvisioningCommand(TenantId, code), SuperAdminId, Ct);

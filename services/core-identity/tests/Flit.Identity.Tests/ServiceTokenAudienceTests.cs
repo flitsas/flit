@@ -28,6 +28,8 @@ public sealed class ServiceTokenAudienceTests
     [InlineData("platform.personanatural.caja", "personanatural")]
     [InlineData("platform.comparendos.metricas", "comparendos")]
     [InlineData("platform.comparendos.admin", "comparendos")]
+    [InlineData("platform.comparendos.placas", "comparendos")]
+    [InlineData("platform.impuestos.placas", "impuestos")]
     // HU #14694 (ADR-0093): scopes de svc-impuestos. Los tres primeros los atiende core-identity; los de usuarios, core-api.
     [InlineData("platform.identidad.empresas.alta", "plataforma")]
     [InlineData("platform.identidad.credenciales.impuesto.copia", "plataforma")]
@@ -54,7 +56,7 @@ public sealed class ServiceTokenAudienceTests
     [Fact]
     public void LosScopesRegistradosSonExactamenteLosDelMapa() =>
         OidcDefaults.ServiceScopes.Should().BeEquivalentTo(
-            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook", "platform.comparendos.metricas", "platform.comparendos.admin", "platform.iruc.consulta.externa", "platform.iruc.integraciones", "platform.impuestos"]);
+            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook", "platform.comparendos.metricas", "platform.comparendos.placas", "platform.impuestos.placas", "platform.comparendos.admin", "platform.iruc.consulta.externa", "platform.iruc.integraciones", "platform.impuestos"]);
 
     /// <summary>
     /// HU #14959 (D5 y D8): svc-diagnostico pide el token de platform.impuestos para leer y administrar en core-impuestos los

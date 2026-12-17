@@ -93,7 +93,9 @@ public static class Program
         // M11: recibos PDF (cola impuestos.recibos con reintentos 1/5/30 min y file-manager categoría impuestos, fail-closed).
         Modulos.Recibos.RecibosEndpoints.AddRecibosImpuestos(builder.Services, builder.Configuration);
         builder.Services.AddFlitGrpcServer()
-            .RequireServiceToken<Grpc.ImpuestosGrpcService>(Grpc.ImpuestosGrpcService.Scope, ServicioSettings.Codigo);
+            .RequireServiceToken<Grpc.ImpuestosGrpcService>(Grpc.ImpuestosGrpcService.Scope, ServicioSettings.Codigo)
+            // ADR-0102 (F5): situación del impuesto por placa para Flotas, con su propio scope.
+            .RequireServiceToken<Grpc.ImpuestosPlacasGrpcService>(Grpc.ImpuestosPlacasGrpcService.Scope, ServicioSettings.Codigo);
         builder.Services.AddFlitOutbox<ImpuestosDb>(builder.Configuration);
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
@@ -183,6 +185,7 @@ public static class Program
         var grpcHost = $"*:{grpcPort}";
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
         app.MapGrpcService<Grpc.ImpuestosGrpcService>().RequireHost(grpcHost);
+        app.MapGrpcService<Grpc.ImpuestosPlacasGrpcService>().RequireHost(grpcHost);
         return app;
     }
 

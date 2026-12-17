@@ -159,6 +159,8 @@ no se reutilizan.
 | API de Impuestos (`core-impuestos`, sin publicar; propuesto, gate G-4) | `4033` | `5033` | `6033` |
 | IRUC (`frontend-iruc`) | `4035` | `5035` | `6035` |
 | API de IRUC (`core-iruc`, sin publicar) | `4037` | `5037` | `6037` |
+| Flotas (`frontend-flotas`; propuesto, por confirmar con el líder) | `4036` | `5036` | `6036` |
+| API de Flotas (`core-flotas`, sin publicar; propuesto) | `4038` | `5038` | `6038` |
 | `core-identity` | `4025` | `5025` | `6025` |
 
 - Bloque `x022`–`x025` (2026-10-06): un puerto por producto, el de su app web, que es a donde apunta nginx. Si un
@@ -170,7 +172,8 @@ no se reutilizan.
   `CORE_DIAGNOSTICO_PORT`; perfil `diagnostico`, HU #13734, ver `docs/suite/handoff-vps-diagnostico.md`); Impuestos
   también (`IMPUESTOS_PORT`, `CORE_IMPUESTOS_PORT`; perfil `impuestos`, HU #14694, ver
   `docs/suite/handoff-vps-impuestos.md`); IRUC también (`IRUC_PORT`, `CORE_IRUC_PORT`; perfil `iruc`, Épica #14780,
-  ver `docs/suite/handoff-vps-iruc.md`). El producto `demo` se retiró (DDL 125).
+  ver `docs/suite/handoff-vps-iruc.md`); Flotas también (`FLOTAS_PORT`, `CORE_FLOTAS_PORT`; perfil `flotas`, ADR-0102, ver
+  `docs/suite/handoff-vps-flotas.md`). El producto `demo` se retiró (DDL 125).
 - Impuestos (HU #14694): los números de API, web y gRPC los propuso el plan (`docs/impuestos/plan-implementacion.md`
   §8) y quedan **por confirmar con el líder técnico (gate G-4)**. El stub local del API de liquidación escucha en
   `127.0.0.1:8898`; es solo de local (fuera del repo, `scripts/dev/stub-impuestos/`) y no tiene puerto en ningún
@@ -192,6 +195,7 @@ su propia red). Un servicio gRPC escucha HTTP/2 sin TLS (h2c) en un puerto apart
 | `core-impuestos` (`flit.impuestos.v1`) | `8089` (propuesto) | `CORE_IMPUESTOS_GRPC_PORT` | Perfil `impuestos`; por confirmar con el líder (gate G-4); REST interno `CORE_IMPUESTOS_PORT` 4033; encendido en [handoff-vps-impuestos.md](suite/handoff-vps-impuestos.md) |
 | `core-personanatural` (`flit.personanatural.v1`) | `8087` (propuesto) | `CORE_PERSONANATURAL_GRPC_PORT` | Perfil `personanatural`; por confirmar con el líder; REST interno `CORE_PERSONANATURAL_PORT` 4029 ([handoff-vps-personanatural.md](suite/handoff-vps-personanatural.md)) |
 | `core-iruc` (`flit.iruc.v1`) | `8090` | `CORE_IRUC_GRPC_PORT` | Perfil `iruc`; REST interno `CORE_IRUC_PORT` 4037; encendido en [handoff-vps-iruc.md](suite/handoff-vps-iruc.md). El 8088 local del script de identidad choca con Diagnóstico y no se usa en los ambientes |
+| `core-flotas` (`flit.flotas.v1`) | `8091` (propuesto) | `CORE_FLOTAS_GRPC_PORT` | Perfil `flotas`; por confirmar con el líder; REST interno `CORE_FLOTAS_PORT` 4038; encendido en [handoff-vps-flotas.md](suite/handoff-vps-flotas.md) |
 
 ---
 

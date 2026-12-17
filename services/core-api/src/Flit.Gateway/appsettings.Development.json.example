@@ -44,6 +44,11 @@
           "core-diagnostico-1": { "Address": "http://127.0.0.1:4032/" }
         }
       },
+      "core-flotas-cluster": {
+        "Destinations": {
+          "core-flotas-1": { "Address": "http://127.0.0.1:4038/" }
+        }
+      },
       "core-personanatural-cluster": {
         "Destinations": {
           "core-personanatural-1": { "Address": "http://127.0.0.1:4029/" }

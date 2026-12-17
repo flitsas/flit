@@ -21,6 +21,8 @@ const ICONS: Record<string, NavIcon> = {
   gauge: iconoComo("medidor"),
   // HU #14695 · M19: el kit no trae glifo de recibo; Impuestos usa `pesos` (spec-visual §2, hueco H-5).
   receipt: iconoComo("pesos"),
+  // ADR-0102: Flotas (platform.products.icon = `truck`) usa el glifo de placa del kit.
+  truck: iconoComo("placa"),
   "flask-conical": FlaskConical,
 };
 
@@ -30,6 +32,7 @@ const TAGLINES: Record<string, string> = {
   comparendos: "Los comparendos de tu flota, a tiempo",
   diagnostico: "Estado legal y documental de tus vehículos",
   impuestos: "Liquidación del impuesto vehicular de tus placas",
+  flotas: "Vehículos, vencimientos y activos de tu flota",
 };
 
 export function appTagline(code: string): string | undefined {

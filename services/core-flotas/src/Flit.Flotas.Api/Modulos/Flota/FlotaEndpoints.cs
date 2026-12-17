@@ -1,0 +1,234 @@
+using System.Linq.Expressions;
+using Flit.Flotas.Api.Persistence;
+using Flit.Flotas.Api.Plataforma;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Flotas.Api.Modulos.Flota;
+
+/// <summary>
+/// Módulo Flota (F1, ADR-0102): los vehículos de la empresa y los vencimientos de su seguro obligatorio y revisión
+/// técnico-mecánica. Migrado de los routers <c>flota</c> y <c>vencimientos</c> de Kyverum. Leer exige <see cref="Permisos.FlotaVer"/>;
+/// escribir, <see cref="Permisos.FlotaGestionar"/>. Toda consulta pasa por el filtro global por empresa de <see cref="FlotasDb"/>.
+/// </summary>
+internal static class FlotaEndpoints
+{
+    public const int TamanoPagina = 50;
+    public const int MaximoPagina = 200;
+    public const int MaximoFilasVencimientos = 2000;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        var flota = api.MapGroup("/flota");
+        flota.MapGet("/resumen", ResumenAsync).RequirePermiso(Permisos.FlotaVer).WithName("ResumenFlota");
+        flota.MapGet("/vehiculos", ListarAsync).RequirePermiso(Permisos.FlotaVer).WithName("ListarVehiculosFlota");
+        flota.MapPost("/vehiculos", AgregarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("AgregarPlacasFlota");
+        flota.MapDelete("/vehiculos/{id:guid}", QuitarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("QuitarVehiculoFlota");
+        flota.MapPut("/vehiculos/{id:guid}/vencimientos", EditarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("EditarVencimientosVehiculo");
+        flota.MapPost("/vencimientos", CargarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("CargarVencimientosFlota");
+    }
+
+    /// <summary>Hoy en Colombia: los vencimientos se cuentan por día calendario de Bogotá, no por el reloj del servidor.</summary>
+    public static DateOnly Hoy(TimeProvider reloj)
+    {
+        var zona = TimeZoneInfo.FindSystemTimeZoneById("America/Bogota");
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reloj.GetUtcNow(), zona).DateTime);
+    }
+
+    // ── Filtros por documentos (equivalentes a DOCUMENTOS de server/vencimientos.ts) ─────────────────────────────────────
+    internal static Expression<Func<Vehiculo, bool>> Vencidos(DateOnly hoy) =>
+        v => (v.SoatVence != null && v.SoatVence < hoy) || (v.RtmVence != null && v.RtmVence < hoy);
+
+    internal static Expression<Func<Vehiculo, bool>> PorVencer(DateOnly hoy)
+    {
+        var limite = hoy.AddDays(Vencimientos.AvisoDias);
+        return v => !((v.SoatVence != null && v.SoatVence < hoy) || (v.RtmVence != null && v.RtmVence < hoy))
+            && ((v.SoatVence != null && v.SoatVence <= limite) || (v.RtmVence != null && v.RtmVence <= limite));
+    }
+
+    internal static Expression<Func<Vehiculo, bool>> SinDato() => v => v.SoatVence == null && v.RtmVence == null;
+
+    // ── Lectura ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+    private static async Task<IResult> ResumenAsync(FlotasDb db, TimeProvider reloj, CancellationToken ct)
+    {
+        var hoy = Hoy(reloj);
+        var vehiculos = db.Vehiculos.AsNoTracking();
+        return Results.Ok(new
+        {
+            vehiculos = await vehiculos.CountAsync(ct).ConfigureAwait(false),
+            vencidos = await vehiculos.CountAsync(Vencidos(hoy), ct).ConfigureAwait(false),
+            porVencer = await vehiculos.CountAsync(PorVencer(hoy), ct).ConfigureAwait(false),
+            sinDato = await vehiculos.CountAsync(SinDato(), ct).ConfigureAwait(false),
+            conSoat = await vehiculos.CountAsync(v => v.SoatVence != null, ct).ConfigureAwait(false),
+            conRtm = await vehiculos.CountAsync(v => v.RtmVence != null, ct).ConfigureAwait(false),
+            ultimaCarga = await vehiculos.MaxAsync(v => v.DocumentosAt, ct).ConfigureAwait(false),
+            avisoDias = Vencimientos.AvisoDias,
+        });
+    }
+
+    private static async Task<IResult> ListarAsync(
+        FlotasDb db, TimeProvider reloj, string? q, string? doc, int? pagina, int? tamano, CancellationToken ct)
+    {
+        var hoy = Hoy(reloj);
+        var consulta = db.Vehiculos.AsNoTracking();
+        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
+            consulta = consulta.Where(v => v.Placa.Contains(buscada));
+        consulta = doc switch
+        {
+            "vencidos" => consulta.Where(Vencidos(hoy)),
+            "por_vencer" => consulta.Where(PorVencer(hoy)),
+            "sin_dato" => consulta.Where(SinDato()),
+            null or "" => consulta,
+            _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
+        };
+
+        var porPagina = Math.Clamp(tamano ?? TamanoPagina, 1, MaximoPagina);
+        var total = await consulta.CountAsync(ct).ConfigureAwait(false);
+        var filas = await consulta.OrderBy(v => v.Placa).Skip((Math.Max(pagina ?? 1, 1) - 1) * porPagina).Take(porPagina)
+            .Select(v => new { v.Id, v.Placa, v.Origen, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new
+        {
+            total,
+            hoy,
+            avisoDias = Vencimientos.AvisoDias,
+            filas = filas.Select(v => new
+            {
+                v.Id,
+                v.Placa,
+                v.Origen,
+                soatVence = v.SoatVence,
+                rtmVence = v.RtmVence,
+                soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
+                rtm = Vencimientos.Estado(v.RtmVence, hoy) is var r ? new { clave = r.Codigo, dias = r.Dias } : null,
+                documentosAt = v.DocumentosAt,
+                documentosOrigen = v.DocumentosOrigen,
+            }),
+        });
+    }
+
+    // ── Escritura ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    public sealed record AgregarPlacasRequest(string? Placas);
+
+    private static async Task<IResult> AgregarAsync(
+        AgregarPlacasRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        var leidas = Placas.Leer(cuerpo?.Placas ?? string.Empty);
+        if (leidas.Placas.Count == 0)
+            throw new ReglaException("SIN_PLACAS", "No se encontró ninguna placa en el texto.") { Campo = "placas" };
+        if (leidas.Placas.Count > Placas.MaximoPorSolicitud)
+            throw new ReglaException("LIMITE_SUPERADO", $"Una solicitud admite hasta {Placas.MaximoPorSolicitud} placas.") { Campo = "placas" };
+
+        var existentes = (await db.Vehiculos.AsNoTracking().Where(v => leidas.Placas.Contains(v.Placa)).Select(v => v.Placa)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+        var ahora = reloj.GetUtcNow();
+        var nuevas = leidas.Placas.Where(p => !existentes.Contains(p)).ToList();
+        db.Vehiculos.AddRange(nuevas.Select(p => new Vehiculo { TenantId = empresa, Placa = p, CreadoEn = ahora, CreadoPor = actor }));
+        Auditar(db, empresa, actor, "flota.agregada", new { recibidas = leidas.Placas.Count, nuevas = nuevas.Count }, ahora);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new { recibidas = leidas.Placas.Count, nuevas = nuevas.Count, leidas.Descartes, leidas.Repetidas });
+    }
+
+    private static async Task<IResult> QuitarAsync(Guid id, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        var vehiculo = await db.Vehiculos.FirstOrDefaultAsync(v => v.Id == id, ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("El vehículo");
+        db.Vehiculos.Remove(vehiculo);
+        Auditar(db, empresa, actor, "flota.quitada", new { placa = vehiculo.Placa }, reloj.GetUtcNow());
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new { ok = true, placa = vehiculo.Placa });
+    }
+
+    public sealed record EditarVencimientosRequest(DateOnly? Soat, DateOnly? Rtm);
+
+    /// <summary>Corrige las fechas de un vehículo. Aquí una fecha vacía sí la borra.</summary>
+    private static async Task<IResult> EditarAsync(
+        Guid id, EditarVencimientosRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        ArgumentNullException.ThrowIfNull(cuerpo);
+        ValidarFecha(cuerpo.Soat, "soat");
+        ValidarFecha(cuerpo.Rtm, "rtm");
+        var vehiculo = await db.Vehiculos.FirstOrDefaultAsync(v => v.Id == id, ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("El vehículo");
+        var ahora = reloj.GetUtcNow();
+        vehiculo.SoatVence = cuerpo.Soat;
+        vehiculo.RtmVence = cuerpo.Rtm;
+        vehiculo.DocumentosAt = ahora;
+        vehiculo.DocumentosOrigen = "empresa";
+        Auditar(db, empresa, actor, "flota.vencimientos.editados", new { placa = vehiculo.Placa }, ahora);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new { ok = true });
+    }
+
+    public sealed record FilaVencimiento(string? Placa, DateOnly? Soat, DateOnly? Rtm);
+
+    public sealed record CargarVencimientosRequest(IReadOnlyList<FilaVencimiento>? Filas, bool Agregar);
+
+    /// <summary>Carga por tandas desde un archivo. Una fecha vacía no borra la que ya estaba.</summary>
+    private static async Task<IResult> CargarAsync(
+        CargarVencimientosRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        var filas = cuerpo?.Filas ?? [];
+        if (filas.Count is 0 or > MaximoFilasVencimientos)
+            throw new ReglaException("LIMITE_SUPERADO", $"Una carga admite de 1 a {MaximoFilasVencimientos} filas.") { Campo = "filas" };
+
+        // Por placa gana la última fila; una fecha vacía de una fila posterior no borra la anterior.
+        var porPlaca = new Dictionary<string, (DateOnly? Soat, DateOnly? Rtm)>(StringComparer.Ordinal);
+        foreach (var fila in filas)
+        {
+            var placa = Placas.Normalizar(fila.Placa ?? string.Empty);
+            if (!Placas.EsPlaca(placa))
+                throw new ReglaException("PLACA_INVALIDA", "Una de las placas no es válida.") { Campo = "filas" };
+            ValidarFecha(fila.Soat, "filas");
+            ValidarFecha(fila.Rtm, "filas");
+            porPlaca.TryGetValue(placa, out var previa);
+            porPlaca[placa] = (fila.Soat ?? previa.Soat, fila.Rtm ?? previa.Rtm);
+        }
+
+        var ahora = reloj.GetUtcNow();
+        var placas = porPlaca.Keys.ToList();
+        var vehiculos = await db.Vehiculos.Where(v => placas.Contains(v.Placa)).ToDictionaryAsync(v => v.Placa, StringComparer.Ordinal, ct)
+            .ConfigureAwait(false);
+        var agregados = 0;
+        if (cuerpo!.Agregar)
+        {
+            foreach (var placa in placas.Where(p => !vehiculos.ContainsKey(p)))
+            {
+                var nuevo = new Vehiculo { TenantId = empresa, Placa = placa, CreadoEn = ahora, CreadoPor = actor };
+                db.Vehiculos.Add(nuevo);
+                vehiculos[placa] = nuevo;
+                agregados++;
+            }
+        }
+
+        foreach (var (placa, vehiculo) in vehiculos)
+        {
+            var (soat, rtm) = porPlaca[placa];
+            vehiculo.SoatVence = soat ?? vehiculo.SoatVence;
+            vehiculo.RtmVence = rtm ?? vehiculo.RtmVence;
+            vehiculo.DocumentosAt = ahora;
+            vehiculo.DocumentosOrigen = "empresa";
+        }
+
+        Auditar(db, empresa, actor, "flota.vencimientos.cargados",
+            new { recibidas = filas.Count, actualizados = vehiculos.Count, agregados }, ahora);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new { recibidas = filas.Count, actualizados = vehiculos.Count, agregados, fuera = placas.Count - vehiculos.Count });
+    }
+
+    private static void ValidarFecha(DateOnly? fecha, string campo)
+    {
+        if (!Vencimientos.FechaValida(fecha))
+            throw new ReglaException("FECHA_INVALIDA", "La fecha no es válida.") { Campo = campo };
+    }
+
+    private static void Auditar(FlotasDb db, Guid empresa, Guid actor, string accion, object detalle, DateTimeOffset ahora) =>
+        Auditoria.Registrar(db, empresa, actor, accion, detalle, ahora);
+}

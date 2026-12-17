@@ -177,7 +177,7 @@ public sealed class IdentidadGrpcTests : IClassFixture<IdentidadGrpcTests.Host>,
     {
         var ct = TestContext.Current.CancellationToken;
         var call = async () => await Client(await ServiceTokenAsync(ct)).ListarUsuariosEmpresaAsync(
-            new ListarUsuariosEmpresaRequest { Producto = "flotas" }, Metadata(_empresa), cancellationToken: ct);
+            new ListarUsuariosEmpresaRequest { Producto = "producto-inexistente" }, Metadata(_empresa), cancellationToken: ct);
         (await call.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
 

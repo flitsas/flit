@@ -16,7 +16,8 @@
     "./theme": "./src/theme.tsx",
     "./theme-script": "./src/theme-script.ts",
     "./shell.css": "./src/styles/shell.css",
-    "./apps": "./src/apps.ts"
+    "./apps": "./src/apps.ts",
+    "./EnlaceFlotas": "./src/EnlaceFlotas.tsx"
   },
   "scripts": {
     "test": "vitest run",

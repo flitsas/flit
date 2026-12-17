@@ -64,7 +64,9 @@ public static class Program
         // HU #14761 (ADR-0094): métricas por NIT. HU #14778: administración de NITs y agenda desde Trámites, con su propio scope (escribir no es leer métricas).
         builder.Services.AddFlitGrpcServer()
             .RequireServiceToken<ComparendosGrpcService>(ComparendosGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Comparendos)
-            .RequireServiceToken<ComparendosAdminGrpcService>(ComparendosAdminGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Comparendos);
+            .RequireServiceToken<ComparendosAdminGrpcService>(ComparendosAdminGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Comparendos)
+            // ADR-0102 (F5): comparendos por placa para Flotas, con su propio scope (leer por placa no es leer métricas por NIT).
+            .RequireServiceToken<ComparendosPlacasGrpcService>(ComparendosPlacasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Comparendos);
         builder.Services.AddFlitOutbox<ComparendosDb>(builder.Configuration);
         // Contrato ia-consumo v1 (ADR-0090): cada llamada al OCR con IA queda en comparendos.ia_consumo_log.
         builder.Services.AddFlitIaConsumo<ComparendosDb>(builder.Configuration, aplicativo: "flit", servicio: "core-comparendos");
@@ -131,6 +133,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
         var grpcHost = $"*:{grpcPort}";
         app.MapGrpcService<ComparendosGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<ComparendosAdminGrpcService>().RequireHost(grpcHost);
+        app.MapGrpcService<ComparendosPlacasGrpcService>().RequireHost(grpcHost);
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
         return app;
     }

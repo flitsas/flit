@@ -92,7 +92,7 @@ public sealed class ObtenerDatosAltaProveedorHandlerTests
 
     [Theory]
     [InlineData("diagnostico")]
-    [InlineData("flotas")]
+    [InlineData("resoluciones")]
     public async Task ProductoSinAprovisionamiento_SeRechaza(string code)
     {
         var act = () => Handler().HandleAsync(TenantId, code, Ct);

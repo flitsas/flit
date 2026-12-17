@@ -25,6 +25,9 @@ on:
       - 'services/core-iruc/Dockerfile'
       - 'services/core-iruc/src/Flit.Iruc.Api/ServicioSettings.cs'
       - 'frontend-iruc/Dockerfile'
+      - 'services/core-flotas/Dockerfile'
+      - 'services/core-flotas/src/Flit.Flotas.Api/ServicioSettings.cs'
+      - 'frontend-flotas/Dockerfile'
   pull_request:
     branches: [develop]
     paths:
@@ -45,6 +48,9 @@ on:
       - 'services/core-iruc/Dockerfile'
       - 'services/core-iruc/src/Flit.Iruc.Api/ServicioSettings.cs'
       - 'frontend-iruc/Dockerfile'
+      - 'services/core-flotas/Dockerfile'
+      - 'services/core-flotas/src/Flit.Flotas.Api/ServicioSettings.cs'
+      - 'frontend-flotas/Dockerfile'
 
 jobs:
   validar:
@@ -90,4 +96,10 @@ jobs:
           servicios=$(docker compose -f docker-compose.prod.yml --profile iruc config --services)
           for svc in core-iruc frontend-iruc; do
             echo "$servicios" | grep -qx "$svc" || { echo "::error::el perfil iruc no resuelve $svc"; exit 1; }
+          done
+          # ADR-0102: el perfil flotas resuelve con sus dos servicios.
+          docker compose -f docker-compose.prod.yml --profile flotas config --quiet
+          servicios=$(docker compose -f docker-compose.prod.yml --profile flotas config --services)
+          for svc in core-flotas frontend-flotas; do
+            echo "$servicios" | grep -qx "$svc" || { echo "::error::el perfil flotas no resuelve $svc"; exit 1; }
           done

@@ -36,6 +36,34 @@ service ImpuestosService {
   rpc CoberturaContactosLiquidacion(CoberturaContactosLiquidacionRequest) returns (CoberturaContactosLiquidacionResponse);
 }
 
+// Situación del impuesto vehicular por placa para Flotas (ADR-0102, F5). Servicio propio, con su scope: quien resuelve contactos de
+// liquidación (Diagnóstico) no tiene por qué leer la deuda de cada placa. Autenticación: token de servicio con `aud=impuestos` y scope
+// `platform.impuestos.placas` (solo svc-flotas); la empresa en `x-flit-tenant-id`. Solo placas de la flota de esa empresa en Impuestos.
+service ImpuestosPlacasService {
+  // Situación de cada placa pedida según la última ejecución exitosa de Impuestos (la misma del listado de la flota). Las placas que la
+  // empresa no tiene en Impuestos no vienen en la respuesta. De 1 a 500 placas; fuera de rango: INVALID_ARGUMENT. Solo lectura: idempotente.
+  rpc ListarSituacionPorPlacas(ListarSituacionPorPlacasRequest) returns (ListarSituacionPorPlacasResponse);
+}
+
+message ListarSituacionPorPlacasRequest {
+  // Placas normalizadas (mayúsculas, sin espacios ni guiones).
+  repeated string placas = 1;
+}
+
+message ListarSituacionPorPlacasResponse {
+  repeated SituacionImpuestoPlaca placas = 1;
+}
+
+message SituacionImpuestoPlaca {
+  string placa = 1;
+  // CON_DEUDA, COACTIVO, AL_DIA, SIN_OBLIGACION, SIN_INFORMACION, SIN_COBERTURA, EN_CURSO o NO_APLICA (servicio público).
+  string situacion = 2;
+  // True si la última ejecución exitosa informó deuda (también cuando la situación es COACTIVO).
+  bool con_deuda = 3;
+  // Total a pagar de esa ejecución, decimal en texto ("1234567.00"); vacío si no se informó el valor.
+  string total_a_pagar = 4;
+}
+
 message ListarContactosLiquidacionRequest {}
 
 message ListarContactosLiquidacionResponse {

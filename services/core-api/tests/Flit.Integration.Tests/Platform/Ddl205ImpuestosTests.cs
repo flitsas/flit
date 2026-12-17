@@ -368,7 +368,7 @@ public sealed class Ddl205ImpuestosTests(PostgresDatabaseFixture fixture) : Post
         (await duplicada.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("uq_tenant_product_provisioning_tenant_product");
 
-        var sinProducto = () => ExecAsync(cn, string.Format(Insert, Tenant, "flotas"));
+        var sinProducto = () => ExecAsync(cn, string.Format(Insert, Tenant, "resoluciones"));
         (await sinProducto.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("fk_tenant_product_provisioning_products");
 

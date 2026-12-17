@@ -4,12 +4,14 @@ import { PRODUCTS, productInfo } from "../products";
 // El catálogo de presentación: lo que dicen el landing, el inicio y «Próximamente».
 
 describe("catálogo de productos", () => {
-  it("presenta Trámites disponible y Comparendos, Diagnóstico e Impuestos próximamente, en ese orden", () => {
+  it("presenta Trámites e IRUC disponibles y Comparendos, Diagnóstico, Impuestos y Flotas próximamente, en ese orden", () => {
     expect(PRODUCTS.map((p) => [p.code, p.status])).toEqual([
       ["tramites", "available"],
       ["comparendos", "soon"],
+      ["iruc", "available"],
       ["diagnostico", "soon"],
       ["impuestos", "soon"],
+      ["flotas", "soon"],
     ]);
   });
 

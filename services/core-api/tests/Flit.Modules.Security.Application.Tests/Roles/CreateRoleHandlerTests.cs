@@ -105,7 +105,7 @@ public sealed class CreateRoleHandlerTests
     public async Task HandleAsync_UnknownProduct_ThrowsInvalidRoleProduct()
     {
         await _handler
-            .Invoking(h => h.HandleAsync(new CreateRoleCommand(TargetEntityType, Code, Name, null, "flotas"), CancellationToken.None))
+            .Invoking(h => h.HandleAsync(new CreateRoleCommand(TargetEntityType, Code, Name, null, "resoluciones"), CancellationToken.None))
             .Should().ThrowAsync<InvalidRoleProductException>();
 
         await _repo.DidNotReceiveWithAnyArgs().CreateAsync(Arg.Any<CreateRoleData>(), Arg.Any<CancellationToken>());
