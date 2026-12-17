@@ -158,12 +158,24 @@ public static class DpEndpoints
         var motivo = pedido.Motivo?.Trim();
         if (string.IsNullOrEmpty(motivo) || motivo.Length > 200)
             throw new ReglaException("MOTIVO_REQUERIDO", "Escribe por qué se confirma (hasta 200 caracteres).");
-        var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
-        if (!RespuestaAutomaticaDp.EsAutomatica(dp) || dp.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar)
-            throw ReglaException.Conflicto("DP_NO_POR_CONFIRMAR", "El derecho de petición no está favorable por confirmar.");
-        RespuestaAutomaticaDp.Confirmar(c, dp, motivo, Actor.De(usuario), reloj.Ahora, timeline);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.Database.SqlQuery<Guid>($"""
+                SELECT c.id AS "Value" FROM comparendos.comparendo c
+                JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
+                WHERE c.id = {id} FOR UPDATE OF c, d
+                """).ToListAsync(ct).ConfigureAwait(false);
+            var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+            var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
+            if (!RespuestaAutomaticaDp.EsAutomatica(dp) || dp.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar)
+                throw ReglaException.Conflicto("DP_NO_POR_CONFIRMAR", "El derecho de petición no está favorable por confirmar.");
+            RespuestaAutomaticaDp.Confirmar(c, dp, motivo, Actor.De(usuario), reloj.Ahora, timeline);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
         return Results.NoContent();
     }
 }

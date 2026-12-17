@@ -327,6 +327,36 @@ function CambioContraventor({ d, extra }: { d: Detalle; extra?: ReactNode }) {
   );
 }
 
+/** Epic #15109: con qué frecuencia se revisa el favorable por confirmar y cuántas consultas lleva a favor. */
+function FrecuenciaConfirmacion({ c }: { c: NonNullable<NonNullable<Detalle["dp"]>["confirmacion"]> }) {
+  return (
+    <section aria-labelledby="dp-frecuencia-titulo" className={`${TARJETA_CLS} mt-3 flex flex-col gap-2 p-3`}>
+      <h4 id="dp-frecuencia-titulo" className="m-0 text-sm font-semibold">Frecuencia de esta compañía</h4>
+      <p className="m-0 text-sm">{c.frecuencia ?? "Esta compañía no tiene una frecuencia de consultas activa."}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span aria-hidden="true" className="flex gap-1.5">
+          {Array.from({ length: c.necesarias }, (_, i) => (
+            <span
+              key={i}
+              className={`grid h-7 w-7 place-items-center rounded-full border text-xs font-semibold ${i < c.consultas ? "border-transparent bg-[var(--di-action)] text-white" : "border-[color:var(--di-border)] text-muted-foreground"}`}
+            >
+              {i + 1}
+            </span>
+          ))}
+        </span>
+        <span className="text-sm font-semibold">
+          {c.consultas} de {c.necesarias} consultas
+        </span>
+      </div>
+      <p className={`${TEXTO_SUAVE_CLS} m-0`}>
+        {c.detenida
+          ? "Este comparendo tiene un pago en proceso o está en cobro coactivo, así que no lo confirmaremos automáticamente."
+          : `Cuando hayamos revisado ${c.necesarias} veces y el comparendo siga sin aparecer, confirmaremos el resultado automáticamente.`}
+      </p>
+    </section>
+  );
+}
+
 function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
   const dp = d.dp;
   if (!dp)
@@ -371,6 +401,7 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
             ]}
           />
           {v?.porConfirmar && <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Mientras esté por confirmar, su valor no cuenta como ahorro ni en la tasa de éxito.</p>}
+          {v?.porConfirmar && dp.confirmacion && <FrecuenciaConfirmacion c={dp.confirmacion} />}
           {v?.automatica && !v.porConfirmar && (
             <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Si llega la respuesta del organismo, regístrala: reemplaza a la confirmación del sistema.</p>
           )}
