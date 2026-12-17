@@ -18,6 +18,15 @@ type Carga = { tipo: "cargando" } | { tipo: "error"; texto: string } | { tipo: "
 
 const enCurso = (c: ConsultaImpuesto) => c.estado === "EN_CURSO" || c.estado === "PENDIENTE";
 
+/**
+ * Total del acordeón. Solo un monto finito mayor o igual a cero, y nunca si la consulta terminó en error.
+ * Sin dato, negativo o error: no se muestra (no se sustituye por «Sin dato» ni por $ 0).
+ */
+export function montoConsultaVisible(c: ConsultaImpuesto): number | null {
+  if (c.estado === "ERROR") return null;
+  return typeof c.monto_total === "number" && Number.isFinite(c.monto_total) && c.monto_total >= 0 ? c.monto_total : null;
+}
+
 /** Marca de resultado de una consulta (B10): Con deuda, Paz y salvo, En curso o Con error. Siempre con texto. */
 export function marcaConsulta(c: ConsultaImpuesto): { texto: string; tono: StatusBadgeTone } {
   if (enCurso(c)) return { texto: "En curso", tono: "info" };
@@ -41,9 +50,9 @@ const hora = (iso: string) => new Intl.DateTimeFormat("es-CO", { timeZone: "Amer
 const fechaBogota = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(iso));
 
 /**
- * B10: consultas de impuesto de la placa en acordeones (de la más reciente a la más antigua), cada una con su fecha, su
- * marca de resultado y su total; entre una consulta con deuda y la siguiente en paz y salvo, el rótulo «Pasó a paz y
- * salvo». «Verificar pago» (con permiso de consultar) pide una consulta nueva que ignora la regla del mismo día (D10.1);
+ * B10: consultas de impuesto de la placa en acordeones (de la más reciente a la más antigua), cada una con su fecha y su
+ * marca de resultado. El total solo si llegó un monto ≥ 0 y la consulta no terminó en error. Entre una consulta con
+ * deuda y la siguiente en paz y salvo, el rótulo «Pasó a paz y salvo». «Verificar pago» (con permiso de consultar) pide una consulta nueva que ignora la regla del mismo día (D10.1);
  * mientras alguna está en curso, se vuelve a leer. Cuatro estados: cargando, error con Reintentar, vacío y lleno.
  */
 export function ConsultasImpuesto({
@@ -126,6 +135,7 @@ export function ConsultasImpuesto({
       <div className="flex flex-col gap-2">
         {lista.map((c, i) => {
           const marca = marcaConsulta(c);
+          const monto = montoConsultaVisible(c);
           const anterior = lista[i + 1];
           const pasoAPazYSalvo = anterior && marcaConsulta(anterior).texto === "Con deuda" && marca.texto === "Paz y salvo";
           // Clave por posición desde la más antigua: el id de la consulta en vuelo es el de su trabajo y al terminar pasa al
@@ -145,13 +155,15 @@ export function ConsultasImpuesto({
                     <span className="sr-only">Consulta del </span>
                     <time dateTime={c.fecha} className="tabular-nums">{`${fechaCorta(fechaBogota(c.fecha))} ${hora(c.fecha)}`}</time>
                     <Marca {...marca} />
-                    <span className="ml-auto tabular-nums">{c.monto_total === null ? "Sin dato" : formatearPesos(c.monto_total)}</span>
+                    {monto === null ? null : <span className="ml-auto tabular-nums">{formatearPesos(monto)}</span>}
                   </span>
                 }
               >
                 <p className="text-sm">
                   {marca.texto === "Con deuda"
-                    ? `La fuente informó deuda por ${c.monto_total === null ? "un valor sin dato" : formatearPesos(c.monto_total)}.`
+                    ? monto === null
+                      ? "La fuente informó deuda."
+                      : `La fuente informó deuda por ${formatearPesos(monto)}.`
                     : marca.texto === "Paz y salvo"
                       ? "La fuente informó paz y salvo."
                       : marca.texto === "En curso"
