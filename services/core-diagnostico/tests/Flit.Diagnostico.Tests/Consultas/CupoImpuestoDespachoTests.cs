@@ -117,8 +117,9 @@ public sealed class CupoImpuestoDespachoTests
             c => c.Fuente == Fuente.ImpuestoDepartamental && c.Estado == EstadoCelda.EnCurso && c.TrabajoId != null, ct)).Should().Be(2);
     }
 
-    // Revisión 2026-12-09 (B2) — la reconsulta puntual del saneamiento no pasa por el cupo: con Antioquia en su tope, la del impuesto
-    // sale igual (EN_CURSO, un trabajo de impuesto en la outbox) y no termina NO_CONFIRMADO / ERROR_DEFINITIVO por un límite interno.
+    // Revisión 2026-12-09 (B2) — la reconsulta no pasa por el cupo: con Antioquia en su tope, el impuesto sale igual
+    // (EN_CURSO y un trabajo de impuesto en la outbox) y no termina NO_CONFIRMADO / ERROR_DEFINITIVO por un límite interno.
+    // HU #14810: esa misma reconsulta también vuelve a consultar SOAT y RTM, que salen por RUNT.
     [Fact]
     public async Task Reconsulta_del_impuesto_con_el_departamento_en_su_tope_sale_igual_y_no_queda_NO_CONFIRMADO()
     {
@@ -144,9 +145,15 @@ public sealed class CupoImpuestoDespachoTests
 
         marca.StatusCode.Should().Be(HttpStatusCode.Created, await marca.Content.ReadAsStringAsync(ct));
         ReconsultaDePrueba.Fuentes((await SaneamientoDePrueba.JsonAsync(marca, ct)).GetProperty("reconsulta"))
-            .Should().Equal([("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "EN_CURSO", (string?)null)], "un límite interno no es un error definitivo");
-        (await ReconsultaDePrueba.TrabajosAsync(api, ct)).Where(t => !antes.Contains(t.OutboxId))
-            .Should().ContainSingle().Which.RoutingKey.Should().StartWith(TrabajoConsultaDiagnostico.PrefijoImpuesto + ".");
+            .Should().Equal([
+                ("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "EN_CURSO", (string?)null),
+                ("SOAT", "RUNT", "EN_CURSO", (string?)null),
+                ("RTM", "RUNT", "EN_CURSO", (string?)null),
+            ], "un límite interno no es un error definitivo");
+        var nuevos = (await ReconsultaDePrueba.TrabajosAsync(api, ct)).Where(t => !antes.Contains(t.OutboxId)).ToList();
+        nuevos.Should().ContainSingle(t => t.RoutingKey.StartsWith(TrabajoConsultaDiagnostico.PrefijoImpuesto + ".", StringComparison.Ordinal),
+            "el impuesto sale aunque el departamento esté en su tope");
+        nuevos.Should().ContainSingle(t => t.RoutingKey.StartsWith(TrabajoConsultaDiagnostico.PrefijoRunt + ".", StringComparison.Ordinal));
     }
 
     // Revisión 2026-12-09 (B3) — Antioquia en su tope y un transitorio del impuesto cuya espera venció: ReanudarAsync → PublicarAsync →

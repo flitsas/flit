@@ -14,11 +14,14 @@ namespace Flit.Diagnostico.Api.Modulos.Tablero;
 /// (<see cref="Consultas.Bus.PublicadorCeldas.CerrarAsync"/>, ADR-0075) lo llama al final, así que corre en la MISMA transacción que la cierra (después
 /// de que <see cref="OrquestadorVehiculo"/> libere o bloquee las demás celdas del vehículo) y con el contexto de la empresa de
 /// la celda. Si con eso todas las celdas aplicables del lote quedan en COMPLETADO o NA, el lote pasa a COMPLETADO con
-/// <c>cerrado_en</c> y una fila del historial AUTO sin usuario (<see cref="EstadoGlobalLote"/>); con alguna en ERROR sigue
-/// EN_PROCESO hasta el cierre del panel. Un reintento (la celda vuelve a PENDIENTE) no recalcula. Como el escritor de celdas
+/// <c>cerrado_en</c> y una fila del historial AUTO sin usuario (<see cref="EstadoGlobalLote"/>). Si todas terminaron y alguna
+/// quedó en ERROR, el lote pasa solo a INCOMPLETO: no se queda EN_PROCESO a la espera del cierre del panel. Ese cierre sigue
+/// rechazando el lote mientras quede una celda PENDIENTE o EN_CURSO. El cierre de un error de impuesto y el de las celdas que
+/// la RUNT bloquea pasan por aquí, porque <see cref="Consultas.Bus.PublicadorCeldas.CerrarAsync"/> recalcula después de
+/// bloquear. Un reintento (la celda vuelve a PENDIENTE) no recalcula. Como el escritor de celdas
 /// ya subió la versión del tablero con un UPDATE de la cabecera, la fila está bloqueada hasta el commit: dos celdas del mismo
 /// lote que cierran a la vez se recalculan una detrás de otra y la transición ocurre una sola vez. Cuando una transición deja el
-/// lote en COMPLETADO o INCOMPLETO (aquí, por el llenado manual o por el cierre del panel: todos pasan por
+/// lote en COMPLETADO o INCOMPLETO (el cierre de la última celda, el llenado manual o el cierre del panel: todos pasan por
 /// <see cref="AplicarTransicionAsync"/>), la misma transacción encola el evento <see cref="LoteTerminado"/> (HU #13743, ADR-0075);
 /// un lote reabierto (reproceso, llenado manual) que se vuelve a cerrar lo emite otra vez con su nueva versión.
 /// </summary>

@@ -225,7 +225,8 @@ internal static partial class RotulosDiagnostico
         ["PORTAL_ACCESO"] = "No se pudo ingresar al portal. Lo resuelve operación.",
         ["PLACA_NO_INSCRITA"] = "La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.",
         ["CAPTCHA_BLOQUEADO"] = "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
-        ["SOLICITUD_INVALIDA"] = "Los datos enviados para esta placa no son válidos.",
+        ["SOLICITUD_INVALIDA"] =
+            "Los datos enviados para esta placa no son válidos. Revisa el contacto de impuesto del departamento: el portal exige correo, teléfono o dirección y alguno no llegó.",
     };
 
     /// <summary>

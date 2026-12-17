@@ -16,6 +16,7 @@ import {
   mensajeCierre,
   mensajeReenviadas,
   reintentarVehiculo,
+  type AvanceCeldas,
   type CeldaGrilla,
   type FilaVehiculo,
   type Grilla,
@@ -83,15 +84,18 @@ function AvisoReenviadas({ ref, children }: { ref: React.Ref<HTMLDivElement>; ch
   );
 }
 
-/** «Cerrar panel» procede con el lote EN_PROCESO, sin celdas abiertas y con alguna en error (si no, la API responde 409). */
 /** Operación masiva a la vista: la recién encolada (se lee de inmediato) o la recuperada al volver (ya leída). */
 type OperacionVisible = { inicial: ProgresoOperacion; leerAlInicio: boolean; noEncoladas: PlacaNoEncolada[] };
 
 const placaDe = (v: FilaVehiculo) => v.placa || v.vin || v.identificador;
 
 // HU #14811: una reconsulta del saneamiento en curso no es una consulta del lote: no impide cerrarlo.
-const puedeCerrarPanel = (g: Grilla) =>
-  g.estado === "EN_PROCESO" && !hayCeldasPendientes(g) && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
+// El conteo del lote (GET /avance) y la grilla tienen que coincidir: la grilla es incremental y puede no traer una consulta abierta.
+const puedeCerrarPanel = (g: Grilla, avance: AvanceCeldas | null) =>
+  g.estado === "EN_PROCESO"
+  && avance?.celdas?.faltantes === 0
+  && !hayCeldasPendientes(g)
+  && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
 
 /** Ícono del estado vacío: del kit (`iconoComo`) o de lucide cuando el kit no trae el glifo (iconoComo("buscar")). */
 type IconoVacio = ComponentType<{ className?: string; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -566,7 +570,7 @@ export function TableroLote({
         grilla={grilla}
         empresa={sesion?.empresa.nombre ?? undefined}
         volver={volver}
-        puedeCerrar={!!grilla && puedeCerrarPanel(grilla)}
+        puedeCerrar={!!grilla && puedeCerrarPanel(grilla, avance)}
         cerrando={cerrando}
         confirmando={confirmandoCierre}
         onPedirCierre={() => setConfirmandoCierre(true)}
