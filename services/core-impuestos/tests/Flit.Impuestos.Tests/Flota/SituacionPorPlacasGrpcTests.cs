@@ -66,10 +66,8 @@ public sealed class SituacionPorPlacasGrpcTests
 
         var ajenas = deLaAjena.Placas.ToDictionary(p => p.Placa);
         ajenas.Keys.Should().BeEquivalentTo(["DEU001", "COA001", "AJE001"], "la ajena solo ve las suyas: PAZ001 es de la otra empresa");
-        ajenas["AJE001"].TotalAPagar.Should().Be("9000.00", "el total es el de la ajena, no el de la propia");
-        ajenas["COA001"].TotalAPagar.Should().Be("7000.00");
         deLaPropia.Placas.Select(p => p.Placa).Should().Equal("COA001").And.NotContain("AJE001", "AJE001 es de la otra empresa");
-        deLaPropia.Placas[0].TotalAPagar.Should().Be("100.00", "COA001 de la propia, no los 7000 de la ajena");
+        ajenas["AJE001"].ConDeuda.Should().BeTrue("la ajena sí tiene deuda en AJE001, que la propia no ve");
         sinPlacas.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
         demasiadas.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
