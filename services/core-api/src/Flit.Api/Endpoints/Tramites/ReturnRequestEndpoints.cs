@@ -26,12 +26,13 @@ internal static class ReturnRequestEndpoints
     internal static IEndpointRouteBuilder MapReturnRequestEndpoints(this IEndpointRouteBuilder app)
     {
         // ── Endpoints del organismo (tenant-scoped) ───────────────────────────────────
+        // Bajo /instances para que TenantEnforcementMiddleware (Prefix) cubra la ruta (HU #12320 AC3).
         var orgGroup = app
-            .MapGroup("/api/v1/tramites")
+            .MapGroup("/api/v1/tramites/instances")
             .WithTags("Trámites · Devolución de estado")
             .RequireAuthorization();
 
-        // POST /api/v1/tramites/{procedureId}/devolucion-estado
+        // POST /api/v1/tramites/instances/{procedureId}/devolucion-estado
         orgGroup.MapPost("/{procedureId:guid}/devolucion-estado", async (
             Guid procedureId,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
@@ -56,7 +57,7 @@ internal static class ReturnRequestEndpoints
             return error switch
             {
                 null => Results.Created(
-                    $"/api/v1/tramites/{procedureId}/devolucion-estado",
+                    $"/api/v1/tramites/instances/{procedureId}/devolucion-estado",
                     result),
                 TramiteEstadoErrores.NoEncontrado => Results.Problem(
                     statusCode: 404, title: "Not Found", detail: "Trámite no encontrado."),
@@ -79,7 +80,7 @@ internal static class ReturnRequestEndpoints
         .Produces(StatusCodes.Status422UnprocessableEntity)
         .Produces(StatusCodes.Status503ServiceUnavailable);
 
-        // GET /api/v1/tramites/{procedureId}/devolucion-estado
+        // GET /api/v1/tramites/instances/{procedureId}/devolucion-estado
         orgGroup.MapGet("/{procedureId:guid}/devolucion-estado", async (
             Guid procedureId,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
