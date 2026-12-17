@@ -42,6 +42,7 @@ export interface FiltrosBandeja {
   activos: "activos" | "inactivos" | "todos";
   cobroCoactivo: TriEstado;
   sinGestion: boolean;
+  sinRespuestaFueraDePlazo: boolean;
   rapido: FiltroRapido | null;
   juridico: FiltroJuridico | null;
   /** Los filtros de lista pedidos con «no es». */
@@ -89,6 +90,7 @@ export const FILTROS_VACIOS: FiltrosBandeja = {
   activos: "activos",
   cobroCoactivo: "",
   sinGestion: false,
+  sinRespuestaFueraDePlazo: false,
   rapido: null,
   juridico: null,
   negar: [],
@@ -152,6 +154,7 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
     activos: f.activos === "activos" ? undefined : f.activos,
     cobroCoactivo: f.cobroCoactivo || undefined,
     sinGestion: f.sinGestion ? true : undefined,
+    sinRespuestaFueraDePlazo: f.sinRespuestaFueraDePlazo ? true : undefined,
     rapido: f.rapido ?? undefined,
     juridico: f.juridico ?? undefined,
     // «no es» solo de las listas que tienen valores: sin valores no hay nada que negar.
@@ -177,6 +180,7 @@ export function contarFiltros(f: FiltrosBandeja): number {
   let n = 0;
   for (const v of [f.nits, f.placas, f.numeros, f.organismos, f.estadoProceso, f.etapaSimit, f.ultimoAviso, f.cambioContraventor, f.fuente]) if (v.length) n++;
   for (const v of [f.conContraventor, f.pagado, f.conDp, f.resultadoDp, f.cobroCoactivo]) if (v) n++;
+  if (f.sinRespuestaFueraDePlazo) n++;
   if (f.imposicionDesde || f.imposicionHasta) n++;
   if (f.notificacionDesde || f.notificacionHasta) n++;
   if (f.registroDesde || f.registroHasta) n++;
@@ -194,7 +198,7 @@ export function leerLista(texto: string): string[] {
 export type ClaveEtiqueta =
   | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "ventanaDescuento" | "etapaSimit" | "activos" | CampoNegable
   | "imposicion" | "notificacion" | "registro" | "conContraventor" | "pagado" | "conDp" | "resultadoDp" | "cobroCoactivo"
-  | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
+  | "sinRespuestaFueraDePlazo" | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
 
 export interface EtiquetaFiltro {
   clave: ClaveEtiqueta;
@@ -207,6 +211,7 @@ export const NOMBRE_CAMPO: Record<ClaveEtiqueta, string> = {
   rapido: "Búsqueda rápida",
   juridico: "Filtro jurídico",
   sinGestion: "Sin gestión",
+  sinRespuestaFueraDePlazo: "Sin respuesta fuera de plazo",
   estadoLegal: "Plazo legal",
   ventanaDescuento: "Ventana de descuento",
   etapaSimit: "Etapa en SIMIT",
@@ -319,6 +324,7 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   lista("cambioContraventor", f.cambioContraventor, de(CAMBIO_CONTRAVENTOR));
   lista("ultimoAviso", f.ultimoAviso, de(ULTIMO_AVISO));
   if (f.conDp) r.push({ clave: "conDp", texto: TEXTO_TRI.conDp[f.conDp === "true" ? "si" : "no"] });
+  if (f.sinRespuestaFueraDePlazo) r.push({ clave: "sinRespuestaFueraDePlazo", texto: "Sin respuesta fuera de plazo" });
   if (f.resultadoDp) r.push({ clave: "resultadoDp", texto: `Resultado del DP: ${TEXTO_RESULTADO_DP[f.resultadoDp]}` });
   if (f.pagado) r.push({ clave: "pagado", texto: TEXTO_TRI.pagado[f.pagado === "true" ? "si" : "no"] });
   // Epic #14971: lo que llega desde Reportes. Textos cortos: la etiqueta no parte línea y debe caber en 360 px.
@@ -376,8 +382,9 @@ export function quitarEtiqueta(f: FiltrosBandeja, clave: ClaveEtiqueta): Filtros
       return { ...f, [clave]: "" };
     case "codigoInfraccion":
       return { ...f, codigoInfraccion: [] };
+    case "sinRespuestaFueraDePlazo":
     case "sinDpFavorable":
-      return { ...f, sinDpFavorable: false };
+      return { ...f, [clave]: false };
     case "conContraventor":
     case "pagado":
     case "conDp":
@@ -497,6 +504,7 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     activos,
     cobroCoactivo: tri("cobroCoactivo"),
     sinGestion: p.get("sinGestion") === "true",
+    sinRespuestaFueraDePlazo: p.get("sinRespuestaFueraDePlazo") === "true",
     rapido: uno("rapido", RAPIDOS),
     juridico: uno("juridico", JURIDICOS),
     negar: lista("negar").filter((c): c is CampoNegable => (NEGABLES as string[]).includes(c)),
