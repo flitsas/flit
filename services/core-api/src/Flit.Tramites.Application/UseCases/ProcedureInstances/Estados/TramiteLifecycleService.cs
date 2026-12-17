@@ -192,14 +192,13 @@ public sealed class TramiteLifecycleService(
         // (integración, portal). Solo corta si el otro YA AVANZÓ: dos borradores no se bloquean entre sí, gana el primero.
         // Quipux queda fuera: entrega DESPUÉS de registrar el documento ante el organismo, y cortar ahí dejaría el
         // trámite sin la entrega que ya ocurrió.
-        if ((command.ToStatus == TramiteEstado.Preparado || esRadicacion)
+        var bloqueaPorDuplicado = (command.ToStatus == TramiteEstado.Preparado || esRadicacion)
             && command.Actor != TramiteActor.Quipux
             && affectedGates.Contains(SubsanacionGateMap.VehicleState)
-            && await TieneOtroTramiteAvanzadoAsync(instance, ct).ConfigureAwait(false))
+            && _validationPolicy.DuplicateActiveProcedure == TramiteValidationMode.Block;
+        if (bloqueaPorDuplicado && await TieneOtroTramiteAvanzadoAsync(instance, ct).ConfigureAwait(false))
         {
-            return TramiteTransitionOutcome.Fail(
-                InitialProcedureValidationGate.DuplicateActiveProcedure,
-                "Ya existe otro trámite en proceso para este VIN/placa. Anule uno de los dos para continuar.");
+            return OtroTramiteEnProceso();
         }
 
         // RF03/R10 — gate de preparación: SIEMPRE en borrador→preparado; en re-radicación de
@@ -370,8 +369,11 @@ public sealed class TramiteLifecycleService(
         await recorder.RecordAsync(record, ct).ConfigureAwait(false);
         await publisher.EnqueueAsync(record, ct).ConfigureAwait(false);
 
-        var committed = await repo.SaveChangesWithConcurrencyGuardAsync(ct).ConfigureAwait(false);
-        if (!committed)
+        var (ocupado, conflicto) = await VehiculoOcupado.GuardarAsync(
+            repo, instance, bloqueaPorDuplicado, cuentanBorradores: false, ct).ConfigureAwait(false);
+        if (ocupado is not null)
+            return OtroTramiteEnProceso();
+        if (conflicto)
             return TramiteTransitionOutcome.Fail(
                 TramiteEstadoErrores.ConflictoConcurrencia,
                 "El trámite fue modificado por otro proceso. Recargue el trámite e intente de nuevo.");
@@ -875,12 +877,13 @@ public sealed class TramiteLifecycleService(
         return codes;
     }
 
+    private static TramiteTransitionOutcome OtroTramiteEnProceso() => TramiteTransitionOutcome.Fail(
+        InitialProcedureValidationGate.DuplicateActiveProcedure,
+        "Ya existe otro trámite en proceso para este VIN/placa. Anule uno de los dos para continuar.");
+
     /// <summary>¿Otro trámite de la compañía con el mismo vehículo está en proceso y ya salió de borrador?</summary>
     private async Task<bool> TieneOtroTramiteAvanzadoAsync(ProcedureInstance instance, CancellationToken ct)
     {
-        if (_validationPolicy.DuplicateActiveProcedure != TramiteValidationMode.Block)
-            return false;
-
         var otros = await VehiculoOcupado.BuscarAsync(repo, instance, ct).ConfigureAwait(false);
         return DuplicateActiveProcedurePolicy.FindActiveDuplicate(
             [.. otros.Where(o => !string.Equals(o.Estado, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))]) is not null;
