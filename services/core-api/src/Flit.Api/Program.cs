@@ -210,6 +210,7 @@ var app = builder.Build();
 // Epic #13316 · HU #13332: X-Correlation-Id en la respuesta, en la traza y en cada log de la petición. Va primero para
 // que todo el pipeline, también el manejo de errores, quede dentro de su alcance.
 app.UseFlitCorrelationId();
+app.UseFlitErrores(); // los errores no controlados responden sin detalle interno
 
 // Migraciones automáticas al arrancar: valida si hay migraciones pendientes
 // (comparando contra __EFMigrationsHistory) y aplica solo las que faltan. Si no

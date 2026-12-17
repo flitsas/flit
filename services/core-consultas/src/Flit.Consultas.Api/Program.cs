@@ -219,6 +219,7 @@ public static class Program
         reemplazos?.Invoke(builder.Services);
         var app = builder.Build();
         app.UseFlitCorrelationId();
+        app.UseFlitErrores(); // los errores no controlados responden sin detalle interno
         app.UseAuthentication();
         app.UseAuthorization();
 
