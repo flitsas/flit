@@ -1073,6 +1073,15 @@ jobs:
             services/core-identity/Directory.Packages.props
             services/core-identity/src/Flit.Platform.Grpc.Contracts
             services/core-identity/src/Flit.Identidad.Grpc.Contracts
+            services/core-consultas/Directory.Build.props
+            services/core-consultas/Directory.Packages.props
+            services/core-consultas/src/Flit.Consultas.Grpc.Contracts
+            services/core-comparendos/Directory.Build.props
+            services/core-comparendos/Directory.Packages.props
+            services/core-comparendos/src/Flit.Comparendos.Grpc.Contracts
+            services/core-impuestos/Directory.Build.props
+            services/core-impuestos/Directory.Packages.props
+            services/core-impuestos/src/Flit.Impuestos.Grpc.Contracts
             contracts/proto
 
       - name: Extract metadata — core-flotas
