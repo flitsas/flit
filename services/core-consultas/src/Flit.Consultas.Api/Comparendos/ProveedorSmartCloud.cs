@@ -14,9 +14,12 @@ namespace Flit.Consultas.Api.Comparendos;
 /// sin el prefijo de V1: <c>SMARTCLOUD_ACCESS_KEY</c>, <c>SMARTCLOUD_URL_IDENTIFICACION</c>, <c>SMARTCLOUD_URL_PLACA</c>
 /// y <c>SMARTCLOUD_TIMEOUT_SECONDS</c>. Las direcciones no tienen valor por defecto: salen solo del <c>.env</c>.
 /// <para>
-/// <c>SMARTCLOUD_PROXY_URL</c> (opcional, <c>http://usuario:clave@host:puerto</c>): proxy CONNECT SOLO para este cliente.
+/// <c>SMARTCLOUD_PROXY_URL</c> (opcional, <c>http://usuario:clave@host:puerto</c>): proxy CONNECT solo para los clientes del
+/// SIMIT (SmartCloud y SIMIT FCM).
 /// El WAF del SIMIT rechaza con 403 las IPs de las VPS de Europa (PDN en la 169), así que allí SmartCloud sale por
-/// flit-egress de la 177. Va por cliente y no con <c>HTTPS_PROXY</c> del proceso: el proxy solo deja pasar el SIMIT, y
+/// flit-egress de la 177. El proxy debe permitir
+/// <c>www3.simit.org.co</c>, <c>qxcaptcha.fcm.org.co</c> y <c>consultasimit.fcm.org.co</c>.
+/// Va por cliente y no con <c>HTTPS_PROXY</c> del proceso: el proxy solo deja pasar el SIMIT, y
 /// con la variable global los demás proveedores (RUNT, Verifik, Kyverum, Fasecolda) se irían contra él.
 /// </para>
 /// </summary>
@@ -33,7 +36,7 @@ internal sealed record SmartCloudOpciones(string ClaveAcceso, Uri? UrlIdentifica
     /// Manejador del cliente de SmartCloud. Sin <see cref="Proxy"/>, sin proxy alguno (ni el del entorno). Con él, las
     /// credenciales salen de la parte de usuario de la URL: <see cref="WebProxy"/> no las toma solo.
     /// </summary>
-    public HttpMessageHandler CrearManejador()
+    public SocketsHttpHandler CrearManejador()
     {
         if (Proxy is null)
             return new SocketsHttpHandler { UseProxy = false };
