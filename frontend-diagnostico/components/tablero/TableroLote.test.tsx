@@ -20,6 +20,26 @@ const USUARIO: Partial<CapacidadesDiagnostico> = { verDiagnosticos: true };
 const ADMIN: Partial<CapacidadesDiagnostico> = { verDiagnosticos: true, reprocesarConsultas: true, editarConfiguracion: true };
 const GRILLA = `GET /diagnosticos/${ID}/grilla`;
 const CERRAR = `POST /diagnosticos/${ID}/cerrar-panel`;
+const AVANCE = `GET /diagnosticos/${ID}/avance`;
+
+function avanceConteo(faltantes: number, error = faltantes === 0 ? 3 : 0) {
+  return () =>
+    Response.json({
+      estado: "EN_PROCESO",
+      en_vivo: true,
+      terminado: false,
+      celdas: {
+        total: 8,
+        realizadas: 8 - faltantes,
+        faltantes,
+        pendientes: faltantes,
+        en_curso: 0,
+        completadas: Math.max(0, 8 - faltantes - error),
+        error,
+        na: 0,
+      },
+    });
+}
 
 const avanzar = (ms = 0) => act(async () => {
   await vi.advanceTimersByTimeAsync(ms);
@@ -257,6 +277,7 @@ describe("/diagnosticos/{id} — HU #14562 AC24: «Cerrar lote» con confirmaci�
   it("abre un modal que explica el efecto; al cancelar no llama al API y el lote sigue igual", async () => {
     const api = await montar({
       [GRILLA]: () => Response.json(loteTerminadoConErrores()),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     fireEvent.click(screen.getByRole("button", { name: "Cerrar lote" }));
@@ -274,6 +295,7 @@ describe("/diagnosticos/{id} — HU #14562 AC24: «Cerrar lote» con confirmaci�
     const cerrado = loteTerminadoConErrores({ estado: "INCOMPLETO", vehiculos: [], avance: { vehiculos: 2, terminados: 1 } });
     const api = await montar({
       [GRILLA]: enOrden(loteTerminadoConErrores(), cerrado),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     await confirmarCierre();
@@ -299,6 +321,7 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
     });
     const api = await montar({
       [GRILLA]: enOrden(loteTerminadoConErrores(), cerrado),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     expect(estadoGlobal()).toHaveTextContent("En proceso");
@@ -321,7 +344,12 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
   });
 
   it("no ofrece Cerrar lote mientras quedan celdas pendientes o si el lote no tiene errores", async () => {
-    await montar({ [GRILLA]: () => Response.json(grilla()) });
+    await montar({ [GRILLA]: () => Response.json(grilla()), [AVANCE]: avanceConteo(0) });
+    expect(screen.queryByRole("button", { name: "Cerrar lote" })).not.toBeInTheDocument();
+  });
+
+  it("no ofrece Cerrar lote si el conteo del lote todavía tiene consultas abiertas", async () => {
+    await montar({ [GRILLA]: () => Response.json(loteTerminadoConErrores()), [AVANCE]: avanceConteo(2, 3) });
     expect(screen.queryByRole("button", { name: "Cerrar lote" })).not.toBeInTheDocument();
   });
 
@@ -333,6 +361,7 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
   ])("un 409 %s se explica con un mensaje claro y vuelve a leer el lote", async (code, mensaje) => {
     const api = await montar({
       [GRILLA]: () => Response.json(loteTerminadoConErrores()),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ code, error: "detalle técnico" }, { status: 409 }),
     });
     await confirmarCierre();

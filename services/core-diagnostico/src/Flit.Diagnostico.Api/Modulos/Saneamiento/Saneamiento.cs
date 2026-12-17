@@ -51,7 +51,7 @@ public sealed class Saneamiento : IEntidadDeEmpresa
 
     /// <summary>
     /// Reconsulta al marcar (F#14803, HU #14810): <c>jsonb</c> serializado en snake_case (forma en
-    /// <c>ck_saneamientos_reconsulta_forma</c>). <c>null</c> sin fuentes con novedad o creado antes de la Feature. Su alta va en el
+    /// <c>ck_saneamientos_reconsulta_forma</c>). <c>null</c> sin celdas aplicables o creado antes de la Feature. Su alta va en el
     /// INSERT; los cambios posteriores los hace <c>EscritorReconsulta</c> con SQL atómico, no por esta propiedad.
     /// </summary>
     public string? Reconsulta { get; set; }
