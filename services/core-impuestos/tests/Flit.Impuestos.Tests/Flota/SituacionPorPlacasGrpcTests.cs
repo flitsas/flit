@@ -59,11 +59,17 @@ public sealed class SituacionPorPlacasGrpcTests
         var flota = await L.EscenarioSituacionesAsync(api, ct);
         var ajena = await L.AjenaConCoactivoAsync(api, ct);
 
-        var deLaAjena = await Servicio(api).ListarSituacionPorPlacas(Pedido("DEU001"), new Contexto(ajena.Empresa, ct));
+        var deLaAjena = await Servicio(api).ListarSituacionPorPlacas(Pedido("DEU001", "COA001", "AJE001", "PAZ001"), new Contexto(ajena.Empresa, ct));
+        var deLaPropia = await Servicio(api).ListarSituacionPorPlacas(Pedido("AJE001", "COA001"), new Contexto(flota.Empresa, ct));
         var sinPlacas = await FluentActions.Awaiting(() => Servicio(api).ListarSituacionPorPlacas(Pedido(), new Contexto(flota.Empresa, ct))).Should().ThrowAsync<RpcException>();
         var demasiadas = await FluentActions.Awaiting(() => Servicio(api).ListarSituacionPorPlacas(Pedido([.. Enumerable.Range(0, 501).Select(i => $"P{i:0000}")]), new Contexto(flota.Empresa, ct))).Should().ThrowAsync<RpcException>();
 
-        deLaAjena.Placas.Select(p => p.Placa).Should().NotContain("DEU001", "DEU001 es de la otra empresa: la ajena solo ve las suyas");
+        var ajenas = deLaAjena.Placas.ToDictionary(p => p.Placa);
+        ajenas.Keys.Should().BeEquivalentTo(["DEU001", "COA001", "AJE001"], "la ajena solo ve las suyas: PAZ001 es de la otra empresa");
+        ajenas["AJE001"].TotalAPagar.Should().Be("9000.00", "el total es el de la ajena, no el de la propia");
+        ajenas["COA001"].TotalAPagar.Should().Be("7000.00");
+        deLaPropia.Placas.Select(p => p.Placa).Should().Equal("COA001").And.NotContain("AJE001", "AJE001 es de la otra empresa");
+        deLaPropia.Placas[0].TotalAPagar.Should().Be("100.00", "COA001 de la propia, no los 7000 de la ajena");
         sinPlacas.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
         demasiadas.Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
