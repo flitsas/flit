@@ -29,6 +29,8 @@ public static class Program
     public static async Task Main(string[] args)
     {
         var app = Build(args);
+        if (ConsultaExternaDeIrucHabilitada(app.Configuration) && !HayLlaveDeCredencialExterna(app.Configuration))
+            LlaveDeCredencialFaltante(app.Logger, null);
         await MigrateAsync(app).ConfigureAwait(false);
         await app.RunAsync().ConfigureAwait(false);
     }
@@ -61,9 +63,10 @@ public static class Program
             .RequireServiceToken<RuntIntempo.RuntIntempoGrpcService>(ConsultasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
         builder.Services.AddFlitOutbox<ConsultasDb>(builder.Configuration);
 
-        // Épica #14780 (opción B): consulta externa configurable para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
-        // registra nada y sin las llaves de cifrado el servicio no arranca por esta vía.
-        if (builder.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
+        // Épica #14780 (opción B): consulta al proveedor para IRUC. Encendida por defecto: una compañía habilitada consulta.
+        // Se apaga solo con Consultas:ConsultaExterna:Habilitado=false. Sin la llave de cifrado el proceso arranca (el resto
+        // de FLIT no depende de esto) y la consulta al proveedor no abre la credencial.
+        if (ConsultaExternaDeIrucHabilitada(builder.Configuration))
         {
             builder.Services.AddSingleton<ConsultaExterna.ICifradorCredencialesExternas, ConsultaExterna.CifradorCredencialesExternas>();
             builder.Services.AddScoped<ConsultaExterna.IConsultaExternaRepositorio, ConsultaExterna.ConsultaExternaRepositorio>();
@@ -81,10 +84,9 @@ public static class Program
             grpcServer.RequireServiceToken<ConsultaExterna.ConsultaExternaGrpcService>(ConsultaExterna.ConsultaExternaGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
         }
 
-        // Épica #14780 (HU #14848): contador atómico de cupos para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
-        // registra ni se expone nada y el comportamiento de FLIT 2 no cambia.
-        var cuposHabilitado = builder.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false);
-        if (cuposHabilitado)
+        // Épica #14780 (HU #14848): contador atómico de cupos para IRUC. Encendido por defecto: sin él la consulta no reserva
+        // cupo y responde 503. Se apaga solo con Consultas:Cupos:Habilitado=false.
+        if (CuposDeIrucHabilitados(builder.Configuration))
         {
             builder.Services.AddScoped<Cupos.ContadorCupos>();
             builder.Services.AddScoped<Cupos.CuposGrpcService>();
@@ -236,13 +238,39 @@ public static class Program
         app.MapGrpcService<ValidacionIdentidadGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<Comparendos.FuentesComparendosGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<RuntIntempo.RuntIntempoGrpcService>().RequireHost(grpcHost);
-        if (app.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
-            app.MapGrpcService<ConsultaExterna.ConsultaExternaGrpcService>().RequireHost(grpcHost); // Épica #14780, opción B (aditivo)
-        if (app.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false))
-            app.MapGrpcService<Cupos.CuposGrpcService>().RequireHost(grpcHost); // HU #14848 (aditivo, apagado por defecto)
+        if (ConsultaExternaDeIrucHabilitada(app.Configuration))
+            app.MapGrpcService<ConsultaExterna.ConsultaExternaGrpcService>().RequireHost(grpcHost); // Épica #14780, opción B
+        if (CuposDeIrucHabilitados(app.Configuration))
+            app.MapGrpcService<Cupos.CuposGrpcService>().RequireHost(grpcHost); // HU #14848
         app.MapAvisosKyverum(); // HU #13351: receptor público de avisos (lo expone el gateway)
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
         return app;
+    }
+
+    private static readonly Action<ILogger, Exception?> LlaveDeCredencialFaltante =
+        LoggerMessage.Define(LogLevel.Warning, new EventId(14865, "IrucSinLlaveDeCredencial"),
+            "IRUC: la consulta al proveedor está encendida y falta Consultas__Credenciales__Llaves__1 (base64 de 32 bytes). Sin esa llave no se abre la credencial del proveedor.");
+
+    /// <summary>Cupo de IRUC. Nace encendido: sin contador la consulta de una compañía habilitada responde 503.</summary>
+    internal static bool CuposDeIrucHabilitados(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, true);
+    }
+
+    /// <summary>Llamada al proveedor de IRUC. Nace encendida. <c>false</c> la apaga.</summary>
+    internal static bool ConsultaExternaDeIrucHabilitada(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, true);
+    }
+
+    /// <summary>Hay al menos una llave de cifrado de credenciales de proveedor. El valor no se lee aquí.</summary>
+    internal static bool HayLlaveDeCredencialExterna(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return configuration.GetSection(ConsultaExterna.CifradorCredencialesExternas.SeccionLlaves).GetChildren()
+            .Any(c => !string.IsNullOrWhiteSpace(c.Value));
     }
 
     /// <summary>Aplica las migraciones pendientes del esquema del servicio (EF las serializa entre réplicas).</summary>
