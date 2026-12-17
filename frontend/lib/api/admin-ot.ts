@@ -414,7 +414,7 @@ export function pedirDevolucionEstado(
   tenantId?: string,
 ): Promise<DevolucionEstadoResponse> {
   return apiFetch<DevolucionEstadoResponse>(
-    `/api/v1/tramites/${procedureId}/devolucion-estado`,
+    `/api/v1/tramites/instances/${procedureId}/devolucion-estado`,
     {
       method: "POST",
       body: { observaciones },
@@ -442,7 +442,7 @@ export async function fetchDevolucionEstadoDetalle(
     solicitadoPorNombre?: string | null;
     requestedAt?: string | null;
     solicitadoEn?: string | null;
-  }>(`/api/v1/tramites/${procedureId}/devolucion-estado`, {
+  }>(`/api/v1/tramites/instances/${procedureId}/devolucion-estado`, {
     query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
     headers: tenantId ? { "X-Tenant-Id": tenantId } : undefined,
   });

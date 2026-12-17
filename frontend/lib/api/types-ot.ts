@@ -182,7 +182,7 @@ export interface OtClientProcedure {
   devolucionEstadoStatus?: 'pendiente' | 'aprobada' | 'rechazada' | null;
   /**
    * HU #15124 — nombre del gestor asignado cuando se creó la solicitud (para el mensaje de éxito).
-   * Solo viene con valor en la respuesta de POST /api/v1/tramites/{id}/devolucion-estado.
+   * Solo viene con valor en la respuesta de POST /api/v1/tramites/instances/{id}/devolucion-estado.
    */
   devolucionEstadoGestorNombre?: string | null;
   /**
@@ -207,14 +207,14 @@ export interface OtClientProcedure {
   consolidadoMaestroHistorico?: boolean | null;
 }
 
-/** HU #15124 — respuesta de POST /api/v1/tramites/{id}/devolucion-estado (gestor OT). */
+/** HU #15124 — respuesta de POST /api/v1/tramites/instances/{id}/devolucion-estado (gestor OT). */
 export interface DevolucionEstadoResponse {
   status: 'pendiente';
   /** Nombre del gestor asignado en el momento de crear la solicitud (para el mensaje de éxito). */
   gestorNombre?: string | null;
 }
 
-/** HU #15124 — respuesta de GET /api/v1/tramites/{id}/devolucion-estado (super admin). */
+/** HU #15124 — respuesta de GET /api/v1/tramites/instances/{id}/devolucion-estado (super admin). */
 export interface DevolucionEstadoDetalle {
   status: 'pendiente' | 'aprobada' | 'rechazada';
   observaciones: string;
