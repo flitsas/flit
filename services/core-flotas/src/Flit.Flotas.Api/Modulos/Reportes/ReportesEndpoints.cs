@@ -55,23 +55,28 @@ internal static class ReportesEndpoints
     private sealed record FilaReporte(Vehiculo V, EstadoVencimiento Soat, EstadoVencimiento Rtm, PilaresDePlaca? Pilares);
 
     private static async Task<(List<FilaReporte> Filas, int Total)> CargarAsync(
-        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, int tope, CancellationToken ct)
+        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, int tope, CancellationToken ct, string? mes = null, string? pilar = null)
     {
         var hoy = FlotaEndpoints.Hoy(reloj);
-        var consulta = FlotaEndpoints.Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy);
+        var consulta = FlotaEndpoints.Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy, mes);
         var total = await consulta.CountAsync(ct).ConfigureAwait(false);
         var vehiculos = await consulta.OrderBy(v => v.Placa).Take(tope).ToListAsync(ct).ConfigureAwait(false);
         var delasPlacas = pilares.Habilitado && vehiculos.Count > 0
             ? await pilares.ParaFlotaAsync(usuario.EmpresaPropia(), vehiculos.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false)
             : null;
         var filas = vehiculos.Select(v => new FilaReporte(v, Vencimientos.Estado(v.SoatVence, hoy), Vencimientos.Estado(v.RtmVence, hoy), delasPlacas?.GetValueOrDefault(v.Placa))).ToList();
+        if (!string.IsNullOrWhiteSpace(pilar) && pilares.Habilitado)
+        {
+            filas = filas.Where(f => FlotaEndpoints.CoincidePilar(f.Pilares, pilar)).ToList();
+            total = filas.Count;
+        }
         return (filas, total);
     }
 
     private static async Task<IResult> ExportarAsync(
-        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, CancellationToken ct)
+        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, string? mes, string? pilar, string? frente, CancellationToken ct)
     {
-        var (filas, total) = await CargarAsync(db, pilares, usuario, reloj, q, doc, MaximoFilasExporte, ct).ConfigureAwait(false);
+        var (filas, total) = await CargarAsync(db, pilares, usuario, reloj, q, doc, MaximoFilasExporte, ct, mes, pilar).ConfigureAwait(false);
         if (total > MaximoFilasExporte)
             throw new ReglaException("LIMITE_SUPERADO", $"El exporte admite hasta {MaximoFilasExporte:N0} vehículos; filtra la vista para reducirlo.");
         var conPilares = pilares.Habilitado;
@@ -97,7 +102,8 @@ internal static class ReportesEndpoints
                 ]);
             return fila;
         }));
-        return Results.File(libro, LibroXlsx.ContentType, $"flota-{FlotaEndpoints.Hoy(reloj):yyyyMMdd}.xlsx");
+        var prefijo = string.IsNullOrWhiteSpace(frente) ? "flota" : $"flota-{frente.Trim().ToLowerInvariant()}";
+        return Results.File(libro, LibroXlsx.ContentType, $"{prefijo}-{FlotaEndpoints.Hoy(reloj):yyyyMMdd}.xlsx");
     }
 
     private static async Task<IResult> ConstanciaFlotaAsync(

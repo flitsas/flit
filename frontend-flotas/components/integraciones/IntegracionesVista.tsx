@@ -14,7 +14,13 @@ import {
 const error = (e: unknown, texto: string) => (e instanceof ApiError ? e.message : texto);
 
 /** /integraciones : consulta externa de comparendos («Solo Flotas») y webhook de avisos. Ambos vienen apagados. */
-export function IntegracionesVista({ puedeGestionar }: { puedeGestionar: boolean }) {
+export function IntegracionesVista({
+  puedeGestionar,
+  seccion = "todas",
+}: {
+  puedeGestionar: boolean;
+  seccion?: "todas" | "consultas" | "webhooks";
+}) {
   const toast = useToast();
   const [solo, setSolo] = useState<EstadoSoloFlotas | null>(null);
   const [hook, setHook] = useState<EstadoWebhook | null>(null);
@@ -69,10 +75,26 @@ export function IntegracionesVista({ puedeGestionar }: { puedeGestionar: boolean
     } catch (e) { toast.show(error(e, "No se pudo guardar el webhook."), "error"); } finally { setOcupado(false); }
   };
 
+  const mostrarConsultas = seccion === "todas" || seccion === "consultas";
+  const mostrarWebhooks = seccion === "todas" || seccion === "webhooks";
+  const titulo =
+    seccion === "consultas"
+      ? "Consultas externas (Solo Flotas)"
+      : seccion === "webhooks"
+        ? "Integraciones y Webhooks"
+        : "Integraciones";
+  const descripcion =
+    seccion === "consultas"
+      ? "Consulta de comparendos e impuesto vehicular en fuentes externas cuando la compañía usa Solo Flotas."
+      : seccion === "webhooks"
+        ? "Envío en tiempo real de avisos de la flota a tu sistema con firma HMAC-SHA256."
+        : "Consulta externa de comparendos y envío de avisos a tu sistema.";
+
   return (
     <>
-      <CabeceraModulo titulo="Integraciones" descripcion="Consulta externa de comparendos y envío de avisos a tu sistema." />
+      <CabeceraModulo titulo={titulo} descripcion={descripcion} />
       <div className="flex max-w-2xl flex-col gap-8">
+        {mostrarConsultas ? (
         <section aria-label="Solo Flotas" className="flex flex-col gap-3">
           <h2 className="font-semibold">Comparendos por consulta externa (Solo Flotas)</h2>
           {!solo ? <p className="text-sm">Cargando…</p> : !solo.disponible ? <p className="text-sm" role="status">No está disponible en este ambiente.</p> : (
@@ -86,7 +108,8 @@ export function IntegracionesVista({ puedeGestionar }: { puedeGestionar: boolean
             </>
           )}
         </section>
-        {puedeGestionar ? (
+        ) : null}
+        {mostrarWebhooks && puedeGestionar ? (
           <section aria-label="Webhook" className="flex flex-col gap-3">
             <h2 className="font-semibold">Webhook de avisos</h2>
             {!hook ? <p className="text-sm">Cargando…</p> : !hook.disponible ? <p className="text-sm" role="status">No está disponible en este ambiente.</p> : (

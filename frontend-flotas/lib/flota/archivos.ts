@@ -14,12 +14,15 @@ export async function leerArchivoComoTexto(archivo: File): Promise<string> {
   return datos.texto;
 }
 
-export type FiltrosVista = { q?: string; doc?: string };
+export type FiltrosVista = { q?: string; doc?: string; mes?: string; pilar?: string; frente?: string };
 
 const consulta = (f: FiltrosVista) => {
   const qs = new URLSearchParams();
   if (f.q) qs.set("q", f.q);
   if (f.doc) qs.set("doc", f.doc);
+  if (f.mes) qs.set("mes", f.mes);
+  if (f.pilar) qs.set("pilar", f.pilar);
+  if (f.frente) qs.set("frente", f.frente);
   const s = qs.toString();
   return s ? `?${s}` : "";
 };

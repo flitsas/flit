@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.Reportes;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +38,9 @@ internal static partial class ContratosEndpoints
         c.MapPost("/carga", CargarAsync).RequirePermiso(Permisos.ContratosGestionar).WithName("CargarContratos");
         c.MapDelete("/{id:guid}", QuitarAsync).RequirePermiso(Permisos.ContratosGestionar).WithName("QuitarContrato");
         c.MapGet("/recobro", RecobroAsync).RequirePermiso(Permisos.ContratosVer).WithName("ListarRecobro");
+        c.MapGet("/recobro/exportar", ExportarRecobroAsync).RequirePermiso(Permisos.ContratosVer).WithName("ExportarRecobroXlsx");
         c.MapPost("/recobro/marcar", MarcarAsync).RequirePermiso(Permisos.ContratosGestionar).WithName("MarcarRecobro");
+        c.MapPost("/recobro/marcar-filtro", MarcarPorFiltroAsync).RequirePermiso(Permisos.ContratosGestionar).WithName("MarcarRecobroPorFiltro");
         c.MapGet("/cumplimiento", CumplimientoAsync).RequirePermiso(Permisos.ContratosVer).WithName("CumplimientoContratos");
         api.MapGet("/activos/indicadores", IndicadoresAsync).RequirePermiso(Permisos.ActivosVer).WithName("IndicadoresGerencia");
     }
@@ -234,6 +238,46 @@ internal static partial class ContratosEndpoints
         Auditoria.Registrar(db, empresa, actor, "recobro.marcado", new { estado, comparendos = propios.Count }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { cambiados = propios.Count });
+    }
+
+    private static async Task<IResult> ExportarRecobroAsync(ServicioRecobro recobro, TimeProvider reloj, string? estado, string? q, CancellationToken ct)
+    {
+        var e = string.IsNullOrEmpty(estado) ? EstadosRecobro.PorCobrar
+            : Validacion.Elegir(estado, [.. EstadosRecobro.Todos, EstadosRecobro.SinContrato], "El estado de recobro no es válido.", "estado");
+        var filas = (await recobro.TodosAsync(ct).ConfigureAwait(false)).Where(k => k.Estado == e);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var t = q.Trim().ToUpperInvariant();
+            filas = filas.Where(k => k.Placa.Contains(t, StringComparison.Ordinal) || k.Numero.Contains(t, StringComparison.OrdinalIgnoreCase)
+                || (k.Referencia?.Contains(t, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+        var lista = filas.OrderBy(k => k.Referencia is null).ThenBy(k => k.Referencia, StringComparer.Ordinal).ThenByDescending(k => k.Fecha).Take(ReportesEndpoints.MaximoFilasExporte).ToList();
+        var encabezados = new[] { "Comparendo", "Placa", "Contrato", "Fecha", "Situación", "Estado recobro", "Valor (COP)", "Nota" };
+        var libro = LibroXlsx.Escribir("Recobro", encabezados, lista.Select(k => new object?[]
+        {
+            k.Numero, k.Placa, k.Referencia ?? string.Empty, k.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), k.Situacion, k.Estado, k.Valor, k.Nota ?? string.Empty,
+        }));
+        return Results.File(libro, LibroXlsx.ContentType, $"recobro-{e}-{FlotaEndpoints.Hoy(reloj):yyyyMMdd}.xlsx");
+    }
+
+    public sealed record MarcarPorFiltroRequest(string? EstadoActual, string? Q, string? EstadoDestino, string? Nota);
+
+    private static async Task<IResult> MarcarPorFiltroAsync(MarcarPorFiltroRequest cuerpo, FlotasDb db, ServicioRecobro recobro, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(cuerpo);
+        var actual = string.IsNullOrEmpty(cuerpo.EstadoActual) ? EstadosRecobro.PorCobrar
+            : Validacion.Elegir(cuerpo.EstadoActual, EstadosRecobro.Todos, "El estado actual no es válido.", "estadoActual");
+        var filas = (await recobro.TodosAsync(ct).ConfigureAwait(false)).Where(k => k.Estado == actual && k.Referencia is not null);
+        if (!string.IsNullOrWhiteSpace(cuerpo.Q))
+        {
+            var t = cuerpo.Q.Trim().ToUpperInvariant();
+            filas = filas.Where(k => k.Placa.Contains(t, StringComparison.Ordinal) || k.Numero.Contains(t, StringComparison.OrdinalIgnoreCase)
+                || (k.Referencia?.Contains(t, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+        var numeros = filas.Select(k => k.Numero).Take(MaximoNumeros).ToList();
+        if (numeros.Count == 0)
+            return Results.Ok(new { cambiados = 0 });
+        return await MarcarAsync(new MarcarRequest(numeros, cuerpo.EstadoDestino, cuerpo.Nota), db, recobro, usuario, reloj, ct).ConfigureAwait(false);
     }
 
     private static int Orden(Nivel n) => n switch { Nivel.Alto => 0, Nivel.Medio => 1, _ => 2 };

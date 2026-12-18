@@ -1,19 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
-import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { CAMPO, Campo, aNumero, fecha, hoyISO } from "@/components/activos/utiles";
-import { guardarConfig, guardarPaso, type PasoPesv, type TableroPesv } from "@/lib/pesv/api";
+import { enlaceReportePesvPdf, guardarConfig, guardarPaso, type PasoPesv, type TableroPesv } from "@/lib/pesv/api";
 import {
   APORTE_DEL_SISTEMA, ESTADOS_PASO, ESTADO_PASO_TEXTO, FASE_TEXTO, MISIONALIDAD_TEXTO, NIVEL_PESV_TEXTO, type EstadoPaso,
 } from "@/lib/flota/pesv";
 import { FormModal, SeccionesPesv, SelectorAnio, useTablero } from "./utiles";
 
 const TONO: Record<EstadoPaso, StatusTone> = { pendiente: "neutral", en_curso: "warning", cumplido: "success", no_aplica: "neutral" };
+const FASES_PHVA = ["planear", "hacer", "verificar", "actuar"];
 
 function ConfigModal({ t, onClose, onHecho }: { t: TableroPesv; onClose: () => void; onHecho: () => void }) {
   const [mision, setMision] = useState<1 | 2>(t.misionalidad);
@@ -59,42 +60,178 @@ function PasoModal({ anio, paso, onClose, onHecho }: { anio: number; paso: PasoP
   );
 }
 
+/** PESV 2.0 — Los 24 pasos agrupados por ciclo PHVA, banner normativo Res. 40595, 4 KPIs clicables y Reporte anual PDF. */
 export function TableroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
+  const router = useRouter();
   const { anio, setAnio, recargar, cargando, error, datos: t } = useTablero();
   const [config, setConfig] = useState(false);
   const [editando, setEditando] = useState<PasoPesv | null>(null);
+  const [filtroEstado, setFiltroEstado] = useState<"" | EstadoPaso>("");
 
-  const columnas: DataTableColumn<PasoPesv>[] = [
-    { key: "n", header: "N.º", render: (p) => p.n },
-    { key: "nombre", header: "Paso", render: (p) => <span className={p.aplica ? "" : "text-[color:var(--di-text-tertiary)]"}>{p.nombre}{APORTE_DEL_SISTEMA[p.n] && <span className="block text-xs text-[color:var(--di-text-tertiary)]">{APORTE_DEL_SISTEMA[p.n]}</span>}</span> },
-    { key: "fase", header: "Fase", render: (p) => FASE_TEXTO[p.fase] ?? p.fase },
-    { key: "estado", header: "Estado", render: (p) => <StatusBadge tone={TONO[p.estado]} label={p.aplica ? ESTADO_PASO_TEXTO[p.estado] : "No aplica a tu nivel"} /> },
-    { key: "resp", header: "Responsable", render: (p) => p.responsable ?? "—" },
-    { key: "rev", header: "Revisado", render: (p) => fecha(p.revisado) },
-  ];
-  if (puedeGestionar) columnas.push({ key: "acc", header: "", align: "right", render: (p) => <Button size="sm" variant="ghost" onClick={() => setEditando(p)}>Actualizar</Button> });
+  const pasos = t?.pasos ?? [];
+  const filtrados = filtroEstado ? pasos.filter((p) => p.estado === filtroEstado) : pasos;
+
+  const cuentaEstado = (e: EstadoPaso) => pasos.filter((p) => p.estado === e).length;
 
   return (
-    <>
+    <div className="flex flex-col gap-5 pb-8">
       <CabeceraModulo
-        titulo="Plan Estratégico de Seguridad Vial" descripcion="Avance de los 24 pasos de la Resolución 40595 de 2022 del Ministerio de Transporte. El nivel depende del tamaño de la organización."
-        acciones={<div className="flex items-center gap-2"><SelectorAnio anio={anio} onChange={setAnio} />{puedeGestionar && <Button onClick={() => setConfig(true)}>Tamaño y nivel</Button>}</div>}
+        titulo="Plan Estratégico de Seguridad Vial (PESV)"
+        descripcion="Avance de los 24 pasos de la Resolución 40595 de 2022 del Ministerio de Transporte agrupados por ciclo PHVA."
+        acciones={
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectorAnio anio={anio} onChange={setAnio} />
+            <a
+              className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
+              href={enlaceReportePesvPdf(anio)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Reporte anual PDF
+            </a>
+            {puedeGestionar && <Button size="sm" onClick={() => setConfig(true)}>Tamaño y nivel</Button>}
+          </div>
+        }
       />
-      <SeccionesPesv actual="/pesv" />
+      <SeccionesPesv actual="pasos" />
       {error && <p role="alert">No se pudo cargar el plan. <Button size="sm" variant="ghost" onClick={recargar}>Reintentar</Button></p>}
+
+      {/* Banner pedagógico "Antes de empezar" (Res. 40595 de 2022, cap. I) */}
+      {t && !t.configurado && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
+          <div className="max-w-3xl">
+            <h2 className="text-sm font-semibold text-amber-950">Antes de empezar (Resolución 40595 de 2022, cap. I)</h2>
+            <p className="mt-1 text-xs text-amber-900">
+              El nivel del PESV (Básico, Estándar o Avanzado) depende de los vehículos y conductores al servicio de tu organización.
+              Recuerda que la flota entregada en leasing o renting suele pertenecer al PESV del locatario, mientras que la flota propia
+              en operación cuenta para tu nivel. Configura el tamaño para ajustar los pasos aplicables.
+            </p>
+          </div>
+          {puedeGestionar && (
+            <Button size="sm" onClick={() => setConfig(true)}>
+              Completar datos del PESV
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* 4 KPIs superiores clicables */}
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Nivel del PESV" cifra={t ? (t.nivel ? NIVEL_PESV_TEXTO[t.nivel] : "Sin obligación") : "—"}
-          pie={t ? `${t.vehiculos} vehículos · ${t.conductores} conductores${t.configurado ? "" : " · sin configurar"}` : undefined} pendiente={!t} />
-        <TarjetaMetrica etiqueta="Pasos cumplidos" cifra={t ? `${t.avance.cumplidos} de ${t.avance.aplicables}` : "—"} pie={t ? `${t.avance.enCurso} en curso` : undefined} pendiente={!t} />
-        <TarjetaMetrica etiqueta="Actividades atrasadas" cifra={t?.atrasadas ?? "—"} pie="Programadas y sin ejecutar" pendiente={!t} />
-        <TarjetaMetrica etiqueta="Hallazgos abiertos" cifra={t?.hallazgosAbiertos ?? "—"} pie={t ? `${t.hallazgosVencidos} vencidos` : undefined} pendiente={!t} />
+        <TarjetaMetrica
+          etiqueta="Nivel del PESV"
+          cifra={t ? (t.nivel ? NIVEL_PESV_TEXTO[t.nivel] : "Sin obligación") : "—"}
+          pie={t ? `${t.vehiculos} vehículos · ${t.conductores} conductores${t.cargoLider ? ` · ${t.cargoLider}` : ""}` : undefined}
+          onAlternar={puedeGestionar ? () => setConfig(true) : undefined}
+          pendiente={!t}
+        />
+        <TarjetaMetrica
+          etiqueta="Pasos cumplidos"
+          cifra={t ? `${t.avance.cumplidos} de ${t.avance.aplicables}` : "—"}
+          pie={t ? `${t.avance.enCurso} en curso · Clic para ver pendientes` : undefined}
+          activa={filtroEstado === "pendiente"}
+          onAlternar={(a) => setFiltroEstado(a ? "pendiente" : "")}
+          pendiente={!t}
+        />
+        <TarjetaMetrica
+          etiqueta="Actividades atrasadas"
+          cifra={t?.atrasadas ?? "—"}
+          colorCifra={t && t.atrasadas > 0 ? "var(--kit-rojo)" : undefined}
+          pie="Programadas y sin ejecutar · Ir a Plan anual"
+          onAlternar={() => router.push("/pesv/plan?tab=plan&solo=atrasadas")}
+          pendiente={!t}
+        />
+        <TarjetaMetrica
+          etiqueta="Hallazgos abiertos"
+          cifra={t?.hallazgosAbiertos ?? "—"}
+          colorCifra={t && t.hallazgosVencidos > 0 ? "var(--kit-rojo)" : undefined}
+          pie={t ? `${t.hallazgosVencidos} vencidos · Ir a Hallazgos` : undefined}
+          onAlternar={() => router.push("/pesv/plan?tab=hallazgos&solo=abiertos")}
+          pendiente={!t}
+        />
       </div>
-      {t && !t.configurado && <p role="status" className="text-sm">Aún no has indicado el tamaño de la organización: el nivel se calcula con los vehículos de la flota y los conductores cargados.</p>}
-      {t && t.cargoLider && <p className="text-sm">Líder del PESV: {t.cargoLider}.</p>}
-      <DataTable ariaLabel="Los 24 pasos del PESV" columns={columnas} rows={t?.pasos ?? []} getRowKey={(p) => String(p.n)}
-        status={cargando ? "loading" : error ? "error" : "ready"} emptyMessage="Sin pasos." errorMessage="No se pudo cargar el plan." onRetry={recargar} />
+
+      {/* Sub-pills de filtro por estado */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setFiltroEstado("")}
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            filtroEstado === "" ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
+          }`}
+        >
+          Todos ({pasos.length})
+        </button>
+        {ESTADOS_PASO.map((e) => (
+          <button
+            key={e}
+            type="button"
+            onClick={() => setFiltroEstado(filtroEstado === e ? "" : e)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${
+              filtroEstado === e ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
+            }`}
+          >
+            {ESTADO_PASO_TEXTO[e]} ({cuentaEstado(e)})
+          </button>
+        ))}
+      </div>
+
+      {/* Los 24 pasos agrupados en los 4 bloques del ciclo PHVA */}
+      {cargando ? (
+        <p className="text-sm text-[color:var(--di-text-secondary)]">Cargando los 24 pasos del PESV…</p>
+      ) : (
+        <div className="flex flex-col gap-5">
+          {FASES_PHVA.map((fase) => {
+            const deFase = filtrados.filter((p) => p.fase.toLowerCase() === fase);
+            if (deFase.length === 0) return null;
+            const cumplidosFase = deFase.filter((p) => p.estado === "cumplido").length;
+            return (
+              <section key={fase} className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+                <div className="mb-3 flex items-center justify-between border-b border-[color:var(--di-divider)] pb-2">
+                  <h2 className="text-base font-semibold text-[color:var(--di-heading)]">
+                    Ciclo PHVA · {FASE_TEXTO[fase] ?? fase}
+                  </h2>
+                  <span className="text-xs font-medium text-[color:var(--di-text-secondary)]">
+                    {cumplidosFase} de {deFase.length} cumplidos
+                  </span>
+                </div>
+                <ul className="divide-y divide-[color:var(--di-divider)]">
+                  {deFase.map((p) => (
+                    <li key={p.n} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex size-6 items-center justify-center rounded-full bg-[color:var(--di-accent-soft)] text-xs font-bold">
+                            {p.n}
+                          </span>
+                          <span className={`text-sm font-semibold ${p.aplica ? "" : "text-[color:var(--di-text-tertiary)]"}`}>{p.nombre}</span>
+                          <StatusBadge tone={TONO[p.estado]} label={p.aplica ? ESTADO_PASO_TEXTO[p.estado] : "No aplica a tu nivel"} />
+                        </div>
+                        {APORTE_DEL_SISTEMA[p.n] && (
+                          <p className="rounded-lg bg-sky-50/70 px-2.5 py-1 text-xs text-sky-950">
+                            <strong>La plataforma aporta:</strong> {APORTE_DEL_SISTEMA[p.n]}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-3 text-xs text-[color:var(--di-text-secondary)]">
+                          <span><strong>Evidencia:</strong> {p.evidencia ? p.evidencia : "Sin evidencia registrada"}</span>
+                          {p.responsable && <span><strong>Responsable:</strong> {p.responsable}</span>}
+                          {p.revisado && <span><strong>Revisado:</strong> {fecha(p.revisado)}</span>}
+                        </div>
+                      </div>
+                      {puedeGestionar && (
+                        <Button size="sm" variant="ghost" onClick={() => setEditando(p)}>
+                          Actualizar
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
       {config && t && <ConfigModal t={t} onClose={() => setConfig(false)} onHecho={recargar} />}
       {editando && <PasoModal anio={anio} paso={editando} onClose={() => setEditando(null)} onHecho={recargar} />}
-    </>
+    </div>
   );
 }

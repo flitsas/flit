@@ -3,7 +3,39 @@ import type { FilaVencimiento } from "./vencimientos";
 import type { PilarComparendos, PilarImpuesto, RespuestaExposicion } from "./pilares";
 
 export type ClaveVencimiento = "vencido" | "por_vencer" | "vigente" | "sin_dato";
-export type FiltroDocumentos = "" | "vencidos" | "por_vencer" | "sin_dato";
+export type FiltroDocumentos =
+  | ""
+  | "vencidos"
+  | "por_vencer"
+  | "sin_dato"
+  | "al_dia"
+  | "sin_conciliar"
+  | "soat_vencido"
+  | "soat_7"
+  | "soat_30"
+  | "soat_hasta30"
+  | "soat_60"
+  | "soat_mas60"
+  | "soat_al_dia"
+  | "soat_sin_dato"
+  | "rtm_vencido"
+  | "rtm_7"
+  | "rtm_30"
+  | "rtm_hasta30"
+  | "rtm_60"
+  | "rtm_mas60"
+  | "rtm_al_dia"
+  | "rtm_sin_dato";
+
+export type FiltroPilar =
+  | ""
+  | "impuesto_mora"
+  | "impuesto_coactivo"
+  | "impuesto_al_dia"
+  | "impuesto_sin_cobertura"
+  | "multas_con"
+  | "multas_coactivo"
+  | "multas_al_dia";
 
 export interface ResumenFlota {
   vehiculos: number;
@@ -25,6 +57,11 @@ export interface VehiculoFlota {
   id: string;
   placa: string;
   origen: string;
+  marca?: string | null;
+  linea?: string | null;
+  valorActivo?: number | null;
+  estadoActivo?: string | null;
+  documentosResultado?: string | null;
   soatVence: string | null;
   rtmVence: string | null;
   soat: EstadoDocumento;
@@ -64,10 +101,15 @@ export const cargarResumen = () => apiFetch<ResumenFlota>("/flota/resumen");
 /** Cifras de comparendos e impuesto de toda la flota; llega aparte para no demorar la tabla. */
 export const cargarExposicion = (signal?: AbortSignal) => apiFetch<RespuestaExposicion>("/flota/exposicion", { signal });
 
-export function listarVehiculos(p: { q?: string; doc?: FiltroDocumentos; pagina?: number; tamano?: number }, signal?: AbortSignal) {
+export function listarVehiculos(
+  p: { q?: string; doc?: FiltroDocumentos; mes?: string; pilar?: FiltroPilar; pagina?: number; tamano?: number },
+  signal?: AbortSignal,
+) {
   const qs = new URLSearchParams();
   if (p.q) qs.set("q", p.q);
   if (p.doc) qs.set("doc", p.doc);
+  if (p.mes) qs.set("mes", p.mes);
+  if (p.pilar) qs.set("pilar", p.pilar);
   qs.set("pagina", String(p.pagina ?? 1));
   qs.set("tamano", String(p.tamano ?? 50));
   return apiFetch<ListadoFlota>(`/flota/vehiculos?${qs}`, { signal });

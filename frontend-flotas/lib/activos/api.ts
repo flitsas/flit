@@ -2,16 +2,30 @@ import { apiFetch } from "@/lib/api";
 import type { EstadoActivo, Nivel, OrigenSiniestro, Reclamo, TipoMantenimiento, TipoSiniestro } from "./catalogos";
 import type { FilaActivo, FilaMantenimiento, FilaSiniestro } from "./lectura";
 import type { EstadoDocumento } from "@/lib/flota/api";
+import type { PilarComparendos, PilarImpuesto } from "@/lib/flota/pilares";
 
 const A = "/activos";
 
 export interface Motivo { clave: string; nivel: "alto" | "medio"; texto: string }
+export interface MotivoRanking { clave: string; texto: string; nivel: string; vehiculos: number }
+export interface Costo12m { total: number; siniestrosNeto: number; mantenimiento: number }
 export interface ResumenActivos {
   total: number; alto: number; medio: number; bajo: number;
   porEstado: Record<EstadoActivo, number>; porMotivo: Record<string, number>;
+  motivos?: MotivoRanking[];
+  costo12m?: Costo12m;
 }
-export interface ActivoFila { id: string; placa: string; marca: string | null; linea: string | null; estado: EstadoActivo; nivel: Nivel; motivos: Motivo[] }
+export interface ActivoFila { id: string; placa: string; marca: string | null; linea: string | null; estado: EstadoActivo; nivel: Nivel; motivos: Motivo[]; costo12m?: number }
 export interface ListadoActivos { total: number; filas: ActivoFila[] }
+
+export interface ConciliacionFila {
+  id: string; placa: string; marca: string | null; linea: string | null;
+  estado: EstadoActivo; nota: string | null; desde: string | null; otroPropietario: boolean;
+}
+export interface ListadoConciliacion {
+  conteos: { porConciliar: number; porAclarar: number; fuera: number };
+  filas: ConciliacionFila[];
+}
 
 export interface SiniestroFila {
   id: string; placa: string; ocurrido: string; municipio: string | null; tipo: TipoSiniestro; heridos: number; fallecidos: number;
@@ -27,7 +41,10 @@ export interface Ficha {
   id: string; placa: string; marca: string | null; linea: string | null; vin: string | null; entregado: string | null; valor: number | null;
   estado: { clave: EstadoActivo; nota: string | null; desde: string | null; en: string | null };
   otroPropietario: boolean; soatVence: string | null; rtmVence: string | null; soat: EstadoDocumento; rtm: EstadoDocumento;
-  riesgo: { nivel: Nivel; motivos: Motivo[] }; kilometraje: number | null;
+  riesgo: { nivel: Nivel; motivos: Motivo[] }; kilometraje: number | null; kmMes?: number | null;
+  costo12m?: Costo12m;
+  comparendos?: PilarComparendos | null;
+  impuesto?: PilarImpuesto | null;
   siniestros: SiniestroFila[]; mantenimientos: MantenimientoFila[]; lecturas: Lectura[];
 }
 export interface ListaSiniestros {
@@ -57,6 +74,10 @@ export const guardarDatos = (placa: string, d: { marca: string; linea: string; v
   apiFetch<{ ok: boolean }>(`${A}/vehiculos/${placa}`, { method: "PUT", body: d });
 export const cambiarEstado = (placa: string, d: { estado: EstadoActivo; nota: string; desde: string | null }) =>
   apiFetch<{ ok: boolean }>(`${A}/vehiculos/${placa}/estado`, { method: "PUT", body: d });
+export const listarConciliacion = (p: { filtro?: string; q?: string }, signal?: AbortSignal) =>
+  apiFetch<ListadoConciliacion>(`${A}/conciliacion?${qs(p)}`, { signal });
+export const conciliarLote = (d: { placas: string[]; estado: EstadoActivo; nota: string; desde: string | null }) =>
+  apiFetch<{ ok: boolean; actualizados: number; estado: EstadoActivo }>(`${A}/conciliacion`, { method: "PUT", body: d });
 
 /** Hasta 2.000 filas por solicitud: se parte y se suman los resultados. */
 async function enLotes<F, R extends object>(filas: F[], enviar: (lote: F[]) => Promise<R>, lote = 2000): Promise<R> {
@@ -84,8 +105,10 @@ export interface SiniestroEntrada {
   costoDirecto: number | null; indemnizado: number | null; reclamo: Reclamo; origen: OrigenSiniestro; nota: string;
 }
 export const registrarSiniestro = (d: SiniestroEntrada) => apiFetch<{ id: string }>(`${A}/siniestros`, { method: "POST", body: d });
+export const corregirSiniestro = (id: string, d: SiniestroEntrada) => apiFetch<{ id: string }>(`${A}/siniestros/${id}`, { method: "PUT", body: d });
 export const quitarSiniestro = (id: string) => apiFetch<{ ok: boolean }>(`${A}/siniestros/${id}`, { method: "DELETE" });
 export interface MantenimientoEntrada { placa: string; fecha: string; tipo: TipoMantenimiento; kilometraje: number | null; descripcion: string; taller: string; costo: number | null }
 export const registrarMantenimiento = (d: MantenimientoEntrada) => apiFetch<{ id: string }>(`${A}/mantenimientos`, { method: "POST", body: d });
+export const corregirMantenimiento = (id: string, d: MantenimientoEntrada) => apiFetch<{ id: string }>(`${A}/mantenimientos/${id}`, { method: "PUT", body: d });
 export const quitarMantenimiento = (id: string) => apiFetch<{ ok: boolean }>(`${A}/mantenimientos/${id}`, { method: "DELETE" });
 export const registrarLectura = (d: { placa: string; leido: string; kilometraje: number }) => apiFetch<{ ok: boolean }>(`${A}/lecturas`, { method: "POST", body: d });

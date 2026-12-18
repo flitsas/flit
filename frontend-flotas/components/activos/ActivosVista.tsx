@@ -9,16 +9,17 @@ import { Placa } from "@flit/ui/Placa";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import type { UiStatus } from "@flit/ui/UiStateBoundary";
 import { cargarIndicadores, type Indicadores } from "@/lib/contratos/api";
-import { pesos } from "./utiles";
 import { cargarDatosActivos, cargarResumenActivos, listarActivos, type ActivoFila, type ListadoActivos, type ResumenActivos } from "@/lib/activos/api";
 import { ESTADOS_ACTIVO, ESTADO_ACTIVO_TEXTO } from "@/lib/activos/catalogos";
 import { activosDeTabla } from "@/lib/activos/lectura";
+import { porcentaje } from "@/lib/flota/monitores";
+import { BarraActivos } from "./BarraActivos";
 import { CargaArchivoModal } from "./CargaArchivoModal";
-import { BadgeNivel, CAMPO } from "./utiles";
+import { BadgeNivel, CAMPO, pesos } from "./utiles";
 
 const TAMANO = 50;
 
-/** Activos: riesgo de cada vehículo para la empresa propietaria, con filtros por nivel y estado y carga de datos del activo. */
+/** Activos 2.0: riesgo por vehículo, Costo conocido 12m, barras interactivas de motivos e indicadores gerenciales clicables. */
 export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const router = useRouter();
   const [resumen, setResumen] = useState<ResumenActivos | null>(null);
@@ -27,86 +28,206 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [busqueda, setBusqueda] = useState("");
   const [nivel, setNivel] = useState("");
   const [estado, setEstado] = useState("");
+  const [motivo, setMotivo] = useState("");
   const [pagina, setPagina] = useState(1);
   const [version, setVersion] = useState(0);
   const [carga, setCarga] = useState(false);
   const [ind, setInd] = useState<Indicadores | null>(null);
-  useEffect(() => { void cargarIndicadores().then(setInd).catch(() => undefined); }, []);
+
+  useEffect(() => {
+    void cargarIndicadores().then(setInd).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => { setBusqueda(q); setPagina(1); }, 300);
     return () => clearTimeout(t);
   }, [q]);
 
-  const clave = JSON.stringify([busqueda, nivel, estado, pagina, version]);
+  const clave = JSON.stringify([busqueda, nivel, estado, motivo, pagina, version]);
   useEffect(() => {
     const control = new AbortController();
-    Promise.all([cargarResumenActivos(), listarActivos({ q: busqueda, nivel, estado, pagina, tamano: TAMANO }, control.signal)])
+    Promise.all([
+      cargarResumenActivos(),
+      listarActivos({ q: busqueda, nivel, estado, motivo, pagina, tamano: TAMANO }, control.signal),
+    ])
       .then(([r, l]) => { setResumen(r); setResultado({ clave, listado: l }); })
       .catch(() => { if (!control.signal.aborted) setResultado({ clave, error: true }); });
     return () => control.abort();
-  }, [clave, busqueda, nivel, estado, pagina]);
+  }, [clave, busqueda, nivel, estado, motivo, pagina]);
 
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
   const listado = resultado?.listado ?? null;
-  const status: UiStatus = resultado?.clave !== clave ? "loading" : resultado.error ? "error" : (listado?.filas.length ?? 0) === 0 ? "empty" : "ready";
+  const status: UiStatus =
+    resultado?.clave !== clave ? "loading" : resultado.error ? "error" : (listado?.filas.length ?? 0) === 0 ? "empty" : "ready";
 
   const columnas: DataTableColumn<ActivoFila>[] = [
     { key: "placa", header: "Placa", render: (a) => <Placa placa={a.placa} /> },
     { key: "vehiculo", header: "Vehículo", render: (a) => [a.marca, a.linea].filter(Boolean).join(" ") || "—" },
     { key: "estado", header: "Estado", render: (a) => ESTADO_ACTIVO_TEXTO[a.estado] },
     { key: "riesgo", header: "Riesgo", render: (a) => <BadgeNivel nivel={a.nivel} /> },
+    { key: "costo", header: "Costo 12m", align: "right", render: (a) => (a.costo12m ? pesos(a.costo12m) : "—") },
     { key: "motivos", header: "Por qué", render: (a) => (a.motivos.length ? a.motivos.map((m) => m.texto).join(" · ") : "—") },
   ];
+
   const filtrarNivel = (n: string) => (s: boolean) => { setNivel(s ? n : ""); setPagina(1); };
+  const motivos = resumen?.motivos ?? [];
+  const motivoActivo = motivos.find((m) => m.clave === motivo);
+  const costo = resumen?.costo12m;
+  const totalCosto = (costo?.total ?? 0) + (ind?.exposicion.valor ?? 0);
 
   return (
-    <>
+    <div className="flex flex-col gap-5 pb-8">
       <CabeceraModulo
         titulo="Activos"
-        descripcion="El riesgo de cada vehículo para la empresa propietaria: documentos, siniestros y su situación en el inventario."
-        acciones={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={() => router.push("/activos/siniestros")}>Siniestros</Button>
-            <Button variant="ghost" onClick={() => router.push("/activos/mantenimientos")}>Mantenimientos</Button>
-            {puedeGestionar && <Button onClick={() => setCarga(true)}>Cargar datos del activo</Button>}
-          </div>
-        }
+        descripcion="El riesgo de cada vehículo para la empresa propietaria: documentos, siniestros, costos y conciliación del inventario."
+        acciones={puedeGestionar ? <Button onClick={() => setCarga(true)}>Cargar datos del activo</Button> : undefined}
       />
+      <BarraActivos />
+
+      {/* KPIs de riesgo */}
       <div className={METRICAS_GRID_CLS}>
         <TarjetaMetrica etiqueta="Vehículos" cifra={resumen?.total ?? "—"} pendiente={!resumen} />
         <TarjetaMetrica etiqueta="Riesgo alto" cifra={resumen?.alto ?? "—"} colorCifra="var(--kit-rojo)" activa={nivel === "alto"} onAlternar={filtrarNivel("alto")} pendiente={!resumen} />
         <TarjetaMetrica etiqueta="Riesgo medio" cifra={resumen?.medio ?? "—"} activa={nivel === "medio"} onAlternar={filtrarNivel("medio")} pendiente={!resumen} />
         <TarjetaMetrica etiqueta="Sin alertas" cifra={resumen?.bajo ?? "—"} activa={nivel === "bajo"} onAlternar={filtrarNivel("bajo")} pendiente={!resumen} />
       </div>
+
+      {/* Panel Costo conocido 12 meses + Ranking interactivo de motivos */}
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+          <p className="text-xs font-medium text-[color:var(--di-text-secondary)]">Costo conocido en los últimos 12 meses</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-[color:var(--di-heading)]">{pesos(totalCosto)}</p>
+          <p className="mt-1 text-xs text-[color:var(--di-text-tertiary)]">
+            Suma de comparendos activos, siniestros netos tras indemnización y mantenimientos registrados.
+          </p>
+          <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-[color:var(--di-divider)] pt-3 text-xs">
+            <div>
+              <dt className="text-[color:var(--di-text-tertiary)]">Comparendos</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums">{pesos(ind?.exposicion.valor ?? 0)}</dd>
+            </div>
+            <div>
+              <dt className="text-[color:var(--di-text-tertiary)]">Siniestros neto</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums">{pesos(costo?.siniestrosNeto ?? 0)}</dd>
+            </div>
+            <div>
+              <dt className="text-[color:var(--di-text-tertiary)]">Mantenimiento</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums">{pesos(costo?.mantenimiento ?? 0)}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+          <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Por qué: Lo que más pesa en el riesgo de la flota</h3>
+          <p className="mb-3 text-xs text-[color:var(--di-text-tertiary)]">Haz clic en cualquier motivo para filtrar la tabla inferior.</p>
+          {motivos.length === 0 ? (
+            <p className="text-xs text-[color:var(--di-text-secondary)]">Sin alertas de riesgo registradas en la flota.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {motivos.slice(0, 6).map((m) => {
+                const pct = porcentaje(m.vehiculos, resumen?.total ?? 0);
+                const activo = motivo === m.clave;
+                return (
+                  <li key={m.clave}>
+                    <button
+                      type="button"
+                      onClick={() => { setMotivo(activo ? "" : m.clave); setPagina(1); }}
+                      className={`grid w-full grid-cols-[1fr_7rem_4.5rem] items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition ${
+                        activo ? "bg-[color:var(--di-accent-soft)] font-semibold" : "hover:bg-[color:var(--di-accent-soft)]/50"
+                      }`}
+                    >
+                      <span className="truncate">{m.texto}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-[color:var(--di-surface-sunken,#e5e7eb)]">
+                        <span
+                          className={`block h-full rounded-full ${m.nivel === "alto" ? "bg-red-600" : "bg-amber-500"}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </span>
+                      <span className="text-right tabular-nums">{m.vehiculos} ({pct}%)</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* Indicadores del mes (clicables con %) */}
       {ind && (
-        <section aria-label="Indicadores de gerencia" className={METRICAS_GRID_CLS}>
-          <TarjetaMetrica etiqueta="Exposición por comparendos" cifra={pesos(ind.exposicion.valor)} pie={`${ind.exposicion.vehiculos} de ${ind.exposicion.base} vehículos`} />
-          <TarjetaMetrica etiqueta="Por cobrar al cliente" cifra={pesos(ind.recobro.porCobrar)} pie={`Cobrado ${pesos(ind.recobro.cobrado)} · Recuperado ${pesos(ind.recobro.recuperado)}`} />
-          <TarjetaMetrica etiqueta="Siniestros (12 meses)" cifra={ind.siniestralidad.siniestros} pie={`${ind.siniestralidad.base} vehículos en inventario`} />
-          <TarjetaMetrica etiqueta="Con documentos vencidos" cifra={ind.documentos.vencidos} pie={`de ${ind.documentos.base} vehículos`} />
-          <TarjetaMetrica etiqueta="Sin control del inventario" cifra={ind.sinControl.vehiculos} pie="Por conciliar o por aclarar" />
-          <TarjetaMetrica etiqueta="Contratos en causal" cifra={ind.contratosEnCausal} pie={`de ${ind.contratos} contratos`} />
+        <section aria-label="Indicadores del mes para gerencia" className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Indicadores del mes (clic para ir al detalle)</h3>
+          <div className={METRICAS_GRID_CLS}>
+            <TarjetaMetrica
+              etiqueta="Exposición por comparendos"
+              cifra={pesos(ind.exposicion.valor)}
+              pie={`${porcentaje(ind.exposicion.vehiculos, ind.exposicion.base)}% de la flota (${ind.exposicion.vehiculos} de ${ind.exposicion.base})`}
+              onAlternar={() => router.push("/monitores?vista=multas")}
+            />
+            <TarjetaMetrica
+              etiqueta="Por cobrar al cliente"
+              cifra={pesos(ind.recobro.porCobrar)}
+              pie={`Cobrado ${pesos(ind.recobro.cobrado)} · Recuperado ${pesos(ind.recobro.recuperado)}`}
+              onAlternar={() => router.push("/contratos/recobro")}
+            />
+            <TarjetaMetrica
+              etiqueta="Siniestros (12 meses)"
+              cifra={ind.siniestralidad.siniestros}
+              pie={`${porcentaje(ind.siniestralidad.siniestros, ind.siniestralidad.base)}% sobre ${ind.siniestralidad.base} activos`}
+              onAlternar={() => router.push("/activos/siniestros")}
+            />
+            <TarjetaMetrica
+              etiqueta="Con documentos vencidos"
+              cifra={`${porcentaje(ind.documentos.vencidos, ind.documentos.base)}%`}
+              pie={`${ind.documentos.vencidos} de ${ind.documentos.base} vehículos`}
+              colorCifra={ind.documentos.vencidos > 0 ? "var(--kit-rojo)" : undefined}
+              onAlternar={() => { setMotivo("documentos_vencidos"); setPagina(1); }}
+            />
+            <TarjetaMetrica
+              etiqueta="Activos sin control"
+              cifra={`${porcentaje(ind.sinControl.vehiculos, ind.documentos.base)}%`}
+              pie={`${ind.sinControl.vehiculos} por conciliar o por aclarar`}
+              onAlternar={() => router.push("/activos/conciliacion")}
+            />
+            <TarjetaMetrica
+              etiqueta="Contratos en causal"
+              cifra={ind.contratosEnCausal}
+              pie={ind.contratos > 0 ? `de ${ind.contratos} contratos vigentes` : "Carga tus contratos para controlar causales"}
+              onAlternar={() => router.push("/contratos/cumplimiento")}
+            />
+          </div>
         </section>
       )}
+
+      {/* Filtros + chip activo de motivo */}
       <div className="flex flex-wrap items-center gap-3">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar placa" aria-label="Buscar placa" className={`${CAMPO} !w-60`} />
         <select value={estado} onChange={(e) => { setEstado(e.target.value); setPagina(1); }} aria-label="Filtrar por estado" className={`${CAMPO} !w-auto`}>
           <option value="">Todos los estados</option>
           {ESTADOS_ACTIVO.map((v) => <option key={v} value={v}>{ESTADO_ACTIVO_TEXTO[v]}</option>)}
         </select>
+        {motivo && (
+          <button
+            type="button"
+            onClick={() => { setMotivo(""); setPagina(1); }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900"
+          >
+            Solo vehículos con: {motivoActivo?.texto ?? motivo} · Quitar filtro ×
+          </button>
+        )}
       </div>
+
       <DataTable
         ariaLabel="Activos de la flota" columns={columnas} rows={listado?.filas ?? []} getRowKey={(a) => a.id}
         onRowClick={(a) => router.push(`/activos/vehiculo/${a.placa}`)}
-        status={status} emptyMessage={nivel || estado || busqueda ? "Ningún vehículo coincide con el filtro." : "Aún no hay vehículos. Agrégalos en Flota."}
+        status={status} emptyMessage={nivel || estado || busqueda || motivo ? "Ningún vehículo coincide con el filtro." : "Aún no hay vehículos. Agrégalos en Flota."}
         errorMessage="No se pudieron cargar los activos." onRetry={recargar}
         pagination={{ page: pagina, pageSize: TAMANO, totalCount: listado?.total ?? 0, onPageChange: setPagina }}
       />
+
       <CargaArchivoModal
         open={carga} onClose={() => setCarga(false)} onHecho={recargar}
         titulo="Cargar datos del activo"
-        descripcion="Sube un CSV con la placa y, si los tienes, marca, línea, VIN, fecha de entrega, valor y kilometraje. Un dato vacío no borra el que ya estaba."
+        descripcion="Sube un CSV o Excel (.xlsx) con la placa y, si los tienes, marca, línea, VIN, fecha de entrega, valor y kilometraje."
         leer={(t) => {
           const r = activosDeTabla(t);
           const avisos: string[] = [];
@@ -120,6 +241,6 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
           return `Datos actualizados en ${r.actualizados.toLocaleString("es-CO")} vehículos${r.fueraDeFlota ? `; ${r.fueraDeFlota} placas no están en la flota` : ""}${r.kmDescartados ? `; ${r.kmDescartados} kilometrajes incoherentes se descartaron` : ""}.`;
         }}
       />
-    </>
+    </div>
   );
 }

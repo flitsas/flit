@@ -64,6 +64,14 @@ export function conductoresDeTabla(tabla: string[][]) {
   const titulo = (index: number) => (index >= 0 && titulos >= 0 ? tabla[titulos][index].trim() : null);
   return {
     asignaciones: [...asignaciones.values()], licencias: [...licencias.values()], incompletas, descartadas, finAntes, conTitulos: titulos >= 0,
-    columnas: { conductor: titulo(cCodigo), desde: titulo(cDesde), hasta: titulo(cHasta), licencia: titulo(cVence), categoria: titulo(cCategoria) },
+    columnas: {
+      conductor: titulo(cCodigo),
+      placa: titulo(cPlaca),
+      desde: titulo(cDesde),
+      hasta: titulo(cHasta),
+      licencia: titulo(cVence),
+      vence: titulo(cVence),
+      categoria: titulo(cCategoria),
+    },
   };
 }

@@ -26,7 +26,7 @@ public sealed class MonitoresFlotaTests
         var d = MonitoresEndpoints.Distribuir(fechas, Hoy);
         d.Should().Be(new MonitoresEndpoints.Distribucion(1, 2, 2, 1, 1, 1));
         var meses = MonitoresEndpoints.Meses(fechas, Hoy);
-        meses.Should().HaveCount(6);
+        meses.Should().HaveCount(12);
         meses[0].Mes.Should().Be("2026-12");
         meses.Sum(m => m.Vencen).Should().Be(6);
     }
