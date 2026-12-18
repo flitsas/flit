@@ -14,6 +14,7 @@ import { DineroInicio } from "@/components/inicio/DineroInicio";
 import { OperacionInicio } from "@/components/inicio/OperacionInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { SuperAdminInicio } from "@/components/inicio/SuperAdminInicio";
+import { FranjaActualizacion } from "@/components/reportes/FranjaActualizacion";
 import { controlCls } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { diaColombia, formatoPesos } from "@/lib/format/date";
@@ -36,7 +37,7 @@ function fraseResumen(o: Operacion, recorte: boolean): string {
 }
 
 /** Frentes sin el módulo de reportes: solo cantidades, de los mismos contadores de la bandeja. */
-function useFrentesSinDinero(listo: boolean, empresa: string | null): { frentes: Record<keyof Frentes, Monto | null> | null; error: string | null; recargar: () => void } {
+function useFrentesSinDinero(listo: boolean, empresa: string | null): { frentes: Partial<Record<keyof Frentes, Monto | null>> | null; error: string | null; recargar: () => void } {
   const q = { empresa: empresa ?? undefined };
   const base = useCarga(listo ? `inicio-contadores:${empresa}` : null, (signal) => apiFetch<Contadores>("/comparendos/contadores", { signal, query: q }));
   const sinGestion = useCarga(listo ? `inicio-sin-gestion:${empresa}` : null, (signal) =>
@@ -74,12 +75,14 @@ function ParaHoy({
   descuento,
   empresa,
 }: {
-  frentes: Record<keyof Frentes, Monto | null> | null;
+  frentes: Partial<Record<keyof Frentes, Monto | null>> | null;
   conDinero: boolean;
   descuento: { cantidad: number; ahorro: number } | null;
   empresa: string | null;
 }) {
-  const conCifra = FRENTES.filter((f) => (frentes?.[f.clave]?.cantidad ?? 0) > 0).length;
+  // Epic #14971: «En cobro coactivo» solo con el módulo (sin él no hay de dónde contarlo) y si la API ya lo manda.
+  const visibles = FRENTES.filter((f) => !f.soloConDinero || (conDinero && (!frentes || frentes[f.clave] !== undefined)));
+  const conCifra = visibles.filter((f) => (frentes?.[f.clave]?.cantidad ?? 0) > 0).length;
   const subtitulo = !frentes
     ? "Contando lo que necesita atención…"
     : conCifra === 0
@@ -87,9 +90,9 @@ function ParaHoy({
       : `Hay ${conCifra} ${conCifra === 1 ? "frente" : "frentes"} por atender. Cada tarjeta abre la bandeja con ese filtro.`;
   return (
     <PanelInicio titulo="Para hoy" subtitulo={subtitulo} icono="alerta" data-testid="para-hoy">
-      {/* 150 px por casilla: los 7 frentes caben en una fila desde ~1280 px y no queda uno huérfano a 1512. */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4">
-        {FRENTES.map((f) => {
+      {/* 150 px por casilla. Con el módulo son 8 (7 frentes y el descuento): desde lg, 4 × 2, sin una huérfana (MAIA). */}
+      <div className={`grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 ${conDinero ? "lg:grid-cols-4" : ""}`}>
+        {visibles.map((f) => {
           const m = frentes?.[f.clave] ?? null;
           const cantidad = m?.cantidad ?? null;
           const vacio = cantidad === 0;
@@ -101,7 +104,7 @@ function ParaHoy({
               etiqueta={f.titulo}
               cifra={cantidad === null ? "—" : cantidad.toLocaleString("es-CO")}
               pendiente={!!f.pendiente && !!cantidad}
-              colorCifra={vacio ? "var(--di-text-tertiary)" : undefined}
+              colorCifra={vacio ? "var(--di-text-tertiary)" : f.riesgo && cantidad ? "var(--badge-warning-fg)" : undefined}
               // El monto es el valor de esos comparendos (como en la bandeja, pagados incluidos), no la deuda.
               title={conDinero && m ? `${cantidad?.toLocaleString("es-CO")} comparendos por un valor de ${formatoPesos(m.valor)}` : undefined}
               // Solo el enlace lleva aria-label: en una tarjeta sin enlace (frente en 0) el contenido ya se lee solo.
@@ -111,7 +114,7 @@ function ParaHoy({
                   : undefined
               }
               pie={conDinero && m && !vacio ? `Valor ${pesosCorto(m.valor)} · ${f.accion}` : f.accion}
-              href={enlaza ? hrefBandeja(f.query, { empresa }) : undefined}
+              href={enlaza ? hrefBandeja(f.query, { empresa, origen: "inicio" }) : undefined}
               enlace={Link}
             />
           );
@@ -149,7 +152,10 @@ function Contenido() {
   // Decisión 1 de Reportes 2.0: con el módulo y ReportesVer, lo analítico se va a Reportes › Gestión (sin desde ni hasta:
   // lo pendiente de hoy, las mismas cifras que había aquí). Sin el módulo, Gestión no existe para él y el Inicio no cambia.
   const recorte = conDinero;
-  const hrefReportes = recorte ? `/reportes/gestion${empresaQuery ? `?empresa=${encodeURIComponent(empresaQuery)}` : ""}` : undefined;
+  const conEmpresa = empresaQuery ? `?empresa=${encodeURIComponent(empresaQuery)}` : "";
+  const hrefReportes = recorte ? `/reportes/gestion${conEmpresa}` : undefined;
+  // Epic #14971: «Ver todo en Reportes» de las placas y lo evitable lleva a la pestaña Vehículos.
+  const hrefVehiculos = recorte ? `/reportes/vehiculos${conEmpresa}` : undefined;
 
   const hoy = diaColombia();
   const dinero = useCarga(conDinero ? `inicio-dinero:${empresaQuery}` : null, (signal) =>
@@ -200,6 +206,10 @@ function Contenido() {
         }
       />
 
+      {/* Epic #14971: de cuándo son los datos. Solo con la operación de esta empresa cargada (no la de la anterior). */}
+      {/* Mientras carga reserva su alto (HANNAH): si llegara después empujaría «Para hoy». */}
+      {listo && veBandeja && operacion.estado === "loading" && <div className="min-h-7" aria-hidden="true" />}
+      {listo && operacion.estado === "ready" && <FranjaActualizacion datosAl={operacion.datos?.datosAl} />}
       {!sesion && <Cargador />}
       {sesion && esSuperAdmin && !empresa && <SuperAdminInicio />}
       {error && (
@@ -231,7 +241,7 @@ function Contenido() {
       )}
       {listo && veBandeja && operacion.estado === "loading" && <Cargador />}
       {/* listo: al volver a «Todas», useCarga conserva los datos de la empresa anterior y no deben verse. */}
-      {listo && o && <OperacionInicio o={o} empresa={empresaQuery} recorte={recorte} hrefReportes={hrefReportes} />}
+      {listo && o && <OperacionInicio o={o} empresa={empresaQuery} recorte={recorte} hrefReportes={hrefReportes} hrefVehiculos={hrefVehiculos} origen="inicio" />}
     </section>
   );
 }

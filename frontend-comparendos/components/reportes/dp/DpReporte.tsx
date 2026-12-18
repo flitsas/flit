@@ -15,6 +15,10 @@ import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { formatoTasa, numeroCorto, pesosCorto, textoPeriodo } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
 import { BotonExcel } from "@/components/reportes/gestion/excel";
+import { DpGerente, enTermino, textoEdad } from "@/components/reportes/gerente/DpGerente";
+import { hojasDpGerente, parte } from "@/components/reportes/gerente/excelGerente";
+import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
+import type { DpGerente as DatosGerente } from "@/lib/gerente";
 import { hojasDp } from "./excelDp";
 import type { FilaDp, ReporteDp, RespuestaDp } from "./tipos";
 
@@ -88,7 +92,14 @@ export function DpReporte() {
   const datos = useCarga(clave, (signal) =>
     apiFetch<RespuestaDp>("/reportes/dp", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: periodo.desde, hasta: periodo.hasta } }),
   );
+  // Epic #14971: lo nuevo del gerente, mismo periodo. Si falla, lo de siempre sigue igual.
+  const gerente = useCarga(clave && `gerente-dp:${clave}`, (signal) =>
+    apiFetch<DatosGerente>("/reportes/gerente/dp", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: periodo.desde, hasta: periodo.hasta } }),
+  );
+  const dg = gerente.estado === "ready" ? gerente.datos : null;
+  const termino = new Map((dg?.porOrganismo ?? []).map((t) => [t.clave, t]));
   const d = datos.estado === "ready" ? datos.datos?.dp : undefined;
+  const excelGerente = hojasDpGerente(parte(gerente));
   const texto = textoPeriodo(periodo.desde, periodo.hasta);
   const respondidos = d ? d.favorables + d.desfavorables : 0;
 
@@ -117,10 +128,11 @@ export function DpReporte() {
                 "La tasa de éxito y el ahorro son los mismos del Resumen para el mismo periodo.",
                 "«Esperando respuesta» y «Vencidos sin respuesta» son a hoy, sin importar el periodo.",
                 "Por organismo: el organismo al que se radicó el derecho de petición.",
+                ...excelGerente.notas,
               ],
             }}
-            hojas={d ? () => hojasDp(d) : null}
-            deshabilitado={datos.estado !== "ready" || !!errorUrl}
+            hojas={d ? () => [...hojasDp(d, dg ? termino : undefined), ...excelGerente.hojas] : null}
+            deshabilitado={datos.estado !== "ready" || gerente.estado === "loading" || !!errorUrl}
           />
         }
       />
@@ -138,7 +150,7 @@ export function DpReporte() {
       {d && (
         <>
           <div className={METRICAS_GRID_CLS} data-testid="dp-kpis">
-            <TarjetaMetrica etiqueta="Tasa de éxito" cifra={formatoTasa(d.tasaExito)} pie={`${n(d.favorables)} favorables de ${n(respondidos)} respondidos · ${texto}`} />
+            <TarjetaMetrica etiqueta="Tasa de éxito" cifra={formatoTasa(d.tasaExito)} pie={`${n(d.favorables)} ${d.favorables === 1 ? "favorable" : "favorables"} de ${n(respondidos)} ${respondidos === 1 ? "respondido" : "respondidos"} · ${texto}`} />
             <TarjetaMetrica etiqueta="Ahorro" cifra={pesosCorto(d.ahorro)} title={formatoPesos(d.ahorro)} pie="Valor al radicar de los favorables del periodo" />
             <TarjetaMetrica etiqueta="Enviados" cifra={n(d.enviados)} pie={`Radicados ${texto}`} />
             <TarjetaMetrica
@@ -147,6 +159,17 @@ export function DpReporte() {
               pie={d.totalVencidos > 0 ? `${n(d.totalVencidos)} ya pasaron su plazo` : "Ninguno con el plazo vencido"}
               colorCifra={d.sinRespuesta === 0 ? "var(--di-text-tertiary)" : undefined}
             />
+            {dg && (
+              <>
+                <TarjetaMetrica
+                  etiqueta="Respondidos en término"
+                  cifra={dg.respondidos === 0 ? "—" : formatoTasa(dg.aTiempo / dg.respondidos)}
+                  pie={dg.respondidos === 0 ? `Sin respuestas ${texto}` : `${enTermino(dg.aTiempo, dg.respondidos)} respondidos · 15 días hábiles`}
+                  data-testid="dp-en-termino"
+                />
+                <TarjetaMetrica etiqueta="Edad al radicar" cifra={textoEdad(dg.edad.promedioDias)} pie="Promedio desde la infracción" data-testid="dp-edad-kpi" />
+              </>
+            )}
           </div>
 
           <PanelInicio titulo="Enviados y respondidos en el periodo" subtitulo="Acumulado día a día." icono="reportes" data-testid="dp-acumulado">
@@ -163,11 +186,39 @@ export function DpReporte() {
                 formato={n}
               />
             )}
+            <VerComoTabla
+              titulo="Enviados y respondidos acumulados"
+              columnas={[{ titulo: "Día" }, { titulo: "Enviados", numero: true }, { titulo: "Respondidos", numero: true }]}
+              filas={d.acumulado.map((p) => ({ clave: p.dia, celdas: [formatoFecha(p.dia), n(p.enviados), n(p.respondidos)] }))}
+            />
           </PanelInicio>
 
           <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <PanelInicio titulo="Por organismo" subtitulo="Enviados en el periodo y respuestas recibidas en él." icono="empresas" data-testid="dp-por-organismo">
-              <Tabla titulo="Derechos de petición por organismo" filas={d.porOrganismo} columnas={COLUMNAS_FILA("Organismo")} clave={(f) => f.clave} vacio="Sin derechos de petición en el periodo." minWidth={720} />
+              <Tabla
+                titulo="Derechos de petición por organismo"
+                filas={d.porOrganismo}
+                columnas={[
+                  ...COLUMNAS_FILA("Organismo"),
+                  // Epic #14971: respondidos dentro del término, unidos por la misma clave de la fila.
+                  ...(dg
+                    ? [
+                        {
+                          key: "termino",
+                          header: "En término",
+                          align: "right" as const,
+                          render: (f: FilaDp) => {
+                            const t = termino.get(f.clave);
+                            return t ? enTermino(t.aTiempo, t.respondidos) : "—";
+                          },
+                        },
+                      ]
+                    : []),
+                ]}
+                clave={(f) => f.clave}
+                vacio="Sin derechos de petición en el periodo."
+                minWidth={dg ? 820 : 720}
+              />
             </PanelInicio>
             <PanelInicio titulo="Por infracción" subtitulo="Las diez con más derechos de petición enviados." icono="documento" data-testid="dp-por-infraccion">
               <BarrasSimples
@@ -188,6 +239,8 @@ export function DpReporte() {
               />
             </PanelInicio>
           </div>
+
+          <DpGerente carga={gerente} />
 
           <PanelInicio titulo="Organismo e infracción" subtitulo="Las combinaciones con más derechos de petición enviados." icono="rejilla" data-testid="dp-cruce">
             <Tabla

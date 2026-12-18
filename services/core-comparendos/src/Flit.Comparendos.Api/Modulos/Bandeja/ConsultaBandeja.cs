@@ -54,6 +54,28 @@ public sealed record FiltrosBandeja
     /// <summary>CaducidadInmediata, NoImpugnables o C038 (§6.11; C-321 y pico y placa siguen sin definición, S-57).</summary>
     public string? Juridico { get; init; }
 
+    /// <summary>Epic #14971: detectado por cámara; sin el dato cuenta como cámara, igual que la columna de la fila.</summary>
+    public bool? Fotomulta { get; init; }
+
+    /// <summary>Epic #14971: códigos de infracción exactos (csv), sin importar mayúsculas ni espacios a los lados.</summary>
+    public string[]? CodigoInfraccion { get; init; }
+    public DateOnly? CaducidadDesde { get; init; }
+    public DateOnly? CaducidadHasta { get; init; }
+    public DateOnly? PrescripcionDesde { get; init; }
+    public DateOnly? PrescripcionHasta { get; init; }
+
+    /// <summary>Epic #14971: código de la tipología del DP del comparendo (el catálogo los guarda en mayúsculas).</summary>
+    public string? Tipologia { get; init; }
+
+    /// <summary>
+    /// Epic #14971: los comparendos de la empresa con el mismo contraventor (tipo y número de documento) que este comparendo.
+    /// Así el documento nunca viaja en la URL; un comparendo de otra empresa o sin documento no trae nada.
+    /// </summary>
+    public Guid? MismoConductorQue { get; init; }
+
+    /// <summary>Epic #14971: true deja fuera los que tienen un DP respondido favorable (el criterio de la deuda activa).</summary>
+    public bool? SinDpFavorable { get; init; }
+
     /// <summary>HU #13868: los filtros de lista que se piden con «no es» (nits, placas, numeros, organismos, estadoProceso, ultimoAviso, cambioContraventor, fuente).</summary>
     public string[]? Negar { get; init; }
     public string? Orden { get; init; }
@@ -101,6 +123,15 @@ public sealed record FiltrosBandeja
             SinGestion = B("sinGestion"),
             Rapido = S("rapido"),
             Juridico = S("juridico"),
+            Fotomulta = B("fotomulta"),
+            CodigoInfraccion = L("codigoInfraccion"),
+            CaducidadDesde = D("caducidadDesde"),
+            CaducidadHasta = D("caducidadHasta"),
+            PrescripcionDesde = D("prescripcionDesde"),
+            PrescripcionHasta = D("prescripcionHasta"),
+            Tipologia = S("tipologia"),
+            MismoConductorQue = Guid.TryParse(S("mismoConductorQue"), out var conductor) ? conductor : null,
+            SinDpFavorable = B("sinDpFavorable"),
             Negar = L("negar"),
             Orden = S("orden"),
             Descendente = B("descendente") ?? false,
@@ -289,8 +320,52 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
         if (f.SinGestion == true)
             q = q.Where(c => !c.Gestionado);
 
+        q = AplicarGerente(q, f);
+
         q = AplicarRapido(q, f.Rapido, h);
         return AplicarJuridico(q, f.Juridico, h);
+    }
+
+    /// <summary>
+    /// Los filtros que abren la bandeja desde las cifras de la reportería del gerente (Epic #14971). Fotomulta y código de
+    /// infracción repiten la lógica de Consultas personalizadas (ServicioConsultasPersonalizadas, «empujar»).
+    /// </summary>
+    private IQueryable<Comparendo> AplicarGerente(IQueryable<Comparendo> q, FiltrosBandeja f)
+    {
+        if (f.Fotomulta is { } foto)
+            q = foto ? q.Where(c => c.EsFotomulta != false) : q.Where(c => c.EsFotomulta == false);
+        if (f.CodigoInfraccion?.Select(v => v.Trim().ToUpperInvariant()).Where(v => v.Length > 0).Distinct().ToList() is { Count: > 0 } codigos)
+            q = q.Where(c => c.CodigoInfraccion != null && codigos.Contains(c.CodigoInfraccion.Trim().ToUpper()));
+        if (f.CaducidadDesde is { } cd)
+            q = q.Where(c => c.FechaCaducidad >= cd);
+        if (f.CaducidadHasta is { } ch)
+            q = q.Where(c => c.FechaCaducidad <= ch);
+        if (f.PrescripcionDesde is { } pd)
+            q = q.Where(c => c.FechaPrescripcion >= pd);
+        if (f.PrescripcionHasta is { } ph)
+            q = q.Where(c => c.FechaPrescripcion <= ph);
+        if (!string.IsNullOrWhiteSpace(f.Tipologia))
+        {
+            var tipologia = f.Tipologia.Trim().ToUpperInvariant();
+            q = q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && db.Tipologias.Any(t => t.Id == d.TipologiaId && t.Codigo == tipologia)));
+        }
+
+        if (f.MismoConductorQue is { } referencia)
+        {
+            // La referencia tiene que ser de la MISMA empresa que cada fila (aislamiento aun para el SuperAdmin con «todas»),
+            // y con número de documento: sin él no hay conductor que comparar.
+            q = q.Where(c => c.Contraventor != null && c.Contraventor.NumeroDocumento != null
+                && db.Comparendos.Any(r => r.Id == referencia && r.TenantId == c.TenantId && r.Contraventor != null
+                    && r.Contraventor.NumeroDocumento == c.Contraventor.NumeroDocumento && r.Contraventor.TipoDocumento == c.Contraventor.TipoDocumento));
+        }
+
+        if (f.SinDpFavorable is { } sinFavorable)
+        {
+            q = q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable)
+                != sinFavorable);
+        }
+
+        return q;
     }
 
     /// <summary>Filtros rápidos (§6.11).</summary>

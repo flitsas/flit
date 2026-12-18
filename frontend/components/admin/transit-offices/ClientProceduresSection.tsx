@@ -1684,7 +1684,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               }
               search={search}
               onSearchChange={setSearch}
-              searchPlaceholder="Buscar radicado (FT1-0000012), placa, VIN..."
+              searchPlaceholder="Radicado, placa o VIN · varios con coma"
               searchAriaLabel="Buscar en la bandeja de trámites"
               onAplicar={applyFilters}
               onEmpezarDeCero={clearFilters}
@@ -2024,15 +2024,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               >
                 {assignGrupo === "MOTOCARRO" ? (
                   <>
-                    Dígito numérico de preferencia: el cliente prefiere el número <b>{preferredDigit}</b> como
-                    primer número de la placa (ej. {preferredDigit}23ABC) — solo guía para elegir la placa;
-                    puedes asignar esa u otra cualquiera.
+                    Dígito de preferencia: <b>Inicia en {preferredDigit}</b> (ej. {preferredDigit}23ABC) — solo
+                    guía para elegir la placa; puedes asignar esa u otra cualquiera.
                   </>
                 ) : assignGrupo === "MOTO" ? (
                   <>
-                    Dígito numérico de preferencia: el cliente prefiere el número <b>{preferredDigit}</b> como
-                    primer número de la placa (ej. ABC{preferredDigit}2D o ABC{preferredDigit}2) — solo guía
-                    para elegir la placa; puedes asignar esa u otra cualquiera.
+                    Dígito de preferencia: <b>Inicia en {preferredDigit}</b> (ej. ABC{preferredDigit}2D o
+                    ABC{preferredDigit}2) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.
                   </>
                 ) : (
                   <>

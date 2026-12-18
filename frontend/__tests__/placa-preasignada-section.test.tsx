@@ -219,13 +219,13 @@ describe('PlacaPreasignadaSection — dígito según la clase (HU5)', () => {
 
 // D4 (decisión del usuario 2026-11-09) — opciones del selector del FUR según el grupo.
 describe('PlacaPreasignadaSection — opciones del dígito (D4)', () => {
-  it('MOTO — «Sin preferencia» + «Primer número 0..9»; guarda el dígito tal cual', async () => {
+  it('MOTO — «Sin preferencia» + «Inicia en 0..9»; guarda el dígito tal cual', async () => {
     const user = userEvent.setup();
     render(<PlacaPreasignadaSection instanceId="inst-m" plateValue="" plateSource="" grupoPlaca="MOTO" readOnly={false} />);
     const select = await screen.findByLabelText(/Dígito de preferencia de placa/i);
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Sin preferencia',
-      ...Array.from({ length: 10 }, (_, i) => `Primer número ${i}`),
+      ...Array.from({ length: 10 }, (_, i) => `Inicia en ${i}`),
     ]);
     await user.selectOptions(select, '3');
     await waitFor(() =>
@@ -244,7 +244,7 @@ describe('PlacaPreasignadaSection — opciones del dígito (D4)', () => {
   });
 });
 
-// HU10 — motocarro en el FUR: texto de la placa del motocarro y opciones «Primer número N».
+// HU10 — motocarro en el FUR: texto de la placa del motocarro y opciones «Inicia en N».
 describe('PlacaPreasignadaSection — motocarro (HU10)', () => {
   it('texto y opciones', async () => {
     render(<PlacaPreasignadaSection instanceId="i" plateValue="" plateSource="" grupoPlaca="MOTOCARRO" readOnly={false} />);
@@ -254,7 +254,7 @@ describe('PlacaPreasignadaSection — motocarro (HU10)', () => {
     const select = screen.getByLabelText(/Dígito de preferencia de placa/i);
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Sin preferencia',
-      ...Array.from({ length: 10 }, (_, i) => `Primer número ${i}`),
+      ...Array.from({ length: 10 }, (_, i) => `Inicia en ${i}`),
     ]);
   });
 });

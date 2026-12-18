@@ -40,6 +40,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     private readonly IEffectiveTransitOfficeListResolver? _effectiveOffices;
     private readonly Flit.Tramites.Application.Documents.IFurTemplateResolver? _furTemplateResolver;
     private readonly IOtUserClientScopeResolver? _clientScope;
+    private readonly ITramiteFirmaEvaluator _firma;
 
     /// <summary>
     /// Alcance de compañías cliente del usuario en curso para la operación actual (<c>null</c> = todas). Lo fija
@@ -60,8 +61,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         ILogger<OtClientProcedureRepository>? logger = null,
         IEffectiveTransitOfficeListResolver? effectiveOffices = null,
         Flit.Tramites.Application.Documents.IFurTemplateResolver? furTemplateResolver = null,
-        IOtUserClientScopeResolver? clientScope = null)
+        IOtUserClientScopeResolver? clientScope = null,
+        ITramiteFirmaEvaluator? firma = null)
     {
+        _firma = firma ?? new TramiteFirmaEvaluator(new ProcedureInstanceRepository(context));
         // Alcance de compañías cliente por usuario OT. Null en tests que construyen el repo a mano: todas.
         _clientScope = clientScope;
         _context = context ?? throw new ArgumentNullException(nameof(context));
@@ -93,6 +96,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 return await ExecuteCrossTenantReadAsync(
                     async () =>
                     {
+                        filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
                         var query = BuildAccessibleQuery(transitOfficeId);
                         query = ApplyListFilters(query, filter);
 
@@ -265,6 +269,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             async transitOfficeId => await ExecuteCrossTenantReadAsync(
                 async () =>
                 {
+                    filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
                     // Modo ids: orden por defecto de la bandeja (prioritario, fecha desc, id desc).
                     var query = ApplyListSort(AccessibleRefsQuery(transitOfficeId, filter, ids), filter ?? new OtClientProcedureFilter())
                         .Select(p => new OtClientProcedureRef(p.Id, p.TenantId, p.ReferenceNumber, p.Plate));
@@ -299,7 +304,12 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             otTenantId,
             transitOfficeIdOverride,
             transitOfficeId => ExecuteCrossTenantReadAsync(
-                () => AccessibleRefsQuery(transitOfficeId, filter, ids).CountAsync(cancellationToken),
+                async () =>
+                {
+                    filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
+                    return await AccessibleRefsQuery(transitOfficeId, filter, ids).CountAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                },
                 cancellationToken),
             cancellationToken);
 
@@ -498,7 +508,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                         var accesibles = BuildAccessibleQuery(transitOfficeId);
                         if (filter is not null)
                         {
-                            accesibles = ApplyListFilters(accesibles, SinFiltroDeTarjeta(filter));
+                            var sinTarjeta = await ResolverFirmaAsync(
+                                transitOfficeId, SinFiltroDeTarjeta(filter), cancellationToken).ConfigureAwait(false);
+                            accesibles = ApplyListFilters(accesibles, sinTarjeta);
                         }
 
                         // UNA consulta agrupada en vez de seis COUNT: la bandeja los pide juntos y
@@ -2359,7 +2371,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     }
 
     /// <summary>Copia del filtro sin lo que eligen las tarjetas (estado y solicitud de revocatoria).</summary>
-    private static OtClientProcedureFilter SinFiltroDeTarjeta(OtClientProcedureFilter f) => new()
+    private static OtClientProcedureFilter SinFiltroDeTarjeta(OtClientProcedureFilter f) => new OtClientProcedureFilter
     {
         ProcedureTypeId = f.ProcedureTypeId,
         Familia = f.Familia,
@@ -2374,7 +2386,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         CreatedTo = f.CreatedTo,
         UpdatedFrom = f.UpdatedFrom,
         UpdatedTo = f.UpdatedTo,
-    };
+    }.ConIdsPorFirma(f.IdsPorFirmaResueltos());
 
     private IQueryable<ProcedureInstance> ApplyListFilters(
         IQueryable<ProcedureInstance> query,
@@ -2453,24 +2465,31 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         if (!string.IsNullOrWhiteSpace(filter.Busqueda))
         {
             var termino = filter.Busqueda.Trim();
-            var enMinusculas = termino.ToLowerInvariant();
-            var enMayusculas = termino.ToUpperInvariant();
-            // HU #12371 — el término se LEE como radicado (12, 0000012, FT1-0000012, ft1 12), con la
-            // misma lectura que el listado del gestor: sin prefijo casa el consecutivo, con prefijo
-            // el texto canónico. Si no es un radicado, ese OR se apaga.
-            var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
 
-            query = query.Where(p =>
-                (consecutivoBuscado != null && p.Consecutivo == consecutivoBuscado)
-                || (radicadoCanonico != null && p.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
-                || (p.Plate != null && p.Plate.ToUpper().Contains(enMayusculas))
-                || (p.Vin != null && p.Vin.ToUpper().Contains(enMayusculas))
-                || (p.CompradorNombre != null && p.CompradorNombre.ToLower().Contains(enMinusculas))
-                || (p.VendedorNombre != null && p.VendedorNombre.ToLower().Contains(enMinusculas))
-                || p.Actors.Any(a => a.DocumentNumber != null
-                    && a.DocumentNumber.ToLower().Contains(enMinusculas))
-                || _context.Tenants.Any(t => t.Id == p.TenantId
-                    && t.LegalName.ToLower().Contains(enMinusculas)));
+            // HU #14747 — con coma, lista de IDs / placas / VIN (OR entre tramos), igual que el gestor.
+            if (ProcedureInstanceFiltroSql.LeerBusquedaMultivalor(termino) is { } tramos)
+                query = ProcedureInstanceFiltroSql.AplicarBusquedaMultivalor(query, tramos);
+            else
+            {
+                var enMinusculas = termino.ToLowerInvariant();
+                var enMayusculas = termino.ToUpperInvariant();
+                // HU #12371 — el término se LEE como radicado (12, 0000012, FT1-0000012, ft1 12), con la
+                // misma lectura que el listado del gestor: sin prefijo casa el consecutivo, con prefijo
+                // el texto canónico. Si no es un radicado, ese OR se apaga.
+                var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
+
+                query = query.Where(p =>
+                    (consecutivoBuscado != null && p.Consecutivo == consecutivoBuscado)
+                    || (radicadoCanonico != null && p.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
+                    || (p.Plate != null && p.Plate.ToUpper().Contains(enMayusculas))
+                    || (p.Vin != null && p.Vin.ToUpper().Contains(enMayusculas))
+                    || (p.CompradorNombre != null && p.CompradorNombre.ToLower().Contains(enMinusculas))
+                    || (p.VendedorNombre != null && p.VendedorNombre.ToLower().Contains(enMinusculas))
+                    || p.Actors.Any(a => a.DocumentNumber != null
+                        && a.DocumentNumber.ToLower().Contains(enMinusculas))
+                    || _context.Tenants.Any(t => t.Id == p.TenantId
+                        && t.LegalName.ToLower().Contains(enMinusculas)));
+            }
         }
 
         // Rango de fechas (HU #12217). Va en SQL, no sobre la página: el total de la cabecera y el
@@ -2493,7 +2512,70 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 query = ApplyCondition(query, condicion);
         }
 
+        // HU #14700 — firma ya resuelta en memoria por ResolverFirmaAsync.
+        if (filter.IdsPorFirmaResueltos() is { } idsFirma)
+        {
+            var lista = idsFirma as List<Guid> ?? idsFirma.ToList();
+            query = query.Where(p => lista.Contains(p.Id));
+        }
+
         return query;
+    }
+
+    /// <summary>
+    /// HU #14700 — si el filtro trae «Firmado por todas las partes», resuelve en memoria (criterio único
+    /// de <see cref="ITramiteFirmaEvaluator"/>) qué trámites del universo ya filtrado cumplen el Sí/No y
+    /// devuelve una copia con esos ids. Sin esa condición devuelve el MISMO filtro (cero costo extra).
+    /// Con «Sí» y «No» a la vez no se filtra: es el universo entero.
+    /// </summary>
+    private async Task<OtClientProcedureFilter> ResolverFirmaAsync(
+        Guid transitOfficeId, OtClientProcedureFilter? filter, CancellationToken cancellationToken)
+    {
+        if (filter?.Condiciones is not { Count: > 0 } condiciones)
+            return filter!;
+
+        var firma = condiciones
+            .Where(c => c.FieldId == OtBandejaQueryFieldCatalog.FirmadoPorTodas
+                && c.Operator == QueryOperator.EsAlguno)
+            .ToList();
+        if (firma.Count == 0)
+            return filter;
+
+        // Cada condición acota a sus valores (varias condiciones = AND, es decir, intersección); una que
+        // admite los tres valores no acota. Valores: «true» completas, «false» faltan, «sin_partes».
+        HashSet<string>? permitidos = null;
+        foreach (var c in firma)
+        {
+            var valores = c.Values
+                .Select(v => v.Trim().ToLowerInvariant())
+                .Where(v => v is "true" or "false" or FirmaTextos.ValorSinPartes)
+                .ToHashSet();
+            if (valores.Count == 0 || valores.Count == 3) continue;
+            permitidos = permitidos is null ? valores : [.. permitidos.Intersect(valores)];
+        }
+
+        if (permitidos is null)
+            return filter;
+        if (permitidos.Count == 0)
+            return filter.ConIdsPorFirma([]); // p. ej. Completas AND Sin partes = nadie
+
+        // El universo ya acotado por el resto de filtros (sin la parte de firma): solo ese se evalúa.
+        var tramites = await ApplyListFilters(BuildAccessibleQuery(transitOfficeId), filter)
+            .AsSplitQuery()
+            .Include(p => p.ProcedureType)
+            .Include(p => p.Actors)
+            .Include(p => p.BiometricValidations)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var ahora = DateTimeOffset.UtcNow;
+        var contexto = await _firma.CargarContextoAsync(tramites, ahora, cancellationToken).ConfigureAwait(false);
+        var ids = tramites
+            .Where(t => permitidos.Contains(_firma.Evaluar(t, contexto, ahora).ValorFiltro))
+            .Select(t => t.Id)
+            .ToList();
+
+        return filter.ConIdsPorFirma(ids);
     }
 
     // ── Condiciones de la gramática de Consultas (HU #12217) ──────────────────────────────────
@@ -2565,8 +2647,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     u.Id == x.CreatedByUserId && valores.Contains(u.DisplayName.ToUpper()))),
                 QueryOperator.NoEsNinguno => query.Where(x => !_context.Users.Any(u =>
                     u.Id == x.CreatedByUserId && valores.Contains(u.DisplayName.ToUpper()))),
-                QueryOperator.Contiene => query.Where(x => _context.Users.Any(u =>
-                    u.Id == x.CreatedByUserId && u.DisplayName.ToUpper().Contains(valores[0]))),
+                QueryOperator.Contiene => ProcedureInstanceFiltroSql.ContieneAlguno(query, valores, v => x =>
+                    _context.Users.Any(u =>
+                        u.Id == x.CreatedByUserId && u.DisplayName.ToUpper().Contains(v))),
                 QueryOperator.EstaVacio => query.Where(x =>
                     !_context.Users.Any(u => u.Id == x.CreatedByUserId)),
                 QueryOperator.NoEstaVacio => query.Where(x =>

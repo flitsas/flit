@@ -146,9 +146,9 @@ export const OT_ARTICLES: ManualArticle[] = [
           "La cabecera cuenta el universo completo por clase de trabajo: Preasignación (radicados sin placa), Asignado (con placa; el gestor gestiona SOAT e impuestos), Entregado (esperando tu decisión), Aprobado, Solicitud de revocatoria, Rechazado (desde entregado o desde preasignación) y Revocado. Las pestañas Todos, Matrículas, Traspaso y Otros trámites acotan la tabla y las tarjetas a esa familia; en Traspaso y Otros no hay Preasignación ni Asignado. Pulsar una tarjeta filtra la tabla. La bandeja abre en Entregado: es tu trabajo pendiente.",
         ],
         bullets: [
-          "Búsqueda libre «Buscar radicado (FT1-0000012), placa, VIN...»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial.",
+          "Búsqueda libre «Radicado, placa o VIN · varios con coma»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial. Para buscar varios radicados, placas o VIN a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222»): la bandeja trae los que coincidan con cualquiera.",
           "«Búsqueda rápida»: los atajos «Por aprobar» (entregados a la espera de tu decisión), «Por preasignar» (radicados sin placa) y «Revocatorias» (aprobados con una solicitud de revocatoria activa) resaltan y filtran de una vez la tarjeta correspondiente, sin tener que ubicarla en la cabecera.",
-          "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; admite pegar una columna de Excel).",
+          "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
           "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
           "Columnas configurables; la elección se guarda por usuario.",
         ],
@@ -158,7 +158,7 @@ export const OT_ARTICLES: ManualArticle[] = [
         title: "2. Cola de placa (matrícula inicial en ruta larga)",
         paragraphs: [],
         bullets: [
-          "Preasignación → «Asignar placa»: escribe la placa libre que le vas a dar al trámite. El dígito de preferencia que indicó el gestor aparece como guía, sin obligarte a nada. El trámite puede llegar aquí sin la firma del actor: se exige cuando el gestor lo envía con la placa ya asignada. Al asignar, el trámite pasa a Asignado y la compañía recibe correo.",
+          "Preasignación → «Asignar placa»: escribe la placa libre que le vas a dar al trámite. El dígito de preferencia que indicó el gestor aparece como guía, sin obligarte a nada: «Inicia en N» en motos y clases equivalentes, «Termina en N» en las demás. El trámite puede llegar aquí sin la firma del actor: se exige cuando el gestor lo envía con la placa ya asignada. Al asignar, el trámite pasa a Asignado y la compañía recibe correo.",
           "Asignado → «Corregir placa»: una única corrección dentro de la hora siguiente a la asignación. Vencida la hora, la acción se deshabilita.",
           "Asignado → «Liberar placa» (con motivo): el trámite vuelve a Preasignación y la placa queda disponible. Queda en el historial.",
           "El gestor, en Asignado, gestiona SOAT e impuestos y «Envía al OT»: el trámite entra a Entregado.",
@@ -212,6 +212,8 @@ export const OT_ARTICLES: ManualArticle[] = [
       "informe",
       "revisores",
       "consultas personalizadas",
+      "firmado por todas las partes",
+      "falta firmar",
       "programacion y alertas",
     ],
     summary: "Cinco pestañas para mirar tu operación como organismo: la cola de ahora, por qué rechazas, qué recibiste, qué hizo cada revisor y tu propia consulta.",
@@ -249,6 +251,27 @@ export const OT_ARTICLES: ManualArticle[] = [
         title: "4. Buenas prácticas",
         paragraphs: [
           "Usa los mismos filtros de fecha que usarías en auditorías internas. Si un número no cuadra, cruza con la bandeja: los reportes se calculan con los mismos estados que ves ahí.",
+        ],
+      },
+      {
+        id: "consultas-firma",
+        title: "5. Consultas personalizadas: saber quién falta por firmar",
+        paragraphs: [
+          "En la pestaña «Consultas personalizadas» ves, trámite por trámite, quién ya firmó y quién falta. La columna «Firmas» muestra el resumen «N de M»: cuántas partes que deben firmar ya firmaron, de cuántas en total.",
+        ],
+        bullets: [
+          "Paso 1. Pulsa «+ Filtro», busca el grupo «Personas» y elige «Firmas».",
+          "Paso 2. Elige «Completas» para ver los trámites en los que todas las partes ya firmaron, «Faltan firmas» para ver los que tienen al menos una parte pendiente, o «Sin partes que firmen» para los que no tienen a nadie que deba firmar. Pulsa «Aplicar»; la tabla y el contador cambian.",
+          "Paso 3. Sin filtro, la columna «Firmas» muestra el resumen del trámite («2 de 3 · Faltan firmas») y, debajo, una línea por persona con su estado: Firmó, Pendiente, Rechazada, Expirada o Sin validar. Si el trámite no tiene partes que deban firmar, dice «Sin partes que firmen».",
+          "Paso 4. Para ver cada parte en su propia columna, abre el selector de columnas y activa «Firma comprador» y «Firma vendedor».",
+          "Paso 5. Pulsa «Guardar consulta» para reutilizarla. Al reabrirla conserva el filtro y las columnas que dejaste visibles.",
+          "Paso 6. Pulsa «Exportar a Excel»: el archivo trae las mismas columnas y los mismos valores que ves en la tabla.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Las columnas de firma se calculan al ejecutar la consulta. Si una consulta no las trae, la celda muestra «—». Las consultas guardadas antes de este cambio funcionan igual que siempre; puedes agregarles la columna «Firmas» después.",
+          },
         ],
       },
     ],
