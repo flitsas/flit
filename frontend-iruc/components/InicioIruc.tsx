@@ -9,12 +9,14 @@ import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { formatearFechaHora } from "@/lib/formato";
 import { cargarInicio, listarCompanias, type CompaniaInicio, type DatosInicio } from "@/lib/inicio/api";
 import type { RegistroHistorial, ResultadoConsulta } from "@/lib/consulta/tipos";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 
 /** Mismo borde y fondo que las tarjetas de cifra de la plataforma (TarjetaMetrica). */
@@ -43,6 +45,15 @@ const ACCESORES = {
 
 /** Cuántas consultas mostrar en el inicio. El historial completo está en «Historial». */
 const ULTIMAS = 5;
+
+const TEXTO_COLUMNA: Record<string, string> = {
+  fecha: "Fecha",
+  servicio: "Servicio",
+  compania: "Compañía",
+  usuario: "Consultado por",
+  resultado: "Resultado",
+  cobro: "Cobro",
+};
 
 /**
  * Inicio de IRUC: cupo del ciclo, consultas de hoy, gasto del mes, fallidas, últimas consultas, consumo por servicio y
@@ -99,7 +110,7 @@ export function InicioIruc({
     () => filtrarFilas(delMes, filtros.condiciones, filtros.busqueda, ACCESORES).slice(0, ULTIMAS),
     [delMes, filtros.condiciones, filtros.busqueda],
   );
-  const columnas: DataTableColumn<RegistroHistorial>[] = [
+  const columnasTabla: DataTableColumn<RegistroHistorial>[] = [
     { key: "fecha", header: encabezadoFiltrable(COLUMNAS_FILTRO, "fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
     { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
     // Solo el Super Admin ve de qué compañía es cada consulta; el resto solo ve la suya.
@@ -108,6 +119,16 @@ export function InicioIruc({
     { key: "resultado", header: encabezadoFiltrable(COLUMNAS_FILTRO, "resultado", filtros), render: (r) => <StatusBadge label={r.resultado} tone={TONO[r.resultado]} /> },
     { key: "cobro", header: "Cobro", render: (r) => (r.resultado === "Exitosa" ? "Descontada" : "No descontada") },
   ];
+
+  // Columnas elegibles de «Últimas consultas»; «Compañía» solo existe para el Super Admin.
+  const opcionesColumnas = useMemo(
+    () => columnasTabla.map((c) => ({ clave: c.key, texto: TEXTO_COLUMNA[c.key] })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- depende solo de si hay columna Compañía
+    [superAdmin],
+  );
+  const clavesColumnas = useMemo(() => opcionesColumnas.map((c) => c.clave), [opcionesColumnas]);
+  const columnasVisibles = useColumnasVisibles("inicio-ultimas", clavesColumnas, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
+  const columnas = columnasTabla.filter((c) => columnasVisibles.esVisible(c.key));
 
   const cupo = useMemo(() => {
     if (!datos) return { total: 0, usado: 0 };
@@ -180,6 +201,9 @@ export function InicioIruc({
                     Últimas consultas
                   </h2>
                   <p className="mb-3 text-sm text-[color:var(--di-text-tertiary)]">Las fallidas quedan registradas, pero no se cobran.</p>
+                  <div className="mb-3 flex justify-end">
+                    <SelectorColumnas columnas={opcionesColumnas} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
+                  </div>
                   {datos.consultasDelMes.length === 0 ? (
                     <p className="text-sm text-[color:var(--di-text-tertiary)]">Todavía no hay consultas este mes.</p>
                   ) : ultimas.length === 0 ? (

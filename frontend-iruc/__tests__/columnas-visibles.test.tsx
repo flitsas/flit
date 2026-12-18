@@ -71,7 +71,7 @@ describe("useColumnasVisibles (HU #15190)", () => {
   });
 
   it("si el almacenamiento falla, sigue en memoria", () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("lleno");
     });
     const { result } = renderHook(() => useColumnasVisibles("historial", HISTORIAL), { wrapper: envoltura("u1") });
@@ -80,7 +80,7 @@ describe("useColumnasVisibles (HU #15190)", () => {
   });
 
   it("si el almacenamiento no se puede leer, usa las de por defecto", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    vi.spyOn(localStorage, "getItem").mockImplementation(() => {
       throw new Error("bloqueado");
     });
     const { result } = renderHook(() => useColumnasVisibles("historial", HISTORIAL), { wrapper: envoltura("u1") });
