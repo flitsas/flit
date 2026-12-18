@@ -164,6 +164,9 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
         b.Property(x => x.CostoUnitario).HasColumnName("unit_cost").HasColumnType("numeric(15,2)").IsRequired();
         b.Property(x => x.OcurridoEn).HasColumnName("occurred_at").IsRequired();
         b.Property(x => x.ContenidoCifrado).HasColumnName("content_encrypted");
+        b.Property(x => x.Placa).HasColumnName("placa").HasMaxLength(PlacaConsulta.LongitudMaxima);
+        // Filtro por placa dentro de la compañía; parcial: la mayoría de servicios no consultan placas.
+        b.HasIndex(x => new { x.TenantId, x.Placa }).HasDatabaseName("ix_usage_records_tenant_id_placa").HasFilter("placa IS NOT NULL");
         b.HasIndex(x => new { x.TenantId, x.OcurridoEn }).HasDatabaseName("ix_usage_records_tenant_id_occurred_at");
         b.HasIndex(x => new { x.ServicioId, x.OcurridoEn }).HasDatabaseName("ix_usage_records_service_id_occurred_at");
         b.HasIndex(x => x.HabilitacionId).HasDatabaseName("ix_usage_records_enablement_id");
@@ -175,5 +178,25 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
             .HasForeignKey(x => x.ServicioId)
             .HasConstraintName("fk_usage_records_catalog_services")
             .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class ConsultaGuardadaConfiguration : IEntityTypeConfiguration<ConsultaGuardada>
+{
+    public void Configure(EntityTypeBuilder<ConsultaGuardada> b)
+    {
+        b.ToTable("consultas_guardadas", IrucDb.Schema, t =>
+            t.HasComment("Consultas personalizadas guardadas por usuario: solo filtros y columnas, sin datos de consultas."));
+        b.HasKey(x => x.Id).HasName("pk_consultas_guardadas");
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        b.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
+        b.Property(x => x.Propietario).HasColumnName("propietario").HasMaxLength(200).IsRequired();
+        b.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(100).IsRequired();
+        b.Property(x => x.Filtros).HasColumnName("filtros").HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.Columnas).HasColumnName("columnas").HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.Creada).HasColumnName("creada").IsRequired();
+        b.Property(x => x.Actualizada).HasColumnName("actualizada");
+        // El índice único empieza por tenant_id: cubre también el filtro por compañía.
+        b.HasIndex(x => new { x.TenantId, x.Propietario, x.Nombre }).IsUnique().HasDatabaseName("uq_consultas_guardadas_tenant_id_propietario_nombre");
     }
 }

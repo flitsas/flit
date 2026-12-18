@@ -634,6 +634,59 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.ConsultaGuardada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("Actualizada")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizada");
+
+                    b.Property<string>("Columnas")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("columnas");
+
+                    b.Property<DateTimeOffset>("Creada")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada");
+
+                    b.Property<string>("Filtros")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filtros");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Propietario")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("propietario");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consultas_guardadas");
+
+                    b.HasIndex("TenantId", "Propietario", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("uq_consultas_guardadas_tenant_id_propietario_nombre");
+
+                    b.ToTable("consultas_guardadas", "iruc", t =>
+                        {
+                            t.HasComment("Consultas personalizadas guardadas por usuario: solo filtros y columnas, sin datos de consultas.");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Consumo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -674,6 +727,11 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("origin");
 
+                    b.Property<string>("Placa")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("placa");
+
                     b.Property<decimal>("PrecioCobrado")
                         .HasColumnType("numeric(15,2)")
                         .HasColumnName("charged_amount");
@@ -707,6 +765,10 @@ namespace Flit.Iruc.Api.Persistence.Migrations
 
                     b.HasIndex("TenantId", "OcurridoEn")
                         .HasDatabaseName("ix_usage_records_tenant_id_occurred_at");
+
+                    b.HasIndex("TenantId", "Placa")
+                        .HasDatabaseName("ix_usage_records_tenant_id_placa")
+                        .HasFilter("placa IS NOT NULL");
 
                     b.ToTable("usage_records", "iruc", t =>
                         {
