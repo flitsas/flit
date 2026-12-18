@@ -72,4 +72,7 @@ public enum NotificationTrigger
 
     // Alerta a operación cuando una validación de identidad agota el máximo de rondas (Feature #14684).
     IdentityRoundsExhausted,
+
+    // Aviso diario al mandatario: su validación de identidad vence por fin de rango (HU #14790, Feature #14787).
+    MandatarioIdentityExpiryNotice,
 }
