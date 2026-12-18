@@ -70,7 +70,22 @@ public sealed class IdentityHostTests : IClassFixture<IdentityHostTests.Host>
         var ct = TestContext.Current.CancellationToken;
         var client = _identity.CreateClient();
 
-        (await client.GetAsync("/health/ready", ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        // En «resto» varios proyectos golpean la misma base en paralelo; un 503 transitorio
+        // (database_error / lock) no debe tumbar el check de esquema migrado.
+        HttpResponseMessage ready = null!;
+        for (var i = 0; i < 12; i++)
+        {
+            ready = await client.GetAsync("/health/ready", ct);
+            if (ready.StatusCode == HttpStatusCode.OK)
+            {
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+        }
+
+        var body = await ready.Content.ReadAsStringAsync(ct);
+        ready.StatusCode.Should().Be(HttpStatusCode.OK, "ready body: {0}", body);
         (await client.GetAsync("/api/v1/public/banners/active", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
