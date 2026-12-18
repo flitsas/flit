@@ -44,6 +44,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<ConfiguracionConsultaCanal> ConfiguracionConsultaCanales => Set<ConfiguracionConsultaCanal>();
     public DbSet<Comparendo> Comparendos => Set<Comparendo>();
     public DbSet<ComparendoFuente> ComparendoFuentes => Set<ComparendoFuente>();
+    public DbSet<Resolucion> Resoluciones => Set<Resolucion>();
     public DbSet<ComparendoCambio> ComparendoCambios => Set<ComparendoCambio>();
     public DbSet<TimelineEvento> Timeline => Set<TimelineEvento>();
     public DbSet<CicloIngesta> CiclosIngesta => Set<CicloIngesta>();
