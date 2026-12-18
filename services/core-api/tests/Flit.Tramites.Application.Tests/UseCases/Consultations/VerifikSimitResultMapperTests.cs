@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Flit.Tramites.Application.UseCases.Consultations;
 using FluentAssertions;
 using Xunit;
@@ -6,6 +7,8 @@ namespace Flit.Tramites.Application.Tests.UseCases.Consultations;
 
 public sealed class VerifikSimitResultMapperTests
 {
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
     // Construye una respuesta con la estructura doblemente anidada del doc §3.5.
     private static VerifikSimitResponse Response(
         List<VerifikSimitMulta>? multas = null,
