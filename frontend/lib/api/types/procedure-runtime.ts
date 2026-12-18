@@ -697,8 +697,14 @@ export interface ProcedureInstanceEvent {
     | 'documento_cargado_admin'
     | 'identidad_manual_rechazada'
     | 'observacion_fur_actualizada'
-    | 'identidad_solicitada'
-    | 'identidad_ayuda_solicitada';
+  | 'identidad_solicitada'
+  | 'identidad_ayuda_solicitada'
+  | 'solicitud_operaciones_creada'
+  | 'solicitud_superadmin_aprobada'
+  | 'solicitud_superadmin_rechazada'
+  | 'devolucion_estado_solicitada'
+  | 'devolucion_estado_aprobada'
+  | 'devolucion_estado_rechazada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin

@@ -437,6 +437,11 @@ public static class DependencyInjection
         // HU #12578 (Feature #12565) — listado dedicado "Revocatorias" del lado gestor.
         services.AddScoped<UseCases.RevocationRequests.ListRevocationRequestsHandler>();
 
+        // HU #15121–#15123 (Feature "devolver estado") — handlers del sub-flujo de devolución.
+        services.AddScoped<UseCases.ReturnRequests.SubmitReturnRequestHandler>();
+        services.AddScoped<UseCases.ReturnRequests.GetReturnRequestHandler>();
+        services.AddScoped<UseCases.ReturnRequests.DecideReturnRequestHandler>();
+
         // HU #12148 — validación OT de firma digital de impronta manual.
         services.AddScoped<ListImprintSignaturesByPlacaHandler>();
         services.AddScoped<ValidateImprintSignatureHandler>();

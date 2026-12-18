@@ -18,7 +18,7 @@ public class NotificationTemplateCatalogTests
     [Fact]
     public void All_DebeTenerExactamenteCatorceEntradas()
     {
-        NotificationTemplateCatalog.All.Should().HaveCount(17);
+        NotificationTemplateCatalog.All.Should().HaveCount(18);
     }
 
     [Fact]
@@ -43,6 +43,7 @@ public class NotificationTemplateCatalogTests
             "identidad.alerta-rondas-agotadas",
             "identidad.aviso-vencimiento-mandatario",
             "tramites.muro-mensaje",
+            "tramites.devolucion-solicitada",
         ]);
     }
 
@@ -179,9 +180,9 @@ public class NotificationTemplateCatalogTests
     [Fact]
     public void All_SonQuinceDisparadoresEnTotalParaCatorcePlantillas()
     {
-        // Invitación declara 2; el resto 1 cada una → 18.
+        // Invitación declara 2; el resto 1 cada una → 19.
         var totalTriggers = NotificationTemplateCatalog.All.Sum(t => t.Triggers.Count);
-        totalTriggers.Should().Be(18);
+        totalTriggers.Should().Be(19);
     }
 
     [Fact]
