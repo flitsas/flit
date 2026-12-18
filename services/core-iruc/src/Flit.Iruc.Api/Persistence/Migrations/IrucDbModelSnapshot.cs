@@ -801,6 +801,24 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("quota_total");
 
+                    b.Property<DateTimeOffset?>("EcontratoCargadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("econtrato_cargado_en");
+
+                    b.Property<string>("EcontratoClave")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("econtrato_clave");
+
+                    b.Property<string>("EcontratoNombre")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("econtrato_nombre");
+
+                    b.Property<long?>("EcontratoTamano")
+                        .HasColumnType("bigint")
+                        .HasColumnName("econtrato_tamano");
+
                     b.Property<int>("Estado")
                         .HasColumnType("integer")
                         .HasColumnName("status");
@@ -854,6 +872,12 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                     b.ToTable("enablements", "iruc", t =>
                         {
                             t.HasCheckConstraint("ck_enablements_balance", "balance >= 0");
+
+                            t.HasCheckConstraint("ck_enablements_econtrato_complete", "(econtrato_clave IS NULL AND econtrato_nombre IS NULL AND econtrato_tamano IS NULL AND econtrato_cargado_en IS NULL) OR (econtrato_clave IS NOT NULL AND econtrato_nombre IS NOT NULL AND econtrato_tamano IS NOT NULL AND econtrato_cargado_en IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_enablements_econtrato_nombre", "econtrato_nombre IS NULL OR econtrato_nombre !~ '[/\\\\]'");
+
+                            t.HasCheckConstraint("ck_enablements_econtrato_tamano", "econtrato_tamano IS NULL OR econtrato_tamano > 0");
 
                             t.HasCheckConstraint("ck_enablements_period", "period_end IS NULL OR period_end >= period_start");
 
