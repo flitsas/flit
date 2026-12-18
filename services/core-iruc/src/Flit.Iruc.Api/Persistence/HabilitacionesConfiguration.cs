@@ -200,3 +200,84 @@ internal sealed class ConsultaGuardadaConfiguration : IEntityTypeConfiguration<C
         b.HasIndex(x => new { x.TenantId, x.Propietario, x.Nombre }).IsUnique().HasDatabaseName("uq_consultas_guardadas_tenant_id_propietario_nombre");
     }
 }
+
+internal sealed class ProgramacionConsultaConfiguration : IEntityTypeConfiguration<ProgramacionConsulta>
+{
+    private static readonly Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<IReadOnlyList<string>> ComparadorTextos = new(
+        (a, b) => a!.SequenceEqual(b!), v => v.Aggregate(0, (h, x) => HashCode.Combine(h, x.GetHashCode(StringComparison.Ordinal))), v => v.ToList());
+
+    private static readonly Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<IReadOnlyList<int>> ComparadorEnteros = new(
+        (a, b) => a!.SequenceEqual(b!), v => v.Aggregate(0, HashCode.Combine), v => v.ToList());
+
+    public void Configure(EntityTypeBuilder<ProgramacionConsulta> b)
+    {
+        b.ToTable("programaciones_consulta", IrucDb.Schema, t =>
+        {
+            t.HasComment("Programación del envío por correo de una consulta guardada. Los correos van en columnas propias; no se guarda el cuerpo armado ni las filas.");
+            t.HasCheckConstraint("ck_programaciones_consulta_periodicidad", "periodicidad IN ('diaria','semanal','mensual')");
+            t.HasCheckConstraint("ck_programaciones_consulta_dia_mes", "dia_mes IS NULL OR dia_mes BETWEEN 1 AND 31");
+            t.HasCheckConstraint("ck_programaciones_consulta_semanal",
+                "(periodicidad = 'semanal' AND cardinality(dias_semana) > 0) OR (periodicidad <> 'semanal' AND cardinality(dias_semana) = 0)");
+            t.HasCheckConstraint("ck_programaciones_consulta_mensual",
+                "(periodicidad = 'mensual' AND dia_mes IS NOT NULL) OR (periodicidad <> 'mensual' AND dia_mes IS NULL)");
+            t.HasCheckConstraint("ck_programaciones_consulta_para", "cardinality(para) BETWEEN 1 AND 20 AND cardinality(cc) <= 20");
+        });
+        b.HasKey(x => x.Id).HasName("pk_programaciones_consulta");
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        b.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
+        b.Property(x => x.ConsultaId).HasColumnName("consulta_id").IsRequired();
+        b.Property(x => x.Periodicidad).HasColumnName("periodicidad").HasMaxLength(20).IsRequired()
+            .HasConversion(v => v.ToString().ToLowerInvariant(), s => Enum.Parse<Periodicidad>(s, true));
+        b.Property(x => x.DiasSemana).HasColumnName("dias_semana").HasColumnType("integer[]").IsRequired()
+            .HasConversion(v => v.ToArray(), a => a.ToList(), ComparadorEnteros);
+        b.Property(x => x.DiaMes).HasColumnName("dia_mes");
+        b.Property(x => x.Hora).HasColumnName("hora").HasColumnType("time without time zone").IsRequired();
+        b.Property(x => x.Para).HasColumnName("para").HasColumnType("text[]").IsRequired()
+            .HasConversion(v => v.ToArray(), a => a.ToList(), ComparadorTextos);
+        b.Property(x => x.Cc).HasColumnName("cc").HasColumnType("text[]").IsRequired()
+            .HasConversion(v => v.ToArray(), a => a.ToList(), ComparadorTextos);
+        b.Property(x => x.Asunto).HasColumnName("asunto").HasMaxLength(200).IsRequired();
+        b.Property(x => x.Cuerpo).HasColumnName("cuerpo").HasMaxLength(2000);
+        b.Property(x => x.Activa).HasColumnName("activa").IsRequired();
+        b.Property(x => x.ProximaEjecucion).HasColumnName("proxima_ejecucion");
+        b.Property(x => x.UltimoEnvio).HasColumnName("ultimo_envio");
+        b.HasIndex(x => x.ConsultaId).HasDatabaseName("ix_programaciones_consulta_consulta_id");
+        b.HasIndex(x => x.TenantId).HasDatabaseName("ix_programaciones_consulta_tenant_id");
+        // Lo que busca el despachador: solo las activas, por la hora en que les toca.
+        b.HasIndex(x => x.ProximaEjecucion).HasDatabaseName("ix_programaciones_consulta_proxima_ejecucion").HasFilter("activa");
+        b.HasOne<ConsultaGuardada>().WithMany()
+            .HasForeignKey(x => x.ConsultaId)
+            .HasConstraintName("fk_programaciones_consulta_consultas_guardadas")
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class EnvioConsultaConfiguration : IEntityTypeConfiguration<EnvioConsulta>
+{
+    public void Configure(EntityTypeBuilder<EnvioConsulta> b)
+    {
+        b.ToTable("envios_consulta", IrucDb.Schema, t =>
+        {
+            t.HasComment("Cola de envíos de una programación: una fila por ejecución, para reintentar sin duplicar correos.");
+            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3)");
+            t.HasCheckConstraint("ck_envios_consulta_intentos", "intentos >= 0");
+        });
+        b.HasKey(x => x.Id).HasName("pk_envios_consulta");
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        b.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
+        b.Property(x => x.ProgramacionId).HasColumnName("programacion_id").IsRequired();
+        b.Property(x => x.ProgramadaPara).HasColumnName("programada_para").IsRequired();
+        b.Property(x => x.Estado).HasColumnName("estado").HasConversion<int>().IsRequired();
+        b.Property(x => x.Intentos).HasColumnName("intentos").IsRequired();
+        b.Property(x => x.ClaimHasta).HasColumnName("claim_hasta");
+        b.Property(x => x.EnviadoEn).HasColumnName("enviado_en");
+        // Una ejecución por programación: reintentar no duplica. El índice también cubre la FK (programacion_id va primero).
+        b.HasIndex(x => new { x.ProgramacionId, x.ProgramadaPara }).IsUnique().HasDatabaseName("uq_envios_consulta_programacion_id_programada_para");
+        b.HasIndex(x => x.TenantId).HasDatabaseName("ix_envios_consulta_tenant_id");
+        b.HasIndex(x => new { x.Estado, x.ClaimHasta }).HasDatabaseName("ix_envios_consulta_estado_claim_hasta");
+        b.HasOne<ProgramacionConsulta>().WithMany()
+            .HasForeignKey(x => x.ProgramacionId)
+            .HasConstraintName("fk_envios_consulta_programaciones_consulta")
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
