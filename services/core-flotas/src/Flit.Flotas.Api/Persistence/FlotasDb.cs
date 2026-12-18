@@ -64,6 +64,10 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
 
     public DbSet<ConsumoExterno> ConsumosExternos => Set<ConsumoExterno>();
 
+    public DbSet<ConsultaImpuestoExterna> ConsultasImpuestoExternas => Set<ConsultaImpuestoExterna>();
+
+    public DbSet<OrganismoTransito> Organismos => Set<OrganismoTransito>();
+
     public DbSet<WebhookEmpresa> Webhooks => Set<WebhookEmpresa>();
 
     public DbSet<EntregaWebhook> Entregas => Set<EntregaWebhook>();

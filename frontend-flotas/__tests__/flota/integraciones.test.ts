@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { textoResultadoExterno, urlWebhookValida } from "@/lib/flota/integraciones";
+import { textoResultadoImpuesto, textoResultadoExterno, urlWebhookValida } from "@/lib/flota/integraciones";
 import { textoComparendos } from "@/lib/flota/pilares";
 
 describe("integraciones", () => {
@@ -18,5 +18,11 @@ describe("integraciones", () => {
   it("marca en la tabla que el dato viene de una consulta externa", () => {
     const t = textoComparendos({ estado: "ok", pendientes: 1, valor: 100000, coactivo: 0, consultadoEn: "2026-12-17T10:00:00Z" });
     expect(t.detalle).toBe("consulta externa del 2026-12-17");
+  });
+  it("resume la consulta de impuesto con sus casos especiales", () => {
+    const t = textoResultadoImpuesto({ consultadas: 2, vigentes: 0, sinCobertura: 1, noAplica: 1, sinDatos: 0, sinPresupuesto: 0, errores: 1, restantes: 0 });
+    expect(t).toContain("1 en departamentos sin fuente");
+    expect(t).toContain("1 de servicio público (no aplica)");
+    expect(t).toContain("1 con error");
   });
 });
