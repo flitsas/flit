@@ -10,18 +10,34 @@ import { ApiError } from "@/lib/api";
 import { cargarTablero, type TableroPesv } from "@/lib/pesv/api";
 
 const SECCIONES = [
-  { href: "/pesv", etiqueta: "Los 24 pasos" },
-  { href: "/pesv/plan", etiqueta: "Metas y plan anual" },
-  { href: "/pesv/indicadores", etiqueta: "Indicadores" },
+  { clave: "pasos", href: "/pesv", etiqueta: "Los 24 pasos" },
+  { clave: "plan", href: "/pesv/plan?tab=plan", etiqueta: "Plan anual" },
+  { clave: "metas", href: "/pesv/plan?tab=metas", etiqueta: "Metas" },
+  { clave: "indicadores", href: "/pesv/indicadores?tab=indicadores", etiqueta: "Indicadores" },
+  { clave: "hallazgos", href: "/pesv/plan?tab=hallazgos", etiqueta: "Hallazgos y mejora" },
+  { clave: "infracciones", href: "/pesv/indicadores?tab=infracciones", etiqueta: "Infracciones por código" },
 ];
 
 export function SeccionesPesv({ actual }: { actual: string }) {
   return (
-    <nav aria-label="Secciones del PESV" className="flex flex-wrap gap-2">
-      {SECCIONES.map((s) => (
-        <Link key={s.href} href={s.href} aria-current={s.href === actual ? "page" : undefined}
-          className={`rounded-full border px-4 py-1.5 text-sm ${s.href === actual ? "border-[color:var(--kit-azul-relleno)] font-semibold" : "border-[color:var(--di-border)]"}`}>{s.etiqueta}</Link>
-      ))}
+    <nav aria-label="Secciones del PESV" className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-1.5">
+      {SECCIONES.map((s) => {
+        const activa = s.clave === actual || s.href === actual;
+        return (
+          <Link
+            key={s.clave}
+            href={s.href}
+            aria-current={activa ? "page" : undefined}
+            className={`rounded-xl px-3.5 py-2 text-xs font-medium transition ${
+              activa
+                ? "bg-[var(--di-action,#0b3d6e)] text-white shadow-sm"
+                : "text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
+            }`}
+          >
+            {s.etiqueta}
+          </Link>
+        );
+      })}
     </nav>
   );
 }

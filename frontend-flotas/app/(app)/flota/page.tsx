@@ -1,9 +1,6 @@
-import { FlotaVista } from "@/components/flota/FlotaVista";
-import { puedeGestionarFlota } from "@/lib/acceso.server";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-/** /flota : vehículos de la compañía y sus vencimientos de SOAT y revisión técnico-mecánica. */
-export default async function PaginaFlota() {
-  return <FlotaVista puedeGestionar={await puedeGestionarFlota()} />;
+/** /flota : compatibilidad hacia la matriz Flota 360° dentro de la consola de Monitores. */
+export default function PaginaFlota() {
+  redirect("/monitores?vista=flota360");
 }

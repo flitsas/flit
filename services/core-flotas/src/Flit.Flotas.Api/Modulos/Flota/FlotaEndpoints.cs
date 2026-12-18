@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Pilares;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -48,16 +49,56 @@ internal static class FlotaEndpoints
 
     internal static Expression<Func<Vehiculo, bool>> SinDato() => v => v.SoatVence == null && v.RtmVence == null;
 
-    /// <summary>Búsqueda por placa y filtro por documentos, comunes a la tabla y a los exportes.</summary>
-    internal static IQueryable<Vehiculo> Filtrar(IQueryable<Vehiculo> consulta, string? q, string? doc, DateOnly hoy)
+    /// <summary>Búsqueda por placa/marca/línea y filtro por documentos, comunes a la tabla y a los exportes.</summary>
+    internal static IQueryable<Vehiculo> Filtrar(IQueryable<Vehiculo> consulta, string? q, string? doc, DateOnly hoy, string? mes = null)
     {
-        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
-            consulta = consulta.Where(v => v.Placa.Contains(buscada));
+        var texto = (q ?? string.Empty).Trim();
+        if (texto.Length > 0)
+        {
+            var normal = Placas.Normalizar(texto);
+            var patron = $"%{texto}%";
+            consulta = consulta.Where(v =>
+                (normal.Length > 0 && v.Placa.Contains(normal))
+                || (v.Marca != null && EF.Functions.ILike(v.Marca, patron))
+                || (v.Linea != null && EF.Functions.ILike(v.Linea, patron)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(mes) && mes.Length == 7 && mes[4] == '-'
+            && int.TryParse(mes[..4], out var anio) && int.TryParse(mes[5..], out var m) && m is >= 1 and <= 12)
+        {
+            var inicioMes = new DateOnly(anio, m, 1);
+            var finMes = inicioMes.AddMonths(1).AddDays(-1);
+            consulta = consulta.Where(v =>
+                (v.SoatVence != null && v.SoatVence >= inicioMes && v.SoatVence <= finMes)
+                || (v.RtmVence != null && v.RtmVence >= inicioMes && v.RtmVence <= finMes));
+        }
+
+        var d7 = hoy.AddDays(7);
+        var d30 = hoy.AddDays(Vencimientos.AvisoDias);
+        var d60 = hoy.AddDays(60);
         return doc switch
         {
             "vencidos" => consulta.Where(Vencidos(hoy)),
             "por_vencer" => consulta.Where(PorVencer(hoy)),
             "sin_dato" => consulta.Where(SinDato()),
+            "al_dia" => consulta.Where(v => v.SoatVence != null && v.SoatVence > d30 && v.RtmVence != null && v.RtmVence > d30),
+            "sin_conciliar" => consulta.Where(v => v.DocumentosResultado == "otro_propietario" || v.EstadoActivo == EstadosActivo.PorAclarar),
+            "soat_vencido" => consulta.Where(v => v.SoatVence != null && v.SoatVence < hoy),
+            "soat_7" => consulta.Where(v => v.SoatVence != null && v.SoatVence >= hoy && v.SoatVence <= d7),
+            "soat_30" => consulta.Where(v => v.SoatVence != null && v.SoatVence > d7 && v.SoatVence <= d30),
+            "soat_hasta30" => consulta.Where(v => v.SoatVence != null && v.SoatVence >= hoy && v.SoatVence <= d30),
+            "soat_60" => consulta.Where(v => v.SoatVence != null && v.SoatVence > d30 && v.SoatVence <= d60),
+            "soat_mas60" => consulta.Where(v => v.SoatVence != null && v.SoatVence > d60),
+            "soat_al_dia" => consulta.Where(v => v.SoatVence != null && v.SoatVence > d30),
+            "soat_sin_dato" => consulta.Where(v => v.SoatVence == null),
+            "rtm_vencido" => consulta.Where(v => v.RtmVence != null && v.RtmVence < hoy),
+            "rtm_7" => consulta.Where(v => v.RtmVence != null && v.RtmVence >= hoy && v.RtmVence <= d7),
+            "rtm_30" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d7 && v.RtmVence <= d30),
+            "rtm_hasta30" => consulta.Where(v => v.RtmVence != null && v.RtmVence >= hoy && v.RtmVence <= d30),
+            "rtm_60" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d30 && v.RtmVence <= d60),
+            "rtm_mas60" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d60),
+            "rtm_al_dia" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d30),
+            "rtm_sin_dato" => consulta.Where(v => v.RtmVence == null),
             null or "" => consulta,
             _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
         };
@@ -99,17 +140,57 @@ internal static class FlotaEndpoints
     }
 
     private static async Task<IResult> ListarAsync(
-        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, int? pagina, int? tamano, CancellationToken ct)
+        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, string? mes, string? pilar, int? pagina, int? tamano, CancellationToken ct)
     {
         var hoy = Hoy(reloj);
-        var consulta = Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy);
+        var consulta = Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy, mes);
 
         var porPagina = Math.Clamp(tamano ?? TamanoPagina, 1, MaximoPagina);
+        var pag = Math.Max(pagina ?? 1, 1);
+
+        if (!string.IsNullOrWhiteSpace(pilar) && pilares.Habilitado)
+        {
+            var todos = await consulta.OrderBy(v => v.Placa).Take(pilares.TopeExposicion)
+                .Select(v => new { v.Id, v.Placa, v.Origen, v.Marca, v.Linea, v.ValorActivo, v.EstadoActivo, v.DocumentosResultado, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
+                .ToListAsync(ct).ConfigureAwait(false);
+            var delasPlacas = todos.Count > 0
+                ? await pilares.ParaFlotaAsync(usuario.EmpresaPropia(), todos.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false)
+                : new Dictionary<string, PilaresDePlaca>(StringComparer.Ordinal);
+            var filtrados = todos.Where(v => CoincidePilar(delasPlacas.GetValueOrDefault(v.Placa), pilar)).ToList();
+            var paginaFilas = filtrados.Skip((pag - 1) * porPagina).Take(porPagina).ToList();
+            return Results.Ok(new
+            {
+                total = filtrados.Count,
+                hoy,
+                avisoDias = Vencimientos.AvisoDias,
+                pilares = true,
+                filas = paginaFilas.Select(v => new
+                {
+                    comparendos = delasPlacas.GetValueOrDefault(v.Placa)?.Comparendos,
+                    impuesto = delasPlacas.GetValueOrDefault(v.Placa)?.Impuesto,
+                    v.Id,
+                    v.Placa,
+                    v.Origen,
+                    v.Marca,
+                    v.Linea,
+                    v.ValorActivo,
+                    v.EstadoActivo,
+                    v.DocumentosResultado,
+                    soatVence = v.SoatVence,
+                    rtmVence = v.RtmVence,
+                    soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
+                    rtm = Vencimientos.Estado(v.RtmVence, hoy) is var r ? new { clave = r.Codigo, dias = r.Dias } : null,
+                    documentosAt = v.DocumentosAt,
+                    documentosOrigen = v.DocumentosOrigen,
+                }),
+            });
+        }
+
         var total = await consulta.CountAsync(ct).ConfigureAwait(false);
-        var filas = await consulta.OrderBy(v => v.Placa).Skip((Math.Max(pagina ?? 1, 1) - 1) * porPagina).Take(porPagina)
-            .Select(v => new { v.Id, v.Placa, v.Origen, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
+        var filas = await consulta.OrderBy(v => v.Placa).Skip((pag - 1) * porPagina).Take(porPagina)
+            .Select(v => new { v.Id, v.Placa, v.Origen, v.Marca, v.Linea, v.ValorActivo, v.EstadoActivo, v.DocumentosResultado, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
             .ToListAsync(ct).ConfigureAwait(false);
-        var delasPlacas = pilares.Habilitado
+        var pilaresPagina = pilares.Habilitado
             ? await pilares.ParaPlacasAsync(usuario.EmpresaPropia(), filas.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false)
             : null;
         return Results.Ok(new
@@ -120,11 +201,16 @@ internal static class FlotaEndpoints
             pilares = pilares.Habilitado,
             filas = filas.Select(v => new
             {
-                comparendos = delasPlacas?.GetValueOrDefault(v.Placa)?.Comparendos,
-                impuesto = delasPlacas?.GetValueOrDefault(v.Placa)?.Impuesto,
+                comparendos = pilaresPagina?.GetValueOrDefault(v.Placa)?.Comparendos,
+                impuesto = pilaresPagina?.GetValueOrDefault(v.Placa)?.Impuesto,
                 v.Id,
                 v.Placa,
                 v.Origen,
+                v.Marca,
+                v.Linea,
+                v.ValorActivo,
+                v.EstadoActivo,
+                v.DocumentosResultado,
                 soatVence = v.SoatVence,
                 rtmVence = v.RtmVence,
                 soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
@@ -134,6 +220,18 @@ internal static class FlotaEndpoints
             }),
         });
     }
+
+    internal static bool CoincidePilar(PilaresDePlaca? p, string pilar) => pilar switch
+    {
+        "impuesto_mora" => p?.Impuesto.ConDeuda == true,
+        "impuesto_coactivo" => p?.Impuesto.Situacion == "COACTIVO",
+        "impuesto_al_dia" => p?.Impuesto.Estado == EstadoPilar.Ok && p.Impuesto.Situacion == "AL_DIA",
+        "impuesto_sin_cobertura" => p?.Impuesto.Estado == EstadoPilar.SinDato || p?.Impuesto.Situacion is "NO_APLICA" or "SIN_COBERTURA",
+        "multas_con" => p?.Comparendos.Estado == EstadoPilar.Ok && p.Comparendos.Pendientes > 0,
+        "multas_coactivo" => p?.Comparendos.Estado == EstadoPilar.Ok && p.Comparendos.Coactivo > 0,
+        "multas_al_dia" => p?.Comparendos.Estado == EstadoPilar.Ok && p.Comparendos.Pendientes == 0,
+        _ => true,
+    };
 
     // ── Escritura ────────────────────────────────────────────────────────────────────────────────────────────────────────
     public sealed record AgregarPlacasRequest(string? Placas);

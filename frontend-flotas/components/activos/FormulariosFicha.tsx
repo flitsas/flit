@@ -6,7 +6,8 @@ import { Modal } from "@flit/ui/Modal";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import {
-  cambiarEstado, guardarDatos, registrarLectura, registrarMantenimiento, registrarSiniestro, type Ficha,
+  cambiarEstado, corregirMantenimiento, corregirSiniestro, guardarDatos, registrarLectura, registrarMantenimiento, registrarSiniestro,
+  type Ficha, type MantenimientoFila, type SiniestroFila,
 } from "@/lib/activos/api";
 import {
   ESTADOS_ACTIVO, ESTADO_ACTIVO_TEXTO, ORIGENES_SINIESTRO, ORIGEN_SINIESTRO_TEXTO, RECLAMOS, RECLAMO_TEXTO, TIPOS_MANTENIMIENTO, TIPOS_SINIESTRO, TIPO_SINIESTRO_TEXTO,
@@ -85,25 +86,56 @@ export function DatosActivoModal({ ficha, onClose, onHecho }: Props) {
   );
 }
 
-/** Registro de un siniestro. Solo se cuentan heridos y fallecidos; el conductor va por su código interno. */
-export function SiniestroModal({ placa, onClose, onHecho }: { placa: string; onClose: () => void; onHecho: () => void }) {
-  const [ocurrido, setOcurrido] = useState(hoyISO());
-  const [tipo, setTipo] = useState<TipoSiniestro>("solo_danos");
-  const [heridos, setHeridos] = useState("0");
-  const [fallecidos, setFallecidos] = useState("0");
-  const [municipio, setMunicipio] = useState("");
-  const [conductor, setConductor] = useState("");
-  const [costo, setCosto] = useState("");
-  const [indemnizado, setIndemnizado] = useState("");
-  const [reclamo, setReclamo] = useState<Reclamo>("sin_reclamo");
-  const [origen, setOrigen] = useState<OrigenSiniestro>("empresa");
-  const [nota, setNota] = useState("");
+/** Registro o corrección de un siniestro. Solo se cuentan heridos y fallecidos; el conductor va por su código interno. */
+export function SiniestroModal({
+  placa: placaInicial = "",
+  inicial,
+  onClose,
+  onHecho,
+}: {
+  placa?: string;
+  inicial?: SiniestroFila | null;
+  onClose: () => void;
+  onHecho: () => void;
+}) {
+  const [placa, setPlaca] = useState(inicial?.placa ?? placaInicial);
+  const [ocurrido, setOcurrido] = useState(inicial?.ocurrido ?? hoyISO());
+  const [tipo, setTipo] = useState<TipoSiniestro>(inicial?.tipo ?? "solo_danos");
+  const [heridos, setHeridos] = useState(String(inicial?.heridos ?? 0));
+  const [fallecidos, setFallecidos] = useState(String(inicial?.fallecidos ?? 0));
+  const [municipio, setMunicipio] = useState(inicial?.municipio ?? "");
+  const [conductor, setConductor] = useState(inicial?.conductor ?? "");
+  const [costo, setCosto] = useState(inicial?.directo != null ? String(inicial.directo) : "");
+  const [indemnizado, setIndemnizado] = useState(inicial?.indemnizado != null ? String(inicial.indemnizado) : "");
+  const [reclamo, setReclamo] = useState<Reclamo>(inicial?.reclamo ?? "sin_reclamo");
+  const [origen, setOrigen] = useState<OrigenSiniestro>(inicial?.origen ?? "empresa");
+  const [nota, setNota] = useState(inicial?.nota ?? "");
+  const esEdicion = Boolean(inicial);
+  const payload = () => ({
+    placa: placa.trim().toUpperCase(),
+    ocurrido,
+    tipo,
+    heridos: Number(heridos) || 0,
+    fallecidos: Number(fallecidos) || 0,
+    municipio,
+    conductor,
+    costoDirecto: aNumero(costo),
+    indemnizado: aNumero(indemnizado),
+    reclamo,
+    origen,
+    nota,
+  });
   return (
-    <FormularioModal titulo={`Registrar siniestro de ${placa}`} ok="Siniestro registrado." onClose={onClose} onHecho={onHecho}
-      guardar={() => registrarSiniestro({
-        placa, ocurrido, tipo, heridos: Number(heridos) || 0, fallecidos: Number(fallecidos) || 0, municipio, conductor,
-        costoDirecto: aNumero(costo), indemnizado: aNumero(indemnizado), reclamo, origen, nota,
-      })}>
+    <FormularioModal
+      titulo={esEdicion ? `Corregir siniestro de ${placa}` : placaInicial ? `Registrar siniestro de ${placaInicial}` : "Registrar siniestro"}
+      ok={esEdicion ? "Siniestro actualizado." : "Siniestro registrado."}
+      onClose={onClose}
+      onHecho={onHecho}
+      guardar={() => (inicial ? corregirSiniestro(inicial.id, payload()) : registrarSiniestro(payload()))}
+    >
+      {!placaInicial && !esEdicion && (
+        <Campo etiqueta="Placa"><input className={CAMPO} maxLength={10} placeholder="ABC123" value={placa} onChange={(e) => setPlaca(e.target.value.toUpperCase())} /></Campo>
+      )}
       <Campo etiqueta="Fecha"><input type="date" className={CAMPO} value={ocurrido} max={hoyISO()} onChange={(e) => setOcurrido(e.target.value)} /></Campo>
       <Campo etiqueta="Tipo">
         <select className={CAMPO} value={tipo} onChange={(e) => setTipo(e.target.value as TipoSiniestro)}>{TIPOS_SINIESTRO.map((v) => <option key={v} value={v}>{TIPO_SINIESTRO_TEXTO[v]}</option>)}</select>
@@ -129,17 +161,38 @@ export function SiniestroModal({ placa, onClose, onHecho }: { placa: string; onC
   );
 }
 
-/** Registro de un mantenimiento; con kilometraje, también queda como lectura del odómetro. */
-export function MantenimientoModal({ placa, onClose, onHecho }: { placa: string; onClose: () => void; onHecho: () => void }) {
-  const [fecha, setFecha] = useState(hoyISO());
-  const [tipo, setTipo] = useState<TipoMantenimiento>("preventivo");
-  const [km, setKm] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [taller, setTaller] = useState("");
-  const [costo, setCosto] = useState("");
+/** Registro o corrección de un mantenimiento; con kilometraje, también queda como lectura del odómetro. */
+export function MantenimientoModal({
+  placa: placaInicial = "",
+  inicial,
+  onClose,
+  onHecho,
+}: {
+  placa?: string;
+  inicial?: MantenimientoFila | null;
+  onClose: () => void;
+  onHecho: () => void;
+}) {
+  const [placa, setPlaca] = useState(inicial?.placa ?? placaInicial);
+  const [fecha, setFecha] = useState(inicial?.fecha ?? hoyISO());
+  const [tipo, setTipo] = useState<TipoMantenimiento>(inicial?.tipo ?? "preventivo");
+  const [km, setKm] = useState(inicial?.kilometraje != null ? String(inicial.kilometraje) : "");
+  const [descripcion, setDescripcion] = useState(inicial?.descripcion ?? "");
+  const [taller, setTaller] = useState(inicial?.taller ?? "");
+  const [costo, setCosto] = useState(inicial?.costo != null ? String(inicial.costo) : "");
+  const esEdicion = Boolean(inicial);
+  const payload = () => ({ placa: placa.trim().toUpperCase(), fecha, tipo, kilometraje: aNumero(km), descripcion, taller, costo: aNumero(costo) });
   return (
-    <FormularioModal titulo={`Registrar mantenimiento de ${placa}`} ok="Mantenimiento registrado." onClose={onClose} onHecho={onHecho}
-      guardar={() => registrarMantenimiento({ placa, fecha, tipo, kilometraje: aNumero(km), descripcion, taller, costo: aNumero(costo) })}>
+    <FormularioModal
+      titulo={esEdicion ? `Corregir mantenimiento de ${placa}` : placaInicial ? `Registrar mantenimiento de ${placaInicial}` : "Registrar mantenimiento"}
+      ok={esEdicion ? "Mantenimiento actualizado." : "Mantenimiento registrado."}
+      onClose={onClose}
+      onHecho={onHecho}
+      guardar={() => (inicial ? corregirMantenimiento(inicial.id, payload()) : registrarMantenimiento(payload()))}
+    >
+      {!placaInicial && !esEdicion && (
+        <Campo etiqueta="Placa"><input className={CAMPO} maxLength={10} placeholder="ABC123" value={placa} onChange={(e) => setPlaca(e.target.value.toUpperCase())} /></Campo>
+      )}
       <Campo etiqueta="Fecha"><input type="date" className={CAMPO} value={fecha} max={hoyISO()} onChange={(e) => setFecha(e.target.value)} /></Campo>
       <Campo etiqueta="Tipo">
         <select className={CAMPO} value={tipo} onChange={(e) => setTipo(e.target.value as TipoMantenimiento)}>{TIPOS_MANTENIMIENTO.map((v) => <option key={v} value={v}>{v === "preventivo" ? "Preventivo" : "Correctivo"}</option>)}</select>

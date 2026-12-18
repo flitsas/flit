@@ -2,6 +2,7 @@ using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.Reportes;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,7 @@ internal static class PesvEndpoints
         p.MapGet("/tablero", TableroAsync).RequirePermiso(Permisos.PesvVer).WithName("TableroPesv");
         p.MapGet("/indicadores", IndicadoresAsync).RequirePermiso(Permisos.PesvVer).WithName("IndicadoresPesv");
         p.MapGet("/infracciones", InfraccionesAsync).RequirePermiso(Permisos.PesvVer).WithName("InfraccionesPesv");
+        p.MapGet("/reporte/{anio:int}/pdf", ReportePdfAsync).RequirePermiso(Permisos.PesvVer).WithName("ReporteAnualPesvPdf");
         p.MapPut("/config", GuardarConfigAsync).RequirePermiso(Permisos.PesvGestionar).WithName("GuardarConfigPesv");
         p.MapPut("/pasos", GuardarPasoAsync).RequirePermiso(Permisos.PesvGestionar).WithName("GuardarPasoPesv");
         p.MapPost("/metas", CrearMetaAsync).RequirePermiso(Permisos.PesvGestionar).WithName("CrearMetaPesv");
@@ -492,5 +494,44 @@ internal static class PesvEndpoints
         Auditoria.Registrar(db, empresa, actor, $"pesv.{que}_quitada", new { id }, reloj.GetUtcNow());
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { ok = true });
+    }
+
+    /// <summary>Borrador del Reporte Anual PESV en PDF (Resolución 40595 de 2022).</summary>
+    private static async Task<IResult> ReportePdfAsync(int anio, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var hoy = FlotaEndpoints.Hoy(reloj);
+        var a = Anio(anio, hoy);
+        var sit = await SituacionAsync(db, ct).ConfigureAwait(false);
+        var pasosDb = await db.PesvPasos.AsNoTracking().Where(x => x.Anio == a).ToDictionaryAsync(x => x.Paso, ct).ConfigureAwait(false);
+        var metas = await db.PesvMetas.AsNoTracking().Where(x => x.Anio == a).ToListAsync(ct).ConfigureAwait(false);
+        var actividades = await db.PesvActividades.AsNoTracking().Where(x => x.Anio == a).ToListAsync(ct).ConfigureAwait(false);
+        var hallazgos = await db.PesvHallazgos.AsNoTracking().Where(x => x.Anio == a).ToListAsync(ct).ConfigureAwait(false);
+
+        var filas = CatalogoPesv.Pasos.Select(cat =>
+        {
+            pasosDb.TryGetValue(cat.N, out var g);
+            var aplica = sit.Nivel is null || cat.Niveles.Contains(sit.Nivel, StringComparer.Ordinal);
+            var est = !aplica ? "No aplica" : (g?.Estado ?? "pendiente") switch
+            {
+                "cumplido" => "Cumplido",
+                "en_curso" => "En curso",
+                "no_aplica" => "No aplica",
+                _ => "Pendiente",
+            };
+            return new Constancias.PasoReportePesv(cat.N, cat.Fase, cat.Nombre, est, g?.Evidencia, g?.Responsable);
+        }).ToList();
+
+        var aplicables = CatalogoPesv.Pasos.Count(cat => sit.Nivel is null || cat.Niveles.Contains(sit.Nivel, StringComparer.Ordinal));
+        var cumplidos = filas.Count(f => f.Estado == "Cumplido");
+        var nivelTexto = sit.Nivel switch { "basico" => "Básico", "estandar" => "Estándar", "avanzado" => "Avanzado", _ => "Sin obligación por tamaño" };
+
+        var pdf = Constancias.ReportePesv(
+            usuario.EmpresaNombre ?? "Empresa", a, ZonaBogota.Local(reloj.GetUtcNow()), nivelTexto, sit.CargoLider,
+            sit.Vehiculos, sit.Conductores, cumplidos, aplicables,
+            metas.Count(m => m.Alcanzada == true), metas.Count,
+            actividades.Count(x => x.Ejecutada is not null), actividades.Count,
+            hallazgos.Count(h => h.Cerrado is not null), hallazgos.Count,
+            filas);
+        return Results.File(pdf, "application/pdf", $"reporte-pesv-{a}.pdf");
     }
 }

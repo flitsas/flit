@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** / : la flota es la pantalla de inicio del producto (por ahora su único módulo). */
+/** / : la consola gerencial de Monitores es la pantalla de inicio del producto. */
 export default function PaginaInicio() {
-  redirect("/flota");
+  redirect("/monitores");
 }
