@@ -61,9 +61,21 @@ const MOTIVO_FOTO: Record<string, string> = {
   lado_incorrecto: 'Puede ser el lado equivocado del documento.',
   sin_soporte: 'El dispositivo no pudo validarla.',
   sin_resultado: 'No llegó el resultado de la validación.',
+  giro_no_detectado: 'No se detectó el giro de la cabeza.',
 };
 
 /** Texto del motivo; uno desconocido no rompe la pantalla. */
 export function etiquetaMotivoFoto(motivo: string | null | undefined): string {
   return (motivo && MOTIVO_FOTO[motivo]) || 'Sin detalle del motivo.';
+}
+
+/** Motivo de la prueba de vida en minúsculas, para «Prueba de vida no verificada · <motivo>». */
+const MOTIVO_VIDA: Record<string, string> = {
+  giro_no_detectado: 'giro no detectado',
+  sin_soporte: 'sin soporte',
+  sin_resultado: 'sin resultado',
+};
+
+export function etiquetaMotivoVida(motivo: string | null | undefined): string {
+  return (motivo && MOTIVO_VIDA[motivo]) || 'sin detalle del motivo';
 }

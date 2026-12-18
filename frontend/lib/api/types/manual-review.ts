@@ -14,6 +14,14 @@ export type ManualImageKind = 'rostro' | 'anverso' | 'reverso' | 'firma';
 
 export const MANUAL_IMAGE_KINDS: readonly ManualImageKind[] = ['rostro', 'anverso', 'reverso', 'firma'];
 
+/** Fotos de la prueba de vida (Épica #14777): un fotograma por giro de cabeza; solo existen si el dispositivo las tomó. */
+export type ManualVidaKind = 'vida-derecha' | 'vida-izquierda';
+
+export const MANUAL_VIDA_KINDS: readonly ManualVidaKind[] = ['vida-derecha', 'vida-izquierda'];
+
+/** Lo que la galería sabe pintar: las 4 capturas y las 2 de la prueba de vida. */
+export type ManualGalleryKind = ManualImageKind | ManualVidaKind;
+
 /** Fotos con validación en el dispositivo (la firma no se valida). */
 export type ManualPhotoKind = 'rostro' | 'anverso' | 'reverso';
 
@@ -24,7 +32,11 @@ export interface ManualPhotoCheck {
   motivo?: string | null;
 }
 
-export type ManualPhotoChecks = Record<ManualPhotoKind, ManualPhotoCheck>;
+/**
+ * `vida` (Épica #14777): resultado de la prueba de vida con el mismo formato; motivo `giro_no_detectado` o `sin_soporte`.
+ * Ausente en capturas anteriores: no se muestra ningún aviso.
+ */
+export type ManualPhotoChecks = Record<ManualPhotoKind, ManualPhotoCheck> & { vida?: ManualPhotoCheck | null };
 
 export interface ManualListItem {
   id: string;
@@ -68,6 +80,11 @@ export interface ManualDetail extends ManualListItem {
   consentAt: string | null;
   consentTextVersion: string | null;
   images: { kind: ManualImageKind; available: boolean }[];
+  /**
+   * Épica #14777 — kinds de las fotos de la prueba de vida que EXISTEN (`vida-derecha`, `vida-izquierda`, en ese orden;
+   * solo las presentes). Se piden a `manual-images/{kind}`. Ausente o vacío si el dispositivo no las tomó.
+   */
+  vidaImagenes?: ManualVidaKind[] | null;
   reviewedAt: string | null;
   reviewedBy: string | null;
   /**

@@ -7,7 +7,7 @@ import {
   MANUAL_IMAGE_KINDS,
   type ManualApproveResult,
   type ManualDetail,
-  type ManualImageKind,
+  type ManualGalleryKind,
   type ManualListItem,
   type ManualOrigin,
   type ManualRejectResult,
@@ -40,8 +40,10 @@ function svg(body: string): string {
 }
 
 /** Imagen sintética por tipo de captura: siluetas genéricas, sin rasgos de nadie. */
-export function syntheticImageSvg(kind: ManualImageKind): string {
+export function syntheticImageSvg(kind: ManualGalleryKind): string {
   switch (kind) {
+    case 'vida-derecha':
+    case 'vida-izquierda':
     case 'rostro':
       return svg(
         '<rect width="320" height="220" fill="#EEF5FF"/><ellipse cx="160" cy="105" rx="52" ry="68" fill="#DFE5ED" stroke="#557EFF" stroke-width="3"/><circle cx="140" cy="95" r="5" fill="#162744"/><circle cx="180" cy="95" r="5" fill="#162744"/><path d="M142 130 Q160 145 178 130" stroke="#162744" stroke-width="3" fill="none"/>',
@@ -151,7 +153,9 @@ export function createMockManualReviewClient(options: MockOptions = {}): ManualR
     async getManualImage(id, kind) {
       await pause();
       const row = find(id);
-      if (!row.images.find((i) => i.kind === kind)?.available) {
+      const disponible =
+        row.images.find((i) => i.kind === kind)?.available || (row.vidaImagenes ?? []).some((k) => k === kind);
+      if (!disponible) {
         throw new ApiError(404, 'La imagen no está disponible.');
       }
       return new Blob([syntheticImageSvg(kind)], { type: 'image/svg+xml' });

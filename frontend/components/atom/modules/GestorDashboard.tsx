@@ -34,7 +34,6 @@ import { estadoAcentoVar, estadoLabel, type EstadoFiltro } from "@/lib/tramites/
 import { RangoFechas } from "@/components/atom/RangoFechas";
 import { CarruselInicio } from "@/components/inicio/CarruselInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
-import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { GraficoDona } from "@/components/inicio/GraficoDona";
 import { useConteosEstado } from "@/components/inicio/useConteosEstado";
 import { TRAMITES_DOCK_KEY, TRAMITES_PATH, tramitesPorAtajo, tramitesPorEstado } from "@/components/inicio/destinos";
@@ -371,7 +370,7 @@ export function GestorDashboard({ onNewTramite }: { onNewTramite: () => void }) 
     .join(" · ");
 
   return (
-    <div className="app-bg px-4 lg:px-6 pt-6 pb-10 max-sm:px-4 flex flex-col gap-4 text-foreground">
+    <div className="app-bg min-h-screen px-6 pt-6 pb-10 max-sm:px-4 flex flex-col gap-4 text-foreground">
       {/* Franja 1 — carrusel a la izquierda; filtros y KPIs a la derecha. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
         <CarruselInicio bienvenida={bienvenida} banners={activeBanners} aria-label="Novedades de tu operación" />
@@ -555,9 +554,6 @@ export function GestorDashboard({ onNewTramite }: { onNewTramite: () => void }) 
       </div>
       </>
       )}
-
-      {/* HU #14764 — tarjetas por NIT; con el módulo apagado el componente no pinta nada. */}
-      <EstadoComparendosNit />
     </div>
   );
 }

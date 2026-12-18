@@ -501,8 +501,8 @@ export function fetchOtAttachmentPreviewUrl(
   id: string,
   attachmentId: string,
   scope?: OtApiScope,
-): Promise<{ url: string; expiresAt: string }> {
-  return apiFetch<{ url: string; expiresAt: string }>(
+): Promise<{ url: string; expiresAt: string; filename?: string | null; visorUrl?: string | null }> {
+  return apiFetch<{ url: string; expiresAt: string; filename?: string | null; visorUrl?: string | null }>(
     `${base}/client-procedures/${id}/documents/${attachmentId}/preview-url`,
     {
       query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,

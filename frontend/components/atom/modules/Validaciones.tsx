@@ -1507,7 +1507,8 @@ function ValidacionesLista({
         <PrevalidacionResendResultPanel
           email={resendResult.email}
           queued={resendResult.queued}
-          resendCount={resendResult.resendCount}
+          usados={resendResult.resendCount}
+          max={MAX_REENVIOS}
           notice={resendResult.notice}
           onClose={() => setResendResult(null)}
         />
