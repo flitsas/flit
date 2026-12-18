@@ -20,6 +20,10 @@ public sealed record ImpuestoDePlaca(string Placa, string Situacion, bool ConDeu
 public interface IFuenteDeImpuestos
 {
     Task<IReadOnlyList<ImpuestoDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct);
+
+    /// <summary>Como <see cref="ParaPlacasAsync"/>, pero dice si la fuente falló (para no confundir «sin dato» con «no respondió»).</summary>
+    async Task<Contratos.LecturaDeFuente<ImpuestoDePlaca>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        new(false, await ParaPlacasAsync(placas, ct).ConfigureAwait(false));
 }
 
 internal sealed class SinImpuestos : IFuenteDeImpuestos
@@ -40,7 +44,10 @@ internal sealed partial class FuenteImpuestosGrpc(ImpuestosPlacasService.Impuest
     public const int DeadlinePorDefectoSegundos = 30;
     public const int PlacasPorLlamada = 500;
 
-    public async Task<IReadOnlyList<ImpuestoDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
+    public async Task<IReadOnlyList<ImpuestoDePlaca>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        (await LeerAsync(placas, ct).ConfigureAwait(false)).Filas;
+
+    public async Task<Contratos.LecturaDeFuente<ImpuestoDePlaca>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct)
     {
         var resultado = new List<ImpuestoDePlaca>();
         foreach (var lote in placas.Distinct(StringComparer.Ordinal).Chunk(PlacasPorLlamada))
@@ -55,11 +62,11 @@ internal sealed partial class FuenteImpuestosGrpc(ImpuestosPlacasService.Impuest
             catch (RpcException ex) when (!ct.IsCancellationRequested)
             {
                 Fallo(log, ex.StatusCode);
-                return [];
+                return new Contratos.LecturaDeFuente<ImpuestoDePlaca>(true, []);
             }
         }
 
-        return resultado;
+        return new Contratos.LecturaDeFuente<ImpuestoDePlaca>(false, resultado);
     }
 
     internal static ImpuestoDePlaca Mapear(SituacionImpuestoPlaca s) =>

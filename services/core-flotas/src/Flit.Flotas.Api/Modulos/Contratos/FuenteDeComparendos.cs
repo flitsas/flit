@@ -19,7 +19,14 @@ public sealed record ComparendoDeFlota(
 public interface IFuenteDeComparendos
 {
     Task<IReadOnlyList<ComparendoDeFlota>> ParaPlacasAsync(IReadOnlyCollection<string> placas, CancellationToken ct);
+
+    /// <summary>Como <see cref="ParaPlacasAsync"/>, pero dice si la fuente falló (para no confundir «sin comparendos» con «no respondió»).</summary>
+    async Task<LecturaDeFuente<ComparendoDeFlota>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        new(false, await ParaPlacasAsync(placas, ct).ConfigureAwait(false));
 }
+
+/// <summary>Lo que respondió una fuente de otro producto y si falló al preguntarle.</summary>
+public sealed record LecturaDeFuente<T>(bool Fallo, IReadOnlyList<T> Filas);
 
 internal sealed class SinComparendos : IFuenteDeComparendos
 {

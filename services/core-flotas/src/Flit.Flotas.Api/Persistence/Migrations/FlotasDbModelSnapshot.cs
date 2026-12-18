@@ -277,6 +277,13 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("correos");
 
+                    b.PrimitiveCollection<string[]>("Frentes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("frentes")
+                        .HasDefaultValueSql("ARRAY['soat','rtm']::text[]");
+
                     b.Property<bool>("Habilitada")
                         .HasColumnType("boolean")
                         .HasColumnName("habilitada");
@@ -291,6 +298,64 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_alertas_correos", "cardinality(correos) <= 5 AND (NOT habilitada OR cardinality(correos) > 0)");
                         });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Alertas.Aviso", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Frente")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("frente");
+
+                    b.Property<string>("Huella")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("huella");
+
+                    b.Property<DateTimeOffset?>("LeidoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("leido_en");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("placa");
+
+                    b.Property<string>("Severidad")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("severidad");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("titulo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Huella")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "LeidoEn", "CreadoEn");
+
+                    b.ToTable("avisos", "flotas");
                 });
 
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Conductores.Asignacion", b =>

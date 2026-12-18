@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Flit.Flotas.Api.Modulos.Pilares;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,7 @@ internal static class FlotaEndpoints
     {
         var flota = api.MapGroup("/flota");
         flota.MapGet("/resumen", ResumenAsync).RequirePermiso(Permisos.FlotaVer).WithName("ResumenFlota");
+        flota.MapGet("/exposicion", ExposicionAsync).RequirePermiso(Permisos.FlotaVer).WithName("ExposicionFlota");
         flota.MapGet("/vehiculos", ListarAsync).RequirePermiso(Permisos.FlotaVer).WithName("ListarVehiculosFlota");
         flota.MapPost("/vehiculos", AgregarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("AgregarPlacasFlota");
         flota.MapDelete("/vehiculos/{id:guid}", QuitarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("QuitarVehiculoFlota");
@@ -46,6 +48,21 @@ internal static class FlotaEndpoints
 
     internal static Expression<Func<Vehiculo, bool>> SinDato() => v => v.SoatVence == null && v.RtmVence == null;
 
+    /// <summary>Búsqueda por placa y filtro por documentos, comunes a la tabla y a los exportes.</summary>
+    internal static IQueryable<Vehiculo> Filtrar(IQueryable<Vehiculo> consulta, string? q, string? doc, DateOnly hoy)
+    {
+        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
+            consulta = consulta.Where(v => v.Placa.Contains(buscada));
+        return doc switch
+        {
+            "vencidos" => consulta.Where(Vencidos(hoy)),
+            "por_vencer" => consulta.Where(PorVencer(hoy)),
+            "sin_dato" => consulta.Where(SinDato()),
+            null or "" => consulta,
+            _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
+        };
+    }
+
     // ── Lectura ──────────────────────────────────────────────────────────────────────────────────────────────────────────
     private static async Task<IResult> ResumenAsync(FlotasDb db, TimeProvider reloj, CancellationToken ct)
     {
@@ -64,34 +81,47 @@ internal static class FlotaEndpoints
         });
     }
 
+    /// <summary>
+    /// Cifras de comparendos e impuesto de toda la flota (hasta el tope configurado). Solo lee lo que Comparendos e Impuestos ya informan a
+    /// Flotas; con los pilares apagados responde <c>habilitado: false</c> y no pregunta nada.
+    /// </summary>
+    private static async Task<IResult> ExposicionAsync(FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, CancellationToken ct)
+    {
+        if (!pilares.Habilitado)
+            return Results.Ok(new { habilitado = false });
+        var tope = pilares.TopeExposicion;
+        var placas = await db.Vehiculos.AsNoTracking().OrderBy(v => v.Placa).Select(v => v.Placa).Take(tope + 1).ToListAsync(ct).ConfigureAwait(false);
+        var truncada = placas.Count > tope;
+        if (truncada)
+            placas.RemoveAt(placas.Count - 1);
+        var e = await pilares.ExposicionAsync(usuario.EmpresaPropia(), placas, truncada, ct).ConfigureAwait(false);
+        return Results.Ok(new { habilitado = true, exposicion = e });
+    }
+
     private static async Task<IResult> ListarAsync(
-        FlotasDb db, TimeProvider reloj, string? q, string? doc, int? pagina, int? tamano, CancellationToken ct)
+        FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, int? pagina, int? tamano, CancellationToken ct)
     {
         var hoy = Hoy(reloj);
-        var consulta = db.Vehiculos.AsNoTracking();
-        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
-            consulta = consulta.Where(v => v.Placa.Contains(buscada));
-        consulta = doc switch
-        {
-            "vencidos" => consulta.Where(Vencidos(hoy)),
-            "por_vencer" => consulta.Where(PorVencer(hoy)),
-            "sin_dato" => consulta.Where(SinDato()),
-            null or "" => consulta,
-            _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
-        };
+        var consulta = Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy);
 
         var porPagina = Math.Clamp(tamano ?? TamanoPagina, 1, MaximoPagina);
         var total = await consulta.CountAsync(ct).ConfigureAwait(false);
         var filas = await consulta.OrderBy(v => v.Placa).Skip((Math.Max(pagina ?? 1, 1) - 1) * porPagina).Take(porPagina)
             .Select(v => new { v.Id, v.Placa, v.Origen, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
             .ToListAsync(ct).ConfigureAwait(false);
+        var delasPlacas = pilares.Habilitado
+            ? await pilares.ParaPlacasAsync(usuario.EmpresaPropia(), filas.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false)
+            : null;
         return Results.Ok(new
         {
             total,
             hoy,
             avisoDias = Vencimientos.AvisoDias,
+            pilares = pilares.Habilitado,
             filas = filas.Select(v => new
             {
+                comparendos = delasPlacas?.GetValueOrDefault(v.Placa)?.Comparendos,
+                impuesto = delasPlacas?.GetValueOrDefault(v.Placa)?.Impuesto,
                 v.Id,
                 v.Placa,
                 v.Origen,

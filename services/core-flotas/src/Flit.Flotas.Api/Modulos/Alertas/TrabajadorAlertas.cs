@@ -78,9 +78,19 @@ internal sealed partial class TrabajadorAlertasVencimientos(IServiceProvider ser
     private async Task<bool> EnviarAsync(IServiceProvider proveedor, DbContextOptions<FlotasDb> opciones, Guid empresa, DateOnly hoy, string? url, CancellationToken ct)
     {
         await using var propia = new FlotasDb(opciones, new EmpresaDelProceso(empresa));
-        var correos = await propia.Alertas.AsNoTracking().Select(a => a.Correos).SingleAsync(ct).ConfigureAwait(false);
+        var config = await propia.Alertas.AsNoTracking().Select(a => new { a.Correos, a.Frentes }).SingleAsync(ct).ConfigureAwait(false);
+        var correos = config.Correos;
         var vehiculos = await propia.Vehiculos.AsNoTracking().Select(v => new ResumenVencimientos.Fila(v.Placa, v.SoatVence, v.RtmVence)).ToListAsync(ct).ConfigureAwait(false);
         var html = ResumenVencimientos.Html(vehiculos, hoy, url);
+
+        // Bandeja web: avisos de los frentes elegidos. Los de comparendos e impuesto salen de los pilares (apagados por defecto), ya resueltos antes de abrir la transacción.
+        var avisos = new List<GeneradorDeAvisos.Nuevo>(GeneradorDeAvisos.Documentos(vehiculos.Select(v => (v.Placa, v.Soat, v.Rtm)), hoy, config.Frentes));
+        var pilares = proveedor.GetRequiredService<Flit.Flotas.Api.Modulos.Pilares.ServicioPilares>();
+        if (pilares.Habilitado && vehiculos.Count > 0 && (config.Frentes.Contains(FrentesAlerta.Comparendos) || config.Frentes.Contains(FrentesAlerta.Impuesto)))
+        {
+            var datos = await pilares.ParaFlotaAsync(empresa, vehiculos.Take(pilares.TopeExposicion).Select(v => v.Placa).ToList(), ct).ConfigureAwait(false);
+            avisos.AddRange(GeneradorDeAvisos.DePilares(datos, config.Frentes, hoy));
+        }
 
         // El claim y el encolado van juntos en la base del outbox (la del proveedor): atómicos.
         var db = proveedor.GetRequiredService<FlotasDb>();
@@ -94,6 +104,12 @@ internal sealed partial class TrabajadorAlertasVencimientos(IServiceProvider ser
                 $"UPDATE flotas.alertas_vencimientos SET ultimo_envio = {hoy} WHERE tenant_id = {empresa} AND habilitada AND (ultimo_envio IS NULL OR ultimo_envio < {hoy})", ct).ConfigureAwait(false);
             if (reclamada == 0)
                 return false;
+            foreach (var a in avisos.Take(GeneradorDeAvisos.MaximoPorCiclo))
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"INSERT INTO flotas.avisos (id, tenant_id, frente, placa, severidad, titulo, huella, creado_en) VALUES ({Guid.NewGuid()}, {empresa}, {a.Frente}, {a.Placa}, {a.Severidad}, {a.Titulo}, {a.Huella}, {reloj.GetUtcNow()}) ON CONFLICT (tenant_id, huella) DO NOTHING", ct).ConfigureAwait(false);
+            }
+
             if (html is not null)
             {
                 foreach (var correo in correos)
