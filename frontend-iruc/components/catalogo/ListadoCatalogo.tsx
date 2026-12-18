@@ -9,6 +9,7 @@ import { iconoComo } from "@flit/ui/iconoComo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
@@ -20,6 +21,7 @@ import { AccionesFila } from "../AccionesFila";
 import { GuiaServicioApi } from "@/components/integracion/GuiaServicioApi";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { useRouter } from "next/navigation";
 
@@ -41,6 +43,10 @@ const ACCESORES = {
   },
   busqueda: (s: ServicioCatalogo) => [s.nombre, s.categoria, s.proveedor],
 };
+
+/** Columnas que se pueden ocultar; «Acciones» es fija. */
+const OPCIONES_COLUMNAS = COLUMNAS_FILTRO.map((c) => ({ clave: c.id, texto: c.label }));
+const CLAVES_COLUMNAS = OPCIONES_COLUMNAS.map((c) => c.clave);
 
 type Accion = { tipo: "eliminar"; servicio: ServicioCatalogo } | null;
 
@@ -86,7 +92,8 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), []);
 
-  const columnas: DataTableColumn<ServicioCatalogo>[] = [
+  const columnasVisibles = useColumnasVisibles("catalogo", CLAVES_COLUMNAS, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
+  const columnasTabla: DataTableColumn<ServicioCatalogo>[] = [
     { key: "nombre", header: encabezadoFiltrable(COLUMNAS_FILTRO, "nombre", filtros), render: (s) => <span className="font-semibold">{s.nombre}</span> },
     { key: "categoria", header: encabezadoFiltrable(COLUMNAS_FILTRO, "categoria", filtros), render: (s) => s.categoria },
     { key: "proveedor", header: encabezadoFiltrable(COLUMNAS_FILTRO, "proveedor", filtros), render: (s) => s.proveedor },
@@ -106,6 +113,7 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
       ),
     },
   ];
+  const columnas = columnasTabla.filter((c) => c.key === "acciones" || columnasVisibles.esVisible(c.key));
   const limpiar = () => {
     setCategoria("");
     setEstado("");
@@ -131,7 +139,8 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SearchableSelect
           label="Categoría"
           options={opcionesCategoria}
@@ -152,6 +161,8 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
             pg.setPage(1);
           }}
         />
+      </div>
+      <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
       </div>
 
       {aviso ? (

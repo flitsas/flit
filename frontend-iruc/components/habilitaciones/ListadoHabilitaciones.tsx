@@ -11,6 +11,7 @@ import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
@@ -19,6 +20,7 @@ import { habilitaciones as repoPorDefecto, type HabilitacionesRepositorio } from
 import { ESTADO_TEXTO, type EstadoCalculado, type Habilitacion } from "@/lib/habilitaciones/tipos";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 
 // Columnas filtrables: el `id` une el embudo de la cabecera con su accesor.
@@ -40,6 +42,17 @@ const ACCESORES = {
   },
   busqueda: (h: Habilitacion) => [h.cliente, h.servicioNombre],
 };
+
+/** Columnas que se pueden ocultar; «Acciones» es fija. Orden de la tabla. */
+const OPCIONES_COLUMNAS = [
+  { clave: "cliente", texto: "Cliente" },
+  { clave: "servicio", texto: "Servicio" },
+  { clave: "estado", texto: "Estado" },
+  { clave: "cupo", texto: "Cupo" },
+  { clave: "valor", texto: "Precio y valor" },
+  { clave: "vigencia", texto: "Vence" },
+];
+const CLAVES_COLUMNAS = OPCIONES_COLUMNAS.map((c) => c.clave);
 
 const TONO: Record<EstadoCalculado, StatusTone> = {
   Activa: "success",
@@ -155,7 +168,8 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
     }
   };
 
-  const columnas: DataTableColumn<Habilitacion>[] = [
+  const columnasVisibles = useColumnasVisibles("habilitaciones", CLAVES_COLUMNAS, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
+  const columnasTabla: DataTableColumn<Habilitacion>[] = [
     { key: "cliente", header: encabezadoFiltrable(COLUMNAS_FILTRO, "cliente", filtros), render: (h) => <span className="font-semibold">{h.cliente}</span> },
     { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (h) => h.servicioNombre },
     {
@@ -215,6 +229,8 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
     },
   ];
 
+  const columnas = columnasTabla.filter((c) => c.key === "acciones" || columnasVisibles.esVisible(c.key));
+
   return (
     <section aria-labelledby="titulo-habilitaciones" className="flex min-w-0 flex-col gap-4 pb-28">
       <CabeceraModulo
@@ -230,12 +246,15 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
         <div className="w-full max-w-sm">
           <SearchableSelect label="Cliente" options={clientes} value={clienteFiltro} defaultLabel="Todos los clientes" onChange={(v) => { setClienteFiltro(v); pg.setPage(1); }} />
         </div>
-        <Link
-          href="/habilitaciones/nueva"
-          className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)] hover:opacity-90"
-        >
-          Habilitar servicio a un cliente
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
+          <Link
+            href="/habilitaciones/nueva"
+            className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)] hover:opacity-90"
+          >
+            Habilitar servicio a un cliente
+          </Link>
+        </div>
       </div>
 
       {aviso ? (
