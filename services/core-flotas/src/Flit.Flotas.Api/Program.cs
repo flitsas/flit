@@ -7,6 +7,7 @@ using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.Monitores;
 using Flit.Flotas.Api.Modulos.Pilares;
 using Flit.Flotas.Api.Modulos.Reportes;
 using Flit.Flotas.Api.Persistence;
@@ -120,6 +121,7 @@ public static class Program
         SesionEndpoints.Map(api);
         FlotaEndpoints.Map(api);
         ReportesEndpoints.Map(api);
+        MonitoresEndpoints.Map(api);
         ActivosEndpoints.Map(api);
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);
