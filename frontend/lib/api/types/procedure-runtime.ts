@@ -291,6 +291,13 @@ export interface InstanceSummary {
    */
   multiplesPropietarios?: boolean;
   /**
+   * En qué punto del canal Quipux está el trámite. Nulo o ausente: no va por Quipux (o backend
+   * anterior al campo). La columna «Marcas» lo pinta como píldora con texto.
+   */
+  quipuxEstado?: 'en_cola' | 'radicado' | 'fallido' | 'rechazado' | 'aprobado' | null;
+  /** Id del último envío Quipux del trámite (trazabilidad en `/log-qx/{id}`). Nulo: aún sin envío. */
+  quipuxEnvioId?: string | null;
+  /**
    * ADR-0053 — todos los propietarios de cada lado, principal primero, con la acreditación de CADA
    * persona. `vendedorNombre`/`compradorNombre` traen solo al principal; con copropietarios la celda
    * ofrece un desplegable con esta lista. Ausentes en backends anteriores al campo: la celda cae al
@@ -304,6 +311,17 @@ export interface InstanceSummary {
    * marcas y motivos son del Historial interno de plataforma, no del gestor.
    */
   runtConfirmed?: RuntConfirmedValue | null;
+  /**
+   * Epic #14503 (HU #14744) — dígito de preferencia de placa, SOLO en matrícula inicial (en el resto
+   * de trámites los cuatro campos vienen `null`). `plateDigitoPreferido`: 0-9, o `null` si no indicó
+   * o declaró sin preferencia. `plateDigitoDeclarado`: `true` con dígito `null` = «sin preferencia»;
+   * `null`/`false` = no decidido. `clase`: vehicle_class crudo (decide Inicia/Termina). `placaRutaCorta`:
+   * `true` = la placa vino del RUNT (no hay preferencia que mostrar). Opcionales: backends anteriores.
+   */
+  plateDigitoPreferido?: string | null;
+  plateDigitoDeclarado?: boolean | null;
+  clase?: string | null;
+  placaRutaCorta?: boolean | null;
   estado: InstanceStatus;
   /** ADR-0059 — origen del último rechazo; `preasignacion` pinta «Rechazado preasignación». */
   rejectedFrom?: RejectedFrom | null;
