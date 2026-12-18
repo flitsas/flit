@@ -499,6 +499,19 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("code");
 
+                    b.Property<string>("Contrato")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("contrato");
+
+                    b.Property<string>("ContratoOrigen")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("contrato_origen");
+
+                    b.Property<DateTimeOffset?>("ContratoProbadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("contrato_probado_en");
+
                     b.Property<DateTimeOffset>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -563,6 +576,8 @@ namespace Flit.Iruc.Api.Persistence.Migrations
 
                     b.ToTable("catalog_services", "iruc", t =>
                         {
+                            t.HasCheckConstraint("ck_catalog_services_contrato_origen", "contrato_origen IS NULL OR contrato_origen IN ('teorico','probado')");
+
                             t.HasCheckConstraint("ck_catalog_services_status", "status IN ('Activo','Inactivo')");
                         });
                 });
