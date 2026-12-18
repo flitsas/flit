@@ -5,7 +5,9 @@ using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Flota;
+using Flit.Flotas.Api.Modulos.SoloFlotas;
 using Flit.Flotas.Api.Modulos.Verificacion;
+using Flit.Flotas.Api.Modulos.Webhooks;
 using Flit.Platform.Sdk.Messaging;
 using Flit.Platform.Sdk.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +57,16 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
     public DbSet<AlertaVencimientos> Alertas => Set<AlertaVencimientos>();
 
     public DbSet<Aviso> Avisos => Set<Aviso>();
+
+    public DbSet<SoloFlotasEmpresa> SoloFlotasEmpresas => Set<SoloFlotasEmpresa>();
+
+    public DbSet<ConsultaExterna> ConsultasExternas => Set<ConsultaExterna>();
+
+    public DbSet<ConsumoExterno> ConsumosExternos => Set<ConsumoExterno>();
+
+    public DbSet<WebhookEmpresa> Webhooks => Set<WebhookEmpresa>();
+
+    public DbSet<EntregaWebhook> Entregas => Set<EntregaWebhook>();
 
     /// <summary>Programación de la verificación nocturna (fila única, sin empresa).</summary>
     public DbSet<ProgramacionVerificacion> ProgramacionVerificacion => Set<ProgramacionVerificacion>();

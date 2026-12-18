@@ -7,6 +7,7 @@ using Flit.Flotas.Api;
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Contratos;
+using Flit.Flotas.Api.Modulos.SoloFlotas;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -46,6 +47,8 @@ public sealed class ApiDePrueba : IAsyncDisposable
 
     /// <summary>RUNT que informa core-consultas (doble de la fuente real).</summary>
     public RuntDePrueba Runt { get; } = new();
+
+    public MultasDePrueba Multas { get; } = new();
 
     /// <summary>Situación del impuesto que informa core-impuestos (doble de la fuente real).</summary>
     public ImpuestosDePrueba Impuestos { get; } = new();
@@ -100,6 +103,9 @@ public sealed class ApiDePrueba : IAsyncDisposable
         [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ["Flotas:Plataforma:RegistrarManifiesto"] = "false",
         ["Flotas:Pilares:Habilitado"] = "true",
+            ["Flotas:SoloFlotas:Habilitado"] = "true",
+            ["Flotas:Webhooks:Habilitado"] = "true",
+            ["Flotas:Webhooks:SondeoSegundos"] = "600",
         // La corrida nocturna se prueba llamándola a mano: el trabajador de fondo no compite por el día.
         [TrabajadorVerificacionNocturna.ClaveTrabajador] = "false",
         [TrabajadorAlertasVencimientos.ClaveTrabajador] = "false",
@@ -164,6 +170,7 @@ public sealed class ApiDePrueba : IAsyncDisposable
         b.Services.AddSingleton<IProductosHabilitados>(Productos);
         b.Services.AddSingleton<IFuenteDeComparendos>(Comparendos);
         b.Services.AddSingleton<IFuenteRunt>(Runt);
+        b.Services.AddSingleton<IFuenteMultas>(Multas);
         b.Services.AddSingleton<IFuenteDeImpuestos>(Impuestos);
         b.Services.AddSingleton<IFuentesDeSenales>(Senales);
     });
@@ -239,6 +246,24 @@ public sealed class SenalesDePrueba : IFuentesDeSenales
 }
 
 /// <summary>Doble de la verificación en el RUNT: lo que la prueba diga de cada placa; una placa sin respuesta cargada falla como el proveedor caído.</summary>
+public sealed class MultasDePrueba : IFuenteMultas
+{
+    private readonly Dictionary<string, MultasDePlaca> _porPlaca = new(StringComparer.Ordinal);
+    private int _llamadas;
+
+    public bool Disponible => true;
+
+    public int Llamadas => _llamadas;
+
+    public void Poner(string placa, MultasDePlaca multas) => _porPlaca[placa] = multas;
+
+    public Task<MultasDePlaca> ConsultarAsync(string placa, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _llamadas);
+        return Task.FromResult(_porPlaca.GetValueOrDefault(placa, new MultasDePlaca(false)));
+    }
+}
+
 public sealed class RuntDePrueba : IFuenteRunt
 {
     private readonly Dictionary<string, DocumentosRunt> _porPlaca = new(StringComparer.Ordinal);
