@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Icono } from "@flit/ui/Icono";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 import { formatoInsignia, type DockEntry, type DockGroup } from "../nav";
 import { DockEntryLink, Insignia } from "./Dock";
 import { DockGlyph } from "./DockGlyph";
@@ -82,7 +83,8 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
         ref={launcherRef}
         type="button"
         onClick={() => setOpen(true)}
-        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-5 left-1/2 z-40 -translate-x-1/2 ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
+        onFocus={() => setOculto(false)}
+        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 transition-[opacity,transform] duration-200 ${oculto ? "pointer-events-none translate-y-3 opacity-0" : ""} ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
         aria-label={insignia ? `Abrir menú de navegación, ${pendientes} pendientes` : "Abrir menú de navegación"}
         aria-expanded={open}
         aria-controls="dock-mobile-sheet"
