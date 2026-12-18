@@ -128,6 +128,7 @@ public static class Program
         PesvEndpoints.Map(api);
         VerificacionEndpoints.Map(api);
         AlertasEndpoints.Map(api);
+        AvisosEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

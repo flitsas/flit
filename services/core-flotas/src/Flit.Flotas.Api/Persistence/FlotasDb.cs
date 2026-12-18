@@ -54,6 +54,8 @@ public sealed class FlotasDb(DbContextOptions<FlotasDb> options, IPlatformTenant
 
     public DbSet<AlertaVencimientos> Alertas => Set<AlertaVencimientos>();
 
+    public DbSet<Aviso> Avisos => Set<Aviso>();
+
     /// <summary>Programación de la verificación nocturna (fila única, sin empresa).</summary>
     public DbSet<ProgramacionVerificacion> ProgramacionVerificacion => Set<ProgramacionVerificacion>();
 

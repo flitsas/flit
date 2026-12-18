@@ -25,6 +25,9 @@ public sealed class AlertaVencimientos : IEntidadDeEmpresa
 
     public string[] Correos { get; set; } = [];
 
+    /// <summary>Qué vigila la empresa: <c>soat</c>, <c>rtm</c>, <c>comparendos</c>, <c>impuesto</c>. Por defecto los dos documentos de siempre.</summary>
+    public string[] Frentes { get; set; } = [.. FrentesAlerta.PorDefecto];
+
     public DateOnly? UltimoEnvio { get; set; }
 
     public DateTimeOffset ActualizadoEn { get; set; }
@@ -39,12 +42,13 @@ internal sealed class AlertaVencimientosConfiguracion : IEntityTypeConfiguration
         b.Property(x => x.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
         b.Property(x => x.Habilitada).HasColumnName("habilitada");
         b.Property(x => x.Correos).HasColumnName("correos");
+        b.Property(x => x.Frentes).HasColumnName("frentes").HasDefaultValueSql("ARRAY['soat','rtm']::text[]");
         b.Property(x => x.UltimoEnvio).HasColumnName("ultimo_envio");
         b.Property(x => x.ActualizadoEn).HasColumnName("actualizado_en");
     }
 }
 
-public sealed record GuardarAlertasRequest(bool? Habilitada, List<string>? Correos);
+public sealed record GuardarAlertasRequest(bool? Habilitada, List<string>? Correos, List<string>? Frentes = null);
 
 /// <summary><c>GET|PUT /flotas/alertas</c>: leer y reemplazar la configuración de la empresa del token.</summary>
 internal static partial class AlertasEndpoints
@@ -76,6 +80,9 @@ internal static partial class AlertasEndpoints
             throw Validacion.Invalido($"Puedes registrar máximo {MaximoCorreos} correos.", "correos");
         if (correos.Any(c => c.Length > 254 || !FormaCorreo().IsMatch(c)))
             throw Validacion.Invalido("Algún correo no es válido.", "correos");
+        var frentes = cuerpo?.Frentes is null ? null : cuerpo.Frentes.Select(f => (f ?? string.Empty).Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToList();
+        if (frentes is not null && (frentes.Count == 0 || frentes.Any(f => !FrentesAlerta.Todos.Contains(f, StringComparer.Ordinal))))
+            throw Validacion.Invalido("Elige al menos un frente válido: SOAT, revisión, comparendos o impuesto.", "frentes");
         var habilitada = cuerpo?.Habilitada ?? false;
         if (habilitada && correos.Count == 0)
             throw Validacion.Invalido("Para encender las alertas registra al menos un correo.", "correos");
@@ -86,6 +93,8 @@ internal static partial class AlertasEndpoints
             db.Alertas.Add(fila = new AlertaVencimientos { TenantId = empresa });
         fila.Habilitada = habilitada;
         fila.Correos = [.. correos];
+        if (frentes is not null)
+            fila.Frentes = [.. frentes];
         fila.ActualizadoEn = ahora;
         Auditoria.Registrar(db, empresa, actor, "alertas.guardadas", new { habilitada, correos = correos.Count }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -93,7 +102,7 @@ internal static partial class AlertasEndpoints
     }
 
     private static object Forma(AlertaVencimientos? f) =>
-        new { habilitada = f?.Habilitada ?? false, correos = f?.Correos ?? [], ultimoEnvio = f?.UltimoEnvio, avisoDias = Vencimientos.AvisoDias };
+        new { habilitada = f?.Habilitada ?? false, correos = f?.Correos ?? [], frentes = f?.Frentes ?? FrentesAlerta.PorDefecto, frentesDisponibles = FrentesAlerta.Todos, ultimoEnvio = f?.UltimoEnvio, avisoDias = Vencimientos.AvisoDias };
 }
 
 /// <summary>
