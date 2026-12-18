@@ -5511,6 +5511,15 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasConstraintName("fk_plantilla_version_plantilla_plantilla_id");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.Resolucion", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.Comparendo", null)
+                        .WithMany()
+                        .HasForeignKey("ComparendoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_resolucion_comparendo_comparendo_id");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.TimelineEvento", b =>
                 {
                     b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.Comparendo", null)
