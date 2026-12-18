@@ -39,6 +39,7 @@
       una regresión reescribiendo la prueba y llamándolo "actualizar el golden".
     -->
     <None Update="Fixtures/Email/*.golden.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Documents/fur-casillas-centros.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Vector criptográfico compartido de ADR-0091 (par RSA-3072 SOLO de prueba): el mismo que consume core-diagnostico. -->
