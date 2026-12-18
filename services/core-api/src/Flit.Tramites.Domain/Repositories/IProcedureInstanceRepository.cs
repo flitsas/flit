@@ -618,6 +618,15 @@ public interface IProcedureInstanceRepository
     Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct = default);
 
     /// <summary>
+    /// Épica #14777 — id del ticket de soporte (work item) de cada solicitud de ayuda de la captura manual, por id de la cabecera.
+    /// Solo aparecen las que ya tienen ticket: el despacho lo crea en segundo plano, después del evento de tracking. Solo lectura.
+    /// Por defecto no hay ninguno (implementaciones que no persisten la solicitud).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> GetIdentityHelpTicketIdsAsync(
+        IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
+
+    /// <summary>
     /// Bug #14795 — libera la reserva de placa del inventario del OT (<c>plate_range_details</c>) que
     /// tiene este trámite: si la fila está <c>preasignada</c> a él, vuelve a <c>disponible</c> y se
     /// desvincula (mismo efecto que rechazar). No guarda: queda en el contexto para el próximo

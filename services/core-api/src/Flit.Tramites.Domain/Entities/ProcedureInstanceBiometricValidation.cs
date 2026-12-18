@@ -1002,6 +1002,12 @@ public static class IdentityVigenciaEstados
 
     /// <summary>Aprobada pero fuera de ventana, o expirada explícitamente.</summary>
     public const string Vencida = "vencida";
+
+    /// <summary>
+    /// HU #14788 — la identidad del mandatario quedó fuera del rango de vigencia del mandato; distinta de <see cref="Vencida"/>
+    /// (ventana biométrica). Valor: identidad_vencida.
+    /// </summary>
+    public const string IdentidadVencida = "identidad_vencida";
 }
 
 /// <summary>
