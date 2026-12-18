@@ -6,6 +6,7 @@ import { Modal } from "@flit/ui/Modal";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { cargarVencimientosEnLotes } from "@/lib/flota/api";
+import { leerArchivoComoTexto } from "@/lib/flota/archivos";
 import { leerTabla } from "@/lib/flota/csv";
 import { vencimientosDeTabla, type VencimientosLeidos } from "@/lib/flota/vencimientos";
 
@@ -22,7 +23,12 @@ export function CargarVencimientosModal({ open, onClose, onHecho }: { open: bool
   const elegir = async (f: File | undefined) => {
     if (!f) return;
     setArchivo(f.name);
-    setLeidos(vencimientosDeTabla(leerTabla(await f.text())));
+    try {
+      setLeidos(vencimientosDeTabla(leerTabla(await leerArchivoComoTexto(f))));
+    } catch (e) {
+      setLeidos(null);
+      toast.show(e instanceof ApiError ? e.message : "No se pudo leer el archivo.", "error");
+    }
   };
 
   const enviar = async () => {
@@ -60,7 +66,7 @@ export function CargarVencimientosModal({ open, onClose, onHecho }: { open: bool
       }
     >
       <div className="flex flex-col gap-3">
-        <input type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="Archivo de vencimientos" onChange={(e) => void elegir(e.target.files?.[0])} />
+        <input type="file" accept=".csv,.txt,.xlsx,text/csv,text/plain" aria-label="Archivo de vencimientos" onChange={(e) => void elegir(e.target.files?.[0])} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={agregar} onChange={(e) => setAgregar(e.target.checked)} />
           Agregar a la flota las placas que aún no están

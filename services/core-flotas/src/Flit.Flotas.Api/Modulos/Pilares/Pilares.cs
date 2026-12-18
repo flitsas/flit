@@ -109,6 +109,10 @@ public sealed partial class ServicioPilares(
         return placas.Distinct(StringComparer.Ordinal).ToDictionary(p => p, p => new PilaresDePlaca(deComparendos[p], deImpuestos[p]), StringComparer.Ordinal);
     }
 
+    /// <summary>Los pilares de una lista grande de placas (monitores, exportes y constancias), con el plazo largo.</summary>
+    public Task<IReadOnlyDictionary<string, PilaresDePlaca>> ParaFlotaAsync(Guid empresa, IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        ParaPlacasAsync(empresa, placas, TimeSpan.FromSeconds(Math.Max(configuracion.GetValue(ClavePlazoExposicion, PlazoExposicionPorDefecto), 1)), ct);
+
     /// <summary>Cifras de toda la flota (hasta el tope), con un plazo mayor porque no bloquea la tabla.</summary>
     public async Task<ExposicionFlota> ExposicionAsync(Guid empresa, IReadOnlyCollection<string> placas, bool truncada, CancellationToken ct)
     {

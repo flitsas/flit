@@ -48,6 +48,21 @@ internal static class FlotaEndpoints
 
     internal static Expression<Func<Vehiculo, bool>> SinDato() => v => v.SoatVence == null && v.RtmVence == null;
 
+    /// <summary>Búsqueda por placa y filtro por documentos, comunes a la tabla y a los exportes.</summary>
+    internal static IQueryable<Vehiculo> Filtrar(IQueryable<Vehiculo> consulta, string? q, string? doc, DateOnly hoy)
+    {
+        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
+            consulta = consulta.Where(v => v.Placa.Contains(buscada));
+        return doc switch
+        {
+            "vencidos" => consulta.Where(Vencidos(hoy)),
+            "por_vencer" => consulta.Where(PorVencer(hoy)),
+            "sin_dato" => consulta.Where(SinDato()),
+            null or "" => consulta,
+            _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
+        };
+    }
+
     // ── Lectura ──────────────────────────────────────────────────────────────────────────────────────────────────────────
     private static async Task<IResult> ResumenAsync(FlotasDb db, TimeProvider reloj, CancellationToken ct)
     {
@@ -87,17 +102,7 @@ internal static class FlotaEndpoints
         FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, string? q, string? doc, int? pagina, int? tamano, CancellationToken ct)
     {
         var hoy = Hoy(reloj);
-        var consulta = db.Vehiculos.AsNoTracking();
-        if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
-            consulta = consulta.Where(v => v.Placa.Contains(buscada));
-        consulta = doc switch
-        {
-            "vencidos" => consulta.Where(Vencidos(hoy)),
-            "por_vencer" => consulta.Where(PorVencer(hoy)),
-            "sin_dato" => consulta.Where(SinDato()),
-            null or "" => consulta,
-            _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
-        };
+        var consulta = Filtrar(db.Vehiculos.AsNoTracking(), q, doc, hoy);
 
         var porPagina = Math.Clamp(tamano ?? TamanoPagina, 1, MaximoPagina);
         var total = await consulta.CountAsync(ct).ConfigureAwait(false);

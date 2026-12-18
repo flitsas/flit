@@ -23,6 +23,7 @@ import {
   type ResumenFlota,
   type VehiculoFlota,
 } from "@/lib/flota/api";
+import { enlaceConstanciaFlota, enlaceConstanciaPlaca, enlaceExporte } from "@/lib/flota/archivos";
 import { tarjetasExposicion, textoComparendos, textoImpuesto, type ExposicionFlota } from "@/lib/flota/pilares";
 import { textoVencimiento } from "@/lib/flota/vencimientos";
 import { AgregarPlacasModal } from "./AgregarPlacasModal";
@@ -141,6 +142,7 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
       render: (v) => (v.documentosAt ? (v.documentosOrigen === "plataforma" ? "Verificado en RUNT" : "Cargado por la empresa") : "—"),
     },
   ];
+  columnas.push({ key: "constancia", header: "", align: "right", render: (v) => <a className="text-sm underline" href={enlaceConstanciaPlaca(v.placa)} target="_blank" rel="noreferrer">Constancia</a> });
   if (listado?.pilares) {
     columnas.splice(3, 0,
       {
@@ -182,13 +184,15 @@ export function FlotaVista({ puedeGestionar }: { puedeGestionar: boolean }) {
         titulo="Flota"
         descripcion="Los vehículos de tu compañía y los vencimientos de su SOAT y revisión técnico-mecánica."
         acciones={
-          puedeGestionar ? (
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
+            <a className="inline-flex items-center rounded-md border px-3 py-2 text-sm" href={enlaceExporte({ q: busqueda, doc })} download>Exportar Excel</a>
+            <a className="inline-flex items-center rounded-md border px-3 py-2 text-sm" href={enlaceConstanciaFlota({ q: busqueda, doc })} target="_blank" rel="noreferrer">Constancia PDF</a>
+            {puedeGestionar && (<>
               <Button variant="secondary" onClick={() => void verificar()} cargando={verificando} disabled={estado !== "ready"}>Verificar en el RUNT</Button>
               <Button variant="secondary" onClick={() => setModal("carga")}>Cargar vencimientos</Button>
               <Button onClick={() => setModal("alta")}>Agregar placas</Button>
-            </div>
-          ) : undefined
+            </>)}
+          </div>
         }
       />
       <div className={METRICAS_GRID_CLS}>

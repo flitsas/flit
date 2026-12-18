@@ -8,6 +8,7 @@ using Flit.Flotas.Api.Modulos.Alertas;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Modulos.Pilares;
+using Flit.Flotas.Api.Modulos.Reportes;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Flit.Platform.Sdk.Authentication;
@@ -118,6 +119,7 @@ public static class Program
         api.MapGet("/estado", () => Results.Ok(new { producto = ServicioSettings.Codigo, fase = "F4" }));
         SesionEndpoints.Map(api);
         FlotaEndpoints.Map(api);
+        ReportesEndpoints.Map(api);
         ActivosEndpoints.Map(api);
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);

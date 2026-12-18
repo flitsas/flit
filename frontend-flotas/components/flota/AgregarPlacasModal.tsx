@@ -6,9 +6,10 @@ import { Modal } from "@flit/ui/Modal";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { agregarPlacas } from "@/lib/flota/api";
+import { leerArchivoComoTexto } from "@/lib/flota/archivos";
 import { LOTE_PLACAS, leerPlacas } from "@/lib/flota/placas";
 
-/** Alta de placas por texto pegado o archivo .txt/.csv. Se envían en lotes de 4.000; el servidor admite 5.000 por solicitud. */
+/** Alta de placas por texto pegado o archivo .txt/.csv/.xlsx. Se envían en lotes de 4.000; el servidor admite 5.000 por solicitud. */
 export function AgregarPlacasModal({ open, onClose, onHecho }: { open: boolean; onClose: () => void; onHecho: () => void }) {
   const toast = useToast();
   const [texto, setTexto] = useState("");
@@ -18,7 +19,13 @@ export function AgregarPlacasModal({ open, onClose, onHecho }: { open: boolean; 
   const cerrar = () => { if (!enviando) { setTexto(""); onClose(); } };
 
   const leerArchivo = async (archivo: File | undefined) => {
-    if (archivo) { const contenido = await archivo.text(); setTexto((previo) => (previo ? `${previo}\n${contenido}` : contenido)); }
+    if (!archivo) return;
+    try {
+      const contenido = await leerArchivoComoTexto(archivo);
+      setTexto((previo) => (previo ? `${previo}\n${contenido}` : contenido));
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : "No se pudo leer el archivo.", "error");
+    }
   };
 
   const enviar = async () => {
@@ -65,7 +72,7 @@ export function AgregarPlacasModal({ open, onClose, onHecho }: { open: boolean; 
           placeholder="ABC123, DEF456 …"
           className="w-full rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-3 font-mono text-sm"
         />
-        <input type="file" accept=".txt,.csv,text/plain,text/csv" aria-label="Archivo de placas" onChange={(e) => void leerArchivo(e.target.files?.[0])} />
+        <input type="file" accept=".txt,.csv,.xlsx,text/plain,text/csv" aria-label="Archivo de placas" onChange={(e) => void leerArchivo(e.target.files?.[0])} />
         <p className="text-sm" aria-live="polite">
           {leidas.placas.length.toLocaleString("es-CO")} placas válidas
           {leidas.repetidas > 0 && ` · ${leidas.repetidas} repetidas`}
