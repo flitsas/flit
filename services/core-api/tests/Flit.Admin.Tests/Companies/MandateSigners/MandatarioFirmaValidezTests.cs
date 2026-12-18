@@ -236,7 +236,8 @@ public sealed class MandatarioFirmaValidezTests
 
         c.FirmaValida.Should().BeFalse();
         c.MotivoSinFirma.Should().Be(MandateSignerFirmaValidez.MotivoFueraDeVigencia);
-        c.IdentityVigente.Should().BeTrue("la identidad sigue vigente: son dos vigencias independientes");
+        // HU #14788: la identidad aprobada vence con el fin del rango, así que ya no cuenta como vigente (identity_expired).
+        c.IdentityVigente.Should().BeFalse("la identidad vence con el fin del rango del mandatario");
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 "use client";
 
+import { MandatarioValidacionEtiqueta } from "./MandatarioValidacionEtiqueta";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -70,7 +71,6 @@ import {
   sincronizarValidacionesEnCurso,
 } from "@/lib/plataforma/mandatario-validacion";
 import { useSincronizarValidacionesEnCurso } from "@/lib/plataforma/useSincronizarValidacionesEnCurso";
-import { StatusBadge } from "@/components/atom/StatusBadge";
 import {
   rlOutlinedActionClass,
   rlOutlinedActionStyle,
@@ -105,6 +105,7 @@ const OPCIONES_VIGENCIA = [
 const OPCIONES_VALIDACION = [
   { value: "valid", label: presentarValidacion("valid").texto },
   { value: "pending", label: presentarValidacion("pending").texto },
+  { value: "identity_expired", label: presentarValidacion("identity_expired").texto },
   { value: "expired", label: presentarValidacion("expired").texto },
   { value: "none", label: presentarValidacion("none").texto },
   { value: "no_aplica", label: "No aplica" },
@@ -318,7 +319,12 @@ export function CompanyMandatariosPanel({
   }, [signers, filtros.condicionesTotales, search]);
   // AC3 — el aviso cuenta sobre TODOS los mandatarios, no sobre los filtrados.
   const sinValidar = signers.filter(
-    (x) => x.isActive && requiereValidacionPropia(x) && x.identityStatus !== "valid",
+    // HU #14789 — la identidad vencida por rango sigue aprobada: no cuenta como «sin validación aprobada».
+    (x) =>
+      x.isActive &&
+      requiereValidacionPropia(x) &&
+      x.identityStatus !== "valid" &&
+      x.identityStatus !== "identity_expired",
   ).length;
 
   const sinOrganismos = offices.length === 0;
@@ -537,11 +543,7 @@ export function CompanyMandatariosPanel({
                             data-testid="mandatario-validacion-celda"
                           >
                             {requiereValidacionPropia(signer) ? (
-                              <StatusBadge
-                                tone={presentarValidacion(signer.identityStatus).tone}
-                                label={presentarValidacion(signer.identityStatus).texto}
-                                ariaLabel={`Validación: ${presentarValidacion(signer.identityStatus).texto}`}
-                              />
+                              <MandatarioValidacionEtiqueta signer={signer} />
                             ) : (
                               <span aria-label="No aplica">—</span>
                             )}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { Modal } from "@/components/atom/Modal";
+import { useUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { SwitchToggle } from "@/components/ui/SwitchToggle";
 import {
@@ -88,6 +89,7 @@ export function AiToolCard({
   }, [toolStamp]);
 
   const dirty = !draftEquals(draft, baseline);
+  useUnsavedWorkSource(() => dirty); // HU #14829: aviso en el corte por permiso
   const byCode = statusByCode(tool);
 
   const move = (index: number, delta: number) => {

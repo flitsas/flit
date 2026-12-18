@@ -4,6 +4,7 @@ using Flit.Modules.Security.Application.Auth.CreateInvitation;
 using Flit.Modules.Security.Application.Auth.Network;
 using Flit.Modules.Security.Application.Auth.ReactivateInvitation;
 using Flit.Modules.Security.Application.Auth.ResendInvitation;
+using Flit.Modules.Security.Application.Auth.UpdateInvitationRoles;
 using Flit.Modules.Security.Application.Modules;
 using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Application.PermissionOverrides.GrantModule;
@@ -34,6 +35,7 @@ public static class SecurityApplicationExtensions
 
         services.AddScoped<CreateInvitationHandler>();
         services.AddScoped<ResendInvitationHandler>(); // HU #10625 — reenviar invitación pendiente
+        services.AddScoped<UpdateInvitationRolesHandler>(); // HU #14955 — corregir roles de invitación pendiente
         services.AddScoped<CancelInvitationHandler>(); // HU #10627 — cancelar invitación pendiente
         services.AddScoped<ReactivateInvitationHandler>(); // HU #11552 — reactivar invitación cancelada
 
@@ -100,6 +102,7 @@ public static class SecurityApplicationExtensions
         // HU #13642 (ADR-0073) - permisos individuales por usuario: foto de módulo completo.
         services.AddScoped<GrantModuleOverridesHandler>();
         services.AddScoped<PermissionCapCalculator>(); // HU #13644 - tope del administrador
+        services.AddScoped<Flit.Modules.Security.Application.PermissionOverrides.SessionCutoffCoordinator>(); // HU #14827
         services.AddScoped<ManageUserPermissionOverridesHandler>(); // HU #13644
         services.AddScoped<QueryPermissionAuditHandler>(); // HU #13647
 

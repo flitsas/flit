@@ -136,3 +136,30 @@ public sealed class SuperAdminOnlyPermissionException : Exception
 
     public IReadOnlyList<string> Slugs { get; }
 }
+
+/// <summary>HU #14957: el nombre del rol llegó vacío. La API responde 422 <c>ROLE_NAME_EMPTY</c>.</summary>
+public sealed class RoleNameEmptyException : Exception
+{
+    public RoleNameEmptyException()
+        : base("The role name cannot be empty.")
+    {
+    }
+}
+
+/// <summary>HU #14957: el nombre del rol supera 100 caracteres. La API responde 422 <c>ROLE_NAME_TOO_LONG</c>.</summary>
+public sealed class RoleNameTooLongException : Exception
+{
+    public RoleNameTooLongException()
+        : base("The role name cannot exceed 100 characters.")
+    {
+    }
+}
+
+/// <summary>HU #14957: los roles de sistema (SuperAdmin, admin_&lt;producto&gt;) no se renombran. La API responde 409.</summary>
+public sealed class RoleSystemRenameException : Exception
+{
+    public RoleSystemRenameException()
+        : base("System roles cannot be renamed.")
+    {
+    }
+}

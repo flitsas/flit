@@ -76,7 +76,7 @@ internal sealed class OtTenantScope
                     .ConfigureAwait(false);
                 if (restriction is not null)
                 {
-                    tenantIds = [.. tenantIds.Intersect(restriction)];
+                    tenantIds = restriction.Apply(tenantIds);
                 }
 
                 return await action(transitOfficeId.Value, tenantIds).ConfigureAwait(false);
@@ -133,10 +133,10 @@ internal sealed class OtTenantScope
             .ConfigureAwait(false);
     }
 
-    /// <summary>Compañías permitidas al usuario en curso en el organismo; <c>null</c> = todas.</summary>
-    public Task<IReadOnlyList<Guid>?> GetClientRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken) =>
+    /// <summary>Recorte de compañías del usuario en curso en el organismo; <c>null</c> = sin restricción.</summary>
+    public Task<OtClientRestriction?> GetClientRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken) =>
         _clientScope is null
-            ? Task.FromResult<IReadOnlyList<Guid>?>(null)
+            ? Task.FromResult<OtClientRestriction?>(null)
             : _clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken);
 
     public async Task<Guid?> ResolveTransitOfficeIdAsync(

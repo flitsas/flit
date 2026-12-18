@@ -1260,6 +1260,7 @@ internal sealed partial class ProcedureInstanceRepository(
                     v.capture_url,
                     v.attempts,
                     v.max_attempts,
+                    v.resend_count,
                     -- La validación PROPIA del mandatario se lista, pero como persona aparte: nunca se mezcla con
                     -- las del trámite o la prevalidación del mismo documento (no se apalancan entre sí).
                     (v.mandate_signer_id IS NOT NULL) AS es_mandatario
@@ -1375,6 +1376,7 @@ internal sealed partial class ProcedureInstanceRepository(
                 capture_url,
                 attempts,
                 max_attempts,
+                resend_count,
                 es_mandatario,
                 validation_count,
                 COUNT(*) OVER() AS total_persons
@@ -1603,6 +1605,7 @@ internal sealed partial class ProcedureInstanceRepository(
                     ValidationCount = g.Count(),
                     Attempts = latest.Attempts,
                     MaxAttempts = latest.MaxAttempts,
+                    ResendCount = latest.ResendCount,
                     EsMandatario = g.Key.EsMandatario,
                 };
             })
@@ -1704,6 +1707,7 @@ internal sealed partial class ProcedureInstanceRepository(
         public string? CaptureUrl { get; init; }
         public int Attempts { get; init; }
         public int MaxAttempts { get; init; }
+        public int ResendCount { get; init; }
         public bool EsMandatario { get; init; }
         public int ValidationCount { get; init; }
         public int TotalPersons { get; init; }
@@ -1733,6 +1737,7 @@ internal sealed partial class ProcedureInstanceRepository(
             ValidationCount = ValidationCount,
             Attempts = Attempts,
             MaxAttempts = MaxAttempts,
+            ResendCount = ResendCount,
             EsMandatario = EsMandatario,
         };
     }
@@ -2055,6 +2060,35 @@ internal sealed partial class ProcedureInstanceRepository(
 
     public async Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct) =>
         await db.ProcedureInstanceEvents.AddAsync(evt, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Épica #14777 — SQL parametrizado sobre <c>tramites.identity_help_requests</c> (DDL 213; sin entidad EF). Solo las cabeceras con
+    /// ticket ya creado; un arreglo vacío no consulta.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<Guid, int>> GetIdentityHelpTicketIdsAsync(
+        IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requestIds);
+        if (requestIds.Count == 0)
+            return new Dictionary<Guid, int>();
+
+        var ids = requestIds.ToArray();
+        var rows = await db.Database
+            .SqlQuery<IdentityHelpTicketRow>(
+                $"SELECT id, ticket_id FROM tramites.identity_help_requests WHERE ticket_id IS NOT NULL AND id = ANY({ids})")
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => r.TicketId);
+    }
+
+    /// <summary>Fila de la consulta del ticket de una solicitud de ayuda (Épica #14777). Las columnas siguen la convención snake_case del contexto.</summary>
+    private sealed class IdentityHelpTicketRow
+    {
+        public Guid Id { get; set; }
+
+        public int TicketId { get; set; }
+    }
+
 
     /// <inheritdoc />
     public async Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct)

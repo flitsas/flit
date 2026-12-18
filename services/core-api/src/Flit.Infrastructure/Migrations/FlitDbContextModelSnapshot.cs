@@ -1818,6 +1818,63 @@ namespace Flit.Infrastructure.Migrations
                     b.ToTable("ot_feature_flags", "admin");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtInvitationClientScopeClientEntity", b =>
+                {
+                    b.Property<Guid>("InvitationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invitation_id");
+
+                    b.Property<Guid>("ClientTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_tenant_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.HasKey("InvitationId", "ClientTenantId")
+                        .HasName("pk_ot_invitation_client_scope_clients");
+
+                    b.HasIndex("ClientTenantId")
+                        .HasDatabaseName("ix_ot_invitation_client_scope_clients_client_tenant_id");
+
+                    b.ToTable("ot_invitation_client_scope_clients", "admin");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtInvitationClientScopeEntity", b =>
+                {
+                    b.Property<Guid>("InvitationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invitation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("mode");
+
+                    b.HasKey("InvitationId")
+                        .HasName("pk_ot_invitation_client_scopes");
+
+                    b.ToTable("ot_invitation_client_scopes", "admin");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtRequirementsEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1950,6 +2007,105 @@ namespace Flit.Infrastructure.Migrations
 
                             t.HasTrigger("tr_ot_saved_queries_row_version");
                         });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeClientEntity", b =>
+                {
+                    b.Property<Guid>("ScopeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scope_id");
+
+                    b.Property<Guid>("ClientTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_tenant_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.HasKey("ScopeId", "ClientTenantId")
+                        .HasName("pk_ot_user_client_scope_clients");
+
+                    b.HasIndex("ClientTenantId")
+                        .HasDatabaseName("ix_ot_user_client_scope_clients_client_tenant_id");
+
+                    b.ToTable("ot_user_client_scope_clients", "admin");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("todos")
+                        .HasColumnName("mode");
+
+                    b.Property<long>("RowVersion")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ot_user_client_scopes");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_ot_user_client_scopes_tenant_id");
+
+                    b.HasIndex("TransitOfficeId")
+                        .HasDatabaseName("ix_ot_user_client_scopes_transit_office_id");
+
+                    b.HasIndex("UserId", "TransitOfficeId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_ot_user_client_scopes_user_office");
+
+                    b.ToTable("ot_user_client_scopes", "admin");
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtWebhookSubscriptionEntity", b =>
@@ -3368,6 +3524,123 @@ namespace Flit.Infrastructure.Migrations
                         .HasDatabaseName("uq_tenant_operational_policies_tenant_id");
 
                     b.ToTable("tenant_operational_policies", "admin");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TenantRuntPersonOverrideEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("CitizenStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("ACTIVA")
+                        .HasColumnName("citizen_status");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DocumentNumber")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("document_number");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("DriverStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("ACTIVO")
+                        .HasColumnName("driver_status");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("FirstLastName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("first_last_name");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("first_name");
+
+                    b.Property<bool>("HasActiveLicense")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("has_active_license");
+
+                    b.Property<bool>("HasPendingFines")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("has_pending_fines");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LicenseCategories")
+                        .HasColumnType("text")
+                        .HasColumnName("license_categories");
+
+                    b.Property<string>("NroPazYSalvo")
+                        .HasColumnType("text")
+                        .HasColumnName("nro_paz_y_salvo");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("SecondLastName")
+                        .HasColumnType("text")
+                        .HasColumnName("second_last_name");
+
+                    b.Property<string>("SecondName")
+                        .HasColumnType("text")
+                        .HasColumnName("second_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tenant_runt_person_overrides");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_tenant_runt_person_overrides_tenant_id");
+
+                    b.ToTable("tenant_runt_person_overrides", "admin");
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TenantTransitOfficeBlock", b =>
@@ -5269,6 +5542,80 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Platform.TenantProductCredentialEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CredentialCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("credential_code");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product_code");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("SecretProtected")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("secret_protected");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tenant_product_credentials");
+
+                    b.HasIndex(new[] { "ProductCode" }, "ix_tenant_product_credentials_product_code")
+                        .HasDatabaseName("ix_tenant_product_credentials_product_code");
+
+                    b.HasIndex(new[] { "TenantId", "ProductCode", "CredentialCode" }, "uq_tenant_product_credentials_tenant_product_credential")
+                        .IsUnique()
+                        .HasDatabaseName("uq_tenant_product_credentials_tenant_product_credential");
+
+                    b.ToTable("tenant_product_credentials", "platform", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_tenant_product_credentials_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Platform.TenantProductEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5336,6 +5683,100 @@ namespace Flit.Infrastructure.Migrations
                             t.HasTrigger("tr_tenant_products_audit");
 
                             t.HasTrigger("tr_tenant_products_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Platform.TenantProductProvisioningEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Action")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<int>("Attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("message");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product_code");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<DateTimeOffset>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<long>("ReportedVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reported_version");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<bool?>("SignatureConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("signature_confirmed");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tenant_product_provisioning");
+
+                    b.HasIndex(new[] { "ProductCode" }, "ix_tenant_product_provisioning_product_code")
+                        .HasDatabaseName("ix_tenant_product_provisioning_product_code");
+
+                    b.HasIndex(new[] { "TenantId", "ProductCode" }, "uq_tenant_product_provisioning_tenant_product")
+                        .IsUnique()
+                        .HasDatabaseName("uq_tenant_product_provisioning_tenant_product");
+
+                    b.ToTable("tenant_product_provisioning", "platform", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_tenant_product_provisioning_audit");
+
+                            t.HasTrigger("tr_tenant_product_provisioning_row_version");
                         });
                 });
 
@@ -5594,6 +6035,68 @@ namespace Flit.Infrastructure.Migrations
                         .HasDatabaseName("ix_password_reset_tokens_user_id");
 
                     b.ToTable("password_reset_tokens", "security");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Security.ProductRoleSuspensionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product_code");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id")
+                        .HasComment("Rol del producto que tenía al suspenderse; se recrea al reactivar.");
+
+                    b.Property<DateTimeOffset>("SuspendedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("SuspendedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("suspended_by")
+                        .HasComment("Usuario que suspendió (@pii:low).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_product_role_suspensions");
+
+                    b.HasIndex("ProductCode")
+                        .HasDatabaseName("ix_product_role_suspensions_product_code");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_product_role_suspensions_role_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_product_role_suspensions_user_id");
+
+                    b.HasIndex("TenantId", "UserId", "ProductCode")
+                        .IsUnique()
+                        .HasDatabaseName("uq_product_role_suspensions");
+
+                    b.ToTable("product_role_suspensions", "security", t =>
+                        {
+                            t.HasComment("Suspensión de un usuario en un producto (ADR-0089): la asignación del rol del producto se cierra y esta fila permite listarlo como SUSPENDIDO y reactivarlo con el mismo rol. No suspende la cuenta.");
+
+                            t.HasCheckConstraint("ck_product_role_suspensions_product_code", "product_code <> ''");
+                        });
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Security.RbacAction", b =>
@@ -8772,317 +9275,6 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceFirmaBaulCopia", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("uuidv7()");
-
-                    b.Property<DateTimeOffset>("CapturedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("captured_at");
-
-                    b.Property<string>("CodigoHash")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("codigo_hash");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid?>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deleted_at");
-
-                    b.Property<Guid?>("DeletedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("deleted_by");
-
-                    b.Property<string>("DocumentNumber")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("document_number");
-
-                    b.Property<string>("DocumentType")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
-                        .HasColumnName("document_type");
-
-                    b.Property<string>("FullName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("full_name");
-
-                    b.Property<string>("PartyRole")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("party_role");
-
-                    b.Property<Guid>("ProcedureInstanceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("procedure_instance_id");
-
-                    b.Property<string>("SignatureHash")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("signature_hash");
-
-                    b.Property<Guid>("SignatureVaultId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("signature_vault_id");
-
-                    b.Property<string>("SlotKey")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("slot_key");
-
-                    b.Property<string>("SourceStoragePath")
-                        .HasColumnType("text")
-                        .HasColumnName("source_storage_path");
-
-                    b.Property<string>("StoragePath")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("storage_path");
-
-                    b.Property<string>("StorageSha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("storage_sha256");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<DateOnly>("VigenciaDesde")
-                        .HasColumnType("date")
-                        .HasColumnName("vigencia_desde");
-
-                    b.Property<DateOnly>("VigenciaHasta")
-                        .HasColumnType("date")
-                        .HasColumnName("vigencia_hasta");
-
-                    b.HasKey("Id")
-                        .HasName("pk_procedure_instance_signature_vault_copies");
-
-                    b.HasIndex("TenantId", "ProcedureInstanceId")
-                        .HasDatabaseName("ix_procedure_instance_signature_vault_copies_instance");
-
-                    b.ToTable("procedure_instance_signature_vault_copies", "tramites", t =>
-                        {
-                            t.ExcludeFromMigrations();
-                        });
-                });
-
-            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("uuidv7()");
-
-                    b.Property<string>("Codigo")
-                        .HasColumnType("text")
-                        .HasColumnName("codigo");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Detalle")
-                        .HasColumnType("text")
-                        .HasColumnName("detalle");
-
-                    b.Property<int>("Linea")
-                        .HasColumnType("integer")
-                        .HasColumnName("linea");
-
-                    b.Property<Guid>("LoteId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("lote_id");
-
-                    b.Property<Guid>("ProcedureInstanceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("procedure_instance_id");
-
-                    b.Property<DateTimeOffset?>("ProcesadoEn")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("procesado_en");
-
-                    b.Property<string>("Radicado")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("radicado");
-
-                    b.Property<string>("Resultado")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("text")
-                        .HasDefaultValue("pendiente")
-                        .HasColumnName("resultado");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasDefaultValue(0L)
-                        .HasColumnName("row_version");
-
-                    b.Property<Guid?>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_envio_ot_masivo_items");
-
-                    b.HasIndex("ProcedureInstanceId")
-                        .HasDatabaseName("ix_envio_ot_masivo_items_procedure_instance");
-
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("ix_envio_ot_masivo_items_tenant")
-                        .HasFilter("tenant_id IS NOT NULL");
-
-                    b.HasIndex("LoteId", "Linea")
-                        .IsUnique()
-                        .HasDatabaseName("uq_envio_ot_masivo_items_lote_linea");
-
-                    b.HasIndex("LoteId", "Resultado")
-                        .HasDatabaseName("ix_envio_ot_masivo_items_lote_resultado");
-
-                    b.ToTable("envio_ot_masivo_items", "tramites", t =>
-                        {
-                            t.HasTrigger("tr_envio_ot_masivo_items_row_version");
-                        });
-                });
-
-            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("uuidv7()");
-
-                    b.Property<string>("Clave")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("clave");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.Property<string>("Destino")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("destino");
-
-                    b.Property<string>("Estado")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("text")
-                        .HasDefaultValue("en_cola")
-                        .HasColumnName("estado");
-
-                    b.Property<DateTimeOffset?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("finished_at");
-
-                    b.Property<DateTimeOffset?>("LastProgressAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_progress_at");
-
-                    b.Property<int>("Listos")
-                        .HasColumnType("integer")
-                        .HasColumnName("listos");
-
-                    b.Property<string>("Origen")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("text")
-                        .HasDefaultValue("tramites")
-                        .HasColumnName("origen");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasDefaultValue(0L)
-                        .HasColumnName("row_version");
-
-                    b.Property<Guid?>("ScopeTenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("scope_tenant_id");
-
-                    b.Property<DateTimeOffset?>("StartedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("started_at");
-
-                    b.Property<Guid?>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<int>("Total")
-                        .HasColumnType("integer")
-                        .HasColumnName("total");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.HasKey("Id")
-                        .HasName("pk_envio_ot_masivo_lotes");
-
-                    b.HasIndex("Clave")
-                        .IsUnique()
-                        .HasDatabaseName("uq_envio_ot_masivo_lotes_clave");
-
-                    b.HasIndex("CreatedBy")
-                        .HasDatabaseName("ix_envio_ot_masivo_lotes_created_by");
-
-                    b.HasIndex("ScopeTenantId")
-                        .HasDatabaseName("ix_envio_ot_masivo_lotes_scope_tenant")
-                        .HasFilter("scope_tenant_id IS NOT NULL");
-
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("ix_envio_ot_masivo_lotes_tenant")
-                        .HasFilter("tenant_id IS NOT NULL");
-
-                    b.HasIndex("LastProgressAt", "CreatedAt")
-                        .HasDatabaseName("ix_envio_ot_masivo_lotes_cola")
-                        .HasFilter("estado IN ('en_cola', 'en_proceso')");
-
-                    b.ToTable("envio_ot_masivo_lotes", "tramites", t =>
-                        {
-                            t.HasTrigger("tr_envio_ot_masivo_lotes_audit");
-
-                            t.HasTrigger("tr_envio_ot_masivo_lotes_row_version");
-                        });
-                });
-
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ExternalDataSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10848,6 +11040,26 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_resent_at");
 
+                    b.Property<string>("LifeCheckReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("life_check_reason");
+
+                    b.Property<string>("LifeCheckStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("life_check_status");
+
+                    b.Property<string>("LifeLeftPhotoPath")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("life_left_photo_path");
+
+                    b.Property<string>("LifeRightPhotoPath")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("life_right_photo_path");
+
                     b.Property<Guid?>("MandateSignerId")
                         .HasColumnType("uuid")
                         .HasColumnName("mandate_signer_id");
@@ -11229,6 +11441,122 @@ namespace Flit.Infrastructure.Migrations
                             t.HasTrigger("tr_procedure_instance_field_values_audit");
 
                             t.HasTrigger("tr_procedure_instance_field_values_immutable");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceFirmaBaulCopia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at");
+
+                    b.Property<string>("CodigoHash")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("codigo_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("DocumentNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("document_number");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("PartyRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("party_role");
+
+                    b.Property<Guid>("ProcedureInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_instance_id");
+
+                    b.Property<string>("SignatureHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("signature_hash");
+
+                    b.Property<Guid>("SignatureVaultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("signature_vault_id");
+
+                    b.Property<string>("SlotKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("slot_key");
+
+                    b.Property<string>("SourceStoragePath")
+                        .HasColumnType("text")
+                        .HasColumnName("source_storage_path");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("storage_path");
+
+                    b.Property<string>("StorageSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("storage_sha256");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateOnly>("VigenciaDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigencia_desde");
+
+                    b.Property<DateOnly>("VigenciaHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigencia_hasta");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_signature_vault_copies");
+
+                    b.HasIndex("TenantId", "ProcedureInstanceId")
+                        .HasDatabaseName("ix_procedure_instance_signature_vault_copies_instance");
+
+                    b.ToTable("procedure_instance_signature_vault_copies", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
                         });
                 });
 
@@ -13503,6 +13831,28 @@ namespace Flit.Infrastructure.Migrations
                         .HasConstraintName("fk_mandate_signer_transit_offices_mandate_signers_mandate_sign");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeClientEntity", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeEntity", "Scope")
+                        .WithMany("Clients")
+                        .HasForeignKey("ScopeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ot_user_client_scope_clients_scopes");
+
+                    b.Navigation("Scope");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeEntity", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ot_user_client_scopes_users");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.SignatureVaultEntity", b =>
                 {
                     b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.MandateSigner", null)
@@ -13562,6 +13912,37 @@ namespace Flit.Infrastructure.Migrations
                         .HasConstraintName("fk_password_reset_tokens_users");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Security.ProductRoleSuspensionEntity", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Platform.ProductEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProductCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_role_suspensions_products");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Security.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_role_suspensions_roles");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_role_suspensions_tenants");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_role_suspensions_users");
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Security.RoleGrant", b =>
@@ -13727,16 +14108,6 @@ namespace Flit.Infrastructure.Migrations
                         .HasConstraintName("fk_consultation_templates_external_data_sources_external_data_");
 
                     b.Navigation("ExternalDataSource");
-                });
-
-            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem", b =>
-                {
-                    b.HasOne("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", null)
-                        .WithMany("Items")
-                        .HasForeignKey("LoteId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_envio_ot_masivo_items_lotes");
                 });
 
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.FieldApiBinding", b =>
@@ -14015,14 +14386,14 @@ namespace Flit.Infrastructure.Migrations
                     b.Navigation("Authorization");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtUserClientScopeEntity", b =>
+                {
+                    b.Navigation("Clients");
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.BulkTramites.BulkTramitesBatch", b =>
                 {
                     b.Navigation("Rows");
-                });
-
-            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", b =>
-                {
-                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.Person", b =>

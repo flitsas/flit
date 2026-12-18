@@ -15,6 +15,7 @@ import {
 } from '@/components/atom/modules/AssociatedProceduresList';
 import { ApprovalOriginChip, puedeVerOrigenAprobacion } from '@/components/atom/modules/ApprovalOriginChip';
 import { CertificadoIdentidadAccion } from '@/components/atom/modules/CertificadoIdentidadAccion';
+import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { IdentityInfoTile } from '@/components/atom/modules/IdentityInfoTile';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
 import type { BiometricEstado, BiometricValidation } from '@/lib/api/types/procedure-runtime';
@@ -273,6 +274,9 @@ export function PrevalidacionDetailDrawer({
                     : 'No quedan intentos: el estado pasará a Rechazado al confirmarse.'}
                 </div>
               )}
+
+              {/* HU #14952 — capturas del certificado; solo Super Admin (el componente se oculta para otros roles). */}
+              <CapturasIdentidadSuperAdmin validationId={detail.id} imagenes={detail.imagenes ?? null} />
 
               <div className="rounded-xl border p-3">
                 <p className="mb-1 text-[11px] font-semibold text-foreground">

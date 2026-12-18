@@ -97,6 +97,8 @@ vi.mock('@/hooks/useNetworkScope', () => ({
 vi.mock('@/lib/api/superadmin-client', () => ({
   superadminClient: { listCompanies: mocks.listCompanies },
 }));
+// HU #14952 — las capturas del certificado tienen su propio test (CapturasIdentidadSuperAdmin.test.tsx).
+vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => ({}),
@@ -490,14 +492,15 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    // El texto (no solo el color) dice que el rechazo es legítimo: intentos agotados.
-    expect(within(row).getByText('Rechazado (intentos agotados)')).toBeInTheDocument();
+    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 / 3 intentos lo explica.
+    expect(within(row).getByText('Rechazado')).toBeInTheDocument();
+    expect(within(row).queryByText(/intentos agotados/i)).not.toBeInTheDocument();
     expect(within(row).getByText('3 / 3 intentos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/estado rechazado \(intentos agotados\)/i);
+    expect(row.getAttribute('aria-label')).toMatch(/estado rechazado/i);
     expect(row.getAttribute('aria-label')).not.toMatch(/rechazo con intentos disponibles/i);
   });
 
-  it('AC2: rechazo con intentos DISPONIBLES se rotula como prematuro (Bug #11503), distinto por texto', async () => {
+  it('AC2: rechazo con intentos DISPONIBLES se muestra como Rechazado, sin texto de intentos disponibles', async () => {
     mocks.listTenantBiometricPersons.mockResolvedValue(
       personsResponse([{ ...ROW_RECHAZADA, intentos: 1, maxIntentos: 3 }]),
     );
@@ -505,10 +508,10 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    expect(within(row).getByText('Rechazado (intentos disponibles)')).toBeInTheDocument();
-    expect(within(row).queryByText('Rechazado (intentos agotados)')).not.toBeInTheDocument();
+    expect(within(row).getByText('Rechazado')).toBeInTheDocument();
+    expect(within(row).queryByText(/intentos disponibles/i)).not.toBeInTheDocument();
     expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/rechazo con intentos disponibles/i);
+    expect(row.getAttribute('aria-label')).not.toMatch(/intentos disponibles/i);
   });
 
   it('AC4: sin `intentos`/`maxIntentos` la celda omite el contador y conserva estado y motivo, sin NaN/undefined', async () => {
@@ -1441,8 +1444,8 @@ describe('Validaciones — paginación', () => {
   });
 
   /**
-   * Reenviar invalida el enlace anterior y genera uno nuevo: no tiene sentido cuando la identidad ya está
-   * aprobada (no hay nada que capturar). En proceso SÍ se ofrece (correo equivocado o enlace perdido).
+   * Reenviar invalida el enlace anterior: no tiene sentido cuando la identidad ya está aprobada
+   * (no hay nada que capturar) ni mientras la persona está EN PROCESO (le rompería la sesión abierta).
    */
   describe('cuándo se ofrece Reenviar', () => {
     /** Prevalidación standalone (sin trámite): es la única gestionable desde esta pantalla. */
@@ -1464,10 +1467,10 @@ describe('Validaciones — paginación', () => {
       await user.click(screen.getByRole('button', { name: /acciones de validación/i }));
     }
 
-    it('en proceso: SÍ ofrece Reenviar (invalida el enlace anterior y genera uno nuevo)', async () => {
+    it('en proceso: NO ofrece Reenviar (el enlace vigente ya le sirve a la persona)', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'en_proceso' });
 
-      expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
       // Bug #14674: el enlace nunca se ofrece en la UI.
       expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });

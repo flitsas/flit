@@ -29,11 +29,11 @@ public sealed class OtUsuarioAlcanceClientesIntegrationTests(PostgresDatabaseFix
 
     private sealed class FakeScope(IReadOnlyList<Guid>? restriction) : IOtUserClientScopeResolver
     {
-        public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
     }
 
     private static async Task<long> CountAsync(NpgsqlConnection cn, string sql)
@@ -92,7 +92,9 @@ public sealed class OtUsuarioAlcanceClientesIntegrationTests(PostgresDatabaseFix
             .Select(i => i.ClientTenantId).Should().BeEquivalentTo([HierarchyScenario.C1]);
         (await repo.GetBandejaCountersAsync(HierarchyScenario.O, null, cancellationToken: Ct))!.PorDecidir.Should().Be(1);
         (await repo.GetByIdAsync(HierarchyScenario.O, c1Proc, Ct)).Should().NotBeNull();
-        (await repo.GetByIdAsync(HierarchyScenario.O, c2Proc, Ct)).Should().BeNull("compañía no asignada = 404");
+        // HU #14966: la compañía no asignada ya no es 404 sino 403 OT_PROCEDURE_OUT_OF_SCOPE.
+        await FluentActions.Awaiting(() => repo.GetByIdAsync(HierarchyScenario.O, c2Proc, Ct))
+            .Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
         (await repo.ListAccessibleRefsAsync(HierarchyScenario.O, null, [c1Proc, c2Proc], cancellationToken: Ct))
             .Select(r => r.Id).Should().BeEquivalentTo([c1Proc]);
     }
@@ -184,7 +186,8 @@ public sealed class OtUsuarioAlcanceClientesIntegrationTests(PostgresDatabaseFix
         }
 
         await using var verify = NewContext();
-        (await verify.OtUserClientScopes.CountAsync(Ct)).Should().Be(0);
+        // HU #14965: 'todos' queda como fila explícita (upsert), sin lista.
+        (await verify.OtUserClientScopes.Select(s => s.Mode).ToListAsync(Ct)).Should().Equal(OtUserClientScopeModes.Todos);
         (await verify.OtUserClientScopeClients.CountAsync(Ct)).Should().Be(0);
         var reasons = await verify.UserPermissionAudits.Where(a => a.Action == OtUserClientScopeRepository.AuditAction)
             .OrderBy(a => a.CreatedAt).Select(a => a.ReasonCode).ToListAsync(Ct);
@@ -253,5 +256,63 @@ public sealed class OtUsuarioAlcanceClientesIntegrationTests(PostgresDatabaseFix
             TransitOfficeId = HierarchyScenario.Ot1, Mode = "algunos", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
         });
         await FluentActions.Awaiting(() => invalido.SaveChangesAsync(Ct)).Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [PostgresFact] // HU #14965 AC1/AC11: el modo nuevo se guarda contra el CHECK real de DDL 216 y audita una sola vez
+    public async Task ExceptoReservados_SeGuardaEnPostgres_ConAuditoriaYSinLista()
+    {
+        await HierarchyScenario.SeedAsync(Fixture);
+        var target = HierarchyScenario.UserOf(HierarchyScenario.C1);
+        var actor = HierarchyScenario.UserOf(HierarchyScenario.C2);
+
+        await using (var ctx = NewContext())
+        {
+            var repo = new OtUserClientScopeRepository(ctx);
+            await repo.SetAsync(HierarchyScenario.O, HierarchyScenario.Ot1, target, OtClientScopeModes.Especificos, [HierarchyScenario.C1], actor, Ct);
+        }
+
+        await using (var ctx = NewContext())
+        {
+            await new OtUserClientScopeRepository(ctx).SetAsync(
+                HierarchyScenario.O, HierarchyScenario.Ot1, target, OtClientScopeModes.ExceptoReservados, [HierarchyScenario.C2], actor, Ct);
+        }
+
+        await using var verify = NewContext();
+        var repoV = new OtUserClientScopeRepository(verify);
+        (await verify.OtUserClientScopes.SingleAsync(s => s.UserId == target, Ct)).Mode.Should().Be("excepto_reservados");
+        (await verify.OtUserClientScopeClients.CountAsync(Ct)).Should().Be(0);
+        var summary = (await repoV.GetSummariesAsync(HierarchyScenario.O, Ct))[target];
+        summary.Mode.Should().Be(OtClientScopeModes.ExceptoReservados);
+        summary.ClientCount.Should().Be(0);
+        (await repoV.GetAsync(HierarchyScenario.O, target, Ct)).Mode.Should().Be(OtClientScopeModes.ExceptoReservados);
+        (await verify.UserPermissionAudits.Where(a => a.Action == OtUserClientScopeRepository.AuditAction)
+            .OrderBy(a => a.CreatedAt).Select(a => a.ReasonCode).ToListAsync(Ct))
+            .Should().Equal("todos>especificos:1", "especificos>excepto_reservados:0");
+    }
+
+    [PostgresFact] // HU #14965 AC2/AC6: cabecera de la invitación en admin.ot_invitation_client_scopes (RLS de invitaciones)
+    public async Task Invitacion_ExceptoReservados_GuardaCabeceraYAlActivarNaceConElModo()
+    {
+        await HierarchyScenario.SeedAsync(Fixture);
+        var invitationId = Guid.NewGuid();
+        var inviter = HierarchyScenario.UserOf(HierarchyScenario.C1);
+
+        await using (var ctx = NewContext())
+        {
+            ctx.UserInvitations.Add(new UserInvitation
+            {
+                Id = invitationId, TenantId = HierarchyScenario.O, Email = "excepto.a4@it.local", FullName = "E",
+                TokenHash = "h", InvitedBy = inviter, CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await ctx.SaveChangesAsync(Ct);
+            await new OtUserClientScopeRepository(ctx).SetInvitationExceptReservedAsync(invitationId, inviter, Ct);
+        }
+
+        await using (var ctx = NewContext())
+        {
+            var summary = (await new OtUserClientScopeRepository(ctx).GetInvitationSummariesAsync(HierarchyScenario.O, Ct))[invitationId];
+            summary.Mode.Should().Be(OtClientScopeModes.ExceptoReservados);
+            summary.ClientCount.Should().Be(0);
+        }
     }
 }

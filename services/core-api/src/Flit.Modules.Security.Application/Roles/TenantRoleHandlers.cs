@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Application.Products;
 using Flit.Modules.Security.Domain.Roles;
 
@@ -118,11 +119,17 @@ public sealed partial class CreateTenantRoleHandler(IRoleRepository repository)
 }
 
 /// <summary>Reemplaza los permisos de un rol propio del tenant (los globales y los de otro tenant no se tocan).</summary>
-public sealed class SetTenantRolePermissionsHandler(IRoleRepository repository)
+public sealed class SetTenantRolePermissionsHandler(IRoleRepository repository, SessionCutoffCoordinator? sessionCutoff = null)
 {
     public async Task<RoleDetail> HandleAsync(SetTenantRolePermissionsCommand command, CancellationToken ct)
     {
         var role = await OwnedRoleAsync(repository, command.TenantId, command.RoleId, ct);
+        // HU #14957: nombre y descripción se validan ANTES de tocar nada.
+        var newName = RoleNameRules.Resolve(role, command.Name);
+        var newDescription = command.Description is null ? role.Description : command.Description.Trim();
+        // Solo la descripción cambia (sin renombrar): se conserva el nombre actual al guardar el detalle.
+        if (newName is null && command.Description is not null && newDescription != role.Description)
+            newName = role.Name;
         var permissionIds = command.PermissionIds.Distinct().ToList();
 
         var enabled = await repository.GetEnabledProductCodesAsync(command.TenantId, ct);
@@ -135,7 +142,14 @@ public sealed class SetTenantRolePermissionsHandler(IRoleRepository repository)
         // HU #13664 AC1: «crear exige ver»; quitar «Ver» retira también su «Crear».
         var finalIds = await FamilyPermissionGuard.ApplyAsync(
             repository, role.Permissions.Select(x => x.Slug), permissionIds, ct);
-        await repository.SetPermissionsAsync(command.RoleId, finalIds, ct);
+        // HU #14827: corte a las personas del rol cuyo conjunto efectivo cambia; quien edita no se corta.
+        var before = sessionCutoff is null ? null : await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct);
+        if (newName is null)
+            await repository.SetPermissionsAsync(command.RoleId, finalIds, ct);
+        else
+            await repository.SaveDetailsAndPermissionsAsync(command.RoleId, newName, newDescription, finalIds, ct);
+        if (sessionCutoff is not null && before is not null)
+            await sessionCutoff.CutIfChangedAsync(before, await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct), command.EditorUserId, ct);
         return (await repository.GetByIdAsync(command.RoleId, ct))!;
     }
 

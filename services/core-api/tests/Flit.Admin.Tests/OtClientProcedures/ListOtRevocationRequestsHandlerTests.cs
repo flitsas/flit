@@ -167,6 +167,37 @@ public sealed class ListOtRevocationRequestsHandlerTests
         result.Take.Should().Be(RevocationRequestListPaging.MaxTake);
     }
 
+    // ── M1 (#14964) — Kind desconocido falla cerrado ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task HandleAsync_KindDesconocido_FallaCerrado_NoListaNada()
+    {
+        var db = NewDbName();
+        var procedureId = Guid.NewGuid();
+
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed);
+            SeedTransitOffice(seed);
+            SeedProcedure(seed, procedureId);
+            SeedRevocationRequest(seed, Guid.NewGuid(), procedureId, ProcedureRevocationRequestStatus.Solicitada, attemptNumber: 1, requestedAt: DateTimeOffset.UtcNow);
+        }
+
+        await using var ctx = NewContext(db);
+        var unknown = new Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction(
+            (Flit.Admin.Domain.Companies.TransitOffices.OtClientRestrictionKind)99, [ClientTenant]);
+        var otRepo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher());
+        var handler = new ListOtRevocationRequestsHandler(
+            otRepo, new ProcedureRevocationRequestRepository(ctx), new FixedRestrictionResolver(unknown));
+
+        var result = await handler.HandleAsync(new ListOtRevocationRequestsQuery(
+            OtTenant, TransitOfficeId: null, Statuses: null, RequestedFrom: null, RequestedTo: null, Skip: null, Take: null),
+            TestContext.Current.CancellationToken);
+
+        result.Total.Should().Be(0);
+        result.Items.Should().BeEmpty();
+    }
+
     // ── Fixtures ───────────────────────────────────────────────────────────────────────────────────
 
     private static ListOtRevocationRequestsHandler Handler(FlitDbContext ctx)

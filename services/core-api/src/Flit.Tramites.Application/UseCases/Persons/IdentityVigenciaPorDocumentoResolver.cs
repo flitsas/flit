@@ -1,6 +1,7 @@
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Identity;
 using Flit.Tramites.Domain.Repositories;
+using Flit.Queries.Domain.Time;
 
 namespace Flit.Tramites.Application.UseCases.Persons;
 
@@ -149,18 +150,33 @@ public sealed class IdentityVigenciaPorDocumentoResolver(IProcedureInstanceRepos
     // documento no cuenta, y tampoco importa el tenant (la validación es de la ficha, no del documento).
 
     /// <summary>Datos de un mandatario para resolver su identidad: su ficha y su documento ACTUAL.</summary>
-    public readonly record struct MandatarioIdentityRef(Guid MandateSignerId, string? DocumentType, string? DocumentNumber);
+    /// <param name="RangeEnd">
+    /// HU #14788 — último día de la vigencia por rango del mandatario cuando su identidad depende de ella (Persona natural que
+    /// firma con validación de identidad); <c>null</c> en vigencia fija o cuando la identidad no vence con el rango.
+    /// </param>
+    public readonly record struct MandatarioIdentityRef(
+        Guid MandateSignerId, string? DocumentType, string? DocumentNumber, DateOnly? RangeEnd = null);
 
     /// <summary>Identidad de UN mandatario (variante de lote con un solo elemento).</summary>
+    public Task<IdentityVigenciaResult> ResolveMandatarioAsync(
+        Guid mandateSignerId,
+        string? documentType,
+        string? documentNumber,
+        DateTimeOffset now,
+        CancellationToken ct = default) =>
+        ResolveMandatarioAsync(mandateSignerId, documentType, documentNumber, now, rangeEnd: null, ct);
+
+    /// <summary>Igual que la anterior, con el fin del rango del mandatario cuando su identidad vence con él (HU #14788).</summary>
     public async Task<IdentityVigenciaResult> ResolveMandatarioAsync(
         Guid mandateSignerId,
         string? documentType,
         string? documentNumber,
         DateTimeOffset now,
+        DateOnly? rangeEnd,
         CancellationToken ct = default)
     {
         var resolved = await ResolveMandatariosAsync(
-            [new MandatarioIdentityRef(mandateSignerId, documentType, documentNumber)], now, ct).ConfigureAwait(false);
+            [new MandatarioIdentityRef(mandateSignerId, documentType, documentNumber, rangeEnd)], now, ct).ConfigureAwait(false);
         return resolved.GetValueOrDefault(mandateSignerId, IdentityVigenciaResult.SinValidacion);
     }
 
@@ -200,24 +216,39 @@ public sealed class IdentityVigenciaPorDocumentoResolver(IProcedureInstanceRepos
             // Más reciente primero (el repositorio ya ordena así); la primera con el documento actual decide.
             var latest = own.FirstOrDefault(r =>
                 DocumentCanonicalNormalization.Normalize(r.DocumentType, r.DocumentNumber) == (tipo, numero));
-            result[signer.MandateSignerId] = ClassifyMandatario(latest, now);
+            result[signer.MandateSignerId] = ClassifyMandatario(latest, now, signer.RangeEnd);
         }
 
         return result;
     }
 
-    private static IdentityVigenciaResult ClassifyMandatario(
-        ProcedureInstanceBiometricValidation? latest, DateTimeOffset now)
+    /// <summary>
+    /// Regla ÚNICA de la identidad del mandatario (HU #13130b + HU #14788). Aprobada ⇒ vale mientras dure la vigencia por rango del
+    /// mandatario: con <paramref name="rangeEnd"/> la identidad llega hasta ese día incluido (hora de Colombia) y desde el día
+    /// siguiente es <see cref="IdentityVigenciaEstados.IdentidadVencida"/>; sin él (vigencia fija) vale sin fecha de fin.
+    /// Se evalúa siempre contra el rango ACTUAL, nunca el de cuando se aprobó. Una validación no aprobada se clasifica como siempre.
+    /// </summary>
+    public static IdentityVigenciaResult ClassifyMandatario(
+        ProcedureInstanceBiometricValidation? latest, DateTimeOffset now, DateOnly? rangeEnd = null)
     {
         if (latest is null)
             return IdentityVigenciaResult.SinValidacion;
 
-        return latest.Status == BiometricEstados.Aprobado
-            ? new IdentityVigenciaResult(
-                IdentityVigenciaEstados.AprobadaVigente, latest.ValidatedAt, null, latest.CertificateHash,
-                latest.SignatureImagePath, latest)
-            : Classify(latest, now);
+        if (latest.Status != BiometricEstados.Aprobado)
+            return Classify(latest, now);
+
+        var validUntil = rangeEnd is { } fin ? FinDelDia(fin) : (DateTimeOffset?)null;
+        var status = rangeEnd is { } ultimo && ColombiaTime.DayOf(now) > ultimo
+            ? IdentityVigenciaEstados.IdentidadVencida
+            : IdentityVigenciaEstados.AprobadaVigente;
+
+        return new IdentityVigenciaResult(
+            status, latest.ValidatedAt, validUntil, latest.CertificateHash, latest.SignatureImagePath, latest);
     }
+
+    /// <summary>Último instante del día indicado en hora de Colombia (23:59:59, -05:00): al formatear en Colombia muestra ese día.</summary>
+    private static DateTimeOffset FinDelDia(DateOnly day) =>
+        new(day.ToDateTime(new TimeOnly(23, 59, 59)), ColombiaTime.Offset);
 
     /// <summary>Clasifica la fila más reciente (o su ausencia) con <see cref="IdentityVigenciaClassifier"/>.</summary>
     private static IdentityVigenciaResult Classify(ProcedureInstanceBiometricValidation? latest, DateTimeOffset now)

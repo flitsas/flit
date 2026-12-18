@@ -82,6 +82,11 @@ export interface OtClientProcedure {
    * Dígito de preferencia de placa (0-9) indicado al radicar sin placa. Guía para el OT.
    */
   platePreferredLastDigit?: string | null;
+  /**
+   * HU #14945 — motivo completo del rechazo. Solo viene con valor si el estado actual es `rechazado` y
+   * se registró motivo; `null` en cualquier otro caso (lista y detalle).
+   */
+  motivoRechazo?: string | null;
   /** HU #14744 — `true` si el gestor decidió el dígito (también «sin preferencia»); `false` = no decidido. */
   platePreferredLastDigitDeclared?: boolean;
   /** HU #14744 — `true` = la placa vino del RUNT (ruta corta): no hay preferencia que mostrar. */

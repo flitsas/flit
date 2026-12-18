@@ -28,6 +28,9 @@ public static class IdentityAuditParaCliente
                     Message = null,
                     ProviderStatus = null,
                     ErrorType = e.ErrorType is null ? null : ErrorProveedorGenerico,
+                    // HU #14937 — el autor es solo del Super Admin; el resultado y la acción sugerida sí viajan.
+                    Autor = null,
+                    AutorId = null,
                 });
                 continue;
             }
@@ -56,6 +59,9 @@ public static class IdentityAuditParaCliente
             DecryptOk: null, ProviderStatus: null, ErrorType: null, Message: null,
             // Bug #14634 — el motivo SÍ viaja (ya es texto seguro, lista cerrada): lo único que se
             // disfraza aquí es que la revisión fue manual, nunca el motivo del rechazo.
-            RejectionReasonLabel: e.RejectionReasonLabel);
+            RejectionReasonLabel: e.RejectionReasonLabel,
+            // HU #14937/#14938 — el resultado y la acción sugerida sobreviven a la traducción de etapas; el autor no.
+            Resultado: e.Resultado,
+            AccionSugerida: e.AccionSugerida);
     }
 }

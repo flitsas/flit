@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api/admin-mandate-signers";
 import type { StatusTone } from "@/components/atom/StatusBadge";
 import { ApiError, ApiValidationError } from "@/lib/api/types";
+import { formatFechaCalendario } from "@/lib/format/date";
 import { modeloDe } from "./mandatario-vigencia";
 
 type Estado = MandateSigner["identityStatus"];
@@ -40,6 +41,11 @@ const POR_ESTADO: Record<Estado, Omit<PresentacionValidacion, "estado">> = {
     tone: "warning",
     detalle: "El enlace venció sin completarse. Reenvía la validación.",
   },
+  identity_expired: {
+    texto: "Identidad vencida",
+    tone: "warning",
+    detalle: "La identidad aprobada ya no está vigente. Amplía el rango de vigencia para que vuelva a contar.",
+  },
   none: {
     texto: "Pendiente de validación",
     tone: "danger",
@@ -47,9 +53,22 @@ const POR_ESTADO: Record<Estado, Omit<PresentacionValidacion, "estado">> = {
   },
 };
 
-export function presentarValidacion(estado: Estado | null | undefined): PresentacionValidacion {
+/**
+ * `validaHasta` (ISO, `identityValidUntil`) personaliza el detalle con la fecha del rango (DD/MM/AAAA,
+ * día de Bogotá): «Válida hasta …» con identidad aprobada y «Venció el …» con identidad vencida.
+ */
+export function presentarValidacion(
+  estado: Estado | null | undefined,
+  validaHasta?: string | null,
+): PresentacionValidacion {
   const e: Estado = estado && estado in POR_ESTADO ? estado : "none";
-  return { estado: e, ...POR_ESTADO[e] };
+  const base = { estado: e, ...POR_ESTADO[e] };
+  const fecha = validaHasta ? formatFechaCalendario(validaHasta, "") : "";
+  if (fecha && e === "valid") return { ...base, detalle: `Válida hasta ${fecha}` };
+  if (fecha && e === "identity_expired") {
+    return { ...base, detalle: `Venció el ${fecha}. Amplía el rango de vigencia para que vuelva a contar.` };
+  }
+  return base;
 }
 
 /** Forma de firma efectiva: un mandatario anterior sin forma y sin baúl se trata como validación de identidad. */
@@ -79,6 +98,7 @@ export function puedeReenviarValidacion(
     requiereValidacionPropia(signer) &&
     signer.isActive &&
     signer.identityStatus !== "valid" &&
+    signer.identityStatus !== "identity_expired" &&
     signer.puedeEditar !== false
   );
 }
@@ -140,7 +160,12 @@ export function mensajeErrorReenvio(error: unknown): string {
         ? "Este mandatario lo configuró el organismo de tránsito: solo el organismo puede reenviar su validación."
         : "No tienes permiso para reenviar la validación.";
     }
-    if (error.status === 409) return "Este mandatario no requiere validación de identidad.";
+    if (error.status === 409) {
+      if (code === "identidad_ya_aprobada") {
+        return "La identidad ya está aprobada. Para que vuelva a contar, amplía el rango de vigencia del mandatario.";
+      }
+      return "Este mandatario no requiere validación de identidad.";
+    }
     if (error.status === 422) return "Falta el correo del mandatario. Edítalo, guarda y vuelve a reenviar.";
     if (error.status === 502) return "No pudimos enviar el enlace. Intenta de nuevo en unos minutos.";
     if (error.status === 404) return "El mandatario ya no existe. Actualiza la lista.";

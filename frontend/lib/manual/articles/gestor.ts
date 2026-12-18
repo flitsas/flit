@@ -341,6 +341,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
     audience: "Gestor",
     sectionId: "gestor",
     keywords: [
+      "observaciones del fur",
+      "observación entregado",
       "seguimiento",
       "estados",
       "borrador",
@@ -389,6 +391,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "«Exportar» genera un Excel con TODAS las filas que cumplen los filtros actuales, no solo las de pantalla.",
           "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
           "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
+          "Desde «Columnas» también puedes activar «Motivo del rechazo». En los trámites rechazados muestra el motivo que escribió el organismo, en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro. En los demás estados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel.",
         ],
       },
       {
@@ -402,7 +405,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Preparado: datos completos, listo para radicar. Si el organismo recibe por Quipux, también es el estado mientras el trámite espera en cola a que Quipux confirme la radicación.",
           "Preasignación (solo matrícula inicial en ruta larga): radicado sin placa; el organismo debe asignarla. Aún no está en su cola de decisión.",
           "Asignado: el organismo ya asignó la placa. Te toca gestionar SOAT e impuestos y pulsar «Enviar al OT» (acción de la fila).",
-          "Entregado: en revisión del organismo de tránsito.",
+          "Entregado: en revisión del organismo de tránsito. En el detalle puedes escribir o corregir las «Observaciones del FUR» (hasta 2.000 caracteres): al pulsar «Guardar observación» el FUR se vuelve a generar con ese texto y la línea de tiempo registra «Observación del FUR actualizada» con quién la hizo y cuándo. En los demás estados la observación solo se lee.",
           "En subsanación: el organismo pide correcciones; corrige lo indicado desde el detalle y reenvía.",
           "Aprobado: decisión final favorable. Solo el Administrador de la compañía puede pedir revocatoria dentro de la ventana permitida.",
           "Rechazado: decisión desfavorable; revisa el motivo en el detalle. El distintivo «Rechazado preasignación» indica que el organismo rechazó antes de asignar la placa.",
@@ -647,9 +650,15 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "vencer validacion",
       "repetir validacion",
       "quitar vigencia",
+      "historial y tracking",
+      "tracking de identidad",
+      "identidad rechazada",
+      "motivo de rechazo",
+      "intentos con este enlace",
+      "quien reenvio",
     ],
     summary:
-      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, desatascar una validación y quién puede vencer una identidad aprobada.",
+      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, leer el historial de cada validación, desatascar una validación y quién puede vencer una identidad aprobada.",
     blocks: [
       {
         id: "que-es",
@@ -694,8 +703,32 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         ],
       },
       {
+        id: "historial",
+        title: "4. Leer el historial de la validación",
+        paragraphs: [
+          "Al abrir una fila, el panel «Historial y tracking de identidad» cuenta lo que pasó con la validación, del evento más reciente al más antiguo.",
+        ],
+        bullets: [
+          "«Identidad aprobada» (en verde) o «Identidad rechazada» (en rojo) es el resultado real. Un rechazo nunca se presenta como una validación completada.",
+          "«Intento rechazado» (en naranja) es un intento fallido que todavía no es definitivo: la persona puede volver a intentarlo con el mismo enlace.",
+          "Si hay rechazo, verás el motivo destacado y debajo una acción sugerida, por ejemplo «Pide alejar la cámara y encuadrar el rostro completo». Si no hay una acción específica, el panel sugiere enviar un enlace nuevo.",
+          "Junto a la hora de cada resultado se indica cuánto tiempo pasó desde el envío o reenvío anterior, por ejemplo «20 minutos después del envío anterior».",
+          "«Pidió una nueva validación» indica que la persona misma solicitó empezar de nuevo; aparece separado de los reenvíos que hace un usuario.",
+          "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente. No se confunde con los envíos: la lista muestra «2 de 3 envíos», que son las veces que se mandó el enlace.",
+          "Cuando se agotan los intentos de una ronda, el historial lo muestra como «Identidad rechazada», con su motivo y la acción sugerida.",
+          "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
+          "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "El equipo FLIT (Super Admin) ve además quién reenvió cada enlace («Reenviado por …»). Los reenvíos hechos antes de esta mejora no guardaron el autor, así que aparecen sin nombre.",
+          },
+        ],
+      },
+      {
         id: "red",
-        title: "4. Si tu compañía es cabeza de red",
+        title: "5. Si tu compañía es cabeza de red",
         paragraphs: [
           "Con el selector de alcance en «Toda la red» o sobre un cliente puntual, ves también las validaciones de tus hijas: esas filas quedan en solo lectura (puedes abrir el detalle, pero no reenviar, editar ni reintentar desde ahí). Crear una prevalidación nueva solo aplica sobre tu propia compañía.",
         ],
@@ -934,6 +967,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
     audience: "Gestor",
     sectionId: "gestor",
     keywords: [
+      "corregir rol invitación",
+      "invitación pendiente rol",
       "usuarios",
       "invitar usuario",
       "invitacion",
@@ -982,6 +1017,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "2. Invitar un usuario",
         paragraphs: [
           "En la pestaña Usuarios, «Invitar usuario»: nombre, correo, perfil y roles que aplican a tu compañía. La persona recibe un enlace de activación por correo; hasta que lo use, la fila queda en «Onboarding» y puedes reenviar o cancelar la invitación.",
+          "Si invitaste a alguien con el rol equivocado, en «Acciones» de su fila pendiente elige «Corregir rol», marca el rol correcto y guarda. La invitación sigue pendiente y el correo que ya le llegó sigue sirviendo: no hace falta reenviarlo.",
         ],
       },
       {
@@ -1042,7 +1078,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "1. Pulsa «Nuevo rol». El editor es una sola lista: «Datos del rol», «Módulos» y «Tipos de servicio».",
           "2. En «Datos del rol» escribe el nombre y, si quieres, una descripción.",
           "3. En «Módulos» y «Tipos de servicio» marca los permisos del rol. La lista solo muestra los que tú tienes y que están habilitados para tu compañía; los permisos de plataforma (como los banners) no se pueden dar. En «Trámites: Matrículas», «Traspasos» y «Otros trámites» cada tipo de servicio tiene «Ver» y «Crear»: «Crear» solo se habilita si «Ver» está marcado y, al quitar «Ver», también se quita «Crear».",
-          "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después, abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos».",
+          "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después (nombre, descripción o permisos, que se guardan juntos), abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos».",
         ],
         callouts: [
           {

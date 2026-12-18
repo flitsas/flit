@@ -108,6 +108,25 @@ describe('hitosDeIdentidad', () => {
     evento('webhook_applied', '2026-08-27T11:51:01Z', { outcome: 'aprobado' }),
   ];
 
+  it('las rondas de reemisión aparecen en el historial con su mensaje', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', message: 'Ronda 1 cerrada en rechazo: el enlace usó 3 de 3 intentos.' }),
+      evento('ronda_reemitida', '2026-08-27T11:51:06Z', { outcome: 'ok', message: 'Ronda 2 abierta: enlace nuevo con 0 de 3 intentos.' }),
+    ]);
+    const titulos = hitos.map((h) => h.titulo);
+    expect(titulos).toContain('Ronda cerrada en rechazo');
+    expect(titulos).toContain('Se abrió una ronda nueva con enlace nuevo');
+    expect(hitos.find((h) => h.titulo === 'Ronda cerrada en rechazo')?.detalle).toContain('3 de 3 intentos');
+  });
+
+  it('la consulta de Kyverum solo aparece cuando cierra la validación', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('reconcile', '2026-08-27T11:50:00Z', { outcome: 'pendiente' }),
+      evento('reconcile', '2026-08-27T11:51:00Z', { outcome: 'aprobado' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad aprobada']);
+  });
+
   it('cada hito nombra a la persona, no a una etapa del sistema', () => {
     const hitos = hitosDeIdentidad(validacion(), eventos);
     expect(hitos.map((h) => h.titulo)).toContain('Laura completó la validación');
@@ -334,11 +353,29 @@ describe('flujo manual', () => {
     expect(hitos[2].tono).toBe('alerta');
   });
 
-  it('con revisor: «Revisado por nombre (correo, rol)» aparte del motivo', () => {
-    const v = validacion({ provider: 'manual', status: 'rechazado', rejectionReason: 'Firma ilegible' });
+  it('Bug #14634 — un rechazo manual YA reintentado conserva su motivo en el hito histórico', () => {
+    // La validación VIGENTE ya se volvió a capturar y se aprobó: rejectionReason quedó en null (lo
+    // borra RegistrarCapturaManual). El motivo de ESE rechazo puntual debe salir del propio evento
+    // (rejectionReasonLabel), fijo en la bitácora, no de v.rejectionReason.
+    const v = validacion({ provider: 'manual', status: 'aprobado', rejectionReason: null });
     const hitos = hitosDeIdentidad(v, [
       evento('manual_rechazado', '2026-08-27T12:00:00Z', {
         outcome: 'rechazado',
+        rejectionReasonLabel: 'Documento ilegible o incompleto',
+      }),
+      evento('manual_aprobado', '2026-08-27T12:10:00Z', { outcome: 'aprobado' }),
+    ]);
+
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo?.detalle).toBe('Documento ilegible o incompleto');
+  });
+
+  it('con revisor: «Revisado por nombre (correo, rol)» aparte del motivo', () => {
+    const v = validacion({ provider: 'manual', status: 'rechazado' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
+        outcome: 'rechazado',
+        rejectionReasonLabel: 'Firma ilegible',
         revisor: { name: 'Ana Pérez', email: 'ana@flit.co', role: 'Super Admin' },
       }),
       evento('manual_aprobado', '2026-08-27T12:10:00Z', {
@@ -375,22 +412,5 @@ describe('flujo manual', () => {
       }),
     ]);
     for (const h of hitos) expect(h.revisadoPor).toBeUndefined();
-  });
-
-  it('Bug #14634 — un rechazo manual YA reintentado conserva su motivo en el hito histórico', () => {
-    // La validación VIGENTE ya se volvió a capturar y se aprobó: rejectionReason quedó en null (lo
-    // borra RegistrarCapturaManual). El motivo de ESE rechazo puntual debe salir del propio evento
-    // (rejectionReasonLabel), fijo en la bitácora, no de v.rejectionReason.
-    const v = validacion({ provider: 'manual', status: 'aprobado', rejectionReason: null });
-    const hitos = hitosDeIdentidad(v, [
-      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
-        outcome: 'rechazado',
-        rejectionReasonLabel: 'Documento ilegible o incompleto',
-      }),
-      evento('manual_aprobado', '2026-08-27T12:10:00Z', { outcome: 'aprobado' }),
-    ]);
-
-    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
-    expect(rechazo?.detalle).toBe('Documento ilegible o incompleto');
   });
 });

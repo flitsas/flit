@@ -1,6 +1,6 @@
 'use client';
 
-import { CHIP_EMBUDO_CLS, EMBUDO_CLS } from '@flit/ui/ChipsFiltro';
+import { CHIP_EMBUDO_CLS } from '@flit/ui/ChipsFiltro';
 import { cn } from '@flit/ui/cn';
 
 /**
@@ -31,7 +31,10 @@ export interface FranjaItem {
  * con una columna por estado —el disco del estado arriba, el nombre y la cifra— y la elegida en --kit-hover con aro azul.
  * En celular se desliza en horizontal. Mismos botones, nombres accesibles y filtro de siempre; solo cambia el aspecto.
  */
-const FRANJA_CLS = EMBUDO_CLS;
+// Épica #14416: en celular, dos columnas que caben (sin carrusel horizontal); desde sm, la franja del kit.
+const FRANJA_CLS =
+  "grid grid-cols-2 gap-1 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-2 " +
+  "sm:grid-cols-[repeat(auto-fit,minmax(92px,1fr))] sm:rounded-[26px]";
 
 /** El chip del embudo en columna normal: aquí el DOM ya va en el orden visual (disco, nombre, cifra). */
 const BALDOSA_CLS = cn(CHIP_EMBUDO_CLS, 'flex-col justify-start');

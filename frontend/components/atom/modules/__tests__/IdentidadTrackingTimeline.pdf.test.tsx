@@ -66,3 +66,27 @@ describe('IdentidadTrackingTimeline — PDF', () => {
     expect(boton()).toBeNull();
   });
 });
+
+describe('IdentidadTrackingTimeline — lectura (Feature #14936)', () => {
+  const ev = (stage: string, occurredAt: string, extra: Record<string, unknown> = {}) => ({ ...evento, stage, occurredAt, ...extra });
+
+  it('envío 10:12, rechazo 10:32, reenvío 10:42: «20 minutos después del envío anterior», sin «completó», en orden descendente', async () => {
+    mocks.audit.mockResolvedValue({
+      validationId: 'val-1',
+      events: [
+        ev('send', '2026-07-20T10:12:00Z'),
+        ev('webhook_received', '2026-07-20T10:32:00Z', { outcome: 'received' }),
+        ev('webhook_applied', '2026-07-20T10:32:01Z', { outcome: 'rechazado', rejectionReasonLabel: 'Foto borrosa' }),
+        ev('resend', '2026-07-20T10:42:00Z'),
+      ],
+    });
+    render(<IdentidadTrackingTimeline validation={validation} />);
+    expect(await screen.findByText('Identidad rechazada')).toBeInTheDocument();
+    expect(screen.queryByText(/completó/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/20 minutos después del envío anterior/)).toBeInTheDocument();
+    expect(screen.getByText('Foto borrosa')).toBeInTheDocument();
+    expect(screen.getByText('Se puede enviar un enlace nuevo.')).toBeInTheDocument();
+    const titulos = screen.getAllByRole('listitem').map((li) => li.querySelector('p')?.textContent);
+    expect(titulos).toEqual(['Se reenvió el enlace', 'Identidad rechazada', 'Se envió el enlace']);
+  });
+});

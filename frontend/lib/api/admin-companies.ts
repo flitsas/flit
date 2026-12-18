@@ -399,6 +399,17 @@ export function setChildCompanyStatus(
   });
 }
 
+/** HU #14954 — POST /{headTenantId}/children/status/bulk: desactiva varias hijas de forma atómica. */
+export function deactivateChildCompaniesBulk(
+  headTenantId: string,
+  childTenantIds: string[],
+): Promise<CompanyListItem[]> {
+  return apiFetch<CompanyListItem[]>(`${base}/${headTenantId}/children/status/bulk`, {
+    method: "POST",
+    body: { childTenantIds, estadoActivo: false },
+  });
+}
+
 /** PUT /{tenantId}/parent — SuperAdmin vincula un cliente existente a una cabeza. */
 export function linkCompanyToParent(
   childTenantId: string,

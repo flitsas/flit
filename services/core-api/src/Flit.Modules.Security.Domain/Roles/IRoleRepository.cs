@@ -47,6 +47,13 @@ public interface IRoleRepository
     /// <summary>Cambia nombre y descripción de un rol propio del tenant.</summary>
     Task UpdateDetailsAsync(Guid roleId, string name, string? description, CancellationToken ct);
 
+    /// <summary>
+    /// HU #14957: guarda nombre/descripción Y permisos del rol en UNA transacción (todo o nada). Con
+    /// <paramref name="name"/> <c>null</c> no se toca el detalle (solo permisos).
+    /// </summary>
+    Task SaveDetailsAndPermissionsAsync(
+        Guid roleId, string? name, string? description, IReadOnlyList<Guid> permissionIds, CancellationToken ct);
+
     /// <summary>Slug y producto de cada permiso pedido (los que no existen, no vuelven).</summary>
     Task<IReadOnlyList<PermissionInfo>> GetPermissionInfosAsync(IReadOnlyList<Guid> permissionIds, CancellationToken ct);
 

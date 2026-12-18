@@ -28,6 +28,8 @@ public static class AdminPlateRangesEndpoints
         var group = app
             .MapGroup("/api/v1/admin/plate-ranges")
             .RequireAuthorization(AdminAuthorization.OtModulePolicy)
+            // HU #14966 (A5): trámite de un cliente fuera del alcance del usuario OT -> 403 OT_PROCEDURE_OUT_OF_SCOPE.
+            .AddEndpointFilter<OtProcedureOutOfScopeFilter>()
             .WithTags("Admin · Preasignación de placa");
 
         // HU #12849 — consola de rangos retirada: 410 Gone, nunca 200 ni 404.

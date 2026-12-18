@@ -81,7 +81,7 @@ export function IdentidadLecturaHumana({
     // `reintento` no lo usa `cargar`: es lo que vuelve a disparar ESTE efecto al pulsar el botón.
   }, [cargar, reintento]);
 
-  const estado = estadoDeIdentidad(validation);
+  const estado = estadoDeIdentidad(validation, new Date(), eventos);
   const hitos = hitosDeIdentidad(validation, eventos);
 
   return (
@@ -216,7 +216,26 @@ export function Hito({ hito, vigente }: { hito: HitoIdentidad; vigente: boolean 
       />
       <p className="text-xs font-semibold text-flit-primary dark:text-white">{hito.titulo}</p>
       {hito.detalle ? (
-        <p className="mt-0.5 text-xs text-flit-primary/70 dark:text-white/60">{hito.detalle}</p>
+        <p
+          className={
+            hito.destacado
+              ? 'mt-0.5 break-words text-xs font-semibold text-flit-primary dark:text-white'
+              : 'mt-0.5 break-words text-xs text-flit-primary/70 dark:text-white/60'
+          }
+        >
+          {hito.detalle}
+        </p>
+      ) : null}
+      {hito.accion ? (
+        <p
+          className="mt-1 break-words rounded-lg px-2.5 py-1.5 text-xs"
+          style={{ background: 'var(--di-warning-soft)', color: 'var(--di-warning)' }}
+        >
+          {hito.accion}
+        </p>
+      ) : null}
+      {hito.reenviadoPor ? (
+        <p className="mt-0.5 text-xs text-flit-primary/70 dark:text-white/60">{hito.reenviadoPor}</p>
       ) : null}
       {hito.activadoPor ? (
         <p className="mt-0.5 text-xs text-flit-primary/70 dark:text-white/60">{hito.activadoPor}</p>
@@ -226,6 +245,7 @@ export function Hito({ hito, vigente }: { hito: HitoIdentidad; vigente: boolean 
       ) : null}
       <p className="mt-0.5 font-mono text-[11px] text-flit-primary/50 dark:text-white/40">
         {fecha(hito.cuando)}
+        {hito.despuesDe ? ` · ${hito.despuesDe}` : ''}
       </p>
     </li>
   );

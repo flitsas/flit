@@ -290,7 +290,7 @@ export function DescargaMasivaConfirmModal<TFiltro>({
                           checked={marcado}
                           disabled={creando}
                           onChange={() => setTipoDocumento(valor)}
-                          className="h-4 w-4 accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1"
+                          className="h-4 w-4 max-lg:h-6 max-lg:w-6 accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1"
                         />
                         {etiqueta}
                       </label>

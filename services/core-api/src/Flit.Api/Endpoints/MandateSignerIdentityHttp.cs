@@ -11,6 +11,7 @@ namespace Flit.Api.Endpoints;
 ///        validación quedó encolada para reintento.</item>
 ///   <item>404 — no existe, está eliminado o no es de ese organismo/compañía.</item>
 ///   <item>409 <c>{ code: "mandatario_no_requiere_validacion" }</c> — Persona jurídica, Formato en blanco o forma de firma baúl.</item>
+///   <item>409 <c>{ code: "identidad_ya_aprobada" }</c> — la identidad ya está aprobada (vigente o vencida por el rango); ampliar el rango.</item>
 ///   <item>422 <c>{ errors: [{ field: "email", ... }] }</c> — la ficha no tiene correo (obligatorio con biometría).</item>
 ///   <item>502 <c>{ code: "proveedor_error" }</c> — el proveedor rechazó el envío de forma definitiva.</item>
 /// </list>
@@ -18,6 +19,12 @@ namespace Flit.Api.Endpoints;
 internal static class MandateSignerIdentityHttp
 {
     public const string NoRequiereValidacionCode = "mandatario_no_requiere_validacion";
+
+    /// <summary>HU #14788 — la identidad ya está aprobada (vigente o vencida por el rango): no se reenvía.</summary>
+    public const string IdentidadYaAprobadaCode = "identidad_ya_aprobada";
+
+    public const string IdentidadYaAprobadaDetail =
+        "La identidad ya está aprobada. Para que vuelva a contar, amplía el rango de vigencia del mandatario.";
 
     public static IResult ToResult(ResendMandateSignerIdentityResult result, Guid mandateSignerId) =>
         result.Outcome switch
@@ -35,6 +42,10 @@ internal static class MandateSignerIdentityHttp
                         code = NoRequiereValidacionCode,
                         error = "Solo la Persona natural con forma de firma validación de identidad requiere validación.",
                     },
+                    statusCode: StatusCodes.Status409Conflict),
+            ResendMandateSignerIdentityOutcome.IdentidadYaAprobada =>
+                Results.Json(
+                    new { code = IdentidadYaAprobadaCode, error = IdentidadYaAprobadaDetail, detail = IdentidadYaAprobadaDetail },
                     statusCode: StatusCodes.Status409Conflict),
             ResendMandateSignerIdentityOutcome.CorreoRequerido =>
                 Results.Json(

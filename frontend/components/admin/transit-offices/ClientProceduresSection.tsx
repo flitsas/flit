@@ -59,13 +59,14 @@ import {
 import { AvisoMaestroRadicado } from "@/components/shared/AvisoMaestroRadicado";
 import { esDocumentoDefinitivo } from "@/lib/tramites/consolidado-entrega";
 import {
-  NOMBRE_GENERICO_CONSOLIDADO,
+  nombreConsolidadoRespaldo,
   conservarCamposConsolidadoOt,
   esEntregaRadicadaFija,
   mensajeEntregaOtFallida,
   resolverFuenteMaestroOt,
 } from "@/lib/tramites/consolidado-entrega-ot";
 import { Icono } from "@flit/ui/Icono";
+import { LtPdfDropzone } from "./LtPdfDropzone";
 import { ClientProceduresTable } from "./ClientProceduresTable";
 import { useColumnWidths } from "@/components/atom/ColumnResizeHandle";
 import {
@@ -122,6 +123,7 @@ import { estadoPlacaOt, grupoPlacaPideDigito, resolverGrupoPlaca } from "@/lib/t
 import { PlacaOtField } from "./PlacaOtField";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 // Bug #13055 — tamaño inicial; el usuario lo cambia con «Filas por página».
 
@@ -429,9 +431,9 @@ function LtOcrPanel({
       {campos.length > 0 && (
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
           {campos.map((c) => (
-            <div key={c.clave} className="flex items-baseline gap-1 text-[11px]">
+            <div key={c.clave} className="flex min-w-0 items-baseline gap-1 text-[11px]">
               <dt className="shrink-0 opacity-60">{c.label}:</dt>
-              <dd className="font-medium">{c.valor}</dd>
+              <dd className="min-w-0 break-words font-medium">{c.valor}</dd>
             </div>
           ))}
         </dl>
@@ -441,6 +443,14 @@ function LtOcrPanel({
       </p>
     </div>
   );
+}
+
+/** HU #14948 — el backend rechaza lo que no es PDF con 400 `invalid_mime`; se muestra su mensaje. */
+function mensajeInvalidMime(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 400) return null;
+  const body = err.body as { error?: string; message?: string } | undefined;
+  if (body?.error !== "invalid_mime") return null;
+  return body.message?.trim() || "La Licencia de Tránsito debe ser un archivo PDF.";
 }
 
 const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key);
@@ -605,6 +615,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     }
   }, []);
   const [ltTarget, setLtTarget] = useState<OtClientProcedure | null>(null);
+  useBloqueoScroll(
+    Boolean(
+      approveTarget ||
+        mandatarioTarget ||
+        assignTarget ||
+        revokeTarget ||
+        decideRevocationTarget ||
+        updatePlateTarget ||
+        rejectTarget ||
+        ltTarget,
+    ),
+  );
   const [consolidadoActingId, setConsolidadoActingId] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [profile, setProfile] = useState<OtProfile | null>(null);
@@ -1149,7 +1171,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // peor que no mostrar nada.
           const analizado = ltOcr?.fase === "listo" ? ltOcr.data : null;
           await adjuntarOtLicenciaTransito(target.id, ltFile, scope, analizado);
-        } catch {
+        } catch (errAdjunto) {
           // La aprobación YA quedó firme; solo falló el adjunto. Se puede reintentar con la
           // acción dedicada de Licencia de Tránsito.
           setApproveTarget(null);
@@ -1157,7 +1179,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           setLtFile(null);
           setLtOcr(null);
           show(
-            "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
+            mensajeInvalidMime(errAdjunto)
+              ? `Trámite aprobado, pero no se adjuntó la Licencia de Tránsito. ${mensajeInvalidMime(errAdjunto)}`
+              : "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
             "error",
           );
           return;
@@ -1437,8 +1461,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setLtOcr(null);
       // El veredicto ya se mostró en la modal antes de confirmar; aquí solo se acusa recibo.
       show("Licencia de Tránsito adjuntada.", "success");
-    } catch {
-      show("No se pudo adjuntar la Licencia de Tránsito.", "error");
+    } catch (err) {
+      show(mensajeInvalidMime(err) ?? "No se pudo adjuntar la Licencia de Tránsito.", "error");
     } finally {
       setActing(false);
     }
@@ -1490,7 +1514,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       if (!isReadOnly) {
         const res = await generarOtConsolidadoMaestro(row.id, scope, force);
         attId = res.document.attachmentId;
-        filename = res.document.filename;
+        filename =
+          res.document.filename ||
+          nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         if (res.regenerado) show("Consolidado generado.", "success");
         fallo = detectarFalloRegeneracion(res);
       } else {
@@ -1501,7 +1527,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         radicadoEn = fuente.radicadoEn;
         if (fuente.via === "adjunto_radicado") {
           attId = fuente.attachmentId;
-          filename = NOMBRE_GENERICO_CONSOLIDADO;
+          filename = nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         } else {
           // HU #12787 (AC1/AC3) — en modo QX read-only el maestro se pide a la ruta de entrega OT (no
           // al adjunto de `GET …/documents`, que puede estar desactualizado). La entrega reconstruye
@@ -1514,7 +1540,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             return;
           }
           attId = res.document.attachmentId;
-          filename = res.document.filename;
+          filename =
+            res.document.filename ||
+            nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
           definitivo = esDocumentoDefinitivo(res);
           // `modo: "radicado_fijo"`: el backend sirvió el maestro radicado tal cual ⇒ versión radicada.
           if (esEntregaRadicadaFija(res)) radicadoEn = radicadoEn ?? (row.quipuxRadicadoEn?.trim() || null);
@@ -1522,7 +1550,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallo = radicadoEn || esEntregaRadicadaFija(res) ? null : detectarFalloRegeneracion(res);
         }
       }
-      const { url } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      const { url, filename: nombreServidor } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      // Bug #14912 — el nombre del servidor (preview-url) completa el caso sin nombre de la entrega.
+      if (nombreServidor) filename = nombreServidor;
       // El file-manager sirve el objeto como binary/octet-stream: re-empaquetamos como Blob con el
       // mimetype real para forzar el render inline (S3 permite CORS GET).
       const blob = await fetch(url).then((r) => {
@@ -1906,24 +1936,23 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Confirmar aprobación"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="check" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>¿Aprobar este trámite?</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{approveTarget.referenceNumber}</p>
-            <label className="mt-4 block text-xs font-semibold text-foreground">
-              Licencia de Tránsito (LT) — opcional
-              <input
-                type="file"
-                accept="application/pdf,image/jpeg,image/png,image/webp"
-                aria-label="Licencia de Tránsito (LT)"
-                className={`mt-1 ${OT_INPUT_CLS}`}
-                onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
+            <div className="mt-4 text-xs font-semibold text-foreground">
+              <p className="mb-1">Licencia de Tránsito (LT) — opcional</p>
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Licencia de Tránsito (LT)"
               />
               <span className="mt-1 block text-[11px] font-normal opacity-60">
                 Se adjunta al expediente del trámite y entra al consolidado al generarlo o regenerarlo.
               </span>
-            </label>
+            </div>
             <LtOcrPanel estado={ltOcr} tramite={approveTarget} />
             <div className="mt-5 flex gap-3">
               <button
@@ -1965,7 +1994,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Elegir mandatario del mandato"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="firma" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Elige el mandatario que firma</h2>
             </FranjaDialogo>
@@ -2042,7 +2071,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Asignar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="placa" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Asignar placa al trámite</h2>
             </FranjaDialogo>
@@ -2103,7 +2132,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Liberar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="devolucion" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Liberar placa</h2>
             </FranjaDialogo>
@@ -2136,7 +2165,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Decidir revocatoria"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="mazo" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Decidir revocatoria</h2>
             </FranjaDialogo>
@@ -2290,7 +2319,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Actualizar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="lapiz" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Corregir placa</h2>
             </FranjaDialogo>
@@ -2334,7 +2363,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Rechazar trámite"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="alerta" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Motivo del rechazo</h2>
             </FranjaDialogo>
@@ -2412,18 +2441,19 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Adjuntar Licencia de Tránsito"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="archivo-subir" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Adjuntar Licencia de Tránsito (LT)</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{ltTarget.referenceNumber}</p>
-            <input
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              aria-label="Archivo de la Licencia de Tránsito"
-              className={`mt-4 ${OT_INPUT_CLS}`}
-              onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
-            />
+            <div className="mt-4">
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Archivo de la Licencia de Tránsito"
+              />
+            </div>
             <p className="mt-1 text-[11px] opacity-60">
               Reemplaza la LT previa si existe; regenera el consolidado para incluirla.
             </p>
@@ -2493,6 +2523,10 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         loading={preview.loading}
         error={preview.error}
         onDownload={preview.download ? () => void handlePreviewDownload() : undefined}
+        // Bug #14912 — el visor abre otra pestaña (el navegador guardaría el PDF con un GUID): el
+        // aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
+        descargaEnAviso
+        nombreArchivo={preview.download?.filename ?? null}
         notice={
           preview.radicadoEn || preview.definitivo || preview.fallo ? (
             <div className="space-y-2">

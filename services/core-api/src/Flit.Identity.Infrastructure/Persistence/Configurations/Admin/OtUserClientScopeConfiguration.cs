@@ -17,7 +17,7 @@ internal sealed class OtUserClientScopeConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.TenantId).IsRequired();
         builder.Property(x => x.UserId).IsRequired();
         builder.Property(x => x.TransitOfficeId).IsRequired();
-        builder.Property(x => x.Mode).IsRequired().HasMaxLength(12).HasDefaultValue(OtUserClientScopeModes.Todos);
+        builder.Property(x => x.Mode).IsRequired().HasMaxLength(24).HasDefaultValue(OtUserClientScopeModes.Todos);
         builder.Property(x => x.CreatedAt).IsRequired().HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).IsRequired().HasDefaultValueSql("now()");
         // row_version lo incrementa el trigger trg_row_version; EF no lo escribe.
@@ -26,6 +26,8 @@ internal sealed class OtUserClientScopeConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => new { x.UserId, x.TransitOfficeId }).IsUnique().HasDatabaseName("uq_ot_user_client_scopes_user_office");
         builder.HasIndex(x => x.TenantId).HasDatabaseName("ix_ot_user_client_scopes_tenant_id");
         builder.HasIndex(x => x.TransitOfficeId).HasDatabaseName("ix_ot_user_client_scopes_transit_office_id");
+        // DDL 216 crea además ix_ot_user_client_scopes_office_especificos (parcial, INCLUDE user_id): solo en SQL, porque EF no
+        // admite dos índices sobre las mismas propiedades y fundiría este con el de arriba.
 
         // Relación EF (la FK ya existe en el DDL 197): sin ella EF no sabe ordenar el INSERT del alcance después del alta del usuario
         // cuando ambos se guardan en el mismo SaveChanges (activación de una cuenta invitada con alcance).
@@ -66,5 +68,18 @@ internal sealed class OtInvitationClientScopeClientConfiguration : IEntityTypeCo
         builder.Property(x => x.CreatedAt).IsRequired().HasDefaultValueSql("now()");
 
         builder.HasIndex(x => x.ClientTenantId).HasDatabaseName("ix_ot_invitation_client_scope_clients_client_tenant_id");
+    }
+}
+
+internal sealed class OtInvitationClientScopeConfiguration : IEntityTypeConfiguration<OtInvitationClientScopeEntity>
+{
+    public void Configure(EntityTypeBuilder<OtInvitationClientScopeEntity> builder)
+    {
+        builder.ToTable("ot_invitation_client_scopes", SchemaNames.Admin);
+
+        builder.HasKey(x => x.InvitationId).HasName("pk_ot_invitation_client_scopes");
+        builder.Property(x => x.InvitationId).ValueGeneratedNever();
+        builder.Property(x => x.Mode).IsRequired().HasMaxLength(24);
+        builder.Property(x => x.CreatedAt).IsRequired().HasDefaultValueSql("now()");
     }
 }

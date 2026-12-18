@@ -88,6 +88,7 @@ public static class Program
         // Datos: el contexto de identidad (sin migraciones) y el anillo de Data Protection compartido con core-api.
         services.AddDbContext<IdentityDbContext>(options => NpgsqlConventions.Apply(options, connectionString));
         services.AddScoped<IIdentityDb>(sp => sp.GetRequiredService<IdentityDbContext>());
+        services.AddScoped<IOtClientScopeDb>(sp => sp.GetRequiredService<IdentityDbContext>());
         services.AddFlitDataProtection<IdentityDbContext>();
 
         // Infraestructura compartida: login, llaves, correo, auditoría, Marca Blanca y productos.
@@ -108,7 +109,7 @@ public static class Program
 
         // Tokens: los mismos que valida core-api, y el servidor OIDC del hub.
         services.AddFlitTokenValidation(configuration, environment);
-        services.AddFlitSessionExpiredResponses();
+        services.AddFlitSessionExpiredResponses(checkSessionCutoff: true); // HU #14826: corte por permisos (ADR-0097 A1)
         services.AddAuthorizationBuilder()
             .AddPolicy(AdminAuthorization.SuperAdminPolicy, policy => policy.RequireSuperAdmin());
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, PlatformForbiddenResultHandler>();

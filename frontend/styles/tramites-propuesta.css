@@ -98,6 +98,25 @@
   .di-tabla-tarjetas tbody > tr > td:first-of-type { grid-column: 1; grid-row: 1; }
 }
 
+/* ── Bandeja de trámites: tarjetas también en tableta (641–1023 px). Solo la tabla que añade
+   `di-tabla-tarjetas--tableta`; el resto de tablas conserva el corte de 640 px. Mismas reglas. ── */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .di-tabla-tarjetas--tableta { min-width: 0 !important; table-layout: auto !important; border-spacing: 0 12px !important; }
+  .di-tabla-tarjetas--tableta colgroup { display: none; }
+  .di-tabla-tarjetas--tableta thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .di-tabla-tarjetas--tableta, .di-tabla-tarjetas--tableta tbody { display: block; width: 100%; }
+  .di-tabla-tarjetas--tableta tbody > tr {
+    display: grid; grid-template-columns: 1fr auto; gap: 10px 12px; margin-bottom: 12px; padding: 14px 16px;
+    border: 1px solid var(--di-border); border-radius: 20px; box-shadow: var(--shadow-card);
+  }
+  .di-tabla-tarjetas--tableta tbody > tr > td { display: block; padding: 0 !important; border: 0 !important; border-radius: 0 !important; grid-column: 1 / -1; }
+  .di-tabla-tarjetas--tableta tbody > tr > td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 2px;
+    font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--di-text-tertiary);
+  }
+  .di-tabla-tarjetas--tableta tbody > tr > td:last-of-type { grid-column: 2; grid-row: 1; align-self: start; }
+  .di-tabla-tarjetas--tableta tbody > tr > td:first-of-type { grid-column: 1; grid-row: 1; }
+}
 /* ===================== Manual UI Kit 2026 (propuesta-2) ===================== */
 .di-antetitulo { font-weight: 500; letter-spacing: 0.04em; color: var(--di-text-tertiary); }
 .di-placa-vacia { border-radius: 8px; border: 1px dashed var(--kit-linea); background: var(--kit-hover); }

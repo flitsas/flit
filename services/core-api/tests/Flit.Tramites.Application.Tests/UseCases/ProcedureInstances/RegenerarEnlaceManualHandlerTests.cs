@@ -54,7 +54,7 @@ public sealed class RegenerarEnlaceManualHandlerTests
     }
 
     [Fact]
-    public async Task AC3_Regenera_ConTokenNuevoDe24h_YElViejoDejaDeEncontrarsePorHash()
+    public async Task AC3_Regenera_ConTokenNuevoDe30Dias_YElViejoDejaDeEncontrarsePorHash()
     {
         var v = Fila();
         var hashViejo = v.TokenHash;

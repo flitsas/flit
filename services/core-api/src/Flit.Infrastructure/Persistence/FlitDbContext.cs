@@ -19,7 +19,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Flit.Infrastructure.Persistence;
 
 public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
-    : DbContext(options), IDataProtectionKeyContext, IIdentityDb
+    : DbContext(options), IDataProtectionKeyContext, IIdentityDb, IOtClientScopeDb
 {
     // Epic #13217 (HU #13231): en core-api, los repositorios de identidad usan este mismo contexto vía IIdentityDb.
     DbSet<Entities.Admin.NotificationDeliveryLogEntity> IIdentityDb.NotificationDeliveryLogs => NotificationDeliveryLogs;
@@ -50,6 +50,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
 
     public DbSet<UserTempSuspension> UserTempSuspensions => Set<UserTempSuspension>();
 
+    public DbSet<SessionActivity> SessionActivities => Set<SessionActivity>();
+
+    public DbSet<SessionPolicySetting> SessionPolicySettings => Set<SessionPolicySetting>();
+
     // ── Seguridad / RBAC (develop) ────────────────────────────────────────────
     public DbSet<SecurityModule> SecurityModules => Set<SecurityModule>();
 
@@ -79,6 +83,7 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     public DbSet<OtUserClientScopeClientEntity> OtUserClientScopeClients => Set<OtUserClientScopeClientEntity>();
 
     public DbSet<OtInvitationClientScopeClientEntity> OtInvitationClientScopeClients => Set<OtInvitationClientScopeClientEntity>();
+    public DbSet<OtInvitationClientScopeEntity> OtInvitationClientScopes => Set<OtInvitationClientScopeEntity>();
 
     /// <summary>HU #12407 — bloqueos de OT para cabezas Marca Blanca.</summary>
     public DbSet<TenantTransitOfficeBlock> TenantTransitOfficeBlocks => Set<TenantTransitOfficeBlock>();
