@@ -32,7 +32,10 @@ public sealed partial class InformeGerencialServicio(ComparendosDb db, ServicioR
         string? nit = null;
         if (a.Nit is { } nitId)
         {
-            var n = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(i => i.Id == nitId && i.TenantId == tenant && i.EliminadoEn == null)
+            // Soft-delete (IdentificacionMonitoreada.EliminadoEn / HU #14767) no está en release:
+            // cherry-pick de reportería gerencial (#1198/#1279) trajo el filtro sin la propiedad ni la migración.
+            // En PDN/release no hay baja lógica de NIT; equivalencia segura = filtrar por Id + TenantId.
+            var n = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(i => i.Id == nitId && i.TenantId == tenant)
                 .Select(i => new { i.NombreTitular, i.NumeroBase, i.DigitoVerificacion }).FirstOrDefaultAsync(ct).ConfigureAwait(false)
                 ?? throw new ReglaException("NIT_INVALIDO", "El NIT elegido no pertenece a la empresa.", StatusCodes.Status400BadRequest);
             var numero = n.DigitoVerificacion is { } dv ? $"NIT {n.NumeroBase}-{dv}" : $"NIT {n.NumeroBase}";
