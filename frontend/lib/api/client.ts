@@ -68,6 +68,7 @@ export interface RequestOptions {
   body?: unknown;
   /** Los arrays se serializan repitiendo el parámetro (`userIds=a&userIds=b`), que es lo que espera el binding de Minimal API. */
   query?: Record<string, string | number | boolean | string[] | undefined | null>;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Recibe la respuesta cruda antes de interpretarla (p. ej. para leer cabeceras de un 204). */
   onResponse?: (response: Response) => void;
@@ -79,7 +80,7 @@ export interface RequestOptions {
  * en 204.
  */
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, signal, onResponse } = options;
+  const { method = "GET", body, query, headers: extraHeaders, signal, onResponse } = options;
   const configuredBase = resolveApiBase(API_BASE_URL);
   const base =
     configuredBase || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
@@ -106,7 +107,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (isReauthenticating()) return waitForReload<T>();
 
   const token = getToken();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }

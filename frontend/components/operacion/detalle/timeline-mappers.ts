@@ -83,6 +83,66 @@ function textoValor(campo: string, valor: string, anterior: boolean): string {
  */
 const SEP_OBS = ' · Observación: ';
 
+/** Textos del historial de devolver estado, los de la demo: resultado y observaciones en líneas distintas del paso. */
+export type FaseDevolucionEstado = 'pendiente de decisión' | 'aprobada' | 'rechazada';
+
+export function faseDevolucionEstado(
+  eventos: readonly { tipo: string }[],
+): FaseDevolucionEstado {
+  if (eventos.some((e) => e.tipo === 'solicitud_superadmin_aprobada' || e.tipo === 'devolucion_estado_aprobada'))
+    return 'aprobada';
+  if (eventos.some((e) => e.tipo === 'solicitud_superadmin_rechazada' || e.tipo === 'devolucion_estado_rechazada'))
+    return 'rechazada';
+  return 'pendiente de decisión';
+}
+
+export function esEventoDevolucionEstado(tipo: string): boolean {
+  return (
+    tipo === 'solicitud_operaciones_creada' ||
+    tipo === 'devolucion_estado_solicitada' ||
+    tipo === 'solicitud_superadmin_aprobada' ||
+    tipo === 'devolucion_estado_aprobada' ||
+    tipo === 'solicitud_superadmin_rechazada' ||
+    tipo === 'devolucion_estado_rechazada'
+  );
+}
+
+export function textoSolicitudDevolucion(fase: FaseDevolucionEstado, observaciones: string): string {
+  return `Resultado: ${fase}. Observaciones: ${observaciones}`;
+}
+
+export function textoDecisionDevolucion(
+  aprobada: boolean,
+  observaciones: string,
+  estadoQueSigue?: string | null,
+): string {
+  if (aprobada) return `Resultado: aprobada. Observaciones: ${observaciones}`;
+  const estado = estadoQueSigue?.trim() || 'el mismo estado';
+  return `Resultado: rechazada. El trámite sigue en ${estado}. Observaciones: ${observaciones}`;
+}
+
+function observacionesDevolucion(texto: string | null | undefined): string {
+  const limpio = texto?.trim();
+  return limpio ? limpio : 'Sin observaciones registradas';
+}
+
+/** El paso de estado de una devolución aprobada dice el resultado. Las observaciones van en la tarjeta de la decisión. */
+function observacionPasoDevolucion(
+  m: StatusHistoryModification,
+  rows: StatusHistoryModification[],
+): string | null {
+  if (m.campo !== 'estado') return null;
+  const decision = rows.find((x) => x.etiqueta === 'Devolución aprobada');
+  if (!decision) return null;
+  const dt = Math.abs(new Date(m.changedAt).getTime() - new Date(decision.changedAt).getTime());
+  if (dt > 60_000) return null;
+  const esRetorno =
+    (m.anterior === 'aprobado' && m.nuevo === 'entregado') ||
+    (m.anterior === 'asignado' && m.nuevo === 'preasignacion');
+  if (!esRetorno) return null;
+  return `Resultado: el trámite pasó a ${estadoLabel(m.nuevo)}.`;
+}
+
 /**
  * Separa el texto de «documento actualizado por el administrador» en Detalle y Observación.
  * Si el bloque de archivos ya muestra el archivo nuevo, se quita del Detalle para no repetirlo.
@@ -106,38 +166,76 @@ export function mapModificacionesToTimelineNodes(
   const sorted = [...rows].sort(
     (a, b) => new Date(a.changedAt).getTime() - new Date(b.changedAt).getTime(),
   );
+  const idxEstadoVigente = sorted.reduce(
+    (acc, row, idx) => (row.campo === 'estado' ? idx : acc),
+    -1,
+  );
+  const activo = idxEstadoVigente >= 0 ? idxEstadoVigente : sorted.length - 1;
   return sorted.map((m, i) => {
     const esEstado = m.campo === 'estado';
     const anterior = textoValor(m.campo, m.anterior, true);
     const nuevo = textoValor(m.campo, m.nuevo, false);
     const nombre = m.changedByName?.trim() ?? '';
     const sistema = nombre === '' || nombre.startsWith('Sistema');
+    const esDevolucion = m.campo === 'devolucion_estado';
     const titulo = esEstado ? estadoLabel(m.nuevo) : m.etiqueta;
-    // Bug #14820 — el motivo del paso de estado va en su propia fila «Observación», no pegado a «Detalle».
+    const faseLista: FaseDevolucionEstado = sorted.some((x) => x.etiqueta === 'Devolución aprobada')
+      ? 'aprobada'
+      : sorted.some((x) => x.etiqueta === 'Devolución rechazada')
+        ? 'rechazada'
+        : 'pendiente de decisión';
+    const extraDevolucion = !esDevolucion
+      ? null
+      : m.etiqueta === 'Devolución aprobada'
+        ? textoDecisionDevolucion(true, observacionesDevolucion(m.nuevo))
+        : m.etiqueta === 'Devolución rechazada'
+          ? textoDecisionDevolucion(
+              false,
+              observacionesDevolucion(m.nuevo),
+              m.anterior.trim() ? estadoLabel(m.anterior) : null,
+            )
+          : textoSolicitudDevolucion(faseLista, observacionesDevolucion(m.nuevo));
     const motivo = esEstado ? (m.motivo?.trim() ?? '') : '';
+    const frasePaso = observacionPasoDevolucion(m, sorted);
+    const motivoPaso = frasePaso ?? motivo;
     // Documento actualizado por el administrador: el texto llega como una sola línea
     // («archivo · Reemplaza a: … · Estado del trámite: … · Observación: …»). Se separa en
     // Detalle (reemplazo y estado) y Observación; el archivo nuevo ya lo muestra el bloque de archivos.
     const doc = m.campo === 'documento_admin' ? separarTextoDocumento(nuevo, Boolean(m.documento)) : null;
     return {
-      label: titulo,
+      label: frasePaso && anterior !== '—' ? `${titulo} desde ${anterior}` : titulo,
       color: esEstado ? estadoChipStyle(m.nuevo).accent : BLUE,
       info: {
         gestor: nombre || 'Sistema',
         correo: m.changedByEmail?.trim() || '—',
         empresa: m.changedByCompania?.trim() || '—',
-        rol: sistema ? 'Sistema' : 'Gestor',
+        rol: esDevolucion
+          ? m.etiqueta.startsWith('Solicitud')
+            ? 'Organismo'
+            : 'Super admin'
+          : sistema
+            ? 'Sistema'
+            : 'Gestor',
         fecha: formatFechaHora(m.changedAt),
-        extra: doc
+        extra: frasePaso
+          ? frasePaso
+          : extraDevolucion
+          ? extraDevolucion
+          : doc
           ? doc.detalle
           : esEstado
             ? (anterior === '—' ? titulo : `${titulo} desde ${anterior}`)
             : anterior === '—'
               ? nuevo
               : `${anterior} → ${nuevo}`,
-        ...(doc?.observacion ? { observacion: doc.observacion } : motivo ? { observacion: motivo } : {}),
+        ...(doc?.observacion
+          ? { observacion: doc.observacion }
+          : !frasePaso && motivoPaso
+            ? { observacion: motivoPaso }
+            : {}),
       },
-      isActive: i === sorted.length - 1,
+    isActive: i === activo,
+    esEstado,
       timestamp: new Date(m.changedAt).getTime(),
       ...(m.documento
         ? {
@@ -179,6 +277,7 @@ export function mapStatusHistoryToTimelineNodes(history: StatusHistory[]): Timel
       extra: hitoLabel(e),
     },
     isActive: i === sorted.length - 1,
+    esEstado: true,
     timestamp: new Date(e.changedAt).getTime(),
   }));
 }
@@ -186,22 +285,35 @@ export function mapStatusHistoryToTimelineNodes(history: StatusHistory[]): Timel
 /**
  * Intercala nodos de varias fuentes (p. ej. `mapStatusHistoryToTimelineNodes` +
  * `mapEventsToTimelineNodes`) en un solo carril, ordenado por `timestamp` real — cada mapper ordena
- * SU propia lista, pero concatenar listas ya ordenadas no ordena la unión (un evento que ocurrió
- * antes del último cambio de estado terminaba pintado después de él). El nodo vigente pasa a ser el
- * último cronológico de la unión, no el último de la lista de estados: reemplaza cualquier
- * `isActive` que trajeran los nodos de entrada.
+ * SU propia lista, pero concatenar listas ya ordenadas no ordena la unión. El nodo vigente es el
+ * último estado del trámite, no el último evento de la unión.
  */
 export function mergeTimelineNodesByTimestamp(...groups: TimelineTrackNode[][]): TimelineTrackNode[] {
   const merged = groups
     .flat()
     .map((n, i) => ({ ...n, isActive: false, _i: i }))
-    .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0) || a._i - b._i)
+    .sort((a, b) => {
+      const dt = (a.timestamp ?? 0) - (b.timestamp ?? 0);
+      // La solicitud, la decisión y el paso de estado se escriben en el mismo instante.
+      // Hacia abajo se leen en ese orden: primero el pedido, luego la decisión, luego a dónde pasó.
+      if (Math.abs(dt) > 2000) return dt || a._i - b._i;
+      return rangoDevolucion(a) - rangoDevolucion(b) || a._i - b._i;
+    })
     .map(({ _i, ...n }) => n);
 
-  const last = merged.at(-1);
-  if (last) last.isActive = true;
+  // El vigente es el último estado del trámite. Un evento de la misma decisión (la devolución
+  // aprobada) puede quedar un instante después y no es el estado en el que quedó el trámite.
+  const vigente = [...merged].reverse().find((n) => n.esEstado) ?? merged.at(-1);
+  if (vigente) vigente.isActive = true;
 
   return merged;
+}
+
+function rangoDevolucion(n: TimelineTrackNode): number {
+  if (n.label === 'Solicitud para devolver el estado') return 0;
+  if (n.label === 'Devolución aprobada' || n.label === 'Devolución rechazada') return 1;
+  if (n.esEstado) return 2;
+  return 1;
 }
 
 /** Mapea validaciones biométricas + firma del baúl (misma semántica que `TramiteDetalleIdentidad`). */
@@ -290,6 +402,28 @@ const PARTY_LABEL: Record<string, string> = {
   locatario: 'Locatario',
 };
 
+function nodoDevolucionEstado(e: ProcedureInstanceEvent, fase: FaseDevolucionEstado): TimelineTrackNode {
+  const obs = observacionesDevolucion(e.observacion);
+  const solicitud = e.tipo === 'solicitud_operaciones_creada' || e.tipo === 'devolucion_estado_solicitada';
+  const aprobada = e.tipo === 'solicitud_superadmin_aprobada' || e.tipo === 'devolucion_estado_aprobada';
+  const quien = e.createdByName?.trim() || (solicitud ? 'Organismo de tránsito' : 'Super admin');
+  const empresa = e.createdByCompania?.trim() || '—';
+  return {
+    label: solicitud ? 'Solicitud para devolver el estado' : aprobada ? 'Devolución aprobada' : 'Devolución rechazada',
+    color: BLUE,
+    info: {
+      gestor: quien,
+      correo: '—',
+      empresa: solicitud ? empresa : '—',
+      rol: solicitud ? 'Organismo' : 'Super admin',
+      fecha: formatFechaHora(e.createdAt),
+      extra: solicitud
+        ? textoSolicitudDevolucion(fase, obs)
+        : textoDecisionDevolucion(aprobada, obs, e.estadoAlMomento ? estadoLabel(e.estadoAlMomento) : null),
+    },
+  };
+}
+
 /**
  * Bug #12376, defectos 3/4 — pinta los eventos administrativos (reenvío de validación, reasignación de
  * gestor) como nodos ADICIONALES del timeline: nunca reemplazan el nodo de identidad ni el de estado,
@@ -301,10 +435,18 @@ export function mapEventsToTimelineNodes(events: ProcedureInstanceEvent[]): Time
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   );
 
-  return sorted.map((e) => ({
-    ...mapSingleEventToTimelineNode(e),
-    timestamp: new Date(e.createdAt).getTime(),
-  }));
+  return sorted.map((e) => {
+    if (esEventoDevolucionEstado(e.tipo)) {
+      return {
+        ...nodoDevolucionEstado(e, faseDevolucionEstado(sorted)),
+        timestamp: new Date(e.createdAt).getTime(),
+      };
+    }
+    return {
+      ...mapSingleEventToTimelineNode(e),
+      timestamp: new Date(e.createdAt).getTime(),
+    };
+  });
 }
 
 /**

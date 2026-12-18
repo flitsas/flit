@@ -147,6 +147,12 @@ export const OT_ARTICLES: ManualArticle[] = [
       "sin alcance",
       "filtro de empresa",
       "tramite fuera de alcance",
+      "pedir devolver estado",
+      "devolucion de estado",
+      "devolver estado",
+      "solicitud de devolucion",
+      "RUNT confirmado",
+      "documento historico",
     ],
     summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas; cargar licencias de tránsito en bloque.",
     blocks: [
@@ -209,12 +215,18 @@ export const OT_ARTICLES: ManualArticle[] = [
           "Aprobar: opcionalmente arrastra el PDF de la Licencia de Tránsito a la zona «Arrastra el PDF de la licencia de tránsito» (o pulsa «elige un archivo»). Solo acepta PDF: si sueltas otro tipo de archivo verás «Este archivo no es un PDF.» y, si ya tenías un PDF listo, se conserva. Con el PDF listo aparece «PDF listo para adjuntar al aprobar» y puedes quitarlo antes de aprobar. El sistema la analiza con OCR y te dice si parece una LT y si la placa/VIN leídos coinciden con el trámite; el análisis nunca bloquea. Si hay varios mandatarios válidos, eliges uno de los que te muestra el sistema. La LT también se puede adjuntar después desde la fila aprobada («Adjuntar LT»).",
           "Rechazar: marca las causales del catálogo que apliquen (dependen de la familia: matrícula o traspaso) y describe qué debe corregirse. El gestor podrá subsanar y reenviar sin volver a borrador.",
           "Decidir revocatoria: solo en aprobados con solicitud activa (ver «Decidir solicitudes de revocatoria»).",
+          "Pedir devolver estado: disponible en Aprobado y Asignado, y solo si no hay una solicitud previa (pendiente, aprobada o rechazada). Si el trámite ya está confirmado en el RUNT, el sistema lo avisa al enviar y la solicitud no se registra. Si el RUNT no responde, verás «No pudimos consultar el RUNT. Inténtalo de nuevo.» y puedes volver a enviarlo. Las observaciones son obligatorias. Al enviar, se notifica al buzón de soporte; la asignación no cambia hasta que el super admin decida. Si la solicitud fue rechazada, el botón no vuelve a aparecer en ese trámite.",
         ],
         callouts: [
           {
             variant: "warning",
             title: "Trazabilidad",
             text: "Toda decisión queda en el historial del trámite con fecha y hora, y dispara el correo correspondiente a la compañía. Si tu organismo opera en Quipux, la consola está en solo lectura: decides allí, no aquí.",
+          },
+          {
+            variant: "info",
+            title: "Devolución de estado aprobada",
+            text: "Si el super admin aprueba una devolución de Aprobado, el trámite vuelve a Entregado y el Formulario Único de esa aprobación queda como documento histórico — no es el vigente, pero el archivo se conserva. Si la devolución es de Asignado, el trámite vuelve a Preasignación y la placa queda disponible.",
           },
         ],
         media: [

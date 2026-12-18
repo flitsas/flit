@@ -31,6 +31,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { pendientesDelTramite } from "./detalle/ot-detalle-pendientes";
 import {
   OT_APROBAR_GRADIENTE,
+  OT_BLUE,
   OT_NAVY,
   OT_ORANGE,
   OT_WARN,
@@ -132,6 +133,12 @@ export interface ClientProcedureDetailModalProps {
    * tarjeta de mensajes. Inválido o no visible para quien mira ⇒ se ignora (A-25).
    */
   initialHilo?: string | null;
+  /**
+   * HU #15124 — manejador del botón «Pedir devolver estado» en el pie del modal (organismo).
+   * Solo se pinta cuando el estado es `aprobado` o `asignado` y `devolucionEstadoStatus` es null.
+   * Ausente cuando no aplica (superadmin, readOnly, estado no elegible).
+   */
+  onPedirDevolucionEstado?: (procedure: OtClientProcedure) => void;
 }
 
 /**
@@ -161,6 +168,7 @@ export function ClientProcedureDetailModal({
   onAssignPlate,
   showApprovalActions = false,
   initialHilo = null,
+  onPedirDevolucionEstado,
 }: ClientProcedureDetailModalProps) {
   const { isSuperAdmin: esSuperAdmin } = usePermissions();
   /** La banda de aviso explica por qué el pie está deshabilitado; los botones la referencian. */
@@ -287,7 +295,17 @@ export function ClientProcedureDetailModal({
   const decidible = puedeAprobar;
   const puedeAsignarPlaca =
     showApprovalActions && Boolean(onAssignPlate) && row.status === "preasignacion";
-  const hayPie = showApprovalActions && Boolean(onApprove || onReject);
+  const hayPie =
+    (showApprovalActions && Boolean(onApprove || onReject)) ||
+    // HU #15124 — el pie también aparece cuando hay botón de devolución (o mensaje de rechazo previo).
+    Boolean(
+      onPedirDevolucionEstado &&
+        (row.status === "aprobado" || row.status === "asignado"),
+    ) ||
+    Boolean(
+      (row.status === "aprobado" || row.status === "asignado") &&
+        row.devolucionEstadoStatus === "rechazada",
+    );
 
   const avisos = [bloqueo, ...pendientesDelTramite(row, docs.length)].filter(
     (a): a is string => a !== null,
@@ -486,6 +504,7 @@ export function ClientProcedureDetailModal({
         consolidadoMaestro={row.consolidadoMaestro ?? null}
         referenceNumber={row.referenceNumber}
         placa={row.placa ?? null}
+        consolidadoMaestroHistorico={row.consolidadoMaestroHistorico ?? null}
       />
     );
   };
@@ -519,6 +538,27 @@ export function ClientProcedureDetailModal({
         >
           {COPY.E01Aprobar}
         </button>
+      ) : null}
+      {/* HU #15124 — botón «Pedir devolver estado» en el pie del modal.
+          Solo cuando el estado es aprobado o asignado y no hay solicitud previa. */}
+      {onPedirDevolucionEstado &&
+       (row.status === "aprobado" || row.status === "asignado") &&
+       !row.devolucionEstadoStatus ? (
+        <button
+          type="button"
+          onClick={() => onPedirDevolucionEstado(row)}
+          className="h-11 min-w-[200px] rounded-xl border-2 px-6 text-[13px] font-semibold transition hover:opacity-80"
+          style={{ borderColor: OT_BLUE, color: OT_BLUE, background: "transparent" }}
+        >
+          Pedir devolver estado
+        </button>
+      ) : null}
+      {/* HU #15124 — mensaje de solicitud rechazada: el botón no vuelve. */}
+      {(row.status === "aprobado" || row.status === "asignado") &&
+       row.devolucionEstadoStatus === "rechazada" ? (
+        <p className="text-[12px] font-medium" style={{ color: "var(--badge-warning-fg)" }} role="status">
+          La solicitud fue rechazada. En este trámite no se puede pedir otra vez.
+        </p>
       ) : null}
     </div>
   ) : undefined;
