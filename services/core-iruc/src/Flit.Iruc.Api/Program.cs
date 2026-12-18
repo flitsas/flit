@@ -2,6 +2,7 @@ using Flit.Api.Telemetry;
 using Flit.Iruc.Api;
 using Flit.Consultas.Grpc.V1;
 using Flit.Identidad.Grpc.V1;
+using Flit.Iruc.Api.Adjuntos;
 using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Habilitaciones;
 using Flit.Iruc.Api.Integraciones;
@@ -54,8 +55,11 @@ public static class Program
         builder.Services.AddAuthorizationBuilder()
             .AddPolicy(PoliticaSuperAdmin.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaSuperAdmin.Cumple(c.User)))
             .AddPolicy(PoliticaUsuarioIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaUsuarioIruc.Cumple(c.User)))
+            .AddPolicy(PoliticaDescargaEcontrato.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaDescargaEcontrato.Cumple(c.User)))
             .AddPolicy(PoliticaConsumoExternoIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaConsumoExternoIruc.Cumple(c.User)));
         builder.Services.AddSingleton(TimeProvider.System);
+        // HU #15178: almacén de adjuntos (econtrato). Disco local en desarrollo; file-manager con llave propia en los demás ambientes.
+        builder.Services.AddAlmacenAdjuntos(builder.Configuration, builder.Environment);
         builder.Services.AddScoped<AltaServicioHandler>();
         builder.Services.AddScoped<ProbarConexionHandler>();
         builder.Services.AddScoped<IPreciosRepositorio, PreciosRepositorio>();
