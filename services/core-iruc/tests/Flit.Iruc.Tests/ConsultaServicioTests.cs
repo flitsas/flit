@@ -65,6 +65,21 @@ public sealed class ConsultaServicioTests : BaseConsulta
     }
 
     [Fact]
+    public async Task ConsultaConPlaca_GuardaLaPlacaNormalizada_YConOtroDato_LaDejaNula()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await SembrarServicioAsync();
+        await HabilitarAsync(Semilla.ClienteA, cupo: 10);
+
+        await ConsultarAsync(Semilla.ClienteA, dato: " abc-123 ", usuario: "usuario-1");
+        await ConsultarAsync(Semilla.ClienteA, dato: "DATO-SECRETO-42", usuario: "usuario-1");
+
+        await using var db = NuevoContexto();
+        var placas = await db.Consumos.OrderBy(c => c.OcurridoEn).Select(c => c.Placa).ToListAsync(Ct);
+        placas.Should().BeEquivalentTo(new string?[] { "ABC123", null });
+    }
+
+    [Fact]
     public async Task SuperAdminEnModoPrueba_UsaElProveedor_SinCupoSinCobroNiHistorial()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
@@ -261,7 +276,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
         await using (var rd = await q.ExecuteReaderAsync(Ct))
             while (await rd.ReadAsync(Ct))
                 columnas.Add(rd.GetString(0));
-        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "user_name", "origin", "status", "charged_amount", "unit_cost", "occurred_at", "content_encrypted"]); // content_encrypted: dato y respuesta cifrados; user_name: nombre de quien consulta, nunca el dato consultado.
+        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "user_name", "origin", "status", "charged_amount", "unit_cost", "occurred_at", "content_encrypted", "placa"]); // placa (HU #15163): solo si el dato es una placa, normalizada y nunca en logs; content_encrypted: dato y respuesta cifrados; user_name: nombre de quien consulta, nunca el dato consultado.
 
         var tablas = new List<string>();
         await using (var q = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema = 'iruc' AND table_type = 'BASE TABLE'", conexion))
