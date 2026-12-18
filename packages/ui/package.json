@@ -59,6 +59,7 @@
     "./NotificacionPersistente": "./src/NotificacionPersistente.tsx",
     "./ActionsMenu": "./src/ActionsMenu.tsx",
     "./Tooltip": "./src/Tooltip.tsx",
+    "./SelectorColumnas": "./src/SelectorColumnas.tsx",
     "./useTrampaFoco": "./src/useTrampaFoco.ts",
     "./useRegionViva": "./src/useRegionViva.ts",
     "./useBloqueoScroll": "./src/useBloqueoScroll.ts"
@@ -81,6 +82,9 @@
     "lucide-react": "^1.20.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/dom": "^10.4.1",
+    "jsdom": "^29.1.1",
     "@types/node": "^20",
     "vite": "^8.3.5",
     "vitest": "^4.1.12"
