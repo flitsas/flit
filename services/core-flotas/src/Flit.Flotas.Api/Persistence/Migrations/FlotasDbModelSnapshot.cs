@@ -1048,6 +1048,77 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.ConsultaExterna", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Placa")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("placa");
+
+                    b.Property<int>("Coactivo")
+                        .HasColumnType("integer")
+                        .HasColumnName("coactivo");
+
+                    b.Property<DateTimeOffset>("ConsultadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consultado_en");
+
+                    b.Property<int>("Pendientes")
+                        .HasColumnType("integer")
+                        .HasColumnName("pendientes");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("valor");
+
+                    b.HasKey("TenantId", "Placa");
+
+                    b.ToTable("consulta_externa", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.ConsumoExterno", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateOnly>("Dia")
+                        .HasColumnType("date")
+                        .HasColumnName("dia");
+
+                    b.Property<int>("Consultas")
+                        .HasColumnType("integer")
+                        .HasColumnName("consultas");
+
+                    b.HasKey("TenantId", "Dia");
+
+                    b.ToTable("consumo_externo", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.SoloFlotasEmpresa", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<bool>("Habilitada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("habilitada");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("solo_flotas_empresa", "flotas");
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.Verificacion.ProgramacionVerificacion", b =>
                 {
                     b.Property<int>("Id")
@@ -1109,6 +1180,87 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                             Lote = 50,
                             PausaSegundos = 5
                         });
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Webhooks.EntregaWebhook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AvisoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aviso_id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Cuerpo")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("cuerpo");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("estado");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("intentos");
+
+                    b.Property<DateTimeOffset>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proximo_intento");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int?>("UltimoCodigo")
+                        .HasColumnType("integer")
+                        .HasColumnName("ultimo_codigo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Estado", "ProximoIntento");
+
+                    b.HasIndex("TenantId", "CreadoEn");
+
+                    b.ToTable("webhook_entrega", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.Webhooks.WebhookEmpresa", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<bool>("Habilitado")
+                        .HasColumnType("boolean")
+                        .HasColumnName("habilitado");
+
+                    b.Property<string>("Secreto")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("secreto");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("url");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("webhook_empresa", "flotas");
                 });
 
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>

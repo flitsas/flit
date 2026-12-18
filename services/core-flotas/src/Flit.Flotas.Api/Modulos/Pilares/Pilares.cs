@@ -24,7 +24,8 @@ public static class EstadoPilar
 }
 
 /// <summary>Comparendos de una placa según Comparendos: cuántos siguen por pagar, su valor y cuántos están en cobro coactivo.</summary>
-public sealed record PilarComparendos(string Estado, int Pendientes = 0, decimal Valor = 0m, int Coactivo = 0);
+/// <summary><see cref="ConsultadoEn"/> solo viene cuando el dato es de una consulta externa de «Solo Flotas» (no del producto Comparendos).</summary>
+public sealed record PilarComparendos(string Estado, int Pendientes = 0, decimal Valor = 0m, int Coactivo = 0, DateTimeOffset? ConsultadoEn = null);
 
 /// <summary>Impuesto vehicular de una placa según Impuestos (CON_DEUDA, COACTIVO, AL_DIA, SIN_COBERTURA…).</summary>
 public sealed record PilarImpuesto(string Estado, string? Situacion = null, bool ConDeuda = false, decimal? Total = null);
@@ -77,7 +78,7 @@ public sealed class CortacircuitosPilares(TimeProvider reloj)
 /// </summary>
 public sealed partial class ServicioPilares(
     IFuenteDeComparendos comparendos, IFuenteDeImpuestos impuestos, IProductosHabilitados productos, IMemoryCache cache,
-    CortacircuitosPilares cortacircuitos, IConfiguration configuracion, ILogger<ServicioPilares> log)
+    CortacircuitosPilares cortacircuitos, IConfiguration configuracion, ILogger<ServicioPilares> log, Flit.Flotas.Api.Modulos.SoloFlotas.ServicioSoloFlotas? soloFlotas = null)
 {
     public const string ClaveHabilitado = "Flotas:Pilares:Habilitado";
     public const string ClavePlazo = "Flotas:Pilares:PlazoSegundos";
@@ -143,8 +144,14 @@ public sealed partial class ServicioPilares(
         {
             // Identidad no respondió o la compañía no tiene Comparendos: no se le pregunta nada a Comparendos.
             var estado = activos is null ? EstadoPilar.NoDisponible : EstadoPilar.SinProducto;
+            // «Solo Flotas»: lo ya consultado en la fuente externa, nunca una consulta nueva desde aquí.
+            var externas = activos is not null && soloFlotas is not null && await soloFlotas.EmpresaActivaAsync(empresa, ct).ConfigureAwait(false)
+                ? await soloFlotas.LeerAsync(empresa, placas, ct).ConfigureAwait(false)
+                : null;
             foreach (var p in placas)
-                resultado[p] = new PilarComparendos(estado);
+                resultado[p] = externas is not null
+                    ? externas.TryGetValue(p, out var e) ? new PilarComparendos(EstadoPilar.Ok, e.Pendientes, e.Valor, e.Coactivo, e.ConsultadoEn) : new PilarComparendos(EstadoPilar.SinDato)
+                    : new PilarComparendos(estado);
             return resultado;
         }
 

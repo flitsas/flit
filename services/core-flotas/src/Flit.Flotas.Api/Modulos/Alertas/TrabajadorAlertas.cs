@@ -104,10 +104,19 @@ internal sealed partial class TrabajadorAlertasVencimientos(IServiceProvider ser
                 $"UPDATE flotas.alertas_vencimientos SET ultimo_envio = {hoy} WHERE tenant_id = {empresa} AND habilitada AND (ultimo_envio IS NULL OR ultimo_envio < {hoy})", ct).ConfigureAwait(false);
             if (reclamada == 0)
                 return false;
+            var ahora = reloj.GetUtcNow();
+            var conWebhook = await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM flotas.webhook_empresa WHERE tenant_id = {empresa} AND habilitado").AnyAsync(ct).ConfigureAwait(false);
             foreach (var a in avisos.Take(GeneradorDeAvisos.MaximoPorCiclo))
             {
-                await db.Database.ExecuteSqlAsync(
-                    $"INSERT INTO flotas.avisos (id, tenant_id, frente, placa, severidad, titulo, huella, creado_en) VALUES ({Guid.NewGuid()}, {empresa}, {a.Frente}, {a.Placa}, {a.Severidad}, {a.Titulo}, {a.Huella}, {reloj.GetUtcNow()}) ON CONFLICT (tenant_id, huella) DO NOTHING", ct).ConfigureAwait(false);
+                var id = Guid.NewGuid();
+                var nuevo = await db.Database.ExecuteSqlAsync(
+                    $"INSERT INTO flotas.avisos (id, tenant_id, frente, placa, severidad, titulo, huella, creado_en) VALUES ({id}, {empresa}, {a.Frente}, {a.Placa}, {a.Severidad}, {a.Titulo}, {a.Huella}, {ahora}) ON CONFLICT (tenant_id, huella) DO NOTHING", ct).ConfigureAwait(false);
+                if (nuevo > 0 && conWebhook)
+                {
+                    var cuerpo = Webhooks.ReglasWebhook.CuerpoDeAviso(id, a.Frente, a.Placa, a.Severidad, a.Titulo, ahora);
+                    await db.Database.ExecuteSqlAsync(
+                        $"INSERT INTO flotas.webhook_entrega (id, tenant_id, aviso_id, cuerpo, estado, intentos, proximo_intento, creado_en) VALUES ({Guid.NewGuid()}, {empresa}, {id}, {cuerpo}, 'pendiente', 0, {ahora}, {ahora})", ct).ConfigureAwait(false);
+                }
             }
 
             if (html is not null)

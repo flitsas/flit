@@ -6,6 +6,8 @@ export interface PilarComparendos {
   pendientes: number;
   valor: number;
   coactivo: number;
+  /** Solo si el dato viene de una consulta externa («Solo Flotas») y no del producto Comparendos. */
+  consultadoEn?: string | null;
 }
 
 export interface PilarImpuesto {
@@ -49,7 +51,7 @@ export function textoComparendos(p: PilarComparendos | null | undefined): { tono
   return {
     tono: p.coactivo > 0 ? "danger" : "warning",
     texto: `${p.pendientes} · ${pesos(p.valor)}`,
-    detalle: p.coactivo > 0 ? `${p.coactivo} en cobro coactivo` : null,
+    detalle: [p.coactivo > 0 ? `${p.coactivo} en cobro coactivo` : null, p.consultadoEn ? `consulta externa del ${p.consultadoEn.slice(0, 10)}` : null].filter(Boolean).join(" · ") || null,
   };
 }
 
