@@ -18,7 +18,7 @@ namespace Flit.Comparendos.Api.Modulos.Ingesta;
 
 /// <summary>La clave monitoreada de una empresa que se está reconciliando (un NIT con sus variantes, o una placa).</summary>
 /// <param name="Documento">Identificación consultada (sin DV), para <c>nit_consultado</c>; null en los canales por placa.</param>
-public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null);
+public sealed record ClaveEmpresa(Guid TenantId, CanalIngesta Canal, Guid? IdentificacionId, Guid? PlacaId, string? MunicipioCodigo, string Etiqueta, string? Documento = null, Guid? RevisionProveedor = null);
 
 /// <summary>Contadores de una clave para el log de migración.</summary>
 public sealed class Contadores
@@ -31,6 +31,12 @@ public sealed class Contadores
     public int Inactivadas { get; set; }
     public int Reactivadas { get; set; }
     public int DpFavorableAutomatico { get; set; }
+    public bool ConsultaDeReferenciaProveedor { get; set; }
+    public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
+    public bool DesaparicionMasivaPendiente { get; set; }
+    public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    /// <summary>Si la consulta aplica una revisión aceptada: los únicos comparendos que puede marcar ausentes.</summary>
+    public IReadOnlySet<Guid>? AusenciasAutorizadas { get; set; }
 }
 
 /// <summary>
@@ -38,16 +44,22 @@ public sealed class Contadores
 /// sus campos y cada cambio queda registrado [Excel C2]; solo se marcan ausentes los comparendos si la consulta fue
 /// exitosa [Excel C3]; un comparendo se inactiva cuando no está en ninguna de sus fuentes y se reactiva si vuelve,
 /// salvo que lo haya inactivado un operador [Excel C4 propuesta]; si tenía un DP enviado, el DP queda favorable
-/// [Excel C14].
+/// por confirmar y vuelve a esperar respuesta si reaparece (Frente 2, antes [Excel C14]).
 /// </summary>
-public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj)
+public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj, Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
+    private const int UmbralDesaparicionMasiva = 5;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Prioridad para elegir la fuente principal cuando la actual deja de traerlo (S-51).</summary>
     private static readonly CanalIngesta[] Prioridad = [CanalIngesta.SimitNit, CanalIngesta.SimitPlaca, CanalIngesta.MunicipalNit, CanalIngesta.MunicipalPlaca];
 
-    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct)
+    /// <param name="resolucionesFuente">
+    /// Frente 7: las resoluciones de la consulta de resoluciones de esta identificación (solo canal SIMIT por NIT y empresas
+    /// con la consulta encendida); null si no se consultaron. Se guardan en la misma transacción que los comparendos.
+    /// </param>
+    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct,
+        IReadOnlyList<ResolucionFuente>? resolucionesFuente = null, bool coberturaAcreditada = false)
     {
         ArgumentNullException.ThrowIfNull(clave);
         ArgumentNullException.ThrowIfNull(items);
@@ -72,19 +84,200 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             .Where(c => c.TenantId == clave.TenantId && numeros.Contains(c.NumeroNormalizado))
             .ToDictionaryAsync(c => c.NumeroNormalizado, ct).ConfigureAwait(false);
         var fotos = await FotosDeLaClave(clave).ToListAsync(ct).ConfigureAwait(false);
+        if (reconciliar && clave.RevisionProveedor is { } revision)
+        {
+            if (coberturaAcreditada)
+                contadores.CoberturaProveedor = CoberturaCambioProveedor.Acreditada;
+            else
+            {
+                var anteriores = fotos.Where(f => f.Presente && f.RevisionProveedor != revision).ToList();
+                if (anteriores.Count == 0)
+                    contadores.CoberturaProveedor = CoberturaCambioProveedor.SoloRevisionActual;
+                else
+                {
+                    var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+                    contadores.ConsultaDeReferenciaProveedor = await TieneCoincidenciaAcreditableAsync(clave, anteriores, vistos, ct).ConfigureAwait(false);
+                    contadores.CoberturaProveedor = contadores.ConsultaDeReferenciaProveedor
+                        ? CoberturaCambioProveedor.Acreditada : CoberturaCambioProveedor.Pendiente;
+                }
+            }
+        }
+
+        var puedeMarcarAusencias = reconciliar && !contadores.ConsultaDeReferenciaProveedor
+            && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente;
+        if (puedeMarcarAusencias)
+        {
+            var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+            await EvaluarDesaparicionMasivaAsync(clave, fotos, vistos, contadores, ct).ConfigureAwait(false);
+        }
 
         foreach (var (numero, item) in porNumero)
         {
             if (existentes.TryGetValue(numero, out var c))
-                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), motor, contadores, ct).ConfigureAwait(false);
+                await ActualizarAsync(c, clave, cicloId, item, fotos.FirstOrDefault(f => f.ComparendoId == c.Id), reconciliar, motor, contadores, ct).ConfigureAwait(false);
             else
                 existentes[numero] = await CrearAsync(clave, cicloId, numero, item, config, motor, contadores, ct).ConfigureAwait(false);
         }
 
-        if (reconciliar)
+        // HU #14757: las resoluciones que trae la fuente, en la misma transacción que los comparendos.
+        await Resoluciones.RegistrarAsync(db, clave, cicloId, reloj.Ahora, porNumero, existentes, ct).ConfigureAwait(false);
+        var vinculadas = resolucionesFuente is { Count: > 0 }
+            ? await Resoluciones.RegistrarDeFuenteAsync(db, clave, cicloId, reloj.Ahora, resolucionesFuente, existentes, ct).ConfigureAwait(false)
+            : [];
+
+        // Frente 7: lista y etapa en SIMIT de todo lo que trajo este ciclo, cambie o no su foto (así se calculan también los ya existentes).
+        await AplicarEtapasAsync(clave, porNumero, existentes, vinculadas, ct).ConfigureAwait(false);
+
+        if (puedeMarcarAusencias && !contadores.DesaparicionMasivaPendiente)
+        {
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
+            // Los ausentes que no estaban en la revisión aceptada abren otra: esta consulta no acredita que ya no estén.
+            contadores.DesaparicionMasivaPendiente = contadores.ComparendosEnRevisionPorAusencia is not null;
+        }
 
         return contadores;
+    }
+
+    /// <summary>
+    /// Frente 7 (contrato §2.1): guarda la lista de origen y calcula la etapa en SIMIT. Al pasar a multa queda «Resolución
+    /// sancionatoria {número}» en la línea de tiempo, con la fecha de la fuente (el cobro coactivo lo registra la
+    /// detección del coactivo). Solo escribe cuando algo cambia.
+    /// </summary>
+    private async Task AplicarEtapasAsync(ClaveEmpresa clave, Dictionary<string, ItemFuente> items, Dictionary<string, Comparendo> comparendos,
+        IReadOnlyList<ResolucionVinculada> vinculadas, CancellationToken ct)
+    {
+        var estados = EtapaSimitCalculo.EstadosConfigurados(configuration);
+        var objetivos = comparendos.Where(kv => items.ContainsKey(kv.Key)).Select(kv => kv.Value).Concat(vinculadas.Select(v => v.Comparendo))
+            .GroupBy(c => c.Id).Select(g => g.First()).ToList();
+        if (objetivos.Count == 0)
+            return;
+
+        // Resolución confirmada de cada comparendo: las ya guardadas (ciclos anteriores), la que trae este ítem y la de la consulta de resoluciones.
+        var ids = objetivos.Select(c => c.Id).ToList();
+        var guardadas = await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == clave.TenantId && r.ComparendoId != null && ids.Contains(r.ComparendoId.Value))
+            .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
+            .Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false);
+        var evidencia = new Dictionary<Guid, (string Numero, DateOnly? Fecha)>();
+        // La más reciente (las sin fecha al final), la misma que muestran la bandeja, el detalle y el reporte.
+        foreach (var r in guardadas)
+            evidencia.TryAdd(r.Id, (r.Numero, r.FechaResolucion));
+        // «Resolución sancionatoria {número}» ya registrada: no se repite aunque cambie la etapa (de coactivo a multa y al revés).
+        var yaRegistradas = (await db.Timeline.AsNoTracking().Where(t => t.TenantId == clave.TenantId && t.Tipo == TipoEventoTimeline.ResolucionSancionatoria && ids.Contains(t.ComparendoId))
+            .Select(t => new { t.ComparendoId, t.Descripcion }).ToListAsync(ct).ConfigureAwait(false)).Select(t => (t.ComparendoId, t.Descripcion)).ToHashSet();
+        foreach (var (numero, item) in items)
+        {
+            if (!string.IsNullOrWhiteSpace(item.NumeroResolucion) && comparendos.TryGetValue(numero, out var c))
+                evidencia[c.Id] = (item.NumeroResolucion.Trim(), item.FechaResolucion ?? (evidencia.TryGetValue(c.Id, out var previa) ? previa.Fecha : null));
+        }
+
+        foreach (var v in vinculadas)
+            evidencia[v.Comparendo.Id] = (v.Numero, v.Fecha);
+
+        var ahora = reloj.Ahora;
+        var simit = clave.Canal is CanalIngesta.SimitNit or CanalIngesta.SimitPlaca;
+        foreach (var c in objetivos)
+        {
+            if (simit && c.FuentePrincipal == clave.Canal && items.TryGetValue(c.NumeroNormalizado, out var item))
+                c.ListaSimit = EtapaSimitCalculo.Combinar(c.ListaSimit, EtapaSimitCalculo.Lista(item.ListaOrigen));
+
+            var tiene = evidencia.TryGetValue(c.Id, out var prueba);
+            var nueva = EtapaSimitCalculo.Calcular(c, tiene, estados);
+            if (nueva != c.EtapaSimit)
+            {
+                // El primer cálculo (de «sin etapa» a una) no es un cambio de estado: el reporte por correo toma esta fecha como tal.
+                if (c.EtapaSimit is not null)
+                    c.EtapaSimitCambiadaEn = ahora;
+                c.EtapaSimit = nueva;
+            }
+
+            // Con resolución en multa o en coactivo queda «Resolución sancionatoria {número}» una sola vez por número.
+            if (nueva is EtapaSimit.Multa or EtapaSimit.CobroCoactivo && (tiene || nueva == EtapaSimit.Multa))
+            {
+                var descripcion = tiene ? $"Resolución sancionatoria {prueba.Numero}" : "Resolución sancionatoria";
+                if (yaRegistradas.Add((c.Id, descripcion)))
+                {
+                    timeline.Agregar(c, TipoEventoTimeline.ResolucionSancionatoria, descripcion, Actor.Sistema,
+                        new { numero = tiene ? prueba.Numero : null, fecha = prueba.Fecha, lista = c.ListaSimit?.ToString() }, ocurridoEn: DeLaFuente(tiene ? prueba.Fecha : null));
+                }
+            }
+        }
+    }
+
+    private static string DescribirCoactivo(Comparendo c) =>
+        string.IsNullOrWhiteSpace(c.NumeroCoactivo) || c.NumeroCoactivo.Trim().TrimStart('0').Length == 0 ? "Cobro coactivo" : $"Cobro coactivo {c.NumeroCoactivo.Trim()}";
+
+    /// <summary>La fecha de la fuente como momento del evento (a mediodía de Colombia, para que ninguna zona la corra de día).</summary>
+    private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime() : null;
+
+    /// <summary>Las observaciones de una revisión pendiente no pueden acreditar a otro proveedor.</summary>
+    private async Task<bool> TieneCoincidenciaAcreditableAsync(ClaveEmpresa clave, IEnumerable<ComparendoFuente> anteriores, HashSet<Guid> vistos, CancellationToken ct)
+    {
+        var revisionesVistas = anteriores.Where(f => vistos.Contains(f.ComparendoId)).Select(f => f.RevisionProveedor).Distinct().ToArray();
+        if (revisionesVistas.Contains(null))
+            return true;
+
+        return revisionesVistas.Length > 0 && await db.LogMigracion.AnyAsync(l =>
+            l.TenantId == clave.TenantId && l.Canal == clave.Canal && l.IdentificacionMonitoreadaId == clave.IdentificacionId
+            && l.PlacaMonitoreadaId == clave.PlacaId && l.MunicipioCodigo == clave.MunicipioCodigo
+            && l.Resultado == ResultadoCiclo.Exitoso && !l.DesaparicionMasivaPendiente && revisionesVistas.Contains(l.RevisionProveedor)
+            && (l.CoberturaProveedor == CoberturaCambioProveedor.Acreditada || l.CoberturaProveedor == CoberturaCambioProveedor.SoloRevisionActual),
+            ct).ConfigureAwait(false);
+    }
+
+    private async Task EvaluarDesaparicionMasivaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos,
+        Contadores contadores, CancellationToken ct)
+    {
+        var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
+        // Antes del umbral: una revisión abierta sigue reteniendo aunque ya queden pocos.
+        // Sin filtrar por proveedor: cambiarlo no libera lo que quedó retenido con el anterior.
+        var abiertas = await db.LogMigracion.Where(l => l.ComparendosEnRevisionPorAusencia != null
+            && l.TenantId == clave.TenantId && l.Canal == clave.Canal
+            && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
+            && l.MunicipioCodigo == clave.MunicipioCodigo).ToListAsync(ct).ConfigureAwait(false);
+        var revision = abiertas.SingleOrDefault(l => l.RevisionProveedor == clave.RevisionProveedor);
+        var deOtroProveedor = abiertas.Where(l => l != revision).ToList();
+        var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
+        var heredados = deOtroProveedor.SelectMany(l => l.ComparendosEnRevisionPorAusencia!).Where(ausentes.Contains).ToHashSet();
+        if (revision is not null)
+        {
+            var retenidos = revision.ComparendosEnRevisionPorAusencia!.Where(ausentes.Contains).ToArray();
+            if (retenidos.Length > 0)
+            {
+                if (!revision.AusenciasMasivasAceptadas)
+                {
+                    // Los que reaparecen salen de la revisión; los demás esperan la aceptación.
+                    if (retenidos.Length != revision.ComparendosEnRevisionPorAusencia!.Length)
+                        revision.ComparendosEnRevisionPorAusencia = retenidos;
+                    contadores.DesaparicionMasivaPendiente = true;
+                    return;
+                }
+
+                revision.ComparendosEnRevisionPorAusencia = null;
+                deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
+                contadores.AusenciasAutorizadas = retenidos.ToHashSet();
+                ausentes.ExceptWith(retenidos);
+                if (ausentes.Count > 0)
+                    contadores.ComparendosEnRevisionPorAusencia = [.. ausentes];
+                return;
+            }
+
+            revision.ComparendosEnRevisionPorAusencia = null;
+        }
+
+        deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
+        if (heredados.Count > 0)
+        {
+            // Se reabre con el proveedor actual, para que se pueda revisar; la aceptación anterior no se hereda.
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = [.. heredados];
+            return;
+        }
+
+        if (anteriores.Length >= UmbralDesaparicionMasiva && !anteriores.Any(vistos.Contains))
+        {
+            contadores.DesaparicionMasivaPendiente = true;
+            contadores.ComparendosEnRevisionPorAusencia = anteriores;
+        }
     }
 
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
@@ -113,10 +306,13 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.NitConsultado = clave.Documento;
         // HU #13712: la API de contratos solo para los NIT que el SuperAdmin marcó (y la empresa con la integración encendida).
         c.EstadoConsultaContraventor = await Contraventor.ConsultaPorApi.EstadoInicialAsync(db, config, c, ct).ConfigureAwait(false);
-        c.EnCobroCoactivo = EsCobroCoactivo(c.EstadoFuente);
-        if (c.NombreInfractor is null && clave.IdentificacionId is { } idNit)
+        c.EnCobroCoactivo = EsCobroCoactivo(c);
+        var coactivoAlIngresar = c.EnCobroCoactivo;
+        // Sin nombre, o con el enmascarado de la fuente («NO*** FI***»): el titular de la identificación vigilada, si lo hay.
+        if ((c.NombreInfractor is null || EsNombreEnmascarado(c.NombreInfractor)) && clave.IdentificacionId is { } idNit)
         {
-            c.NombreInfractor = await db.IdentificacionesMonitoreadas.Where(n => n.Id == idNit).Select(n => n.NombreTitular).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            c.NombreInfractor = await db.IdentificacionesMonitoreadas.Where(n => n.Id == idNit).Select(n => n.NombreTitular).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+                ?? c.NombreInfractor;
         }
 
         c.OrganismoTransitoId = await mapeador.MapearAsync(item.Secretaria, ct, c.NumeroNormalizado).ConfigureAwait(false);
@@ -126,11 +322,13 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         timeline.Agregar(c, TipoEventoTimeline.Ingreso, $"Ingresó por {Etiqueta(clave.Canal)} ({clave.Etiqueta}).", Actor.Sistema,
             new { canal = clave.Canal.ToString(), clave = clave.Etiqueta, municipio = clave.MunicipioCodigo, ciclo = cicloId });
         timeline.Agregar(c, TipoEventoTimeline.PlazosCalculados, DescribirPlazos(c), Actor.Sistema, PlazosDatos(null, c));
+        if (coactivoAlIngresar)
+            timeline.Agregar(c, TipoEventoTimeline.CobroCoactivoDetectado, DescribirCoactivo(c), Actor.Sistema, ocurridoEn: DeLaFuente(c.FechaCoactivo));
         contadores.Nuevas++;
         return c;
     }
 
-    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
+    private async Task ActualizarAsync(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, ComparendoFuente? foto, bool consultaCompleta, MotorDePlazos motor, Contadores contadores, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
         var reaparece = foto is null || !foto.Presente;
@@ -148,6 +346,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
         // La identificación que lo trajo primero se conserva; si entró por placa, la primera que lo reporte la llena.
         c.NitConsultado ??= clave.Documento;
+        // Un resultado parcial aporta datos, pero conserva una presencia anterior como referencia para el cambio.
+        if (consultaCompleta || !foto.Presente)
+            foto.RevisionProveedor = clave.RevisionProveedor;
         foto.Presente = true;
         foto.AusenteDesde = null;
         foto.UltimaVezVistaEn = ahora;
@@ -180,6 +381,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 AplicarYRegistrar(c, clave, cicloId, item, false);
             contadores.DuplicadasOtraFuente++;
         }
+
+        // Frente 2 (HU #15030): si vuelve a aparecer, la respuesta automática (por confirmar o confirmada) era falsa.
+        if (reaparece && await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false) is { } dp)
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
 
         if (!c.Activo && reaparece)
         {
@@ -250,14 +455,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         if (campos.Contains("secretaria_texto"))
             c.OrganismoTransitoId = await mapeador.MapearAsync(c.SecretariaTexto, ct, c.NumeroNormalizado).ConfigureAwait(false) ?? c.OrganismoTransitoId;
 
-        if (campos.Contains("estado_fuente"))
+        if (campos.Overlaps(["estado_fuente", "estado_cartera", "numero_coactivo"]))
         {
-            var coactivo = EsCobroCoactivo(c.EstadoFuente);
+            var coactivo = EsCobroCoactivo(c);
             if (coactivo != c.EnCobroCoactivo)
             {
                 c.EnCobroCoactivo = coactivo;
                 timeline.Agregar(c, TipoEventoTimeline.CobroCoactivoDetectado,
-                    coactivo ? "La fuente lo reporta en cobro coactivo." : "La fuente ya no lo reporta en cobro coactivo.", Actor.Sistema);
+                    coactivo ? DescribirCoactivo(c) : "La fuente ya no lo reporta en cobro coactivo.", Actor.Sistema,
+                    ocurridoEn: coactivo ? DeLaFuente(c.FechaCoactivo) : null);
             }
         }
     }
@@ -274,7 +480,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         foreach (var foto in ausentes)
         {
             var c = comparendos[foto.ComparendoId];
-            if (presentes.Contains(c.NumeroNormalizado))
+            if (presentes.Contains(c.NumeroNormalizado) || contadores.AusenciasAutorizadas?.Contains(c.Id) == false)
                 continue;
 
             foto.Presente = false;
@@ -294,18 +500,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                     contadores.Inactivadas++;
                 }
 
+                // Frente 2 (HU #15030): queda «favorable por confirmar», salvo que esté pagado o trasladado (entonces sigue Enviado).
                 var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false);
-                if (dp is { Estado: EstadoDp.Enviado })
+                if (dp is { Estado: EstadoDp.Enviado }
+                    && !DerechosPeticion.RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
                 {
-                    dp.Estado = EstadoDp.Respondido;
-                    dp.RespuestaSentido = SentidoRespuestaOt.Favorable;
-                    dp.RespuestaOrigen = OrigenRespuestaOt.AutomaticaDesaparicion;
-                    dp.RespuestaFecha = hoy;
-                    dp.RespuestaRegistradaEn = ahora;
-                    c.EstadoGestion = EstadoGestion.RespuestaOt;
-                    timeline.Agregar(c, TipoEventoTimeline.DpFavorableAutomatico,
-                        $"El comparendo desapareció de la fuente con el DP {dp.Radicado} enviado: se marcó FAVORABLE automáticamente.", Actor.Sistema,
-                        relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);
+                    DerechosPeticion.RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, hoy, ahora, timeline);
                     contadores.DpFavorableAutomatico++;
                 }
             }
@@ -342,6 +542,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         PrimeraVezEn = ahora,
         UltimaVezVistaEn = ahora,
         UltimoCicloId = cicloId,
+        RevisionProveedor = clave.RevisionProveedor,
     };
 
     public static TipoIngreso Codigo(CanalIngesta canal) => canal switch
@@ -363,6 +564,24 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     /// <summary>Cobro coactivo: el estado de la fuente contiene «COACTIV» (S-52; el patrón se ajusta cuando se conozcan los valores reales).</summary>
     public static bool EsCobroCoactivo(string? estado) => TextoNormalizado.De(estado).Contains("COACTIV", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Frente 2 (HU #15036): en cobro coactivo si lo dice el estado de la fuente o el estado de cartera. El número de
+    /// coactivo solo decide cuando no hay estado de cartera: una multa que salió del coactivo (acuerdo, pendiente) lo
+    /// conserva, y como lo ausente no borra, la marca quedaría encendida para siempre. «0» es relleno, no un número.
+    /// </summary>
+    public static bool EsCobroCoactivo(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        if (EsCobroCoactivo(c.EstadoFuente))
+            return true;
+        return string.IsNullOrWhiteSpace(c.EstadoCartera)
+            ? c.NumeroCoactivo is { } n && n.Trim().TrimStart('0').Length > 0
+            : EsCobroCoactivo(c.EstadoCartera);
+    }
+
+    /// <summary>Nombre que la fuente entrega enmascarado con asteriscos (Verifik: «NO*** FI***»). No es un nombre real.</summary>
+    public static bool EsNombreEnmascarado(string? nombre) => nombre?.Contains('*', StringComparison.Ordinal) == true;
+
     private static string Hash(ItemFuente item) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(item, Json))));
 
     /// <summary>La fuente sobrescribe todos sus campos (RN-024); el número normalizado no cambia.</summary>
@@ -383,7 +602,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.Placa = Placa.Normalizar(i.Placa) ?? (string.IsNullOrWhiteSpace(i.Placa) ? c.Placa : i.Placa.Trim().ToUpperInvariant());
         c.TipoDocumentoInfractor = i.TipoDocumentoInfractor ?? c.TipoDocumentoInfractor;
         c.NumeroDocumentoInfractor = Texto(i.NumeroDocumentoInfractor, c.NumeroDocumentoInfractor);
-        c.NombreInfractor = Texto(i.NombreInfractor, c.NombreInfractor);
+        // Un nombre enmascarado nunca pisa uno completo (de otra fuente, del OCR o del titular vigilado).
+        c.NombreInfractor = EsNombreEnmascarado(i.NombreInfractor) && !string.IsNullOrWhiteSpace(c.NombreInfractor) && !EsNombreEnmascarado(c.NombreInfractor)
+            ? c.NombreInfractor
+            : Texto(i.NombreInfractor, c.NombreInfractor);
         c.CodigoInfraccion = i.CodigoInfraccion is { Length: > 10 } largo ? largo[..10] : Texto(i.CodigoInfraccion, c.CodigoInfraccion);
         c.DescripcionInfraccion = Texto(i.DescripcionInfraccion, c.DescripcionInfraccion);
         c.DireccionInfraccion = Texto(i.DireccionInfraccion, c.DireccionInfraccion);
@@ -399,6 +621,19 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.ValorTotal = i.ValorTotal ?? c.ValorTotal;
         c.EstadoFuente = Texto(i.EstadoFuente, c.EstadoFuente);
         c.FotoEvidenciaUrl = Texto(i.FotoEvidenciaUrl, c.FotoEvidenciaUrl);
+
+        // Frente 2 (HU #15036): ausente no borra (D6). Los textos se recortan al largo de su columna: un valor raro de la
+        // fuente no debe tumbar el guardado del ciclo.
+        static string? Corto(string? nuevo, string? actual, int largo) => string.IsNullOrWhiteSpace(nuevo) ? actual : nuevo.Trim() is var t && t.Length > largo ? t[..largo] : t;
+        c.NumeroCoactivo = Corto(i.NumeroCoactivo, c.NumeroCoactivo, 60);
+        c.FechaCoactivo = (i.FechaCoactivo == Plazos.FechaVaciaDeLasFuentes ? null : i.FechaCoactivo) ?? c.FechaCoactivo;
+        c.EstadoCartera = Corto(i.EstadoCartera, c.EstadoCartera, 120);
+        c.EstadoCarteraCodigo = Corto(i.EstadoCarteraCodigo, c.EstadoCarteraCodigo, 10);
+        c.EstadoPago = Corto(i.EstadoPago, c.EstadoPago, 60);
+        c.ReferenciaPago = Corto(i.ReferenciaPago, c.ReferenciaPago, 60);
+        c.LiquidacionImpresa = i.LiquidacionImpresa ?? c.LiquidacionImpresa;
+        c.ValorIntereses = i.ValorIntereses ?? c.ValorIntereses;
+        c.PoseeCurso = i.PoseeCurso ?? c.PoseeCurso;
     }
 
     private static void CopiarCampos(Comparendo de, Comparendo a)
@@ -424,6 +659,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         a.ValorTotal = de.ValorTotal;
         a.EstadoFuente = de.EstadoFuente;
         a.FotoEvidenciaUrl = de.FotoEvidenciaUrl;
+        a.NumeroCoactivo = de.NumeroCoactivo;
+        a.FechaCoactivo = de.FechaCoactivo;
+        a.EstadoCartera = de.EstadoCartera;
+        a.EstadoCarteraCodigo = de.EstadoCarteraCodigo;
+        a.EstadoPago = de.EstadoPago;
+        a.ReferenciaPago = de.ReferenciaPago;
+        a.LiquidacionImpresa = de.LiquidacionImpresa;
+        a.ValorIntereses = de.ValorIntereses;
+        a.PoseeCurso = de.PoseeCurso;
     }
 
     private static List<(string Campo, string? Antes, string? Despues)> Diferencias(Comparendo a, Comparendo b)
@@ -457,6 +701,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         Comparar("valor_total", a.ValorTotal, b.ValorTotal);
         Comparar("estado_fuente", a.EstadoFuente, b.EstadoFuente);
         Comparar("foto_evidencia_url", a.FotoEvidenciaUrl, b.FotoEvidenciaUrl);
+        Comparar("numero_coactivo", a.NumeroCoactivo, b.NumeroCoactivo);
+        Comparar("fecha_coactivo", a.FechaCoactivo, b.FechaCoactivo);
+        Comparar("estado_cartera", a.EstadoCartera, b.EstadoCartera);
+        Comparar("estado_cartera_codigo", a.EstadoCarteraCodigo, b.EstadoCarteraCodigo);
+        Comparar("estado_pago", a.EstadoPago, b.EstadoPago);
+        Comparar("referencia_pago", a.ReferenciaPago, b.ReferenciaPago);
+        Comparar("liquidacion_impresa", a.LiquidacionImpresa, b.LiquidacionImpresa);
+        Comparar("valor_intereses", a.ValorIntereses, b.ValorIntereses);
+        Comparar("posee_curso", a.PoseeCurso, b.PoseeCurso);
         return lista;
     }
 

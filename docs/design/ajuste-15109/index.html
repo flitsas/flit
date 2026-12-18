@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Propuesta 15109 · Tercera consulta y plazo de respuesta</title>
+<style>
+:root{color-scheme:light;--background:oklch(98% .004 250);--card:white;--foreground:oklch(25% .025 260);--muted-foreground:oklch(48% .02 260);--border:oklch(90% .012 260);--brand:oklch(48% .15 260);--warning:oklch(56% .13 75);--success:oklch(43% .11 155);--radius:12px}*{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--foreground);font:15px/1.5 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:24px;min-width:0}h1{font-size:clamp(1.5rem,4vw,2rem);line-height:1.2}h2{font-size:1.25rem}p{max-width:80ch}.muted,small{color:var(--muted-foreground)}.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin:16px 0;min-width:0}button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;min-height:44px;max-width:100%}button{cursor:pointer}button[aria-pressed=true],button.primary{background:var(--brand);color:var(--card)}:focus-visible{outline:3px solid var(--brand);outline-offset:3px}label{display:flex;align-items:center;gap:8px}label input[type=checkbox]{min-height:24px;width:24px}progress{width:100%;accent-color:var(--brand)}.scroll{overflow-x:auto;max-width:100%}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted-foreground);font-size:.85rem;white-space:nowrap}td{min-width:9rem}.badge{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:3px 10px;font-size:.85rem}.warning{color:var(--warning)}.success{color:var(--success)}.state{min-height:200px;display:grid;place-content:center;text-align:center}.stack{display:grid;gap:8px}dialog{border:1px solid var(--border);border-radius:var(--radius);padding:20px;width:min(420px,calc(100% - 32px));color:var(--foreground)}dialog::backdrop{background:oklch(20% .02 260 / .3)}[hidden]{display:none!important}@media(max-width:480px){main{padding:16px}.card{padding:16px}.toolbar>*{flex-grow:1}input[type=search]{width:100%}}
+</style>
+</head>
+<body><main>
+<p class="badge">Propuesta de revisión · datos ficticios · no es una captura del producto</p>
+<h1>Tercera consulta y plazo de respuesta</h1><p class="muted">Ajuste 15109 · Corte: 16 de diciembre de 2026. La confirmación usa evidencia de una misma compañía, fuente y clave.</p>
+<div class="toolbar" role="group" aria-label="Comparación"><button data-version="hoy" aria-pressed="false">Hoy</button><button data-version="despues" aria-pressed="true">Después</button></div>
+<div class="toolbar" role="group" aria-label="Escena"><button data-scene="confirmacion" aria-pressed="true">Confirmación</button><button data-scene="bandeja" aria-pressed="false">Bandeja</button></div>
+<div class="toolbar"><label>Estado de la vista <select id="estado"><option value="ready">Con datos</option><option value="loading">Carga</option><option value="error">Error</option><option value="empty">Vacío</option></select></label></div>
+<section id="contenido" class="card" aria-live="polite"></section>
+<section id="turnos" class="card"><h2>Frecuencia de ejemplo de la compañía</h2><p class="muted">Horarios ilustrativos para explicar la propuesta; se conserva la programación configurada en producción.</p><div class="scroll"><table><caption>Turnos ficticios · 16 de diciembre de 2026 · misma fuente y clave</caption><thead><tr><th>Turno</th><th>Consulta programada</th><th>Evidencia</th></tr></thead><tbody><tr><td>08:00</td><td>SIMIT · AAA12A</td><td>Desaparece · 1/3</td></tr><tr><td>12:00</td><td>SIMIT · AAA12A</td><td>Sigue ausente · 2/3</td></tr><tr><td>16:00</td><td>SIMIT · AAA12A</td><td>Sigue ausente · 3/3</td></tr></tbody></table></div></section>
+<dialog id="filtros" aria-labelledby="tituloFiltro"><h2 id="tituloFiltro">Filtros de la bandeja</h2><label><input type="checkbox" id="borrador"> Sin respuesta fuera de plazo</label><p class="muted">Derecho enviado sin respuesta, con fecha límite anterior a hoy.</p><div class="toolbar"><button id="cancelar">Cancelar</button><button id="aplicar" class="primary">Aplicar</button></div></dialog>
+</main>
+<script>
+let version='despues',scene='confirmacion',estado='ready',avance=1,filtro=false,buscar='',nota='';
+const contenido=document.querySelector('#contenido'),dialog=document.querySelector('#filtros');
+function render(){
+ document.querySelectorAll('[data-version]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.version===version)));
+ document.querySelectorAll('[data-scene]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)));
+ document.querySelector('#turnos').hidden=scene!=='confirmacion';
+ if(estado==='loading'){contenido.innerHTML='<div class="state" role="status">Cargando…</div>';return}
+ if(estado==='error'){contenido.innerHTML='<div class="state"><p>No se pudo cargar la información.</p><button id="reintentar">Reintentar</button></div>';document.querySelector('#reintentar').onclick=()=>{estado='ready';document.querySelector('#estado').value=estado;render()};return}
+ if(estado==='empty'){contenido.innerHTML='<div class="state">No hay registros que mostrar.</div>';return}
+ if(scene==='confirmacion'){
+ const confirmado=version==='despues'&&avance===3;
+ contenido.innerHTML=`<h2>AAA12A · Derecho de petición</h2><p><span class="badge ${confirmado?'success':'warning'}">${confirmado?'Favorable confirmado':'Favorable por confirmar'}</span></p><p>${version==='hoy'?'En el próximo ciclo, si sigue sin aparecer y no hay pago':'En la tercera consulta programada, completa y exitosa de la frecuencia de esta compañía, si sigue sin aparecer y no hay pago'}</p>${version==='despues'?`<label for="progreso">Consultas válidas: ${avance}/3</label><progress id="progreso" max="3" value="${avance}"></progress>`:'<p class="muted">Criterio actual: espera tres días y comprueba una consulta posterior.</p>'}<div class="toolbar"><button id="programada" ${avance===3?'disabled':''}>Siguiente programada exitosa</button><button id="manual">Consulta manual</button><button id="fallida">Consulta fallida</button><button id="parcial">Consulta parcial</button><button id="reiniciar">Reiniciar</button></div><p role="status">${nota||'08:00 · Primera desaparición programada, completa y exitosa.'}</p>${confirmado?'<p class="success">Tercera consulta completa y exitosa de la frecuencia de la compañía</p>':''}<p class="muted">Solo suman ciclos cerrados distintos de la misma compañía, canal, clave y municipio. Una fuente o clave diferente no suma. Reaparición, pago, traslado y coactivo conservan sus reglas.</p>`;
+ document.querySelector('#programada').onclick=()=>{avance=Math.min(3,avance+1);nota=`${avance===2?'12:00':'16:00'} · Programada completa y exitosa · ${avance}/3`;render()};
+ for(const tipo of ['manual','fallida','parcial'])document.querySelector('#'+tipo).onclick=()=>{nota=`Consulta ${tipo}: no suma. Avance conservado ${avance}/3.`;render()};
+ document.querySelector('#reiniciar').onclick=()=>{avance=1;nota='';render()};return;
+ }
+ contenido.innerHTML=`<h2>Bandeja de comparendos</h2><div class="toolbar"><label>Buscar <input id="buscar" type="search" placeholder="Número o placa"></label>${version==='despues'?'<button id="abrirFiltro">Filtros</button>':''}</div>${filtro&&version==='despues'?'<button id="quitar">Sin respuesta fuera de plazo ×</button>':''}<div class="scroll"><table><thead><tr><th>Número</th><th>Placa</th><th>Derecho de petición</th>${version==='despues'?'<th>Plazo de respuesta</th>':''}<th>Siguiente paso</th></tr></thead><tbody id="filas"></tbody></table></div><p id="total" class="muted"></p><p class="muted">La fecha límite usa el cálculo hábil existente; los días vencidos son calendario. La columna se puede ocultar y exportar desde el producto.</p>`;
+ const input=document.querySelector('#buscar');input.value=buscar;input.oninput=()=>{buscar=input.value;filas()};
+ if(version==='despues')document.querySelector('#abrirFiltro').onclick=()=>{document.querySelector('#borrador').checked=filtro;dialog.showModal()};
+ if(document.querySelector('#quitar'))document.querySelector('#quitar').onclick=()=>{filtro=false;render()};filas();
+}
+function filas(){
+ const datos=[['N-1001','AAA123','Enviado, sin respuesta','20 nov 2026','Lleva 26 días vencido','Organismo sin responder'],['N-1002','AAA12A','Favorable por confirmar','','','Confirmar favorable']].filter(r=>(!filtro||version==='hoy'||r[1]==='AAA123')&&(!buscar||r.slice(0,2).some(c=>c.toLowerCase().includes(buscar.toLowerCase()))));
+ document.querySelector('#filas').innerHTML=datos.length?datos.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td>${version==='despues'?`<td>${r[3]}${r[4]?`<br><small>${r[4]}</small>`:''}</td>`:''}<td>${r[5]}${version==='hoy'&&r[1]==='AAA123'?'<br><small>26 días fuera de plazo</small>':''}</td></tr>`).join(''):`<tr><td colspan="${version==='despues'?5:4}">No hay comparendos con estos filtros.</td></tr>`;
+ document.querySelector('#total').textContent=`${datos.length} comparendos`;
+}
+document.querySelectorAll('[data-version]').forEach(b=>b.onclick=()=>{version=b.dataset.version;render()});
+document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()});
+document.querySelector('#estado').onchange=e=>{estado=e.target.value;render()};
+document.querySelector('#cancelar').onclick=()=>dialog.close();
+document.querySelector('#aplicar').onclick=()=>{filtro=document.querySelector('#borrador').checked;dialog.close();render();document.querySelector('#abrirFiltro').focus()};
+render();
+</script></body></html>

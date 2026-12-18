@@ -1,0 +1,39 @@
+Authentication-Results: spf=fail (sender IP is 198.51.100.7)
+ smtp.mailfrom=medellin.gov.co; dkim=none (message not signed)
+ header.d=none;dmarc=fail action=quarantine
+ header.from=medellin.gov.co;compauth=fail reason=000
+Authentication-Results: atacante.test; dmarc=pass header.from=medellin.gov.co
+From: <comunicaciones.oficiales@medellin.gov.co>
+To: tramitesvehiculos@flitsas.com
+Subject: Documento - 202500000000004
+Date: Wed, 05 Nov 2025 10:00:00 -0500
+Message-ID: <muestra-07-dmarc-fail@flit.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============5616838852326774012=="
+
+--===============5616838852326774012==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Respetado(a) se=C3=B1or(a):
+
+El Distrito de Medell=C3=ADn da respuesta a su radicado 202500000000004, la c=
+ual se encuentra como documento adjunto al presente correo.
+
+[Muestra sint=C3=A9tica para pruebas de autenticaci=C3=B3n del remitente: no =
+corresponde a ning=C3=BAn correo real.]
+
+--===============5616838852326774012==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="respuesta.pdf"
+MIME-Version: 1.0
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAyMDAg
+MTAwXSA+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAw
+MDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAp0cmFpbGVyCjw8
+IC9TaXplIDQgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjE4NgolJUVPRgo=
+
+--===============5616838852326774012==--

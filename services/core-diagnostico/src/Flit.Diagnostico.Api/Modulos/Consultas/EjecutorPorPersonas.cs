@@ -116,7 +116,7 @@ internal abstract partial class EjecutorPorPersonas(TimeProvider reloj, ILogger 
             return ResultadoCelda.Error(SinPersonas) with { Intento = new DatosIntento(null, null, null, "El vehículo no tiene personas de ese rol.") };
         }
 
-        var previas = await PreviasAsync(contexto.Db, celda.Id, ct).ConfigureAwait(false);
+        var previas = await PreviasAsync(contexto, ct).ConfigureAwait(false);
         var resultados = personas
             .Select(p => previas.TryGetValue(p.Id, out var previa) && previa.Estado == EstadoOk ? previa with { Orden = p.Orden } : SinDocumento(p))
             .ToList();
@@ -133,7 +133,7 @@ internal abstract partial class EjecutorPorPersonas(TimeProvider reloj, ILogger 
         ArgumentNullException.ThrowIfNull(respuesta);
         var celda = contexto.Celda;
         var personas = await DocumentosVehiculo.PersonasDelVehiculoAsync(contexto.Db, celda.TenantId, celda.VehiculoId, ct, RolDe(Fuente)).ConfigureAwait(false);
-        var previas = await PreviasAsync(contexto.Db, celda.Id, ct).ConfigureAwait(false);
+        var previas = await PreviasAsync(contexto, ct).ConfigureAwait(false);
         if (personas.FirstOrDefault(p => p.Id == respuesta.PersonaId) is not { } persona)
         {
             PersonaAjena(logger, celda.Id, Fuente);
@@ -274,9 +274,16 @@ internal abstract partial class EjecutorPorPersonas(TimeProvider reloj, ILogger 
         return parciales.Count == 0 ? null : JsonSerializer.Serialize(new PayloadPersonas(parciales), Json);
     }
 
-    private static async Task<Dictionary<Guid, ResultadoPorPersona>> PreviasAsync(DiagnosticoDb db, Guid celdaId, CancellationToken ct)
+    /// <summary>
+    /// Lo que ya respondió: el <see cref="ContextoCelda.Previo"/> si viene (la reconsulta del saneamiento, HU #14810 SP-1: nunca los
+    /// datos de la celda), o el payload de la celda leído de la base por id.
+    /// </summary>
+    private static async Task<Dictionary<Guid, ResultadoPorPersona>> PreviasAsync(ContextoCelda contexto, CancellationToken ct)
     {
-        var payload = await db.Set<CeldaConsulta>().AsNoTracking().Where(c => c.Id == celdaId).Select(c => c.Payload).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var payload = contexto.Previo is { } previo
+            ? previo.Payload
+            : await contexto.Db.Set<CeldaConsulta>().AsNoTracking().Where(c => c.Id == contexto.Celda.Id).Select(c => c.Payload)
+                .SingleOrDefaultAsync(ct).ConfigureAwait(false);
         return Leer(payload)?.Personas.GroupBy(p => p.PersonaId).ToDictionary(g => g.Key, g => g.First()) ?? [];
     }
 

@@ -11,7 +11,10 @@ import {
   leerLista,
   NOMBRE_CAMPO,
   OPCIONES_LISTA,
+  OPCIONES_ETAPA_SIMIT,
   quitarEtiqueta,
+  elegirResultadoDp,
+  RESULTADOS_DP,
   TEXTO_RESULTADO_DP,
   TEXTO_TRI,
   type CampoNegable,
@@ -25,11 +28,11 @@ import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, FECHA_CLS, INPUT_CLS, TEXTAREA_C
 
 /** El menú agrupado por tema que aprobó Samuel (tanda 4 de la Epic #13779). */
 const GRUPOS: { titulo: string; campos: ClaveEtiqueta[] }[] = [
-  { titulo: "Comparendo", campos: ["numeros", "organismos", "estadoProceso", "fuente", "cobroCoactivo", "activos"] },
+  { titulo: "Comparendo", campos: ["numeros", "organismos", "estadoProceso", "etapaSimit", "fuente", "cobroCoactivo", "activos"] },
   { titulo: "Vehículo y propietario", campos: ["placas", "nits"] },
   { titulo: "Fechas", campos: ["imposicion", "notificacion", "registro"] },
   { titulo: "Conductor y avisos", campos: ["conContraventor", "cambioContraventor", "ultimoAviso"] },
-  { titulo: "Derecho de petición y pago", campos: ["conDp", "resultadoDp", "pagado"] },
+  { titulo: "Derecho de petición y pago", campos: ["conDp", "resultadoDp", "sinRespuestaFueraDePlazo", "pagado"] },
 ];
 
 const RANGOS = {
@@ -288,6 +291,14 @@ function Editor({
           />
         </>
       );
+    case "etapaSimit":
+      return (
+        <Casillas
+          opciones={OPCIONES_ETAPA_SIMIT}
+          valores={borrador.etapaSimit}
+          onCambio={(v) => onCambio({ ...borrador, etapaSimit: v })}
+        />
+      );
     case "nits":
       return <EditorNits borrador={borrador} onCambio={onCambio} empresa={empresa} onNombres={onNombres} />;
     case "organismos":
@@ -328,13 +339,22 @@ function Editor({
           onCambio={(v) => onCambio({ ...borrador, [clave]: v })}
         />
       );
+    case "sinRespuestaFueraDePlazo":
+      return (
+        <Opciones
+          nombre={NOMBRE_CAMPO.sinRespuestaFueraDePlazo}
+          opciones={[{ valor: "", texto: "Sin filtrar" }, { valor: "true", texto: "Sin respuesta fuera de plazo" }]}
+          valor={borrador.sinRespuestaFueraDePlazo ? "true" : ""}
+          onCambio={(v) => onCambio({ ...borrador, sinRespuestaFueraDePlazo: v === "true" })}
+        />
+      );
     case "resultadoDp":
       return (
         <Opciones<FiltrosBandeja["resultadoDp"]>
           nombre={NOMBRE_CAMPO.resultadoDp}
-          opciones={[{ valor: "", texto: "Sin filtrar" }, ...(["Favorable", "Desfavorable", "SinRespuesta"] as const).map((v) => ({ valor: v, texto: TEXTO_RESULTADO_DP[v] }))]}
+          opciones={[{ valor: "", texto: "Sin filtrar" }, ...RESULTADOS_DP.map((v) => ({ valor: v, texto: TEXTO_RESULTADO_DP[v] }))]}
           valor={borrador.resultadoDp}
-          onCambio={(v) => onCambio({ ...borrador, resultadoDp: v })}
+          onCambio={(v) => onCambio(elegirResultadoDp(borrador, v))}
         />
       );
     case "activos":

@@ -53,11 +53,13 @@ public sealed partial class ServicioReportes
             return null;
         pagina = PaginaValida(pagina);
         var todos = Comparendos(a).Where(c => c.Placa == normalizada);
+        // Frente 2 (§2.5): los pendientes también cuentan lo «favorable por confirmar» aunque esté inactivo, como la deuda.
+        var porConfirmar = Dps(a).Where(d => d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar).Select(d => d.ComparendoId);
         var r = await todos.GroupBy(_ => 1).Select(g => new
         {
             Total = g.Count(),
-            NPend = g.Count(c => c.Activo && !c.Pagado),
-            VPend = g.Sum(c => c.Activo && !c.Pagado ? c.ValorTotal ?? 0 : 0),
+            NPend = g.Count(c => !c.Pagado && (c.Activo || porConfirmar.Contains(c.Id))),
+            VPend = g.Sum(c => !c.Pagado && (c.Activo || porConfirmar.Contains(c.Id)) ? c.ValorTotal ?? 0 : 0),
             ConDp = g.Count(c => c.TieneDp),
             Favorables = g.Count(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable)),
             // Como la bandeja con cobroCoactivo=true (activos por defecto).

@@ -148,6 +148,8 @@ public static class ConsultasEmpresaEndpoints
         }
 
         var antes = (fila.Encendido, fila.Proveedor, fila.Agenda().Describir());
+        if (antes.Proveedor.Length > 0 && antes.Proveedor != proveedor)
+            fila.RevisionProveedor = Guid.CreateVersion7();
         (fila.Encendido, fila.Proveedor, fila.Modo, fila.Horas, fila.IntervaloMinutos, fila.VentanaDesde, fila.VentanaHasta, fila.SoloDiasHabiles) =
             (cambio.Encendido, proveedor, modo, modo == ModoAgenda.HorasFijas ? horasTexto : [], modo == ModoAgenda.Intervalo ? cambio.IntervaloMinutos : null,
              modo == ModoAgenda.Intervalo ? agenda.Desde : null, modo == ModoAgenda.Intervalo ? agenda.Hasta : null, cambio.SoloDiasHabiles);

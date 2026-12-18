@@ -39,11 +39,12 @@
       una regresión reescribiendo la prueba y llamándolo "actualizar el golden".
     -->
     <None Update="Fixtures/Email/*.golden.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Documents/fur-casillas-centros.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Centros reales de las casillas del FUR medidos en la plantilla PDF (referencia no circular). -->
+  <!-- Vector criptográfico compartido de ADR-0091 (par RSA-3072 SOLO de prueba): el mismo que consume core-diagnostico. -->
   <ItemGroup>
-    <None Update="Documents/fur-casillas-centros.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\contracts\proto\flit\platform\v1\testdata\configuracion_ia_vector.json" Link="Fixtures\ia\configuracion_ia_vector.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

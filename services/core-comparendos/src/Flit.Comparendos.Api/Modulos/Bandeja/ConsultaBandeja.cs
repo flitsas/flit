@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Identificadores;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Operacion;
 using Flit.Comparendos.Domain.Plazos;
 using Flit.Comparendos.Domain.Tiempo;
 using System.Linq.Expressions;
@@ -34,6 +35,12 @@ public sealed record FiltrosBandeja
     public DateOnly? RegistroDesde { get; init; }
     public DateOnly? RegistroHasta { get; init; }
     public string[]? EstadoLegal { get; init; }
+
+    /// <summary>Frente 7: etapa en SIMIT (<c>Comparendo</c>, <c>Multa</c>, <c>CobroCoactivo</c>), repetible o separada por comas.</summary>
+    public string[]? EtapaSimit { get; init; }
+
+    /// <summary>Frente 7: ventana de descuento (<c>Descuento50</c>, <c>Descuento25</c>, <c>SinDescuento</c>, <c>SinFechaBase</c>), separada por comas.</summary>
+    public string[]? VentanaDescuento { get; init; }
     public string[]? EstadoProceso { get; init; }
     public string[]? UltimoAviso { get; init; }
     public string[]? CambioContraventor { get; init; }
@@ -42,6 +49,7 @@ public sealed record FiltrosBandeja
     public bool? Pagado { get; init; }
     public bool? ConDp { get; init; }
     public string? ResultadoDp { get; init; }
+    public bool? SinRespuestaFueraDePlazo { get; init; }
 
     /// <summary>activos (por defecto), inactivos o todos.</summary>
     public string? Activos { get; init; }
@@ -110,6 +118,8 @@ public sealed record FiltrosBandeja
             RegistroDesde = D("registroDesde"),
             RegistroHasta = D("registroHasta"),
             EstadoLegal = L("estadoLegal"),
+            EtapaSimit = L("etapaSimit"),
+            VentanaDescuento = L("ventanaDescuento"),
             EstadoProceso = L("estadoProceso"),
             UltimoAviso = L("ultimoAviso"),
             CambioContraventor = L("cambioContraventor"),
@@ -118,6 +128,7 @@ public sealed record FiltrosBandeja
             Pagado = B("pagado"),
             ConDp = B("conDp"),
             ResultadoDp = S("resultadoDp"),
+            SinRespuestaFueraDePlazo = B("sinRespuestaFueraDePlazo"),
             Activos = S("activos"),
             CobroCoactivo = B("cobroCoactivo"),
             SinGestion = B("sinGestion"),
@@ -177,12 +188,25 @@ public sealed record FilaBandeja(
     bool EnCobroCoactivo,
     bool EsFotomulta,
     DateTimeOffset UltimoEventoEn,
-    DateTimeOffset CreadoEn);
+    DateTimeOffset CreadoEn,
+    string? EtapaSimit,
+    string? ListaSimit,
+    string? NumeroResolucion,
+    DateOnly? FechaCaducidad,
+    DateOnly? FechaPrescripcion,
+    PasoSugerido SiguientePaso,
+    int? HabilesDescuento,
+    PlazoRespuestaDp? PlazoRespuesta = null);
+
+public sealed record PlazoRespuestaDp(DateOnly FechaLimite, int DiasVencidos);
 
 /// <summary>La bandeja unificada (HU #13496): misma consulta para todos los roles; los permisos deciden las acciones.</summary>
 public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendario, Reloj reloj)
 {
     public sealed record Hoy(DateOnly Dia, DateOnly Mas2Habiles, DateOnly Mas7Habiles, MotorDePlazos Motor);
+
+    /// <summary>El calendario con el que cuenta la bandeja: lo usa el envío programado para armar el informe gerencial (Frente 6).</summary>
+    internal CalendarioService Calendario => calendario;
 
     public async Task<Hoy> HoyAsync(CancellationToken ct)
     {
@@ -264,16 +288,42 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 || (prescrito && hoy > c.FechaPrescripcion));
         }
 
+        if (f.EtapaSimit is { Length: > 0 } etapasPedidas)
+        {
+            // Un valor que no es una etapa no pasa nada: si ninguno lo es, no hay filas (no se ignora el filtro).
+            var etapas = etapasPedidas.Select(e => Enum.TryParse<EtapaSimit>(e, true, out var v) && Enum.IsDefined(v) ? v : (EtapaSimit?)null).OfType<EtapaSimit>().ToArray();
+            q = q.Where(c => c.EtapaSimit != null && etapas.Contains(c.EtapaSimit.Value));
+        }
+
+        if (f.VentanaDescuento is { Length: > 0 } ventanasPedidas)
+        {
+            // Misma regla que Plazos.Ventana / MotorDePlazos.Evaluar, traducida a SQL: sin fin de descuento al 50 % no hay fecha base.
+            var ventanas = ventanasPedidas.Select(e => Enum.TryParse<VentanaDescuento>(e, true, out var v) && Enum.IsDefined(v) ? v : (VentanaDescuento?)null).OfType<VentanaDescuento>().ToHashSet();
+            var d50 = ventanas.Contains(Domain.Modelo.VentanaDescuento.Descuento50);
+            var d25 = ventanas.Contains(Domain.Modelo.VentanaDescuento.Descuento25);
+            var sinDescuento = ventanas.Contains(Domain.Modelo.VentanaDescuento.SinDescuento);
+            var sinBase = ventanas.Contains(Domain.Modelo.VentanaDescuento.SinFechaBase);
+            q = q.Where(c =>
+                (sinBase && c.FechaFinDescuento50 == null)
+                || (d50 && c.FechaFinDescuento50 != null && hoy <= c.FechaFinDescuento50)
+                || (d25 && c.FechaFinDescuento50 != null && hoy > c.FechaFinDescuento50 && c.FechaFinDescuento25 != null && hoy <= c.FechaFinDescuento25)
+                || (sinDescuento && c.FechaFinDescuento50 != null && hoy > c.FechaFinDescuento50 && (c.FechaFinDescuento25 == null || hoy > c.FechaFinDescuento25)));
+        }
+
         if (f.EstadoProceso is { Length: > 0 } procesos)
         {
             var noEncontrado = procesos.Contains("NoEncontrado");
             var inactivado = procesos.Contains("Inactivado");
             var favorable = procesos.Contains("RespuestaFavorable");
+            var porConfirmar = procesos.Contains("RespuestaPorConfirmar");
             var desfavorable = procesos.Contains("RespuestaDesfavorable");
             var dp = procesos.Contains("DerechoPeticion");
             var sinProcesar = procesos.Contains("SinProcesar");
             q = Donde(q, "estadoProceso", c =>
-                (noEncontrado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.DesaparecidoFuente)
+                (porConfirmar && c.MotivoInactivacion != MotivoInactivacion.InactivadoOperador
+                    && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
+                || (noEncontrado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.DesaparecidoFuente
+                    && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
                 || (inactivado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.InactivadoOperador)
                 || (c.Activo && favorable && c.EstadoGestion == EstadoGestion.RespuestaOt
                     && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable))
@@ -310,10 +360,15 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             {
                 "Favorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable)),
                 "Desfavorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable)),
+                "PorConfirmar" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)),
                 "SinRespuesta" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == null)),
                 _ => q,
             };
         }
+
+        if (f.SinRespuestaFueraDePlazo == true)
+            q = q.Where(c => !c.Pagado && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId
+                && d.Estado == EstadoDp.Enviado && d.RespuestaSentido == null && d.FechaLimiteRespuestaOt < hoy));
 
         if (f.CobroCoactivo is { } coactivo)
             q = q.Where(c => c.EnCobroCoactivo == coactivo);
@@ -435,8 +490,15 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
             Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
             Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
-            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido }).FirstOrDefault(),
+            TieneConductor = c.Contraventor != null,
+            CorreoConductor = c.Contraventor == null ? null : c.Contraventor.Correo,
+            NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
+            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt }).FirstOrDefault(),
+            // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
+            FechaPago = c.Pagado ? db.Pagos.Where(p => p.ComparendoId == c.Id).Select(p => (DateOnly?)p.FechaPago).FirstOrDefault() : null,
         }).ToListAsync(ct).ConfigureAwait(false);
+        // Frente 4: una sola consulta por lote para saber qué comparendos de la página tienen un correo por confirmar.
+        var conCorreo = await SiguientePasoServicio.ConConfirmableAsync(db, filas.Select(x => x.c.Id).ToList(), ct).ConfigureAwait(false);
 
         return filas.Select(x =>
         {
@@ -451,7 +513,13 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 EstadoProceso(c, x.Dp?.RespuestaSentido), c.EstadoGestion.ToString(), x.Contraventor, c.EstadoConsultaContraventor.ToString(),
                 c.EstadoNotificacionConductor.ToString(), UltimoHito(c), c.EstadoCambioContraventor.ToString(),
                 x.Dp?.Radicado, x.Dp?.Estado.ToString(), x.Dp?.RespuestaSentido?.ToString(),
-                c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn);
+                c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn,
+                c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion,
+                SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
+                    new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
+                s.HabilesRestantesDescuento,
+                !c.Pagado && x.Dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && limite < h.Dia
+                    ? new PlazoRespuestaDp(limite, h.Dia.DayNumber - limite.DayNumber) : null);
         }).ToList();
     }
 
@@ -467,6 +535,9 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
     public static string EstadoProceso(Comparendo c, SentidoRespuestaOt? sentido)
     {
         ArgumentNullException.ThrowIfNull(c);
+        // Frente 2: el «favorable por confirmar» casi siempre está inactivo (dejó de aparecer); se dice antes que «no encontrado».
+        if (sentido == SentidoRespuestaOt.FavorablePorConfirmar && c.MotivoInactivacion != MotivoInactivacion.InactivadoOperador)
+            return "RespuestaPorConfirmar";
         if (!c.Activo)
             return c.MotivoInactivacion == MotivoInactivacion.InactivadoOperador ? "Inactivado" : "NoEncontrado";
         return c.EstadoGestion switch

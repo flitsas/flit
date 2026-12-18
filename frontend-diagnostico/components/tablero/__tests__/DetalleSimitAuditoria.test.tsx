@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { VistaDetalleCelda } from "@/components/tablero/DetalleCelda";
 import type { AuditoriaConsulta, DetalleCelda, ResultadoSimitDetalle } from "@/lib/tablero/detalle";
 import { persona } from "@/lib/tablero/__tests__/datosDetalle";
@@ -197,5 +197,26 @@ describe("HU14562 AC41 — Auditoría de la consulta visible", () => {
     render(<VistaDetalleCelda detalle={detalleSimit(simit())} />);
     expect(screen.queryByRole("table", { name: "Intentos de la consulta" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Respuesta de la fuente" })).toBeInTheDocument();
+  });
+});
+
+// Corrección de la épica #14776 (auditoría UI #14807): acuerdos y resoluciones recuerdan cada una su tamaño de página.
+describe("VistaDetalleCelda SIMIT — HU #14807: tamaño de página por tabla", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("elegir 20 filas en las resoluciones no cambia el tamaño de los acuerdos de pago", () => {
+    const detalle = detalleSimit(
+      simit({
+        acuerdos_pago: Array.from({ length: 12 }, (_, i) => ({ estado: "VIGENTE", cuotas_abonadas: "1", cuotas_pendientes: "1", pendiente: "1000", fecha: "2026-01-02", organismo: `Org ${i}` })),
+        resoluciones: Array.from({ length: 12 }, (_, i) => ({ numero: `R-${i}`, fecha: "2026-02-03", estado: "ACTIVA", valor: "1000", organismo: "Org B" })),
+        cantidad_resoluciones: 12,
+      }),
+    );
+    const { rerender } = render(<VistaDetalleCelda detalle={detalle} />);
+    // Dentro del resumen SIMIT (la respuesta completa de abajo pinta sus propias tablas con su propia clave).
+    fireEvent.change(within(resumen()).getByRole("combobox", { name: "Filas por página de Resoluciones" }), { target: { value: "20" } });
+    rerender(<VistaDetalleCelda detalle={{ ...detalle }} />);
+    expect(within(resumen()).getByRole("combobox", { name: "Filas por página de Resoluciones" })).toHaveValue("20");
+    expect(within(resumen()).getByRole("combobox", { name: "Filas por página de Acuerdos de pago" })).toHaveValue("10");
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado } from "@/components/Pantalla";
@@ -17,6 +17,7 @@ import {
 } from "@/components/consultas-personalizadas/comparendo-columns";
 import { fuenteComparendos, type ComparendoQueryRow, type QueryField, type SavedQuery } from "@/lib/api/consultas-personalizadas";
 import { P } from "@/lib/nav";
+import type { EmpresaResumen } from "@/lib/tipos";
 import { tienePermiso } from "@/lib/sesion";
 
 /** Celdas que se pintan distinto de su texto: el estado legal con la etiqueta del kit (texto del catálogo), como en la bandeja. */
@@ -37,35 +38,45 @@ const rowKey = (fila: ComparendoQueryRow) => fila.id;
 
 /**
  * La empresa del SuperAdmin vive en `?empresa=` (mismo nombre que el resto de pestañas de Reportes): así viaja entre
- * pestañas y dentro del enlace copiado. Se escribe con `replaceState`, que Next sincroniza con `useSearchParams`.
+ * pestañas y dentro del enlace copiado. Se cambia con `router.replace`: `window.history.replaceState` escribía la URL pero
+ * `useSearchParams` no se enteraba, y el selector volvía a «Todas las empresas» con el diálogo pidiendo elegir empresa.
  */
-function cambiarEmpresa(empresa: string | null) {
+function urlConEmpresa(empresa: string | null): string {
   const url = new URL(window.location.href);
   if (empresa) url.searchParams.set("empresa", empresa);
   else url.searchParams.delete("empresa");
   // La consulta armada no viaja a otra empresa: sus fichas (un NIT, un organismo) son de la anterior y darían 0 sin
   // explicación. Se empieza de cero.
   url.searchParams.delete("q");
-  window.history.replaceState(window.history.state, "", url);
+  return `${url.pathname}${url.search}`;
 }
 
 function Contenido() {
   const { sesion } = useSesion();
   const params = useSearchParams();
+  const router = useRouter();
+  const cambiarEmpresa = useCallback((empresa: string | null) => router.replace(urlConEmpresa(empresa), { scroll: false }), [router]);
   const esSuperAdmin = !!sesion?.usuario.esSuperAdmin;
   // Solo el SuperAdmin elige empresa; los demás consultan la suya (el servidor la fija por la sesión).
   const empresa = esSuperAdmin ? params.get("empresa") || null : null;
   const todas = esSuperAdmin && !empresa;
 
-  // «Programar envío» (ronda 2) solo con el permiso de programar, y sobre una empresa concreta: el envío es de una
-  // empresa, así que el SuperAdmin en «todas» no lo ofrece.
-  const puedeProgramar = tienePermiso(sesion, P.reportesProgramar) && !todas;
-  const [programando, setProgramando] = useState<SavedQuery | null>(null);
-  const abrirProgramar = useCallback((q: SavedQuery) => setProgramando(q), []);
+  // «Programar envío» con el permiso de programar. El SuperAdmin arma los reportes de cada empresa: con una elegida usa el
+  // mismo formulario que la empresa; en «todas» el diálogo le pide elegir una (el envío es de una empresa).
+  const puedeProgramar = tienePermiso(sesion, P.reportesProgramar);
+  // Nombre de la empresa para la que se programa: la de la sesión, o la que el SuperAdmin eligió en el selector.
+  const [empresas, setEmpresas] = useState<EmpresaResumen[]>([]);
+  // Si el selector no trae el nombre, se muestra el id: el diálogo nunca queda sin decir para qué empresa es.
+  const empresaNombre = esSuperAdmin ? (empresas.find((e) => e.id === empresa)?.nombre ?? empresa) : (sesion?.empresa?.nombre ?? null);
+  // El diálogo recuerda para qué empresa se abrió. Si la empresa del selector cambia, se cierra y se descarta lo escrito:
+  // nada se guarda ni se envía con la empresa vieja, ni al volver a ella.
+  const [programando, setProgramando] = useState<{ consulta: SavedQuery; empresa: string | null } | null>(null);
+  if (programando && programando.empresa !== empresa) setProgramando(null);
+  const abrirProgramar = useCallback((q: SavedQuery) => setProgramando({ consulta: q, empresa }), [empresa]);
 
   // El origen se memoriza por empresa: la consola lo usa como dependencia de sus efectos.
   const source = useMemo(
-    () => ({ ...fuenteComparendos(empresa, todas), onSchedule: puedeProgramar ? abrirProgramar : undefined }),
+    () => ({ ...fuenteComparendos(empresa, todas), onSchedule: puedeProgramar ? abrirProgramar : undefined, programarSinCopia: todas }),
     [empresa, todas, puedeProgramar, abrirProgramar],
   );
   // «Empresa» solo tiene dato para el SuperAdmin con «todas»: en los demás casos la columna ni se ofrece.
@@ -84,7 +95,7 @@ function Contenido() {
         // Mismo patrón que `FiltrosPeriodo` (Resumen y demás pestañas): fila flex, etiqueta arriba y «Todas las empresas»
         // como opción vacía, que ya dice lo que antes explicaba una nota aparte.
         <div className="flex flex-wrap items-end gap-3">
-          <SelectorEmpresa valor={empresa} onCambio={cambiarEmpresa} etiquetaArriba textoVacio="Todas las empresas" />
+          <SelectorEmpresa valor={empresa} onCambio={cambiarEmpresa} etiquetaArriba textoVacio="Todas las empresas" onCargadas={setEmpresas} />
         </div>
       )}
       {/* `key`: cambiar de empresa trae otro catálogo y otras consultas guardadas; la consola arranca limpia. */}
@@ -101,8 +112,8 @@ function Contenido() {
         columnasFijas={fijas}
       />
       {puedeProgramar && (
-        // El SuperAdmin (con una empresa elegida) los ve en solo lectura: crearlos y editarlos es de la empresa.
-        <ProgramarEnvio consulta={programando} empresa={empresa} soloLectura={esSuperAdmin} onCerrar={() => setProgramando(null)} />
+        // `key` propia (distinta de la de la consola, que es su hermana): otra empresa es otro diálogo, con su estado limpio.
+        <ProgramarEnvio key={`programar-${empresa ?? "todas"}`} consulta={programando?.consulta ?? null} empresa={empresa} empresaNombre={empresaNombre} sinEmpresa={todas} onCerrar={() => setProgramando(null)} />
       )}
     </section>
   );

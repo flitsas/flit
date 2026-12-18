@@ -98,7 +98,7 @@ public static class Modulos
         services.AddSingleton<Trabajos.RedactorEnCola>();
         services.AddOptions<Trabajos.OpcionesRedaccion>()
             .Bind(configuration.GetSection(Trabajos.OpcionesRedaccion.Seccion))
-            .Validate(o => o.Errores().Count == 0, $"{Trabajos.OpcionesRedaccion.Seccion} tiene valores fuera de rango (Intervalo > 0, DuracionLease >= 30 s, MaxReintentos 0-5).")
+            .Validate(o => o.Errores().Count == 0, $"{Trabajos.OpcionesRedaccion.Seccion} tiene valores fuera de rango (Intervalo > 0, DuracionLease >= 30 s, MaxReintentos 0-5, EsperaReintento > 0).")
             .ValidateOnStart();
         if (configuration.GetValue($"{Trabajos.OpcionesRedaccion.Seccion}:{nameof(Trabajos.OpcionesRedaccion.Habilitado)}", false))
             services.AddHostedService<Trabajos.TrabajadorRedaccion>();
@@ -123,10 +123,11 @@ public static class Modulos
         configuration.GetSection(Consultas.Bus.OpcionesBus.Seccion).Bind(bus);
         if (bus.Errores() is { Count: > 0 } errores)
             throw new InvalidOperationException($"{Consultas.Bus.OpcionesBus.Seccion} tiene valores fuera de rango: {string.Join("; ", errores)}.");
-        // La espera de reintento fija el TTL de las colas .retry.n al declararlas; si la configuración es inválida el arranque falla
-        // igual (ValidateOnStart), así que aquí basta con no declarar colas con un TTL fuera de rango.
+        // HU #14752: la política fija CUÁNTAS colas .espera.n hay (todas con el tick fijo de 15 s, así que su TTL nunca cambia). Si la
+        // configuración es inválida el arranque falla igual (ValidateOnStart); aquí las claves inválidas toman su valor por defecto.
         var consultas = configuration.GetSection(Consultas.OpcionesConsultas.Seccion).Get<Consultas.OpcionesConsultas>() ?? new();
-        var esperaReintento = consultas.EsValida() ? consultas.EsperaReintento : Domain.Consultas.PoliticaReintentos.EsperaPorDefecto;
+        var politica = Consultas.Bus.ProgramadorReintentos.PoliticaDe(consultas);
+        services.TryAddSingleton<Consultas.Bus.AzarReintentos>();
         if (bus.ConsumidorHabilitado)
         {
             services.AddFlitConsumer<Persistence.DiagnosticoDb, Consultas.Bus.ConsumidorResultados, Consultas.Bus.ResultadoConsultaDiagnostico>(
@@ -136,9 +137,11 @@ public static class Modulos
                     o.Prefetch = bus.Prefetch;
                     // Q3 = 3a: solo core-consultas (user_id validado por el broker) publica los resultados.
                     o.ProductoresPermitidos.Add(Consultas.Bus.OpcionesBus.Productor);
-                    // Q4 (U2 = a) y Punto 3: la espera del resultado demorado es la de PoliticaReintentos (fija, EsperaReintento).
+                    // Q4 (U2 = a) y HU #14752: el resultado demorado espera en diagnostico.consultas-resultados.espera.n (tick de 15 s)
+                    // hasta que vence el disponible_desde que fijó PoliticaReintentos.
+                    o.RetryQueueSuffix = Consultas.Bus.ProgramadorReintentos.SufijoCola;
                     o.RetryDelays.Clear();
-                    foreach (var espera in Consultas.Bus.ProgramadorReintentos.EsperasDe(esperaReintento))
+                    foreach (var espera in Consultas.Bus.ProgramadorReintentos.EsperasDe(politica))
                         o.RetryDelays.Add(espera);
                 });
             // D3 (6r-i, U4 = a): la red de seguridad de los trabajos perdidos corre con el consumidor.
@@ -161,10 +164,16 @@ public static class Modulos
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<Reportes.ServicioEvidencias>();
         services.AddScoped<Reportes.LectorContenidoReporte>();
+        services.AddScoped<Saneamiento.ConsultaDeuda>();
+        services.AddScoped<Vehiculos.ListadoVehiculos>();
         // HU #13848: PDF corporativo del vehículo (contenido de F07-H2 + huella y registro de F07-H1).
         services.AddScoped<Reportes.DescargaPdfVehiculo>();
         // HU #13849: Excel del lote (mismo contenido de F07-H2, huella del lote y registro de F07-H1).
         services.AddScoped<Reportes.DescargaExcelLote>();
+        // HU #14812 (ADR-0096): preferencia de columnas del Excel por usuario.
+        services.AddScoped<Preferencias.ServicioPreferenciaColumnas>();
+        // Impuesto fuente real (D5): PDF de liquidación por vigencia; fileId del payload, no del cliente.
+        services.AddScoped<Reportes.DescargaLiquidacionImpuesto>();
         // HU #13850: ZIP de los PDF del lote en segundo plano (pedido/estado/archivo, cola entre compañías y empaquetador con la
         // empresa de cada ZIP fijada en su contexto). El trabajador solo se registra con Diagnostico:Evidencias:Habilitado=true.
         services.AddScoped<Reportes.SolicitudZip>();
@@ -197,7 +206,15 @@ public static class Modulos
         Consultas.EndpointsReproceso.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Reportes.EvidenciasEndpoints.Map(api);
+        Preferencias.PreferenciasEndpoints.Map(api);
+        Saneamiento.DeudaEndpoints.Map(api);
         Notificaciones.NotificacionesEndpoints.Map(api);
+        Saneamiento.SaneamientoEndpoints.Map(api);
+        // HU #14579, BE-0 (ADR-0088): E1 y R0–R3 (los llenan BE-1..BE-3).
+        Estadisticas.EstadisticasRegistro.MapEstadisticas(api);
+        Reportes.Catalogo.ReportesRegistro.MapReportesCatalogo(api);
+        // HU #14587 (ADR-0089): usuarios de Diagnóstico de la compañía, delegados en la plataforma.
+        Usuarios.UsuariosEndpoints.Map(api);
         api.MapFallback(() => Results.NotFound());
         return api;
     }

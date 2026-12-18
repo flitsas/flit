@@ -4,8 +4,11 @@ import type { XlsxSheet } from "@/lib/xlsx";
 import { dia, porcentaje } from "./excel";
 
 const mensual = (p: PuntoMensual | null | undefined) =>
-  p ? [p.ingresados, p.valorIngresado, p.dpEnviados, p.dpFavorables, p.ahorro, p.pagosCc, p.pagosPc, p.pagosBc] : [null, null, null, null, null, null, null, null];
-const COLUMNAS_MES = ["Ingresados", "Valor ingresado", "DP enviados", "DP favorables", "Ahorro", "Pagos CC", "Pagos PC", "Pagos BC"];
+  p
+    ? [p.ingresados, p.valorIngresado, p.dpEnviados, p.dpFavorables, p.ahorro, p.ahorroPorConfirmar ?? 0, p.pagosCc, p.pagosPc, p.pagosBc]
+    : [null, null, null, null, null, null, null, null, null];
+// Frente 2: el ahorro del mes es solo lo confirmado; lo por confirmar va en su propia columna.
+const COLUMNAS_MES = ["Ingresados", "Valor ingresado", "DP enviados", "DP favorables", "Ahorro confirmado", "Ahorro por confirmar", "Pagos CC", "Pagos PC", "Pagos BC"];
 
 /** Hojas del Resumen: los mismos indicadores, series y tablas de la pantalla (y las gráficas de dinero si cargaron). */
 export function hojasResumen(d: Dashboard, dinero: Dinero | null): XlsxSheet[] {
@@ -21,7 +24,9 @@ export function hojasResumen(d: Dashboard, dinero: Dinero | null): XlsxSheet[] {
         ["DP favorables (periodo)", k.dpFavorables],
         ["DP desfavorables (periodo)", k.dpDesfavorables],
         ["DP esperando respuesta (a hoy)", k.dpSinRespuesta],
-        ["Ahorro acumulado (periodo)", k.ahorroAcumulado],
+        ["Ahorro confirmado (periodo, valor al radicar, incluye intereses)", k.ahorroAcumulado],
+        ["Ahorro por confirmar (periodo)", k.ahorroPorConfirmar ?? 0],
+        ["DP favorables por confirmar (periodo)", k.dpPorConfirmar ?? 0],
         ["Radar de vencimientos: comparendos", k.radarCantidad],
         ["Radar de vencimientos: valor", k.radarValor],
         ["Radar de vencimientos: vencen antes del", dia(k.radarHasta)],

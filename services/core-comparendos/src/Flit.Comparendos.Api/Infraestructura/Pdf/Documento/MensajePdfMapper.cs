@@ -35,6 +35,7 @@ public static class MensajePdfMapper
         ["ReporteSemanal"] = "Reporte semanal",
         ["ReporteMensual"] = "Reporte mensual",
         ["ConsultaProgramada"] = "Consulta programada",
+        ["InformeProgramado"] = "Informe gerencial programado",
         ["ExportacionLista"] = "Exportación lista",
         ["ResumenEnvioAutomaticoDp"] = "Resumen del envío automático de DP",
     };

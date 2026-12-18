@@ -11,7 +11,7 @@ import { EnvioMasivoAviso } from "@/components/bandeja/EnvioMasivoAviso";
 import { EnvioMasivoDp } from "@/components/bandeja/EnvioMasivoDp";
 import { EtiquetasFiltros } from "@/components/bandeja/EtiquetasFiltros";
 import { MenuFiltros } from "@/components/bandeja/MenuFiltros";
-import { TarjetasEstadoLegal } from "@/components/bandeja/TarjetasEstadoLegal";
+import { TarjetasBandeja } from "@/components/bandeja/TarjetasBandeja";
 import { SelectorColumnas } from "@/components/ui/SelectorColumnas";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { useSesion } from "@/components/ComparendosShell";
@@ -358,10 +358,13 @@ function ContenidoBandeja() {
             </div>
           </div>
 
-          <TarjetasEstadoLegal
-            conteos={contadores.datos?.estadosLegales ?? null}
-            elegido={filtros.estadoLegal.length === 1 ? filtros.estadoLegal[0] : ""}
-            onElegir={(e) => setFiltros({ ...filtros, estadoLegal: e ? [e] : [] })}
+          <TarjetasBandeja
+            ventanas={contadores.datos?.ventanasDescuento ?? null}
+            estadosLegales={contadores.datos?.estadosLegales ?? null}
+            ventanaElegida={filtros.ventanaDescuento.length === 1 ? filtros.ventanaDescuento[0] : ""}
+            plazoElegido={filtros.estadoLegal.length === 1 ? filtros.estadoLegal[0] : ""}
+            onVentana={(v) => setFiltros({ ...filtros, ventanaDescuento: v ? [v] : [] })}
+            onPlazo={(p) => setFiltros({ ...filtros, estadoLegal: p ? [p] : [] })}
           />
 
           <BusquedaRapida
@@ -405,6 +408,14 @@ function ContenidoBandeja() {
             </div>
           )}
 
+          {lista.estado === "loading" && (
+            <p className="m-0 text-center text-sm text-muted-foreground" aria-hidden="true">Cargando la bandeja</p>
+          )}
+          {lista.estado === "error" ? (
+            <InlineAlert tone="error" title="No se pudo cargar la bandeja" action={<button type="button" onClick={lista.recargar}>Reintentar</button>}>
+              {lista.error}
+            </InlineAlert>
+          ) : (
           <DataTable
             ariaLabel="Comparendos"
             columns={[...(seleccionable ? [columnaSeleccion] : []), ...columnas, columnaAcciones]}
@@ -432,6 +443,7 @@ function ContenidoBandeja() {
               onPageSizeChange: pg.setPageSize,
             }}
           />
+          )}
         </>
       )}
 

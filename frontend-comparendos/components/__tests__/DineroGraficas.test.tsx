@@ -25,7 +25,7 @@ const d: Dinero = {
   descuento: { d50: { ...m(0, 0), ahorroEstimado: 0 }, d25: { ...m(0, 0), ahorroEstimado: 0 } },
   organismos: [{ organismoId: "o1", nombre: "Secretaría de Movilidad de Bogotá", cantidad: 42, valor: 130_900_000, exigible: 130_000_000 }],
   pagado: { cantidad: 0, total: 0, cc: 0, pc: 0, bc: 0 },
-  frentes: { proximosAVencer: m(0, 0), sinContraventor: m(0, 0), rechazadosOt: m(0, 0), sinGestion: m(0, 0), vencidos: m(0, 0), caducidadInmediata: m(0, 0) },
+  frentes: { proximosAVencer: m(0, 0), sinContraventor: m(0, 0), rechazadosOt: m(0, 0), sinGestion: m(0, 0), caducidadInmediata: m(0, 0) },
   ahorroLogrado: 0,
   mensual: [{ periodo: "2026-11", valorIngresado: 1000, pagado: 0 }],
 };

@@ -262,6 +262,43 @@ public sealed class ServicioDp(
         return dp;
     }
 
+    /// <summary>
+    /// Ronda 7 de s7 (autorizado por la coordinadora): el buzón recibió un REBOTE del correo de este DP (el organismo no lo
+    /// recibió). Solo si el DP está Enviado y sin respuesta (ni automática ni de una persona): pasa a envío fallido con el
+    /// evento <see cref="TipoEventoTimeline.DpEnvioFallido"/>, para que la gestora lo reintente como cualquier envío fallido.
+    /// Devuelve false (y no toca nada) en cualquier otro caso. No guarda.
+    /// </summary>
+    /// <param name="motivo">Texto NEUTRO para el cliente (código SMTP + explicación, sin nombres de servidores).</param>
+    /// <param name="recibidoEn">Cuándo llegó el rebote: si es anterior al último envío del DP (REX: un reenvío ya salió), no se toca.</param>
+    public async Task<bool> MarcarReboteAsync(DerechoPeticion dp, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
+            return false;
+        var ids = dp.ComunicacionIds;
+        var ultimoEnvio = ids.Count == 0 ? null : await db.Comunicaciones.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .MaxAsync(x => (DateTimeOffset?)(x.EnviadoEn ?? x.CreadoEn), ct).ConfigureAwait(false);
+        if (ultimoEnvio is { } ue && recibidoEn <= ue)
+            return false;
+        var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
+        dp.Estado = EstadoDp.EnvioFallido;
+        if (c.EstadoGestion == EstadoGestion.DpEnviado)
+            c.EstadoGestion = EstadoGestion.SinGestion;
+        timeline.Agregar(c, TipoEventoTimeline.DpEnvioFallido,
+            $"El correo del DP {dp.Radicado} no le llegó al organismo ({destinatario}): {motivo}. Revisa el correo de radicación y reenvíalo.",
+            Actor.Sistema, new { dp.Radicado, destinatario, origen = "rebote" }, "derecho_peticion", dp.Id);
+        // GIA: el ítem del lote sigue a la ficha, igual que cuando falla el envío (ReaccionDp.ReflejarEnLoteAsync).
+        if (dp.LoteId is { } loteId
+            && await db.LoteDpItems.FirstOrDefaultAsync(i => i.LoteId == loteId && i.DerechoPeticionId == dp.Id, ct).ConfigureAwait(false) is { Estado: EstadoItemLote.Enviado } item
+            && await db.LotesDp.FirstOrDefaultAsync(l => l.Id == loteId, ct).ConfigureAwait(false) is { } lote)
+        {
+            (item.Estado, item.Motivo) = (EstadoItemLote.Fallido, $"El correo al OT rebotó: {motivo}");
+            (lote.Enviados, lote.Fallidos) = (lote.Enviados - 1, lote.Fallidos + 1);
+        }
+
+        return true;
+    }
+
     /// <summary>Reintenta un DP con envío fallido: mismo radicado y PDF; vuelve a validar los bloqueos salvo «ya tiene DP» (S-30).</summary>
     public async Task ReintentarAsync(Comparendo c, DerechoPeticion dp, Actor actor, CancellationToken ct)
     {
@@ -371,30 +408,72 @@ public sealed class ServicioDp(
     }
 
     /// <summary>
-    /// Respuesta del OT (HU #13490): radicado del OT, fecha, sentido y PDF obligatorios (S-24); una vez registrada no se
-    /// edita ni se anula [Excel J10].
+    /// Respuesta del OT (HU #13490): radicado del OT, fecha, sentido y PDF obligatorios (S-24); una vez registrada por una
+    /// persona no se edita ni se anula [Excel J10]. Frente 2 (HU #15031): sí reemplaza a la respuesta automática por
+    /// desaparición (por confirmar o confirmada), que nunca es la respuesta del organismo.
     /// </summary>
     public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, IFormFile? pdf, Actor actor, CancellationToken ct)
     {
+        ValidarRespuesta(c, dp, radicadoOt, fecha, sentido);
+        if (pdf is null)
+            throw new ReglaException("PDF_REQUERIDO", "Adjunta el PDF de la respuesta del organismo.");
+        var archivoId = await archivos.SubirAsync(c.TenantId, "respuesta_ot", pdf, ["application/pdf"], ct, actor.UsuarioId).ConfigureAwait(false);
+        AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
+    }
+
+    /// <summary>
+    /// Épica #14915 (para la asociación por correo): la misma respuesta, pero con un PDF ya guardado (el adjunto del correo
+    /// del organismo). El archivo debe ser un PDF de la misma empresa del comparendo; mismas validaciones y reglas.
+    /// </summary>
+    public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor, CancellationToken ct)
+    {
+        ValidarRespuesta(c, dp, radicadoOt, fecha, sentido);
+        var archivo = await db.Archivos.AsNoTracking().Where(a => a.Id == archivoId).Select(a => new { a.TenantId, a.ContentType }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (archivo is null || archivo.TenantId != c.TenantId)
+            throw new ReglaException("PDF_REQUERIDO", "El PDF de la respuesta no está disponible para este comparendo.");
+        if (!string.Equals(archivo.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+            throw new ReglaException("PDF_REQUERIDO", "La respuesta del organismo debe ser un PDF.");
+        AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
+    }
+
+    /// <summary>Se puede registrar la respuesta del organismo: DP enviado, o respondido solo por la regla automática.</summary>
+    public static bool PuedeRegistrarRespuesta(DerechoPeticion dp)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        return AdmiteRespuesta(dp.Estado, dp.RespuestaOrigen);
+    }
+
+    /// <summary>La misma regla sobre los dos campos que la deciden (la bandeja no carga el DP entero).</summary>
+    public static bool AdmiteRespuesta(EstadoDp estado, OrigenRespuestaOt? origen) =>
+        estado == EstadoDp.Enviado || (estado == EstadoDp.Respondido && origen == OrigenRespuestaOt.AutomaticaDesaparicion);
+
+    private void ValidarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido)
+    {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(dp);
-        if (dp.RespuestaSentido is not null || dp.Estado == EstadoDp.Respondido)
+        if (sentido is not (SentidoRespuestaOt.Favorable or SentidoRespuestaOt.Desfavorable))
+            throw new ReglaException("SENTIDO_INVALIDO", "El sentido es Favorable o Desfavorable.");
+        if (!RespuestaAutomaticaDp.EsAutomatica(dp) && (dp.RespuestaSentido is not null || dp.Estado == EstadoDp.Respondido))
             throw ReglaException.Conflicto("RESPUESTA_REGISTRADA", "La respuesta del organismo ya está registrada y no se puede modificar.");
-        if (dp.Estado != EstadoDp.Enviado)
+        if (!PuedeRegistrarRespuesta(dp))
             throw ReglaException.Conflicto("DP_NO_ENVIADO", "El derecho de petición todavía no fue enviado al organismo.");
         if (string.IsNullOrWhiteSpace(radicadoOt) || radicadoOt.Trim().Length > 60)
             throw new ReglaException("RADICADO_OT_REQUERIDO", "Escribe el radicado de la respuesta del organismo (hasta 60 caracteres).");
         if (fecha > reloj.Hoy || (dp.FechaRadicacion is { } r && fecha < r))
             throw new ReglaException("FECHA_INVALIDA", "La fecha de respuesta debe estar entre la radicación y hoy.");
-        if (pdf is null)
-            throw new ReglaException("PDF_REQUERIDO", "Adjunta el PDF de la respuesta del organismo.");
+    }
 
-        dp.RespuestaArchivoId = await archivos.SubirAsync(c.TenantId, "respuesta_ot", pdf, ["application/pdf"], ct, actor.UsuarioId).ConfigureAwait(false);
+    private void AplicarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor)
+    {
+        var reemplaza = RespuestaAutomaticaDp.EsAutomatica(dp);
+        dp.RespuestaArchivoId = archivoId;
         (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha) = (EstadoDp.Respondido, sentido, OrigenRespuestaOt.Operador, radicadoOt.Trim(), fecha);
         (dp.RespuestaRegistradaPor, dp.RespuestaRegistradaEn) = (actor.UsuarioId, reloj.Ahora);
+        (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.RespuestaOt;
         timeline.Agregar(c, TipoEventoTimeline.DpRespuestaRegistrada,
-            $"Respuesta del organismo al DP {dp.Radicado}: {(sentido == SentidoRespuestaOt.Favorable ? "FAVORABLE" : "DESFAVORABLE")} (radicado {radicadoOt.Trim()}, {fecha:yyyy-MM-dd}).",
+            $"Respuesta del organismo al DP {dp.Radicado}: {(sentido == SentidoRespuestaOt.Favorable ? "FAVORABLE" : "DESFAVORABLE")} (radicado {radicadoOt.Trim()}, {fecha:yyyy-MM-dd})."
+            + (reemplaza ? " Reemplaza a la respuesta automática por desaparición." : string.Empty),
             actor, null, "derecho_peticion", dp.Id);
     }
 

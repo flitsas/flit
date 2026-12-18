@@ -7,11 +7,10 @@ const sesion = vi.hoisted(() => ({ actual: null as SesionComparendos | null }));
 vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: sesion.actual, cargando: false, error: null }),
 }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => await import("./mockNavegacion"));
 
 import Page from "@/app/(app)/reportes/consultas/page";
+import { reiniciarNavegacion } from "./mockNavegacion";
 import { describirFrecuencia, separarCorreos } from "@/components/consultas-personalizadas/ProgramarEnvio";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
 import { ID_FABRICA_SIN_GESTION, PROGRAMADA, instalarServidor, type OpcionesMock } from "./mockServidor";
@@ -47,7 +46,10 @@ const chips = () => screen.queryAllByTestId("cmp-query-programar-chip").map((c) 
 const posts = (peticiones: { metodo: string; ruta: string; cuerpo: unknown }[]) =>
   peticiones.filter((p) => p.metodo === "POST" && p.ruta === "/programaciones").map((p) => p.cuerpo as GuardarProgramacion);
 
-beforeEach(() => window.history.replaceState(null, "", "/reportes/consultas"));
+beforeEach(() => {
+  reiniciarNavegacion();
+  window.history.replaceState(null, "", "/reportes/consultas");
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("cmp-query · programar envío", () => {
@@ -98,14 +100,16 @@ describe("cmp-query · programar envío", () => {
   it("cmp-query: guarda un envío semanal con el día, la hora y los correos normalizados", async () => {
     const { peticiones } = await abrirPanel();
     fireEvent.click(await screen.findByTestId("cmp-query-programar-nuevo"));
-    fireEvent.change(screen.getByTestId("cmp-query-programar-dia-semana"), { target: { value: "5" } });
+    // Por defecto sale el lunes; se cambia por el viernes.
+    fireEvent.click(screen.getByTestId("cmp-query-programar-dia-1"));
+    fireEvent.click(screen.getByTestId("cmp-query-programar-dia-5"));
     fireEvent.change(screen.getByTestId("cmp-query-programar-hora"), { target: { value: "06:00" } });
     escribirCorreos("Flota@Empresa.com flota@empresa.com; jefe@empresa.com");
     fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
     await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
     expect(posts(peticiones)[0]).toEqual({
-      consultaId: "mia-1", periodicidad: "semanal", diaSemana: 5, diaMes: null, hora: "06:00",
-      destinatarios: ["flota@empresa.com", "jefe@empresa.com"], activa: true,
+      consultaId: "mia-1", periodicidad: "semanal", diasSemana: [5], diaMes: null, hora: "06:00",
+      destinatarios: ["flota@empresa.com", "jefe@empresa.com"], cc: [], asunto: null, cuerpo: null, adjuntarExcel: true, activa: true,
     });
     expect(await screen.findByText(/Listo: cada viernes a las 06:00, a 2 destinatarios/)).toBeInTheDocument();
     expect(screen.getByTestId("cmp-query-programar-lista")).toHaveTextContent("Cada viernes a las 06:00");
@@ -119,7 +123,7 @@ describe("cmp-query · programar envío", () => {
     escribirCorreos("a@b.co");
     fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
     await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
-    expect(posts(peticiones)[0]).toMatchObject({ periodicidad: "mensual", diaMes: 28, diaSemana: null });
+    expect(posts(peticiones)[0]).toMatchObject({ periodicidad: "mensual", diaMes: 28, diasSemana: [] });
   });
 
   it("cmp-query: un error del servidor se lee junto a Guardar y el formulario se conserva", async () => {
@@ -136,7 +140,7 @@ describe("cmp-query · programar envío", () => {
     const tarjeta = await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
     fireEvent.click(within(tarjeta).getByTestId("cmp-query-programar-activo-prog-1"));
     await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
-    expect(posts(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, hora: "07:00", diaSemana: 1 });
+    expect(posts(peticiones)[0]).toMatchObject({ id: "prog-1", activa: false, hora: "07:00", diasSemana: [1] });
     expect(await within(tarjeta).findByText("En pausa", { selector: "dd" })).toBeInTheDocument();
   });
 
@@ -152,50 +156,67 @@ describe("cmp-query · programar envío", () => {
 });
 
 describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
-  it("cmp-query: el SuperAdmin en «todas» no ve envíos; con una empresa los ve en solo lectura y con ?empresa=", async () => {
+  it("cmp-query: el SuperAdmin en «todas» ve el botón, pero el diálogo le pide elegir una empresa y no llama a programaciones", async () => {
     sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
-    instalarServidor();
-    const { unmount } = render(<Page />);
-    await screen.findByTestId("cmp-query-guardada-mia-1");
-    expect(screen.queryByTestId("cmp-query-programar-mia-1")).not.toBeInTheDocument();
-    unmount();
+    const { peticiones } = instalarServidor();
+    render(<Page />);
+    // En «todas» el SuperAdmin sigue viendo sus consultas (análisis entre empresas); programarlas no se puede.
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    const aviso = await screen.findByTestId("cmp-query-programar-sin-empresa");
+    expect(aviso).toHaveTextContent("Elige una empresa para programar el envío");
+    expect(screen.queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cmp-query-programar-formulario")).not.toBeInTheDocument();
+    expect(peticiones.some((p) => p.ruta.startsWith("/programaciones"))).toBe(false);
+  });
 
+  it("cmp-query: el SuperAdmin con una empresa elegida tiene el mismo formulario completo que la empresa, con ?empresa= y la cabecera «Para: …»", async () => {
+    sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
     window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
     const { peticiones } = instalarServidor({ programaciones: [PROGRAMADA] });
     render(<Page />);
     fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
     const panel = await screen.findByTestId("cmp-query-programar");
     const tarjeta = await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
-
-    // Lo que sirve para soporte, a la vista.
     expect(tarjeta).toHaveTextContent("Cada lunes a las 07:00");
-    expect(tarjeta).toHaveTextContent("flota@empresa.com");
-    expect(within(tarjeta).getByTestId("cmp-query-programar-resultado-prog-1")).toHaveTextContent("Enviado a 3 destinatarios");
-    expect(within(tarjeta).getByTestId("cmp-query-programar-estado-prog-1")).toHaveTextContent("Activo");
-    expect(within(panel).getByTestId("cmp-query-programar-solo-lectura")).toHaveTextContent("El SuperAdmin consulta los envíos; los crea y edita la empresa.");
-
-    // Nada que el servidor le vaya a rechazar.
-    expect(within(panel).queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByTestId("cmp-query-programar-editar-prog-1")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByTestId("cmp-query-programar-borrar-prog-1")).not.toBeInTheDocument();
-
-    const deProgramacion = peticiones.filter((p) => p.ruta.startsWith("/programaciones"));
-    expect(deProgramacion.map((p) => p.metodo)).toEqual(["GET"]);
-    expect(deProgramacion[0].query.get("empresa")).toBe("e1");
+    // El mismo formulario completo que la empresa: todos los controles, sin restricciones.
+    expect(within(tarjeta).getByTestId("cmp-query-programar-activo-prog-1")).toBeEnabled();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-editar-prog-1")).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-borrar-prog-1")).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-enviar-ahora-prog-1")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("cmp-query-programar-para-empresa")).toHaveTextContent("Para: Renting Colombia"));
+    // Guardar un envío lleva ?empresa=
+    fireEvent.click(within(panel).getByTestId("cmp-query-programar-nuevo"));
+    escribirCorreos("a@b.co");
+    fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
+    await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
+    const guardar = peticiones.find((p) => p.metodo === "POST" && p.ruta === "/programaciones")!;
+    expect(guardar.query.get("empresa")).toBe("e1");
+    for (const p of peticiones.filter((x) => x.ruta.startsWith("/programaciones"))) expect(p.query.get("empresa")).toBe("e1");
   });
 
-  it("cmp-query: el usuario de la empresa no ve la nota de solo lectura", async () => {
-    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA] });
+  it("cmp-query: el usuario de la empresa programa solo para la suya: «Para:» dice su empresa y ninguna llamada lleva ?empresa=", async () => {
+    const { panel, peticiones } = await abrirPanel({ programaciones: [PROGRAMADA] });
     await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
-    expect(within(panel).queryByTestId("cmp-query-programar-solo-lectura")).not.toBeInTheDocument();
+    // La cabecera es la de su empresa (la de la sesión); no hay selector ni otra empresa a la vista.
+    expect(screen.getByTestId("cmp-query-programar-para-empresa")).toHaveTextContent("Para: Mi empresa");
+    expect(screen.queryByText(/Renting Colombia|Mobilize/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Empresa")).not.toBeInTheDocument();
     expect(within(panel).getByTestId("cmp-query-programar-nuevo")).toBeInTheDocument();
+    // El servidor fija la empresa por la sesión: el front no manda ninguna.
+    fireEvent.click(within(panel).getByTestId("cmp-query-programar-nuevo"));
+    escribirCorreos("a@b.co");
+    fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
+    await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
+    for (const p of peticiones.filter((x) => x.ruta.startsWith("/programaciones"))) expect(p.query.has("empresa")).toBe(false);
   });
 
   it("cmp-query: editar precarga el envío y lo reemplaza sin duplicarlo", async () => {
     const { panel, peticiones } = await abrirPanel({ programaciones: [PROGRAMADA] });
     fireEvent.click(await within(panel).findByTestId("cmp-query-programar-editar-prog-1"));
-    expect(screen.getByTestId("cmp-query-programar-dia-semana")).toHaveValue("1");
+    // Un envío de antes del Frente 7 (solo `diaSemana`) se edita con su día marcado.
+    expect(screen.getByTestId("cmp-query-programar-dia-1")).toBeChecked();
+    expect(screen.getByTestId("cmp-query-programar-dia-2")).not.toBeChecked();
     expect(screen.getByTestId("cmp-query-programar-hora")).toHaveValue("07:00");
     expect(chips()).toEqual(["flota@empresa.com", "gerencia@empresa.com", "jefe@empresa.com"]);
     fireEvent.change(screen.getByTestId("cmp-query-programar-hora"), { target: { value: "08:00" } });
@@ -237,19 +258,18 @@ describe("cmp-query · programar envío (teclado)", () => {
   });
 });
 
-describe("cmp-query · día de la semana ISO", () => {
-  it("cmp-query: el domingo se envía como 7 y el selector ofrece 1–7 de lunes a domingo", async () => {
+describe("cmp-query · días de la semana ISO", () => {
+  it("cmp-query: el domingo se envía como 7 y las casillas van de lunes (1) a domingo (7)", async () => {
     const { peticiones } = await abrirPanel();
     fireEvent.click(await screen.findByTestId("cmp-query-programar-nuevo"));
-    const select = screen.getByTestId("cmp-query-programar-dia-semana") as HTMLSelectElement;
-    expect([...select.options].map((o) => [o.value, o.text])).toEqual([
-      ["1", "Lunes"], ["2", "Martes"], ["3", "Miércoles"], ["4", "Jueves"], ["5", "Viernes"], ["6", "Sábado"], ["7", "Domingo"],
-    ]);
-    fireEvent.change(select, { target: { value: "7" } });
+    const casillas = within(screen.getByTestId("cmp-query-programar-dias")).getAllByRole("checkbox");
+    expect(casillas.map((c) => c.getAttribute("aria-label"))).toEqual(["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]);
+    fireEvent.click(screen.getByTestId("cmp-query-programar-dia-1"));
+    fireEvent.click(screen.getByTestId("cmp-query-programar-dia-7"));
     escribirCorreos("a@b.co");
     fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
     await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
-    expect(posts(peticiones)[0]).toMatchObject({ periodicidad: "semanal", diaSemana: 7, diaMes: null });
+    expect(posts(peticiones)[0]).toMatchObject({ periodicidad: "semanal", diasSemana: [7], diaMes: null });
   });
 });
 
@@ -260,8 +280,9 @@ describe("cmp-query · programar envío como en Trámites", () => {
     expect(dialogo).toHaveAttribute("aria-modal", "true");
     expect(dialogo).toHaveTextContent("«Mis placas de flota» llega por correo");
     fireEvent.click(await screen.findByTestId("cmp-query-programar-nuevo"));
-    expect(screen.getByTestId("cmp-query-programar-formato")).toHaveTextContent("Excel");
-    expect(screen.getByText("El resultado va como Excel adjunto.")).toBeInTheDocument();
+    // El Excel con todas las filas va siempre: no hay casilla para quitarlo.
+    expect(screen.getByTestId("cmp-query-programar-excel-fijo")).toHaveTextContent("Siempre va el Excel con todas las filas");
+    expect(screen.queryByTestId("cmp-query-programar-adjuntar-excel")).not.toBeInTheDocument();
     expect(screen.getByText("Presiona Enter o coma para agregar. Máximo 10 destinatarios.")).toBeInTheDocument();
   });
 
@@ -387,10 +408,10 @@ describe("cmp-query · hora en punto como Trámites", () => {
     expect(screen.getByTestId("cmp-query-programar-hora")).toHaveValue("11:20");
     expect(horas()).toHaveLength(25);
     expect(horas().indexOf("11:20")).toBe(horas().indexOf("11:00") + 1);
-    fireEvent.change(screen.getByTestId("cmp-query-programar-dia-semana"), { target: { value: "3" } });
+    fireEvent.click(screen.getByTestId("cmp-query-programar-dia-3"));
     fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
     await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
-    expect(posts(peticiones)[0]).toMatchObject({ hora: "11:20", diaSemana: 3 });
+    expect(posts(peticiones)[0]).toMatchObject({ hora: "11:20", diasSemana: [1, 3] });
   });
 });
 
@@ -403,5 +424,8 @@ describe("cmp-query · utilidades de programación", () => {
     expect(describirFrecuencia({ periodicidad: "semanal", diaSemana: 7, diaMes: null, hora: "18:00:00" })).toBe("Cada domingo a las 18:00");
     expect(describirFrecuencia({ periodicidad: "semanal", diaSemana: 1, diaMes: null, hora: "07:00" })).toBe("Cada lunes a las 07:00");
     expect(describirFrecuencia({ periodicidad: "mensual", diaSemana: null, diaMes: 5, hora: "07:00" })).toBe("El día 5 de cada mes a las 07:00");
+    // Frente 7: varios días, ordenados y con «y» antes del último.
+    expect(describirFrecuencia({ periodicidad: "semanal", diaSemana: null, diasSemana: [4, 1], diaMes: null, hora: "07:00" })).toBe("Cada lunes y jueves a las 07:00");
+    expect(describirFrecuencia({ periodicidad: "semanal", diaSemana: null, diasSemana: [5, 1, 3], diaMes: null, hora: "07:00" })).toBe("Cada lunes, miércoles y viernes a las 07:00");
   });
 });

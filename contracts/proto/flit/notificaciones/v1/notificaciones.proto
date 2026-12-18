@@ -63,6 +63,12 @@ message Correo {
   // Tema con el que se armó (flit | marca) y su versión publicada: para el registro.
   optional string tema = 10;
   optional int32 tema_version = 11;
+  // Épica #14915: cuenta de envío permitida por su nombre (p. ej. "tramitesvehiculos"), configurada en Notificaciones.
+  // Nunca una dirección ni una credencial. Sin ella sale por la cuenta por defecto del canal. Una clave desconocida, o
+  // que el servicio que llama no puede usar, se rechaza (INVALID_ARGUMENT / PERMISSION_DENIED) y no se envía. Solo canal FLIT.
+  optional string remitente_clave = 12;
+  // Épica #14915: una sola dirección para la cabecera Reply-To. Si no es válida, se rechaza. Solo canal FLIT.
+  optional string responder_a = 13;
 }
 
 message Adjunto {

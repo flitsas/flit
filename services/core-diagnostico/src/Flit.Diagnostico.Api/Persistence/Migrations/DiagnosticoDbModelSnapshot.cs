@@ -790,7 +790,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         {
                             t.HasComment("Intentos de consulta por celda: auditoría y log de negocio (R-1, HU #13723). Solo inserción.");
 
-                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL')");
+                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL', 'SANEAMIENTO')");
 
                             t.HasCheckConstraint("ck_intentos_consulta_estado", "estado IN ('SUCCESS', 'ERROR')");
 
@@ -839,7 +839,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("origen")
-                        .HasComment("PROVEEDOR (RUNT) o DECLARADO_CLIENTE (locatario declarado cuando el proveedor no trae ninguno).");
+                        .HasComment("PROVEEDOR (RUNT); DECLARADO_CLIENTE solo en filas históricas anteriores a HU #14582 (el declarado ya no entra como persona).");
 
                     b.Property<string>("Rol")
                         .IsRequired()
@@ -2602,6 +2602,633 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                             PlantillaTexto = "Falta el resultado de una consulta obligatoria. El dictamen se emite con la información disponible y esta novedad queda advertida.",
                             TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
                             Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("0dbf2365-889c-5b4a-8b24-684239574f1b"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"SOAT_NO_VIGENTE\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El SOAT no está vigente, así que el traspaso queda bloqueado.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("22ed9dc1-d2a4-5653-a4b3-ca83a4905299"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_MAQUINARIA",
+                            Condicion = "{\"codigo\":\"SOAT_MAQUINARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La maquinaria no registra un SOAT vigente en el RUNT. Mientras se confirma si se le exige, es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("32d74e23-d64e-5029-9959-95fc3a612716"),
+                            CatalogoVersion = 3,
+                            Codigo = "RTM_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"RTM_NO_VIGENTE\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "La revisión técnico-mecánica no está vigente y el vehículo ya cumplió el plazo de su primera revisión (2 años de matrícula para motos, motocarros y servicio público; 5 años para particulares), así que el traspaso queda bloqueado.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("d52a165f-c14e-562e-a418-6bd6eb9b3095"),
+                            CatalogoVersion = 3,
+                            Codigo = "ESTADO_VEHICULO",
+                            Condicion = "{\"codigo\":\"ESTADO_VEHICULO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo no figura activo en el RUNT. Es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("996dcbde-21ff-58eb-b2bc-f10194a23b72"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_VEHICULO",
+                            Condicion = "{\"codigo\":\"SIMIT_VEHICULO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El vehículo tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. Por política de FLIT el traspaso queda bloqueado hasta que se pongan al día.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("b4bcb318-a2e1-56a9-86f1-297986795a56"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_PROPIETARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_PROPIETARIO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El propietario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. El traspaso queda bloqueado hasta que se ponga al día.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("9f750af4-438a-5d35-b22a-28ab1ea71e46"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LOCATARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_LOCATARIO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El locatario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. El traspaso queda bloqueado hasta que se ponga al día.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("293d5a4a-7565-5150-af4e-dea609e91191"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_SIN_VERIFICAR",
+                            Condicion = "{\"codigo\":\"SIMIT_SIN_VERIFICAR\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "No se pudo verificar en el SIMIT si hay multas pendientes: la consulta falló, no respondió o falta el documento del locatario. El traspaso queda bloqueado hasta completar la consulta.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e1fc45e7-7552-563b-be05-3cf56731fda1"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LICENCIA",
+                            Condicion = "{\"codigo\":\"SIMIT_LICENCIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El SIMIT reporta una licencia de conducción suspendida o cancelada. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e8b569c5-81f3-5872-a90b-1eab8896e484"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_ACUERDO_PAGO",
+                            Condicion = "{\"codigo\":\"SIMIT_ACUERDO_PAGO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Hay un acuerdo de pago con saldo pendiente en el SIMIT. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("c006900e-c3da-5419-9030-15ba159f19f7"),
+                            CatalogoVersion = 3,
+                            Codigo = "LIMITACION",
+                            Condicion = "{\"codigo\":\"LIMITACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una limitación a la propiedad. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("f5b51449-3359-512e-bd4d-944fe65446de"),
+                            CatalogoVersion = 3,
+                            Codigo = "GRAVAMEN",
+                            Condicion = "{\"codigo\":\"GRAVAMEN\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene un gravamen registrado. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("de23dc51-1871-5382-a629-4a91a993762c"),
+                            CatalogoVersion = 3,
+                            Codigo = "GARANTIA_MOBILIARIA",
+                            Condicion = "{\"codigo\":\"GARANTIA_MOBILIARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una garantía mobiliaria registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("b23fa69d-fbab-56a0-aeeb-0423ca50ddaa"),
+                            CatalogoVersion = 3,
+                            Codigo = "PRENDA",
+                            Condicion = "{\"codigo\":\"PRENDA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una prenda registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("458d8a63-6964-528b-bf77-6d99e346cadb"),
+                            CatalogoVersion = 3,
+                            Codigo = "INFRACCION_RUNT",
+                            Condicion = "{\"codigo\":\"INFRACCION_RUNT\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El RUNT del vehículo registra infracciones. Es una advertencia, además de lo que informe el SIMIT.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("c8aed8e8-2e56-55ea-a44c-f0343be176a9"),
+                            CatalogoVersion = 3,
+                            Codigo = "LICENCIA_CONDUCTOR",
+                            Condicion = "{\"codigo\":\"LICENCIA_CONDUCTOR\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La licencia de conducción está suspendida, vencida o cancelada, o no hay certificado de aptitud vigente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e3393842-828e-5274-bacb-a4cc69e98035"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO",
+                            Condicion = "{\"codigo\":\"IMPUESTO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene impuesto departamental pendiente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("33f71947-298d-5222-9018-c3a5784e236b"),
+                            CatalogoVersion = 3,
+                            Codigo = "FUENTE_PENDIENTE",
+                            Condicion = "{\"codigo\":\"FUENTE_PENDIENTE\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Falta el resultado de una consulta obligatoria. El dictamen se emite con la información disponible y esta novedad queda advertida.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("8a8bc20c-d669-5ac8-8309-63ed72c5bc05"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO_VALIDACION",
+                            Condicion = "{\"codigo\":\"IMPUESTO_VALIDACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La fuente del impuesto informó datos del vehículo que no coinciden con el portal departamental. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_STANDARD",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("721b6386-f2d4-5d2d-886b-29781797b3a3"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"SOAT_NO_VIGENTE\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El SOAT no está vigente, así que el traspaso queda bloqueado.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("5ee2cabc-51ce-5ca4-8d74-7e22b11c9fcd"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_MAQUINARIA",
+                            Condicion = "{\"codigo\":\"SOAT_MAQUINARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La maquinaria no registra un SOAT vigente en el RUNT. Mientras se confirma si se le exige, es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("a54ded2e-6de9-5fc8-9309-e51bd28a1944"),
+                            CatalogoVersion = 3,
+                            Codigo = "RTM_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"RTM_NO_VIGENTE\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La revisión técnico-mecánica no está vigente y el vehículo ya cumplió el plazo de su primera revisión (2 años de matrícula para motos, motocarros y servicio público; 5 años para particulares). En el traspaso unilateral es una advertencia y el trámite sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("d582223f-d167-5c10-98bb-1bf07ef16f96"),
+                            CatalogoVersion = 3,
+                            Codigo = "ESTADO_VEHICULO",
+                            Condicion = "{\"codigo\":\"ESTADO_VEHICULO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo no figura activo en el RUNT. Es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("bb3aea4b-ebfc-5578-83d6-bedaf456e532"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_VEHICULO",
+                            Condicion = "{\"codigo\":\"SIMIT_VEHICULO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. En el traspaso unilateral es una advertencia y el trámite sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("bd0d0fa0-a08b-5a67-bc2b-fe5670ca7071"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_PROPIETARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_PROPIETARIO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El propietario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. En el traspaso unilateral es una advertencia y el trámite sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("bf60310a-0c9b-59d7-8420-4a245f131772"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LOCATARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_LOCATARIO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El locatario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. En el traspaso unilateral es una advertencia y el trámite sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("58a2252d-0520-5a19-9f91-c67a07a278d8"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_SIN_VERIFICAR",
+                            Condicion = "{\"codigo\":\"SIMIT_SIN_VERIFICAR\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "No se pudo verificar en el SIMIT si hay multas pendientes: la consulta falló, no respondió o falta el documento del locatario. En el traspaso unilateral es una advertencia y el trámite sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("38f928d5-f46f-533d-b55e-fc93f358ff9e"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LICENCIA",
+                            Condicion = "{\"codigo\":\"SIMIT_LICENCIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El SIMIT reporta una licencia de conducción suspendida o cancelada. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("6297fc0c-24c4-5aec-85d4-ce6ac9612bc9"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_ACUERDO_PAGO",
+                            Condicion = "{\"codigo\":\"SIMIT_ACUERDO_PAGO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Hay un acuerdo de pago con saldo pendiente en el SIMIT. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("ba14a4a6-602c-59fa-962c-f5b3a507a00c"),
+                            CatalogoVersion = 3,
+                            Codigo = "LIMITACION",
+                            Condicion = "{\"codigo\":\"LIMITACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una limitación a la propiedad. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e7b2597b-4fe2-5af7-b9d9-35f59935c5b0"),
+                            CatalogoVersion = 3,
+                            Codigo = "GRAVAMEN",
+                            Condicion = "{\"codigo\":\"GRAVAMEN\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene un gravamen registrado. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("75a5dd4c-da6c-520a-9ccc-17c4b18ff7d2"),
+                            CatalogoVersion = 3,
+                            Codigo = "GARANTIA_MOBILIARIA",
+                            Condicion = "{\"codigo\":\"GARANTIA_MOBILIARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una garantía mobiliaria registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("3dd294f5-5af7-5b0a-b72d-e651e2ffe711"),
+                            CatalogoVersion = 3,
+                            Codigo = "PRENDA",
+                            Condicion = "{\"codigo\":\"PRENDA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una prenda registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("43f4c657-229e-5bf1-a7a2-8f2da61801bd"),
+                            CatalogoVersion = 3,
+                            Codigo = "INFRACCION_RUNT",
+                            Condicion = "{\"codigo\":\"INFRACCION_RUNT\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El RUNT del vehículo registra infracciones. Es una advertencia, además de lo que informe el SIMIT.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("597b2bdb-e036-5a4c-9b1c-ae2fc0bc67a1"),
+                            CatalogoVersion = 3,
+                            Codigo = "LICENCIA_CONDUCTOR",
+                            Condicion = "{\"codigo\":\"LICENCIA_CONDUCTOR\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La licencia de conducción está suspendida, vencida o cancelada, o no hay certificado de aptitud vigente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("4b120a1c-3b06-5da0-a409-0616eae6d09d"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO",
+                            Condicion = "{\"codigo\":\"IMPUESTO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene impuesto departamental pendiente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("8b250492-e4f2-57c6-b6f7-fba5da9813ad"),
+                            CatalogoVersion = 3,
+                            Codigo = "FUENTE_PENDIENTE",
+                            Condicion = "{\"codigo\":\"FUENTE_PENDIENTE\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Falta el resultado de una consulta obligatoria. El dictamen se emite con la información disponible y esta novedad queda advertida.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e3285246-4f8e-58bb-a845-169d88d351a7"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO_VALIDACION",
+                            Condicion = "{\"codigo\":\"IMPUESTO_VALIDACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La fuente del impuesto informó datos del vehículo que no coinciden con el portal departamental. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_UNILATERAL",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("c4a55b3d-8b97-5aa2-9ae3-b2badab50c9a"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"SOAT_NO_VIGENTE\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El SOAT no está vigente, así que el traspaso queda bloqueado.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("7bf15f53-45a6-5bce-bed5-9e94c7e75f3b"),
+                            CatalogoVersion = 3,
+                            Codigo = "SOAT_MAQUINARIA",
+                            Condicion = "{\"codigo\":\"SOAT_MAQUINARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La maquinaria no registra un SOAT vigente en el RUNT. Mientras se confirma si se le exige, es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("f1f17813-f2c6-51e2-83f9-08f548908fb2"),
+                            CatalogoVersion = 3,
+                            Codigo = "RTM_NO_VIGENTE",
+                            Condicion = "{\"codigo\":\"RTM_NO_VIGENTE\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "La revisión técnico-mecánica no está vigente y el vehículo ya cumplió el plazo de su primera revisión (2 años de matrícula para motos, motocarros y servicio público; 5 años para particulares), así que el traspaso queda bloqueado.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("efd1634d-f858-5051-80ef-7cb9c18e916a"),
+                            CatalogoVersion = 3,
+                            Codigo = "ESTADO_VEHICULO",
+                            Condicion = "{\"codigo\":\"ESTADO_VEHICULO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo no figura activo en el RUNT. Es una advertencia y el traspaso sigue viable.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("08b2c41c-e9c0-5a5f-a4dd-1c54be96b3cc"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_VEHICULO",
+                            Condicion = "{\"codigo\":\"SIMIT_VEHICULO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El vehículo tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. Por política de FLIT el traspaso queda bloqueado hasta que se pongan al día.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("30a7ab62-ddbf-596d-be5d-cb379b6752b1"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_PROPIETARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_PROPIETARIO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El propietario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. El traspaso queda bloqueado hasta que se ponga al día.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("4db40dc0-2052-5b15-b907-9c1dee09d439"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LOCATARIO",
+                            Condicion = "{\"codigo\":\"SIMIT_LOCATARIO\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "El locatario tiene multas pendientes en el SIMIT: comparendos por pagar o no está a paz y salvo. El traspaso queda bloqueado hasta que se ponga al día.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("b7a47733-334d-5a55-b46c-4a93b2f92a56"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_SIN_VERIFICAR",
+                            Condicion = "{\"codigo\":\"SIMIT_SIN_VERIFICAR\"}",
+                            Efecto = "BLOQUEA",
+                            PlantillaTexto = "No se pudo verificar en el SIMIT si hay multas pendientes: la consulta falló, no respondió o falta el documento del locatario. El traspaso queda bloqueado hasta completar la consulta.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("630cf390-acaa-5f8b-8880-7c7ddd46d193"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_LICENCIA",
+                            Condicion = "{\"codigo\":\"SIMIT_LICENCIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El SIMIT reporta una licencia de conducción suspendida o cancelada. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e128f72a-c497-5e8a-97e5-7c671848ecaa"),
+                            CatalogoVersion = 3,
+                            Codigo = "SIMIT_ACUERDO_PAGO",
+                            Condicion = "{\"codigo\":\"SIMIT_ACUERDO_PAGO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Hay un acuerdo de pago con saldo pendiente en el SIMIT. Es una advertencia y no cambia el veredicto.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("24688da0-b6ba-56d8-8b71-31f6937b2cd0"),
+                            CatalogoVersion = 3,
+                            Codigo = "LIMITACION",
+                            Condicion = "{\"codigo\":\"LIMITACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una limitación a la propiedad. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("e8383d6f-7928-5516-ac6c-304590673dcb"),
+                            CatalogoVersion = 3,
+                            Codigo = "GRAVAMEN",
+                            Condicion = "{\"codigo\":\"GRAVAMEN\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene un gravamen registrado. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("cf76be19-748a-5283-ab98-296467feebf2"),
+                            CatalogoVersion = 3,
+                            Codigo = "GARANTIA_MOBILIARIA",
+                            Condicion = "{\"codigo\":\"GARANTIA_MOBILIARIA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una garantía mobiliaria registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("7ed05f1b-2179-5aa7-8dad-a72ddf076fa1"),
+                            CatalogoVersion = 3,
+                            Codigo = "PRENDA",
+                            Condicion = "{\"codigo\":\"PRENDA\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene una prenda registrada. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("9eb86d21-e19b-54fd-ab92-f6f26f9dc943"),
+                            CatalogoVersion = 3,
+                            Codigo = "INFRACCION_RUNT",
+                            Condicion = "{\"codigo\":\"INFRACCION_RUNT\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El RUNT del vehículo registra infracciones. Es una advertencia, además de lo que informe el SIMIT.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("6ae593f4-0841-5680-b032-b8b1db40cb89"),
+                            CatalogoVersion = 3,
+                            Codigo = "LICENCIA_CONDUCTOR",
+                            Condicion = "{\"codigo\":\"LICENCIA_CONDUCTOR\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La licencia de conducción está suspendida, vencida o cancelada, o no hay certificado de aptitud vigente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("5eb78d1e-a69a-5cb1-8c8f-05500eeecb69"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO",
+                            Condicion = "{\"codigo\":\"IMPUESTO\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "El vehículo tiene impuesto departamental pendiente. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("ef3cae20-0ca5-5824-bd3c-098ee7489c92"),
+                            CatalogoVersion = 3,
+                            Codigo = "FUENTE_PENDIENTE",
+                            Condicion = "{\"codigo\":\"FUENTE_PENDIENTE\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "Falta el resultado de una consulta obligatoria. El dictamen se emite con la información disponible y esta novedad queda advertida.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
+                        },
+                        new
+                        {
+                            Id = new Guid("7f574044-8d8a-5cce-a779-54e4fc406340"),
+                            CatalogoVersion = 3,
+                            Codigo = "IMPUESTO_VALIDACION",
+                            Condicion = "{\"codigo\":\"IMPUESTO_VALIDACION\"}",
+                            Efecto = "ADVIERTE",
+                            PlantillaTexto = "La fuente del impuesto informó datos del vehículo que no coinciden con el portal departamental. Es una advertencia.",
+                            TipoTramiteCodigo = "TRASPASO_TRANSFERENCIA_DE_DOMINIO",
+                            Vigente = true
                         });
                 });
 
@@ -2638,7 +3265,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                     b.Property<Guid>("ReferenciaId")
                         .HasColumnType("uuid")
                         .HasColumnName("referencia_id")
-                        .HasComment("Id del hecho según tipo: evidencias.id (ZIP_*), derivacion_operaciones.id (DERIVACION_TERMINADA), historial_estado_diagnostico.id (LOTE_TERMINADO). Sin FK (polimórfica, ADR-0086).");
+                        .HasComment("Id del hecho según tipo: evidencias.id (ZIP_*), derivacion_operaciones.id (DERIVACION_TERMINADA), historial_estado_diagnostico.id (LOTE_TERMINADO), saneamiento_historial.id (SANEAMIENTO_*, ADR-0087). Sin FK (polimórfica, ADR-0086).");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -2650,7 +3277,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("tipo")
-                        .HasComment("ZIP_EVIDENCIAS_LISTO, ZIP_EVIDENCIAS_FALLIDO, DERIVACION_TERMINADA o LOTE_TERMINADO (D8: sin DICTAMEN_AJUSTADO).");
+                        .HasComment("ZIP_EVIDENCIAS_LISTO, ZIP_EVIDENCIAS_FALLIDO, DERIVACION_TERMINADA, LOTE_TERMINADO o SANEAMIENTO_TOMADO/CERRADO/REABIERTO/ANULADO (D8: sin DICTAMEN_AJUSTADO; ADR-0087).");
 
                     b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid")
@@ -2694,7 +3321,172 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_notificaciones_leida", "leida_en IS NULL OR leida_en >= creada_en");
 
-                            t.HasCheckConstraint("ck_notificaciones_tipo", "tipo IN ('ZIP_EVIDENCIAS_LISTO', 'ZIP_EVIDENCIAS_FALLIDO', 'DERIVACION_TERMINADA', 'LOTE_TERMINADO')");
+                            t.HasCheckConstraint("ck_notificaciones_tipo", "tipo IN ('ZIP_EVIDENCIAS_LISTO', 'ZIP_EVIDENCIAS_FALLIDO', 'DERIVACION_TERMINADA', 'LOTE_TERMINADO', 'SANEAMIENTO_TOMADO', 'SANEAMIENTO_CERRADO', 'SANEAMIENTO_REABIERTO', 'SANEAMIENTO_ANULADO')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Preferencias.PreferenciaUsuario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<DateTimeOffset>("ActualizadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizada_en")
+                        .HasComment("Instante del último guardado; el autor es usuario_id.");
+
+                    b.Property<string>("Clave")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clave")
+                        .HasComment("Qué preferencia es: EXCEL_COLUMNAS (columnas del Excel del lote).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa del token dueña de la preferencia (filtro global, ADR-0072).");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id")
+                        .HasComment("@pii:low Dueño de la preferencia: seudónimo uuid (claim sub); sin FK (otra base).");
+
+                    b.Property<string>("Valor")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("valor")
+                        .HasDefaultValueSql("'{}'::jsonb")
+                        .HasComment("@pii:none Objeto según la clave; EXCEL_COLUMNAS: {\"version\":1,\"excluidas\":[códigos de columna]}.");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_preferencias_usuario");
+
+                    b.HasIndex("TenantId", "UsuarioId", "Clave")
+                        .IsUnique()
+                        .HasDatabaseName("ux_preferencias_usuario");
+
+                    b.ToTable("preferencias_usuario", "diagnostico", t =>
+                        {
+                            t.HasComment("Preferencias de Diagnóstico por usuario y empresa (clase (a) de ADR-0072, F#14804): hoy solo EXCEL_COLUMNAS con las columnas excluidas del Excel del lote. Sin PII más allá del seudónimo.");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_clave", "clave IN ('EXCEL_COLUMNAS')");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_valor", "jsonb_typeof(valor) = 'object' AND octet_length(valor::text) <= 8192 AND (clave <> 'EXCEL_COLUMNAS' OR jsonb_typeof(valor -> 'excluidas') = 'array')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Reportes.AccesoReporte", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación; se imprime en el PDF y en la hoja Aviso del Excel.");
+
+                    b.Property<string>("Alcance")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("alcance")
+                        .HasComment("COMPANIA, BACKOFFICE_EMPRESA o BACKOFFICE_GLOBAL.");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde")
+                        .HasComment("Inicio del rango pedido (día de Colombia, inclusive).");
+
+                    b.Property<Guid?>("EmpresaConsultada")
+                        .HasColumnType("uuid")
+                        .HasColumnName("empresa_consultada")
+                        .HasComment("Compañía consultada; solo en BACKOFFICE_EMPRESA.");
+
+                    b.Property<int>("Empresas")
+                        .HasColumnType("integer")
+                        .HasColumnName("empresas")
+                        .HasComment("Compañías distintas entregadas.");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha")
+                        .HasDefaultValueSql("now()")
+                        .HasComment("Momento del acceso.");
+
+                    b.Property<int>("Filas")
+                        .HasColumnType("integer")
+                        .HasColumnName("filas")
+                        .HasComment("Filas entregadas (la página o el archivo).");
+
+                    b.Property<string>("Filtros")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filtros")
+                        .HasComment("Filtros de la lista blanca con valores de enum; la placa se guarda como placa_filtrada: true, nunca su valor.");
+
+                    b.Property<string>("Formato")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("formato")
+                        .HasComment("PANTALLA, XLSX o PDF.");
+
+                    b.Property<DateOnly>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta")
+                        .HasComment("Fin del rango pedido (día de Colombia, inclusive).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Compañía del lector (la del token), también en el backoffice.");
+
+                    b.Property<string>("TipoReporte")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("tipo_reporte")
+                        .HasComment("vehiculos, consultas, saneamientos, derivaciones o consumo.");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id")
+                        .HasComment("@pii:low Usuario que vio o descargó (claim sub, seudónimo).");
+
+                    b.HasKey("Id")
+                        .HasName("pk_accesos_reporte");
+
+                    b.HasIndex("TenantId", "Fecha")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_accesos_reporte_tenant_fecha");
+
+                    b.ToTable("accesos_reporte", "diagnostico", t =>
+                        {
+                            t.HasComment("Registro de cada visualización y descarga del módulo de reportes (ADR-0088, Ley 1581 art. 17 lit. d). Sin PII. Retención: la de lecturas_backoffice (pendiente LT). Solo inserción.");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_alcance", "alcance IN ('COMPANIA', 'BACKOFFICE_EMPRESA', 'BACKOFFICE_GLOBAL')");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_empresa_consultada", "(alcance = 'BACKOFFICE_EMPRESA') = (empresa_consultada IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_empresas", "empresas >= 0");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_filas", "filas >= 0");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_filtros", "jsonb_typeof(filtros) = 'object' AND octet_length(filtros::text) <= 1024 AND NOT jsonb_path_exists(filtros, 'strict $.keyvalue() ? (!(@.key like_regex \"^[a-z_]{1,32}$\"))', '{}', true) AND NOT jsonb_path_exists(filtros, 'strict $.keyvalue() ? (@.key == \"placa_filtrada\" && !(@.value.type() == \"boolean\" && @.value == true))', '{}', true) AND NOT jsonb_path_exists(filtros, 'strict $.keyvalue() ? (@.key != \"placa_filtrada\" && @.value.type() != \"array\")', '{}', true) AND NOT jsonb_path_exists(filtros, 'strict $.* ? (@.type() == \"array\")[*] ? (@.type() != \"string\" || !(@ like_regex \"^[A-Z0-9_]{1,32}$\"))', '{}', true)");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_formato", "formato IN ('PANTALLA', 'XLSX', 'PDF')");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_rango", "desde <= hasta");
+
+                            t.HasCheckConstraint("ck_accesos_reporte_tipo", "tipo_reporte IN ('vehiculos', 'consultas', 'saneamientos', 'derivaciones', 'consumo')");
                         });
                 });
 
@@ -2864,12 +3656,420 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.EventoSaneamiento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación; referencia_id de los avisos SANEAMIENTO_*.");
+
+                    b.Property<bool>("EsFlit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("es_flit")
+                        .HasComment("True si actuó por operación FLIT.");
+
+                    b.Property<string>("EstadoAnterior")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("estado_anterior")
+                        .HasComment("Estado de partida en las transiciones; null en SOLICITADO y en los eventos de edición.");
+
+                    b.Property<string>("EstadoNuevo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("estado_nuevo")
+                        .HasComment("Estado de llegada en las transiciones; null en los eventos de edición.");
+
+                    b.Property<string>("Evento")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("evento")
+                        .HasComment("SOLICITADO, DESMARCADO, TOMADO, RENGLON_*, EVIDENCIA_*, OBSERVACION_EDITADA, CERRADO_*, REABIERTO o ANULADO_FLIT.");
+
+                    b.Property<string>("Fuente")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("fuente")
+                        .HasComment("Copia de la fuente del renglón, legible aunque el renglón ya no esté.");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo")
+                        .HasComment("@pii:low Motivo de NO_PROCEDE, reapertura o anulación FLIT (10..500); nunca en logs ni avisos.");
+
+                    b.Property<DateTimeOffset>("OcurridoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ocurrido_en")
+                        .HasComment("Instante del evento (timestamptz).");
+
+                    b.Property<Guid?>("RenglonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("renglon_id")
+                        .HasComment("Renglón del evento; sin FK porque el renglón se puede quitar (ADR-0087).");
+
+                    b.Property<Guid>("SaneamientoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("saneamiento_id")
+                        .HasComment("Saneamiento del evento.");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa dueña del saneamiento (también cuando actúa FLIT).");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id")
+                        .HasComment("@pii:low Actor (claim sub, seudónimo). Al cliente solo se le muestra COMPANIA o FLIT.");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saneamiento_historial");
+
+                    b.HasIndex("TenantId", "SaneamientoId", "OcurridoEn", "Id")
+                        .HasDatabaseName("ix_saneamiento_historial_saneamiento");
+
+                    b.ToTable("saneamiento_historial", "diagnostico", t =>
+                        {
+                            t.HasComment("Eventos del circuito de saneamiento (clase (b) de ADR-0072, ADR-0087): auditoría con actor e instante; renglon_id sin FK. Solo inserción.");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_estado_anterior", "estado_anterior IS NULL OR estado_anterior IN ('SOLICITADO', 'EN_GESTION', 'SANEADO', 'NO_PROCEDE', 'ANULADO')");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_estado_nuevo", "estado_nuevo IS NULL OR estado_nuevo IN ('SOLICITADO', 'EN_GESTION', 'SANEADO', 'NO_PROCEDE', 'ANULADO')");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_evento", "evento IN ('SOLICITADO', 'DESMARCADO', 'TOMADO', 'RENGLON_AGREGADO', 'RENGLON_QUITADO', 'RENGLON_ACTUALIZADO', 'EVIDENCIA_CARGADA', 'EVIDENCIA_QUITADA', 'OBSERVACION_EDITADA', 'CERRADO_SANEADO', 'CERRADO_NO_PROCEDE', 'REABIERTO', 'ANULADO_FLIT')");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_fuente", "fuente IS NULL OR fuente IN ('SIMIT_VEHICULO', 'SIMIT_PROPIETARIO', 'SIMIT_LOCATARIO', 'IMPUESTO', 'SOAT', 'RTM', 'OTRO')");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_motivo", "(evento IN ('CERRADO_NO_PROCEDE', 'REABIERTO', 'ANULADO_FLIT')) = (motivo IS NOT NULL) AND (motivo IS NULL OR char_length(btrim(motivo)) BETWEEN 10 AND 500)");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_renglon", "(evento IN ('RENGLON_AGREGADO', 'RENGLON_QUITADO', 'RENGLON_ACTUALIZADO', 'EVIDENCIA_CARGADA', 'EVIDENCIA_QUITADA')) = (renglon_id IS NOT NULL) AND (renglon_id IS NULL) = (fuente IS NULL)");
+
+                            t.HasCheckConstraint("ck_saneamiento_historial_transicion", "(evento IN ('SOLICITADO', 'DESMARCADO', 'TOMADO', 'CERRADO_SANEADO', 'CERRADO_NO_PROCEDE', 'REABIERTO', 'ANULADO_FLIT')) = (estado_nuevo IS NOT NULL) AND (estado_anterior IS NULL) = (evento = 'SOLICITADO' OR estado_nuevo IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.RenglonSaneamiento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en")
+                        .HasComment("Instante del último cambio; null si nunca cambió.");
+
+                    b.Property<Guid?>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por")
+                        .HasComment("@pii:low Último usuario FLIT que cambió resultado, nota o evidencia.");
+
+                    b.Property<bool>("Automatico")
+                        .HasColumnType("boolean")
+                        .HasColumnName("automatico")
+                        .HasComment("True si lo generó el sistema al tomar; false en OTRO.");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en")
+                        .HasComment("Instante de creación del renglón (timestamptz).");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por")
+                        .HasComment("@pii:low Usuario FLIT que tomó (automáticos) o agregó (OTRO).");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("descripcion")
+                        .HasComment("@pii:low Descripción de un renglón OTRO (texto de FLIT, 3..200).");
+
+                    b.Property<string>("EvidenciaNombre")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("evidencia_nombre")
+                        .HasComment("@pii:low Nombre original del PDF, saneado (puede traer un nombre de persona); nunca en logs.");
+
+                    b.Property<short>("EvidenciaReemplazos")
+                        .HasColumnType("smallint")
+                        .HasColumnName("evidencia_reemplazos")
+                        .HasDefaultValueSql("0")
+                        .HasComment("@pii:none Veces que se reemplazó el PDF del renglón (0..20, SP-19).");
+
+                    b.Property<string>("EvidenciaReferencia")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("evidencia_referencia")
+                        .HasComment("@pii:none Referencia del archivo en el almacén (el PDF puede traer datos de terceros, C21); nunca se expone ni se loguea.");
+
+                    b.Property<string>("EvidenciaSha256")
+                        .HasColumnType("char(64)")
+                        .HasColumnName("evidencia_sha256")
+                        .HasComment("@pii:none SHA-256 hex del PDF; nunca se expone.");
+
+                    b.Property<DateTimeOffset?>("EvidenciaSubidaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evidencia_subida_en")
+                        .HasComment("@pii:none Instante de carga del PDF vigente.");
+
+                    b.Property<Guid?>("EvidenciaSubidaPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evidencia_subida_por")
+                        .HasComment("@pii:low Usuario FLIT que cargó el PDF vigente.");
+
+                    b.Property<long?>("EvidenciaTamano")
+                        .HasColumnType("bigint")
+                        .HasColumnName("evidencia_tamano")
+                        .HasComment("@pii:none Tamaño del PDF en bytes.");
+
+                    b.Property<string>("Fuente")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("fuente")
+                        .HasComment("SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO, SOAT, RTM u OTRO. Una sola no quitada por fuente salvo OTRO.");
+
+                    b.Property<string>("Hallazgo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("hallazgo")
+                        .HasComment("DEUDA, NO_VIGENTE o SIN_VERIFICAR; foto al tomar (no se regenera). Null en OTRO.");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("nota")
+                        .HasComment("@pii:low Nota de FLIT, visible al cliente; nunca en logs.");
+
+                    b.Property<DateTimeOffset?>("QuitadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("quitado_en")
+                        .HasComment("Borrado lógico (SP-2): instante en que FLIT quitó el renglón; null si sigue. Las lecturas filtran quitado_en IS NULL; quién lo quitó queda en saneamiento_historial.");
+
+                    b.Property<string>("Resultado")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("resultado")
+                        .HasDefaultValueSql("'PENDIENTE'")
+                        .HasComment("PENDIENTE, SANEADO o NO_PROCEDE.");
+
+                    b.Property<Guid>("SaneamientoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("saneamiento_id")
+                        .HasComment("Saneamiento al que pertenece.");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa dueña del saneamiento.");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saneamiento_renglones");
+
+                    b.HasIndex("TenantId", "SaneamientoId")
+                        .HasDatabaseName("ix_saneamiento_renglones_saneamiento");
+
+                    b.HasIndex("TenantId", "SaneamientoId", "Fuente")
+                        .IsUnique()
+                        .HasDatabaseName("ux_saneamiento_renglones_fuente")
+                        .HasFilter("fuente <> 'OTRO' AND quitado_en IS NULL");
+
+                    b.ToTable("saneamiento_renglones", "diagnostico", t =>
+                        {
+                            t.HasComment("Renglón de un saneamiento por fuente (clase (a) de ADR-0072, ADR-0087): hallazgo, resultado, nota y PDF opcional de evidencia. OTRO lo agrega FLIT. Se quita con borrado lógico (quitado_en).");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_actualizado", "(actualizado_por IS NULL) = (actualizado_en IS NULL)");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_evidencia", "(evidencia_referencia IS NULL) = (evidencia_nombre IS NULL) AND (evidencia_referencia IS NULL) = (evidencia_sha256 IS NULL) AND (evidencia_referencia IS NULL) = (evidencia_tamano IS NULL) AND (evidencia_referencia IS NULL) = (evidencia_subida_por IS NULL) AND (evidencia_referencia IS NULL) = (evidencia_subida_en IS NULL)");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_evidencia_sha256", "evidencia_sha256 IS NULL OR evidencia_sha256 ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_evidencia_tamano", "evidencia_tamano IS NULL OR evidencia_tamano > 0");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_fuente", "fuente IN ('SIMIT_VEHICULO', 'SIMIT_PROPIETARIO', 'SIMIT_LOCATARIO', 'IMPUESTO', 'SOAT', 'RTM', 'OTRO')");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_hallazgo", "hallazgo IS NULL OR hallazgo IN ('DEUDA', 'NO_VIGENTE', 'SIN_VERIFICAR')");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_hallazgo_fuente", "hallazgo IS NULL OR (hallazgo = 'DEUDA' AND fuente IN ('SIMIT_VEHICULO', 'SIMIT_PROPIETARIO', 'SIMIT_LOCATARIO', 'IMPUESTO')) OR (hallazgo = 'SIN_VERIFICAR' AND fuente = 'SIMIT_LOCATARIO') OR (hallazgo = 'NO_VIGENTE' AND fuente IN ('SOAT', 'RTM'))");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_nota", "nota IS NULL OR btrim(nota) <> ''");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_otro", "(fuente = 'OTRO') = (hallazgo IS NULL) AND (fuente = 'OTRO') = (descripcion IS NOT NULL) AND automatico = (fuente <> 'OTRO') AND (descripcion IS NULL OR char_length(btrim(descripcion)) BETWEEN 3 AND 200)");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_reemplazos", "evidencia_reemplazos BETWEEN 0 AND 20");
+
+                            t.HasCheckConstraint("ck_saneamiento_renglones_resultado", "resultado IN ('PENDIENTE', 'SANEADO', 'NO_PROCEDE')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<DateTimeOffset?>("AnuladoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anulado_en")
+                        .HasComment("Instante de la anulación.");
+
+                    b.Property<Guid?>("AnuladoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("anulado_por")
+                        .HasComment("@pii:low Quien anuló: el cliente (desmarcar) o FLIT.");
+
+                    b.Property<bool>("AnuladoPorFlit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("anulado_por_flit")
+                        .HasDefaultValueSql("false")
+                        .HasComment("True si anuló FLIT (exige motivo); false si desmarcó el cliente o no está anulado.");
+
+                    b.Property<DateTimeOffset?>("CerradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cerrado_en")
+                        .HasComment("Instante del cierre (SANEADO o NO_PROCEDE); se limpia al reabrir.");
+
+                    b.Property<Guid?>("CerradoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cerrado_por")
+                        .HasComment("@pii:low Usuario FLIT que cerró; se limpia al reabrir.");
+
+                    b.Property<Guid>("DiagnosticoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("diagnostico_id")
+                        .HasComment("Lote del vehículo.");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("estado")
+                        .HasComment("SOLICITADO, EN_GESTION, SANEADO, NO_PROCEDE o ANULADO (final).");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_anulacion")
+                        .HasComment("@pii:low Motivo de la anulación de FLIT (10..500); visible al cliente; nunca en logs ni avisos.");
+
+                    b.Property<string>("MotivoCierre")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_cierre")
+                        .HasComment("@pii:low Motivo de NO_PROCEDE (texto de FLIT, 10..500); visible al cliente; nunca en logs ni avisos.");
+
+                    b.Property<string>("ObservacionFlit")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion_flit")
+                        .HasComment("@pii:low Observación general de FLIT, visible al cliente; editable en EN_GESTION.");
+
+                    b.Property<string>("Reconsulta")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reconsulta")
+                        .HasComment("@pii:medium Reconsulta al marcar (F#14803, ADR-0095). payload_parcial transitorio con datos de proveedor de personas; null al terminar. Alta: LanzadorReconsulta; cambios: EscritorReconsulta (SQL atómico por consulta). Nunca en logs.");
+
+                    b.Property<DateTimeOffset>("SolicitadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("solicitado_en")
+                        .HasComment("Instante de la solicitud (timestamptz). Orden de la bandeja.");
+
+                    b.Property<Guid>("SolicitadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("solicitado_por")
+                        .HasComment("@pii:low Usuario de la compañía que marcó (claim sub, seudónimo).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa dueña del lote y del vehículo.");
+
+                    b.Property<DateTimeOffset?>("TomadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tomado_en")
+                        .HasComment("Instante de la primera toma; no cambia al reabrir.");
+
+                    b.Property<Guid?>("TomadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tomado_por")
+                        .HasComment("@pii:low Usuario FLIT que lo tomó por primera vez; no cambia al reabrir.");
+
+                    b.Property<Guid>("VehiculoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehiculo_id")
+                        .HasComment("Vehículo a sanear.");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saneamientos");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("uq_saneamientos_tenant_id");
+
+                    b.HasIndex("TenantId", "DiagnosticoId")
+                        .HasDatabaseName("ix_saneamientos_diagnostico");
+
+                    b.HasIndex("Estado", "SolicitadoEn", "Id")
+                        .HasDatabaseName("ix_saneamientos_bandeja");
+
+                    b.HasIndex(new[] { "TenantId", "VehiculoId" }, "ix_saneamientos_vehiculo")
+                        .HasDatabaseName("ix_saneamientos_vehiculo");
+
+                    b.HasIndex(new[] { "TenantId", "VehiculoId" }, "ux_saneamiento_vigente")
+                        .IsUnique()
+                        .HasDatabaseName("ux_saneamiento_vigente")
+                        .HasFilter("estado <> 'ANULADO'");
+
+                    b.ToTable("saneamientos", "diagnostico", t =>
+                        {
+                            t.HasComment("Saneamiento de un vehículo (clase (a) de ADR-0072, ADR-0087): solicitud del cliente y gestión de FLIT, sin dinero. Un solo no anulado por vehículo. Sin borrado: ANULADO es un estado.");
+
+                            t.HasCheckConstraint("ck_saneamientos_anulacion", "(anulado_por IS NULL) = (anulado_en IS NULL) AND (estado = 'ANULADO') = (anulado_en IS NOT NULL) AND anulado_por_flit = (motivo_anulacion IS NOT NULL) AND (NOT anulado_por_flit OR anulado_en IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_saneamientos_cierre", "(cerrado_por IS NULL) = (cerrado_en IS NULL) AND (estado IN ('SANEADO', 'NO_PROCEDE')) = (cerrado_en IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_saneamientos_estado", "estado IN ('SOLICITADO', 'EN_GESTION', 'SANEADO', 'NO_PROCEDE', 'ANULADO')");
+
+                            t.HasCheckConstraint("ck_saneamientos_motivo_anulacion", "motivo_anulacion IS NULL OR char_length(btrim(motivo_anulacion)) BETWEEN 10 AND 500");
+
+                            t.HasCheckConstraint("ck_saneamientos_motivo_cierre", "(estado = 'NO_PROCEDE') = (motivo_cierre IS NOT NULL) AND (motivo_cierre IS NULL OR char_length(btrim(motivo_cierre)) BETWEEN 10 AND 500)");
+
+                            t.HasCheckConstraint("ck_saneamientos_observacion", "observacion_flit IS NULL OR btrim(observacion_flit) <> ''");
+
+                            t.HasCheckConstraint("ck_saneamientos_reconsulta_forma", "reconsulta IS NULL OR (jsonb_typeof(reconsulta) = 'object' AND reconsulta -> 'v' = '1'::jsonb AND reconsulta ?& ARRAY['iniciada_en','vence_en','consultas'] AND reconsulta - ARRAY['v','iniciada_en','vence_en','consultas'] = '{}'::jsonb AND jsonb_typeof(reconsulta -> 'consultas') = 'object' AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(RUNT|SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO_DEPARTAMENTAL)$\") || @.value.type() != \"object\")', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.keyvalue() ? (!(@.key like_regex \"^(fuentes|motivo|intentos_auto|trabajo_id|disponible_desde|lanzada_en|terminada_en|payload_parcial)$\"))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.fuentes.keyvalue() ? (!(@.key like_regex \"^(SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO|SOAT|RTM)$\") || @.value.type() != \"string\" || !(@.value like_regex \"^(EN_CURSO|SANEADO|NO_SANEADO|NO_CONFIRMADO)$\"))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.motivo ? (@.type() != \"null\" && (@.type() != \"string\" || !(@ like_regex \"^(REINTENTOS_AGOTADOS|ERROR_DEFINITIVO|DESDE_CACHE|VENCIDA|CANCELADA)$\")))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.intentos_auto ? (@.type() != \"number\" || @ < 0 || @ > 3)', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.* ? (@.terminada_en != null && @.payload_parcial != null)', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(SIMIT_PROPIETARIO|SIMIT_LOCATARIO)$\") && @.value.payload_parcial != null)', '{}', true))");
+
+                            t.HasCheckConstraint("ck_saneamientos_tomado", "(tomado_por IS NULL) = (tomado_en IS NULL) AND (estado <> 'SOLICITADO' OR tomado_en IS NULL) AND (estado NOT IN ('EN_GESTION', 'SANEADO', 'NO_PROCEDE') OR tomado_en IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Vehiculos.VehiculoDiagnostico", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<bool?>("CambioPropietario")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cambio_propietario")
+                        .HasComment("true si el declarado (homologado) no coincide con ningún propietario RUNT (personas_vehiculo rol PROPIETARIO); false si coincide; null sin declarado o sin RUNT cerrado.");
 
                     b.Property<string>("DatosConsolidados")
                         .IsRequired()
@@ -2911,17 +4111,6 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("identificador_original")
                         .HasComment("@pii:low Identificador tal como lo escribió el cliente (placa o VIN).");
 
-                    b.Property<byte[]>("LocatarioDeclaradoDocCifrado")
-                        .HasColumnType("bytea")
-                        .HasColumnName("locatario_declarado_doc_cifrado")
-                        .HasComment("@pii:high Documento del locatario declarado por el cliente, cifrado; respaldo cuando el proveedor trae el suyo (R-3).");
-
-                    b.Property<string>("LocatarioDeclaradoDocTipo")
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)")
-                        .HasColumnName("locatario_declarado_doc_tipo")
-                        .HasComment("Tipo del documento del locatario declarado por el cliente que el del proveedor reemplazó (respaldo, R-3).");
-
                     b.Property<byte[]>("LocatarioDocCifrado")
                         .HasColumnType("bytea")
                         .HasColumnName("locatario_doc_cifrado")
@@ -2931,7 +4120,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("locatario_doc_origen")
-                        .HasComment("PROVEEDOR (autollenado de Intempo) o DECLARADO_CLIENTE (lo declaró el cliente y sigue vigente); null sin documento.");
+                        .HasComment("PROVEEDOR (autollenado de Intempo); DECLARADO_CLIENTE solo en filas anteriores a HU #14582 (S3). Null sin documento.");
 
                     b.Property<string>("LocatarioDocTipo")
                         .HasMaxLength(8)
@@ -2956,6 +4145,17 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("placa")
                         .HasComment("@pii:low Placa del vehículo.");
 
+                    b.Property<byte[]>("PropietarioDeclaradoDocCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("propietario_declarado_doc_cifrado")
+                        .HasComment("@pii:high Documento del propietario actual declarado por el cliente, cifrado con Data Protection (mismo IProtectorDocumentoPersona, HU #13751). Nunca en claro ni en logs.");
+
+                    b.Property<string>("PropietarioDeclaradoDocTipo")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("propietario_declarado_doc_tipo")
+                        .HasComment("Tipo de documento del propietario actual declarado por el cliente (opcional, Express/Masivo). Solo para compararlo con el propietario RUNT; no alimenta consultas.");
+
                     b.Property<byte[]>("PropietarioDocCifrado")
                         .HasColumnType("bytea")
                         .HasColumnName("propietario_doc_cifrado")
@@ -2971,6 +4171,12 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("runt_consultado_en")
                         .HasComment("Instante de la última consulta al RUNT; reutilización en Trámites (R-14).");
+
+                    b.Property<string>("SaneamientoEstado")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("saneamiento_estado")
+                        .HasComment("Estado del saneamiento no anulado del vehículo (copia); null si no hay. Lo escribe solo EscritorSaneamiento, en la transacción de la transición. [ADR-0087]");
 
                     b.Property<string>("Servicio")
                         .HasMaxLength(32)
@@ -3033,6 +4239,10 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                     b.HasIndex("TenantId", "Placa")
                         .HasDatabaseName("ix_vehiculos_tenant_placa");
 
+                    b.HasIndex("TenantId", "SaneamientoEstado")
+                        .HasDatabaseName("ix_vehiculos_saneamiento")
+                        .HasFilter("saneamiento_estado IS NOT NULL");
+
                     b.HasIndex("TenantId", "DiagnosticoId", "IdentificadorNorm")
                         .IsUnique()
                         .HasDatabaseName("ux_vehiculo_por_lote");
@@ -3040,21 +4250,28 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                     b.HasIndex("TenantId", "DiagnosticoId", "VersionTablero")
                         .HasDatabaseName("ix_vehiculos_tablero");
 
+                    b.HasIndex(new[] { "TenantId", "IdentificadorNorm" }, "ix_vehiculos_identificador_prefijo")
+                        .HasDatabaseName("ix_vehiculos_identificador_prefijo");
+
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "TenantId", "IdentificadorNorm" }, "ix_vehiculos_identificador_prefijo"), new[] { "uuid_ops", "varchar_pattern_ops" });
+
                     b.ToTable("vehiculos", "diagnostico", t =>
                         {
                             t.HasComment("Vehículos del lote (MOD02, HU #13735): identificador normalizado único por lote y documentos cifrados.");
 
                             t.HasCheckConstraint("ck_locatario_origen", "(locatario_doc_cifrado IS NULL) = (locatario_doc_origen IS NULL)");
 
+                            t.HasCheckConstraint("ck_vehiculos_cambio_propietario", "cambio_propietario IS NULL OR propietario_declarado_doc_cifrado IS NOT NULL");
+
                             t.HasCheckConstraint("ck_vehiculos_datos_consolidados_objeto", "jsonb_typeof(datos_consolidados) = 'object'");
 
                             t.HasCheckConstraint("ck_vehiculos_identificador_norm", "identificador_norm = upper(identificador_norm) AND identificador_norm !~ '\\s'");
 
-                            t.HasCheckConstraint("ck_vehiculos_locatario_declarado", "(locatario_declarado_doc_tipo IS NULL) = (locatario_declarado_doc_cifrado IS NULL)");
-
-                            t.HasCheckConstraint("ck_vehiculos_locatario_declarado_con_proveedor", "locatario_declarado_doc_cifrado IS NULL OR locatario_doc_origen = 'PROVEEDOR'");
-
                             t.HasCheckConstraint("ck_vehiculos_locatario_doc_origen", "locatario_doc_origen IS NULL OR locatario_doc_origen IN ('DECLARADO_CLIENTE', 'PROVEEDOR')");
+
+                            t.HasCheckConstraint("ck_vehiculos_propietario_declarado", "(propietario_declarado_doc_tipo IS NULL) = (propietario_declarado_doc_cifrado IS NULL)");
+
+                            t.HasCheckConstraint("ck_vehiculos_saneamiento_estado", "saneamiento_estado IS NULL OR saneamiento_estado IN ('SOLICITADO', 'EN_GESTION', 'SANEADO', 'NO_PROCEDE')");
 
                             t.HasCheckConstraint("ck_vehiculos_tipo_identificador", "tipo_identificador IN ('PLACA_CARRO', 'PLACA_MOTO', 'PLACA_REMOLQUE', 'PLACA_MAQUINARIA', 'PLACA_MOTOCARRO', 'VIN')");
 
@@ -3647,6 +4864,47 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_evidencias_vehiculos");
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.EventoSaneamiento", b =>
+                {
+                    b.HasOne("Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SaneamientoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_saneamiento_historial_saneamientos");
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.RenglonSaneamiento", b =>
+                {
+                    b.HasOne("Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SaneamientoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_saneamiento_renglones_saneamientos");
+                });
+
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento", b =>
+                {
+                    b.HasOne("Flit.Diagnostico.Api.Modulos.Diagnosticos.CabeceraDiagnostico", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DiagnosticoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_saneamientos_diagnosticos");
+
+                    b.HasOne("Flit.Diagnostico.Api.Modulos.Vehiculos.VehiculoDiagnostico", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "VehiculoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_saneamientos_vehiculos");
                 });
 
             modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Vehiculos.VehiculoDiagnostico", b =>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Flit.Tramites.Application.UseCases.Consultations;
 using FluentAssertions;
 using Xunit;
@@ -6,6 +7,8 @@ namespace Flit.Tramites.Application.Tests.UseCases.Consultations;
 
 public sealed class VerifikSimitResultMapperTests
 {
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
     // Construye una respuesta con la estructura doblemente anidada del doc §3.5.
     private static VerifikSimitResponse Response(
         List<VerifikSimitMulta>? multas = null,
@@ -58,6 +61,55 @@ public sealed class VerifikSimitResultMapperTests
 
     private static ConsultationCheck Check(ConsultationResult r, string key) =>
         r.Checks.Single(c => c.Key == key);
+
+    // HU #14756: los datos de resolución son solo para Comparendos; el chequeo de multas de Trámites no cambia.
+    [Fact]
+    public void DatosDeResolucion_NoCambianElChequeoDeMultas()
+    {
+        var sin = MultaPendiente();
+        var con = MultaPendiente();
+        con.NumeroResolucion = "9485";
+        con.IdResolucion = "72318935";
+        con.IdTipoResolucion = "1";
+        con.FechaResolucion = "07/08/2016 00:00:00";
+
+        var a = VerifikSimitResultMapper.Map(Response(multas: [sin]));
+        var b = VerifikSimitResultMapper.Map(Response(multas: [con]));
+
+        (b.Overall, Check(b, "multas").Status, Check(b, "multas").Message).Should().Be((a.Overall, Check(a, "multas").Status, Check(a, "multas").Message));
+    }
+
+    [Fact]
+    public void ResolucionComoNumeroOComoTexto_SeLeeSinRomperLaRespuesta()
+    {
+        const string Json = """{"data":{"multas":[{"numeroComparendo":"1","estadoComparendo":"Pendiente","valorPagar":10,"numeroResolucion":9485,"idResolucion":"72318935","idTipoResolucion":1}]}}""";
+
+        var multa = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(Json, Web)!.Data!.Multas!.Single();
+
+        (multa.NumeroResolucion, multa.IdResolucion, multa.IdTipoResolucion).Should().Be(("9485", "72318935", "1"));
+    }
+
+    // Frente 2 (HU #15033): coactivo, cartera, pago y curso son solo para Comparendos. Con cualquier tipo (texto, número,
+    // booleano, objeto) se leen sin romper la respuesta, y el chequeo de multas de Trámites no cambia.
+    [Fact]
+    public void DatosDeCarteraYPago_ConCualquierTipo_SeLeenSinRomper_YNoCambianElChequeo()
+    {
+        const string Json = """
+            {"data":{"multas":[{"numeroComparendo":"1","estadoComparendo":"Pendiente","valorPagar":10,"nroCoactivo":70,"fechaCoactivo":"15/03/2017 00:00:00",
+              "idEstadoCartera":12,"estadoPago":{"raro":true},"referenciaPago":987,"impreso":false,"poseeCurso":true,"fechaNotificacion":null,
+              "valorIntereses":"577387.1454518614"}]}}
+            """;
+
+        var payload = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(Json, Web)!;
+        var multa = payload.Data!.Multas!.Single();
+
+        (multa.NroCoactivo, multa.IdEstadoCartera, multa.EstadoPago, multa.ReferenciaPago, multa.Impreso, multa.PoseeCurso, multa.ValorIntereses)
+            .Should().Be(("70", "12", null, "987", "false", "true", 577387.1454518614m));
+        var sin = MultaPendiente();
+        var a = VerifikSimitResultMapper.Map(Response(multas: [sin]));
+        var b = VerifikSimitResultMapper.Map(payload);
+        (b.Overall, Check(b, "multas").Status).Should().Be((a.Overall, Check(a, "multas").Status));
+    }
 
     [Fact]
     public void SinMultas_ProduceOkGreen()
@@ -247,5 +299,25 @@ public sealed class VerifikSimitResultMapperTests
         var result = VerifikSimitResultMapper.Map(sinDobleEnvoltorio);
 
         result.Checks.Should().AllSatisfy(c => c.Status.Should().Be("unknown"));
+    }
+
+    [Theory]
+    [InlineData("""{"x":1}""")]
+    [InlineData("\"texto\"")]
+    [InlineData("null")]
+    [InlineData("""[{"a":1},"b",3]""")]
+    [InlineData("12")]
+    public void Frente7_ComparendosYResolucionesConFormaInesperada_NoTumbanLaLecturaDeMultas(string forma)
+    {
+        // Frente 7: «comparendos» y «resoluciones» son JsonElement? y los lee core-consultas con tolerancia. Aquí solo se
+        // exige que cualquier forma deserialice y que las multas (lo que usa Trámites) se sigan leyendo igual.
+        var json = "{\"data\":{\"multas\":[{\"numeroComparendo\":\"1\",\"placa\":\"AAA111\",\"valorPagar\":100}],\"comparendos\":" + forma + ",\"resoluciones\":" + forma + "}}";
+
+        var r = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(json, Web)!;
+
+        r.Data!.Multas.Should().ContainSingle().Which.NumeroComparendo.Should().Be("1");
+        (r.Data.Comparendos is null || r.Data.Comparendos.Value.ValueKind is not System.Text.Json.JsonValueKind.Undefined).Should().BeTrue();
+        // null JSON: la propiedad Nullable queda sin valor o con Null, nunca excepción.
+        VerifikSimitResultMapper.Map(r).Should().NotBeNull();
     }
 }

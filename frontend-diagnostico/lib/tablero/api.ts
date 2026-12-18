@@ -3,8 +3,10 @@
 // La grilla nunca trae el origen de la celda ni quién la llenó (R-20): la pantalla no muestra ningún indicador de dato
 // manual. La API vuelve a validar cada permiso.
 import { ApiError, apiFetch } from "@/lib/api";
+import type { EstimadoFuente } from "@/lib/carga/api";
 import type { Fuente } from "@/lib/configuracion";
 import type { EstadoDiagnostico, ModoDiagnostico } from "@/lib/diagnosticos/api";
+import type { SaneamientoFila } from "@/lib/saneamiento/api";
 
 export type EstadoCelda = "PENDIENTE" | "EN_CURSO" | "COMPLETADO" | "ERROR" | "NA";
 export type MotivoNa = "SERVICIO_PUBLICO" | "DEPARTAMENTO_NO_SOPORTADO" | "SIN_DOCUMENTO_LOCATARIO";
@@ -28,19 +30,13 @@ export interface CeldaGrilla {
   version: number;
   /** Impuesto COMPLETADO con deuda confirmada. El semáforo no se pinta en verde. */
   tiene_deuda?: boolean;
-}
-
-/** Documento de persona que declaró el cliente en el lote (HU #14087); llega enmascarado («****» y los 4 últimos). */
-export interface DocumentoDeclaradoFila {
-  rol: "PROPIETARIO" | "LOCATARIO";
-  tipo_documento: string;
-  documento_enmascarado: string;
-}
-
-/** Documento de un propietario del vehículo según el RUNT (HU #14087); llega enmascarado. */
-export interface DocumentoPropietarioFila {
-  tipo_documento: string;
-  documento_enmascarado: string;
+  /**
+   * HU #14809: intento en curso (1..3) de una celda PENDIENTE o EN_CURSO que ya se reintentó. Viene junto con `intentos_max`
+   * y solo entonces; en ERROR, COMPLETADO, NA o sin reintentos no viene.
+   */
+  intento?: number;
+  /** HU #14809: MaxReintentos configurado (0..3). Viaja junto con `intento`. */
+  intentos_max?: number;
 }
 
 export interface FilaVehiculo {
@@ -61,12 +57,12 @@ export interface FilaVehiculo {
   /** HU #14563 B1: versión de fila (sube con cualquier cambio de la fila). Sin la clave, se fusiona como antes. */
   version?: number;
   /**
-   * HU #14087: documento declarado por el cliente (null si no declaró ninguno). Opcional en el tipo porque la fila solo viaja
-   * en el sondeo cuando cambia una celda y la grilla del backoffice puede no traerlo: sin la clave, la pantalla pinta «—».
+   * Contrato 1.6.0 §1.2 (HU #14584/#14585): el documento declarado (propietario actual) no coincide con ningún propietario
+   * que reporta el RUNT. `true` pinta el ícono junto a la placa; `false` (coincide) y `null` (sin declarado, sin RUNT o tipo no
+   * homologable) no pintan nada. La comparación es del backend: la fila ya no trae documentos (C5, SP-4). Opcional en el tipo
+   * solo para tolerar un backend previo a 1.6.0; sin la clave se trata como `null`.
    */
-  documento_declarado?: DocumentoDeclaradoFila | null;
-  /** HU #14087: documentos de los propietarios del vehículo, en orden; vacío si aún no se conocen. */
-  propietarios?: DocumentoPropietarioFila[];
+  cambio_propietario?: boolean | null;
   /**
    * Punto 3 (ola 2026-11-11): alguna celda en ERROR o en PENDIENTE/EN_CURSO sin respuesta hace más de 10 min. Solo entonces
    * hay «Reintentar placa». Sin la clave (backend previo o fila sin cambios), se trata como false.
@@ -91,6 +87,11 @@ export interface FilaVehiculo {
     estado: "PENDIENTE" | "ENVIADO" | "CREADO" | "OMITIDO" | "FALLIDO" | null;
     tramite: TramiteFila | null;
   } | null;
+  /**
+   * Saneamiento (plan §6.1, HU #14577): estado no anulado, elegibilidad y motivo. Opcional: un backend anterior, o una fila
+   * del sondeo sin cambios, no lo trae; sin la clave la fila se trata como sin saneamiento.
+   */
+  saneamiento?: SaneamientoFila | null;
   celdas: CeldaGrilla[];
 }
 
@@ -163,6 +164,36 @@ export interface LoteGrilla {
   usuario_creador: { id: string; nombre: string | null };
 }
 
+/** HU #14806 (contrato F#14800): conteo de celdas del lote por estado. total = realizadas + faltantes. */
+export interface ConteoCeldas {
+  total: number;
+  /** COMPLETADO + ERROR + NA. */
+  realizadas: number;
+  /** PENDIENTE + EN_CURSO. */
+  faltantes: number;
+  pendientes: number;
+  en_curso: number;
+  completadas: number;
+  error: number;
+  na: number;
+}
+
+/** GET /diagnosticos/{id}/avance (HU #14805/#14806, contrato v2). */
+export interface AvanceCeldas {
+  estado: EstadoDiagnostico;
+  /** true solo con el lote EN_PROCESO. */
+  en_vivo: boolean;
+  /** true con el lote COMPLETADO o INCOMPLETO. */
+  terminado: boolean;
+  /** null con el lote CREADO (sin lanzar). */
+  celdas: ConteoCeldas | null;
+  /**
+   * Solo con `?estimado=true` y estimado_consultas = ANTES_DE_LANZAR en la copia de configuración del lote; en otro caso no
+   * viene. `useAvanceCeldas` conserva el último recibido.
+   */
+  estimado?: EstimadoFuente[];
+}
+
 export interface PanelCerrado {
   id: string;
   estado: "INCOMPLETO";
@@ -174,6 +205,14 @@ const ruta = (id: string, sufijo: string) => `/diagnosticos/${encodeURIComponent
 /** GET /diagnosticos/{id}/grilla?desde=N: solo vehículos y celdas con versión mayor que N; estado, columnas y avance siempre. */
 export function obtenerGrilla(id: string, desde: number, signal?: AbortSignal): Promise<Grilla> {
   return apiFetch<Grilla>(ruta(id, `/grilla?desde=${desde}`), { signal });
+}
+
+/**
+ * GET /diagnosticos/{id}/avance: conteo de consultas del lote para el contador en vivo (HU #14806). Sin caché. El `estimado`
+ * solo viene con `?estimado=true` (y estimado ANTES_DE_LANZAR): se pide en la primera lectura, no en cada sondeo.
+ */
+export function obtenerAvance(id: string, { estimado = false, signal }: { estimado?: boolean; signal?: AbortSignal } = {}): Promise<AvanceCeldas> {
+  return apiFetch<AvanceCeldas>(ruta(id, estimado ? "/avance?estimado=true" : "/avance"), { signal, cache: "no-store" });
 }
 
 /** POST /diagnosticos/{id}/cerrar-panel: el lote terminado con errores pasa a INCOMPLETO. */

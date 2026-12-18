@@ -38,6 +38,9 @@
     // Vacío: los correos solo se escriben en el log. Con core-notificaciones corriendo: "http://127.0.0.1:8085".
     "Notificaciones": { "Address": "" },
     // Vacío: OCR simulado. Con llave: llama a Anthropic con el modelo del prompt publicado (/admin/ocr/prompts).
-    "Ocr": { "ApiKey": "" }
+    "Ocr": { "ApiKey": "" },
+    // Buzón de respuestas (solo lectura). Vacío: en local se leen las muestras anonimizadas. Fuera de PDN, el buzón real solo
+    // con SoloRemitentes (los probadores). Ver README («Buzón de respuestas») y el ensayo: dotnet run -- ensayo-buzon --dias 7.
+    "Buzon": { "Buzon": "", "TenantId": "", "ClientId": "", "ClientSecret": "", "Produccion": false, "SoloRemitentes": [] }
   }
 }

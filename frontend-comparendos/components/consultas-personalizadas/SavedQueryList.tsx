@@ -25,7 +25,7 @@ import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import { useMemo, useState, type ComponentType } from "react";
 
 import { Modal } from "@flit/ui";
-import { RANGE_PRESETS, type SavedQuery } from "@/lib/api/consultas-personalizadas";
+import { ID_REPORTE_COMPARENDOS, RANGE_PRESETS, type SavedQuery } from "@/lib/api/consultas-personalizadas";
 
 const ICONO_CALENDARIO = iconoComo("calendario");
 const ICONO_DESTELLO = iconoComo("destello");
@@ -105,7 +105,7 @@ export function SavedQueryList({
           cuenta={fabrica.length}
           nota={
             onSchedule
-              ? "Ábrelas y ajústalas. Al guardar se crea una copia tuya; para programar su envío por correo, guárdala primero como tuya."
+              ? "Ábrelas y ajústalas. Al guardar se crea una copia tuya; para programar su envío por correo, guárdala primero como tuya; el «Reporte de comparendos» se programa directo."
               : "Ábrelas y ajústalas. Al guardar se crea una copia tuya; estas no se editan ni se borran."
           }
           testId={`${testIdPrefix}-grupo-sistema`}
@@ -479,9 +479,9 @@ function Item({
       {/* Programar y borrar comparten la esquina inferior derecha, en un grupo — así ninguno tapa
           la flecha ni al otro, y los dos aparecen juntos al apuntar. */}
       {/* Programar solo las propias: una del sistema no es de la empresa; primero se guarda como propia. */}
-      {!query.deFabrica && (
+      {(!query.deFabrica || (!!onSchedule && query.id === ID_REPORTE_COMPARENDOS)) && (
         <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition focus-within:opacity-100">
-          {onSchedule && !query.deFabrica && (
+          {onSchedule && (!query.deFabrica || query.id === ID_REPORTE_COMPARENDOS) && (
             <button
               type="button"
               onClick={() => onSchedule(query)}

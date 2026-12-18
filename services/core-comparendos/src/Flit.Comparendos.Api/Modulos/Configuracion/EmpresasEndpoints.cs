@@ -43,7 +43,8 @@ public static partial class EmpresasEndpoints
         IReadOnlyList<string> CorreosAlertaOperativa,
         string? EmpresaNit,
         bool DpAutomaticoActivo,
-        int DpAutomaticoTopeDiario);
+        int DpAutomaticoTopeDiario,
+        bool ConsultarResoluciones);
 
     /// <summary>HU #14614: enciende el envío automático de derechos de petición y fija cuántos se envían por día.</summary>
     public sealed record CambioEnvioAutomaticoDp(bool Activo, int TopeDiario);
@@ -62,7 +63,9 @@ public static partial class EmpresasEndpoints
         string TipoIntegracionConductor,
         bool RequiereRepresentanteLegal,
         // HU #13882: el juego de plantillas sigue al canal de Trámites; se acepta y se ignora (pantallas viejas).
-        string? ConjuntoPlantillas = null);
+        string? ConjuntoPlantillas = null,
+        // Frente 7: consultar también las resoluciones SIMIT en el ciclo del NIT. Ausente = no cambia (pantallas que no lo envían).
+        bool? ConsultarResoluciones = null);
 
     /// <summary>El canal de correo ya no se elige aquí (HU #13882): sale del «Enrutamiento de notificaciones» de Trámites.</summary>
     public sealed record CambioCorreo(
@@ -103,7 +106,7 @@ public static partial class EmpresasEndpoints
         return new(c.TenantId, c.EmpresaNombre, c.HasRightPetitionModule, c.AllowsContravenerConsultation, c.AllowsContravenerChange, c.HasOcrAccess,
             c.HasReportesModule, c.NotificationChannel.ToString(), c.CanalCorreo.ToString(), c.RemitenteNombre, c.CorreoRespuesta, Copias(c.Cc), Copias(c.Bcc),
             c.TipoIntegracionConductor.ToString(), c.ConjuntoPlantillas.ToString(), c.RequiereRepresentanteLegal, c.DestinatariosReportes, c.CorreosAlertaOperativa,
-            ConDv(c.EmpresaNit), c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario);
+            ConDv(c.EmpresaNit), c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario, c.ConsultarResoluciones);
     }
 
     public static IReadOnlyList<CopiaDto> Copias(string json) =>
@@ -282,6 +285,7 @@ public static partial class EmpresasEndpoints
         if (!Enum.TryParse<TipoIntegracionConductor>(pedido.TipoIntegracionConductor, true, out var integracion))
             throw new ReglaException("INTEGRACION_INVALIDA", "La integración del contraventor debe ser Manual o ApiRenting.");
 
+        var consultarResoluciones = pedido.ConsultarResoluciones ?? c.ConsultarResoluciones;
         var cambios = Auditoria.Diferencias(
             ("has_right_petition_module", c.HasRightPetitionModule, pedido.HasRightPetitionModule),
             ("allows_contravener_consultation", c.AllowsContravenerConsultation, pedido.AllowsContravenerConsultation),
@@ -289,7 +293,8 @@ public static partial class EmpresasEndpoints
             ("has_ocr_access", c.HasOcrAccess, pedido.HasOcrAccess),
             ("has_reportes_module", c.HasReportesModule, pedido.HasReportesModule),
             ("tipo_integracion_conductor", c.TipoIntegracionConductor, integracion),
-            ("requiere_representante_legal", c.RequiereRepresentanteLegal, pedido.RequiereRepresentanteLegal));
+            ("requiere_representante_legal", c.RequiereRepresentanteLegal, pedido.RequiereRepresentanteLegal),
+            ("consultar_resoluciones", c.ConsultarResoluciones, consultarResoluciones));
         if (cambios.Length == 0)
             return Results.Ok(Dto(c));
 
@@ -297,7 +302,7 @@ public static partial class EmpresasEndpoints
         var cambiaConsulta = c.AllowsContravenerConsultation != pedido.AllowsContravenerConsultation || c.TipoIntegracionConductor != integracion;
         (c.HasRightPetitionModule, c.AllowsContravenerConsultation, c.AllowsContravenerChange, c.HasOcrAccess, c.HasReportesModule) =
             (pedido.HasRightPetitionModule, pedido.AllowsContravenerConsultation, pedido.AllowsContravenerChange, pedido.HasOcrAccess, pedido.HasReportesModule);
-        (c.TipoIntegracionConductor, c.RequiereRepresentanteLegal) = (integracion, pedido.RequiereRepresentanteLegal);
+        (c.TipoIntegracionConductor, c.RequiereRepresentanteLegal, c.ConsultarResoluciones) = (integracion, pedido.RequiereRepresentanteLegal, consultarResoluciones);
         // HU #14614: sin el módulo de derechos de petición no puede haber envío automático.
         var apagaAutomatico = !c.HasRightPetitionModule && c.DpAutomaticoActivo;
         if (apagaAutomatico)

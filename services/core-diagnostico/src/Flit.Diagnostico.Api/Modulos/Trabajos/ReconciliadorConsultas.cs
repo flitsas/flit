@@ -206,7 +206,8 @@ internal sealed partial class ReconciliadorConsultas(
         DiagnosticoDb db, PublicadorCeldas publicador, CeldaConsulta celda, DateTimeOffset ahora, string mensaje, CancellationToken ct)
     {
         var tipo = await db.Set<IntentoConsulta>().AsNoTracking()
-            .Where(i => i.ConsultaId == celda.Id)
+            // HU #14810: los intentos de la reconsulta del saneamiento no son de la celda (como en la auditoría y los reportes).
+            .Where(i => i.ConsultaId == celda.Id && i.Disparador != DisparadorIntento.Saneamiento)
             .OrderByDescending(i => i.Fin).ThenByDescending(i => i.Id)
             .Select(i => i.TipoError)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);

@@ -173,6 +173,8 @@ export function QueryConsole<TRow>({
   const [amplia, setAmplia] = useState<string | null>(null);
   // El error de guardar se muestra DENTRO del modal: fuera quedaría tapado por el propio modal.
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
+  // «Programar envío» del reporte del sistema: la copia que se guarda por debajo pudo fallar.
+  const [errorProgramar, setErrorProgramar] = useState<string | null>(null);
   const [errorNombre, setErrorNombre] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -403,6 +405,35 @@ export function QueryConsole<TRow>({
   // Nombre de la consulta activa, si es una guardada de verdad: de fábrica no cuenta —guardar sobre
   // una la duplica, porque no vive en la base y tiene que seguir ahí tal cual.
   const sugerido = saved.find((q) => q.id === activeId && !q.deFabrica)?.nombre ?? "";
+
+  // «Programar envío» sobre la consulta del sistema «Reporte de comparendos»: el servidor solo programa consultas de la
+  // empresa, así que se guarda una copia por debajo (o se reutiliza la que ya existe) sin pedir un nombre.
+  // La consola se rearma al cambiar de empresa: una copia que se estaba guardando para la anterior no abre el diálogo de la nueva.
+  const montada = useRef(true);
+  useEffect(() => {
+    montada.current = true;
+    return () => {
+      montada.current = false;
+    };
+  }, []);
+  const alProgramar = source.onSchedule;
+  const programar = useMemo(() => {
+    if (!alProgramar) return undefined;
+    return async (q: SavedQuery) => {
+      if (!q.deFabrica || source.programarSinCopia) return alProgramar(q);
+      const propia = saved.find((x) => !x.deFabrica && x.nombre === q.nombre);
+      if (propia) return alProgramar(propia);
+      setErrorProgramar(null);
+      try {
+        const copia = await source.save({ id: q.id, nombre: q.nombre, definition: q.definition });
+        if (!montada.current) return;
+        setSaved((prev) => [copia, ...prev.filter((x) => x.id !== copia.id)]);
+        return alProgramar(copia);
+      } catch (e: unknown) {
+        setErrorProgramar(mensajeDeError(e, "No se pudo preparar el envío del reporte."));
+      }
+    };
+  }, [alProgramar, saved, source]);
 
   const handleSave = useCallback(
     async (nombre: string, idParaSobrescribir?: string) => {
@@ -773,6 +804,11 @@ export function QueryConsole<TRow>({
               {notice}
             </p>
           )}
+          {errorProgramar && (
+            <InlineAlert tone="error" compact>
+              {errorProgramar}
+            </InlineAlert>
+          )}
 
           {/* Primera carga: el cargador del kit DENTRO del bloque, con su altura reservada (sin modal ni salto). Los
               refrescos posteriores (filtros en vivo) dejan la tabla anterior a la vista. */}
@@ -844,7 +880,7 @@ export function QueryConsole<TRow>({
             onOpen={openSaved}
             onPedirBorrado={setPorBorrar}
             onConfirmarBorrado={(q) => void handleDelete(q)}
-            onSchedule={source.onSchedule}
+            onSchedule={programar}
             testIdPrefix={prefix}
           />
           <button
