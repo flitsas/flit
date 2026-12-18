@@ -45,6 +45,22 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   throw new ApiError(response.status, mensaje, data?.code, data?.errors);
 }
 
+/** POST que devuelve un archivo (p. ej. el PDF del resumen). Los errores salen como `ApiError`, igual que `apiFetch`. */
+export async function apiFetchBlob(path: string, body: unknown, options: { base?: string; signal?: AbortSignal } = {}): Promise<Blob> {
+  const { base = API_PREFIX, signal } = options;
+  const response = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+    cache: "no-store",
+  });
+  if (response.ok) return response.blob();
+  const data = (await safeJson(response)) as ({ code?: string; codigo?: string; title?: string; message?: string; mensaje?: string; detail?: string } & Record<string, unknown>) | null;
+  const mensaje = data?.mensaje ?? data?.title ?? data?.message ?? data?.detail ?? `Error ${response.status}`;
+  throw new ApiError(response.status, mensaje, data?.codigo ?? data?.code);
+}
+
 async function safeJson(response: Response): Promise<unknown> {
   try {
     return await response.json();

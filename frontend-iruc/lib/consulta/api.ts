@@ -1,6 +1,6 @@
-import { ApiError, apiFetch } from "../api";
+import { ApiError, apiFetch, apiFetchBlob } from "../api";
 import type { ConsultaRepositorio } from "./repositorio";
-import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ServicioHabilitado } from "./tipos";
+import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ResumenPdf, ServicioHabilitado } from "./tipos";
 
 /** Forma que devuelve core-iruc para una habilitación del cliente (HabilitacionVista). */
 interface HabilitacionApi {
@@ -103,6 +103,10 @@ export const consulta: ConsultaRepositorio = {
       }
       throw error;
     }
+  },
+
+  resumenPdf(resumen: ResumenPdf): Promise<Blob> {
+    return apiFetchBlob("/consultas/resumen-pdf", resumen);
   },
 
   async detalle(id: string): Promise<DetalleConsulta> {

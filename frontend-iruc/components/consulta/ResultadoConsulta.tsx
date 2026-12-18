@@ -1,6 +1,9 @@
 "use client";
 
 import { useId, useState } from "react";
+import { Button } from "@flit/ui/Button";
+import { Icono } from "@flit/ui/Icono";
+import { VehicleLoader } from "@flit/ui/Loader";
 
 /** Una fila del resumen. Las filas con `valor` son datos; sin `valor`, son encabezados de un grupo anidado. */
 export interface FilaResumen {
@@ -79,6 +82,17 @@ export function interpretarDatos(datos: string | null | undefined): Interpretaci
   }
 }
 
+/**
+ * Filas del PDF del resumen: las mismas que se ven en pantalla (etiqueta/valor). Un texto suelto va en una sola fila.
+ * Sin resumen (el proveedor no devolvió datos) la lista queda vacía.
+ */
+export function filasParaPdf(datos: string | null | undefined): { etiqueta: string; valor: string }[] {
+  const i = interpretarDatos(datos);
+  if (i.tipo === "campos") return i.filas.map((f) => ({ etiqueta: f.etiqueta, valor: f.valor ?? "" }));
+  if (i.tipo === "texto") return [{ etiqueta: "Resultado", valor: i.texto }];
+  return [];
+}
+
 /** Da formato legible a una respuesta JSON; si no es JSON válido, la muestra tal cual. */
 function formatearJson(texto: string): string {
   try {
@@ -91,11 +105,26 @@ function formatearJson(texto: string): string {
 type Pestana = "resumen" | "json";
 
 /** Resultado de una consulta: vista «Resumen» en lenguaje normal y vista «JSON» formateada, con botón de copiar. */
-export function ResultadoConsulta({ mensaje, datos, jsonCompleto }: { mensaje?: string; datos: string | null; jsonCompleto?: string | null }) {
+export function ResultadoConsulta({
+  mensaje,
+  datos,
+  jsonCompleto,
+  onDescargarPdf,
+  descargandoPdf = false,
+}: {
+  mensaje?: string;
+  datos: string | null;
+  jsonCompleto?: string | null;
+  /** Si se pasa, el encabezado muestra «Descargar PDF». Solo la consulta rápida lo pasa; el historial no. */
+  onDescargarPdf?: () => void;
+  /** Se está generando el PDF: el resultado se reemplaza por el cargador y el botón queda en espera. */
+  descargandoPdf?: boolean;
+}) {
   const id = useId();
   const [pestana, setPestana] = useState<Pestana>("resumen");
   const [copiado, setCopiado] = useState(false);
   const interpretado = interpretarDatos(datos);
+  const sinResumen = filasParaPdf(datos).length === 0;
   const jsonTexto = jsonCompleto ? formatearJson(jsonCompleto) : interpretado.tipo === "campos" ? interpretado.json : interpretado.tipo === "texto" ? interpretado.texto : "";
 
   const copiar = async () => {
@@ -129,10 +158,27 @@ export function ResultadoConsulta({ mensaje, datos, jsonCompleto }: { mensaje?: 
         <h2 id={`${id}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
           Resultado de la consulta
         </h2>
-        {mensaje ? <p className="text-sm font-medium text-[color:var(--di-success)]">{mensaje}</p> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {mensaje ? <p className="text-sm font-medium text-[color:var(--di-success)]">{mensaje}</p> : null}
+          {onDescargarPdf ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              cargando={descargandoPdf}
+              aria-disabled={sinResumen ? true : undefined}
+              className={sinResumen ? "opacity-60" : undefined}
+              onClick={onDescargarPdf}
+            >
+              {descargandoPdf ? null : <Icono nombre="nube-bajar" className="h-4 w-4" />}
+              Descargar PDF
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      {interpretado.tipo === "vacio" && !jsonCompleto ? (
+      {descargandoPdf ? (
+        <VehicleLoader label="Generando el PDF…" />
+      ) : interpretado.tipo === "vacio" && !jsonCompleto ? (
         <p className="text-sm text-[color:var(--di-text-secondary)]">El proveedor respondió sin datos para mostrar.</p>
       ) : (
         <>
