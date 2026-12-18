@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.0.15"
+  version: "1.0.16"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -25602,3 +25602,91 @@ components:
         preguntas: { type: integer }
         banners: { type: integer }
       required: [version, publicadoEn, preguntas, banners]
+
+    EnvioOtMasivoTextoRequest:
+      type: object
+      required: [texto]
+      properties:
+        texto: { type: string, description: "Texto pegado: cabecera LOTE + una línea Guid<TAB>radicado por trámite." }
+    EnvioOtMasivoError:
+      type: object
+      properties:
+        error: { type: string }
+        detail: { type: string }
+        linea: { type: integer, nullable: true }
+    EnvioOtMasivoVistaPrevia:
+      type: object
+      properties:
+        lote:
+          type: object
+          properties:
+            clave: { type: string }
+            destino: { type: string }
+            declarados: { type: integer }
+            lineas: { type: integer }
+        resumen:
+          type: object
+          properties:
+            listo: { type: integer }
+            yaEntregado: { type: integer }
+            noAsignado: { type: integer }
+            firmaPendiente: { type: integer }
+            noEncontrado: { type: integer }
+            radicadoNoCoincide: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              estadoActual: { type: string, nullable: true }
+              veredicto: { type: string, enum: [listo, ya_entregado, no_asignado, firma_pendiente, no_encontrado, radicado_no_coincide] }
+              detalle: { type: string }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+    EnvioOtMasivoLoteCreado:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        total: { type: integer }
+        listos: { type: integer }
+        omitidos: { type: integer }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+    EnvioOtMasivoEstadoLote:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+        total: { type: integer }
+        pendientes: { type: integer }
+        entregados: { type: integer }
+        entregadosConAdvertencia: { type: integer }
+        fallidos: { type: integer }
+        omitidos: { type: integer }
+        creadoPor: { type: string, format: uuid }
+        creadoEn: { type: string, format: date-time }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+    EnvioOtMasivoItemsPagina:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              resultado: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+              codigo: { type: string, nullable: true }
+              detalle: { type: string, nullable: true }
+              procesadoEn: { type: string, format: date-time, nullable: true }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+        totalCount: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
