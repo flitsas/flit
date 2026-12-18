@@ -72,6 +72,38 @@ internal sealed class RecargaConfiguration : IEntityTypeConfiguration<Recarga>
     }
 }
 
+internal sealed class AvisoRecargaConfiguration : IEntityTypeConfiguration<AvisoRecarga>
+{
+    public void Configure(EntityTypeBuilder<AvisoRecarga> b)
+    {
+        b.ToTable("avisos_recarga", IrucDb.Schema, t =>
+        {
+            t.HasComment("Aviso de recarga por destinatario (cola de la outbox). El correo solo se usa para este aviso; nunca en logs.");
+            t.HasCheckConstraint("ck_avisos_recarga_estado", "estado IN (1, 2)");
+            t.HasCheckConstraint("ck_avisos_recarga_intentos", "intentos >= 0");
+        });
+        b.HasKey(x => x.Id).HasName("pk_avisos_recarga");
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        b.Property(x => x.RecargaId).HasColumnName("recarga_id").IsRequired();
+        b.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
+        b.Property(x => x.Destinatario).HasColumnName("destinatario").HasMaxLength(320).IsRequired();
+        b.Property(x => x.Estado).HasColumnName("estado").HasConversion<int>().IsRequired();
+        b.Property(x => x.Intentos).HasColumnName("intentos").IsRequired();
+        b.Property(x => x.ProximoIntento).HasColumnName("proximo_intento_en").IsRequired();
+        b.Property(x => x.UltimoError).HasColumnName("ultimo_error").HasMaxLength(200);
+        b.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
+        b.Property(x => x.EnviadoEn).HasColumnName("enviado_en");
+        // Un correo por recarga: el índice único también cubre la FK (recarga_id va primero).
+        b.HasIndex(x => new { x.RecargaId, x.Destinatario }).IsUnique().HasDatabaseName("uq_avisos_recarga_recarga_id_destinatario");
+        b.HasIndex(x => x.TenantId).HasDatabaseName("ix_avisos_recarga_tenant_id");
+        b.HasIndex(x => new { x.Estado, x.ProximoIntento }).HasDatabaseName("ix_avisos_recarga_estado_proximo_intento_en");
+        b.HasOne<Recarga>().WithMany()
+            .HasForeignKey(x => x.RecargaId)
+            .HasConstraintName("fk_avisos_recarga_recharges")
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 internal sealed class CredencialClienteConfiguration : IEntityTypeConfiguration<CredencialCliente>
 {
     public void Configure(EntityTypeBuilder<CredencialCliente> b)
