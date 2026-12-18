@@ -142,7 +142,7 @@ internal sealed partial class FuenteMultasConsultas(ConsultasService.ConsultasSe
 /// con límites propios: interruptor global y por empresa (apagados por defecto), presupuesto diario por empresa, vigencia del resultado y pocas consultas
 /// a la vez. Solo comparendos: el impuesto vehicular necesita el departamento y el documento del propietario, que Flotas no tiene.
 /// </summary>
-public sealed class ServicioSoloFlotas(FlotasDb db, IFuenteMultas fuente, IConfiguration configuracion, TimeProvider reloj)
+public sealed class ServicioSoloFlotas(FlotasDb db, IFuenteMultas fuente, IFuenteDatosRunt runt, IFuenteImpuestoExterno impuesto, IConfiguration configuracion, TimeProvider reloj)
 {
     public const string ClaveHabilitado = "Flotas:SoloFlotas:Habilitado";
     public const string ClaveTopeDiario = "Flotas:SoloFlotas:TopeDiario";
@@ -152,8 +152,12 @@ public sealed class ServicioSoloFlotas(FlotasDb db, IFuenteMultas fuente, IConfi
     public const int VigenciaHorasPorDefecto = 6;
     public const int ConcurrenciaPorDefecto = 2;
     public const int PlacasPorSolicitud = 50;
+    public const int PlacasImpuestoPorSolicitud = 20;
 
     public bool Habilitado => configuracion.GetValue(ClaveHabilitado, false) && fuente.Disponible;
+
+    /// <summary>El impuesto necesita además leer el RUNT y la fuente de impuesto de core-consultas.</summary>
+    public bool ImpuestoDisponible => Habilitado && runt.Disponible && impuesto.Disponible;
 
     public int TopeDiario => Math.Max(configuracion.GetValue(ClaveTopeDiario, TopeDiarioPorDefecto), 0);
 
@@ -224,12 +228,106 @@ public sealed class ServicioSoloFlotas(FlotasDb db, IFuenteMultas fuente, IConfi
     }
 
     /// <summary>Toma una consulta del presupuesto del día de forma atómica; false si ya se gastó todo.</summary>
-    private async Task<bool> ReservarAsync(Guid empresa, DateOnly dia, CancellationToken ct)
+    private async Task<bool> ReservarAsync(Guid empresa, DateOnly dia, CancellationToken ct, int unidades = 1)
     {
         var tope = TopeDiario;
+        if (unidades > tope)
+            return false;
         var tomadas = await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO flotas.consumo_externo (tenant_id, dia, consultas) VALUES ({empresa}, {dia}, 1) ON CONFLICT (tenant_id, dia) DO UPDATE SET consultas = flotas.consumo_externo.consultas + 1 WHERE flotas.consumo_externo.consultas < {tope}", ct).ConfigureAwait(false);
+            $"INSERT INTO flotas.consumo_externo (tenant_id, dia, consultas) VALUES ({empresa}, {dia}, {unidades}) ON CONFLICT (tenant_id, dia) DO UPDATE SET consultas = flotas.consumo_externo.consultas + {unidades} WHERE flotas.consumo_externo.consultas + {unidades} <= {tope}", ct).ConfigureAwait(false);
         return tomadas > 0 && tope > 0;
+    }
+
+    public async Task<Dictionary<string, ConsultaImpuestoExterna>> LeerImpuestoAsync(Guid empresa, IReadOnlyCollection<string> placas, CancellationToken ct) =>
+        await db.ConsultasImpuestoExternas.IgnoreQueryFilters().AsNoTracking().Where(x => x.TenantId == empresa && placas.Contains(x.Placa)).ToDictionaryAsync(x => x.Placa, StringComparer.Ordinal, ct).ConfigureAwait(false);
+
+    public sealed record ResultadoImpuesto(int Consultadas, int Vigentes, int SinCobertura, int NoAplica, int SinDatos, int SinPresupuesto, int Errores, int Restantes);
+
+    /// <summary>
+    /// Impuesto de hasta <see cref="PlacasImpuestoPorSolicitud"/> placas: lee el RUNT (propietario, organismo, modelo), deriva el departamento del organismo,
+    /// y pregunta el impuesto a core-consultas. Cada placa toma 2 consultas del presupuesto del día (RUNT e impuesto). El documento y el nombre del
+    /// propietario solo viven en memoria; se guarda únicamente la situación y el total.
+    /// </summary>
+    public async Task<ResultadoImpuesto> ActualizarImpuestoAsync(Guid empresa, IReadOnlyCollection<string> placas, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+        var dia = DateOnly.FromDateTime(ZonaBogota.Local(ahora));
+        var previas = await LeerImpuestoAsync(empresa, placas, ct).ConfigureAwait(false);
+        var distintas = placas.Distinct(StringComparer.Ordinal).ToList();
+        var vencidas = distintas.Where(p => !previas.TryGetValue(p, out var c) || ahora - c.ConsultadoEn >= Vigencia).ToList();
+        var lote = vencidas.Take(PlacasImpuestoPorSolicitud).ToList();
+        var catalogo = (await db.Organismos.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToLookup(o => o.NombreNorm, StringComparer.Ordinal);
+        var soportados = lote.Count > 0 ? await impuesto.DepartamentosSoportadosAsync(ct).ConfigureAwait(false) : null;
+
+        var autorizadas = new List<string>();
+        foreach (var placa in lote)
+        {
+            if (await ReservarAsync(empresa, dia, ct, 2).ConfigureAwait(false))
+                autorizadas.Add(placa);
+        }
+
+        int errores = 0, sinCobertura = 0, noAplica = 0, sinDatos = 0, consultadas = 0;
+        using var paralelo = new SemaphoreSlim(Math.Clamp(configuracion.GetValue(ClaveConcurrencia, ConcurrenciaPorDefecto), 1, 8));
+        var tareas = autorizadas.Select(async placa =>
+        {
+            await paralelo.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var d = await runt.ConsultarAsync(placa, ct).ConfigureAwait(false);
+                if (d is null)
+                {
+                    Interlocked.Increment(ref errores);
+                    return (placa, (ImpuestoExterno?)null);
+                }
+
+                if (NombreOrganismo.EsServicioPublico(d.Servicio))
+                {
+                    Interlocked.Increment(ref noAplica);
+                    return (placa, new ImpuestoExterno(false, "NO_APLICA"));
+                }
+
+                var organismo = NombreOrganismo.Derivar(catalogo, d.OrganismoNombre);
+                if (soportados is null)
+                {
+                    Interlocked.Increment(ref errores);
+                    return (placa, (ImpuestoExterno?)null);
+                }
+
+                if (organismo is null || !soportados.Contains(organismo.DepartamentoCodigo))
+                {
+                    Interlocked.Increment(ref sinCobertura);
+                    return (placa, new ImpuestoExterno(false, "SIN_COBERTURA"));
+                }
+
+                if (d.DocumentoNumero is null || d.DocumentoTipo is null || d.PropietarioNombre is null || d.Modelo is not { } modelo || string.IsNullOrWhiteSpace(organismo.Municipio))
+                {
+                    Interlocked.Increment(ref sinDatos);
+                    return (placa, new ImpuestoExterno(false, "SIN_INFORMACION"));
+                }
+
+                var r = await impuesto.ConsultarAsync(new SolicitudImpuesto(placa, organismo.DepartamentoCodigo, organismo.DepartamentoNombre, organismo.Municipio!, d.OrganismoNombre ?? string.Empty, modelo, d), ct).ConfigureAwait(false);
+                Interlocked.Increment(ref r.Error ? ref errores : ref consultadas);
+                return (placa, r);
+            }
+            finally
+            {
+                paralelo.Release();
+            }
+        }).ToList();
+        var respuestas = await Task.WhenAll(tareas).ConfigureAwait(false);
+        foreach (var (placa, r) in respuestas.Where(x => x.Item2 is { Error: false }))
+        {
+            var fila = await db.ConsultasImpuestoExternas.IgnoreQueryFilters().SingleOrDefaultAsync(x => x.TenantId == empresa && x.Placa == placa, ct).ConfigureAwait(false);
+            if (fila is null)
+                db.ConsultasImpuestoExternas.Add(fila = new ConsultaImpuestoExterna { TenantId = empresa, Placa = placa });
+            fila.Situacion = r!.Situacion;
+            fila.ConDeuda = r.ConDeuda;
+            fila.Total = r.Total;
+            fila.ConsultadoEn = ahora;
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return new ResultadoImpuesto(consultadas, distintas.Count - vencidas.Count, sinCobertura, noAplica, sinDatos, lote.Count - autorizadas.Count, errores, Math.Max(vencidas.Count - lote.Count, 0));
     }
 
     public async Task<int> ConsumoDeHoyAsync(Guid empresa, CancellationToken ct)
@@ -245,6 +343,7 @@ internal static class SoloFlotasEndpoints
     {
         api.MapGet("/solo-flotas", LeerAsync).RequirePermiso(Permisos.FlotaVer).WithName("LeerSoloFlotas");
         api.MapPut("/solo-flotas", GuardarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("GuardarSoloFlotas");
+        api.MapPost("/flota/consultar-impuesto-externo", ActualizarImpuestoAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("ConsultarImpuestoExternoSoloFlotas");
         api.MapPost("/flota/consultar-externas", ActualizarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("ConsultarExternasSoloFlotas");
     }
 
@@ -258,6 +357,7 @@ internal static class SoloFlotasEndpoints
         {
             disponible = servicio.Habilitado,
             habilitada = fila?.Habilitada ?? false,
+            impuestoDisponible = servicio.ImpuestoDisponible,
             topeDiario = servicio.TopeDiario,
             consumoHoy = await servicio.ConsumoDeHoyAsync(empresa, ct).ConfigureAwait(false),
             vigenciaHoras = (int)servicio.Vigencia.TotalHours,
@@ -281,6 +381,15 @@ internal static class SoloFlotasEndpoints
         return Results.Ok(new { habilitada });
     }
 
+    private static async Task<IResult> ActualizarImpuestoAsync(ServicioSoloFlotas servicio, FlotasDb db, UsuarioActual usuario, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        if (!await servicio.EmpresaActivaAsync(empresa, ct).ConfigureAwait(false) || !servicio.ImpuestoDisponible)
+            throw new ReglaException("NO_DISPONIBLE", "La consulta de impuesto de Solo Flotas no está activa para tu compañía.");
+        var placas = await db.Vehiculos.AsNoTracking().OrderBy(v => v.Placa).Select(v => v.Placa).ToListAsync(ct).ConfigureAwait(false);
+        return Results.Ok(await servicio.ActualizarImpuestoAsync(empresa, placas, ct).ConfigureAwait(false));
+    }
+
     private static async Task<IResult> ActualizarAsync(ServicioSoloFlotas servicio, FlotasDb db, UsuarioActual usuario, CancellationToken ct)
     {
         var empresa = usuario.EmpresaPropia();
@@ -302,12 +411,17 @@ internal static class RegistroSoloFlotas
         {
             services.AddFlitGrpcClient<ConsultasService.ConsultasServiceClient>(configuration, uri, "platform.consultas", o => o.Deadline = TimeSpan.FromSeconds(60));
             services.TryAddScoped<IFuenteMultas, FuenteMultasConsultas>();
+            services.TryAddScoped<IFuenteDatosRunt, FuenteDatosRuntIntempo>();
+            services.TryAddScoped<IFuenteImpuestoExterno, FuenteImpuestoConsultas>();
         }
         else
         {
             services.TryAddSingleton<IFuenteMultas, SinMultas>();
+            services.TryAddSingleton<IFuenteDatosRunt, SinDatosRunt>();
+            services.TryAddSingleton<IFuenteImpuestoExterno, SinImpuestoExterno>();
         }
 
+        services.AddMemoryCache();
         services.AddScoped<ServicioSoloFlotas>();
         return services;
     }

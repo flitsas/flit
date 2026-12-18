@@ -1081,6 +1081,41 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                     b.ToTable("consulta_externa", "flotas");
                 });
 
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.ConsultaImpuestoExterna", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Placa")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("placa");
+
+                    b.Property<bool>("ConDeuda")
+                        .HasColumnType("boolean")
+                        .HasColumnName("con_deuda");
+
+                    b.Property<DateTimeOffset>("ConsultadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consultado_en");
+
+                    b.Property<string>("Situacion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("situacion");
+
+                    b.Property<decimal?>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total");
+
+                    b.HasKey("TenantId", "Placa");
+
+                    b.ToTable("consulta_impuesto_externa", "flotas");
+                });
+
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.ConsumoExterno", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1098,6 +1133,43 @@ namespace Flit.Flotas.Api.Persistence.Migrations
                     b.HasKey("TenantId", "Dia");
 
                     b.ToTable("consumo_externo", "flotas");
+                });
+
+            modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.OrganismoTransito", b =>
+                {
+                    b.Property<string>("Codigo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("codigo");
+
+                    b.Property<string>("DepartamentoCodigo")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("departamento_codigo");
+
+                    b.Property<string>("DepartamentoNombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("departamento_nombre");
+
+                    b.Property<string>("Municipio")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("municipio");
+
+                    b.Property<string>("NombreNorm")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre_norm");
+
+                    b.HasKey("Codigo");
+
+                    b.HasIndex("NombreNorm");
+
+                    b.ToTable("organismos_transito", "flotas");
                 });
 
             modelBuilder.Entity("Flit.Flotas.Api.Modulos.SoloFlotas.SoloFlotasEmpresa", b =>

@@ -7,7 +7,7 @@ import { StatusBadge } from "@flit/ui/StatusBadge";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import {
-  cargarEntregas, cargarSoloFlotas, cargarWebhook, consultarExternas, guardarSoloFlotas, guardarWebhook, textoResultadoExterno, urlWebhookValida,
+  cargarEntregas, cargarSoloFlotas, cargarWebhook, consultarExternas, consultarImpuestoExterno, textoResultadoImpuesto, guardarSoloFlotas, guardarWebhook, textoResultadoExterno, urlWebhookValida,
   type EntregaWebhook, type EstadoSoloFlotas, type EstadoWebhook,
 } from "@/lib/flota/integraciones";
 
@@ -50,6 +50,14 @@ export function IntegracionesVista({ puedeGestionar }: { puedeGestionar: boolean
     } catch (e) { toast.show(error(e, "No se pudo consultar."), "error"); } finally { setOcupado(false); }
   };
 
+  const consultarImpuesto = async () => {
+    setOcupado(true);
+    try {
+      toast.show(textoResultadoImpuesto(await consultarImpuestoExterno()));
+      setSolo(await cargarSoloFlotas());
+    } catch (e) { toast.show(error(e, "No se pudo consultar el impuesto."), "error"); } finally { setOcupado(false); }
+  };
+
   const guardarHook = async (habilitado: boolean, regenerar = false) => {
     if (habilitado && !urlWebhookValida(url)) { toast.show("La URL debe ser https y pública.", "error"); return; }
     setOcupado(true);
@@ -69,12 +77,12 @@ export function IntegracionesVista({ puedeGestionar }: { puedeGestionar: boolean
           <h2 className="font-semibold">Comparendos por consulta externa (Solo Flotas)</h2>
           {!solo ? <p className="text-sm">Cargando…</p> : !solo.disponible ? <p className="text-sm" role="status">No está disponible en este ambiente.</p> : (
             <>
-              <p className="text-sm">Si tu compañía no tiene el producto Comparendos, Flotas puede consultar los comparendos de tus placas en la fuente externa. Cada consulta usa cupo: hasta {solo.topeDiario.toLocaleString("es-CO")} por día; hoy van {solo.consumoHoy.toLocaleString("es-CO")}. Un resultado se reutiliza {solo.vigenciaHoras} horas. Solo comparendos: el impuesto vehicular necesita datos que Flotas no tiene.</p>
+              <p className="text-sm">Si tu compañía no tiene el producto Comparendos, Flotas puede consultar los comparendos de tus placas en la fuente externa. Cada consulta usa cupo: hasta {solo.topeDiario.toLocaleString("es-CO")} por día; hoy van {solo.consumoHoy.toLocaleString("es-CO")}. Un resultado se reutiliza {solo.vigenciaHoras} horas. El impuesto vehicular se consulta aparte: Flotas lee el RUNT (propietario, organismo y modelo) solo durante la consulta, sin guardar el documento ni el nombre, y cada placa usa 2 consultas del cupo.</p>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={solo.habilitada} disabled={!puedeGestionar || ocupado} onChange={() => void alternarSolo()} />
                 Activar para mi compañía
               </label>
-              {solo.habilitada && puedeGestionar ? <div><Button variant="secondary" onClick={() => void consultar()} cargando={ocupado}>Consultar comparendos ahora</Button></div> : null}
+              {solo.habilitada && puedeGestionar ? <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => void consultar()} cargando={ocupado}>Consultar comparendos ahora</Button>{solo.impuestoDisponible ? <Button variant="secondary" onClick={() => void consultarImpuesto()} disabled={ocupado}>Consultar impuesto ahora</Button> : null}</div> : null}
             </>
           )}
         </section>

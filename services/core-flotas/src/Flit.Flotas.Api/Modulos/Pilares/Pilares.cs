@@ -28,7 +28,7 @@ public static class EstadoPilar
 public sealed record PilarComparendos(string Estado, int Pendientes = 0, decimal Valor = 0m, int Coactivo = 0, DateTimeOffset? ConsultadoEn = null);
 
 /// <summary>Impuesto vehicular de una placa según Impuestos (CON_DEUDA, COACTIVO, AL_DIA, SIN_COBERTURA…).</summary>
-public sealed record PilarImpuesto(string Estado, string? Situacion = null, bool ConDeuda = false, decimal? Total = null);
+public sealed record PilarImpuesto(string Estado, string? Situacion = null, bool ConDeuda = false, decimal? Total = null, DateTimeOffset? ConsultadoEn = null);
 
 /// <summary>Los pilares de una placa que Flotas no mide por sí misma.</summary>
 public sealed record PilaresDePlaca(PilarComparendos Comparendos, PilarImpuesto Impuesto);
@@ -194,8 +194,14 @@ public sealed partial class ServicioPilares(
         if (activos is null || !activos.Contains(Impuestos))
         {
             var estado = activos is null ? EstadoPilar.NoDisponible : EstadoPilar.SinProducto;
+            // «Solo Flotas»: lo ya consultado de impuesto, nunca una consulta nueva desde aquí.
+            var externas = activos is not null && soloFlotas is { ImpuestoDisponible: true } && await soloFlotas.EmpresaActivaAsync(empresa, ct).ConfigureAwait(false)
+                ? await soloFlotas.LeerImpuestoAsync(empresa, placas, ct).ConfigureAwait(false)
+                : null;
             foreach (var p in placas)
-                resultado[p] = new PilarImpuesto(estado);
+                resultado[p] = externas is not null
+                    ? externas.TryGetValue(p, out var e) ? new PilarImpuesto(EstadoPilar.Ok, e.Situacion, e.ConDeuda, e.Total, e.ConsultadoEn) : new PilarImpuesto(EstadoPilar.SinDato)
+                    : new PilarImpuesto(estado);
             return resultado;
         }
 

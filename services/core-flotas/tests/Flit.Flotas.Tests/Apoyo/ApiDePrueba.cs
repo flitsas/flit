@@ -50,6 +50,10 @@ public sealed class ApiDePrueba : IAsyncDisposable
 
     public MultasDePrueba Multas { get; } = new();
 
+    public DatosRuntDePrueba DatosRunt { get; } = new();
+
+    public ImpuestoExternoDePrueba ImpuestoExterno { get; } = new();
+
     /// <summary>Situación del impuesto que informa core-impuestos (doble de la fuente real).</summary>
     public ImpuestosDePrueba Impuestos { get; } = new();
 
@@ -171,6 +175,8 @@ public sealed class ApiDePrueba : IAsyncDisposable
         b.Services.AddSingleton<IFuenteDeComparendos>(Comparendos);
         b.Services.AddSingleton<IFuenteRunt>(Runt);
         b.Services.AddSingleton<IFuenteMultas>(Multas);
+        b.Services.AddSingleton<IFuenteDatosRunt>(DatosRunt);
+        b.Services.AddSingleton<IFuenteImpuestoExterno>(ImpuestoExterno);
         b.Services.AddSingleton<IFuenteDeImpuestos>(Impuestos);
         b.Services.AddSingleton<IFuentesDeSenales>(Senales);
     });
@@ -246,6 +252,46 @@ public sealed class SenalesDePrueba : IFuentesDeSenales
 }
 
 /// <summary>Doble de la verificación en el RUNT: lo que la prueba diga de cada placa; una placa sin respuesta cargada falla como el proveedor caído.</summary>
+public sealed class DatosRuntDePrueba : IFuenteDatosRunt
+{
+    private readonly Dictionary<string, DatosRunt> _porPlaca = new(StringComparer.Ordinal);
+    private int _llamadas;
+
+    public bool Disponible => true;
+
+    public int Llamadas => _llamadas;
+
+    public void Poner(string placa, DatosRunt datos) => _porPlaca[placa] = datos;
+
+    public Task<DatosRunt?> ConsultarAsync(string placa, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _llamadas);
+        return Task.FromResult(_porPlaca.GetValueOrDefault(placa));
+    }
+}
+
+public sealed class ImpuestoExternoDePrueba : IFuenteImpuestoExterno
+{
+    private readonly List<SolicitudImpuesto> _pedidas = [];
+
+    public bool Disponible => true;
+
+    public IReadOnlySet<string> Soportados { get; set; } = new HashSet<string>(["11"]);
+
+    public ImpuestoExterno Respuesta { get; set; } = new(false, "AL_DIA");
+
+    public IReadOnlyList<SolicitudImpuesto> Pedidas { get { lock (_pedidas) return [.. _pedidas]; } }
+
+    public Task<IReadOnlySet<string>?> DepartamentosSoportadosAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<string>?>(Soportados);
+
+    public Task<ImpuestoExterno> ConsultarAsync(SolicitudImpuesto solicitud, CancellationToken ct)
+    {
+        lock (_pedidas)
+            _pedidas.Add(solicitud);
+        return Task.FromResult(Respuesta);
+    }
+}
+
 public sealed class MultasDePrueba : IFuenteMultas
 {
     private readonly Dictionary<string, MultasDePlaca> _porPlaca = new(StringComparer.Ordinal);
