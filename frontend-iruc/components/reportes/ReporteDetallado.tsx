@@ -6,6 +6,7 @@ import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
@@ -17,10 +18,11 @@ import { ACCESORES, COLUMNAS_FILTRO, etiquetaOrigen, quienConsulto } from "@/com
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { formatearFechaHora, formatearNumero } from "@/lib/formato";
-import { bogotaClock, buildXlsx, XLSX_MIME, type XlsxSheet } from "@/lib/exportar/xlsx";
+import { bogotaClock, buildXlsx, XLSX_MIME, type XlsxCell, type XlsxSheet } from "@/lib/exportar/xlsx";
 import { descargarArchivo, rangoDePeriodoRapido } from "@/lib/exportar/descarga";
 import { sufijoFecha } from "@/lib/exportar/csv";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { porcentaje } from "@/lib/reportes/calculos";
 
@@ -46,14 +48,15 @@ const FILTROS_INICIALES: Filtros = { periodo: "todo", desde: "", hasta: "", serv
 
 const TONO: Record<ResultadoConsulta, StatusTone> = { Exitosa: "success", Fallida: "danger" };
 
-const COLUMNAS_XLSX = [
-  { header: "Fecha", width: 18 },
-  { header: "Servicio", width: 36 },
-  { header: "Quién consultó", width: 26 },
-  { header: "Desde", width: 18 },
-  { header: "Resultado", width: 12 },
-];
-const COLUMNA_XLSX_COMPANIA = { header: "Compañía", width: 30 };
+/** Una columna del Excel por cada columna de la tabla: lo que se ve es lo que se exporta. */
+const COLUMNAS_XLSX: Record<string, { header: string; width: number; valor: (r: RegistroHistorial) => XlsxCell }> = {
+  fecha: { header: "Fecha", width: 18, valor: (r) => bogotaClock(r.fecha) },
+  servicio: { header: "Servicio", width: 36, valor: (r) => r.servicio },
+  usuario: { header: "Quién consultó", width: 26, valor: (r) => quienConsulto(r) },
+  origen: { header: "Desde", width: 18, valor: (r) => etiquetaOrigen(r.origen) },
+  resultado: { header: "Resultado", width: 12, valor: (r) => r.resultado },
+  compania: { header: "Compañía", width: 30, valor: (r) => r.compania ?? "" },
+};
 
 /** Solo el Super Admin de FLIT ve consultas de todas las compañías; la compañía filtrada y mostrada es la suya. */
 const COLUMNA_COMPANIA: ColumnaFiltro = { id: "compania", label: "Compañía", tipo: "texto" };
@@ -82,6 +85,9 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
     [superAdmin],
   );
   const filtros = useTablaFiltros({ columnas: columnasFiltro, onCambio: () => pg.setPage(1) });
+  const opcionesColumnas = useMemo(() => columnasFiltro.map((c) => ({ clave: c.id, texto: c.label })), [columnasFiltro]);
+  const clavesColumnas = useMemo(() => opcionesColumnas.map((c) => c.clave), [opcionesColumnas]);
+  const columnasVisibles = useColumnasVisibles("reporte-detallado", clavesColumnas, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
   const clave = `${JSON.stringify(aplicados)}|${intento}`;
 
   useEffect(() => {
@@ -137,7 +143,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
     setBorrador((b) => ({ ...b, periodo, ...rango }));
   };
 
-  const columnas: DataTableColumn<RegistroHistorial>[] = [
+  const columnasTabla: DataTableColumn<RegistroHistorial>[] = [
     { key: "fecha", header: encabezadoFiltrable(COLUMNAS_FILTRO, "fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
     { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
     { key: "usuario", header: encabezadoFiltrable(COLUMNAS_FILTRO, "usuario", filtros), render: (r) => quienConsulto(r) },
@@ -145,17 +151,17 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
     { key: "resultado", header: encabezadoFiltrable(COLUMNAS_FILTRO, "resultado", filtros), render: (r) => <StatusBadge label={r.resultado} tone={TONO[r.resultado]} /> },
   ];
   if (superAdmin) {
-    columnas.push({ key: "compania", header: encabezadoFiltrable(columnasFiltro, "compania", filtros), render: (r) => r.compania ?? "—" });
+    columnasTabla.push({ key: "compania", header: encabezadoFiltrable(columnasFiltro, "compania", filtros), render: (r) => r.compania ?? "—" });
   }
 
+  const columnas = columnasTabla.filter((c) => columnasVisibles.esVisible(c.key));
+
   const descargarExcel = () => {
+    const elegidas = columnasVisibles.visibles.map((k) => COLUMNAS_XLSX[k]);
     const hoja: XlsxSheet = {
       name: "Reporte detallado",
-      columns: superAdmin ? [...COLUMNAS_XLSX, COLUMNA_XLSX_COMPANIA] : COLUMNAS_XLSX,
-      rows: visibles.map((r) => {
-        const fila = [bogotaClock(r.fecha), r.servicio, quienConsulto(r), etiquetaOrigen(r.origen), r.resultado];
-        return superAdmin ? [...fila, r.compania ?? ""] : fila;
-      }),
+      columns: elegidas.map(({ header, width }) => ({ header, width })),
+      rows: visibles.map((r) => elegidas.map((c) => c.valor(r))),
     };
     descargarArchivo(`reporte-detallado-${sufijoFecha()}.xlsx`, buildXlsx(hoja), XLSX_MIME);
   };
@@ -236,6 +242,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
               onChange={(e) => filtros.setBusqueda(e.target.value)}
             />
           </div>
+          <SelectorColumnas columnas={opcionesColumnas} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
           <Button variant="secondary" onClick={descargarExcel} disabled={status !== "ready" || visibles.length === 0}>
             Descargar Excel
           </Button>
