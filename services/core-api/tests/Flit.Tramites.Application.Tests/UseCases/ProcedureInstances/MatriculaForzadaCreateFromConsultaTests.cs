@@ -120,12 +120,12 @@ public sealed class MatriculaForzadaCreateFromConsultaTests
         };
         _typeRepo.GetByCodePublishedAsync("MATRICULA_NUEVA", Arg.Any<CancellationToken>()).Returns(tipo);
         _repo.FindTramitesByVinAsync(tenant, Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns([]);
-        _repo.AddWithUniqueReferenceAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>())
+        _repo.AddIfVehicleFreeAsync(Arg.Any<ProcedureInstance>(), Arg.Any<VehiculoLlave>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 _creada = call.Arg<ProcedureInstance>();
                 _creada.ReferenceNumber = "TRM-2026-000001";
-                return Task.FromResult(AddProcedureInstanceOutcome.Created);
+                return Task.FromResult((AddProcedureInstanceOutcome.Created, (Guid?)null));
             });
         _repo.GetByIdWithDetailsAsync(Arg.Any<Guid>(), tenant, Arg.Any<CancellationToken>()).Returns(_ => _creada);
         _repo.GetByIdWithWizardGraphAsync(Arg.Any<Guid>(), tenant, Arg.Any<CancellationToken>()).Returns(_ => _creada);

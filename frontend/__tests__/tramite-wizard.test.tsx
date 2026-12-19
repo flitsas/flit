@@ -1389,6 +1389,31 @@ describe('TramiteWizard — bloqueo de duplicidad de trámite en curso (HU #1088
     expect(screen.queryByText(/No se pudo consultar\./)).not.toBeInTheDocument();
   });
 
+  it('el aviso de duplicidad se lleva a la vista', async () => {
+    const llevarALaVista = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = llevarALaVista;
+    try {
+      const user = userEvent.setup();
+      mocks.runPreflight.mockRejectedValue(
+        new FakeTramitesApiError(409, 'Duplicado', {
+          title: 'DUPLICATE_ACTIVE_PROCEDURE',
+          status: 409,
+          procedureInstanceId: 'inst-existente-1',
+        }),
+      );
+      renderWizard();
+      await user.type(await screen.findByLabelText('Número VIN'), '9BWZZZ377VT004251');
+      await user.click(screen.getByRole('button', { name: /Consultar RUNT/ }));
+
+      const aviso = await screen.findByRole('alert');
+      expect(aviso).toHaveTextContent(/Ya existe un trámite en curso para este vehículo/);
+      expect(llevarALaVista.mock.contexts).toContain(aviso.parentElement);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('AC2: al pulsar Retomar navega al trámite existente devuelto por el bloqueo', async () => {
     const user = userEvent.setup();
     mocks.runPreflight.mockRejectedValue(

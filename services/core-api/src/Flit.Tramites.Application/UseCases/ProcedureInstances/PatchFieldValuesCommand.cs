@@ -45,7 +45,7 @@ public sealed class PatchFieldValuesHandler(
         Guid tenantId,
         PatchFieldValuesRequest request,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, request, semillaDeSistema: false, actorUserId: null, ct);
+        HandleCoreAsync(id, tenantId, request, semillaDeSistema: false, exigirVehiculoLibre: false, actorUserId: null, ct);
 
     public Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleAsync(
         Guid id,
@@ -53,7 +53,21 @@ public sealed class PatchFieldValuesHandler(
         PatchFieldValuesRequest request,
         Guid? actorUserId,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, request, semillaDeSistema: false, actorUserId, ct);
+        HandleCoreAsync(id, tenantId, request, semillaDeSistema: false, exigirVehiculoLibre: false, actorUserId, ct);
+
+    /// <summary>
+    /// PATCH de un usuario o de un cliente del API. Además de las reglas de siempre, en modo block no deja poner un
+    /// VIN (matrícula) o una placa (traspaso) que ya tiene otro trámite en proceso de la compañía: devuelve
+    /// <see cref="TramiteActivoDuplicado"/> sin guardar nada. Reenviar el mismo valor no se comprueba. La integración
+    /// ICT, el portal y Diagnóstico usan las otras entradas y conservan su propio tratamiento.
+    /// </summary>
+    public Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleEdicionAsync(
+        Guid id,
+        Guid tenantId,
+        PatchFieldValuesRequest request,
+        Guid? actorUserId,
+        CancellationToken ct = default) =>
+        HandleCoreAsync(id, tenantId, request, semillaDeSistema: false, exigirVehiculoLibre: true, actorUserId, ct);
 
     /// <summary>
     /// Siembra de SISTEMA al materializar un borrador (Bug #13109): mismo escritor que el PATCH del
@@ -68,13 +82,14 @@ public sealed class PatchFieldValuesHandler(
         PatchFieldValuesRequest request,
         CancellationToken ct = default) =>
         // semillaDeSistema=true → no se registra historial (materialización de sistema, no edición de usuario)
-        HandleCoreAsync(id, tenantId, request, semillaDeSistema: true, actorUserId: null, ct);
+        HandleCoreAsync(id, tenantId, request, semillaDeSistema: true, exigirVehiculoLibre: false, actorUserId: null, ct);
 
     private async Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleCoreAsync(
         Guid id,
         Guid tenantId,
         PatchFieldValuesRequest request,
         bool semillaDeSistema,
+        bool exigirVehiculoLibre,
         Guid? actorUserId,
         CancellationToken ct)
     {
@@ -136,6 +151,12 @@ public sealed class PatchFieldValuesHandler(
             if (blocked.Count > 0)
                 return (null, "not_draft");
         }
+
+        // Se calcula antes de aplicar los cambios: después, el valor anterior ya no se distingue del nuevo.
+        var llaveNueva = exigirVehiculoLibre
+                         && _validationPolicy.DuplicateActiveProcedure == TramiteValidationMode.Block
+            ? VehiculoQueCambia(instance, request.Items)
+            : null;
 
         var now = DateTimeOffset.UtcNow;
 
@@ -222,9 +243,27 @@ public sealed class PatchFieldValuesHandler(
         // el change tracker de EF detecta adds/updates sobre el grafo. NO se llama Update():
         // db.Update() sobre un grafo trackeado marcaría todo (incluidos los hijos NUEVOS con Id
         // ya seteado) como Modified → emitiría UPDATE de 0 filas en vez de INSERT.
-        await repo.SaveChangesAsync(ct);
+        if (llaveNueva is null)
+            await repo.SaveChangesAsync(ct);
+        else if (await repo.SaveChangesIfVehicleFreeAsync(tenantId, llaveNueva, id, ct) is { } existente)
+            return (null, TramiteActivoDuplicado.Error(existente));
 
         return (GetProcedureInstanceHandler.ToDetail(instance), null);
+    }
+
+    /// <summary>Llave del vehículo que el PATCH pone por primera vez o cambia; <c>null</c> si no la toca.</summary>
+    private static VehiculoLlave? VehiculoQueCambia(ProcedureInstance instance, IReadOnlyList<FieldValueInput> items)
+    {
+        if (VehiculoLlave.CampoDe(instance.Family) is not { } campo)
+            return null;
+
+        var item = items.LastOrDefault(i => string.Equals(i.FieldKey, campo, StringComparison.Ordinal));
+        if (item is null)
+            return null;
+
+        var nueva = VehiculoLlave.Para(instance.Family, item.ValueText, item.ValueText);
+        var actual = Persistido(instance, campo);
+        return nueva == VehiculoLlave.Para(instance.Family, actual, actual) ? null : nueva;
     }
 
     /// <summary>
