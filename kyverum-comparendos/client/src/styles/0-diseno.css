@@ -1,0 +1,125 @@
+/* Diseño Inteligente con la paleta FLIT. Dos capas que no se mezclan: estas variables son la paleta (valores) y el
+   resto de las hojas son las condiciones (formas, componentes, comportamiento), que solo usan estos roles.
+   Paleta generada con aura/scripts/paleta-desde-imagen.py desde los colores del UI Kit de FLIT (tinta #162744,
+   azul #557eff, turquesa #00dbd5), con todos los pares en WCAG 2.2 AA. Única excepción documentada: el aviso de lo
+   pendiente queda en el naranja del sistema y no en el turquesa decorativo, porque en el UI Kit de FLIT el naranja es
+   la alerta y un pendiente en turquesa se confundiría con lo resuelto. */
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fuentes/poppins-400.woff") format("woff"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fuentes/poppins-600.woff") format("woff"); }
+
+:root {
+  /* Color: roles */
+  --color-accent: #162744;
+  --color-accent-hover: #0c1525;
+  --color-accent-soft: #16274414;
+  --color-on-accent: #ffffff;
+  --color-highlight-decor: #00dbd5;
+  --color-highlight: #008481;
+  --color-highlight-display: #00a39e;
+  --color-highlight-soft: #00dbd51f;
+  --color-sky: #e1eafa;
+  --color-sky-line: #4c85e6;
+  --color-surface: #f7f9fd;
+  --color-surface-elevated: #ffffff;
+  --color-surface-sunken: #edf2fa;
+  --color-text-primary: #14233d;
+  --color-text-secondary: #48556b;
+  --color-text-tertiary: #60708a;
+  --color-border: #e2e8f3;
+  --color-border-strong: #cfd8e8;
+  --color-border-control: #768db1;
+  --color-divider: #edf1f8;
+  --color-warning: #a04305;
+  --color-warning-soft: #f47b201f;
+  --color-warning-decor: #f47b20;
+  --color-danger: #b13838;
+  --color-danger-soft: #b138381a;
+  --color-info: #2f6394;
+  --color-info-soft: #2f63941a;
+  --color-success: #162744;
+  --color-success-soft: #e1eafa;
+  --color-heading: var(--color-accent);
+  /* Capa del fondo de los modales y barras translúcidas. */
+  --color-scrim: #16274470;
+  --color-glass: #ffffffeb;
+  /* Texto sobre un color de estado (pastilla llena) y sobre el turquesa decorativo. */
+  --color-on-status: #ffffff;
+  --color-on-decor: #06303a;
+  /* Paneles grandes azul noche: siguen oscuros en los dos temas; su texto y sus vidrios son claros. */
+  --color-on-panel: #ffffff;
+  --color-ink-fixed: #162744;
+  --color-on-panel-secondary: #c3cde6;
+  --color-on-panel-highlight: #8fe9e5;
+  --color-glass-1: #ffffff14;
+  --color-glass-2: #ffffff29;
+  --color-glass-3: #ffffff52;
+  /* Series de datos: de la línea cielo a la acción; la última es neutra. */
+  --dato-1: #c9d7fb; --dato-2: #9db4f5; --dato-3: #6f8eea; --dato-4: #3d5fd9; --dato-5: #243f9c; --dato-neutro: #9aa6bd;
+
+  /* Tipografía: la de la marca FLIT para texto y títulos. */
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-micro: 12px;
+  --text-caption: 13px;
+  --text-body: 14px;
+  --text-lead: 16px;
+  --text-title: 16px;
+  --text-heading: 20px;
+  --text-h2: 24px;
+  --text-cifra: 28px;
+  --text-h1: 32px;
+
+  /* Espacios, radios y sombras */
+  --space-2: 2px; --space-4: 4px; --space-6: 6px; --space-8: 8px; --space-10: 10px; --space-12: 12px;
+  --space-14: 14px; --space-16: 16px; --space-18: 18px; --space-20: 20px; --space-24: 24px; --space-32: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-header: 28px;
+  --radius-modal: 24px;
+  --radius-chip: 10px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 2px #1627440d, 0 2px 6px #1627440d;
+  --shadow-card-hover: 0 10px 28px #16274417;
+  --shadow-modal: 0 24px 60px #1627442e;
+  --motion: 0.18s ease;
+}
+
+:root[data-theme="dark"] {
+  --color-accent: #b1cdfb;
+  --color-accent-hover: #cfe0fc;
+  --color-accent-soft: #b1cdfb29;
+  --color-on-accent: #0f2448;
+  --color-highlight-decor: #00dbd5;
+  --color-highlight: #52fffa;
+  --color-highlight-display: #52fffa;
+  --color-highlight-soft: #52fffa29;
+  --color-sky: #1c345f;
+  --color-sky-line: #6c9cef;
+  --color-surface: #0b182d;
+  --color-surface-elevated: #142543;
+  --color-surface-sunken: #0d1c35;
+  --color-text-primary: #f3f6fc;
+  --color-text-secondary: #c7d0e1;
+  --color-text-tertiary: #99a8c2;
+  --color-border: #263d64;
+  --color-border-strong: #355282;
+  --color-border-control: #60779f;
+  --color-divider: #192c4d;
+  --color-warning: #ff9b52;
+  --color-warning-soft: #ff9b5229;
+  --color-danger: #e07a7a;
+  --color-danger-soft: #e07a7a29;
+  --color-info: #7ab0d6;
+  --color-info-soft: #7ab0d629;
+  --color-success: #b1cdfb;
+  --color-success-soft: #1c345f;
+  --color-scrim: #000000a6;
+  --color-glass: #142543eb;
+  --color-on-status: #0b182d;
+  --dato-1: #2f447f; --dato-2: #3f5aa8; --dato-3: #5f7fe0; --dato-4: #8aa6f2; --dato-5: #b8cbfa; --dato-neutro: #5b6884;
+  --shadow-card: 0 1px 2px #00000040, 0 2px 8px #00000033;
+  --shadow-card-hover: 0 12px 30px #00000066;
+  --shadow-modal: 0 24px 60px #00000080;
+}
