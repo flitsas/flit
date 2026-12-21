@@ -25,6 +25,7 @@ public sealed class ProgramacionConsulta
 {
     public const int TopeFilas = 200;
     public const int MaximoDestinatarios = 20;
+    public const int LargoMaximoCuerpo = 20_000;
 
     private ProgramacionConsulta() { }
 
@@ -46,9 +47,19 @@ public sealed class ProgramacionConsulta
     public DateTimeOffset? ProximaEjecucion { get; private set; }
     public DateTimeOffset? UltimoEnvio { get; private set; }
 
+    /// <summary>
+    /// Alcance de datos resuelto al guardar (HU #15172): <c>true</c> solo si quien la programó era Super Admin y no eligió
+    /// compañía. La consulta guardada no lo registra, así que sin esto no se sabría si «sin compañía» significa todas o la suya.
+    /// </summary>
+    public bool AlcanceGlobal { get; private set; }
+
+    /// <summary>La única compañía cuyos datos puede llevar el correo; nula solo con <see cref="AlcanceGlobal"/>.</summary>
+    public Guid? AlcanceTenantId { get; private set; }
+
     public static ProgramacionConsulta Crear(
         Guid tenantId, Guid consultaId, Periodicidad periodicidad, IEnumerable<int>? diasSemana, int? diaMes, TimeOnly hora,
-        IEnumerable<string> para, IEnumerable<string>? cc, string asunto, string? cuerpo, DateTimeOffset? proximaEjecucion)
+        IEnumerable<string> para, IEnumerable<string>? cc, string asunto, string? cuerpo, DateTimeOffset? proximaEjecucion,
+        bool alcanceGlobal = false, Guid? alcanceTenantId = null)
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("La compañía es obligatoria.", nameof(tenantId));
@@ -56,6 +67,9 @@ public sealed class ProgramacionConsulta
             throw new ArgumentException("La consulta es obligatoria.", nameof(consultaId));
         if (!Enum.IsDefined(periodicidad))
             throw new ArgumentException("La periodicidad no es válida.", nameof(periodicidad));
+        // Sin alcance explícito, el más estrecho: la compañía de la propia programación.
+        if (alcanceGlobal && alcanceTenantId is not null || alcanceTenantId == Guid.Empty)
+            throw new ArgumentException("El alcance no es válido.", nameof(alcanceTenantId));
         var dias = (diasSemana ?? []).Distinct().Order().ToList();
         if (periodicidad == Periodicidad.Semanal && (dias.Count == 0 || dias.Any(d => d is < 1 or > 7)))
             throw new ArgumentException("Elija al menos un día de la semana (1 a 7).", nameof(diasSemana));
@@ -73,14 +87,35 @@ public sealed class ProgramacionConsulta
             throw new ArgumentException($"La copia admite máximo {MaximoDestinatarios} correos.", nameof(cc));
         if (string.IsNullOrWhiteSpace(asunto) || asunto.Trim().Length > 200)
             throw new ArgumentException("El asunto es obligatorio (máximo 200 caracteres).", nameof(asunto));
-        if (cuerpo is { Length: > 2000 })
-            throw new ArgumentException("El mensaje admite máximo 2000 caracteres.", nameof(cuerpo));
+        if (cuerpo is { Length: > LargoMaximoCuerpo })
+            throw new ArgumentException("El mensaje admite máximo 20000 caracteres.", nameof(cuerpo));
         return new ProgramacionConsulta
         {
             Id = Guid.CreateVersion7(), TenantId = tenantId, ConsultaId = consultaId, Periodicidad = periodicidad, DiasSemana = dias,
             DiaMes = diaMes, Hora = hora, Para = destinatarios, Cc = copia, Asunto = asunto.Trim(),
             Cuerpo = string.IsNullOrWhiteSpace(cuerpo) ? null : cuerpo.Trim(), Activa = true, ProximaEjecucion = proximaEjecucion,
+            AlcanceGlobal = alcanceGlobal, AlcanceTenantId = alcanceGlobal ? null : alcanceTenantId ?? tenantId,
         };
+    }
+
+    /// <summary>Reemplaza las reglas y el correo con los de <paramref name="nueva"/> (ya validada) y la deja activa.</summary>
+    public void Reemplazar(ProgramacionConsulta nueva)
+    {
+        ArgumentNullException.ThrowIfNull(nueva);
+        if (nueva.ConsultaId != ConsultaId || nueva.TenantId != TenantId)
+            throw new ArgumentException("La programación es de otra consulta.", nameof(nueva));
+        Periodicidad = nueva.Periodicidad;
+        DiasSemana = nueva.DiasSemana;
+        DiaMes = nueva.DiaMes;
+        Hora = nueva.Hora;
+        Para = nueva.Para;
+        Cc = nueva.Cc;
+        Asunto = nueva.Asunto;
+        Cuerpo = nueva.Cuerpo;
+        ProximaEjecucion = nueva.ProximaEjecucion;
+        AlcanceGlobal = nueva.AlcanceGlobal;
+        AlcanceTenantId = nueva.AlcanceTenantId;
+        Activa = true;
     }
 
     private static List<string> NormalizarCorreos(IEnumerable<string> correos)

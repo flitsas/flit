@@ -221,6 +221,7 @@ internal sealed class ProgramacionConsultaConfiguration : IEntityTypeConfigurati
             t.HasCheckConstraint("ck_programaciones_consulta_mensual",
                 "(periodicidad = 'mensual' AND dia_mes IS NOT NULL) OR (periodicidad <> 'mensual' AND dia_mes IS NULL)");
             t.HasCheckConstraint("ck_programaciones_consulta_para", "cardinality(para) BETWEEN 1 AND 20 AND cardinality(cc) <= 20");
+            t.HasCheckConstraint("ck_programaciones_consulta_alcance", "alcance_global = (alcance_tenant_id IS NULL)");
         });
         b.HasKey(x => x.Id).HasName("pk_programaciones_consulta");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -237,11 +238,14 @@ internal sealed class ProgramacionConsultaConfiguration : IEntityTypeConfigurati
         b.Property(x => x.Cc).HasColumnName("cc").HasColumnType("text[]").IsRequired()
             .HasConversion(v => v.ToArray(), a => a.ToList(), ComparadorTextos);
         b.Property(x => x.Asunto).HasColumnName("asunto").HasMaxLength(200).IsRequired();
-        b.Property(x => x.Cuerpo).HasColumnName("cuerpo").HasMaxLength(2000);
+        b.Property(x => x.Cuerpo).HasColumnName("cuerpo").HasMaxLength(ProgramacionConsulta.LargoMaximoCuerpo);
         b.Property(x => x.Activa).HasColumnName("activa").IsRequired();
         b.Property(x => x.ProximaEjecucion).HasColumnName("proxima_ejecucion");
         b.Property(x => x.UltimoEnvio).HasColumnName("ultimo_envio");
-        b.HasIndex(x => x.ConsultaId).HasDatabaseName("ix_programaciones_consulta_consulta_id");
+        b.Property(x => x.AlcanceGlobal).HasColumnName("alcance_global").IsRequired();
+        b.Property(x => x.AlcanceTenantId).HasColumnName("alcance_tenant_id");
+        // Una programación por consulta guardada.
+        b.HasIndex(x => x.ConsultaId).IsUnique().HasDatabaseName("ix_programaciones_consulta_consulta_id");
         b.HasIndex(x => x.TenantId).HasDatabaseName("ix_programaciones_consulta_tenant_id");
         // Lo que busca el despachador: solo las activas, por la hora en que les toca.
         b.HasIndex(x => x.ProximaEjecucion).HasDatabaseName("ix_programaciones_consulta_proxima_ejecucion").HasFilter("activa");

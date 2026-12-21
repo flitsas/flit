@@ -1043,6 +1043,14 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("activa");
 
+                    b.Property<bool>("AlcanceGlobal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("alcance_global");
+
+                    b.Property<Guid?>("AlcanceTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alcance_tenant_id");
+
                     b.Property<string>("Asunto")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1059,8 +1067,8 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnName("consulta_id");
 
                     b.Property<string>("Cuerpo")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
                         .HasColumnName("cuerpo");
 
                     b.Property<int?>("DiaMes")
@@ -1103,6 +1111,7 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasName("pk_programaciones_consulta");
 
                     b.HasIndex("ConsultaId")
+                        .IsUnique()
                         .HasDatabaseName("ix_programaciones_consulta_consulta_id");
 
                     b.HasIndex("ProximaEjecucion")
@@ -1115,6 +1124,8 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                     b.ToTable("programaciones_consulta", "iruc", t =>
                         {
                             t.HasComment("Programación del envío por correo de una consulta guardada. Los correos van en columnas propias; no se guarda el cuerpo armado ni las filas.");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_alcance", "alcance_global = (alcance_tenant_id IS NULL)");
 
                             t.HasCheckConstraint("ck_programaciones_consulta_dia_mes", "dia_mes IS NULL OR dia_mes BETWEEN 1 AND 31");
 

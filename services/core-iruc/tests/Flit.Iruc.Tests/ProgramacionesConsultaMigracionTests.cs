@@ -120,8 +120,8 @@ public sealed class ProgramacionesConsultaMigracionTests : BaseEfimera
         var ct = TestContext.Current.CancellationToken;
         var consultaId = await SembrarConsultaAsync(ct);
         string Insertar(string periodicidad, string dias, string? diaMes, string para) => $$"""
-            INSERT INTO iruc.programaciones_consulta (id, tenant_id, consulta_id, periodicidad, dias_semana, dia_mes, hora, para, cc, asunto, activa)
-            VALUES (gen_random_uuid(), '{{Tenant}}', '{{consultaId}}', '{{periodicidad}}', '{{dias}}', {{diaMes ?? "NULL"}}, '07:00', '{{para}}', '{}', 'a', true)
+            INSERT INTO iruc.programaciones_consulta (id, tenant_id, consulta_id, periodicidad, dias_semana, dia_mes, hora, para, cc, asunto, activa, alcance_tenant_id)
+            VALUES (gen_random_uuid(), '{{Tenant}}', '{{consultaId}}', '{{periodicidad}}', '{{dias}}', {{diaMes ?? "NULL"}}, '07:00', '{{para}}', '{}', 'a', true, '{{Tenant}}')
             """;
 
         var semanalSinDias = () => ApoyoMigraciones.EjecutarAsync(ConexionBase, Insertar("semanal", "{}", null, "{a@b.co}"), ct);

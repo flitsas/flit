@@ -152,18 +152,18 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
     private static ResultadoOperacion<ConsultaDeLista> Repetido() =>
         ResultadoOperacion<ConsultaDeLista>.Falla(EstadoOperacion.Conflicto, "nombre", NombreRepetido);
 
-    private sealed record Duena(Guid Tenant, string Propietario);
+    internal sealed record Duena(Guid Tenant, string Propietario);
 
     private sealed record DatosValidos(string Nombre, string Filtros, string Campos);
 
-    private static Duena? Dueno(Alcance quien)
+    internal static Duena? Dueno(Alcance quien)
     {
         if (!quien.Valido)
             return null;
         return new Duena(quien.TenantId ?? CompaniaPlataforma, quien.Usuario.Trim());
     }
 
-    private static bool EsDelSistema(string id) => id.StartsWith(ConsultasDelSistema.Prefijo, StringComparison.OrdinalIgnoreCase);
+    internal static bool EsDelSistema(string id) => id.StartsWith(ConsultasDelSistema.Prefijo, StringComparison.OrdinalIgnoreCase);
 
     private async Task<ConsultaGuardada?> BuscarAsync(Duena dueno, string id, CancellationToken ct) =>
         Guid.TryParse(id, out var guid) ? await repo.ObtenerAsync(guid, dueno.Tenant, dueno.Propietario, ct).ConfigureAwait(false) : null;
