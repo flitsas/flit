@@ -6,7 +6,6 @@ import { ApiError } from "./types";
  * (contrato §2: `GET/PUT /api/v1/admin/plataforma/dr-flit/productos`).
  */
 const RUTA_PRODUCTOS = "/api/v1/admin/plataforma/dr-flit/productos";
-const UI_RUTA = "/api/v1/dr-flit/ui";
 
 /** Códigos de producto de la suite con DR. FLIT (`DrFlitProductCode` de `@flit/dr-flit/contracts`). */
 export type DrFlitProducto = "tramites" | "comparendos" | "diagnostico" | "flotas" | "impuestos" | "iruc" | "plataforma";
@@ -19,8 +18,6 @@ export type DrFlitProductoSettings = {
   updatedAt: string | null;
   updatedBy: string | null;
 };
-
-export type DrFlitUiVisibility = { uiEnabled: boolean };
 
 /** Nombre visible y orden de los productos en la pantalla. Un código que no esté aquí se muestra tal cual, al final. */
 export const DR_FLIT_PRODUCTOS: { codigo: DrFlitProducto; nombre: string }[] = [
@@ -47,11 +44,6 @@ export function putDrFlitProducto(
     body,
     signal,
   });
-}
-
-/** Lectura para el Shell de Trámites (cualquier autenticado). */
-export function getDrFlitUiVisibility(signal?: AbortSignal) {
-  return apiFetch<DrFlitUiVisibility>(UI_RUTA, { signal });
 }
 
 export function interpretarErrorDrFlitSettings(err: unknown): string {
