@@ -88,12 +88,12 @@ export const DIAS_SEMANA = [
 ];
 
 /** Los mismos textos que responde el servidor. */
-export const SIN_PARA = "Escriba al menos un Para.";
-export const SIN_DIA = "Elija al menos un día.";
-export const SIN_ASUNTO = `Escriba el asunto en una sola línea (máximo ${MAX_ASUNTO} caracteres).`;
+export const SIN_PARA = "Escribe al menos un Para.";
+export const SIN_DIA = "Elige al menos un día.";
+export const SIN_ASUNTO = `Escribe el asunto en una sola línea (máximo ${MAX_ASUNTO} caracteres).`;
 export const DEMASIADOS_CORREOS = `Máximo ${MAX_CORREOS} correos entre Para y CC.`;
-export const DEMASIADOS_ENVIOS = "Ha hecho demasiados envíos en un minuto. Espere un momento e intente de nuevo.";
-export const PRIMERO_GUARDAR = "Para programar su envío, primero guárdela como propia.";
+export const DEMASIADOS_ENVIOS = "Has hecho demasiados envíos en un minuto. Espera un momento e intenta de nuevo.";
+export const PRIMERO_GUARDAR = "Para programar el envío, primero guárdala como propia.";
 
 const CORREO = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 

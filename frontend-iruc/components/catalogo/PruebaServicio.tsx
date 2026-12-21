@@ -19,17 +19,17 @@ interface Props {
   onProbar: () => void;
 }
 
-/** Sección «1. Pruebe el servicio» del paso Mapeo. */
+/** Sección «1. Prueba el servicio» del paso Mapeo. */
 export function PruebaServicio({ motivoSinPrueba, probando, probado, cantidadDatos, fallo, principal, onProbar }: Props) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <div>
         <h3 id={id} className="text-base font-semibold text-[color:var(--di-text-primary)]">
-          1. Pruebe el servicio
+          1. Prueba el servicio
         </h3>
         <p className="text-sm text-[color:var(--di-text-secondary)]">
-          Consulta al proveedor con un dato de ejemplo de FLIT. No guarda ni cobra nada.
+          Hace una consulta real al proveedor con un dato de prueba de FLIT. No guarda ni cobra nada.
         </p>
       </div>
 
@@ -46,7 +46,7 @@ export function PruebaServicio({ motivoSinPrueba, probando, probado, cantidadDat
             aria-busy={probando || undefined}
             className="aria-disabled:cursor-progress aria-disabled:opacity-60"
           >
-            {probado ? "Volver a probar" : "Probar con un dato de ejemplo"}
+            {probado ? "Volver a probar" : "Probar con el proveedor"}
           </Button>
         </div>
       )}
@@ -62,7 +62,7 @@ export function PruebaServicio({ motivoSinPrueba, probando, probado, cantidadDat
               : `Respuesta recibida: ${cantidadDatos} ${cantidadDatos === 1 ? "dato" : "datos"}`
           }
         >
-          Abajo ve la respuesta tal cual la devolvió el proveedor.
+          Abajo ves la respuesta tal cual la devolvió el proveedor.
         </InlineAlert>
       ) : null}
 

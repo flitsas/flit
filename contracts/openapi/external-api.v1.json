@@ -30,7 +30,7 @@
   "tags": [
     {
       "name": "Autenticación",
-      "description": "Canje de credenciales por un pase de acceso."
+      "description": "Canje de credenciales por un token de acceso."
     },
     {
       "name": "Sincronización",
@@ -53,7 +53,7 @@
           "Autenticación"
         ],
         "operationId": "obtenerPase",
-        "summary": "Obtener un pase de acceso",
+        "summary": "Obtener un token de acceso",
         "description": "Limitado a 10 solicitudes por minuto por IP. Tras 5 fallos seguidos el cliente queda bloqueado 15 minutos.",
         "security": [],
         "requestBody": {
@@ -72,14 +72,14 @@
         },
         "responses": {
           "200": {
-            "description": "Pase emitido. Cache-Control: no-store.",
+            "description": "Token emitido. Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenResponse"
                 },
                 "example": {
-                  "accessToken": "<pase JWT de ejemplo>",
+                  "accessToken": "<token JWT de ejemplo>",
                   "tokenType": "Bearer",
                   "expiresIn": 1800,
                   "scope": [
@@ -124,7 +124,7 @@
                       "type": "about:blank",
                       "title": "secret_rotation_required",
                       "status": 403,
-                      "detail": "El cliente debe rotar su secreto antes de obtener un pase.",
+                      "detail": "El cliente debe rotar su secreto antes de obtener un token.",
                       "code": "secret_rotation_required"
                     }
                   }
@@ -159,7 +159,7 @@
             }
           },
           "429": {
-            "description": "Más de 10 solicitudes de pase por minuto desde la misma IP.",
+            "description": "Más de 10 solicitudes de token por minuto desde la misma IP.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -197,7 +197,7 @@
                       "type": "about:blank",
                       "title": "external_auth_unavailable",
                       "status": 503,
-                      "detail": "La emisión de pases externos no está disponible.",
+                      "detail": "La emisión de tokens externos no está disponible.",
                       "code": "external_auth_unavailable"
                     }
                   }
@@ -533,7 +533,7 @@
             }
           },
           "401": {
-            "description": "Sin pase, pase caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
+            "description": "Sin token, token caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -545,7 +545,7 @@
                       "type": "about:blank",
                       "title": "invalid_token",
                       "status": 401,
-                      "detail": "Falta el pase o no es válido para este recurso.",
+                      "detail": "Falta el token de acceso o no es válido para este recurso.",
                       "code": "invalid_token"
                     }
                   }
@@ -554,7 +554,7 @@
             }
           },
           "403": {
-            "description": "El pase no tiene el permiso que exige el recurso.",
+            "description": "El token de acceso no tiene el permiso que exige el recurso.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -566,7 +566,7 @@
                       "type": "about:blank",
                       "title": "insufficient_scope",
                       "status": 403,
-                      "detail": "El pase no tiene el permiso que exige este recurso.",
+                      "detail": "El token de acceso no tiene el permiso que exige este recurso.",
                       "code": "insufficient_scope"
                     }
                   }
@@ -651,7 +651,7 @@
             }
           },
           "401": {
-            "description": "Sin pase, pase caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
+            "description": "Sin token, token caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -663,7 +663,7 @@
                       "type": "about:blank",
                       "title": "invalid_token",
                       "status": 401,
-                      "detail": "Falta el pase o no es válido para este recurso.",
+                      "detail": "Falta el token de acceso o no es válido para este recurso.",
                       "code": "invalid_token"
                     }
                   }
@@ -672,7 +672,7 @@
             }
           },
           "403": {
-            "description": "El pase no tiene el permiso que exige el recurso.",
+            "description": "El token de acceso no tiene el permiso que exige el recurso.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -684,7 +684,7 @@
                       "type": "about:blank",
                       "title": "insufficient_scope",
                       "status": 403,
-                      "detail": "El pase no tiene el permiso que exige este recurso.",
+                      "detail": "El token de acceso no tiene el permiso que exige este recurso.",
                       "code": "insufficient_scope"
                     }
                   }
@@ -884,7 +884,7 @@
             }
           },
           "401": {
-            "description": "Sin pase, pase caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
+            "description": "Sin token, token caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -896,7 +896,7 @@
                       "type": "about:blank",
                       "title": "invalid_token",
                       "status": 401,
-                      "detail": "Falta el pase o no es válido para este recurso.",
+                      "detail": "Falta el token de acceso o no es válido para este recurso.",
                       "code": "invalid_token"
                     }
                   }
@@ -905,7 +905,7 @@
             }
           },
           "403": {
-            "description": "El pase no tiene external.tramites.attachments.write.",
+            "description": "El token de acceso no tiene external.tramites.attachments.write.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -917,7 +917,7 @@
                       "type": "about:blank",
                       "title": "insufficient_scope",
                       "status": 403,
-                      "detail": "El pase no tiene el permiso que exige este recurso.",
+                      "detail": "El token de acceso no tiene el permiso que exige este recurso.",
                       "code": "insufficient_scope"
                     }
                   }
@@ -1082,7 +1082,7 @@
             }
           },
           "401": {
-            "description": "Sin pase, pase caducado o de otro emisor. Incluye WWW-Authenticate: Bearer. En esta ruta suma codigo: pase_vencido, el que anuncia el contrato del servicio.",
+            "description": "Sin token de acceso, token vencido o de otro emisor. Incluye WWW-Authenticate: Bearer. En esta ruta suma codigo: pase_vencido, el que anuncia el contrato del servicio.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1094,7 +1094,7 @@
                       "type": "about:blank",
                       "title": "invalid_token",
                       "status": 401,
-                      "detail": "Falta el pase o no es válido para este recurso.",
+                      "detail": "Falta el token de acceso o no es válido para este recurso.",
                       "code": "invalid_token",
                       "codigo": "pase_vencido"
                     }
@@ -1104,7 +1104,7 @@
             }
           },
           "403": {
-            "description": "El pase no tiene el permiso que exige el recurso.",
+            "description": "El token de acceso no tiene el permiso que exige el recurso.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1116,7 +1116,7 @@
                       "type": "about:blank",
                       "title": "insufficient_scope",
                       "status": 403,
-                      "detail": "El pase no tiene el permiso que exige este recurso.",
+                      "detail": "El token de acceso no tiene el permiso que exige este recurso.",
                       "code": "insufficient_scope"
                     }
                   }
@@ -1144,7 +1144,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Pase de acceso externo: JWT RS256 con emisor flit-core-external y audiencia flit-external, obtenido en POST /api/v1/external/auth/token. No sirve el pase de un usuario de la plataforma. Permisos: external.tramites.read (feed y factura), external.tramites.pii.read (datos personales en claro) y external.tramites.attachments.write (envío de adjuntos)."
+        "description": "Token de acceso externo: JWT RS256 con emisor flit-core-external y audiencia flit-external, obtenido en POST /api/v1/external/auth/token. No sirve el token de un usuario de la plataforma. Permisos: external.tramites.read (feed y factura), external.tramites.pii.read (datos personales en claro) y external.tramites.attachments.write (envío de adjuntos)."
       }
     },
     "headers": {
@@ -1231,7 +1231,7 @@
       },
       "TokenRequest": {
         "type": "object",
-        "description": "Canje de credenciales por un pase de acceso.",
+        "description": "Canje de credenciales por un token de acceso.",
         "required": [
           "clientId",
           "clientSecret"
@@ -1250,7 +1250,7 @@
       },
       "TokenResponse": {
         "type": "object",
-        "description": "Pase de acceso externo.",
+        "description": "Token de acceso externo.",
         "required": [
           "accessToken",
           "tokenType",
@@ -1260,7 +1260,7 @@
         "properties": {
           "accessToken": {
             "type": "string",
-            "description": "Pase JWT RS256 de este emisor (no es un pase de la plataforma)."
+            "description": "Token JWT RS256 de este emisor (no es un token de la plataforma)."
           },
           "tokenType": {
             "type": "string",
@@ -1276,7 +1276,7 @@
           },
           "scope": {
             "type": "array",
-            "description": "Permisos del pase.",
+            "description": "Permisos del token.",
             "items": {
               "type": "string",
               "enum": [

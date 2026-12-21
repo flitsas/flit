@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Button } from "@flit/ui/Button";
 import { Icono } from "@flit/ui/Icono";
 import { VehicleLoader } from "@flit/ui/Loader";
@@ -159,7 +160,7 @@ export function ResultadoConsulta({
           Resultado de la consulta
         </h2>
         <div className="flex flex-wrap items-center gap-3">
-          {mensaje ? <p className="text-sm font-medium text-[color:var(--di-success)]">{mensaje}</p> : null}
+          {mensaje ? <InlineAlert tone="success">{mensaje}</InlineAlert> : null}
           {onDescargarPdf ? (
             <Button
               variant="secondary"

@@ -249,7 +249,7 @@ public sealed class HabilitacionesHandler(
         var estado = servicio is null ? null : await SincronizarAsync(h, servicio, ct).ConfigureAwait(false);
         return ResultadoOperacion<RecargaVista>.Ok(new RecargaVista(
             recarga.Id, recarga.ValorPagado, recarga.PrecioUnitario, recarga.Cupos, h.CupoTotal, h.SaldoAFavor, estado is not null && estado.Total >= h.CupoTotal,
-            h.NombreCliente, $"Se avisó la recarga de {h.NombreCliente}"));
+            h.NombreCliente, $"Se avisó la recarga de {h.NombreCliente.TrimEnd('.')}."));
     }
 
     public async Task<ResultadoOperacion<HabilitacionVista>> CambiarEstadoAsync(Guid id, CambiarEstadoSolicitud solicitud, string usuario, CancellationToken ct)

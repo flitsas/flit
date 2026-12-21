@@ -160,7 +160,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
     } catch (e) {
       const porCampo = erroresDelServidor(e);
       if (Object.keys(porCampo).length) marcar(porCampo);
-      else setFallo(mensajeGeneral(e, "No se pudo guardar el envío. Intente de nuevo."));
+      else setFallo(mensajeGeneral(e, "No se pudo guardar el envío. Intenta de nuevo."));
       setGuardando(false);
     }
   };
@@ -184,7 +184,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
     } catch (e) {
       const porCampo = erroresDelServidor(e);
       if (Object.keys(porCampo).length) marcar(porCampo);
-      else setFallo(mensajeGeneral(e, "No se pudo enviar el correo. Intente de nuevo."));
+      else setFallo(mensajeGeneral(e, "No se pudo enviar el correo. Intenta de nuevo."));
     } finally {
       setEnviando(false);
       setPorEnviar(null);
@@ -200,7 +200,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
       cambiar({ asunto: texto.asunto, cuerpo: texto.cuerpo });
       setNota(TEXTO_REEMPLAZADO);
     } catch {
-      setFallo("No se pudo traer el texto sugerido. Intente de nuevo.");
+      setFallo("No se pudo traer el texto sugerido. Intenta de nuevo.");
     } finally {
       setSugiriendo(false);
     }
@@ -267,8 +267,8 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
       {listo ? (
         <div ref={cuerpoRef} className="flex flex-col gap-4 pb-1">
           <p className="text-sm text-[color:var(--di-text-secondary)]">
-            Se programa la consulta tal como está guardada: los cambios de la pantalla que no haya guardado no van. El correo lleva la tabla en el
-            cuerpo, hasta 200 filas, sin Excel adjunto. {alcance}
+            Se envía la consulta como está guardada. Si cambiaste filtros, guárdala antes. El correo trae una tabla de hasta 200 filas, sin Excel adjunto.{" "}
+            {alcance}
           </p>
           <p className="text-sm font-semibold text-[color:var(--di-text-primary)]">
             {!actual
@@ -387,12 +387,12 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
           <FichasCorreo etiqueta="Para" ayuda="Enter o coma para agregar. Máximo 10 correos entre Para y CC." valor={form.para} error={errores.para} onCambio={(para) => cambiar({ para })} />
           <FichasCorreo
             etiqueta="CC (opcional)"
-            ayuda="Reciben el mismo correo, pero no como copia aparte: aparecen en «Para», a la vista de todos."
+            ayuda="Estos correos aparecen en «Para», visibles para todos."
             valor={form.cc}
             error={errores.cc}
             onCambio={(cc) => cambiar({ cc })}
           />
-          <p className={AYUDA}>Los correos que escriba son datos personales: solo se usan para este envío.</p>
+          <p className={AYUDA}>Los correos que escribas son datos personales: solo se usan para este envío.</p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p role="status" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
@@ -436,7 +436,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
               onChange={(e) => cambiar({ cuerpo: e.target.value })}
             />
             <p id={`${base}-variables`} className={AYUDA}>
-              Puede usar {"{{consulta}}"}, {"{{fecha}}"}, {"{{total}}"} y {"{{tabla}}"}. Sin {"{{tabla}}"}, la tabla va al final.
+              Puedes usar {"{{consulta}}"}, {"{{fecha}}"}, {"{{total}}"} y {"{{tabla}}"}. Sin {"{{tabla}}"}, la tabla va al final.
             </p>
             {errores.cuerpo ? (
               <p id={`${base}-cuerpo-error`} role="alert" className={ERROR_TEXTO}>
@@ -444,7 +444,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
               </p>
             ) : null}
           </div>
-          <p className={AYUDA}>Para detener el envío, borre esta consulta en «Acciones».</p>
+          <p className={AYUDA}>Para detener el envío hay que borrar la consulta (Acciones &gt; Borrar).</p>
         </div>
       ) : null}
     </Modal>

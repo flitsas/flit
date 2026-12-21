@@ -31,7 +31,7 @@ public sealed class ContratoTeoricoTests : BaseConsulta
         var c = JsonNode.Parse(servicio.Contrato!)!;
         c["solicitud"]!["metodo"]!.GetValue<string>().Should().Be("POST");
         c["solicitud"]!["ruta"]!.GetValue<string>().Should().Be("/api/v1/external/iruc/consultas/NUEVO-1");
-        c["solicitud"]!["cabeceras"]!["Authorization"]!.GetValue<string>().Should().Be("Bearer <pase>");
+        c["solicitud"]!["cabeceras"]!["Authorization"]!.GetValue<string>().Should().Be("Bearer <accessToken>");
         c["solicitud"]!["cuerpo"]!.AsObject().Select(k => k.Key).Should().Equal("cedula");
         c["respuestaCorrecta"]!["estado"]!.GetValue<int>().Should().Be(200);
         c["respuestaCorrecta"]!["cuerpo"]!["datos"]!["Placa"]!.GetValue<string>().Should().NotBeNullOrWhiteSpace();

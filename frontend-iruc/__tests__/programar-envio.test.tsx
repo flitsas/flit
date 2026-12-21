@@ -117,27 +117,27 @@ describe("Programar envío (HU #15175)", () => {
     expect(en().getByRole("checkbox", { name: "Lunes" })).toBeInTheDocument();
     for (const campo of ["Hora (Colombia)", "Para", "CC (opcional)", "Asunto", "Cuerpo del correo"]) expect(en().getByLabelText(campo)).toBeInTheDocument();
     expect(within(en().getByLabelText("Hora (Colombia)")).getAllByRole("option")).toHaveLength(24);
-    expect(en().getByText(/no como copia aparte: aparecen en «Para»/)).toBeInTheDocument();
+    expect(en().getByText(/aparecen en «Para», visibles para todos/)).toBeInTheDocument();
     expect(en().getByText(/datos personales: solo se usan para este envío/)).toBeInTheDocument();
-    expect(en().getByText(/tal como está guardada/)).toBeInTheDocument();
-    expect(en().getByText(/Para detener el envío, borre esta consulta/)).toBeInTheDocument();
+    expect(en().getByText(/como está guardada/)).toBeInTheDocument();
+    expect(en().getByText(/Para detener el envío hay que borrar la consulta/)).toBeInTheDocument();
   });
 
-  it("Semanal sin día: «Elija al menos un día.» y no guarda", async () => {
+  it("Semanal sin día: «Elige al menos un día.» y no guarda", async () => {
     const envios = await abrir();
     agregarCorreo("Para", PARA);
     escribir("Asunto", "Mi asunto");
     guardar();
-    expect(en().getByRole("alert")).toHaveTextContent("Elija al menos un día.");
+    expect(en().getByRole("alert")).toHaveTextContent("Elige al menos un día.");
     expect(envios.guardar).not.toHaveBeenCalled();
   });
 
-  it("Sin Para: «Escriba al menos un Para.»", async () => {
+  it("Sin Para: «Escribe al menos un Para.»", async () => {
     const envios = await abrir();
     fireEvent.click(en().getByRole("checkbox", { name: "Lunes" }));
     escribir("Asunto", "Mi asunto");
     guardar();
-    expect(en().getByRole("alert")).toHaveTextContent("Escriba al menos un Para.");
+    expect(en().getByRole("alert")).toHaveTextContent("Escribe al menos un Para.");
     expect(envios.guardar).not.toHaveBeenCalled();
   });
 
@@ -271,11 +271,11 @@ describe("«Enviar ahora» y consulta del sistema (HU #15176)", () => {
     expect(await en().findByText("No hay filas. El correo no sale.")).toBeInTheDocument();
   });
 
-  it("Sin Para: «Escriba al menos un Para.», sin confirmar ni enviar; no exige días", async () => {
+  it("Sin Para: «Escribe al menos un Para.», sin confirmar ni enviar; no exige días", async () => {
     const envios = await abrir();
     escribir("Asunto", "Mi asunto");
     enviarAhora();
-    expect(en().getByRole("alert")).toHaveTextContent("Escriba al menos un Para.");
+    expect(en().getByRole("alert")).toHaveTextContent("Escribe al menos un Para.");
     expect(screen.queryByRole("dialog", { name: "Enviar ahora" })).not.toBeInTheDocument();
     expect(envios.enviarAhora).not.toHaveBeenCalled();
   });
@@ -286,7 +286,7 @@ describe("«Enviar ahora» y consulta del sistema (HU #15176)", () => {
     await abrir(envios);
     enviarAhora();
     confirmar();
-    expect(await en().findByText("Ha hecho demasiados envíos en un minuto. Espere un momento e intente de nuevo.")).toBeInTheDocument();
+    expect(await en().findByText("Has hecho demasiados envíos en un minuto. Espera un momento e intenta de nuevo.")).toBeInTheDocument();
   });
 
   it("Cargando: botón en espera y cargador de FLIT, sin enviar dos veces", async () => {
@@ -306,7 +306,7 @@ describe("«Enviar ahora» y consulta del sistema (HU #15176)", () => {
     elegirConsulta("Sistema", /Fallidas/);
     menu();
     expect(screen.queryByRole("menuitem", { name: "Programar envío" })).not.toBeInTheDocument();
-    expect(screen.getByText("Para programar su envío, primero guárdela como propia.")).toBeInTheDocument();
+    expect(screen.getByText("Para programar el envío, primero guárdala como propia.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Guardar como propia" }));
     expect(screen.getByRole("dialog", { name: "Guardar como propia" })).toBeInTheDocument();
   });

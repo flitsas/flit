@@ -8,7 +8,7 @@ namespace Flit.Iruc.Api.Habilitaciones;
 /// </summary>
 public sealed class LimiteEnviarAhora(TimeProvider reloj)
 {
-    public const int Maximo = 5;
+    public const int Maximo = 6;
     public static readonly TimeSpan Ventana = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<(Guid, string), Queue<DateTimeOffset>> _envios = [];

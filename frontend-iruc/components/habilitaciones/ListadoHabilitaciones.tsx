@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { buttonClass } from "@flit/ui/Button";
 import type { ActionsMenuItem } from "@flit/ui/ActionsMenu";
 import { AccionesFila } from "@/components/AccionesFila";
-import { ConAvisos } from "@/components/Toast";
+import { ConAvisos, useToast } from "@/components/Toast";
 import { ModalEcontrato } from "@/components/habilitaciones/ModalEcontrato";
 import { useDescargaEcontrato } from "@/lib/habilitaciones/useDescargaEcontrato";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,7 +13,6 @@ import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
@@ -142,7 +141,7 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
   const [status, setStatus] = useState<UiStatus>("loading");
   const [intento, setIntento] = useState(0);
   const [clienteFiltro, setClienteFiltro] = useState("");
-  const [aviso, setAviso] = useState<{ tono: "success" | "error"; texto: string } | null>(null);
+  const avisar = useToast().show;
   const [ocupado, setOcupado] = useState<string | null>(null);
   const pg = usePaginacion("iruc.habilitaciones");
   const filtros = useTablaFiltros({ columnas: COLUMNAS_FILTRO, onCambio: () => pg.setPage(1) });
@@ -179,14 +178,13 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
   const alternarPausa = async (h: Habilitacion) => {
     const nuevo = h.estado === "Pausada" ? "Activa" : "Pausada";
     setOcupado(h.id);
-    setAviso(null);
     try {
       await repo.cambiarEstado(h.id, nuevo);
       setFilas((prev) => prev.map((f) => (f.id === h.id ? { ...f, estado: nuevo === "Pausada" ? "Pausada" : "Activa" } : f)));
-      setAviso({ tono: "success", texto: nuevo === "Pausada" ? `Pausaste «${h.servicioNombre}» para ${h.cliente}.` : `Activaste «${h.servicioNombre}» para ${h.cliente}.` });
+      avisar(nuevo === "Pausada" ? `Pausaste «${h.servicioNombre}» para ${h.cliente}.` : `Activaste «${h.servicioNombre}» para ${h.cliente}.`);
       setIntento((n) => n + 1);
     } catch {
-      setAviso({ tono: "error", texto: "No se pudo cambiar el estado. Intenta de nuevo." });
+      avisar("No se pudo cambiar el estado. Intenta de nuevo.", "error");
     } finally {
       setOcupado(null);
     }
@@ -306,17 +304,14 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
         </div>
       </div>
 
-      {aviso ? (
-        <InlineAlert tone={aviso.tono === "success" ? "success" : "error"}>{aviso.texto}</InlineAlert>
-      ) : null}
 
       {descargando ? <VehicleLoader label="Descargando el econtrato…" /> : null}
 
       <UiStateBoundary status={status} errorMessage="No se pudieron cargar los clientes habilitados." onRetry={reintentar}>
-        {visibles.length === 0 ? (
+        {filas.length === 0 ? (
           <EstadoVacio
             titulo="Aún no hay clientes habilitados"
-            mensaje={clienteFiltro ? "Este cliente no tiene servicios habilitados." : "Habilita un servicio a un cliente para que pueda consultarlo."}
+            mensaje="Habilita un servicio a un cliente para que pueda consultarlo."
             acciones={[
               <Link key="nueva" href="/habilitaciones/nueva" className={buttonClass({ size: "sm" })}>
                 Habilitar servicio
@@ -328,6 +323,7 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
             ariaLabel="Clientes habilitados"
             columns={columnas}
             rows={pg.paginar(visibles)}
+            emptyContent="Ninguna fila coincide con los filtros. Cambia o quita el filtro de la columna."
             getRowKey={(h) => h.id}
             pagination={{ page: pg.page, pageSize: pg.pageSize, totalCount: visibles.length, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
           />

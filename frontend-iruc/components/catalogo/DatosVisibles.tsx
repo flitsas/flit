@@ -11,7 +11,7 @@ import { WIZARD_INPUT, WIZARD_LABEL } from "./wizard-field-styles";
 const CASILLA = "h-4 w-4 shrink-0 accent-[var(--di-action)]";
 
 const OPCIONES: { valor: VistaDatos; titulo: string; ayuda: string }[] = [
-  { valor: "elegidos", titulo: "Solo los datos que elija", ayuda: "Quien consulta ve únicamente lo que usted marque." },
+  { valor: "elegidos", titulo: "Solo los datos que elijas", ayuda: "Quien consulta ve únicamente lo que tú marques." },
   { valor: "todo", titulo: "Mostrar toda la respuesta", ayuda: "Quien consulta ve todo lo que entregue el proveedor." },
 ];
 
@@ -25,7 +25,7 @@ interface Props {
   error?: string;
 }
 
-/** Sección «2. Elija qué ve el usuario» del paso Mapeo. */
+/** Sección «2. Elige qué ve el usuario» del paso Mapeo. */
 export function DatosVisibles({ vista, onVista, mapeo, onMapeo, campos, error }: Props) {
   const id = useId();
   const elegibles = camposElegibles(campos ?? []);
@@ -33,7 +33,7 @@ export function DatosVisibles({ vista, onVista, mapeo, onMapeo, campos, error }:
   return (
     <section aria-labelledby={`${id}-titulo`} className="flex flex-col gap-3 border-t border-[color:var(--di-border)] pt-4">
       <h3 id={`${id}-titulo`} className="text-base font-semibold text-[color:var(--di-text-primary)]">
-        2. Elija qué ve el usuario
+        2. Elige qué ve el usuario
       </h3>
 
       <div
@@ -78,7 +78,7 @@ export function DatosVisibles({ vista, onVista, mapeo, onMapeo, campos, error }:
 
       {vista === "todo" ? (
         <InlineAlert tone="warning" title="Puede incluir datos personales">
-          Muéstrela completa solo si quien consulta puede ver todo lo que entrega el proveedor.
+          Muéstrala completa solo si quien consulta puede ver todo lo que entrega el proveedor.
         </InlineAlert>
       ) : null}
 
@@ -88,7 +88,7 @@ export function DatosVisibles({ vista, onVista, mapeo, onMapeo, campos, error }:
         ) : (
           <>
             <p className="text-sm text-[color:var(--di-text-secondary)]">
-              Pruebe el servicio para elegir los datos de una lista, o agréguelos a mano.
+              Prueba el servicio para elegir los datos de una lista, o agrégalos a mano.
             </p>
             <MapeoRespuesta value={mapeo} onChange={onMapeo} />
           </>
@@ -140,7 +140,7 @@ function ListaDeCampos({ campos, mapeo, onMapeo }: ListaProps) {
         />
         {malo ? (
           <span className="text-xs font-medium text-flit-alert">
-            {valor.trim() ? "Este nombre está repetido." : "Escriba un nombre."}
+            {valor.trim() ? "Este nombre está repetido." : "Escribe un nombre."}
           </span>
         ) : null}
       </div>
@@ -164,7 +164,7 @@ function ListaDeCampos({ campos, mapeo, onMapeo }: ListaProps) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p role="status" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-          {mapeo.length} de {MAXIMO_CAMPOS} elegidos{lleno ? ". Llegó al máximo." : ""}
+          {mapeo.length} de {MAXIMO_CAMPOS} elegidos{lleno ? ". Llegaste al máximo." : ""}
         </p>
         {mapeo.length > 0 ? (
           <Button variant="ghost" size="sm" onClick={() => onMapeo([])}>

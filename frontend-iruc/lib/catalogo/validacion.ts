@@ -16,9 +16,9 @@ export function validarParametros(parametros: ParametroConsulta[]): string | und
   if (parametros.length === 0) return "Agrega al menos un dato que se envíe al proveedor.";
   const nombres = parametros.map((p) => p.nombre.trim().toLowerCase());
   if (parametros.some((p) => vacio(p.nombre))) return "Cada dato necesita el nombre que pide el proveedor.";
-  if (new Set(nombres).size !== nombres.length) return "No repitas el nombre de un parámetro.";
+  if (new Set(nombres).size !== nombres.length) return "No repitas el nombre de un dato.";
   if (parametros.some((p) => (p.origen === "usuario" ? vacio(p.etiqueta) : vacio(p.valorFijo))))
-    return "Completa el dato de cada parámetro: la etiqueta para el usuario o el valor fijo.";
+    return "Completa cada dato: el nombre que ve quien consulta o el valor fijo.";
   return undefined;
 }
 
@@ -27,7 +27,7 @@ export function validarMapeo(mapeo: CampoRespuesta[]): string | undefined {
   const filas = mapeo.filter((c) => !vacio(c.campoProveedor) || !vacio(c.campoIruc));
   if (filas.some((c) => vacio(c.campoProveedor) || vacio(c.campoIruc)))
     return "Cada dato necesita su nombre en la respuesta y cómo se muestra al usuario.";
-  if (filas.length > MAXIMO_CAMPOS) return `Elija como máximo ${MAXIMO_CAMPOS} datos.`;
+  if (filas.length > MAXIMO_CAMPOS) return `Elige como máximo ${MAXIMO_CAMPOS} datos.`;
   if (filas.some((c) => !RUTA_CAMPO.test(c.campoProveedor.trim())))
     return "El dato del proveedor solo puede tener letras, números, guion bajo, guion y puntos entre niveles (p. ej. vehiculo.placa).";
   const nombres = filas.map((c) => c.campoIruc.trim().toLowerCase());
@@ -83,11 +83,11 @@ export function validarPaso(paso: number, b: BorradorServicio, tipoProveedorActu
   } else if (paso === 2) {
     const sinDatos = b.mapeo.every((c) => vacio(c.campoProveedor) && vacio(c.campoIruc));
     const mapeo = !b.vistaDatos
-      ? "Elija qué ve el usuario: solo algunos datos o toda la respuesta."
+      ? "Elige qué ve el usuario: solo algunos datos o toda la respuesta."
       : b.vistaDatos === "todo"
         ? undefined
         : sinDatos
-          ? "Elija al menos un dato."
+          ? "Elige al menos un dato."
           : validarMapeo(b.mapeo);
     if (mapeo) e.mapeo = mapeo;
   }

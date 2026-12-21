@@ -83,7 +83,7 @@ describe("Recargar cupo: destinatarios del aviso (HU #15187)", () => {
     fireEvent.click(casilla(OPERACIONES));
     fireEvent.click(casilla(FINANZAS));
     guardar();
-    expect(screen.getByRole("alert")).toHaveTextContent("Elija al menos un destinatario.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Elige al menos un destinatario.");
     expect(repo.recargar).not.toHaveBeenCalled();
   });
 
@@ -111,7 +111,7 @@ describe("Recargar cupo: destinatarios del aviso (HU #15187)", () => {
   it("rechaza un correo mal formado con un mensaje claro", async () => {
     await abrir(repoCon());
     agregar("gerencia@alba");
-    expect(screen.getByRole("alert")).toHaveTextContent("Escriba un correo válido");
+    expect(screen.getByRole("alert")).toHaveTextContent("Escribe un correo válido");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(screen.getByLabelText("Otro correo")).toHaveAttribute("aria-invalid", "true");
   });

@@ -39,7 +39,7 @@ public sealed class ExternalIrucPaseVencidoTests(ExternalApiContractTests.Factor
         cuerpo.GetProperty("code").GetString().Should().Be("invalid_token");
         cuerpo.GetProperty("title").GetString().Should().Be("invalid_token");
         cuerpo.GetProperty("status").GetInt32().Should().Be(401);
-        cuerpo.GetProperty("detail").GetString().Should().Be("Falta el pase o no es válido para este recurso.");
+        cuerpo.GetProperty("detail").GetString().Should().Be("Falta el token de acceso o no es válido para este recurso.");
         cuerpo.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("type", "title", "status", "detail", "code", "codigo");
     }
 
@@ -53,6 +53,6 @@ public sealed class ExternalIrucPaseVencidoTests(ExternalApiContractTests.Factor
 
         respuesta.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         cuerpo.GetRawText().Should().Be(
-            """{"type":"about:blank","title":"invalid_token","status":401,"detail":"Falta el pase o no es válido para este recurso.","code":"invalid_token"}""");
+            """{"type":"about:blank","title":"invalid_token","status":401,"detail":"Falta el token de acceso o no es válido para este recurso.","code":"invalid_token"}""");
     }
 }

@@ -14,7 +14,7 @@ integrar») y, por servicio, en **Catálogo de servicios** (acción «Cómo cons
 | `clientId` y `clientSecret` | Pantalla **Integración API**: crea el cliente de API. El secreto se muestra **una sola vez**. |
 | Código del servicio (`SERVICIO`) | Pantalla **Catálogo de servicios**: el código del servicio que quieres consultar. |
 
-## Paso 1: pedir el pase
+## Paso 1: obtener el token de acceso
 
 ```
 POST {URL_API}/api/v1/external/auth/token
@@ -26,11 +26,11 @@ Content-Type: application/json
 Respuesta:
 
 ```json
-{"accessToken": "...", "tokenType": "Bearer", "expiresIn": 3600, "scope": "external.iruc.consultas"}
+{"accessToken": "...", "tokenType": "Bearer", "expiresIn": 1800, "scope": "external.iruc.consultas"}
 ```
 
 - Los campos van en **camelCase**. Con snake_case el servidor responde 500.
-- El pase dura `expiresIn` segundos. Pide otro cuando venza.
+- El token de acceso vence a los `expiresIn` segundos. Solicita uno nuevo cuando venza.
 
 ## Paso 2: consultar el servicio
 
@@ -76,8 +76,8 @@ Servicios sin habilitar o pausados no aparecen en esa sección y responden 404 o
 | Código | Qué significa | Qué hacer |
 |---|---|---|
 | 400 | Falta `dato` o el cuerpo no es JSON válido. | Corrige la petición. |
-| 401 | El pase venció o no es válido. | Pide un pase nuevo. |
-| 403 | El pase no está ligado a una compañía. | Revisa el cliente de API. |
+| 401 | El token de acceso venció o no es válido. | Solicita uno nuevo. |
+| 403 | El token de acceso no está asociado a una compañía. | Revisa el cliente de API. |
 | 404 | El servicio no está habilitado para la compañía. | Pide que lo habiliten en IRUC. |
 | 409 `sin_credencial` | El proveedor del servicio no tiene credencial configurada. | Avisa a IRUC. |
 | 409 `cupo_agotado` | La compañía no tiene cupo para este servicio. | Recarga el cupo. |
@@ -86,7 +86,7 @@ Servicios sin habilitar o pausados no aparecen en esa sección y responden 404 o
 ## Ejemplo con curl
 
 ```bash
-# 1. Pedir el pase
+# 1. Obtener el token de acceso
 curl -X POST "{URL_API}/api/v1/external/auth/token" \
   -H "Content-Type: application/json" \
   -d '{"clientId": "TU_IDENTIFICADOR", "clientSecret": "TU_SECRETO"}'
@@ -108,4 +108,4 @@ curl -X POST "{URL_API}/api/v1/external/iruc/consultas/{SERVICIO}" \
 ## Estado
 
 - Probado en local: la consulta por API está implementada en core-api y core-iruc. La validación de extremo a extremo
-  (pase, consulta 200, descuento de cupo e historial «Integración (API)») sigue pendiente.
+  (token de acceso, consulta 200, descuento de cupo e historial «Integración (API)») sigue pendiente.

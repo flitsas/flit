@@ -13,8 +13,6 @@ interface Props {
   /** La respuesta que se muestra es la de la prueba recién hecha, sin enmascarar. */
   datosReales?: boolean;
   contrato: Contrato;
-  /** Nombre de la primera pestaña: «Solicitud» en el asistente, «Cómo pedirlo» en la guía del cliente. */
-  etiquetaSolicitud?: string;
   pestanaInicial?: PestanaContrato;
   /** Dirección del ambiente; se antepone a la ruta del contrato. */
   baseUrl?: string;
@@ -25,8 +23,8 @@ interface Props {
 
 const json = (valor: unknown) => JSON.stringify(valor, null, 2);
 
-/** Contrato de un servicio en tres pestañas: cómo pedirlo, la respuesta correcta y los errores. */
-export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pestanaInicial = "solicitud", baseUrl = "", antesDeSolicitud, despuesDeRespuesta, datosReales = false }: Props) {
+/** Contrato de un servicio en tres pestañas: solicitud, contrato de respuesta y errores. */
+export function ContratoServicio({ contrato, pestanaInicial = "solicitud", baseUrl = "", antesDeSolicitud, despuesDeRespuesta, datosReales = false }: Props) {
   const tituloId = useId();
   const [activa, setActiva] = useState<PestanaContrato>(pestanaInicial);
   const { solicitud, respuestaCorrecta, errores } = contrato.contenido;
@@ -52,9 +50,9 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
       </div>
       <p className="text-xs text-[color:var(--di-text-secondary)]">
         {datosReales
-          ? "Respuesta real del proveedor, tal cual llegó. La ve solo usted ahora: no se guarda, y los clientes ven valores de ejemplo."
+          ? "Respuesta real del proveedor, tal cual llegó. Ahora solo la ves tú: no se guarda, y los clientes ven valores de ejemplo."
           : probado
-          ? "Esto es lo que recibirá: los campos reales del proveedor y, en cada uno, el tipo de dato."
+          ? "Esto es lo que recibirás: los campos reales del proveedor y, en cada uno, el tipo de dato."
           : "Ejemplo armado con los campos del servicio, sin llamar al proveedor. Los valores son de ejemplo."}
       </p>
       <Pestanas<PestanaContrato>
@@ -64,7 +62,7 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
         tabs={[
           {
             id: "solicitud",
-            label: etiquetaSolicitud,
+            label: "Solicitud",
             content: (
               <div className="flex flex-col gap-4">
                 {antesDeSolicitud}
@@ -84,7 +82,7 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
           },
           {
             id: "fallos",
-            label: "Si algo falla",
+            label: "Errores",
             content: (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">

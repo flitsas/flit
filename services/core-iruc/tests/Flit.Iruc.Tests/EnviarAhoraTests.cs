@@ -84,23 +84,23 @@ public sealed class EnviarAhoraTests : BaseEnvios
     }
 
     [Fact]
-    public async Task ElSextoEnUnMinuto_Excede_YPasadoElMinutoVuelveASalir()
+    public async Task ElSeptimoEnUnMinuto_Excede_YPasadoElMinutoVuelveASalir()
     {
         var id = await PrepararAsync();
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < 6; i++)
             (await EnviarAsync(Ana, id)).ExcedeLimite.Should().BeFalse();
 
-        var sexto = await EnviarAsync(Ana, id);
         var septimo = await EnviarAsync(Ana, id);
+        var octavo = await EnviarAsync(Ana, id);
         var otroUsuario = _limite!.Intentar(Semilla.ClienteA, "beto");
         Reloj.Avanzar(TimeSpan.FromMinutes(1));
         var despues = await EnviarAsync(Ana, id);
 
-        sexto.ExcedeLimite.Should().BeTrue();
         septimo.ExcedeLimite.Should().BeTrue();
+        octavo.ExcedeLimite.Should().BeTrue();
         otroUsuario.Should().BeTrue("el tope es por usuario");
         despues.ExcedeLimite.Should().BeFalse();
-        _emisor.Enviados.Should().HaveCount(6);
+        _emisor.Enviados.Should().HaveCount(7);
     }
 
     [Fact]

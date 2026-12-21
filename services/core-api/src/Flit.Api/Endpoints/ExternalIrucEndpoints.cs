@@ -65,8 +65,8 @@ public static class ExternalIrucEndpoints
         var cliente = context.User.FindFirstValue(ExternalJwtTokenIssuer.ClientIdClaim);
         if (!Guid.TryParse(compania, out var tenantId) || string.IsNullOrWhiteSpace(cliente))
         {
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Pase sin compañía",
-                detail: "El pase no está ligado a una compañía.", type: "https://flit.io/problems/external-sin-compania");
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Token sin compañía",
+                detail: "El token de acceso no está asociado a una compañía.", type: "https://flit.io/problems/external-sin-compania");
         }
 
         // El cuerpo trae el campo que el servicio define (p. ej. «cedula»); se reenvían todos los campos de texto a IRUC.

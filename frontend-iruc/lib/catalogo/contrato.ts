@@ -93,13 +93,13 @@ export function contratoTeorico(
       solicitud: {
         metodo: "POST",
         ruta: `${RUTA_CONSULTA}${codigo.trim().toUpperCase()}`,
-        cabeceras: { Authorization: "Bearer <pase>", "Content-Type": "application/json" },
+        cabeceras: { Authorization: "Bearer <accessToken>", "Content-Type": "application/json" },
         cuerpo: { [clave]: `<${etiqueta}>` },
       },
       respuestaCorrecta: { estado: 200, cuerpo: { mensaje: "Consulta realizada.", cupoRestante: 0, datos } },
       errores: [
         { estado: 400, codigo: "dato_requerido", mensaje: `Falta el dato a consultar: envíe el campo «${clave}».` },
-        { estado: 401, codigo: "pase_vencido", mensaje: "El pase venció o no es válido. Pida uno nuevo y reintente." },
+        { estado: 401, codigo: "pase_vencido", mensaje: "El token de acceso venció o no es válido. Solicite uno nuevo y reintente." },
         { estado: 404, codigo: "no_habilitado", mensaje: "El servicio no está habilitado para su compañía." },
         { estado: 409, codigo: "cupo_agotado", mensaje: "El cupo de este servicio se agotó." },
         { estado: 502, codigo: "proveedor_no_responde", mensaje: "El proveedor no respondió.", nota: "No descuenta cupo ni se cobra." },

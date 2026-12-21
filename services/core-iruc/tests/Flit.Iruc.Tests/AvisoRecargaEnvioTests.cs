@@ -79,7 +79,7 @@ public sealed class AvisoRecargaEnvioTests : BaseEfimera
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
         r.Valor!.Cliente.Should().Be("Cliente Uno SAS");
-        r.Valor.Mensaje.Should().Be("Se avisó la recarga de Cliente Uno SAS");
+        r.Valor.Mensaje.Should().Be("Se avisó la recarga de Cliente Uno SAS.");
         var emisor = new EmisorFalso();
         await using (var db = NuevoContexto())
             (await Envio(db, emisor).DespacharPendientesAsync(10, ct)).Should().Be(new ResultadoDespacho(2, 0));

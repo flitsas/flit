@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Icono } from "@flit/ui/Icono";
+import { Button } from "./Button";
 import { cn } from "./cn";
 import { IconoAviso } from "./IconoAviso";
 import { VehicleLoader } from "./Loader";
@@ -58,14 +59,9 @@ export function UiStateBoundary({
         <IconoAviso tipo="error" className="h-8 w-8" />
         <p className="text-sm font-medium">{errorMessage}</p>
         {onRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
-            style={{ background: "var(--gradient-action)", boxShadow: "var(--shadow-button)" }}
-          >
+          <Button size="sm" onClick={onRetry}>
             <Icono nombre="reintento" className="h-3.5 w-3.5" /> Reintentar
-          </button>
+          </Button>
         )}
       </div>
     );

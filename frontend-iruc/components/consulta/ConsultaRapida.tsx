@@ -5,6 +5,7 @@ import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { ApiError } from "@/lib/api";
@@ -17,7 +18,7 @@ import { descargarBlob } from "@/lib/exportar/descarga";
 import { formatearFechaHora, formatearNumero } from "@/lib/formato";
 import { filasParaPdf, ResultadoConsulta } from "./ResultadoConsulta";
 
-type Salida = { tipo: "ok"; mensaje: string; datos: string | null; servicio: string; fecha: string } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
+type Salida = { tipo: "ok"; datos: string | null; servicio: string; fecha: string } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
 
 const PANEL = "rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 
@@ -89,6 +90,7 @@ function PantallaConsulta({ repo = consultaPorDefecto, modoPrueba = false }: Pro
   const porcentaje = cupo && cupo.total > 0 ? Math.min(100, Math.round((cupo.usado / cupo.total) * 100)) : 0;
 
   const consultar = async () => {
+    if (consultando) return;
     setSalida(null);
     if (!servicio) return setFalta("Elige el servicio que vas a consultar.");
     if (!dato.trim()) return setFalta(`Escribe el dato a consultar (${servicio.campo.toLowerCase()}).`);
@@ -99,7 +101,8 @@ function PantallaConsulta({ repo = consultaPorDefecto, modoPrueba = false }: Pro
       const r = await repo.consultar(servicio.id, dato.trim());
       if (!modoPrueba) setCupo(r.cupo);
       if (r.estado === "ok") {
-        setSalida({ tipo: "ok", mensaje: r.resumen, datos: r.datos, servicio: servicio.nombre, fecha: formatearFechaHora(new Date().toISOString()) });
+        avisar(r.resumen);
+        setSalida({ tipo: "ok", datos: r.datos, servicio: servicio.nombre, fecha: formatearFechaHora(new Date().toISOString()) });
         setDato("");
       } else if (r.estado === "fallo-proveedor") {
         setSalida({ tipo: "fallo-proveedor" });
@@ -225,7 +228,14 @@ function PantallaConsulta({ repo = consultaPorDefecto, modoPrueba = false }: Pro
                 )}
               </div>
 
-              <Button type="submit" variant="primary" disabled={agotado} cargando={consultando}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={agotado}
+                aria-disabled={consultando || undefined}
+                aria-busy={consultando || undefined}
+                className="aria-disabled:cursor-progress aria-disabled:opacity-60"
+              >
                 Consultar
               </Button>
             </form>
@@ -252,8 +262,10 @@ function PantallaConsulta({ repo = consultaPorDefecto, modoPrueba = false }: Pro
                   No se descargó ningún archivo. Intenta de nuevo.
                 </InlineAlert>
               ) : null}
-              {salida?.tipo === "ok" ? (
-                <ResultadoConsulta mensaje={salida.mensaje} datos={salida.datos} onDescargarPdf={() => void descargarPdf()} descargandoPdf={generandoPdf} />
+              {consultando ? (
+                <VehicleLoader label="Consultando…" />
+              ) : salida?.tipo === "ok" ? (
+                <ResultadoConsulta datos={salida.datos} onDescargarPdf={() => void descargarPdf()} descargandoPdf={generandoPdf} />
               ) : (
                 <div className="flex min-h-40 items-center justify-center rounded-[9px] border border-dashed border-[color:var(--di-border)] p-6 text-center text-sm text-[color:var(--di-text-tertiary)]">
                   El resultado de la consulta aparecerá aquí.

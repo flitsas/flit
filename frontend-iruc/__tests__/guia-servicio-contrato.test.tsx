@@ -22,10 +22,10 @@ const pestana = (nombre: string) => fireEvent.click(screen.getByRole("tab", { na
 afterEach(() => vi.unstubAllGlobals());
 
 describe("HU15199 · contrato en la guía del cliente", () => {
-  it("Guía con contrato: Cómo pedirlo, Contrato de respuesta y Si algo falla con la etiqueta del origen", () => {
+  it("Guía con contrato: Solicitud, Contrato de respuesta y Errores con la etiqueta del origen", () => {
     render(<GuiaServicioApi {...habilitado} contrato={teorico} />);
     const pestanas = within(screen.getByRole("tablist", { name: "Contrato del servicio" }));
-    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Cómo pedirlo", "Contrato de respuesta (200)", "Si algo falla"]);
+    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Contrato de respuesta (200)", "Errores"]);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
     expect(screen.getByLabelText("Solicitud", { selector: "pre" })).toHaveTextContent("/api/v1/external/iruc/consultas/CONSULTA-FICHA");
     // Los ejemplos para copiar conservan su formato, sin sangría añadida.
@@ -34,7 +34,7 @@ describe("HU15199 · contrato en la guía del cliente", () => {
     pestana("Contrato de respuesta (200)");
     expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto"');
 
-    pestana("Si algo falla");
+    pestana("Errores");
     expect(screen.getByRole("cell", { name: "proveedor_no_responde" })).toBeInTheDocument();
   });
 

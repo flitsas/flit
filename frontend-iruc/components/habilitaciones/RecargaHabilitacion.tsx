@@ -95,6 +95,7 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
   };
 
   const aplicar = async () => {
+    if (enviando) return;
     setError(null);
     setErrorAviso(null);
     if (!habilitacion) return;
@@ -103,7 +104,7 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
       return;
     }
     if (marcados.length === 0) {
-      setErrorAviso("Elija al menos un destinatario.");
+      setErrorAviso("Elige al menos un destinatario.");
       return;
     }
     if (marcados.length > MAX_DESTINATARIOS) {
@@ -229,13 +230,15 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
 
                 <Button
                   variant="primary"
-                  className="mt-5 w-full"
+                  className="mt-5 w-full aria-disabled:cursor-progress aria-disabled:opacity-60"
                   onClick={() => void aplicar()}
-                  cargando={enviando}
-                  disabled={enviando || aviso.estado === "cargando" || !calculo || calculo.consultas <= 0}
+                  aria-disabled={enviando || undefined}
+                  aria-busy={enviando || undefined}
+                  disabled={!enviando && (aviso.estado === "cargando" || !calculo || calculo.consultas <= 0)}
                 >
                   Aplicar recarga al cupo
                 </Button>
+                {enviando ? <VehicleLoader label="Aplicando la recarga…" /> : null}
                 <Link href="/habilitaciones" className="mt-3 block text-center text-sm font-semibold text-[color:var(--di-action)] hover:underline">
                   Cancelar
                 </Link>
@@ -264,7 +267,7 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
           }
         >
           <InlineAlert tone="success">
-            Se sumaron {formatearNumero(resultado.cuposSumados)} consultas. El cupo quedó en {formatearNumero(resultado.cupoTotal)}.
+            {resultado.cuposSumados === 1 ? "Se sumó 1 consulta." : `Se sumaron ${formatearNumero(resultado.cuposSumados)} consultas.`} El cupo quedó en {formatearNumero(resultado.cupoTotal)}.
             {resultado.saldoAFavor > 0 ? ` Quedó ${formatearPesos(resultado.saldoAFavor)} a favor del cliente.` : ""}
           </InlineAlert>
         </Modal>

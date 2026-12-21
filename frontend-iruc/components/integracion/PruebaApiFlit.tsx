@@ -83,7 +83,7 @@ export function PruebaApiFlit() {
           Autenticación
         </h3>
         <div className="grid gap-3 md:grid-cols-2">
-          <TarjetaPaso n={1} titulo="Pide tu token" className="md:col-span-2">
+          <TarjetaPaso n={1} titulo="Obtén tu token de acceso" className="md:col-span-2">
             <p className="text-[color:var(--di-text-secondary)]">
               Inicia sesión con tu correo y contraseña de Super Admin.
             </p>
@@ -155,7 +155,7 @@ Content-Type: application/json
         )}
       </section>
       {seleccionado ? (
-        <GuiaServicioApi codigo={seleccionado.codigo} nombre={seleccionado.nombre} onCerrar={() => setSeleccionado(null)} />
+        <GuiaServicioApi prueba codigo={seleccionado.codigo} nombre={seleccionado.nombre} onCerrar={() => setSeleccionado(null)} />
       ) : null}
     </div>
   );

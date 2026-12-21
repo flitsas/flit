@@ -81,7 +81,7 @@ describe("mapeo de la respuesta", () => {
   });
   it("hay que elegir qué se muestra; toda la respuesta es válida sin campos", () => {
     expect(validarPaso(2, { ...BORRADOR_VACIO, mapeo: [] }).mapeo).toBeTruthy();
-    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "elegidos" }).mapeo).toBe("Elija al menos un dato.");
+    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "elegidos" }).mapeo).toBe("Elige al menos un dato.");
     expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "todo" }).mapeo).toBeUndefined();
   });
 });
@@ -147,14 +147,14 @@ describe("WizardServicio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     fireEvent.change(screen.getByLabelText("Dirección del servicio"), { target: { value: "https://api.ejemplo.test/v1/placa" } });
-    elegir("Tipo de consulta", "GET");
+    elegir("Método (GET o POST)", "GET");
     fireEvent.click(screen.getByRole("button", { name: "Agregar dato" }));
     fireEvent.change(screen.getByLabelText("Nombre del campo en el proveedor"), { target: { value: "placa" } });
-    fireEvent.change(screen.getByLabelText("Cómo se lo pedimos a quien consulta"), { target: { value: "Placa" } });
+    fireEvent.change(screen.getByLabelText("Nombre del campo que ve quien consulta"), { target: { value: "Placa" } });
     expect(screen.getByText(/Quien consulta escribe «Placa»/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
-    fireEvent.click(screen.getByRole("radio", { name: "Solo los datos que elija" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Solo los datos que elijas" }));
     fireEvent.click(screen.getByRole("button", { name: "Agregar dato" }));
     fireEvent.change(screen.getByLabelText("Nombre del dato en la respuesta"), { target: { value: "vehiculo.placa" } });
     fireEvent.change(screen.getByLabelText("Cómo se muestra al usuario"), { target: { value: "Placa" } });

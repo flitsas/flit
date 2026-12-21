@@ -48,7 +48,7 @@ async function enMapeo(props: Partial<React.ComponentProps<typeof WizardServicio
   return repo;
 }
 
-const botonProbar = () => screen.getByRole("button", { name: "Probar con un dato de ejemplo" });
+const botonProbar = () => screen.getByRole("button", { name: "Probar con el proveedor" });
 const pulsar = async (nombre: string | RegExp) => {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: nombre }));
@@ -64,7 +64,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
   it("Teórico: muestra las tres pestañas con la etiqueta «Ejemplo teórico»", async () => {
     await enMapeo();
     const pestanas = within(screen.getByRole("tablist", { name: "Contrato del servicio" }));
-    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Contrato de respuesta (200)", "Si algo falla"]);
+    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Contrato de respuesta (200)", "Errores"]);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
     verSolicitud();
     expect(screen.getByLabelText("Solicitud", { selector: "pre" })).toHaveTextContent("POST /api/v1/external/iruc/consultas/CONSULTA-FICHA");
@@ -75,7 +75,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     const probarContrato = vi.fn(() => new Promise<PruebaContrato>((r) => (resolver = r)));
     await enMapeo({ repo: repoFalso({ probarContrato }) });
 
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(screen.getByRole("status", { name: "Consultando al proveedor…" })).toBeInTheDocument();
     expect(botonProbar()).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(botonProbar());
@@ -90,9 +90,9 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     expect(screen.getByRole("button", { name: "Volver a probar" })).toBeInTheDocument();
   });
 
-  it("Si algo falla: los cinco errores; el 502 no descuenta cupo", async () => {
+  it("Errores: los cinco errores; el 502 no descuenta cupo", async () => {
     await enMapeo();
-    fireEvent.click(screen.getByRole("tab", { name: "Si algo falla" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Errores" }));
     const filas = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(filas.map((f) => within(f).getAllByRole("cell").slice(0, 2).map((c) => c.textContent).join(" "))).toEqual([
       "400 dato_requerido",
@@ -111,7 +111,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
       .mockResolvedValueOnce({ contrato: probado(), pruebaContrato: "c" });
     await enMapeo({ repo: repoFalso({ probarContrato }) });
 
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(screen.getByRole("alert")).toHaveTextContent("El proveedor no respondió");
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
 
@@ -127,21 +127,21 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     [new ApiError(400, "No se pudo probar", undefined, { proveedorId: ["Elija un proveedor guardado."] }), /Elija un proveedor guardado/, false],
   ])("explica en lenguaje claro el error %#", async (error, texto, reintenta) => {
     await enMapeo({ repo: repoFalso({ probarContrato: vi.fn().mockRejectedValue(error) }) });
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(screen.getByRole("alert")).toHaveTextContent(texto);
     expect(screen.queryByRole("button", { name: "Reintentar" }) !== null).toBe(reintenta);
   });
 
   it("Guardar: reenvía el comprobante de la prueba", async () => {
     const repo = await enMapeo();
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     await pulsar("Guardar cambios");
     expect(repo.actualizar).toHaveBeenCalledWith("CONSULTA-FICHA", expect.anything(), "Activo", "comprobante-1");
   });
 
   it("si la consulta cambia después de probar, vuelve a teórico y no envía el comprobante", async () => {
     const repo = await enMapeo({ contratoGuardado: probado() });
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
     fireEvent.change(screen.getByLabelText("Dirección del servicio"), { target: { value: "https://api.ejemplo.test/otra" } });
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
@@ -156,7 +156,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
       .mockRejectedValueOnce(new ApiError(400, "Datos inválidos", undefined, { pruebaContrato: ["La prueba ya no corresponde a esta configuración o venció. Vuelva a probar y guarde."] }))
       .mockResolvedValue({ id: "1", codigo: "CONSULTA-FICHA", nombre: "x", categoria: "c", proveedor: "p", estado: "Activo" });
     await enMapeo({ repo: repoFalso({ actualizar }) });
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     await pulsar("Guardar cambios");
     expect(screen.getByRole("alert")).toHaveTextContent("Vuelva a probar");
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
@@ -172,7 +172,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
   it("una dirección sin https no se puede probar: lo explica y no pinta botón", async () => {
     await enMapeo({ inicial: { ...BORRADOR, url: "http://api.ejemplo.test/consulta" } });
     expect(screen.getByText(/empiecen por https/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Probar con un dato de ejemplo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Probar con el proveedor" })).toBeNull();
   });
 
   it("copia un bloque del contrato", async () => {
@@ -215,11 +215,11 @@ async function altaEnMapeo(repo: CatalogoRepositorio) {
   fireEvent.click(screen.getByRole("option", { name: "Proveedor Alfa" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   fireEvent.change(screen.getByLabelText("Dirección del servicio"), { target: { value: "https://api.ejemplo.test/placa" } });
-  fireEvent.focus(screen.getByRole("combobox", { name: "Tipo de consulta" }));
+  fireEvent.focus(screen.getByRole("combobox", { name: "Método (GET o POST)" }));
   fireEvent.click(screen.getByRole("option", { name: "GET" }));
   fireEvent.click(screen.getByRole("button", { name: "Agregar dato" }));
   fireEvent.change(screen.getByLabelText("Nombre del campo en el proveedor"), { target: { value: "placa" } });
-  fireEvent.change(screen.getByLabelText("Cómo se lo pedimos a quien consulta"), { target: { value: "Placa" } });
+  fireEvent.change(screen.getByLabelText("Nombre del campo que ve quien consulta"), { target: { value: "Placa" } });
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
 }
 
@@ -227,17 +227,17 @@ describe("IRUC · elegir los datos que ve el usuario", () => {
   it("alta: se puede probar, nada viene marcado y no publica sin elegir", async () => {
     const repo = conCampos();
     await altaEnMapeo(repo);
-    expect(opcion("Solo los datos que elija")).not.toBeChecked();
+    expect(opcion("Solo los datos que elijas")).not.toBeChecked();
     expect(opcion("Mostrar toda la respuesta")).not.toBeChecked();
 
     await pulsar("Confirmar y publicar");
-    expect(screen.getByText(/Elija qué ve el usuario: solo algunos datos/)).toBeInTheDocument();
-    fireEvent.click(opcion("Solo los datos que elija"));
+    expect(screen.getByText(/Elige qué ve el usuario: solo algunos datos/)).toBeInTheDocument();
+    fireEvent.click(opcion("Solo los datos que elijas"));
     await pulsar("Confirmar y publicar");
-    expect(screen.getByText("Elija al menos un dato.")).toBeInTheDocument();
+    expect(screen.getByText("Elige al menos un dato.")).toBeInTheDocument();
     expect(repo.publicar).not.toHaveBeenCalled();
 
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(screen.getByText("Respuesta recibida: 4 datos")).toBeInTheDocument();
     fireEvent.click(casilla("data.plate"));
     await pulsar("Confirmar y publicar");
@@ -251,10 +251,10 @@ describe("IRUC · elegir los datos que ve el usuario", () => {
     const repo = await enMapeo({ repo: conCampos(), inicial: { ...BORRADOR, mapeo: [] } });
     expect(opcion("Mostrar toda la respuesta")).toBeChecked();
     expect(screen.getByText("Puede incluir datos personales")).toBeInTheDocument();
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(respuesta200().datos).toEqual(DATOS);
 
-    fireEvent.click(opcion("Solo los datos que elija"));
+    fireEvent.click(opcion("Solo los datos que elijas"));
     fireEvent.click(casilla("Elegir todo el grupo data"));
     fireEvent.click(casilla("data.owner.plate"));
     expect(screen.getByText("3 de 30 elegidos")).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe("IRUC · elegir los datos que ve el usuario", () => {
 
   it("buscador y datos guardados que la prueba no trae", async () => {
     await enMapeo({ repo: conCampos() });
-    await pulsar("Probar con un dato de ejemplo");
+    await pulsar("Probar con el proveedor");
     expect(screen.getByText("Elegidos que la prueba no trajo")).toBeInTheDocument();
     expect(screen.getByLabelText("Nombre que verá el usuario para vehiculo.marca")).toHaveValue("Marca");
     fireEvent.change(screen.getByLabelText("Buscar dato"), { target: { value: "document" } });
@@ -292,12 +292,12 @@ describe("IRUC · elegir los datos que ve el usuario", () => {
     const muchos = Array.from({ length: 31 }, (_, i) => ({ ruta: `campo${i}`, tipo: "texto" as const }));
     const repo = conCampos({ probarContrato: vi.fn().mockResolvedValue({ contrato: probado(), pruebaContrato: "c", campos: muchos }) });
     await enMapeo({ repo, inicial: { ...BORRADOR, mapeo: [] } });
-    await pulsar("Probar con un dato de ejemplo");
-    fireEvent.click(opcion("Solo los datos que elija"));
+    await pulsar("Probar con el proveedor");
+    fireEvent.click(opcion("Solo los datos que elijas"));
     expect(casilla("Elegir todo el grupo Datos generales")).toBeDisabled();
     for (let i = 0; i < 30; i += 1) fireEvent.click(casilla(`campo${i}`));
     expect(casilla("campo30")).toBeDisabled();
-    expect(screen.getByText("30 de 30 elegidos. Llegó al máximo.")).toBeInTheDocument();
+    expect(screen.getByText("30 de 30 elegidos. Llegaste al máximo.")).toBeInTheDocument();
   });
 });
 

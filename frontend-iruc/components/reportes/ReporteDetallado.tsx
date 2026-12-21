@@ -257,20 +257,17 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
       </div>
 
       <UiStateBoundary status={status} errorMessage="No se pudo cargar el reporte detallado." onRetry={reintentar}>
-        {visibles.length === 0 ? (
+        {cargadas.length === 0 ? (
           <EstadoVacio
             titulo="No hay consultas para mostrar"
-            mensaje={
-              cargadas.length === 0
-                ? "Ninguna consulta coincide con el periodo y los filtros elegidos."
-                : "Ninguna fila coincide con los filtros de columna."
-            }
+            mensaje="Ninguna consulta coincide con el periodo y los filtros elegidos."
           />
         ) : (
           <DataTable
             ariaLabel="Reporte detallado de consultas"
             columns={columnas}
             rows={pg.paginar(visibles)}
+            emptyContent="Ninguna fila coincide con los filtros. Cambia o quita el filtro de la columna."
             getRowKey={(r) => r.id}
             pagination={{ page: pg.page, pageSize: pg.pageSize, totalCount: visibles.length, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
           />

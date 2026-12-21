@@ -51,7 +51,7 @@ public static class GeneradorContrato
                 ["ruta"] = RutaConsulta + cod,
                 ["cabeceras"] = new JsonObject
                 {
-                    ["Authorization"] = "Bearer <pase>",
+                    ["Authorization"] = "Bearer <accessToken>",
                     ["Content-Type"] = "application/json",
                 },
                 ["cuerpo"] = new JsonObject { [clave] = string.IsNullOrWhiteSpace(etiqueta) ? "<dato a consultar>" : $"<{etiqueta.Trim()}>" },
@@ -68,7 +68,7 @@ public static class GeneradorContrato
             },
             ["errores"] = new JsonArray(
                 Error(400, CodigosErrorConsulta.DatoRequerido, $"Falta el dato a consultar: envíe el campo «{clave}»."),
-                Error(401, CodigosErrorConsulta.PaseVencido, "El pase venció o no es válido. Pida uno nuevo y reintente."),
+                Error(401, CodigosErrorConsulta.PaseVencido, "El token de acceso venció o no es válido. Solicite uno nuevo y reintente."),
                 Error(404, CodigosErrorConsulta.NoHabilitado, "El servicio no está habilitado para su compañía."),
                 Error(409, CodigosErrorConsulta.CupoAgotado, "El cupo de este servicio se agotó."),
                 Error(502, CodigosErrorConsulta.ProveedorNoResponde, "El proveedor no respondió.", "No descuenta cupo ni se cobra.")),
@@ -95,6 +95,18 @@ public sealed record ContratoVista(string Origen, DateTimeOffset? ProbadoEn, Jso
         var json = s.Contrato ?? GeneradorContrato.Teorico(s.Codigo, s.Parametros, s.Mapeo);
         var origen = s.Contrato is null ? OrigenContrato.Teorico : s.ContratoOrigen ?? OrigenContrato.Teorico;
         return new ContratoVista(origen == OrigenContrato.Probado ? "probado" : "teorico",
-            origen == OrigenContrato.Probado ? s.ContratoProbadoEn : null, JsonNode.Parse(json));
+            origen == OrigenContrato.Probado ? s.ContratoProbadoEn : null, ConTextosVigentes(s, JsonNode.Parse(json)));
+    }
+
+    // Los errores y la cabecera los redacta FLIT, no el proveedor: un contrato ya guardado se muestra con los textos actuales.
+    private static JsonNode? ConTextosVigentes(ServicioCatalogo s, JsonNode? contenido)
+    {
+        if (s.Contrato is null || contenido is not JsonObject contrato)
+            return contenido;
+        var vigente = JsonNode.Parse(GeneradorContrato.Construir(s.Codigo, s.Parametros, null))!;
+        contrato["errores"] = vigente["errores"]!.DeepClone();
+        if (contrato["solicitud"]?["cabeceras"] is JsonObject cabeceras)
+            cabeceras["Authorization"] = vigente["solicitud"]!["cabeceras"]!["Authorization"]!.DeepClone();
+        return contrato;
     }
 }

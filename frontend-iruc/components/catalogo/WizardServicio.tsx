@@ -7,6 +7,7 @@ import { Button, buttonClass } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { PasosHorizontal, type PasoHorizontal } from "@flit/ui/PasosHorizontal";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
@@ -198,7 +199,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
       if (sello) {
         // El comprobante venció o no corresponde: se descarta para que el siguiente guardado no vuelva a fallar.
         descartar();
-        setErrorPublicar(`${sello.join(" ")} Pulsa «Probar con un dato de ejemplo» otra vez, o ${edicion ? "guarda" : "publica"} sin volver a probar.`);
+        setErrorPublicar(`${sello.join(" ")} Pulsa «Probar con el proveedor» otra vez, o ${edicion ? "guarda" : "publica"} sin volver a probar.`);
       } else {
         setErrorPublicar(error instanceof Error && error.message ? error.message : "Intenta de nuevo en unos segundos.");
       }
@@ -319,7 +320,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
             </Campo>
             <div>
               <SearchableSelect
-                label="Tipo de consulta"
+                label="Método (GET o POST)"
                 options={opcionesMetodo}
                 value={borrador.metodo}
                 onChange={(v) =>
@@ -374,7 +375,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
                   ["Categoría", borrador.categoria],
                   ["Proveedor", borrador.proveedor === PROVEEDOR_NUEVO ? `${borrador.proveedorNuevo?.nombre ?? ""} (nuevo)` : borrador.proveedor],
                   ["Dirección del servicio", borrador.url || "—"],
-                  ["Tipo de consulta", borrador.metodo || "—"],
+                  ["Método (GET o POST)", borrador.metodo || "—"],
                   ["Datos que se envían", borrador.parametros.map((p) => p.nombre.trim()).filter(Boolean).join(", ") || "Ninguno"],
                   [
                     "Datos que ve el usuario",
@@ -406,11 +407,18 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
           {paso < PASOS.length - 1 ? (
             <Button onClick={avanzar}>Continuar</Button>
           ) : (
-            <Button variant={probarEsPrincipal ? "secondary" : "primary"} onClick={publicar} cargando={publicando}>
+            <Button
+              variant={probarEsPrincipal ? "secondary" : "primary"}
+              onClick={publicando ? undefined : publicar}
+              aria-disabled={publicando || undefined}
+              aria-busy={publicando || undefined}
+              className="aria-disabled:cursor-progress aria-disabled:opacity-60"
+            >
               {etiquetaFinal}
             </Button>
           )}
         </div>
+        {publicando ? <VehicleLoader label={edicion ? "Guardando…" : "Publicando…"} /> : null}
       </form>
 
       <Modal

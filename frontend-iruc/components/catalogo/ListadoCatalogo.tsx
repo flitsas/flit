@@ -7,7 +7,6 @@ import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
-import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
@@ -24,6 +23,7 @@ import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { useRouter } from "next/navigation";
+import { ConAvisos, useToast } from "@/components/Toast";
 
 const TONO: Record<EstadoServicio, StatusTone> = { Activo: "success", Prueba: "info", Inactivo: "neutral" };
 
@@ -52,13 +52,21 @@ type Accion = { tipo: "eliminar"; servicio: ServicioCatalogo } | null;
 
 /** Listado del catálogo de servicios: filtros por categoría y estado, tabla paginada, acciones y estados de la vista. */
 export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: CatalogoRepositorio }) {
+  return (
+    <ConAvisos>
+      <Catalogo repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Catalogo({ repo }: { repo: CatalogoRepositorio }) {
   const router = useRouter();
   const [categoria, setCategoria] = useState("");
   const [estado, setEstado] = useState("");
   const [categorias, setCategorias] = useState<string[]>([]);
   const [accion, setAccion] = useState<Accion>(null);
   const [guiaDe, setGuiaDe] = useState<ServicioCatalogo | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const avisar = useToast().show;
   // El resultado lleva la consulta que lo produjo: si no coincide con la vigente, la vista está cargando.
   const [resultado, setResultado] = useState<{ clave: string; filas: ServicioCatalogo[] | null } | null>(null);
   const [intento, setIntento] = useState(0);
@@ -165,12 +173,6 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
       <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
       </div>
 
-      {aviso ? (
-        <InlineAlert tone="success" title="Listo">
-          {aviso}
-        </InlineAlert>
-      ) : null}
-
       {guiaDe ? <GuiaServicioApi codigo={guiaDe.codigo} nombre={guiaDe.nombre} onCerrar={() => setGuiaDe(null)} /> : null}
 
       {accion?.tipo === "eliminar" ? (
@@ -180,7 +182,7 @@ export function ListadoCatalogo({ repo = catalogoPorDefecto }: { repo?: Catalogo
           onCerrar={() => setAccion(null)}
           onHecho={(mensaje) => {
             setAccion(null);
-            setAviso(mensaje);
+            avisar(mensaje);
             reintentar();
           }}
         />

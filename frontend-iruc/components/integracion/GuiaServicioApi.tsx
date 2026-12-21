@@ -10,7 +10,7 @@ import { ContratoServicio } from "@/components/catalogo/ContratoServicio";
 import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
 import { contratoTeorico, type ContratoServicio as Contrato } from "@/lib/catalogo/contrato";
 import type { DetalleServicio } from "@/lib/catalogo/repositorio";
-import { construirGuiaServicio, MARCADOR_URL_API } from "@/lib/integracion/guia";
+import { construirGuiaServicio, MARCADOR_URL_API, urlIdentidadConfigurada } from "@/lib/integracion/guia";
 import { useUrlsPublicasIruc } from "@/components/integracion/UrlsPublicasIruc";
 import { TarjetaPaso } from "./Tarjetas";
 
@@ -27,10 +27,12 @@ interface Props {
   camposRespuesta?: string[];
   /** Contrato que llega con la habilitación. Sin él se toma del catálogo o se arma como ejemplo teórico. */
   contrato?: Contrato;
+  /** El Super Admin probando: entra con su correo y contraseña y consulta en modo prueba, sin cliente de API. */
+  prueba?: boolean;
 }
 
 /**
- * Cómo consumir por API UN servicio habilitado: el contrato del servicio (cómo pedirlo, respuesta correcta y errores) con
+ * Cómo consumir por API UN servicio habilitado: el contrato del servicio (solicitud, respuesta y errores) con
  * los pasos y ejemplos para copiar. Nunca muestra credenciales, datos del proveedor ni valores sin enmascarar.
  */
 export function GuiaServicioApi({
@@ -42,6 +44,7 @@ export function GuiaServicioApi({
   claveConsulta,
   camposRespuesta,
   contrato,
+  prueba = false,
 }: Props) {
   const precargada = claveConsulta !== undefined;
   const [estado, setEstado] = useState<{ clave: string; detalle: DetalleServicio | null; error: boolean }>({ clave: "", detalle: null, error: false });
@@ -88,13 +91,28 @@ export function GuiaServicioApi({
     );
   }, [contrato, detalle, guia, codigo]);
 
+  const identidad = (urls.desdeServidor ? urls.identidad : urlIdentidadConfigurada()) || "{URL_IDENTIDAD}";
+  // La prueba usa la misma ruta de la consulta web; los errores de habilitación y cupo no aplican.
+  const rutaPrueba = `/api/v1/iruc/consultas/${codigo}`;
+  const contratoFinal =
+    prueba && contratoVisible
+      ? {
+          ...contratoVisible,
+          contenido: {
+            ...contratoVisible.contenido,
+            solicitud: { ...contratoVisible.contenido.solicitud, ruta: rutaPrueba },
+            errores: contratoVisible.contenido.errores.filter((e) => e.codigo !== "no_habilitado" && e.codigo !== "cupo_agotado"),
+          },
+        }
+      : contratoVisible;
+
   return (
     <Modal
       open
       size="xl"
       onClose={onCerrar}
       title={`Consultar «${nombre}» por API`}
-      description="Lo que necesita tu sistema para consultar este servicio. Los ejemplos usan su configuración real."
+      description="Datos para integrar tu sistema con este servicio. Los ejemplos usan su configuración real."
       footer={
         <div className="flex justify-end">
           <Button onClick={onCerrar}>Entendido</Button>
@@ -105,7 +123,7 @@ export function GuiaServicioApi({
         <VehicleLoader label="Cargando el contrato del servicio…" />
       ) : (
         <UiStateBoundary status={status} errorMessage="No se pudo cargar la configuración del servicio." onRetry={() => setIntento((n) => n + 1)}>
-          {guia && contratoVisible ? (
+          {guia && contratoFinal ? (
             <div className="flex flex-col gap-5">
               {!guia.urlConfigurada ? (
                 <InlineAlert tone="warning" title="Falta la dirección de la API">
@@ -114,26 +132,44 @@ export function GuiaServicioApi({
               ) : null}
 
               <ContratoServicio
-                contrato={contratoVisible}
-                etiquetaSolicitud="Cómo pedirlo"
+                contrato={contratoFinal}
                 baseUrl={guia.baseUrl}
                 antesDeSolicitud={
+                  prueba ? (
+                    <div className="grid gap-3">
+                      <TarjetaPaso n={1} titulo="Inicia sesión y copia el accessToken">
+                        <Codigo>{`curl -X POST "${identidad}/api/v1/auth/login" \\
+  -H "Content-Type: application/json" \\
+  -d '{"email": "<tu correo>", "password": "<tu contraseña>"}'`}</Codigo>
+                      </TarjetaPaso>
+                      <TarjetaPaso n={2} titulo="Envía la consulta">
+                        <p className="text-sm text-[color:var(--di-text-secondary)]">
+                          En <code className="font-mono text-xs">{guia.claveConsulta}</code> va el valor de «<strong>{guia.campoConsulta}</strong>». Es de prueba: no descuenta cupo, no cobra y
+                          no queda en el historial.
+                        </p>
+                        <Codigo>{`curl -X POST "${guia.baseUrl}${rutaPrueba}" \\
+  -H "Authorization: Bearer <accessToken>" \\
+  -H "Content-Type: application/json" \\
+  -d '${guia.cuerpo}'`}</Codigo>
+                      </TarjetaPaso>
+                    </div>
+                  ) : (
                   <>
                     <div className="grid gap-3 md:grid-cols-2">
-                      <TarjetaPaso n={1} titulo="Crea el cliente">
+                      <TarjetaPaso n={1} titulo="Crea el cliente de API">
                         <p className="text-sm text-[color:var(--di-text-secondary)]">
                           Con «Nuevo cliente de API» obtienes su identificador y su secreto. Guárdalos en el sistema que va a consultar.
                         </p>
                         <Codigo ajustar>{`identificador: int-xxxxxxxxxxxxxxx
 secreto:       se muestra una sola vez`}</Codigo>
                       </TarjetaPaso>
-                      <TarjetaPaso n={2} titulo="Pide el pase">
-                        <p className="text-sm text-[color:var(--di-text-secondary)]">Cambia el identificador y el secreto por un token de 30 minutos.</p>
+                      <TarjetaPaso n={2} titulo="Obtén el token de acceso">
+                        <p className="text-sm text-[color:var(--di-text-secondary)]">Envía el identificador y el secreto. Recibes un token válido por 30 minutos.</p>
                         <Codigo ajustar>{`curl -X POST "${guia.baseUrl}/api/v1/external/auth/token" \\
   -H "Content-Type: application/json" \\
   -d '{"clientId": "<identificador>", "clientSecret": "<secreto>"}'`}</Codigo>
                       </TarjetaPaso>
-                      <TarjetaPaso n={3} titulo="Consulta este servicio" className="md:col-span-2">
+                      <TarjetaPaso n={3} titulo="Envía la consulta" className="md:col-span-2">
                         <p className="text-sm text-[color:var(--di-text-secondary)]">
                           En <code className="font-mono text-xs">{guia.claveConsulta}</code> va el valor de «<strong>{guia.campoConsulta}</strong>». Envía el token en el encabezado
                           Authorization. Cada consulta descuenta cupo de la compañía y queda en el historial como «Integración (API)».
@@ -151,11 +187,12 @@ secreto:       se muestra una sola vez`}</Codigo>
                       <Codigo>{guia.javascript}</Codigo>
                     </section>
                   </>
+                  )
                 }
                 despuesDeRespuesta={
                   <section aria-labelledby="gs-recibes" className="flex flex-col gap-2">
                     <h4 id="gs-recibes" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-                      Qué recibes
+                      Campos de la respuesta
                     </h4>
                     {guia.campos.length > 0 ? (
                       <table className="w-full text-left text-sm">

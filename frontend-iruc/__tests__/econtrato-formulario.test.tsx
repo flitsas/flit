@@ -57,7 +57,7 @@ describe("econtrato al habilitar (HU #15181)", () => {
   it("es el paso 5, opcional, y el resumen dice que va sin econtrato", async () => {
     await abrir(repoFalso());
     expect(screen.getByRole("group", { name: /5.*¿Tiene econtrato\?|¿Tiene econtrato\?/ })).toBeInTheDocument();
-    expect(screen.getByText("Puede agregarlo después desde la ficha del cliente.")).toBeInTheDocument();
+    expect(screen.getByText("Puedes agregarlo después en Clientes habilitados > Acciones > Agregar econtrato.")).toBeInTheDocument();
     expect(screen.getByText("PDF · máximo 5 MB")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Elegir archivo/ })).toBeInTheDocument();
     expect(screen.getByText("Sin econtrato")).toBeInTheDocument();

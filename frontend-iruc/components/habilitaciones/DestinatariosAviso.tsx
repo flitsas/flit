@@ -79,7 +79,7 @@ export function DestinatariosAviso({ aviso, error, onCambio, deshabilitado = fal
   const agregar = () => {
     const limpio = normalizarCorreo(correo);
     if (!limpio) {
-      setErrorCorreo("Escriba un correo válido, por ejemplo nombre@empresa.com.");
+      setErrorCorreo("Escribe un correo válido, por ejemplo nombre@empresa.com.");
       return;
     }
     aviso.agregar(limpio);
@@ -104,7 +104,7 @@ export function DestinatariosAviso({ aviso, error, onCambio, deshabilitado = fal
       {estado === "cargando" ? <VehicleLoader label="Buscando destinatarios…" /> : null}
       {estado === "error" ? (
         <div className="mt-4 flex flex-col items-start gap-2">
-          <InlineAlert tone="error">No se pudieron cargar los correos sugeridos. Reintente o agregue uno a mano.</InlineAlert>
+          <InlineAlert tone="error">No se pudieron cargar los correos sugeridos. Reintenta o agrega uno a mano.</InlineAlert>
           <Button variant="ghost" size="sm" onClick={aviso.reintentar}>
             Reintentar
           </Button>
@@ -112,7 +112,7 @@ export function DestinatariosAviso({ aviso, error, onCambio, deshabilitado = fal
       ) : null}
       {estado === "listo" && lista.length === 0 ? (
         <p className="mt-4 text-sm text-[color:var(--di-text-secondary)]">
-          No hay correos sugeridos para este cliente. Agregue al menos uno.
+          No hay correos sugeridos para este cliente. Agrega al menos uno.
         </p>
       ) : null}
 

@@ -9,7 +9,6 @@ import { olvidarColumnasEnMemoria } from "@/lib/tablas/useColumnasVisibles";
 import type { XlsxSheet } from "@/lib/exportar/xlsx";
 
 const hojas: XlsxSheet[] = [];
-const csvs: string[] = [];
 vi.mock("@/lib/exportar/xlsx", async (original) => ({
   ...(await original<typeof import("@/lib/exportar/xlsx")>()),
   buildXlsx: (hoja: XlsxSheet) => {
@@ -18,12 +17,6 @@ vi.mock("@/lib/exportar/xlsx", async (original) => ({
   },
 }));
 vi.mock("@/lib/exportar/descarga", async (original) => ({ ...(await original<typeof import("@/lib/exportar/descarga")>()), descargarArchivo: () => undefined }));
-vi.mock("@/lib/exportar/csv", async (original) => ({
-  ...(await original<typeof import("@/lib/exportar/csv")>()),
-  descargarCsv: (_n: string, contenido: string) => {
-    csvs.push(contenido);
-  },
-}));
 
 const panel = () => screen.getByRole("dialog", { name: "Elegir columnas visibles" });
 const casilla = (n: string) => within(panel()).getByLabelText(n);
@@ -45,7 +38,6 @@ async function irADetallado(alcance?: "todas" | "mi-compania") {
 
 beforeEach(() => {
   hojas.length = 0;
-  csvs.length = 0;
   olvidarColumnasEnMemoria();
 });
 
@@ -78,15 +70,15 @@ describe("Reporte detallado: columnas visibles (HU #15193)", () => {
 });
 
 describe("Resumen y Por compañía: columnas visibles (HU #15193)", () => {
-  it("Resumen: oculta y muestra columnas de la gráfica y del CSV", async () => {
+  it("Resumen: oculta y muestra columnas de la gráfica y del Excel", async () => {
     render(reportes());
     const barras = await screen.findByTestId("barras-servicio");
     expect(barras).toHaveTextContent(/exitosas · .* fallidas? · ingreso/);
     abrir();
     fireEvent.click(casilla("Ingreso"));
     expect(screen.getByTestId("barras-servicio")).not.toHaveTextContent("ingreso");
-    fireEvent.click(screen.getAllByRole("button", { name: "Exportar CSV" })[0]);
-    expect(csvs[0].split("\r\n")[0]).toBe("Servicio;Consultas;Exitosas;Fallidas");
+    fireEvent.click(screen.getAllByRole("button", { name: "Descargar Excel" })[0]);
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Servicio", "Consultas", "Exitosas", "Fallidas"]);
     fireEvent.click(casilla("Ingreso"));
     expect(screen.getByTestId("barras-servicio")).toHaveTextContent("ingreso");
   });
@@ -99,8 +91,8 @@ describe("Resumen y Por compañía: columnas visibles (HU #15193)", () => {
     expect(screen.getByRole("button", { name: "Columnas visibles (5 de 5)" })).toBeInTheDocument();
     fireEvent.click(casilla("Margen"));
     expect(screen.getByTestId("barras-compania")).not.toHaveTextContent("margen");
-    fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
-    expect(csvs[0].split("\r\n")[0]).toBe("Compañía;Consultas;Exitosas;Fallidas;Ingreso");
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso"]);
   });
 
   it("Última columna: sigue visible y avisa", async () => {
@@ -113,14 +105,14 @@ describe("Resumen y Por compañía: columnas visibles (HU #15193)", () => {
     expect(casilla("Ingreso")).toBeChecked();
   });
 
-  it("Margen para el cliente: no se ofrece en el selector ni en el CSV", async () => {
+  it("Margen para el cliente: no se ofrece en el selector ni en el Excel", async () => {
     render(reportes("mi-compania"));
     fireEvent.click(await screen.findByRole("tab", { name: "Por compañía" }));
     await screen.findByTestId("barras-compania");
     abrir();
     expect(screen.getByRole("button", { name: "Columnas visibles (4 de 4)" })).toBeInTheDocument();
     expect(within(panel()).queryByLabelText("Margen")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
-    expect(csvs[0]).not.toContain("Margen");
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    expect(hojas[0].columns.map((c) => c.header)).not.toContain("Margen");
   });
 });

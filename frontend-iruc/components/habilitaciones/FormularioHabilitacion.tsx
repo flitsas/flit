@@ -435,7 +435,7 @@ function Formulario({ repo }: { repo: HabilitacionesRepositorio }) {
               </div>
             </Paso>
 
-            <Paso numero={5} pregunta="¿Tiene econtrato? (opcional)" ayuda="Puede agregarlo después desde la ficha del cliente.">
+            <Paso numero={5} pregunta="¿Tiene econtrato? (opcional)" ayuda="Puedes agregarlo después en Clientes habilitados > Acciones > Agregar econtrato.">
               {enviando && econtrato ? (
                 <VehicleLoader label="Subiendo el econtrato…" />
               ) : (

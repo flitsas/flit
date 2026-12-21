@@ -76,7 +76,7 @@ export function construirGuiaServicio(opciones: {
   const ejemplo = campos.length > 0 ? campos.map((c) => `"${c}": "..."`).join(", ") : "...";
 
   const curl = [
-    "# 1. Pedir el pase (ver la guía general)",
+    "# 1. Obtener el token de acceso (ver la guía general)",
     `curl -X POST "${general.baseUrl}${general.rutaPase}" \\`,
     '  -H "Content-Type: application/json" \\',
     `  -d '${general.cuerpoPase}'`,
@@ -127,11 +127,11 @@ export function construirGuia(opciones: { baseUrl?: string; servicio?: string } 
   const rutaConsulta = `/api/v1/external/iruc/consultas/${servicio}`;
   const cuerpoPase = '{"clientId": "TU_IDENTIFICADOR", "clientSecret": "TU_SECRETO"}';
   const cuerpoConsulta = '{"dato": "ABC123"}';
-  const respuestaPase = '{"accessToken": "...", "tokenType": "Bearer", "expiresIn": 3600, "scope": "external.iruc.consultas"}';
+  const respuestaPase = '{"accessToken": "...", "tokenType": "Bearer", "expiresIn": 1800, "scope": "external.iruc.consultas"}';
   const respuestaExito = '{"mensaje": "...", "cupoRestante": 42, "datos": { ... }}';
 
   const curl = [
-    "# 1. Pedir el pase (dura expiresIn segundos)",
+    "# 1. Obtener el token de acceso (válido expiresIn segundos)",
     `curl -X POST "${base}${rutaPase}" \\`,
     '  -H "Content-Type: application/json" \\',
     `  -d '${cuerpoPase}'`,
@@ -146,13 +146,13 @@ export function construirGuia(opciones: { baseUrl?: string; servicio?: string } 
   const javascript = [
     `const BASE = "${base}";`,
     "",
-    "// 1. Pedir el pase",
-    `const pase = await fetch(BASE + "${rutaPase}", {`,
+    "// 1. Obtener el token de acceso",
+    `const respuestaToken = await fetch(BASE + "${rutaPase}", {`,
     '  method: "POST",',
     '  headers: { "Content-Type": "application/json" },',
     '  body: JSON.stringify({ clientId: "TU_IDENTIFICADOR", clientSecret: "TU_SECRETO" }),',
     "});",
-    "const { accessToken } = await pase.json();",
+    "const { accessToken } = await respuestaToken.json();",
     "",
     "// 2. Consultar",
     `const respuesta = await fetch(BASE + "${rutaConsulta}", {`,
@@ -172,8 +172,8 @@ export function construirGuia(opciones: { baseUrl?: string; servicio?: string } 
     servicio,
     pasos: [
       "Crea un cliente de API en esta pantalla y guarda su identificador y su secreto. El secreto solo se muestra una vez.",
-      "Pide un pase con el identificador y el secreto. El pase dura un tiempo limitado (expiresIn, en segundos); pide otro cuando venza.",
-      "Consulta con el pase en el encabezado Authorization. Cada consulta descuenta cupo de la compañía y queda en el historial como «Integración (API)».",
+      "Obtén un token de acceso con el identificador y el secreto. El token vence a los expiresIn segundos; solicita uno nuevo cuando venza.",
+      "Consulta con el token en el encabezado Authorization. Cada consulta descuenta cupo de la compañía y queda en el historial como «Integración (API)».",
     ],
     rutaPase,
     rutaConsulta,
@@ -184,12 +184,12 @@ export function construirGuia(opciones: { baseUrl?: string; servicio?: string } 
     respuestas: [
       { codigo: "200", significado: "Consulta hecha. Trae mensaje, cupoRestante y datos del servicio." },
       { codigo: "400", significado: "Falta el campo dato o el cuerpo no es JSON válido." },
-      { codigo: "403", significado: "El pase no está ligado a una compañía." },
+      { codigo: "403", significado: "El token no está asociado a una compañía." },
       { codigo: "404", significado: "El servicio no está habilitado para la compañía." },
       { codigo: "409 sin_credencial", significado: "El proveedor de este servicio no tiene credencial configurada." },
       { codigo: "409 cupo_agotado", significado: "La compañía no tiene cupo para este servicio." },
       { codigo: "502", significado: "El proveedor falló. No se descuenta cupo; puedes reintentar." },
-      { codigo: "401", significado: "El pase venció o no es válido. Pide un pase nuevo." },
+      { codigo: "401", significado: "El token venció o no es válido. Solicita uno nuevo." },
     ],
     curl,
     javascript,

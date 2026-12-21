@@ -7,7 +7,9 @@ import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { Button } from "@flit/ui/Button";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
-import { csvDesde, descargarCsv, sufijoFecha, type ColumnaCsv } from "@/lib/exportar/csv";
+import { sufijoFecha, type ColumnaCsv } from "@/lib/exportar/csv";
+import { descargarArchivo } from "@/lib/exportar/descarga";
+import { buildXlsx, XLSX_MIME } from "@/lib/exportar/xlsx";
 import { formatearNumero, formatearPesos } from "@/lib/formato";
 import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { sumarTotales, porcentaje } from "@/lib/reportes/calculos";
@@ -44,7 +46,17 @@ const OPCIONES_TOTALES = [
 ];
 const OPCION_MARGEN = { clave: "margen", texto: "Margen" };
 
-/** Columnas de los CSV de las gráficas: cifras sin formato de moneda para que Excel las sume. */
+/** Mismo Excel del reporte detallado, con las columnas visibles de la gráfica. */
+function descargarExcel<T>(archivo: string, hoja: string, columnas: readonly ColumnaCsv<T>[], filas: readonly T[]) {
+  const libro = buildXlsx({
+    name: hoja,
+    columns: columnas.map((c) => ({ header: c.titulo, width: 24 })),
+    rows: filas.map((f) => columnas.map((c) => c.valor(f) ?? null)),
+  });
+  descargarArchivo(`${archivo}-${sufijoFecha()}.xlsx`, libro, XLSX_MIME);
+}
+
+/** Columnas de los Excel de las gráficas: cifras sin formato de moneda para que Excel las sume. */
 const CSV_TOTALES: Record<string, ColumnaCsv<TotalesFila>> = {
   consultas: { titulo: "Consultas", valor: (f) => f.consultas },
   exitosas: { titulo: "Exitosas", valor: (f) => f.exitosas },
@@ -170,8 +182,8 @@ export function ReportesIruc({
                 testId="barras-servicio"
               />
               <div className="flex justify-end">
-                <Button variant="secondary" onClick={() => descargarCsv(`reporte-servicios-${sufijoFecha()}.csv`, csvDesde(columnasServicio(colServicios.visibles), resumen.servicios))}>
-                  Exportar CSV
+                <Button variant="secondary" onClick={() => descargarExcel("reporte-servicios", "Por servicio", columnasServicio(colServicios.visibles), resumen.servicios)}>
+                  Descargar Excel
                 </Button>
               </div>
             </section>
@@ -200,9 +212,9 @@ export function ReportesIruc({
             <div className="flex justify-end">
               <Button
                 variant="secondary"
-                onClick={() => descargarCsv(`reporte-companias-${sufijoFecha()}.csv`, csvDesde(columnasCompania(colCompanias.visibles), resumen.companias))}
+                onClick={() => descargarExcel("reporte-companias", "Por compañía", columnasCompania(colCompanias.visibles), resumen.companias)}
               >
-                Exportar CSV
+                Descargar Excel
               </Button>
             </div>
           </section>

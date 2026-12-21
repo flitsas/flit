@@ -205,6 +205,11 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
         <Button variant="secondary" disabled={!puedeGuardar} onClick={() => mostrar({ modo: "guardar" }, elegida?.tipo === "Propia" ? elegida.nombre : "")}>
           Guardar consulta
         </Button>
+        {elegida?.tipo === "Propia" && !elegida.soloLectura ? (
+          <Button variant="secondary" onClick={() => setProgramando(elegida)}>
+            Programar envío
+          </Button>
+        ) : null}
         {elegida && acciones.length ? <AccionesFila ariaLabel={`Acciones de la consulta ${elegida.nombre}`} items={acciones} /> : null}
       </div>
       {delSistema ? (
