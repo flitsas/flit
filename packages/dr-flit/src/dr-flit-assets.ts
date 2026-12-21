@@ -1,3 +1,4 @@
+/// <reference path="./assets.d.ts" />
 /**
  * Imágenes de DR. FLIT servidas desde el paquete (las apps de la suite no comparten `public/`). Cada app
  * las empaqueta en su build como cualquier import de imagen. Épica #14791: WebP a 2× del tamaño en pantalla
