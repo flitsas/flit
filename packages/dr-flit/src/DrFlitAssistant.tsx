@@ -10,7 +10,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DrFlitAssistantProps } from "./contracts";
 import { DrFlitFab } from "./DrFlitFab";
-import type { DrFlitGestionCapability } from "./ports";
+import { isManualPort, loadManualOnce, type DrFlitGestionCapability } from "./ports";
 
 const loadPanel = () => import("./DrFlitPanelHost");
 
@@ -59,6 +59,13 @@ export function DrFlitAssistant(props: DrFlitAssistantProps & DrFlitAssistantExt
   const panelId = useId();
   const prevRouteScope = useRef(props.routeScope);
 
+  // Intención de abrir: se adelanta el chunk del panel y el manual (si la app lo da en diferido).
+  const manualPort = props.manual;
+  const onIntent = useCallback(() => {
+    preloadDrFlitPanel();
+    if (isManualPort(manualPort)) void loadManualOnce(manualPort).catch(() => undefined);
+  }, [manualPort]);
+
   const openPanel = useCallback(() => {
     setMounted(true);
     setOpen(true);
@@ -82,7 +89,7 @@ export function DrFlitAssistant(props: DrFlitAssistantProps & DrFlitAssistantExt
         <DrFlitFab
           open={open}
           onClick={openPanel}
-          onIntent={preloadDrFlitPanel}
+          onIntent={onIntent}
           buttonRef={fabRef}
           controlsId={panelId}
         />

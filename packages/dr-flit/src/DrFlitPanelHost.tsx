@@ -34,7 +34,8 @@ export function DrFlitPanelHost({
       state={chat.state}
       capabilities={chat.capabilities}
       registry={chat.registry}
-      manual={chat.manual}
+      normativa={chat.menuNormativa}
+      hasManual={chat.hasManual}
       composerExample={props.composerExample}
       onClose={onClose}
       onEndChat={chat.endChat}

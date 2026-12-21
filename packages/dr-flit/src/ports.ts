@@ -54,10 +54,28 @@ export interface DrFlitManualRuntime {
 /** Manual diferido: `load()` trae el catálogo en un chunk aparte la primera vez que se abre el panel. */
 export interface DrFlitManualPort extends DrFlitManualProvider {
   load(): Promise<DrFlitManualRuntime>;
+  /** Lo que el menú necesita antes de cargar el manual (para que no cambie al llegar el chunk). */
+  menu?: { normativa?: { label: string; description: string } };
 }
 
 export function isManualPort(manual: DrFlitManualProvider | null | undefined): manual is DrFlitManualPort {
   return typeof (manual as DrFlitManualPort | null | undefined)?.load === "function";
+}
+
+const manualLoads = new WeakMap<DrFlitManualPort, Promise<DrFlitManualRuntime>>();
+
+/**
+ * Carga el manual una sola vez por puerto (precarga del botón, montaje del panel y Ayuda comparten la misma
+ * promesa). Si falla, se olvida para poder reintentar la próxima vez.
+ */
+export function loadManualOnce(port: DrFlitManualPort): Promise<DrFlitManualRuntime> {
+  let pending = manualLoads.get(port);
+  if (!pending) {
+    pending = port.load();
+    manualLoads.set(port, pending);
+    pending.catch(() => manualLoads.delete(port));
+  }
+  return pending;
 }
 
 /** Adapta un `DrFlitManualProvider` asíncrono simple: sin búsquedas síncronas, solo lo que devuelve. */

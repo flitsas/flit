@@ -5,7 +5,7 @@
  * de solo lectura que corren en el navegador con la sesión del usuario (heredan tenant, red y organismo de
  * los endpoints de siempre). Este módulo es liviano: la búsqueda y las tarjetas llegan en diferido (`impl`).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { iconoComo } from "@flit/ui/iconoComo";
 import type { DrFlitGestionCapability } from "@flit/dr-flit/ports";
 import { useNetworkScope } from "@/hooks/useNetworkScope";
@@ -161,15 +161,14 @@ export function useTramitesDrFlitCapabilities({
   canSearchValidaciones?: boolean;
 }): DrFlitGestionCapability[] {
   const { networkActive, scope } = useNetworkScope();
-  const network = useRef({ networkActive, scope });
-  network.current = { networkActive, scope };
+  // Cambiar el alcance rearma las capacidades (mismos ids: la sesión no se vuelve a pedir); el JWT se lee al buscar.
   return useMemo(
     () =>
       buildTramitesCapabilities({
-        context: () => resolveDrFlitContext(readJwtPayload(), network.current),
+        context: () => resolveDrFlitContext(readJwtPayload(), { networkActive, scope }),
         historialPlacaEnabled,
         canSearchValidaciones,
       }),
-    [historialPlacaEnabled, canSearchValidaciones],
+    [networkActive, scope, historialPlacaEnabled, canSearchValidaciones],
   );
 }

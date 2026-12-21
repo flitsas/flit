@@ -3,17 +3,19 @@
 import type { DrFlitHelpOptionId } from "./copy";
 import { DrFlitHelpOptions } from "./DrFlitHelpOptions";
 import { DrFlitSuggestions } from "./DrFlitSuggestions";
-import type { DrFlitGestionCapability, DrFlitManualRuntime } from "./ports";
+import type { DrFlitGestionCapability } from "./ports";
 
 export function DrFlitSessionMenu({
   capabilities,
   normativa,
+  hasManual = true,
   onSelectCapability,
   onSelectHelpOption,
   disabled,
 }: {
   capabilities: readonly DrFlitGestionCapability[];
-  normativa: DrFlitManualRuntime["normativa"] | null;
+  normativa: { label: string; description: string } | null;
+  hasManual?: boolean;
   onSelectCapability: (id: string) => void;
   onSelectHelpOption: (id: DrFlitHelpOptionId) => void;
   disabled?: boolean;
@@ -24,7 +26,7 @@ export function DrFlitSessionMenu({
       {capabilities.length > 0 && (
         <DrFlitSuggestions capabilities={capabilities} onSelect={onSelectCapability} disabled={disabled} />
       )}
-      <DrFlitHelpOptions normativa={normativa} onSelect={onSelectHelpOption} disabled={disabled} />
+      <DrFlitHelpOptions normativa={normativa} hasManual={hasManual} onSelect={onSelectHelpOption} disabled={disabled} />
     </div>
   );
 }

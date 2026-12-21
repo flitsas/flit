@@ -1,32 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { TOKEN_STORAGE_KEY } from "@/lib/auth/jwt";
-import { DrFlitAssistant } from "../DrFlitAssistant";
+import { identity, navigate, openPanel, renderAssistant } from "./fixtures";
 import {
   applyContinueSupportCase,
   applyOpenSupportCase,
   createInitialState,
   resetMessageIdSeq,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse, DrFlitSupportCaseDraft } from "../dr-flit-chat-types";
-import { clearDrFlitSession, DR_FLIT_SESSION_STORAGE_KEY } from "../dr-flit-session-store";
+} from "../conversation";
+import type { DrFlitChatResponse, DrFlitSupportCaseDraft } from "../chat-types";
+import { clearDrFlitSession, DR_FLIT_SESSION_STORAGE_KEY } from "../session-store";
 import {
   createSupportDraft,
   formatBogotaDate,
-  resolveAffectedModule,
   toSupportCaseRequest,
   validateAttachmentFile,
   validateSupportDraft,
-} from "../dr-flit-support-case";
+} from "../support-case";
 
-vi.mock("@/lib/api/dr-flit-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client");
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
   // HU #12931 — el consentimiento ya está aceptado: aquí se prueba el caso, no la autorización.
   return {
     ...actual,
+    postDrFlitSession: vi.fn().mockRejectedValue(new Error("404")),
     postDrFlitChat: vi.fn(),
     uploadSupportAttachment: vi.fn(),
     createSupportCase: vi.fn(),
@@ -34,7 +33,7 @@ vi.mock("@/lib/api/dr-flit-client", async () => {
   };
 });
 
-import { createSupportCase, postDrFlitChat, uploadSupportAttachment } from "@/lib/api/dr-flit-client";
+import { createSupportCase, postDrFlitChat, uploadSupportAttachment } from "../api";
 
 /**
  * HU #12929 — formulario del caso de soporte con prellenado y adjuntos.
@@ -54,11 +53,6 @@ function complete(overrides: Partial<DrFlitSupportCaseDraft> = {}): DrFlitSuppor
     prioridad: "Alta",
     ...overrides,
   };
-}
-
-function fakeJwt(payload: Record<string, unknown>): string {
-  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  return `${enc({ alg: "none", typ: "JWT" })}.${enc(payload)}.`;
 }
 
 const soporte: DrFlitChatResponse = {
@@ -129,13 +123,6 @@ describe("HU #12929 — lógica del borrador", () => {
     else expect(result).toMatch(expected);
   });
 
-  it("módulo afectado: mejor esfuerzo por el módulo activo; sin coincidencia lo decide el backend", () => {
-    expect(resolveAffectedModule("/|validaciones")).toBe("Validación de Identidad");
-    expect(resolveAffectedModule("/|reportes")).toBe("Reportes");
-    expect(resolveAffectedModule("/admin/companies|admin-companies")).toBe("Administradores");
-    expect(resolveAffectedModule("/|tramites")).toBeNull();
-    expect(resolveAffectedModule(undefined)).toBeNull();
-  });
 
   it("el cuerpo del POST solo lleva lo confirmado: sin adjuntos si respondió que no", () => {
     const draft = complete({
@@ -163,31 +150,28 @@ describe("HU #12929 — lógica del borrador", () => {
 
 describe("HU #12929 — formulario en el panel", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
+    navigate.mockReset();
     vi.mocked(postDrFlitChat).mockReset().mockResolvedValue(soporte);
     vi.mocked(uploadSupportAttachment).mockReset();
     vi.mocked(createSupportCase).mockReset();
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, fakeJwt({ sub: "u1", tenant_id: "t1", tenant_name: "Empresa Demo S.A.S" }));
     clearDrFlitSession();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     clearDrFlitSession();
   });
 
   async function openForm() {
     // applyAccept: false — el input declara accept, pero aquí se prueba el rechazo del propio formulario.
     const user = userEvent.setup({ applyAccept: false });
-    render(
-      <DrFlitAssistant
-        displayName="Ana"
-        routeScope="/|validaciones"
-        supportContact={{ name: "Ana Prueba", email: "ana.prueba@example.test" }}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    // HU #12929 — nombre, correo y compañía salen de la identidad que arma la app (el paquete no lee tokens).
+    renderAssistant({
+      identity: identity({ displayName: "Ana Prueba", email: "ana.prueba@example.test", tenantName: "Empresa Demo S.A.S" }),
+      routeScope: "/|validaciones",
+      resolveAffectedModule: (scope) => (scope === "/|validaciones" ? "Validación de Identidad" : null),
+    });
+    await openPanel(user);
     await user.type(screen.getByRole("textbox"), "no me deja subir la factura{enter}");
     const form = await screen.findByRole("form", { name: "Formulario del caso de soporte" });
     return { user, form };
@@ -229,7 +213,7 @@ describe("HU #12929 — formulario en el panel", () => {
 
     const list = await within(form).findByRole("list", { name: "Archivos adjuntos" });
     expect(within(list).getByText("captura.png")).toBeInTheDocument();
-    expect(uploadSupportAttachment).toHaveBeenCalledWith(png);
+    expect(uploadSupportAttachment).toHaveBeenCalledWith(expect.anything(), png);
     await waitFor(() => {
       const stored = window.sessionStorage.getItem(DR_FLIT_SESSION_STORAGE_KEY) ?? "";
       expect(stored).toContain("0199a000-0000-7000-8000-00000000f001");

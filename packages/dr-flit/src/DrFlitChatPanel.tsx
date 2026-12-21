@@ -26,7 +26,7 @@ import { DrFlitHelpResults } from "./DrFlitHelpResults";
 import { DrFlitMessageBubble } from "./DrFlitMessageBubble";
 import { DrFlitSessionMenu } from "./DrFlitSessionMenu";
 import { DrFlitSupportPanel } from "./DrFlitSupportPanel";
-import type { DrFlitGestionCapability, DrFlitManualRuntime } from "./ports";
+import type { DrFlitGestionCapability } from "./ports";
 
 export function DrFlitChatPanel({
   open,
@@ -36,7 +36,8 @@ export function DrFlitChatPanel({
   onEndChat,
   capabilities,
   registry,
-  manual,
+  normativa,
+  hasManual = true,
   composerExample,
   onSelectCapability,
   onSelectHelpOption,
@@ -67,8 +68,10 @@ export function DrFlitChatPanel({
   capabilities: readonly DrFlitGestionCapability[];
   /** Todas, con las de las ramas, para pintar el resultado guardado. */
   registry: ReadonlyMap<string, DrFlitGestionCapability>;
-  /** Manual cargado (para la opción Normativa); `null` mientras carga o si la app no tiene. */
-  manual: DrFlitManualRuntime | null;
+  /** Opción «Normativa» del menú de Ayuda; `null` si la app no la ofrece. */
+  normativa: { label: string; description: string } | null;
+  /** Sin manual, «Necesito ayuda» se describe como preguntar o registrar un caso. */
+  hasManual?: boolean;
   /** Ejemplo del compositor cuando se puede preguntar libremente. */
   composerExample?: string;
   onSelectCapability: (id: string) => void;
@@ -310,7 +313,8 @@ export function DrFlitChatPanel({
           {state.showSessionMenu && !state.isTyping && (
             <DrFlitSessionMenu
               capabilities={capabilities}
-              normativa={manual?.normativa ?? null}
+              normativa={normativa}
+              hasManual={hasManual}
               onSelectCapability={onSelectCapability}
               onSelectHelpOption={onSelectHelpOption}
             />

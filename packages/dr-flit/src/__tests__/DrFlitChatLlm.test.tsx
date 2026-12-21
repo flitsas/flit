@@ -1,26 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
 
-import { DrFlitAssistant } from "../DrFlitAssistant";
-import { clearDrFlitSession } from "../dr-flit-session-store";
-import type { DrFlitChatResponse } from "../dr-flit-chat-types";
+import { clearDrFlitSession } from "../session-store";
+import type { DrFlitChatResponse } from "../chat-types";
+import { navigate, openPanel, renderAssistant } from "./fixtures";
 
-// HU #12931 — el consentimiento ya está aceptado: aquí se prueba el chat, no la autorización.
-vi.mock("@/lib/api/dr-flit-client", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client")),
+// HU #12931 — el consentimiento ya está aceptado: aquí se prueba el chat, no la autorización. `/session` aún no
+// existe (404): el transporte cae a `turnos`.
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
   postDrFlitChat: vi.fn(),
   getDrFlitConsent: vi.fn().mockResolvedValue({ version: "2026-09-25", accepted: true }),
+  postDrFlitSession: vi.fn().mockRejectedValue(new Error("404")),
 }));
 
-import { postDrFlitChat } from "@/lib/api/dr-flit-client";
+import { postDrFlitChat } from "../api";
 
 /**
  * HU #12926 — el panel completo con el cliente del chat sustituido.
  *
  * Uso de ejemplo:
- *   render(<DrFlitAssistant displayName="Ana" />); escribir texto libre → POST /dr-flit/chat → respuesta.
+ *   renderAssistant(); escribir texto libre → transporte `turnos` (POST /dr-flit/chat) → respuesta.
  */
 
 const okReply: DrFlitChatResponse = {
@@ -28,29 +29,27 @@ const okReply: DrFlitChatResponse = {
   intent: "duda",
   reply: "Abre Trámites y pulsa «Nuevo trámite».",
   citations: [
-    { slug: "1-gestor/2-crear-tramite", title: "Crear un trámite", href: "/manual/1-gestor/2-crear-tramite", sourceHref: null, primarySource: false },
+    { slug: "gestor/crear-tramite", title: "Crear un trámite", href: "/manual/gestor/crear-tramite", sourceHref: null, primarySource: false },
   ],
   suggestGestionIntent: null,
   usage: { messagesUsedToday: 1, dailyLimit: 30 },
 };
 
 async function openAndAsk(text: string) {
-  const user = userEvent.setup();
-  render(<DrFlitAssistant displayName="Ana" />);
-  await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+  renderAssistant();
+  const user = await openPanel();
   await user.type(screen.getByRole("textbox"), `${text}{enter}`);
   return user;
 }
 
 describe("HU #12926 — chat con LLM en el panel", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
+    navigate.mockReset();
     vi.mocked(postDrFlitChat).mockReset();
     clearDrFlitSession();
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
     clearDrFlitSession();
   });
 
@@ -62,7 +61,7 @@ describe("HU #12926 — chat con LLM en el panel", () => {
     expect(await screen.findByText("Abre Trámites y pulsa «Nuevo trámite».")).toBeInTheDocument();
     const list = screen.getByLabelText("Artículos del manual");
     await user.click(within(list).getByRole("button", { name: /Crear un trámite/i }));
-    expect(window.open).toHaveBeenCalledWith("/manual/1-gestor/2-crear-tramite", "_blank", "noopener,noreferrer");
+    expect(navigate).toHaveBeenCalledWith("/manual/gestor/crear-tramite");
   });
 
   it("AC1/AC3 — envía el mensaje y el historial previo sin el mensaje en curso", async () => {
@@ -71,7 +70,7 @@ describe("HU #12926 — chat con LLM en el panel", () => {
     await openAndAsk("¿cómo creo un trámite?");
 
     await waitFor(() => expect(postDrFlitChat).toHaveBeenCalledTimes(1));
-    const [request] = vi.mocked(postDrFlitChat).mock.calls[0]!;
+    const [, request] = vi.mocked(postDrFlitChat).mock.calls[0]!;
     expect(request.message).toBe("¿cómo creo un trámite?");
     expect(request.history.map((t) => t.role)).toEqual(["assistant"]); // solo el saludo previo
     expect(request.history.some((t) => t.text === "¿cómo creo un trámite?")).toBe(false);
@@ -80,7 +79,7 @@ describe("HU #12926 — chat con LLM en el panel", () => {
   it("AC2 — con el LLM degradado responde el buscador local y el menú sigue disponible", async () => {
     vi.mocked(postDrFlitChat).mockResolvedValue({ ...okReply, status: "degraded", intent: "no_claro", reply: "", citations: [] });
 
-    const user = await openAndAsk("cómo creo un trámite");
+    const user = await openAndAsk("cómo crear un trámite");
 
     expect(await screen.findByText(/Respuesta rápida del manual/)).toBeInTheDocument();
     expect(screen.getByLabelText("Artículos del manual")).toBeInTheDocument();
@@ -92,7 +91,7 @@ describe("HU #12926 — chat con LLM en el panel", () => {
   it("AC2 — un error de red también cae al buscador local", async () => {
     vi.mocked(postDrFlitChat).mockRejectedValue(new Error("Failed to fetch"));
 
-    await openAndAsk("cómo creo un trámite");
+    await openAndAsk("cómo crear un trámite");
 
     expect(await screen.findByText(/Respuesta rápida del manual/)).toBeInTheDocument();
   });

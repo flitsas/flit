@@ -11,10 +11,13 @@ import {
   buildGreeting,
   buildHelpIntro,
   buildQuickManualIntro,
+  buildQuickSinManualIntro,
+  buildSinManualIntro,
   buildSearchError,
   buildSupportIntro,
   buildValuePrompt,
   DR_FLIT_DEFAULT_HELP_PROMPT,
+  DR_FLIT_HELP_PROMPT_SIN_MANUAL,
   getHelpOptionById,
   type DrFlitHelpOptionId,
   type DrFlitSession,
@@ -112,6 +115,11 @@ export type DrFlitPendingConsent = { kind: "chat"; text: string } | { kind: "sup
 export interface DrFlitConversationOptions {
   hasGestion?: boolean;
   manual?: DrFlitManualRuntime | null;
+  /**
+   * La app no da manual: «Necesito ayuda» no promete documentación ni enlaza al Centro de Ayuda; lleva a
+   * preguntar o a registrar un caso (Épica #14791, AC4 de #14926). Por defecto `true`.
+   */
+  hasManual?: boolean;
 }
 
 let messageSeq = 0;
@@ -188,40 +196,30 @@ export function createInitialState(
 }
 
 /** Fases de Gestión de la versión anterior a la épica (conversación guardada antes del despliegue). */
-const LEGACY_GESTION_PHASES = new Set(["awaiting_client_branch", "showing_tramites", "showing_validaciones"]);
-/** Fases que dependen de una capacidad en curso: tras recargar no se pueden retomar. */
-const GESTION_PHASES = new Set(["awaiting_value", "awaiting_branch", "loading", "error"]);
+const LEGACY_GESTION_PHASES = new Set(["awaiting_value", "awaiting_client_branch", "loading", "showing_tramites", "showing_validaciones", "error"]);
 
 /**
- * Valida y migra una conversación guardada. Lo que quedó a mitad de Gestión (o viene de la versión anterior)
- * vuelve al menú conservando los mensajes; chat, ayuda, soporte y consentimiento se conservan. Una
- * radicación interrumpida vuelve al resumen (HU #12930: radicar exige siempre un clic).
+ * Valida y migra una conversación guardada. La de esta versión se restaura tal cual (también a mitad de una
+ * búsqueda: al montar se relanza, como siempre). La de la versión anterior conserva mensajes, chat, ayuda y
+ * soporte, pero lo que estaba a mitad de Gestión vuelve al menú: sus búsquedas ya no existen con esa forma.
+ * Una radicación interrumpida vuelve al resumen (HU #12930: radicar exige siempre un clic).
  */
 export function restoreChatState(raw: unknown): DrFlitChatState | null {
   const s = raw as (Partial<DrFlitChatState> & { phase?: string }) | null;
   if (!s || !Array.isArray(s.messages)) return null;
   syncMessageIdSeqFromState({ messages: s.messages });
-  const legacy = !("capabilityResult" in s) || !("pendingValues" in s);
-  const phase = String(s.phase);
-  if (LEGACY_GESTION_PHASES.has(phase) || GESTION_PHASES.has(phase) || (legacy && phase === "idle")) {
-    return {
+  let state = s as DrFlitChatState;
+  if (!("capabilityResult" in s) || !("pendingValues" in s)) {
+    const midGestion = LEGACY_GESTION_PHASES.has(String(s.phase));
+    state = {
       ...(s as DrFlitChatState),
       ...clearActionState(),
-      session: s.session ?? "gestion",
-      phase: "idle",
-      showBackToSearch: false,
-      ...idleMenuFlags(),
+      queryValue: midGestion ? null : (s.queryValue ?? null),
+      helpResults: midGestion ? null : (s.helpResults ?? null),
+      manualHomeHref: midGestion ? null : (s.manualHomeHref ?? null),
+      ...(midGestion ? { phase: "idle" as const, showBackToSearch: false, ...idleMenuFlags() } : {}),
     };
   }
-  const state: DrFlitChatState = legacy
-    ? {
-        ...(s as DrFlitChatState),
-        ...clearActionState(),
-        queryValue: s.queryValue ?? null,
-        helpResults: s.helpResults ?? null,
-        manualHomeHref: s.manualHomeHref ?? null,
-      }
-    : (s as DrFlitChatState);
   if (state.phase === "submitting_support_case") return { ...state, phase: "confirming_support_case", isTyping: false };
   return state;
 }
@@ -272,7 +270,26 @@ export interface UserTextOptions extends DrFlitConversationOptions {
   pendingCapability?: DrFlitGestionCapability | null;
 }
 
-function applyHelpResults(state: DrFlitChatState, text: string, results: DrFlitHelpResult[], manual: DrFlitManualRuntime | null | undefined) {
+function applyHelpResults(
+  state: DrFlitChatState,
+  text: string,
+  results: DrFlitHelpResult[],
+  manual: DrFlitManualRuntime | null | undefined,
+  hasManual = true,
+) {
+  if (!hasManual) {
+    return {
+      ...state,
+      ...clearActionState(),
+      messages: [...state.messages, botMessage(buildSinManualIntro())],
+      phase: "showing_support" as const,
+      session: "ayuda" as const,
+      queryValue: text,
+      showSessionMenu: false,
+      showSupportInfo: true,
+      showBackToSearch: true,
+    };
+  }
   return {
     ...state,
     ...clearActionState(),
@@ -297,7 +314,7 @@ export function applyUserText(state: DrFlitChatState, rawText: string, options: 
   // para cuando el chat está apagado.
   if (state.phase === "awaiting_help_query" && !options.chatEnabled) {
     const results = options.manual?.search(text, 5) ?? [];
-    return applyHelpResults(withMessage, text, results, options.manual);
+    return applyHelpResults(withMessage, text, results, options.manual, options.hasManual ?? true);
   }
 
   const capability =
@@ -454,6 +471,20 @@ export function applySelectHelpOption(
   const normativa = options.manual?.normativa;
   const label = optionId === "normativa" && normativa ? normativa.label : option.label;
   const userMsg = userMessage(label);
+
+  if (optionId === "necesito-ayuda" && options.hasManual === false) {
+    // Sin manual: se pregunta con sus palabras o se registra un caso (los canales quedan a la vista).
+    return {
+      ...state,
+      ...clearActionState(),
+      session: "ayuda",
+      messages: [...state.messages, userMsg, botMessage(DR_FLIT_HELP_PROMPT_SIN_MANUAL)],
+      phase: "awaiting_help_query",
+      showSessionMenu: false,
+      showSupportInfo: true,
+      showBackToSearch: true,
+    };
+  }
 
   if (optionId === "necesito-ayuda") {
     const contextArticle = options.contextArticle ?? null;
@@ -678,6 +709,14 @@ export function applyChatDegraded(
   options: DrFlitConversationOptions & { usage?: DrFlitChatUsage | null } = {},
 ): DrFlitChatState {
   const text = state.queryValue ?? "";
+  if (options.hasManual === false) {
+    const next = applyHelpResults(state, text, [], null, false);
+    return {
+      ...next,
+      messages: [...next.messages.slice(0, -1), { id: next.messages.at(-1)!.id, role: "bot", text: buildQuickSinManualIntro() }],
+      chatUsage: options.usage === undefined ? (state.chatUsage ?? null) : options.usage,
+    };
+  }
   const next = applyHelpResults(state, text, results, options.manual);
   return {
     ...next,

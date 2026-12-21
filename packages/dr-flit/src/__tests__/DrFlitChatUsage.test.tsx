@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { DrFlitAssistant } from "../DrFlitAssistant";
+import { navigate, openPanel, renderAssistant } from "./fixtures";
 import {
   applyChatRateLimited,
   applyChatSuccess,
@@ -14,16 +14,17 @@ import {
   remainingChatMessages,
   resetMessageIdSeq,
   shouldWarnChatUsage,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse } from "../dr-flit-chat-types";
-import { clearDrFlitSession } from "../dr-flit-session-store";
+} from "../conversation";
+import type { DrFlitChatResponse } from "../chat-types";
+import { clearDrFlitSession } from "../session-store";
 
 // HU #12931 — el consentimiento ya está aceptado: aquí se prueba el chat, no la autorización.
-vi.mock("@/lib/api/dr-flit-client", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client")),
+vi.mock("../api", async () => ({
+  ...(await vi.importActual<typeof import("../api")>("../api")),
+  postDrFlitSession: vi.fn().mockRejectedValue(new Error("404")),
   postDrFlitChat: vi.fn(), getDrFlitConsent: vi.fn().mockResolvedValue({ version: "2026-09-25", accepted: true }) }));
 
-import { postDrFlitChat } from "@/lib/api/dr-flit-client";
+import { postDrFlitChat } from "../api";
 
 /**
  * HU #12928 — aviso de tope diario y estado rate_limited.
@@ -104,7 +105,7 @@ describe("HU #12928 — tope diario (máquina de estados)", () => {
 
 describe("HU #12928 — tope diario en el panel", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
+    navigate.mockReset();
     vi.mocked(postDrFlitChat).mockReset();
     clearDrFlitSession();
   });
@@ -116,8 +117,8 @@ describe("HU #12928 — tope diario en el panel", () => {
 
   async function ask(text: string) {
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    renderAssistant();
+    await openPanel(user);
     await user.type(screen.getByRole("textbox"), `${text}{enter}`);
     return user;
   }

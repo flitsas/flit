@@ -1,426 +1,240 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
-
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { DrFlitAssistant } from "../DrFlitAssistant";
+import { clearDrFlitSession } from "../session-store";
+import { fakeManualRuntime, navigate, openPanel, renderAssistant, runs } from "./fixtures";
 
-vi.mock("../dr-flit-search", async () => {
-  const actual = await vi.importActual<typeof import("../dr-flit-search")>(
-    "../dr-flit-search",
-  );
-  return {
-    ...actual,
-    searchTramites: vi.fn(),
-    searchValidaciones: vi.fn(),
-  };
-});
+// El consentimiento ya está aceptado: aquí se prueban el montaje, el menú y la sesión de asistente.
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  postDrFlitChat: vi.fn(),
+  getDrFlitConsent: vi.fn().mockResolvedValue({ version: "2026-09-25", accepted: true }),
+  postDrFlitSession: vi.fn(),
+}));
 
-// HU #12931 — consentimiento aceptado: estas pruebas son del menú y del panel, no de la autorización.
-vi.mock("@/lib/api/dr-flit-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client");
-  return {
-    ...actual,
-    postDrFlitChat: vi.fn(),
-    getDrFlitConsent: vi.fn().mockResolvedValue({ version: "2026-09-25", accepted: true }),
-  };
-});
+import { postDrFlitChat, postDrFlitSession } from "../api";
+import { DrFlitHttpError } from "../http";
 
-import { postDrFlitChat } from "@/lib/api/dr-flit-client";
-
-import { searchTramites, searchValidaciones } from "../dr-flit-search";
-
-import { clearDrFlitSession } from "../dr-flit-session-store";
-
-describe("DrFlitAssistant", () => {
+/**
+ * Épica #14791 (HU #14922 y Feature C) — el asistente genérico del paquete: botón siempre cargado, panel
+ * diferido, Gestión = capacidades registradas, sesión de asistente con caída a `turnos` y Escape.
+ */
+describe("DrFlitAssistant (paquete)", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
-    vi.mocked(searchTramites).mockReset();
-    vi.mocked(searchValidaciones).mockReset();
+    navigate.mockReset();
+    vi.mocked(postDrFlitSession).mockReset().mockRejectedValue(new DrFlitHttpError(404, "No encontrado", null));
+    Object.values(runs).forEach((r) => r.mockReset().mockResolvedValue([]));
     clearDrFlitSession();
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    clearDrFlitSession();
+  afterEach(() => clearDrFlitSession());
+
+  it("el panel no se monta hasta abrir: solo el botón está en la página", () => {
+    renderAssistant();
+    expect(screen.getByRole("button", { name: "Abrir DR. FLIT" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(postDrFlitSession).not.toHaveBeenCalled();
   });
 
-  it("muestra sesiones Gestión y Ayuda en el chat", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+  it("Escape cierra el panel, el foco vuelve al botón y la conversación sigue", async () => {
+    renderAssistant();
+    const user = await openPanel();
+    await user.click(screen.getByRole("button", { name: "Buscar por placa" }));
+    expect(screen.getByText("Indícame el valor de placa a consultar.")).toBeInTheDocument();
 
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Gestión")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Abrir DR. FLIT" })).toHaveFocus());
+    await openPanel(user);
+    expect(screen.getByText("Indícame el valor de placa a consultar.")).toBeInTheDocument();
+  });
+
+  it("al abrir, el foco va a la X; cerrar con la X lo devuelve al botón", async () => {
+    renderAssistant();
+    const user = await openPanel();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cerrar DR. FLIT" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Cerrar DR. FLIT" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Abrir DR. FLIT" })).toHaveFocus());
+  });
+
+  it("sin capacidades el menú NO ofrece Gestión (ni el saludo la nombra); Ayuda sigue", async () => {
+    renderAssistant({ capabilities: [] });
+    await openPanel();
+
+    expect(screen.queryByLabelText("Gestión")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Buscar por/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Gestión/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Ayuda")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Buscar por placa/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Necesito ayuda/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Normativa/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Soporte/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Necesito ayuda/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Soporte/ })).toBeInTheDocument();
   });
 
-  it("Normativa — abre el resumen del manual o el PDF de la resolución en pestaña nueva", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Normativa/i }));
-
-    // Aparece en el mensaje del bot y en el resumen de la tarjeta.
-    expect(screen.getAllByText(/fuente principal que respalda a FLIT/).length).toBeGreaterThanOrEqual(2);
-    const list = screen.getByLabelText("Artículos del manual");
-    await user.click(within(list).getByRole("button", { name: /Abrir la norma \(PDF\)/ }));
-    expect(window.open).toHaveBeenCalledWith(
-      "/legal/resolucion-20233040017145-2023-mintransporte.pdf",
-      "_blank",
-      "noopener,noreferrer",
-    );
-    await user.click(within(list).getByRole("button", { name: /Resolución 20233040017145 de 2023/ }));
-    expect(window.open).toHaveBeenCalledWith(
-      "/manual/5-normativa/1-resolucion-20233040017145-2023",
-      "_blank",
-      "noopener,noreferrer",
-    );
-    // Sigue habiendo salida al menú: la opción no es un callejón sin salida.
-    expect(screen.getByRole("button", { name: "Volver al menú" })).toBeInTheDocument();
+  it("sin manual no se ofrece Normativa", async () => {
+    renderAssistant({ manual: null });
+    await openPanel();
+    expect(screen.getByRole("button", { name: /Necesito ayuda/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Normativa/ })).not.toBeInTheDocument();
   });
 
-  it("Soporte muestra canales y abre el formulario del caso dentro del chat", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Soporte/i }));
+  it("AC4 #14926 — sin manual, «Necesito ayuda» no promete documentación ni enlaza al manual: lleva a registrar un caso", async () => {
+    vi.mocked(postDrFlitChat).mockRejectedValue(new Error("Failed to fetch"));
+    renderAssistant({ manual: null, capabilities: [] });
+    const user = await openPanel();
 
-    expect(screen.getByText("soporte@flitsas.com")).toBeInTheDocument();
-    // HU-F — sin NEXT_PUBLIC_DR_FLIT_SUPPORT_PHONE no se inventa una línea de atención.
-    expect(screen.queryByText("Línea de atención")).not.toBeInTheDocument();
+    const ayuda = screen.getByRole("button", { name: /Necesito ayuda/ });
+    expect(ayuda).toHaveTextContent("Pregunta tu duda o registra un caso de soporte");
+    expect(ayuda).not.toHaveTextContent(/documentación/);
+    await user.click(ayuda);
 
-    // Bug #14629 — el formulario web legado de FLIT 1.0 ya no se ofrece: el único canal para
-    // radicar un caso es «Generar un caso de soporte», que abre el formulario dentro del chat.
-    expect(
-      screen.queryByRole("button", { name: /formulario web de FLIT SAS/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText(/registra un caso de soporte y el equipo te contactará/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Artículos del manual")).not.toBeInTheDocument();
+    expect(screen.queryByText("Abrir Centro de Ayuda")).not.toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", { name: /Generar un caso de soporte/i }),
-    );
+    // Si el asistente no responde, tampoco cae a un manual que no existe: ofrece el caso.
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "no me carga el reporte{Enter}");
+    expect(await screen.findByText(/no puedo responderte con el asistente\. Si necesitas ayuda, registra un caso/)).toBeInTheDocument();
+    expect(screen.queryByText(/manual/i)).not.toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Generar un caso de soporte/ }));
     expect(screen.getByRole("form", { name: "Formulario del caso de soporte" })).toBeInTheDocument();
   });
 
-  it("placa consulta API y muestra resultados", async () => {
-    vi.mocked(searchTramites).mockResolvedValue({
-      items: [
-        {
-          id: "11111111-1111-4111-a111-111111111111",
-          radicado: "R-2026-001",
-          fecha: "01/03/2026 10:00",
-          estado: "borrador",
-          placa: "ABC123",
-          vin: "VIN1",
-          tipoTramite: "Traspaso",
-          compania: null,
-          href: "/tramites/11111111-1111-4111-a111-111111111111",
-        },
+  it("manual diferido: «Normativa» está desde el primer momento y Ayuda espera al manual si aún no llegó", async () => {
+    let release: (runtime: ReturnType<typeof fakeManualRuntime>) => void = () => undefined;
+    const runtime = fakeManualRuntime();
+    const slow = {
+      load: vi.fn(() => new Promise<ReturnType<typeof fakeManualRuntime>>((resolve) => (release = resolve))),
+      search: vi.fn(async () => []),
+      menu: { normativa: { label: "Normativa", description: "La norma de prueba" } },
+    };
+    renderAssistant({ manual: slow });
+    const user = await openPanel();
+
+    // El manual no ha llegado y la opción ya está (el menú no cambia al llegar el chunk).
+    expect(screen.getByRole("button", { name: /Normativa/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Normativa/ }));
+    expect(screen.queryByText(runtime.normativa!.intro.replace(/\*\*/g, ""))).not.toBeInTheDocument();
+
+    release(runtime);
+    expect(await screen.findByText("Resolución de prueba", { selector: "strong" })).toBeInTheDocument();
+    expect(slow.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("con capacidades: chips en el orden registrado y la capacidad corre con el valor escrito", async () => {
+    runs.placa.mockResolvedValue([{ radicado: "R-1", href: "/tramites/1" }]);
+    renderAssistant();
+    const user = await openPanel();
+
+    const gestion = screen.getByLabelText("Gestión");
+    expect(within(gestion).getAllByRole("button").map((b) => b.textContent)).toEqual(["Placa", "VIN", "Trámite", "Cliente"]);
+
+    await user.click(within(gestion).getByRole("button", { name: "Buscar por placa" }));
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "ABC123{Enter}");
+
+    await waitFor(() => expect(runs.placa).toHaveBeenCalledWith({ placa: "ABC123" }, expect.any(AbortSignal)));
+    const results = await screen.findByLabelText("Resultados");
+    await user.click(within(results).getByRole("button", { name: "R-1" }));
+    expect(navigate).toHaveBeenCalledWith("/tramites/1");
+    expect(screen.getByRole("button", { name: "Volver al menú" })).toBeInTheDocument();
+  });
+
+  it("rama: pide elegir y corre la capacidad de la rama con el mismo valor", async () => {
+    renderAssistant();
+    const user = await openPanel();
+    await user.click(screen.getByRole("button", { name: "Buscar por cliente" }));
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "900123{Enter}");
+
+    const branches = screen.getByLabelText("Opciones por cliente");
+    await user.click(within(branches).getByRole("button", { name: /Ver validación de identidad/ }));
+
+    await waitFor(() => expect(runs.clienteValidaciones).toHaveBeenCalledWith({ cliente: "900123" }, expect.any(AbortSignal)));
+    expect(runs.clienteTramites).not.toHaveBeenCalled();
+  });
+
+  it("Feature C — al abrir pide la sesión con el producto y todas las capacidades (con las de las ramas)", async () => {
+    renderAssistant();
+    await openPanel();
+
+    await waitFor(() => expect(postDrFlitSession).toHaveBeenCalledTimes(1));
+    const [, request] = vi.mocked(postDrFlitSession).mock.calls[0]!;
+    expect(request).toEqual({
+      product: "tramites",
+      capabilities: [
+        "prueba.buscar-placa",
+        "prueba.buscar-vin",
+        "prueba.buscar-tramite",
+        "prueba.buscar-cliente",
+        "prueba.cliente-tramites",
+        "prueba.cliente-validaciones",
       ],
-      total: 1,
     });
-
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    await user.type(
-      screen.getByLabelText("Pregúntale a DR. FLIT"),
-      "ABC123{Enter}",
-    );
-
-    await waitFor(() => {
-      // Sin JWT en el test: rol efectivo gestor, sin alcance de red.
-      expect(searchTramites).toHaveBeenCalledWith(
-        "placa",
-        "ABC123",
-        expect.objectContaining({ role: "gestor", network: { active: false } }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByLabelText("Resultados de trámites")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Radicado R-2026-001")).toBeInTheDocument();
-    // HU-E — pista de acción por estado (borrador) y etiquetas del catálogo canónico.
-    expect(screen.getByText(/Aún no radicado/)).toBeInTheDocument();
-    expect(screen.getByText("Fecha radicación")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ver trámite/i })).toBeInTheDocument();
-
-    // HU-C — atajo al historial de la placa consultada.
-    await user.click(
-      screen.getByRole("button", { name: /Ver historial completo de la placa/i }),
-    );
-    expect(window.open).toHaveBeenCalledWith(
-      "/?m=historial-placa&placa=ABC123",
-      "_blank",
-      "noopener,noreferrer",
-    );
   });
 
-  it("HU-C — sin el módulo Historial por placa no se ofrece el atajo", async () => {
-    vi.mocked(searchTramites).mockResolvedValue({
-      items: [
-        {
-          id: "11111111-1111-4111-a111-111111111111",
-          radicado: "R-2026-001",
-          fecha: "01/03/2026 10:00",
-          estado: "borrador",
-          placa: "ABC123",
-          vin: "VIN1",
-          tipoTramite: "Traspaso",
-          compania: null,
-          href: "/tramites/11111111-1111-4111-a111-111111111111",
-        },
-      ],
-      total: 1,
+  it("Feature C — /session en 404 (backend sin la ruta): cae a turnos con todas las capacidades", async () => {
+    renderAssistant();
+    await openPanel();
+    await waitFor(() => expect(postDrFlitSession).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(within(screen.getByLabelText("Gestión")).getAllByRole("button")).toHaveLength(4);
+  });
+
+  it("Feature C — la sesión habilita un subconjunto: solo esas capacidades (y ramas) se ofrecen", async () => {
+    vi.mocked(postDrFlitSession).mockResolvedValue({
+      mode: "turnos",
+      capabilities: ["prueba.buscar-placa", "prueba.buscar-cliente", "prueba.cliente-tramites"],
+      external: null,
     });
+    renderAssistant();
+    const user = await openPanel();
 
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" historialPlacaEnabled={false} />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    await user.type(
-      screen.getByLabelText("Pregúntale a DR. FLIT"),
-      "ABC123{Enter}",
+    await waitFor(() =>
+      expect(within(screen.getByLabelText("Gestión")).getAllByRole("button").map((b) => b.textContent)).toEqual([
+        "Placa",
+        "Cliente",
+      ]),
     );
-
-    await waitFor(() => {
-      expect(screen.getByLabelText("Resultados de trámites")).toBeInTheDocument();
-    });
-    expect(
-      screen.queryByRole("button", { name: /Ver historial completo de la placa/i }),
-    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Buscar por cliente" }));
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "900{Enter}");
+    const branches = screen.getByLabelText("Opciones por cliente");
+    expect(within(branches).getAllByRole("button").map((b) => b.textContent)).toEqual(["Ver trámites"]);
   });
 
-  it("al cerrar con X conserva la conversación al reabrir", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Cerrar DR. FLIT" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", {
-        name: "Terminar chat y borrar la conversación",
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it("Terminar chat reinicia la conversación sin cerrar el panel", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", {
-        name: "Terminar chat y borrar la conversación",
-      }),
-    );
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Sesiones del chat")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Indícame el valor de placa a consultar."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", {
-        name: "Terminar chat y borrar la conversación",
-      }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("persiste conversación tras remount pero cierra el panel", async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
-
-    unmount();
-    render(<DrFlitAssistant displayName="Juan" />);
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
+  it("Feature C — la sesión no habilita ninguna: desaparece Gestión", async () => {
+    vi.mocked(postDrFlitSession).mockResolvedValue({ mode: "turnos", capabilities: [], external: null });
+    renderAssistant();
+    await openPanel();
+    await waitFor(() => expect(screen.queryByLabelText("Gestión")).not.toBeInTheDocument());
   });
 
   it("al cambiar routeScope cierra el panel y conserva la conversación", async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(
-      <DrFlitAssistant displayName="Juan" routeScope="/|dashboard" />,
-    );
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const { rerender } = renderAssistant({ routeScope: "/|dashboard" });
+    const user = await openPanel();
+    await user.click(screen.getByRole("button", { name: "Buscar por placa" }));
 
+    const { DrFlitAssistant } = await import("../DrFlitAssistant");
+    const { fakeCapabilities, fakeManualPort, identity, HTTP } = await import("./fixtures");
     rerender(
-      <DrFlitAssistant displayName="Juan" routeScope="/tramites|tramites" />,
+      <DrFlitAssistant
+        identity={identity()}
+        http={HTTP}
+        manual={fakeManualPort()}
+        capabilities={fakeCapabilities()}
+        navigate={navigate}
+        routeScope="/tramites|tramites"
+      />,
     );
-
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    expect(
-      screen.getByText("Indícame el valor de placa a consultar."),
-    ).toBeInTheDocument();
+    await openPanel(user);
+    expect(screen.getByText("Indícame el valor de placa a consultar.")).toBeInTheDocument();
   });
 
-  it("al volver al menú Gestión/Ayuda no muestra Terminar chat", async () => {
-    vi.mocked(searchTramites).mockResolvedValue({
-      items: [
-        {
-          id: "11111111-1111-4111-a111-111111111111",
-          radicado: "R-2026-001",
-          fecha: "01/03/2026 10:00",
-          estado: "borrador",
-          placa: "ABC123",
-          vin: "VIN1",
-          tipoTramite: "Traspaso",
-          compania: null,
-          href: "/tramites/11111111-1111-4111-a111-111111111111",
-        },
-      ],
-      total: 1,
-    });
-
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Buscar por placa/i }));
-    await user.type(
-      screen.getByLabelText("Pregúntale a DR. FLIT"),
-      "ABC123{Enter}",
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Volver al menú" })).toBeInTheDocument();
-    });
-    expect(
-      screen.getByRole("button", {
-        name: "Terminar chat y borrar la conversación",
-      }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Volver al menú" }));
-    expect(screen.getByLabelText("Sesiones del chat")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", {
-        name: "Terminar chat y borrar la conversación",
-      }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("Escape no cierra el panel", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-  });
-
-  it("el panel no es modal (sistema usable detrás)", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+  it("el panel no es modal (la página sigue usable detrás)", async () => {
+    renderAssistant();
+    await openPanel(userEvent.setup());
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "false");
-    expect(
-      screen.queryByRole("button", { name: "Cerrar asistente" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("HU-G — «Necesito ayuda» sugiere el artículo del módulo actual antes de preguntar", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" routeScope="/tramites/nuevo|tramites" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Necesito ayuda/i }));
-
-    // El bot lo nombra en el mensaje y lo ofrece como chip abriendo el manual.
-    expect(screen.getByText(/Estás en un módulo con documentación/)).toBeInTheDocument();
-    const list = screen.getByLabelText("Artículos del manual");
-    await user.click(within(list).getByRole("button", { name: /Cómo crear un trámite/ }));
-    expect(window.open).toHaveBeenCalledWith(
-      "/manual/1-gestor/2-crear-tramite",
-      "_blank",
-      "noopener,noreferrer",
-    );
-    // La pregunta libre sigue abierta: el composer está habilitado.
-    expect(screen.getByLabelText("Pregúntale a DR. FLIT")).toBeEnabled();
-  });
-
-  it("HU-G — sin artículo para el lugar, pide la consulta como siempre", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" routeScope="/|log-qx" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Necesito ayuda/i }));
-
-    expect(screen.getByText(/Cuéntame qué necesitas/)).toBeInTheDocument();
-    expect(screen.queryByText(/Cómo crear un trámite/)).not.toBeInTheDocument();
-  });
-
-  it("«Necesito ayuda» con el chat con IA: la pregunta va a la IA, no al buscador local", async () => {
-    vi.mocked(postDrFlitChat).mockResolvedValue({
-      status: "ok",
-      intent: "duda",
-      reply: "Para crear un traspaso entra a Trámites.",
-      citations: [],
-      suggestGestionIntent: null,
-      usage: { messagesUsedToday: 1, dailyLimit: 30 },
-    });
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-    await user.click(screen.getByRole("button", { name: /Necesito ayuda/i }));
-
-    const input = screen.getByLabelText("Pregúntale a DR. FLIT");
-    await waitFor(() => expect(input).toHaveFocus());
-    await user.type(input, "cómo creo un traspaso{Enter}");
-
-    expect(await screen.findByText("Para crear un traspaso entra a Trámites.")).toBeInTheDocument();
-    expect(vi.mocked(postDrFlitChat).mock.calls[0]![0].message).toBe("cómo creo un traspaso");
-  });
-
-  it("Gestión en chips compactos con el nombre completo de la acción y un ejemplo en la caja", async () => {
-    const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Juan" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
-
-    const gestion = screen.getByLabelText("Gestión");
-    const chips = within(gestion).getAllByRole("button");
-    expect(chips.map((c) => c.textContent)).toEqual(["Placa", "VIN", "Trámite", "Cliente"]);
-    expect(within(gestion).getByRole("button", { name: "Buscar por placa" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Pregúntale a DR. FLIT")).toHaveAttribute(
-      "placeholder",
-      "Ej.: ¿cómo creo un traspaso?",
-    );
-
-    // Pidiendo un valor, el ejemplo de pregunta no aplica.
-    await user.click(within(gestion).getByRole("button", { name: "Buscar por placa" }));
-    expect(screen.getByLabelText("Pregúntale a DR. FLIT")).toHaveAttribute(
-      "placeholder",
-      "Pregúntale a DR. FLIT...",
-    );
   });
 });

@@ -47,7 +47,7 @@ import {
 } from "./conversation";
 import type { DrFlitHelpResult } from "./help-types";
 import { DrFlitHttpError, type DrFlitHttpClient } from "./http";
-import { isManualPort, type DrFlitGestionCapability, type DrFlitManualRuntime } from "./ports";
+import { isManualPort, loadManualOnce, type DrFlitGestionCapability, type DrFlitManualRuntime } from "./ports";
 import { clearDrFlitSession, readDrFlitSession, saveDrFlitSession } from "./session-store";
 import { createSupportDraft, toSupportCaseRequest } from "./support-case";
 import { createTurnosTransport, resolveDrFlitSession } from "./transport";
@@ -111,6 +111,8 @@ export interface UseDrFlitChatOptions {
 export function useDrFlitChat(options: UseDrFlitChatOptions) {
   const { identity, http, open, routeScope } = options;
   const registered = options.capabilities ?? [];
+  // Sin manual la ayuda no promete documentación: lleva a preguntar o a registrar un caso.
+  const hasManual = Boolean(options.manual);
 
   // Épica #14791 (Feature C) — sesión de asistente: modo y capacidades habilitadas. Mientras responde (o si
   // el backend aún no tiene la ruta) valen todas las registradas, como antes de la épica.
@@ -142,8 +144,7 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     const provider = options.manual;
     if (!isManualPort(provider)) return;
     let cancelled = false;
-    provider
-      .load()
+    loadManualOnce(provider)
       .then((runtime) => {
         if (!cancelled) setManual(runtime);
       })
@@ -303,7 +304,9 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
       const results = await searchManual(message);
       if (gen !== searchGen.current) return;
       const usage = response?.usage;
-      setState((prev) => applyChatDegraded(prev, results, { manual: manualRef.current, ...(usage ? { usage } : {}) }));
+      setState((prev) =>
+        applyChatDegraded(prev, results, { manual: manualRef.current, hasManual, ...(usage ? { usage } : {}) }),
+      );
     })();
     // Solo la entrada a chat_loading dispara la llamada; el resto del estado se lee en ese momento.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -401,16 +404,39 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     [http],
   );
 
+  /** El manual cargado; si la app lo da en diferido y aún no llegó, se espera (una sola carga). */
+  const ensureManual = useCallback(async (): Promise<DrFlitManualRuntime | null> => {
+    if (manualRef.current) return manualRef.current;
+    const provider = options.manual;
+    if (!isManualPort(provider)) return null;
+    try {
+      const runtime = await loadManualOnce(provider);
+      manualRef.current = runtime;
+      setManual(runtime);
+      return runtime;
+    } catch {
+      return null;
+    }
+  }, [options.manual]);
+
   const selectHelpOption = useCallback(
     (optionId: DrFlitHelpOptionId) => {
-      // HU-G — artículo del módulo actual, si el manual lo tiene para el perfil.
-      const runtime = manualRef.current;
-      const contextArticle = runtime?.contextArticle?.(routeScopeRef.current) ?? null;
-      setState((prev) => applySelectHelpOption(prev, optionId, { contextArticle, manual: runtime }) ?? prev);
-      queueMicrotask(() => inputRef.current?.focus());
+      const apply = (runtime: DrFlitManualRuntime | null) => {
+        // HU-G — artículo del módulo actual, si el manual lo tiene para el perfil.
+        const contextArticle = runtime?.contextArticle?.(routeScopeRef.current) ?? null;
+        setState((prev) => applySelectHelpOption(prev, optionId, { contextArticle, manual: runtime, hasManual }) ?? prev);
+        queueMicrotask(() => inputRef.current?.focus());
+      };
+      // Soporte no usa el manual; las demás opciones esperan al manual si aún no llegó.
+      if (manualRef.current || optionId === "soporte" || !isManualPort(options.manual)) apply(manualRef.current);
+      else void ensureManual().then(apply);
     },
-    [],
+    [ensureManual, options.manual, hasManual],
   );
+
+  /** Opción «Normativa» del menú: del manual cargado o, mientras llega, de lo que el puerto declara. */
+  const menuNormativa =
+    manual?.normativa ?? (isManualPort(options.manual) ? (options.manual.menu?.normativa ?? null) : null);
 
   const selectCapability = useCallback(
     (capabilityId: string) => {
@@ -444,11 +470,12 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
           requireConsent: !hasConsent(prev),
           pendingCapability: prev.pendingCapability ? registry.get(prev.pendingCapability) : null,
           manual: manualRef.current,
+          hasManual,
           hasGestion,
         }),
       );
     },
-    [registry, hasGestion],
+    [registry, hasGestion, hasManual],
   );
 
   const endChat = useCallback(() => {
@@ -463,6 +490,8 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     capabilities,
     hasGestion,
     manual,
+    menuNormativa,
+    hasManual,
     registry,
     selectCapability,
     selectBranch,

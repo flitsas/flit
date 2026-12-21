@@ -12,13 +12,17 @@ import {
   isComposerEnabled,
   resetMessageIdSeq,
   type DrFlitChatState,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse } from "../dr-flit-chat-types";
-import {
-  clearDrFlitSession,
-  loadDrFlitSession,
-  saveDrFlitSession,
-} from "../dr-flit-session-store";
+  restoreChatState,
+} from "../conversation";
+import type { DrFlitChatResponse } from "../chat-types";
+import { clearDrFlitSession, readDrFlitSession, saveDrFlitSession } from "../session-store";
+import { fakeManualRuntime } from "./fixtures";
+
+const manual = fakeManualRuntime();
+const loadDrFlitSession = () => {
+  const raw = readDrFlitSession();
+  return raw ? { ...raw, state: restoreChatState(raw.state)! } : null;
+};
 
 /**
  * HU #12926 — texto libre al chat con LLM, respuesta con citas, degradado al buscador local, historial
@@ -35,7 +39,7 @@ function okResponse(overrides: Partial<DrFlitChatResponse> = {}): DrFlitChatResp
     intent: "duda",
     reply: "Abre **Trámites** y pulsa «Nuevo trámite».",
     citations: [
-      { slug: "1-gestor/2-crear-tramite", title: "Crear un trámite", href: "/manual/1-gestor/2-crear-tramite", sourceHref: null, primarySource: false },
+      { slug: "gestor/crear-tramite", title: "Crear un trámite", href: "/manual/gestor/crear-tramite", sourceHref: null, primarySource: false },
     ],
     suggestGestionIntent: null,
     usage: { messagesUsedToday: 3, dailyLimit: 30 },
@@ -68,14 +72,14 @@ describe("HU #12926 — chat con LLM", () => {
   });
 
   it("AC1 — respuesta ok de tipo duda: muestra el reply y tarjetas de cita con enlace al manual", () => {
-    const next = applyChatSuccess(sent(), okResponse());
+    const next = applyChatSuccess(sent(), okResponse(), { manual });
 
     expect(next.phase).toBe("showing_chat_reply");
     expect(next.isTyping).toBe(false);
     expect(next.messages.at(-1)).toMatchObject({ role: "bot", text: "Abre **Trámites** y pulsa «Nuevo trámite»." });
     expect(next.helpResults).toHaveLength(1);
-    expect(next.helpResults?.[0]).toMatchObject({ slug: "1-gestor/2-crear-tramite", href: "/manual/1-gestor/2-crear-tramite" });
-    // La tarjeta toma resumen y audiencia del catálogo local.
+    expect(next.helpResults?.[0]).toMatchObject({ slug: "gestor/crear-tramite", href: "/manual/gestor/crear-tramite" });
+    // La tarjeta toma resumen y audiencia del manual cargado.
     expect(next.helpResults?.[0]?.summary.length).toBeGreaterThan(0);
     expect(next.chatUsage).toEqual({ messagesUsedToday: 3, dailyLimit: 30 });
     expect(next.showBackToSearch).toBe(true);
@@ -127,13 +131,16 @@ describe("HU #12926 — chat con LLM", () => {
     const state: DrFlitChatState = { ...createInitialState("Ana"), phase: "awaiting_help_query", showSessionMenu: false };
 
     expect(applyUserText(state, "cómo creo un trámite", { chatEnabled: true }).phase).toBe("chat_loading");
-    expect(applyUserText(state, "cómo creo un trámite", { chatEnabled: false }).phase).toBe("showing_help");
+    expect(applyUserText(state, "cómo crear un trámite", { chatEnabled: false, manual }).phase).toBe("showing_help");
   });
 
   // ── AC2 — LLM caído ────────────────────────────────────────────────────────────────
 
   it("AC2 — degradado: responde el buscador local con nota de respuesta rápida", () => {
-    const next = applyChatDegraded(sent("cómo creo un trámite"), {}, { messagesUsedToday: 4, dailyLimit: 30 });
+    const next = applyChatDegraded(sent("cómo crear un trámite"), manual.search("cómo crear un trámite", 5), {
+      manual,
+      usage: { messagesUsedToday: 4, dailyLimit: 30 },
+    });
 
     expect(next.phase).toBe("showing_help");
     expect(next.isTyping).toBe(false);
@@ -144,7 +151,7 @@ describe("HU #12926 — chat con LLM", () => {
   });
 
   it("AC2 — degradado sin coincidencias: ofrece el Centro de Ayuda", () => {
-    const next = applyChatDegraded(sent("xyzzy qwerty"));
+    const next = applyChatDegraded(sent("xyzzy qwerty"), [], { manual });
 
     expect(next.helpResults).toEqual([]);
     expect(next.manualHomeHref).toBe("/manual");
