@@ -8,6 +8,7 @@ import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBounda
 import { useToast } from "@/components/admin/Toast";
 import { DocumentPreviewModal } from "@/components/shared/DocumentPreviewModal";
 import { AvisoDocumentoFinal } from "@/components/shared/AvisoDocumentoFinal";
+import { AvisoConsolidadoHistorico } from "@/components/shared/AvisoConsolidadoHistorico";
 import { AvisoMaestroRadicado } from "@/components/shared/AvisoMaestroRadicado";
 import { AvisoFalloRegeneracion } from "@/components/shared/AvisoFalloRegeneracion";
 import {
@@ -62,6 +63,11 @@ export interface OtDetalleDocumentosProps {
   /** Bug #14912 — radicado y placa del trámite: arman el nombre de respaldo del consolidado. */
   referenceNumber?: string | null;
   placa?: string | null;
+  /**
+   * HU #15125 — `true` cuando el consolidado maestro es histórico (devolución de estado aprobada).
+   * El archivo se conserva pero ya no es el documento vigente.
+   */
+  consolidadoMaestroHistorico?: boolean | null;
 }
 
 function formatSize(bytes: number): string {
@@ -133,6 +139,7 @@ export function OtDetalleDocumentos({
   consolidadoMaestro = null,
   referenceNumber = null,
   placa = null,
+  consolidadoMaestroHistorico = null,
 }: OtDetalleDocumentosProps) {
   const { show } = useToast();
   const [status, setStatus] = useState<UiStatus>("loading");
@@ -441,6 +448,8 @@ export function OtDetalleDocumentos({
       />
 
       <div className="space-y-3" data-testid="ot-detalle-documentos">
+        {/* HU #15125 — aviso de consolidado histórico: devolución de estado aprobada. */}
+        {consolidadoMaestroHistorico ? <AvisoConsolidadoHistorico /> : null}
         {/* HU #12799 (AC3) — aviso de fallo con la fecha del maestro que sí está disponible.
             «Reintentar» es la misma acción del contenedor: reconstruir (o, en read-only, volver a
             pedir la entrega, que regenera si la bandera sigue abajo). El rótulo de vigencia

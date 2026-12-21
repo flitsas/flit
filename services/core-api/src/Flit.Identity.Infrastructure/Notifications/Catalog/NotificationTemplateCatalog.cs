@@ -59,6 +59,9 @@ public static class NotificationTemplateCatalog
 
         // Épica #14775 (HU 2.2) — mismo literal que ProcedureMessageEmailComposer.TemplateId (a mano, regla AC3).
         public const string TramitesMuroMensaje = "tramites.muro-mensaje";
+
+        // HU #15122 — mismo literal que ReturnRequestNotificationEnqueuer.TemplateKey (a mano, regla AC3).
+        public const string DevolucionSolicitada = "tramites.devolucion-solicitada";
     }
 
     /// <summary>
@@ -151,6 +154,11 @@ public static class NotificationTemplateCatalog
             "Trámites: nuevo mensaje en muro OT - SuperAdmin",
             NotificationModule.Tramites,
             [NotificationTrigger.ProcedureMessagePublished]),
+        new NotificationTemplateDescriptor(
+            TemplateIds.DevolucionSolicitada,
+            "Devolución de estado solicitada",
+            NotificationModule.Tramites,
+            [NotificationTrigger.ReturnRequestSolicitada]),
     ];
 
     /// <summary>

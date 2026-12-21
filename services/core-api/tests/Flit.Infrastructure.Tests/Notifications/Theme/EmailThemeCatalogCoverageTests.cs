@@ -34,7 +34,11 @@ public sealed class EmailThemeCatalogCoverageTests
     /// compañía, así que nunca reciben el tema de marca blanca en producción. HU #15075: el aviso del muro
     /// (<c>tramites.muro-mensaje</c>) sale de aquí porque al lado gestor se envía con la marca de su empresa.
     /// </summary>
-    private static readonly HashSet<string> InstitucionalesSinMarca = [];
+    private static readonly HashSet<string> InstitucionalesSinMarca =
+    [
+        // HU #15122 — va al buzón de operaciones, no a un cliente de una compañía.
+        "tramites.devolucion-solicitada",
+    ];
 
     public static IEnumerable<object[]> BrandableTemplateIds() =>
         NotificationTemplateCatalog.All.Where(d => !InstitucionalesSinMarca.Contains(d.Id)).Select(d => new object[] { d.Id });

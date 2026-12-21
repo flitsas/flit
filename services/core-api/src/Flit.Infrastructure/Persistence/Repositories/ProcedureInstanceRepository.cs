@@ -2618,6 +2618,26 @@ internal sealed partial class ProcedureInstanceRepository(
     }
 
     /// <summary>
+    /// Las solicitudes guardadas antes de llevar las observaciones en el evento las leen de la fila.
+    /// </summary>
+    private static async Task CompletarNotasDeLaSolicitudAsync(
+        FlitDbContext db,
+        Guid procedureInstanceId,
+        List<StatusHistoryModificacionLectura.Fila> projected,
+        CancellationToken ct)
+    {
+        if (!projected.Exists(p => p.Tipo == "solicitud_operaciones_creada" && string.IsNullOrWhiteSpace(p.Nuevo)))
+            return;
+
+        var notas = await db.ProcedureReturnRequests.AsNoTracking()
+            .Where(r => r.ProcedureInstanceId == procedureInstanceId)
+            .Select(r => r.RequesterObservations)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        StatusHistoryModificacionLectura.CompletarObservacionesSolicitud(projected, notas);
+    }
+
+    /// <summary>
     /// HU #14173 — eventos dato_modificado de la instancia, más reciente primero, con nombre y
     /// compañía del actor resueltos igual que GetStatusHistoryPageAsync. Incluye filas de borrador.
     /// HU #14180 — proyecta además, una sola vez, los actos ya guardados (reasignación, reenvío,
@@ -2652,6 +2672,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila))
                 projected.Add(fila);
         }
+
+        await CompletarNotasDeLaSolicitudAsync(db, id, projected, ct).ConfigureAwait(false);
 
         var deduped = StatusHistoryModificacionLectura.Dedup(projected);
         var total = deduped.Count;

@@ -25,8 +25,10 @@ export interface TimelineTrackNode {
    * y anterior, cada uno con «Ver» cuando el panel recibe {@link TimelineTrackPanelProps.onVerDocumento}.
    */
   documento?: TimelineDocumento;
-  /** El hito vigente (p. ej. el último estado del trámite) se marca con la etiqueta "Vigente". */
+  /** El hito vigente (el último estado del trámite) se marca con la etiqueta "Vigente". */
   isActive?: boolean;
+  /** True cuando el nodo es un cambio de estado. El evento administrativo no lo es. */
+  esEstado?: boolean;
   /**
    * Epoch ms del hito, SOLO para que quien combine nodos de varias fuentes (estado + eventos) pueda
    * intercalarlos en orden cronológico real — ver `mergeTimelineNodesByTimestamp` en
