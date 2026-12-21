@@ -50,6 +50,15 @@ public sealed class RequireProductDrFlitTests
     }
 
     [Fact]
+    public async Task TokenOidcDeTramites_EnDrFlit_SigueExigiendoTramites()
+    {
+        var (status, reachedNext) = await RunAsync("/api/v1/dr-flit/chat", new Claim("product", "tramites"));
+
+        reachedNext.Should().BeFalse("el servidor OIDC emite el token de Trámites aunque esté apagado si hay roles de plataforma");
+        status.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
     public async Task TokenDeProducto_FueraDeDrFlit_SigueExigiendoTramites()
     {
         var (status, reachedNext) = await RunAsync("/api/v1/tramites/instances", new Claim("product", "comparendos"));

@@ -312,6 +312,16 @@ public sealed class DrFlitPorProductoHttpTests(PostgresDatabaseFixture fixture, 
     }
 
     [PostgresFact]
+    public async Task Admin_Get_NoSuperAdmin_403()
+    {
+        var cliente = Cliente(Mint(LegacyIssuer, "flit-api",
+            [new Claim("sub", Usuario.ToString()), new Claim("role", "AdminCompany"), new Claim("tenant_id", Tenant.ToString())]));
+
+        (await cliente.GetAsync($"{AdminRuta}/productos", Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await cliente.GetAsync(AdminRuta, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [PostgresFact]
     public async Task Admin_Put_ProductoDesconocido_404()
     {
         (await Put("caja", """{"uiEnabled":true,"rowVersion":null}""")).StatusCode.Should().Be(HttpStatusCode.NotFound);
