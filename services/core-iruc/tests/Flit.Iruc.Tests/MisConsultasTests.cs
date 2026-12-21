@@ -81,7 +81,7 @@ public sealed class MisConsultasTests : BaseConsulta
         var justo = await GuardarAsync(Ana, new string('x', 80));
 
         largo.Estado.Should().Be(EstadoOperacion.Invalido);
-        sinCampos.Errores["campos"].Should().Equal("Deje al menos una columna.");
+        sinCampos.Errores["campos"].Should().Equal("Deja al menos una columna.");
         justo.Estado.Should().Be(EstadoOperacion.Ok);
     }
 
@@ -96,7 +96,7 @@ public sealed class MisConsultasTests : BaseConsulta
         var renombrada = await ConAsync(h => h.ActualizarAsync(Ana, otra.Valor!.Id, Solicitud("Mensual"), Ct));
 
         repetida.Estado.Should().Be(EstadoOperacion.Conflicto);
-        repetida.Errores["nombre"].Should().Equal("Ya tiene una consulta con ese nombre.");
+        repetida.Errores["nombre"].Should().Equal("Ya tienes una consulta con ese nombre.");
         renombrada.Estado.Should().Be(EstadoOperacion.Conflicto);
         (await ListarAsync(Ana)).Valor!.Consultas.Where(c => c.Tipo == "Propia").Select(c => c.Nombre).Should().Equal("Mensual", "Semanal");
     }
@@ -129,7 +129,7 @@ public sealed class MisConsultasTests : BaseConsulta
         sistema.Should().OnlyContain(c => c.Tipo == "Sistema" && c.SoloLectura);
         editar.Estado.Should().Be(EstadoOperacion.Conflicto);
         borrar.Estado.Should().Be(EstadoOperacion.Conflicto);
-        borrar.Errores["id"].Single().Should().Contain("Guárdela como propia");
+        borrar.Errores["id"].Single().Should().Contain("Guárdala como propia");
         copia.Valor!.Tipo.Should().Be("Propia");
         copia.Valor.Filtros.Resultados.Should().Equal("Fallida");
     }

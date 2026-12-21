@@ -158,7 +158,9 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
   };
 
   const delSistema = elegida?.tipo === "Sistema";
-  const propia = elegida?.tipo === "Propia" && !elegida.soloLectura ? elegida : null;
+  // Lo que se refiere a la consulta abierta solo se ofrece si el combo la está mostrando.
+  const aLaVista = elegida?.tipo === tipo ? elegida : null;
+  const propia = aLaVista?.tipo === "Propia" && !aLaVista.soloLectura ? aLaVista : null;
   const titulo = dialogo?.modo === "renombrar" ? "Renombrar consulta" : delSistema ? "Guardar como propia" : "Guardar consulta";
   const ayuda =
     dialogo?.modo !== "guardar"
@@ -191,7 +193,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
               noResultsLabel={tipo === "Propia" ? "Aún no tienes consultas guardadas" : "Sin coincidencias"}
               disabled={lista === null}
               options={(lista ?? []).filter((c) => c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre }))}
-              value={elegida?.tipo === tipo ? elegida.id : ""}
+              value={aLaVista?.id ?? ""}
               onChange={(id) => {
                 const consulta = lista?.find((c) => c.id === id);
                 if (consulta) abrir(consulta);
@@ -248,7 +250,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
             {nota.texto}
           </p>
         ) : null}
-        {delSistema ? <p className="text-right text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p> : null}
+        {aLaVista?.tipo === "Sistema" ? <p className="text-right text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p> : null}
       </div>
 
       <Modal

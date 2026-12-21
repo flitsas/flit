@@ -133,9 +133,31 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
 
   it("un filtro mal escrito muestra el mensaje del servidor", async () => {
     const repo = repoDe();
-    repo.ejecutar.mockRejectedValueOnce(new ApiError(400, "x", undefined, { placas: ["Placa no válida: ZZ."] }));
+    repo.ejecutar.mockRejectedValueOnce(new ApiError(400, "x", undefined, { servicios: ["Servicio no válido."] }));
     montar({ repo });
-    expect(await screen.findByText("Placa no válida: ZZ.")).toBeInTheDocument();
+    expect(await screen.findByText("Servicio no válido.")).toBeInTheDocument();
+  });
+
+  it("Placa mal escrita: el error va en el campo, sin «Reintentar», y se quita al corregir", async () => {
+    const repo = montar();
+    await screen.findByText("2 consultas");
+    repo.ejecutar.mockRejectedValueOnce(new ApiError(400, "x", undefined, { placas: ["Estas placas no son válidas: zz."] }));
+    const campo = screen.getByLabelText("Placas");
+    fireEvent.change(campo, { target: { value: "zz" } });
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Estas placas no son válidas: zz.");
+    expect(campo).toHaveAttribute("aria-invalid", "true");
+    expect(campo).toHaveAccessibleDescription("Estas placas no son válidas: zz.");
+    expect(screen.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+    expect(screen.getByText("No hay consultas para mostrar")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Buscar en esta página")).not.toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: "AAA123" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(campo).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    expect(await screen.findByText("2 consultas")).toBeInTheDocument();
   });
 
   it("Cliente: no ve el filtro de empresa", async () => {
@@ -353,14 +375,24 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     expect(screen.queryByRole("option", { name: /Mis placas/ })).not.toBeInTheDocument();
   });
 
-  it("cambiar Sistema/Propia no suelta la consulta abierta", async () => {
-    await preparar();
+  it("en «Sistema» oculta lo de la propia abierta, sin soltarla", async () => {
+    const { guardadas } = await preparar();
     abrirConsulta("Propia", /Mis placas/);
     tipo("Sistema");
+    expect(screen.queryByRole("button", { name: /^Acciones de la consulta/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Programar envío" })).not.toBeInTheDocument();
+    guardar();
+    confirmar();
+    await screen.findByText("Cambios guardados.");
+    expect(guardadas.actualizar).toHaveBeenCalledWith("p1", expect.objectContaining({ nombre: "Mis placas" }));
+    expect(guardadas.crear).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: "Propia" })).toBeChecked();
+    tipo("Sistema");
+    tipo("Propia");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Mis placas");
     expect(screen.getByRole("button", { name: /^Acciones de la consulta Mis placas/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Programar envío" })).toBeInTheDocument();
-    tipo("Propia");
-    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Mis placas");
   });
 
   it("si no cargan las consultas guardadas, ofrece reintentar", async () => {

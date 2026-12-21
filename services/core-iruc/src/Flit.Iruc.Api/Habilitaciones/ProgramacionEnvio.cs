@@ -51,9 +51,9 @@ public static class ReglasEnvio
     public const int MaximoCorreos = 10;
     public const int AsuntoMaximo = 200;
     public const int DiaMesMaximo = 28;
-    public const string SinPara = "Escriba al menos un Para.";
-    public const string SinDia = "Elija al menos un día.";
-    public const string SistemaNoSeProgramaSinGuardar = "Para programar su envío, primero guárdela como propia.";
+    public const string SinPara = "Escribe al menos un Para.";
+    public const string SinDia = "Elige al menos un día.";
+    public const string SistemaNoSeProgramaSinGuardar = "Para programar su envío, primero guárdala como propia.";
 
     public static MensajeValido? Validar(SolicitudMensajeEnvio s, Dictionary<string, string[]> errores)
     {
@@ -73,7 +73,7 @@ public static class ReglasEnvio
     {
         ArgumentNullException.ThrowIfNull(errores);
         if (string.IsNullOrWhiteSpace(asunto) || asunto.Trim().Length > AsuntoMaximo || asunto.Any(char.IsControl))
-            errores["asunto"] = [$"Escriba el asunto en una sola línea (máximo {AsuntoMaximo} caracteres)."];
+            errores["asunto"] = [$"Escribe el asunto en una sola línea (máximo {AsuntoMaximo} caracteres)."];
         else if (VariablesConsulta.Desconocidas(asunto) is { Count: > 0 } da)
             errores["asunto"] = [Desconocida(da)];
         else if (VariablesConsulta.UsaTabla(asunto))
@@ -151,7 +151,7 @@ public sealed class ProgramacionEnvioHandler(
 
         return await programaciones.GuardarAsync(ct).ConfigureAwait(false)
             ? ResultadoOperacion<ProgramacionVista>.Ok(Vista(actual))
-            : ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.Conflicto, "programacion", "La programación cambió mientras guardaba. Intente de nuevo.");
+            : ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.Conflicto, "programacion", "La programación cambió mientras guardabas. Intenta de nuevo.");
     }
 
     /// <summary>Cómo queda el correo con los datos de hoy, sin guardar ni enviar nada.</summary>
@@ -183,7 +183,7 @@ public sealed class ProgramacionEnvioHandler(
             (null, ResultadoOperacion<T>.Falla(estado, campo, error));
 
         if (MisConsultasHandler.Dueno(quien) is not { } dueno)
-            return Mal(EstadoOperacion.Prohibido, "tenantId", "No tiene acceso a esa compañía.");
+            return Mal(EstadoOperacion.Prohibido, "tenantId", "No tienes acceso a esa compañía.");
         if (MisConsultasHandler.EsDelSistema(id))
             return Mal(EstadoOperacion.Conflicto, "id", ReglasEnvio.SistemaNoSeProgramaSinGuardar);
         var consulta = Guid.TryParse(id, out var guid)
@@ -217,11 +217,11 @@ public sealed class ProgramacionEnvioHandler(
         {
             diaMes = s.DiaMes;
             if (diaMes is null or < 1 or > ReglasEnvio.DiaMesMaximo)
-                errores["diaMes"] = [$"Elija un día del mes entre 1 y {ReglasEnvio.DiaMesMaximo}."];
+                errores["diaMes"] = [$"Elige un día del mes entre 1 y {ReglasEnvio.DiaMesMaximo}."];
         }
 
         if (!TimeOnly.TryParseExact(s.Hora?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var hora) || hora.Minute != 0)
-            errores["hora"] = ["Elija una hora en punto (HH:00)."];
+            errores["hora"] = ["Elige una hora en punto (HH:00)."];
         return (periodicidad ?? Periodicidad.Semanal, dias, diaMes, hora);
     }
 

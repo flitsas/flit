@@ -44,6 +44,19 @@ public static class CamposConsulta
     public const string Compania = "compania";
 
     public static readonly IReadOnlyList<string> Todos = [Fecha, Servicio, Resultado, QuienConsulto, Placa, Compania];
+
+    /// <summary>
+    /// «Compañía» es solo del Super Admin: a cualquier otro usuario se le quita, también de lo guardado antes o del sistema. Si
+    /// no le queda ningún campo, recibe todos los demás.
+    /// </summary>
+    public static IReadOnlyList<string> Visibles(IReadOnlyList<string> campos, bool veCompania)
+    {
+        ArgumentNullException.ThrowIfNull(campos);
+        if (veCompania)
+            return campos;
+        List<string> sinCompania = [.. campos.Where(c => c != Compania)];
+        return sinCompania.Count > 0 ? sinCompania : [.. Todos.Where(c => c != Compania)];
+    }
 }
 
 /// <summary>Filtros ya validados y normalizados, listos para la base de datos. <see cref="HastaExclusivo"/> no se incluye.</summary>
@@ -68,7 +81,7 @@ public static class ReglasConsulta
     public const int PlacasMaximas = 500;
     public const int LargoMaximoPlacas = 10_000;
     public const int ServiciosMaximos = 50;
-    public const string SinColumnas = "Deje al menos una columna.";
+    public const string SinColumnas = "Deja al menos una columna.";
 
     /// <summary>Colombia no tiene horario de verano: UTC-5 fijo.</summary>
     public static readonly TimeSpan ZonaColombia = TimeSpan.FromHours(-5);
@@ -93,7 +106,7 @@ public static class ReglasConsulta
         if (string.IsNullOrWhiteSpace(texto))
             return ([], null);
         if (texto.Length > LargoMaximoPlacas)
-            return ([], $"Escriba máximo {PlacasMaximas} placas.");
+            return ([], $"Escribe máximo {PlacasMaximas} placas.");
         var placas = new HashSet<string>(StringComparer.Ordinal);
         var malas = new List<string>();
         foreach (var parte in texto.Split(Separadores, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -106,7 +119,7 @@ public static class ReglasConsulta
 
         if (malas.Count > 0)
             return ([], $"Estas placas no son válidas: {string.Join(", ", malas.Take(5))}.");
-        return placas.Count > PlacasMaximas ? ([], $"Escriba máximo {PlacasMaximas} placas.") : ([.. placas], null);
+        return placas.Count > PlacasMaximas ? ([], $"Escribe máximo {PlacasMaximas} placas.") : ([.. placas], null);
     }
 
     public static (CriterioConsulta? Criterio, DateOnly? Desde, DateOnly? Hasta, string Campo, string? Error) Criterio(FiltrosConsulta f, DateTimeOffset ahora)
@@ -133,7 +146,7 @@ public static class ReglasConsulta
 
         var servicios = (f.Servicios ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(ServicioCatalogo.NormalizarCodigo).Distinct().ToList();
         if (servicios.Count > ServiciosMaximos)
-            return Mal("servicios", $"Elija máximo {ServiciosMaximos} servicios.");
+            return Mal("servicios", $"Elige máximo {ServiciosMaximos} servicios.");
 
         var resultados = new List<ResultadoConsumo>();
         foreach (var texto in f.Resultados ?? [])
@@ -180,11 +193,13 @@ public sealed class ConsultaPersonalizadaHandler(IConsumosRepositorio consumos, 
             ResultadoOperacion<ResultadoConsultaPersonalizada>.Falla(EstadoOperacion.Invalido, campo, error);
 
         if (!quien.EsSuperAdmin && quien.TenantId is null)
-            return ResultadoOperacion<ResultadoConsultaPersonalizada>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tiene acceso a esa compañía.");
+            return ResultadoOperacion<ResultadoConsultaPersonalizada>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tienes acceso a esa compañía.");
 
         var (campos, errorCampos) = ReglasConsulta.Campos(solicitud.Campos);
         if (errorCampos is not null)
             return Mal("campos", errorCampos);
+
+        campos = CamposConsulta.Visibles(campos, quien.EsSuperAdmin);
 
         var pagina = solicitud.Pagina ?? 1;
         var tamano = solicitud.Tamano ?? TamanoPorDefecto;

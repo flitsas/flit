@@ -39,6 +39,16 @@ public sealed record AlcanceEnvio(bool Global, Guid? Empresa)
             return filtros.TenantId is { } t && t != Guid.Empty ? t : null;
         return Empresa is { } e && e != Guid.Empty ? e : throw new InvalidOperationException("El envío no tiene compañía.");
     }
+
+    /// <summary>
+    /// Si el envío es de un Super Admin y por eso puede llevar «Compañía»: es global, la consulta guardada eligió esa compañía
+    /// (solo él puede guardarla) o la compañía no es la del dueño de la consulta. Un cliente no cumple ninguna.
+    /// </summary>
+    public bool EsDeSuperAdmin(Guid companiaDelDueno, FiltrosConsulta filtros)
+    {
+        ArgumentNullException.ThrowIfNull(filtros);
+        return Global || filtros.TenantId == Empresa || Empresa != companiaDelDueno;
+    }
 }
 
 /// <summary>Variables del correo de una consulta: <c>{{tabla}}</c> (solo en el cuerpo), <c>{{consulta}}</c>, <c>{{fecha}}</c>, <c>{{total}}</c>.</summary>
@@ -97,6 +107,7 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         var (criterio, _, _, _, error) = ReglasConsulta.Criterio(filtros, ahora);
         if (criterio is null || errorCampos is not null)
             throw new InvalidOperationException(error ?? errorCampos);
+        campos = CamposConsulta.Visibles(campos, alcance.EsDeSuperAdmin(consulta.TenantId, filtros));
 
         var (total, filas) = await consumos
             .BuscarAsync(alcance.Resolver(filtros), criterio, 0, ProgramacionConsulta.TopeFilas, ct).ConfigureAwait(false);
@@ -175,7 +186,7 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         if (total > filas.Count)
         {
             t.Append(FlitEmailLayout.Parrafo(
-                FlitEmailLayout.Enc($"Se muestran {filas.Count} de {total} filas. Entre a FLIT para ver el resto en Excel."), centrado: false));
+                FlitEmailLayout.Enc($"Se muestran {filas.Count} de {total} filas. Entra a FLIT para ver el resto en Excel."), centrado: false));
         }
 
         return t.ToString();

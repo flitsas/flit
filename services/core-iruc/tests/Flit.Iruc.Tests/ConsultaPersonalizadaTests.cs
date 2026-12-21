@@ -139,7 +139,27 @@ public sealed class ConsultaPersonalizadaTests : BaseConsulta
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
         r.Valor!.Total.Should().Be(1);
-        Columna(r.Valor, "compania").Should().Equal("Cliente Dos SAS");
+        Columna(r.Valor, "placa").Should().Equal("AAA123");
+        r.Valor.Filas[0].Should().NotContainKey("compania");
+    }
+
+    [Fact]
+    public async Task Compania_SoloLaRecibeElSuperAdmin_YElClienteSoloConEseCampoVeLosDemas()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await SembrarAsync();
+        string[] sinCompania = [.. Todos.Where(c => c != "compania")];
+
+        var cliente = await BuscarAsync(Cliente(Semilla.ClienteB), campos: ["placa", "compania"]);
+        var soloCompania = await BuscarAsync(Cliente(Semilla.ClienteB), campos: ["compania"]);
+        var super = await BuscarAsync(SuperAdmin(), new FiltrosConsulta { TenantId = Semilla.ClienteB }, ["compania"]);
+
+        cliente.Valor!.Campos.Should().Equal("placa");
+        cliente.Valor.Filas[0].Should().NotContainKey("compania");
+        soloCompania.Valor!.Campos.Should().Equal(sinCompania);
+        soloCompania.Valor.Filas[0].Keys.Should().BeEquivalentTo(sinCompania.Append("id"));
+        super.Valor!.Campos.Should().Equal("compania");
+        Columna(super.Valor, "compania").Should().Equal("Cliente Dos SAS");
     }
 
     [Fact]
@@ -198,13 +218,13 @@ public sealed class ConsultaPersonalizadaTests : BaseConsulta
     }
 
     [Fact]
-    public async Task SinCampos_DejeAlMenosUnaColumna()
+    public async Task SinCampos_DejaAlMenosUnaColumna()
     {
         var r = await new ConsultaPersonalizadaHandler(null!, Reloj).EjecutarAsync(
             Cliente(Semilla.ClienteA), new SolicitudConsultaPersonalizada { Campos = [] }, Ct);
 
         r.Estado.Should().Be(EstadoOperacion.Invalido);
-        r.Errores["campos"].Should().Equal("Deje al menos una columna.");
+        r.Errores["campos"].Should().Equal("Deja al menos una columna.");
     }
 
     [Theory]

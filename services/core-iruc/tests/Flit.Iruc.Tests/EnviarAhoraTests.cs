@@ -79,7 +79,7 @@ public sealed class EnviarAhoraTests : BaseEnvios
         var r = await EnviarAsync(Ana, id, Mensaje() with { Para = null });
 
         r.Resultado!.Estado.Should().Be(EstadoOperacion.Invalido);
-        r.Resultado.Errores["para"].Should().Equal("Escriba al menos un Para.");
+        r.Resultado.Errores["para"].Should().Equal("Escribe al menos un Para.");
         _emisor.Enviados.Should().BeEmpty();
     }
 

@@ -48,7 +48,7 @@ public sealed class EnviarAhoraHandler(
 {
     public const string Plantilla = "iruc.consulta-ahora";
     public const string SinFilas = "No hay filas. El correo no sale.";
-    public const string DemasiadosEnvios = "Ha hecho demasiados envíos en un minuto. Espere un momento e intente de nuevo.";
+    public const string DemasiadosEnvios = "Has hecho demasiados envíos en un minuto. Espera un momento e intenta de nuevo.";
 
     public async Task<RespuestaEnviarAhora> EjecutarAsync(Alcance quien, string id, SolicitudMensajeEnvio solicitud, CancellationToken ct)
     {

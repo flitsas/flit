@@ -80,13 +80,18 @@ function textoBusqueda(fila: FilaPersonalizada, campos: readonly Campo[]): strin
   return campos.map((c) => (c === "fecha" && fila.fecha ? formatearFechaHora(fila.fecha) : (fila[c] ?? ""))).join(" ").toLocaleLowerCase("es");
 }
 
-/** Mensaje del servidor para un filtro mal escrito (ValidationProblem); si no hay, el genérico. */
-function mensajeDeError(error: unknown): string {
+/**
+ * Mensaje del servidor para un filtro mal escrito (ValidationProblem); si no hay, el genérico. Las placas mal escritas
+ * van aparte: se corrigen en su campo, reintentar no sirve.
+ */
+function leerError(error: unknown): { error: string; errorPlacas: string } {
   if (error instanceof ApiError && error.status === 400) {
+    const placas = error.errores?.placas?.[0];
+    if (placas) return { error: "", errorPlacas: placas };
     const primero = Object.values(error.errores ?? {})[0]?.[0];
-    if (primero) return primero;
+    if (primero) return { error: primero, errorPlacas: "" };
   }
-  return "No se pudo ejecutar la consulta.";
+  return { error: "No se pudo ejecutar la consulta.", errorPlacas: "" };
 }
 
 export interface ConsultaPersonalizadaProps {
@@ -132,7 +137,7 @@ function Pantalla({
   const avisar = useToast().show;
   const [servicios, setServicios] = useState<{ value: string; label: string }[]>([]);
   const [companias, setCompanias] = useState<{ value: string; label: string }[]>([]);
-  const [datos, setDatos] = useState<{ clave: string; respuesta: RespuestaPersonalizada | null; error: string } | null>(null);
+  const [datos, setDatos] = useState<{ clave: string; respuesta: RespuestaPersonalizada | null; error: string; errorPlacas: string } | null>(null);
   const [intento, setIntento] = useState(0);
   const pg = usePaginacion("iruc.consulta-personalizada");
   const { page, pageSize } = pg;
@@ -166,8 +171,8 @@ function Pantalla({
     // Se piden todos los campos para que marcar o desmarcar redibuje la tabla al instante, sin otra consulta.
     repo
       .ejecutar({ filtros: filtrosParaApi(aplicados, superAdmin), campos: disponibles, pagina: page, tamano: pageSize })
-      .then((respuesta) => vigente && setDatos({ clave, respuesta, error: "" }))
-      .catch((e: unknown) => vigente && setDatos({ clave, respuesta: null, error: mensajeDeError(e) }));
+      .then((respuesta) => vigente && setDatos({ clave, respuesta, error: "", errorPlacas: "" }))
+      .catch((e: unknown) => vigente && setDatos({ clave, respuesta: null, ...leerError(e) }));
     return () => {
       vigente = false;
     };
@@ -176,6 +181,9 @@ function Pantalla({
   const actual = datos?.clave === clave ? datos : null;
   const respuesta = actual?.respuesta ?? null;
   const total = respuesta?.total ?? 0;
+  const errorPlacas = actual?.errorPlacas ?? "";
+  // Junto al campo deja de verse al corregir lo escrito.
+  const placasInvalidas = errorPlacas !== "" && borrador.placas === aplicados.placas;
   const texto = busqueda.trim().toLocaleLowerCase("es");
   const filas = (respuesta?.filas ?? []).filter((f) => !texto || textoBusqueda(f, campos).includes(texto));
   const rangoInvalido = borrador.periodo === "propio" && borrador.desde !== "" && borrador.hasta !== "" && borrador.desde > borrador.hasta;
@@ -250,7 +258,7 @@ function Pantalla({
         envios={envios}
         resumen={
           <>
-            {sinResultados ? null : <BuscadorTabla etiqueta="Buscar en esta página" valor={busqueda} onCambio={setBusqueda} />}
+            {sinResultados || errorPlacas ? null : <BuscadorTabla etiqueta="Buscar en esta página" valor={busqueda} onCambio={setBusqueda} />}
             <p role="status" className="text-sm text-[color:var(--di-text-secondary)]">
               {respuesta ? `${formatearNumero(total)} ${total === 1 ? "consulta" : "consultas"}` : ""}
             </p>
@@ -355,8 +363,15 @@ function Pantalla({
                 value={borrador.placas}
                 maxLength={10000}
                 placeholder="Una o varias, separadas por coma o espacio"
+                aria-invalid={placasInvalidas || undefined}
+                aria-describedby={placasInvalidas ? `${base}-placas-error` : undefined}
                 onChange={(e) => cambiar({ placas: e.target.value })}
               />
+              {placasInvalidas ? (
+                <p id={`${base}-placas-error`} role="alert" className="text-sm font-semibold text-[color:var(--kit-rojo)]">
+                  {errorPlacas}
+                </p>
+              ) : null}
             </div>
             {chips.length ? (
               <div role="group" aria-label="Filtros de la consulta guardada" className="flex flex-wrap gap-2">
@@ -381,6 +396,8 @@ function Pantalla({
 
       {!actual ? (
         <VehicleLoader label="Consultando…" />
+      ) : errorPlacas ? (
+        <EstadoVacio titulo="No hay consultas para mostrar" mensaje="Corrige las placas y pulsa «Buscar»." />
       ) : (
         <UiStateBoundary status={respuesta ? "ready" : "error"} errorMessage={actual.error} onRetry={reintentar}>
           {total === 0 ? (

@@ -61,8 +61,8 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
     public const int NombreMaximo = 80;
     public const string TipoPropia = "Propia";
     public const string SinNombre = "Escribe un nombre.";
-    public const string NombreRepetido = "Ya tiene una consulta con ese nombre.";
-    public const string SistemaSoloLectura = "Las consultas del sistema son de solo lectura. Guárdela como propia.";
+    public const string NombreRepetido = "Ya tienes una consulta con ese nombre.";
+    public const string SistemaSoloLectura = "Las consultas del sistema son de solo lectura. Guárdala como propia.";
 
     /// <summary>Compañía de las consultas de un Super Admin cuyo token no trae compañía.</summary>
     public static readonly Guid CompaniaPlataforma = Guid.Parse("f1170000-0000-4000-8000-000000000001");
@@ -142,7 +142,7 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
     private static ResultadoOperacion<T> Ok<T>(T valor) => ResultadoOperacion<T>.Ok(valor);
 
     private static ResultadoOperacion<T> SinAcceso<T>() =>
-        ResultadoOperacion<T>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tiene acceso a esa compañía.");
+        ResultadoOperacion<T>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tienes acceso a esa compañía.");
 
     private static ResultadoOperacion<T> NoExiste<T>() =>
         ResultadoOperacion<T>.Falla(EstadoOperacion.NoEncontrado, "id", "La consulta no existe.");

@@ -28,7 +28,7 @@ public sealed class ProgramacionEnvioTests : BaseEnvios
         var r = await GuardarAsync(Ana, id, Semanal() with { Para = [], Cc = ["copia@cliente.test"] });
 
         r.Estado.Should().Be(EstadoOperacion.Invalido);
-        r.Errores["para"].Should().Equal("Escriba al menos un Para.");
+        r.Errores["para"].Should().Equal("Escribe al menos un Para.");
         (await ProgramacionesAsync()).Should().BeEmpty();
     }
 
@@ -39,7 +39,7 @@ public sealed class ProgramacionEnvioTests : BaseEnvios
 
         var r = await GuardarAsync(Ana, id, Semanal() with { DiasSemana = [] });
 
-        r.Errores["diasSemana"].Should().Equal("Elija al menos un día.");
+        r.Errores["diasSemana"].Should().Equal("Elige al menos un día.");
         (await ProgramacionesAsync()).Should().BeEmpty();
     }
 
@@ -105,7 +105,7 @@ public sealed class ProgramacionEnvioTests : BaseEnvios
         var r = await GuardarAsync(Ana, "sistema-todas", Semanal());
 
         r.Estado.Should().Be(EstadoOperacion.Conflicto);
-        r.Errores["id"].Should().Equal("Para programar su envío, primero guárdela como propia.");
+        r.Errores["id"].Should().Equal("Para programar su envío, primero guárdala como propia.");
     }
 
     [Fact]
@@ -210,6 +210,48 @@ public sealed class ProgramacionEnvioTests : BaseEnvios
         r.Valor.Html.Should().NotContain("<script>").And.NotContain("<img src=x>").And.Contain("&lt;script&gt;a&lt;/script&gt;<br/>fin ");
         r.Valor.Html.Should().Contain(PlacaA).And.NotContain(PlacaB).And.NotContain("Compa&#241;&#237;a</th>");
         r.Valor.Html.Split("<th ").Length.Should().Be(2, "una sola tabla con una columna");
+    }
+
+    [Fact]
+    public async Task Correo_Compania_SoloParaElSuperAdmin_EnVistaPreviaYProgramado()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await SembrarConsumosAsync();
+        var deAna = await GuardarConsultaAsync(Ana, "Solo compañía", campos: "compania");
+        var deSuper = await GuardarConsultaAsync(SuperAdmin(), "Alba", new FiltrosConsulta { TenantId = Semilla.ClienteB, Periodo = "todo" });
+        var deTodas = await GuardarConsultaAsync(SuperAdmin(), "Todas");
+        const string encabezado = "Compa&#241;&#237;a</th>";
+
+        foreach (var (quien, id, lleva) in new[] { (Ana, deAna, false), (SuperAdmin(), deSuper, true), (SuperAdmin(), deTodas, true) })
+        {
+            var previa = await ProgramandoAsync(h => h.VistaPreviaAsync(quien, id.ToString(),
+                new SolicitudVistaPrevia { Asunto = "a", Cuerpo = "{{tabla}}" }, Ct));
+            await GuardarAsync(quien, id.ToString(), Semanal());
+
+            var programacion = (await ProgramacionesAsync()).Single(p => p.ConsultaId == id);
+            await using var db = NuevoContexto();
+            var consulta = await db.ConsultasGuardadas.FindAsync([id], Ct);
+            var programado = await Armador(db).ArmarAsync(consulta!, AlcanceEnvio.De(programacion), "a", "{{tabla}}", Ct);
+
+            foreach (var html in new[] { previa.Valor!.Html, programado.Html })
+            {
+                html.Contains(encabezado, StringComparison.Ordinal).Should().Be(lleva);
+                html.Split("<th ").Length.Should().BeGreaterThan(1);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public void EsDeSuperAdmin_SegunElAlcanceGuardado(bool global, bool eligioCompania, bool compañiaAjena, bool esperado)
+    {
+        var alcance = global ? new AlcanceEnvio(true, null) : new AlcanceEnvio(false, compañiaAjena ? Semilla.ClienteB : Semilla.ClienteA);
+        var filtros = new FiltrosConsulta { TenantId = eligioCompania ? Semilla.ClienteA : null };
+
+        alcance.EsDeSuperAdmin(Semilla.ClienteA, filtros).Should().Be(esperado);
     }
 
     [Fact]

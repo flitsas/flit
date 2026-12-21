@@ -86,7 +86,7 @@ public sealed class DespachadorEnviosTests : BaseEnvios
         correo.Para.Should().Equal("gerencia@cliente.test");
         correo.Cc.Should().Equal("conta@cliente.test");
         correo.Asunto.Should().Be("Reporte Mis placas");
-        correo.Html.Should().Contain("Placa</th>").And.Contain("Compa&#241;&#237;a</th>").And.NotContain("Servicio</th>").And.Contain(PlacaA);
+        correo.Html.Should().Contain("Placa</th>").And.NotContain("Compa&#241;&#237;a</th>").And.NotContain("Servicio</th>").And.Contain(PlacaA);
         var p = (await ProgramacionesAsync()).Single();
         p.ProximaEjecucion.Should().Be(Lunes.AddDays(7));
         p.UltimoEnvio.Should().Be(Lunes);
