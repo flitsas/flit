@@ -12,6 +12,7 @@ import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
+import { BuscadorTabla } from "./BuscadorTabla";
 import { MisConsultas } from "./MisConsultas";
 import { ToastProvider, useToast } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
@@ -55,13 +56,15 @@ const OPCIONES_PERIODO = [
 ];
 
 const TONO: Record<Resultado, StatusTone> = { Exitosa: "success", Fallida: "danger" };
-const OPCIONES_CAMPOS = CAMPOS.map((c) => ({ clave: c, texto: TEXTO_CAMPO[c] }));
+// Para un cliente la compañía siempre es la propia: no se ofrece (igual que en «Reporte detallado»).
+const CAMPOS_CLIENTE: readonly Campo[] = CAMPOS.filter((c) => c !== "compania");
 const GRUPOS_CAMPOS = [
   { titulo: "La consulta", claves: ["fecha", "servicio", "resultado"] },
   { titulo: "Quién y qué", claves: ["quienConsulto", "placa", "compania"] },
 ];
 const ATAJOS_CAMPOS = [
   { texto: "Básica", claves: GRUPOS_CAMPOS[0].claves },
+  // El selector descarta los campos que no se ofrecen a quien lo usa.
   { texto: "Completa", claves: CAMPOS },
 ];
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
@@ -119,7 +122,8 @@ function Pantalla({
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   // Los datos elegidos se recuerdan por usuario en este navegador (HU #15190).
-  const columnasElegidas = useColumnasVisibles("consulta-personalizada", CAMPOS);
+  const disponibles = superAdmin ? CAMPOS : CAMPOS_CLIENTE;
+  const columnasElegidas = useColumnasVisibles("consulta-personalizada", disponibles);
   const campos = columnasElegidas.visibles as Campo[];
   const setCampos = columnasElegidas.setVisibles;
   const [busqueda, setBusqueda] = useState("");
@@ -161,13 +165,13 @@ function Pantalla({
     let vigente = true;
     // Se piden todos los campos para que marcar o desmarcar redibuje la tabla al instante, sin otra consulta.
     repo
-      .ejecutar({ filtros: filtrosParaApi(aplicados, superAdmin), campos: CAMPOS, pagina: page, tamano: pageSize })
+      .ejecutar({ filtros: filtrosParaApi(aplicados, superAdmin), campos: disponibles, pagina: page, tamano: pageSize })
       .then((respuesta) => vigente && setDatos({ clave, respuesta, error: "" }))
       .catch((e: unknown) => vigente && setDatos({ clave, respuesta: null, error: mensajeDeError(e) }));
     return () => {
       vigente = false;
     };
-  }, [repo, superAdmin, aplicados, page, pageSize, clave]);
+  }, [repo, superAdmin, disponibles, aplicados, page, pageSize, clave]);
 
   const actual = datos?.clave === clave ? datos : null;
   const respuesta = actual?.respuesta ?? null;
@@ -191,7 +195,9 @@ function Pantalla({
   const abrirGuardada = (consulta: ConsultaGuardada) => {
     const filtros = filtrosDesdeApi(consulta.filtros);
     setBorrador(filtros);
-    setCampos(CAMPOS.filter((c) => consulta.campos.includes(c)));
+    // Una consulta guardada puede traer campos que aquí no se ofrecen; si no queda ninguno, se ven todos.
+    const marcados = disponibles.filter((c) => consulta.campos.includes(c));
+    setCampos(marcados.length ? marcados : disponibles);
     aplicar(filtros);
   };
   const limpiar = () => {
@@ -232,11 +238,7 @@ function Pantalla({
   const sinResultados = respuesta !== null && total === 0;
 
   return (
-    <section aria-labelledby={`${base}-titulo`} className="flex flex-col gap-4">
-      <h2 id={`${base}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
-        Consultas
-      </h2>
-
+    <section aria-label="Consultas" className="flex flex-col gap-4">
       <MisConsultas
         repo={guardadas}
         actual={{ filtros: filtrosParaApi(borrador, superAdmin), campos }}
@@ -248,32 +250,19 @@ function Pantalla({
         envios={envios}
         resumen={
           <>
-            <p role="status" className="py-2 text-sm font-semibold text-[color:var(--di-text-primary)]">
-              {respuesta ? `${total === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(total)} consultas`}.` : ""}
+            {sinResultados ? null : <BuscadorTabla etiqueta="Buscar en esta página" valor={busqueda} onCambio={setBusqueda} />}
+            <p role="status" className="text-sm text-[color:var(--di-text-secondary)]">
+              {respuesta ? `${formatearNumero(total)} ${total === 1 ? "consulta" : "consultas"}` : ""}
             </p>
-            {sinResultados ? null : (
-              <div className="flex min-w-[16rem] flex-col gap-1">
-                <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
-                  Buscar en esta página
-                </label>
-                <input
-                  id={`${base}-buscar`}
-                  type="search"
-                  className={WIZARD_INPUT}
-                  value={busqueda}
-                  maxLength={100}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                />
-              </div>
-            )}
           </>
         }
+        nota={texto && !sinResultados ? { id: `${base}-excel`, texto: "El Excel trae todas las consultas del filtro." } : undefined}
         herramientas={
           <>
             <SelectorColumnas
               etiqueta="Datos a incluir"
               contador
-              columnas={OPCIONES_CAMPOS}
+              columnas={disponibles.map((c) => ({ clave: c, texto: TEXTO_CAMPO[c] }))}
               visibles={campos}
               onCambio={setCampos}
               grupos={GRUPOS_CAMPOS}
@@ -281,7 +270,12 @@ function Pantalla({
               nota="Lo que marques es lo que verás en la tabla y en el Excel."
             />
             {/* Sin filas sigue visible: al pulsarlo avisa «No hay filas para exportar.» (HU #15169). */}
-            <Button variant="secondary" onClick={() => void descargarExcel()} disabled={!respuesta || exportando}>
+            <Button
+              variant="secondary"
+              onClick={() => void descargarExcel()}
+              disabled={!respuesta || exportando}
+              aria-describedby={texto && !sinResultados ? `${base}-excel` : undefined}
+            >
               Descargar Excel
             </Button>
           </>

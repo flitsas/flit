@@ -33,6 +33,7 @@ const PESTANAS = [
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 const TITULO = "text-base font-bold text-[color:var(--di-text-primary)]";
 const AYUDA = "text-sm text-[color:var(--di-text-secondary)]";
+const PERIODO = "text-sm font-semibold text-[color:var(--di-text-primary)]";
 
 /**
  * Columnas de cada gráfica que la persona puede mostrar u ocultar. El nombre (servicio o compañía) es la fila misma y
@@ -45,6 +46,9 @@ const OPCIONES_TOTALES = [
   { clave: "ingreso", texto: "Ingreso" },
 ];
 const OPCION_MARGEN = { clave: "margen", texto: "Margen" };
+
+/** Resumen y Por compañía piden /reportes sin fechas: el servidor entrega los últimos 30 días y hay que decirlo. */
+const PERIODO_REPORTE = "Últimos 30 días";
 
 /** Mismo Excel del reporte detallado, con las columnas visibles de la gráfica. */
 function descargarExcel<T>(archivo: string, hoja: string, columnas: readonly ColumnaCsv<T>[], filas: readonly T[]) {
@@ -120,6 +124,11 @@ export function ReportesIruc({
   }, [repo, alcance, clave]);
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), []);
+  // Al entrar a Resumen o Por compañía se piden los datos otra vez: pudo haber consultas desde la última lectura.
+  const cambiarPestana = (id: string) => {
+    if (id !== pestana && (id === "resumen" || id === "companias")) reintentar();
+    setPestana(id);
+  };
   const actual = datos?.clave === clave ? datos : null;
   const resumen = actual?.resumen ?? null;
   const status: UiStatus = !actual ? "loading" : resumen === null ? "error" : "ready";
@@ -144,9 +153,10 @@ export function ReportesIruc({
     return (
       <UiStateBoundary status={status} errorMessage="No se pudo cargar el reporte." onRetry={reintentar}>
         {vacio || resumen === null ? (
-          <EstadoVacio titulo="Todavía no hay consultas en el reporte" mensaje="Cuando las compañías hagan consultas, aquí verás cuántas se hicieron, cuánto se cobró y qué servicios se usan." />
+          <EstadoVacio titulo="No hay consultas en los últimos 30 días" mensaje="Cuando las compañías hagan consultas, aquí verás cuántas se hicieron, cuánto se cobró y qué servicios se usan." />
         ) : pestana === "resumen" ? (
           <div className="flex flex-col gap-4">
+            <p className={PERIODO}>{PERIODO_REPORTE}</p>
             <p className={AYUDA}>
               Cada consulta cuenta una vez, sea exitosa o fallida. El ingreso es lo que pagan las compañías
               {conMargen ? " y el margen es ese ingreso menos lo que cobra el proveedor." : "."}
@@ -182,7 +192,7 @@ export function ReportesIruc({
                 testId="barras-servicio"
               />
               <div className="flex justify-end">
-                <Button variant="secondary" onClick={() => descargarExcel("reporte-servicios", "Por servicio", columnasServicio(colServicios.visibles), resumen.servicios)}>
+                <Button variant="secondary" onClick={() => descargarExcel("reporte-servicios-ultimos-30-dias", "Por servicio", columnasServicio(colServicios.visibles), resumen.servicios)}>
                   Descargar Excel
                 </Button>
               </div>
@@ -193,6 +203,7 @@ export function ReportesIruc({
             <h2 id="titulo-por-compania" className={TITULO}>
               ¿Cuánto consume cada compañía?
             </h2>
+            <p className={PERIODO}>{PERIODO_REPORTE}</p>
             <p className={AYUDA}>
               Cada barra es una compañía. El número muestra sus consultas y el porcentaje del total. Para ver el cupo que le queda, revisa Clientes habilitados.
             </p>
@@ -212,7 +223,7 @@ export function ReportesIruc({
             <div className="flex justify-end">
               <Button
                 variant="secondary"
-                onClick={() => descargarExcel("reporte-companias", "Por compañía", columnasCompania(colCompanias.visibles), resumen.companias)}
+                onClick={() => descargarExcel("reporte-companias-ultimos-30-dias", "Por compañía", columnasCompania(colCompanias.visibles), resumen.companias)}
               >
                 Descargar Excel
               </Button>
@@ -234,7 +245,7 @@ export function ReportesIruc({
         icono="reportes"
       />
 
-      <ReportesTabBar tabs={PESTANAS} activeId={pestana} onChange={setPestana} ariaLabel="Secciones del reporte" />
+      <ReportesTabBar tabs={PESTANAS} activeId={pestana} onChange={cambiarPestana} ariaLabel="Secciones del reporte" />
 
       {contenido()}
     </section>

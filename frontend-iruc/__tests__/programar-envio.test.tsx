@@ -72,7 +72,7 @@ async function montar(envios = enviosDe(), superAdmin = false) {
       guardadas={{ listar: async () => [SISTEMA, PROPIA], crear: vi.fn(), actualizar: vi.fn(), borrar: vi.fn() }}
     />,
   );
-  await screen.findByText("Salieron 0 consultas.");
+  await screen.findByText("0 consultas");
   return envios;
 }
 

@@ -100,20 +100,22 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
   it("Resultado: muestra el cargador de FLIT y luego la tabla con cuántas consultas salieron", async () => {
     const repo = montar();
     expect(screen.getByRole("status", { name: "Consultando…" })).toBeInTheDocument();
-    expect(await screen.findByText("Salieron 2 consultas.")).toBeInTheDocument();
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Compañía"]);
+    expect(await screen.findByText("2 consultas")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Consultas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Consultas" })).toBeInTheDocument();
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa"]);
 
     elegir("Servicio", "Consulta de placa");
     elegir("Periodo", "Últimos 7 días");
     fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     expect(repo.ejecutar).toHaveBeenLastCalledWith(expect.objectContaining({ filtros: { periodo: "7dias", servicios: ["PLACA"] }, pagina: 1, tamano: 10 }));
   });
 
   it("Sin filas: la tabla lo dice con un estado vacío claro", async () => {
     montar({ repo: repoDe([]) });
     expect(await screen.findByText("No hay consultas para mostrar")).toBeInTheDocument();
-    expect(screen.getByText("Salieron 0 consultas.")).toBeInTheDocument();
+    expect(screen.getByText("0 consultas")).toBeInTheDocument();
     expect(screen.queryByLabelText("Buscar en esta página")).not.toBeInTheDocument();
     for (const n of [/Datos a incluir/, "Descargar Excel", "Guardar consulta"]) expect(screen.getByRole("button", { name: n })).toBeInTheDocument();
   });
@@ -125,7 +127,7 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
     fireEvent.change(screen.getByLabelText("Placas"), { target: { value: "AAA123" } });
     expect(await screen.findByText("No se pudo ejecutar la consulta.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
-    expect(await screen.findByText("Salieron 2 consultas.")).toBeInTheDocument();
+    expect(await screen.findByText("2 consultas")).toBeInTheDocument();
     expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
   });
 
@@ -138,23 +140,31 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
 
   it("Cliente: no ve el filtro de empresa", async () => {
     montar();
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     expect(screen.queryByRole("combobox", { name: "Empresa" })).not.toBeInTheDocument();
   });
 
   it("Super Admin: filtra por empresa", async () => {
     const repo = montar({ superAdmin: true });
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     elegir("Empresa", "Empresa Demo");
     fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros.tenantId).toBe("t1");
+  });
+
+  it("con texto en el buscador aclara que el Excel trae todo el filtro", async () => {
+    montar();
+    await screen.findByText("2 consultas");
+    expect(screen.queryByText("El Excel trae todas las consultas del filtro.")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar en esta página"), { target: { value: "aaa" } });
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toHaveAccessibleDescription("El Excel trae todas las consultas del filtro.");
   });
 
   it("pagina en el servidor y busca solo en la página", async () => {
     const muchas = Array.from({ length: 14 }, (_, i) => ({ ...FILAS[0], id: `x${i}`, placa: `ABC${100 + i}` }));
     montar({ repo: repoDe(muchas) });
-    await screen.findByText("Salieron 14 consultas.");
+    await screen.findByText("14 consultas");
     fireEvent.change(screen.getByLabelText("Buscar en esta página"), { target: { value: "abc103" } });
     expect(within(screen.getByRole("table")).getByText("ABC103")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).queryByText("ABC104")).not.toBeInTheDocument();
@@ -162,7 +172,7 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
 });
 
 describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
-  const COMPLETA = ["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Compañía"];
+  const COMPLETA = ["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa"];
   async function abrir() {
     const repo = montar();
     await screen.findByRole("table");
@@ -173,15 +183,15 @@ describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
   it("ofrece los campos en dos grupos y dice cuántos van", async () => {
     const { panel } = await abrir();
     expect(within(within(panel).getByRole("group", { name: "La consulta" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(within(within(panel).getByRole("group", { name: "Quién y qué" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 6)" })).toBeInTheDocument();
+    expect(within(within(panel).getByRole("group", { name: "Quién y qué" })).getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 5)" })).toBeInTheDocument();
   });
 
   it("Desmarcar y marcar Placa: la tabla cambia al instante, sin volver a consultar", async () => {
     const { repo, panel } = await abrir();
     fireEvent.click(within(panel).getByLabelText("Placa"));
     expect(encabezados()).not.toContain("Placa");
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (4 de 5)" })).toBeInTheDocument();
     fireEvent.click(within(panel).getByLabelText("Placa"));
     expect(encabezados()).toEqual(COMPLETA);
     expect(repo.ejecutar).toHaveBeenCalledTimes(1);
@@ -211,16 +221,16 @@ describe("Consulta personalizada: datos recordados (HU #15167)", () => {
   it("al volver a entrar conserva lo marcado", async () => {
     olvidarColumnasEnMemoria();
     const primera = render(<ConsultaPersonalizada repo={repoDe()} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} />);
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Placa" }));
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (4 de 5)" })).toBeInTheDocument();
     primera.unmount();
 
     montar();
-    await screen.findByText("Salieron 2 consultas.");
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Compañía"]);
+    await screen.findByText("2 consultas");
+    expect(screen.getByRole("button", { name: "Datos a incluir (4 de 5)" })).toBeInTheDocument();
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó"]);
   });
 });
 
@@ -259,7 +269,7 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     expect(guardadas.crear).toHaveBeenCalledWith({
       nombre: "Fallidas de Alba",
       filtros: { periodo: "todo", placas: "AAA123" },
-      campos: ["fecha", "servicio", "resultado", "quienConsulto", "placa", "compania"],
+      campos: ["fecha", "servicio", "resultado", "quienConsulto", "placa"],
     });
     expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Fallidas de Alba");
     expect(screen.getByRole("radio", { name: "Propia" })).toBeChecked();
@@ -288,7 +298,7 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     abrirConsulta("Propia", /Mis placas/);
     expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
     expect(screen.getByRole("combobox", { name: "Servicio" })).toHaveValue("Consulta de placa");
-    await screen.findByText("Salieron 2 consultas.");
+    await screen.findByText("2 consultas");
     expect(encabezados()).toEqual(["Fecha", "Placa"]);
     expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros).toEqual({ periodo: "30dias", servicios: ["PLACA"], placas: "AAA123" });
   });
@@ -343,6 +353,16 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     expect(screen.queryByRole("option", { name: /Mis placas/ })).not.toBeInTheDocument();
   });
 
+  it("cambiar Sistema/Propia no suelta la consulta abierta", async () => {
+    await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    tipo("Sistema");
+    expect(screen.getByRole("button", { name: /^Acciones de la consulta Mis placas/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Programar envío" })).toBeInTheDocument();
+    tipo("Propia");
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Mis placas");
+  });
+
   it("si no cargan las consultas guardadas, ofrece reintentar", async () => {
     const guardadas = guardadasDe();
     guardadas.listar.mockRejectedValueOnce(new Error("x"));
@@ -369,7 +389,7 @@ describe("Consulta personalizada: Excel (HU #15169)", () => {
   it("Excel con lo marcado: solo Fecha, Servicio y Resultado, también en la petición", async () => {
     const repo = montar();
     await screen.findByRole("table");
-    marcar("Quién consultó", "Placa", "Compañía");
+    marcar("Quién consultó", "Placa");
     exportar();
     await waitFor(() => expect(descargas).toHaveLength(1));
     expect(descargas[0]).toMatch(/^consulta-personalizada-.*\.xlsx$/);
@@ -384,13 +404,13 @@ describe("Consulta personalizada: Excel (HU #15169)", () => {
     marcar("Placa");
     exportar();
     await waitFor(() => expect(hojas).toHaveLength(1));
-    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Compañía"]);
+    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó"]);
   });
 
   it("Todas las filas: 120 aunque la página muestre 10", async () => {
     const muchas = Array.from({ length: 120 }, (_, i) => ({ ...FILAS[0], id: `x${i}` }));
     const repo = montar({ repo: repoDe(muchas) });
-    await screen.findByText("Salieron 120 consultas.");
+    await screen.findByText("120 consultas");
     exportar();
     expect(screen.getByRole("status", { name: "Armando el Excel…" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeDisabled();
@@ -401,7 +421,7 @@ describe("Consulta personalizada: Excel (HU #15169)", () => {
 
   it("Sin filas: no baja archivo y lo informa", async () => {
     montar({ repo: repoDe([]) });
-    await screen.findByText("Salieron 0 consultas.");
+    await screen.findByText("0 consultas");
     exportar();
     expect(await screen.findByText("No hay filas para exportar.")).toBeInTheDocument();
     expect(descargas).toHaveLength(0);
@@ -414,5 +434,34 @@ describe("Consulta personalizada: Excel (HU #15169)", () => {
     exportar();
     expect(await screen.findByText("No se pudo armar el Excel. Intenta de nuevo.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeEnabled();
+  });
+});
+
+describe("Consulta personalizada: columna Compañía según quién mira", () => {
+  beforeEach(() => olvidarColumnasEnMemoria());
+
+  it("Super Admin: la ofrece y la muestra; «Completa» la incluye", async () => {
+    montar({ superAdmin: true });
+    await screen.findByRole("table");
+    expect(encabezados()).toContain("Compañía");
+    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 6)" })).toBeInTheDocument();
+  });
+
+  it("Cliente: una consulta guardada con «compania» se abre sin romperse", async () => {
+    const soloCompania: ConsultaGuardada = { ...PROPIA, id: "p2", nombre: "Solo compañía", campos: ["compania"] };
+    const conCompania: ConsultaGuardada = { ...PROPIA, id: "p3", nombre: "Con compañía", campos: ["placa", "compania"] };
+    montar({ guardadas: guardadasDe([soloCompania, conCompania]) });
+    await screen.findByRole("table");
+    const abrir = (nombre: string) => {
+      fireEvent.click(screen.getByRole("radio", { name: "Propia" }));
+      elegir("Consulta", nombre);
+    };
+    abrir("Con compañía");
+    await screen.findByRole("table");
+    expect(encabezados()).toEqual(["Placa"]);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
+    abrir("Solo compañía");
+    await screen.findByRole("table");
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa"]);
   });
 });

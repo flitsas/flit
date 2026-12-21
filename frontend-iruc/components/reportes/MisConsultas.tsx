@@ -52,13 +52,15 @@ export interface MisConsultasProps {
   resumen?: ReactNode;
   /** Controles del resultado que van antes de «Guardar consulta» (datos a incluir, Excel). */
   herramientas?: ReactNode;
+  /** Aclaración corta bajo las herramientas; `id` para describir el control al que se refiere. */
+  nota?: { id: string; texto: string };
 }
 
 /**
  * «Mis consultas» (HU #15168): elegir (Sistema/Propia) arriba de los filtros, y guardar/programar sobre la tabla.
  * Entre ambas filas van los filtros (`children`).
  */
-export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, superAdmin, envios, children, resumen, herramientas }: MisConsultasProps) {
+export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, superAdmin, envios, children, resumen, herramientas, nota }: MisConsultasProps) {
   const base = useId();
   const avisar = useToast().show;
   const [lista, setLista] = useState<ConsultaGuardada[] | null>(null);
@@ -86,8 +88,8 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
     };
   }, [repo, intento]);
 
-  // Solo cuenta la consulta que se ve elegida en el combo (la del tipo activo).
-  const elegida = lista?.find((c) => c.id === elegidaId && c.tipo === tipo) ?? null;
+  // La consulta abierta se conserva al cambiar Sistema/Propia (sus filtros siguen en pantalla): el tipo solo filtra el combo.
+  const elegida = lista?.find((c) => c.id === elegidaId) ?? null;
 
   const abrir = useCallback(
     (consulta: ConsultaGuardada) => {
@@ -189,7 +191,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
               noResultsLabel={tipo === "Propia" ? "Aún no tienes consultas guardadas" : "Sin coincidencias"}
               disabled={lista === null}
               options={(lista ?? []).filter((c) => c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre }))}
-              value={elegida?.id ?? ""}
+              value={elegida?.tipo === tipo ? elegida.id : ""}
               onChange={(id) => {
                 const consulta = lista?.find((c) => c.id === id);
                 if (consulta) abrir(consulta);
@@ -221,9 +223,9 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
       {children}
 
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3">{resumen}</div>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">{resumen}</div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3 [&_[aria-haspopup=dialog]]:min-h-11">
             {herramientas}
             <div className="flex flex-wrap items-center gap-3 sm:border-l sm:border-[color:var(--di-border)] sm:pl-4">
               <Button
@@ -241,6 +243,11 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
             </div>
           </div>
         </div>
+        {nota ? (
+          <p id={nota.id} className="text-right text-sm text-[color:var(--di-text-secondary)]">
+            {nota.texto}
+          </p>
+        ) : null}
         {delSistema ? <p className="text-right text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p> : null}
       </div>
 

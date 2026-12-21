@@ -70,13 +70,16 @@ describe("Reporte detallado: columnas visibles (HU #15193)", () => {
 });
 
 describe("Reporte detallado: orden de la pantalla", () => {
-  it("filtros, totales y una barra sobre la tabla con conteo, búsqueda, columnas y Excel", async () => {
+  it("filtros, totales y una barra sobre la tabla con búsqueda, conteo, columnas y Excel", async () => {
     await irADetallado();
+    // Sin subtítulo repetido (ya están «Reportes» y la pestaña), pero la región conserva su nombre.
+    expect(screen.queryByRole("heading", { name: "Reporte detallado" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reporte detallado" })).toBeInTheDocument();
     const enOrden = [
       screen.getByRole("button", { name: "Buscar" }),
       screen.getByText("Tasa de éxito"),
-      screen.getByText(/^Salieron .+ consultas\.$/),
       screen.getByLabelText("Buscar en la tabla"),
+      screen.getByText(/^\d[\d.]* consultas?$/),
       screen.getByRole("button", { name: /^Columnas visibles/ }),
       screen.getByRole("button", { name: "Descargar Excel" }),
       screen.getByRole("table"),

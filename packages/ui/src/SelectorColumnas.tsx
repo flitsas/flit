@@ -137,7 +137,7 @@ export function SelectorColumnas({
         aria-controls={abierto ? id : undefined}
         aria-label={contador ? undefined : "Columnas: elegir columnas visibles"}
         onClick={() => {
-          setHaciaIzquierda((boton.current?.getBoundingClientRect().left ?? 0) + 288 > window.innerWidth - 8);
+          setHaciaIzquierda((boton.current?.getBoundingClientRect().left ?? 0) + 288 > document.documentElement.clientWidth - 8);
           setAbierto((a) => !a);
         }}
         className={buttonClass({ variant: "secondary", size: "sm", className: "shrink-0 px-4" })}

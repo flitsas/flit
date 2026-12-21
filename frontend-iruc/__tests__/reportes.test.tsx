@@ -5,6 +5,14 @@ import { textoHace } from "@/lib/reportes/frescura";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
 import type { ReportesRepositorio } from "@/lib/reportes/repositorio";
 
+const descargas: string[] = [];
+vi.mock("@/lib/exportar/descarga", async (original) => ({
+  ...(await original<typeof import("@/lib/exportar/descarga")>()),
+  descargarArchivo: (nombre: string) => {
+    descargas.push(nombre);
+  },
+}));
+
 function ocultarPestana(oculta: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => oculta });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -52,7 +60,35 @@ describe("ReportesIruc: alcance (HUs #14860 y #14861)", () => {
     expect(screen.getByTestId("ui-loading")).toBeInTheDocument();
     expect(await screen.findByText("No se pudo cargar el reporte.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
-    expect(await screen.findByText("Todavía no hay consultas en el reporte")).toBeInTheDocument();
+    expect(await screen.findByText("No hay consultas en los últimos 30 días")).toBeInTheDocument();
+  });
+});
+
+describe("ReportesIruc: periodo y recarga del resumen", () => {
+  it("dice «Últimos 30 días» en Resumen y Por compañía, y vuelve a pedir los datos al entrar", async () => {
+    const repo = crearReportesDeMuestra(0);
+    const resumen = vi.spyOn(repo, "resumen");
+    render(<ReportesIruc repo={repo} />);
+    await screen.findByTestId("barras-servicio");
+    expect(screen.getByText("Últimos 30 días")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
+    await screen.findByTestId("barras-compania");
+    expect(screen.getByText("Últimos 30 días")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
+    await screen.findByTestId("barras-servicio");
+    expect(resumen).toHaveBeenCalledTimes(3);
+  });
+
+  it("el nombre del Excel dice el periodo", async () => {
+    descargas.length = 0;
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
+    await screen.findByTestId("barras-servicio");
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
+    await screen.findByTestId("barras-compania");
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    expect(descargas[0]).toMatch(/^reporte-servicios-ultimos-30-dias-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(descargas[1]).toMatch(/^reporte-companias-ultimos-30-dias-\d{4}-\d{2}-\d{2}\.xlsx$/);
   });
 });
 

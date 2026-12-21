@@ -12,11 +12,12 @@ import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
 import { consulta as consultaPorDefecto } from "@/lib/consulta/api";
-import type { ConsultaRepositorio } from "@/lib/consulta/repositorio";
+import type { ConsultaRepositorio, Historial } from "@/lib/consulta/repositorio";
 import type { RegistroHistorial, ResultadoConsulta } from "@/lib/consulta/tipos";
 import { ACCESORES, COLUMNAS_FILTRO, etiquetaOrigen, quienConsulto } from "@/components/consulta/HistorialConsultas";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
+import { BuscadorTabla } from "./BuscadorTabla";
 import { formatearFechaHora, formatearNumero } from "@/lib/formato";
 import { bogotaClock, buildXlsx, XLSX_MIME, type XlsxCell, type XlsxSheet } from "@/lib/exportar/xlsx";
 import { descargarArchivo, rangoDePeriodoRapido } from "@/lib/exportar/descarga";
@@ -70,7 +71,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
   const [borrador, setBorrador] = useState<Filtros>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<Filtros>(FILTROS_INICIALES);
   const [servicios, setServicios] = useState<{ value: string; label: string }[]>([]);
-  const [datos, setDatos] = useState<{ clave: string; filas: RegistroHistorial[] | null } | null>(null);
+  const [datos, setDatos] = useState<{ clave: string; filas: Historial | null } | null>(null);
   const [intento, setIntento] = useState(0);
   const pg = usePaginacion("iruc.reporte-detallado");
   const columnasFiltro = useMemo(() => (superAdmin ? [...COLUMNAS_FILTRO, COLUMNA_COMPANIA] : COLUMNAS_FILTRO), [superAdmin]);
@@ -119,6 +120,8 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
 
   const exitosas = visibles.filter((r) => r.resultado === "Exitosa").length;
   const fallidas = visibles.length - exitosas;
+  // Sin datos listos no hay cifras: un cero se leería como «no hubo consultas».
+  const cifra = (texto: string) => (status === "ready" ? texto : "—");
   const rangoInvalido = borrador.periodo === "propio" && borrador.desde !== "" && borrador.hasta !== "" && borrador.desde > borrador.hasta;
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), []);
@@ -127,12 +130,15 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
     if (rangoInvalido) return;
     pg.setPage(1);
     setAplicados({ ...borrador });
+    // Con los mismos filtros también se vuelve a pedir: puede haber consultas nuevas.
+    setIntento((n) => n + 1);
   };
   const limpiar = () => {
     setBorrador(FILTROS_INICIALES);
     setAplicados(FILTROS_INICIALES);
     filtros.limpiar();
     pg.setPage(1);
+    setIntento((n) => n + 1);
   };
   const elegirPeriodo = (periodo: Periodo) => {
     if (periodo === "propio") {
@@ -167,11 +173,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
   };
 
   return (
-    <section aria-labelledby={`${base}-titulo`} className="flex flex-col gap-4">
-      <h2 id={`${base}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
-        Reporte detallado
-      </h2>
-
+    <section aria-label="Reporte detallado" className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex flex-col gap-1">
@@ -228,35 +230,24 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
       </div>
 
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Consultas" cifra={formatearNumero(visibles.length)} pie="Exitosas y fallidas juntas" icono="rapido" />
-        <TarjetaMetrica etiqueta="Exitosas" cifra={formatearNumero(exitosas)} pie="Consultas que respondieron" icono="finalizados" />
-        <TarjetaMetrica etiqueta="Fallidas" cifra={formatearNumero(fallidas)} pie="Consultas que no respondieron" icono="pago" />
-        <TarjetaMetrica etiqueta="Tasa de éxito" cifra={`${porcentaje(exitosas, visibles.length)} %`} pie="Sobre las consultas de la tabla" icono="productos" />
+        <TarjetaMetrica etiqueta="Consultas" cifra={cifra(formatearNumero(visibles.length))} pie="Exitosas y fallidas juntas" icono="rapido" />
+        <TarjetaMetrica etiqueta="Exitosas" cifra={cifra(formatearNumero(exitosas))} pie="Consultas que respondieron" icono="finalizados" />
+        <TarjetaMetrica etiqueta="Fallidas" cifra={cifra(formatearNumero(fallidas))} pie="Consultas que no respondieron" icono="pago" />
+        <TarjetaMetrica etiqueta="Tasa de éxito" cifra={cifra(`${porcentaje(exitosas, visibles.length)} %`)} pie="Sobre las consultas de la tabla" icono="productos" />
       </div>
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <p role="status" className="py-2 text-sm font-semibold text-[color:var(--di-text-primary)]">
-            {status === "ready" ? `${visibles.length === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(visibles.length)} consultas`}.` : ""}
+      {status === "ready" && actual?.filas?.recortado ? (
+        <InlineAlert tone="warning">Se muestran las 5.000 consultas más recientes; acota el periodo.</InlineAlert>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {status === "ready" && cargadas.length === 0 ? null : <BuscadorTabla etiqueta="Buscar en la tabla" valor={filtros.busqueda} onCambio={filtros.setBusqueda} />}
+          <p role="status" className="text-sm text-[color:var(--di-text-secondary)]">
+            {status === "ready" ? `${formatearNumero(visibles.length)} ${visibles.length === 1 ? "consulta" : "consultas"}` : ""}
           </p>
-          {status === "ready" && cargadas.length === 0 ? null : (
-            <div className="flex min-w-[16rem] flex-col gap-1">
-              <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
-                Buscar en la tabla
-              </label>
-              <input
-                id={`${base}-buscar`}
-                type="search"
-                className={WIZARD_INPUT}
-                placeholder="Quién consultó o servicio"
-                value={filtros.busqueda}
-                maxLength={100}
-                onChange={(e) => filtros.setBusqueda(e.target.value)}
-              />
-            </div>
-          )}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3 [&_[aria-haspopup=dialog]]:min-h-11">
           <SelectorColumnas columnas={opcionesColumnas} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
           <Button variant="secondary" onClick={descargarExcel} disabled={status !== "ready" || visibles.length === 0}>
             Descargar Excel
