@@ -54,7 +54,7 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
         {datosReales
           ? "Respuesta real del proveedor, tal cual llegó. La ve solo usted ahora: no se guarda, y los clientes ven valores de ejemplo."
           : probado
-          ? "Forma real de la respuesta. Los valores están enmascarados: no se muestran datos personales."
+          ? "Ejemplo de la respuesta que recibirá. Los campos son los reales del proveedor; los valores son de relleno."
           : "Ejemplo armado con los campos del servicio, sin llamar al proveedor. Los valores son de ejemplo."}
       </p>
       <Pestanas<PestanaContrato>

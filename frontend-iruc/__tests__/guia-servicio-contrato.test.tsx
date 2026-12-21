@@ -66,9 +66,9 @@ describe("HU15199 · contrato en la guía del cliente", () => {
     expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto de ejemplo"');
   });
 
-  it("Datos personales: muestra los valores enmascarados del contrato y nada del proveedor", () => {
+  it("Datos personales: muestra los valores de relleno del contrato y nada del proveedor", () => {
     render(<GuiaServicioApi {...habilitado} contrato={probado} />);
-    expect(screen.getByText(/no se muestran datos personales/)).toBeInTheDocument();
+    expect(screen.getByText(/los valores son de relleno/)).toBeInTheDocument();
     pestana("Respuesta correcta (200)");
     const respuesta = JSON.parse(screen.getByLabelText("Respuesta 200", { selector: "pre" }).textContent ?? "");
     expect(respuesta).toEqual(probado.contenido.respuestaCorrecta.cuerpo);
