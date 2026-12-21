@@ -39,7 +39,7 @@ public sealed partial class OcrAsociarTests
         api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Evidencia).OrderBy(c => c.CreadoEn).ThenBy(c => c.Id).ToListAsync());
 
     private Task<List<TimelineEvento>> OmitidasAsync(Guid comparendo) =>
-        api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == comparendo && t.Tipo == TipoEventoTimeline.EvidenciaOmitida).ToListAsync());
+        api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == comparendo && t.Tipo == TipoEventoTimeline.EvidenciaOmitida).OrderBy(t => t.OcurridoEn).ThenBy(t => t.Id).ToListAsync());
 
     private async Task DebeTenerNotaAsync(Guid comparendo, string motivo, bool reemplazo = false)
     {
