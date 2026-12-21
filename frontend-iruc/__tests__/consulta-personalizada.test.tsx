@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ConsultaPersonalizada, type ConsultaPersonalizadaProps } from "@/components/reportes/ConsultaPersonalizada";
 import { ReportesIruc } from "@/components/reportes/ReportesIruc";
 import { ApiError } from "@/lib/api";
-import type { FilaPersonalizada, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
+import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
 
 const FILAS: FilaPersonalizada[] = [
@@ -26,9 +26,35 @@ function repoDe(filas: FilaPersonalizada[] = FILAS) {
 const catalogo = { servicios: async () => [{ id: "PLACA", nombre: "Consulta de placa", campo: "placa" }] };
 const empresas = { clientes: async () => [{ id: "t1", nombre: "Empresa Demo" }] };
 
+const SISTEMA: ConsultaGuardada = {
+  id: "sistema-fallidas",
+  nombre: "Fallidas",
+  tipo: "Sistema",
+  soloLectura: true,
+  filtros: { periodo: "todo", resultados: ["Fallida"] },
+  campos: ["fecha", "servicio", "resultado"],
+};
+const PROPIA: ConsultaGuardada = {
+  id: "p1",
+  nombre: "Mis placas",
+  tipo: "Propia",
+  soloLectura: false,
+  filtros: { periodo: "30dias", placas: "AAA123", servicios: ["PLACA"] },
+  campos: ["fecha", "placa"],
+};
+
+function guardadasDe(lista: ConsultaGuardada[] = [SISTEMA, PROPIA]) {
+  return {
+    listar: vi.fn(async () => lista),
+    crear: vi.fn(async (g: GuardarConsulta): Promise<ConsultaGuardada> => ({ id: "n1", tipo: "Propia", soloLectura: false, ...g, campos: [...g.campos] })),
+    actualizar: vi.fn(async (id: string, g: GuardarConsulta): Promise<ConsultaGuardada> => ({ id, tipo: "Propia", soloLectura: false, ...g, campos: [...g.campos] })),
+    borrar: vi.fn(async () => undefined),
+  };
+}
+
 function montar(props: Partial<ConsultaPersonalizadaProps> = {}) {
   const repo = repoDe();
-  render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} {...props} />);
+  render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} {...props} />);
   return repo;
 }
 
@@ -158,5 +184,126 @@ describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
     expect(encabezados()).toEqual(COMPLETA);
     fireEvent.click(within(panel).getByLabelText("Quién consultó"));
     expect(encabezados()).toEqual(COMPLETA.filter((c) => c !== "Quién consultó"));
+  });
+});
+
+describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
+  async function preparar() {
+    const guardadas = guardadasDe();
+    const repo = montar({ guardadas });
+    await screen.findByRole("table");
+    return { guardadas, repo };
+  }
+  const tipo = (t: string) => fireEvent.click(screen.getByRole("radio", { name: t }));
+  const abrirConsulta = (t: string, nombre: RegExp) => {
+    tipo(t);
+    fireEvent.focus(screen.getByRole("combobox", { name: "Consulta" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Consulta" }));
+    const opcion = screen.getByRole("option", { name: nombre });
+    fireEvent.mouseDown(opcion);
+    if (opcion.isConnected) fireEvent.click(opcion);
+  };
+  const guardar = () => fireEvent.click(screen.getByRole("button", { name: "Guardar consulta" }));
+  const dialogo = () => screen.getByRole("dialog");
+  const escribir = (nombre: string) => fireEvent.change(within(dialogo()).getByLabelText("Nombre"), { target: { value: nombre } });
+  const confirmar = (boton = "Guardar") => fireEvent.click(within(dialogo()).getByRole("button", { name: boton }));
+  const acciones = (accion: string) => {
+    fireEvent.click(screen.getByRole("button", { name: /^Acciones de la consulta/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: accion }));
+  };
+
+  it("Guardar con nombre: queda en Mis consultas con sus filtros y campos", async () => {
+    const { guardadas } = await preparar();
+    fireEvent.change(screen.getByLabelText("Placas"), { target: { value: "AAA123" } });
+    guardar();
+    escribir("Fallidas de Alba");
+    confirmar();
+    expect(await screen.findByText("Consulta guardada en Mis consultas.")).toBeInTheDocument();
+    expect(guardadas.crear).toHaveBeenCalledWith({
+      nombre: "Fallidas de Alba",
+      filtros: { periodo: "todo", placas: "AAA123" },
+      campos: ["fecha", "servicio", "resultado", "quienConsulto", "placa", "compania"],
+    });
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Fallidas de Alba");
+    expect(screen.getByRole("radio", { name: "Propia" })).toBeChecked();
+  });
+
+  it("Nombre vacío: informa y no guarda", async () => {
+    const { guardadas } = await preparar();
+    guardar();
+    escribir("   ");
+    confirmar();
+    expect(within(dialogo()).getByRole("alert")).toHaveTextContent("Escribe un nombre.");
+    expect(guardadas.crear).not.toHaveBeenCalled();
+  });
+
+  it("nombre repetido: muestra el mensaje del servidor", async () => {
+    const { guardadas } = await preparar();
+    guardadas.crear.mockRejectedValueOnce(new ApiError(409, "x", undefined, { nombre: ["Ya tiene una consulta con ese nombre."] }));
+    guardar();
+    escribir("Mis placas");
+    confirmar();
+    expect(await within(dialogo()).findByText("Ya tiene una consulta con ese nombre.")).toBeInTheDocument();
+  });
+
+  it("Abrir: carga filtros y campos marcados", async () => {
+    const { repo } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
+    expect(screen.getByRole("combobox", { name: "Servicio" })).toHaveValue("Consulta de placa");
+    await screen.findByText("Salieron 2 consultas.");
+    expect(encabezados()).toEqual(["Fecha", "Placa"]);
+    expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros).toEqual({ periodo: "30dias", servicios: ["PLACA"], placas: "AAA123" });
+  });
+
+  it("Del sistema: se ofrece guardarla como propia, sin tocar la del sistema", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Sistema", /Fallidas/);
+    expect(screen.getByRole("button", { name: "Quitar filtro Resultado: Fallida" })).toBeInTheDocument();
+    guardar();
+    expect(dialogo()).toHaveAccessibleName("Guardar como propia");
+    escribir("Mis fallidas");
+    confirmar();
+    await screen.findByText("Consulta guardada en Mis consultas.");
+    expect(guardadas.actualizar).not.toHaveBeenCalled();
+    expect(guardadas.crear).toHaveBeenCalledWith(expect.objectContaining({ filtros: { periodo: "todo", resultados: ["Fallida"] } }));
+  });
+
+  it("una propia con el mismo nombre se actualiza y se puede renombrar", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    guardar();
+    confirmar();
+    await screen.findByText("Cambios guardados.");
+    expect(guardadas.actualizar).toHaveBeenCalledWith("p1", expect.objectContaining({ nombre: "Mis placas" }));
+    acciones("Renombrar");
+    escribir("Placas nuevas");
+    confirmar();
+    await screen.findByText("Consulta renombrada.");
+    // La lista quedó abierta (el foco volvió al campo al elegir): se cierra para leer la selección.
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Placas nuevas");
+  });
+
+  it("Borrar: pide confirmación y desaparece de Mis consultas", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    acciones("Borrar");
+    expect(guardadas.borrar).not.toHaveBeenCalled();
+    confirmar("Borrar");
+    await screen.findByText("Consulta borrada.");
+    expect(guardadas.borrar).toHaveBeenCalledWith("p1");
+    fireEvent.click(screen.getByRole("combobox", { name: "Consulta" }));
+    expect(screen.queryByRole("option", { name: /Mis placas/ })).not.toBeInTheDocument();
+  });
+
+  it("si no cargan las consultas guardadas, ofrece reintentar", async () => {
+    const guardadas = guardadasDe();
+    guardadas.listar.mockRejectedValueOnce(new Error("x"));
+    montar({ guardadas });
+    expect(await screen.findByText("No se pudieron cargar tus consultas guardadas.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByRole("table");
+    expect(guardadas.listar).toHaveBeenCalledTimes(2);
   });
 });
