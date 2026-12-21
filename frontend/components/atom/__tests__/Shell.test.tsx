@@ -15,14 +15,21 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Épica #14791 (F0) — red de Trámites antes de mover DR. FLIT al paquete: la visibilidad viene de la API.
-const drFlitUi = vi.hoisted(() => ({ enabled: false, calls: 0 }));
-vi.mock("@/lib/api/admin-plataforma-dr-flit", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api/admin-plataforma-dr-flit")>()),
-  getDrFlitUiVisibility: () => {
-    drFlitUi.calls += 1;
-    return Promise.resolve({ uiEnabled: drFlitUi.enabled });
-  },
-}));
+// S2: el Shell consulta `/dr-flit/ui?producto=tramites` con el cliente propio de `@flit/dr-flit` (un 401 no cierra la
+// sesión), así que se simula esa respuesta HTTP; el resto de llamadas sigue al `fetch` del entorno.
+const drFlitUi = vi.hoisted(() => {
+  const state = { enabled: false, calls: 0 };
+  const original = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/v1/dr-flit/ui")) {
+      state.calls += 1;
+      return Promise.resolve(new Response(JSON.stringify({ uiEnabled: state.enabled }), { status: 200 }));
+    }
+    return original(input, init);
+  }) as typeof fetch;
+  return state;
+});
 
 // Sin `historial-placa`: con él, Trámites es un grupo de dos entradas (se prueba aparte) y no un enlace directo.
 const ALL_SPA = ["tramites", "reportes", "validaciones", "usuarios"];
