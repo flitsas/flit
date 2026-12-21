@@ -18,7 +18,7 @@ public sealed class HabilitacionesTests : BaseEfimera
     private readonly ContadorEnMemoria _contador = new();
 
     private HabilitacionesHandler Handler(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), _contador, Semilla.AlmacenSinUso(), _reloj, Semilla.Log<HabilitacionesHandler>());
+        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), _contador, _reloj, Semilla.Log<HabilitacionesHandler>());
 
     private static HabilitarSolicitud Solicitud(long? cupo = 100, decimal? precio = 900m, Guid? cliente = null) => new()
     {

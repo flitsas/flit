@@ -5,9 +5,6 @@ import { habilitaciones } from "../habilitaciones/repositorio";
 
 /** Habilitación del cliente (HabilitacionVista de core-iruc): cupo del ciclo por servicio. */
 interface HabilitacionApi {
-  id?: string;
-  tieneEcontrato?: boolean;
-  econtratoNombre?: string | null;
   servicio: string;
   servicioNombre: string;
   cupoTotal: number;
@@ -30,8 +27,6 @@ export interface HabilitacionInicio {
   cliente?: string;
   /** Tenant de la compañía dueña del cupo; sirve para mostrar su nombre oficial. */
   companiaId?: string;
-  /** Solo cuando la habilitación tiene econtrato: lo necesario para descargarlo (HU #15182). */
-  econtrato?: { habilitacionId: string; nombre: string };
 }
 
 /** Compañía con IRUC encendido, para el selector del Super Admin. */
@@ -74,7 +69,6 @@ async function habilitacionesInicio(companiaId?: string): Promise<HabilitacionIn
     usado: h.consumido,
     cliente: h.cliente ?? undefined,
     companiaId: h.tenantId ?? undefined,
-    ...(h.tieneEcontrato && h.id ? { econtrato: { habilitacionId: h.id, nombre: h.econtratoNombre ?? "econtrato.pdf" } } : {}),
   }));
 }
 

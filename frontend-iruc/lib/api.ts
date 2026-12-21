@@ -29,12 +29,10 @@ export const API_PREFIX = "/api/v1/iruc";
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, signal, base = API_PREFIX } = options;
-  // Un FormData (archivos) viaja tal cual: el navegador pone el Content-Type multipart con su separador.
-  const esFormulario = typeof FormData !== "undefined" && body instanceof FormData;
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body === undefined || esFormulario ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : esFormulario ? (body as FormData) : JSON.stringify(body),
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal,
     cache: "no-store",
   });
@@ -43,16 +41,6 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const data = (await safeJson(response)) as CuerpoError | null;
   if (response.ok) return data as T;
   throw errorDeApi(response.status, data);
-}
-
-/**
- * Descarga un archivo de la API. Va por `fetch` (y no con un enlace directo) para que la petición lleve la sesión y los
- * errores se puedan explicar en pantalla.
- */
-export async function apiArchivo(path: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${API_PREFIX}${path}`, { cache: "no-store" });
-  if (!response.ok) throw errorDeApi(response.status, (await safeJson(response)) as CuerpoError | null);
-  return response.arrayBuffer();
 }
 
 type CuerpoError = { code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]>; mensaje?: string } & Record<string, unknown>;

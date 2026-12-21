@@ -1,4 +1,3 @@
-using Flit.Iruc.Api.Adjuntos;
 using Flit.Iruc.Api.Catalogo;
 
 namespace Flit.Iruc.Api.Habilitaciones;
@@ -30,17 +29,7 @@ public sealed class CambiarEstadoSolicitud
 public sealed record HabilitacionVista(
     Guid Id, Guid TenantId, string Cliente, string Servicio, string ServicioNombre, decimal Precio, string Moneda, long CupoTotal,
     long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado,
-    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta, ContratoVista Contrato,
-    bool TieneEcontrato = false, string? EcontratoNombre = null, long? EcontratoTamano = null, DateTimeOffset? EcontratoCargadoEn = null, string? Mensaje = null);
-
-/// <summary>Archivo del econtrato recibido en la solicitud (nombre original y bytes). El contenido se valida en el servidor.</summary>
-public sealed record ArchivoEcontrato(string Nombre, byte[] Contenido);
-
-/// <summary>El almacén de adjuntos no respondió al guardar o leer el econtrato: la operación no se completó.</summary>
-public sealed class AlmacenNoDisponibleException(Exception interna) : Exception("El almacén de adjuntos no está disponible.", interna);
-
-/// <summary>El econtrato descargado: bytes del PDF y el nombre saneado.</summary>
-public sealed record EcontratoDescarga(byte[] Contenido, string Nombre);
+    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta, ContratoVista Contrato);
 
 public sealed record RecargaVista(
     Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado,
@@ -53,9 +42,9 @@ public sealed record RecargaVista(
 /// </summary>
 public sealed class HabilitacionesHandler(
     ICatalogoRepositorio catalogo, IHabilitacionesRepositorio habilitaciones, IPreciosPactadosRepositorio pactados, IContadorCupos contador,
-    IAlmacenAdjuntos adjuntos, TimeProvider reloj, ILogger<HabilitacionesHandler> logger)
+    TimeProvider reloj, ILogger<HabilitacionesHandler> logger)
 {
-    public async Task<ResultadoOperacion<HabilitacionVista>> HabilitarAsync(HabilitarSolicitud solicitud, string usuario, CancellationToken ct, ArchivoEcontrato? econtrato = null)
+    public async Task<ResultadoOperacion<HabilitacionVista>> HabilitarAsync(HabilitarSolicitud solicitud, string usuario, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var errores = new Dictionary<string, string[]>();
@@ -77,8 +66,6 @@ public sealed class HabilitacionesHandler(
             errores["fin"] = ["El fin del periodo no puede ser anterior al inicio."];
         if (string.IsNullOrWhiteSpace(solicitud.Servicio))
             errores["servicio"] = ["El servicio es obligatorio."];
-        if (econtrato is not null && ValidarArchivo(econtrato) is { } motivoArchivo)
-            errores["econtrato"] = [motivoArchivo];
         if (errores.Count > 0)
             return new ResultadoOperacion<HabilitacionVista>(EstadoOperacion.Invalido, default, errores);
 
@@ -93,8 +80,6 @@ public sealed class HabilitacionesHandler(
         var h = Habilitacion.Crear(solicitud.TenantId.Value, solicitud.NombreCliente!, servicio.Id, solicitud.Precio!.Value, solicitud.Cupo!.Value,
             inicio, solicitud.Fin, solicitud.CorreoAvisos, usuario, reloj.GetUtcNow());
         habilitaciones.Agregar(h);
-        if (econtrato is not null)
-            await GuardarEcontratoAsync(h, econtrato, ct).ConfigureAwait(false);
 
         // Si el cliente aún no tiene precio pactado para este servicio, el precio de esta habilitación queda como su precio pactado
         // (mismo guardado). Si ya tiene uno, no se cambia: un precio distinto solo aplica a esta habilitación.
@@ -111,108 +96,12 @@ public sealed class HabilitacionesHandler(
         }
         catch (CambioConcurrenteException)
         {
-            // Si ya se había subido el archivo queda sin referencia en el almacén (no hay borrado): nadie puede leerlo.
             return ResultadoOperacion<HabilitacionVista>.Falla(EstadoOperacion.Conflicto, "servicio", "El cliente ya tiene habilitado este servicio: recargue su cupo.");
         }
 
-        if (h.TieneEcontrato)
-            IrucLog.EcontratoCargado(logger, h.Id, usuario);
         var estado = await SincronizarAsync(h, servicio, ct).ConfigureAwait(false);
-        var mensaje = h.TieneEcontrato ? $"Habilitación guardada. Econtrato: {h.EcontratoNombre}" : "Habilitación guardada sin econtrato.";
-        return ResultadoOperacion<HabilitacionVista>.Ok(Vista(h, servicio, estado) with { Mensaje = mensaje });
+        return ResultadoOperacion<HabilitacionVista>.Ok(Vista(h, servicio, estado));
     }
-
-    /// <summary>Agrega o reemplaza el econtrato de una habilitación existente (solo Super Admin, lo exige el endpoint).</summary>
-    public async Task<ResultadoOperacion<HabilitacionVista>> CargarEcontratoAsync(Guid id, ArchivoEcontrato? archivo, string usuario, CancellationToken ct)
-    {
-        if (archivo is null)
-            return ResultadoOperacion<HabilitacionVista>.Falla(EstadoOperacion.Invalido, "econtrato", "Adjunte el archivo PDF del econtrato.");
-        if (ValidarArchivo(archivo) is { } motivo)
-            return ResultadoOperacion<HabilitacionVista>.Falla(EstadoOperacion.Invalido, "econtrato", motivo);
-        var h = await habilitaciones.ObtenerAsync(id, ct).ConfigureAwait(false);
-        if (h is null)
-            return ResultadoOperacion<HabilitacionVista>.Falla(EstadoOperacion.NoEncontrado, "habilitacion", "La habilitación no existe.");
-        await GuardarEcontratoAsync(h, archivo, ct).ConfigureAwait(false);
-        h.RegistrarActualizacion(usuario, reloj.GetUtcNow());
-        try
-        {
-            await habilitaciones.GuardarAsync(ct).ConfigureAwait(false);
-        }
-        catch (CambioConcurrenteException ex)
-        {
-            return ResultadoOperacion<HabilitacionVista>.Falla(EstadoOperacion.Conflicto, "habilitacion", ex.Message);
-        }
-
-        IrucLog.EcontratoCargado(logger, h.Id, usuario);
-        var r = await ListarUnaAsync(h, ct).ConfigureAwait(false);
-        return ResultadoOperacion<HabilitacionVista>.Ok(r.Valor! with { Mensaje = "Econtrato cargado." });
-    }
-
-    /// <summary>
-    /// El econtrato para descargar. <c>Prohibido</c> si el usuario no es Super Admin ni Admin de esa compañía (<paramref name="puede"/>);
-    /// <c>NoEncontrado</c> si la habilitación no tiene econtrato o el almacén no lo entrega.
-    /// </summary>
-    public async Task<ResultadoOperacion<EcontratoDescarga>> DescargarEcontratoAsync(Guid id, Func<Guid, bool> puede, string usuario, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(puede);
-        var h = await habilitaciones.ObtenerAsync(id, ct).ConfigureAwait(false);
-        if (h is null)
-            return ResultadoOperacion<EcontratoDescarga>.Falla(EstadoOperacion.NoEncontrado, "habilitacion", "La habilitación no existe.");
-        if (!puede(h.TenantId))
-            return new ResultadoOperacion<EcontratoDescarga>(EstadoOperacion.Prohibido, default, new Dictionary<string, string[]>());
-        if (!h.TieneEcontrato)
-            return ResultadoOperacion<EcontratoDescarga>.Falla(EstadoOperacion.NoEncontrado, "econtrato", "La habilitación no tiene econtrato.");
-        byte[]? bytes;
-        try
-        {
-            bytes = await adjuntos.LeerAsync(h.TenantId, h.EcontratoClave!, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (EsFalloDelAlmacen(ex, ct))
-        {
-            throw new AlmacenNoDisponibleException(ex);
-        }
-
-        if (bytes is null)
-            return ResultadoOperacion<EcontratoDescarga>.Falla(EstadoOperacion.NoEncontrado, "econtrato", "El econtrato no está disponible.");
-        IrucLog.EcontratoDescargado(logger, h.Id, usuario);
-        return ResultadoOperacion<EcontratoDescarga>.Ok(new EcontratoDescarga(bytes, h.EcontratoNombre!));
-    }
-
-    private static string? ValidarArchivo(ArchivoEcontrato archivo)
-    {
-        var nombre = Habilitacion.SanearNombreArchivo(archivo.Nombre);
-        if (!nombre.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
-            return "El archivo debe tener extensión .pdf.";
-        try
-        {
-            ReglasAdjunto.ValidarPdf(archivo.Contenido);
-        }
-        catch (AdjuntoInvalidoException ex)
-        {
-            return ex.Message;
-        }
-
-        return null;
-    }
-
-    private async Task GuardarEcontratoAsync(Habilitacion h, ArchivoEcontrato archivo, CancellationToken ct)
-    {
-        AdjuntoGuardado guardado;
-        try
-        {
-            guardado = await adjuntos.GuardarEcontratoAsync(h.TenantId, Guid.NewGuid(), archivo.Contenido, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (EsFalloDelAlmacen(ex, ct))
-        {
-            throw new AlmacenNoDisponibleException(ex);
-        }
-
-        h.RegistrarEcontrato(guardado.Referencia, archivo.Nombre, guardado.Tamano, reloj.GetUtcNow());
-    }
-
-    private static bool EsFalloDelAlmacen(Exception ex, CancellationToken ct) =>
-        ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException
-        || (ex is OperationCanceledException && !ct.IsCancellationRequested);
 
     public async Task<ResultadoOperacion<RecargaVista>> RecargarAsync(Guid id, RecargarSolicitud solicitud, string usuario, CancellationToken ct)
     {
@@ -346,7 +235,6 @@ public sealed class HabilitacionesHandler(
             h.PeriodoInicio, h.PeriodoFin, estado is not null && estado.Total >= h.CupoTotal,
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Etiqueta is { Length: > 0 } campo ? campo : "Dato a consultar",
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre ?? "dato",
-            s.Mapeo.Select(m => m.CampoIruc).ToList(), ContratoVista.De(s),
-            h.TieneEcontrato, h.EcontratoNombre, h.EcontratoTamano, h.EcontratoCargadoEn);
+            s.Mapeo.Select(m => m.CampoIruc).ToList(), ContratoVista.De(s));
     }
 }

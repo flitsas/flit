@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { BarraProgreso } from "@flit/ui/BarraProgreso";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
-import { iconoComo } from "@flit/ui/iconoComo";
-import { VehicleLoader } from "@flit/ui/Loader";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
@@ -16,10 +14,6 @@ import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { formatearFechaHora } from "@/lib/formato";
 import { cargarInicio, listarCompanias, type CompaniaInicio, type DatosInicio } from "@/lib/inicio/api";
 import type { RegistroHistorial, ResultadoConsulta } from "@/lib/consulta/tipos";
-import { AccionesFila } from "@/components/AccionesFila";
-import { ConAvisos } from "@/components/Toast";
-import { habilitaciones as repoPorDefecto, type HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
-import { useDescargaEcontrato } from "@/lib/habilitaciones/useDescargaEcontrato";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
@@ -65,33 +59,17 @@ const TEXTO_COLUMNA: Record<string, string> = {
  * Inicio de IRUC: cupo del ciclo, consultas de hoy, gasto del mes, fallidas, últimas consultas, consumo por servicio y
  * servicios disponibles. Todo sale de core-iruc: el cupo de `/servicios`, el historial y el reporte del cliente.
  */
-export function InicioIruc(props: PropsInicio) {
-  return (
-    <ConAvisos>
-      <Inicio {...props} />
-    </ConAvisos>
-  );
-}
-
-interface PropsInicio {
+export function InicioIruc({
+  cargar = cargarInicio,
+  companias = listarCompanias,
+  superAdmin = false,
+}: {
   cargar?: (companiaId?: string) => Promise<DatosInicio>;
   companias?: () => Promise<CompaniaInicio[]>;
   /** Solo el Super Admin ve todas las compañías y elige una en el selector. */
   superAdmin?: boolean;
-  /** Super Admin o Admin de la compañía: ve «Descargar econtrato» en sus servicios (HU #15182). */
-  puedeDescargarEcontrato?: boolean;
-  repo?: Pick<HabilitacionesRepositorio, "descargarEcontrato">;
-}
-
-function Inicio({
-  cargar = cargarInicio,
-  companias = listarCompanias,
-  superAdmin = false,
-  puedeDescargarEcontrato = false,
-  repo = repoPorDefecto,
-}: PropsInicio) {
+}) {
   const router = useRouter();
-  const { descargando, descargar } = useDescargaEcontrato(repo);
   const [intento, setIntento] = useState(0);
   // Compañía elegida en el selector del Super Admin; vacío = todas. Cambiarla vuelve a cargar el inicio.
   const [compania, setCompania] = useState("");
@@ -280,7 +258,6 @@ function Inicio({
                 <h2 id="titulo-servicios" className="mb-3 text-base font-semibold">
                   Servicios disponibles
                 </h2>
-                {descargando ? <VehicleLoader label="Descargando el econtrato…" /> : null}
                 {datos.habilitaciones.length === 0 ? (
                   <p className="text-sm text-[color:var(--di-text-tertiary)]">Tu compañía no tiene servicios habilitados.</p>
                 ) : (
@@ -293,7 +270,7 @@ function Inicio({
                             aria-hidden="true"
                             className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${agotado ? "bg-[color:var(--di-danger)]" : "bg-[color:var(--di-success)]"}`}
                           />
-                          <div className="flex min-w-0 flex-1 flex-col">
+                          <div className="flex min-w-0 flex-col">
                             <span className="break-words text-sm font-semibold leading-snug text-[color:var(--di-text-primary)]">{h.nombre}</span>
                             {superAdmin && etiquetaCompania(h.companiaId, h.cliente) && (
                               <span className="break-words text-xs text-[color:var(--di-text-secondary)]">{etiquetaCompania(h.companiaId, h.cliente)}</span>
@@ -302,20 +279,6 @@ function Inicio({
                               {agotado ? "Cupo agotado" : `${h.total - h.usado} consultas disponibles`}
                             </span>
                           </div>
-                          {puedeDescargarEcontrato && h.econtrato ? (
-                            <AccionesFila
-                              ariaLabel={`Acciones para ${h.nombre}`}
-                              items={[
-                                {
-                                  key: "descargar",
-                                  label: "Descargar econtrato",
-                                  icon: iconoComo("nube-bajar"),
-                                  disabled: descargando === h.econtrato.habilitacionId,
-                                  onSelect: () => void descargar(h.econtrato!.habilitacionId, h.econtrato!.nombre),
-                                },
-                              ]}
-                            />
-                          ) : null}
                         </li>
                       );
                     })}

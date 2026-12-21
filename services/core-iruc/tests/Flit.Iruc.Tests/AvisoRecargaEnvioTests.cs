@@ -36,7 +36,7 @@ public sealed class AvisoRecargaEnvioTests : BaseEfimera
     }
 
     private HabilitacionesHandler Recargas(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), _contador, Semilla.AlmacenSinUso(), _reloj, Semilla.Log<HabilitacionesHandler>());
+        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), _contador, _reloj, Semilla.Log<HabilitacionesHandler>());
 
     private AvisosRecargaHandler Envio(IrucDb db, IEmisorAvisos emisor, RegistroCapturado? log = null) =>
         new(new AvisosRecargaRepositorio(db), emisor, _reloj,

@@ -36,8 +36,6 @@ function repoCon(sugeridos: DestinatarioAviso[] = [OPERACIONES, FINANZAS].map((c
     clientes: async () => [],
     servicios: async () => [],
     crear: async () => HABILITACION,
-    agregarEcontrato: async () => HABILITACION,
-    descargarEcontrato: async () => new ArrayBuffer(0),
     recargar: vi.fn(async () => ({
       valorPagado: 9000,
       precioUnitario: 900,

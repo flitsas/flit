@@ -48,8 +48,6 @@ public sealed class ProbarContratoHttpTests : BaseEfimera
             {
                 ["ConnectionStrings:Servicio"] = ConexionBase,
                 ["Platform:ServiceClient:ClientSecret"] = "secreto-de-prueba",
-                ["Iruc:Adjuntos:Proveedor"] = "Disco",
-                ["Iruc:Adjuntos:Ruta"] = Path.Combine(Path.GetTempPath(), "flit-iruc-tests-adjuntos"),
                 ["Platform:ServiceClient:TokenEndpoint"] = "http://core-identity/connect/token",
                 ["Platform:Auth:JwksUri"] = "http://core-identity/.well-known/jwks.json",
                 ["Platform:Auth:Issuers:0"] = "https://hub.prueba/",

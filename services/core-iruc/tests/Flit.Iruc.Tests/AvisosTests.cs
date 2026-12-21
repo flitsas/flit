@@ -216,7 +216,6 @@ public sealed class AvisosTests : BaseEfimera
                 ["Platform:Auth:JwksUri"] = "http://core-identity/.well-known/jwks.json",
                 ["Platform:Auth:Issuers:0"] = "https://hub.prueba/",
                 ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
-                ["Iruc:Adjuntos:Proveedor"] = "Disco",
                 [ServicioSettings.GrpcPortKey] = "5997",
                 [DespachadorAvisosServicio.ClaveIntervalo] = "0",
             });
