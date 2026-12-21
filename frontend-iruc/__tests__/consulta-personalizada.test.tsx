@@ -114,3 +114,49 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
     expect(within(screen.getByRole("table")).queryByText("ABC104")).not.toBeInTheDocument();
   });
 });
+
+describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
+  const COMPLETA = ["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Compañía"];
+  async function abrir() {
+    const repo = montar();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    return { repo, panel: screen.getByRole("dialog", { name: "Elegir columnas visibles" }) };
+  }
+
+  it("ofrece los campos en dos grupos y dice cuántos van", async () => {
+    const { panel } = await abrir();
+    expect(within(within(panel).getByRole("group", { name: "La consulta" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(within(panel).getByRole("group", { name: "Quién y qué" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 6)" })).toBeInTheDocument();
+  });
+
+  it("Desmarcar y marcar Placa: la tabla cambia al instante, sin volver a consultar", async () => {
+    const { repo, panel } = await abrir();
+    fireEvent.click(within(panel).getByLabelText("Placa"));
+    expect(encabezados()).not.toContain("Placa");
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByLabelText("Placa"));
+    expect(encabezados()).toEqual(COMPLETA);
+    expect(repo.ejecutar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Último campo: sigue marcado y avisa", async () => {
+    const { panel } = await abrir();
+    for (const c of COMPLETA.slice(1)) fireEvent.click(within(panel).getByLabelText(c));
+    fireEvent.click(within(panel).getByLabelText("Fecha"));
+    expect(within(panel).getByLabelText("Fecha")).toBeChecked();
+    expect(within(panel).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
+    expect(encabezados()).toEqual(["Fecha"]);
+  });
+
+  it("Básica, Completa y ajuste suelto", async () => {
+    const { panel } = await abrir();
+    fireEvent.click(within(panel).getByRole("button", { name: "Básica" }));
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado"]);
+    fireEvent.click(within(panel).getByRole("button", { name: "Completa" }));
+    expect(encabezados()).toEqual(COMPLETA);
+    fireEvent.click(within(panel).getByLabelText("Quién consultó"));
+    expect(encabezados()).toEqual(COMPLETA.filter((c) => c !== "Quién consultó"));
+  });
+});
