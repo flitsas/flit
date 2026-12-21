@@ -191,6 +191,9 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   DpRevertidoReaparicion: "DP vuelve a esperar respuesta: el comparendo reapareció",
   DpRevertidoPago: "DP vuelve a esperar respuesta: se registró un pago",
   DpRevertidoTraslado: "DP vuelve a esperar respuesta: se aceptó el cambio de contraventor",
+  // HU #15207: el administrador anuló la respuesta o la confirmación (mismo texto que el PDF de seguimiento).
+  DpRespuestaAnulada: "Respuesta del organismo anulada",
+  DpConfirmacionAnulada: "Confirmación del favorable anulada",
   CorreoOrganismoAsociado: "Respuesta del organismo recibida por correo",
   PagoRegistrado: "Pago",
   CobroCoactivoDetectado: "Cobro coactivo",
