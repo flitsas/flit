@@ -117,3 +117,35 @@ export function filtrosDesdeApi(f: FiltrosApi): FiltrosPantalla {
     orden: f.orden ?? null,
   };
 }
+
+/** «Mis consultas» (HU #15165): las 3 del sistema (solo lectura) y las propias de la persona. */
+export interface ConsultaGuardada {
+  id: string;
+  nombre: string;
+  tipo: "Sistema" | "Propia";
+  soloLectura: boolean;
+  filtros: FiltrosApi;
+  campos: Campo[];
+}
+
+export interface GuardarConsulta {
+  nombre: string;
+  filtros: FiltrosApi;
+  campos: readonly Campo[];
+}
+
+export interface MisConsultasRepositorio {
+  listar(): Promise<ConsultaGuardada[]>;
+  crear(consulta: GuardarConsulta): Promise<ConsultaGuardada>;
+  actualizar(id: string, consulta: GuardarConsulta): Promise<ConsultaGuardada>;
+  borrar(id: string): Promise<void>;
+}
+
+const RUTA_GUARDADAS = "/reportes/consultas-guardadas";
+
+export const misConsultas: MisConsultasRepositorio = {
+  listar: async () => (await apiFetch<{ consultas: ConsultaGuardada[] }>(RUTA_GUARDADAS)).consultas,
+  crear: (consulta) => apiFetch<ConsultaGuardada>(RUTA_GUARDADAS, { method: "POST", body: consulta }),
+  actualizar: (id, consulta) => apiFetch<ConsultaGuardada>(`${RUTA_GUARDADAS}/${encodeURIComponent(id)}`, { method: "PUT", body: consulta }),
+  borrar: (id) => apiFetch<void>(`${RUTA_GUARDADAS}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};

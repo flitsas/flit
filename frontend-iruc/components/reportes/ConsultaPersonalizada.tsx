@@ -12,6 +12,8 @@ import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
+import { MisConsultas } from "./MisConsultas";
+import { ToastProvider } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { ApiError } from "@/lib/api";
 import { consulta as consultaPorDefecto } from "@/lib/consulta/api";
@@ -25,11 +27,15 @@ import {
   FILTROS_INICIALES,
   TEXTO_CAMPO,
   consultaPersonalizada as consultaPersonalizadaPorDefecto,
+  filtrosDesdeApi,
   filtrosParaApi,
+  misConsultas as misConsultasPorDefecto,
   type Campo,
+  type ConsultaGuardada,
   type ConsultaPersonalizadaRepositorio,
   type FilaPersonalizada,
   type FiltrosPantalla,
+  type MisConsultasRepositorio,
   type Periodo,
   type RespuestaPersonalizada,
   type Resultado,
@@ -80,23 +86,34 @@ export interface ConsultaPersonalizadaProps {
   repo?: ConsultaPersonalizadaRepositorio;
   catalogo?: Pick<ConsultaRepositorio, "servicios">;
   empresas?: Pick<HabilitacionesRepositorio, "clientes">;
+  guardadas?: MisConsultasRepositorio;
 }
 
 /**
  * Pestaña «Consulta personalizada» de Reportes (HU #15166): filtros combinables, cuántas consultas salieron y la tabla
  * paginada en el servidor.
  */
-export function ConsultaPersonalizada({
+export function ConsultaPersonalizada(props: ConsultaPersonalizadaProps) {
+  return (
+    <ToastProvider>
+      <Pantalla {...props} />
+    </ToastProvider>
+  );
+}
+
+function Pantalla({
   superAdmin = false,
   repo = consultaPersonalizadaPorDefecto,
   catalogo = consultaPorDefecto,
   empresas = habilitacionesPorDefecto,
+  guardadas = misConsultasPorDefecto,
 }: ConsultaPersonalizadaProps) {
   const base = useId();
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [campos, setCampos] = useState<readonly Campo[]>(CAMPOS);
   const [busqueda, setBusqueda] = useState("");
+  const [consultaId, setConsultaId] = useState("");
   const [servicios, setServicios] = useState<{ value: string; label: string }[]>([]);
   const [companias, setCompanias] = useState<{ value: string; label: string }[]>([]);
   const [datos, setDatos] = useState<{ clave: string; respuesta: RespuestaPersonalizada | null; error: string } | null>(null);
@@ -159,7 +176,14 @@ export function ConsultaPersonalizada({
   const buscar = () => {
     if (!rangoInvalido) aplicar({ ...borrador });
   };
+  const abrirGuardada = (consulta: ConsultaGuardada) => {
+    const filtros = filtrosDesdeApi(consulta.filtros);
+    setBorrador(filtros);
+    setCampos(CAMPOS.filter((c) => consulta.campos.includes(c)));
+    aplicar(filtros);
+  };
   const limpiar = () => {
+    setConsultaId("");
     setBorrador(FILTROS_INICIALES);
     aplicar(FILTROS_INICIALES);
   };
@@ -282,7 +306,14 @@ export function ConsultaPersonalizada({
       </form>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
+        <MisConsultas
+          repo={guardadas}
+          actual={{ filtros: filtrosParaApi(borrador, superAdmin), campos }}
+          elegidaId={consultaId}
+          onElegir={setConsultaId}
+          onAbrir={abrirGuardada}
+          puedeGuardar={!rangoInvalido}
+        >
           <SelectorColumnas
             etiqueta="Datos a incluir"
             contador
@@ -293,7 +324,7 @@ export function ConsultaPersonalizada({
             atajos={ATAJOS_CAMPOS}
             nota="Lo que marques es lo que verás en la tabla y en el Excel."
           />
-        </div>
+        </MisConsultas>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-[16rem] flex-col gap-1">
             <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
