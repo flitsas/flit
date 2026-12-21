@@ -25,6 +25,7 @@ function repoCon(precios: PreciosCliente) {
     recargar: async () => {
       throw new Error("no aplica");
     },
+    destinatarios: async () => [],
     cambiarEstado: async () => undefined,
     preciosDe: vi.fn(async () => precios),
   };

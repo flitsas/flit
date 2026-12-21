@@ -64,7 +64,17 @@ export interface NuevaHabilitacion {
   correoAvisos: string;
 }
 
+/** Correo al que se puede avisar de una recarga (HU #15187); `marcado` = va en el envío. */
+export interface DestinatarioAviso {
+  correo: string;
+  marcado: boolean;
+}
+
 export interface ResultadoRecarga {
+  /** Compañía a la que se recargó. */
+  cliente: string;
+  /** Confirmación del aviso, la redacta el backend: «Se avisó la recarga de <cliente>». */
+  mensaje: string;
   valorPagado: number;
   precioUnitario: number;
   cuposSumados: number;
