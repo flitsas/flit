@@ -63,6 +63,7 @@ const OPCIONES_COLUMNAS = [
   { clave: "cupo", texto: "Cupo" },
   { clave: "valor", texto: "Precio y valor" },
   { clave: "vigencia", texto: "Vence" },
+  { clave: "econtrato", texto: "Econtrato" },
 ];
 const CLAVES_COLUMNAS = OPCIONES_COLUMNAS.map((c) => c.clave);
 

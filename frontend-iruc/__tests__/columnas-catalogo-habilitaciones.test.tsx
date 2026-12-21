@@ -68,7 +68,7 @@ describe("Clientes habilitados: columnas visibles (HU #15192)", () => {
     await screen.findByRole("table");
     abrir();
     fireEvent.click(casilla("Estado"));
-    expect(encabezados()).toEqual(["Cliente", "Servicio", "Cupo", "Precio y valor", "Vence", "Acciones"]);
+    expect(encabezados()).toEqual(["Cliente", "Servicio", "Cupo", "Precio y valor", "Vence", "Econtrato", "Acciones"]);
     fireEvent.click(casilla("Estado"));
     expect(encabezados()).toContain("Estado");
   });
@@ -81,7 +81,7 @@ describe("Clientes habilitados: columnas visibles (HU #15192)", () => {
     a.unmount();
     render(conUsuario(<ListadoHabilitaciones repo={repoHab()} />));
     await screen.findByRole("table");
-    expect(encabezados()).toEqual(["Cliente", "Servicio", "Estado", "Cupo", "Precio y valor", "Vence", "Acciones"]);
+    expect(encabezados()).toEqual(["Cliente", "Servicio", "Estado", "Cupo", "Precio y valor", "Vence", "Econtrato", "Acciones"]);
   });
 
   it("Última columna: sigue visible con el aviso y el botón «Acciones» se mantiene", async () => {
@@ -89,6 +89,7 @@ describe("Clientes habilitados: columnas visibles (HU #15192)", () => {
     await screen.findByRole("table");
     abrir();
     for (const c of ["Cliente", "Servicio", "Estado", "Cupo", "Precio y valor"]) fireEvent.click(casilla(c));
+    fireEvent.click(casilla("Econtrato"));
     fireEvent.click(casilla("Vence"));
     expect(encabezados()).toEqual(["Vence", "Acciones"]);
     expect(within(panel()).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
