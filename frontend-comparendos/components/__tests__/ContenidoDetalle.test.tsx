@@ -441,6 +441,25 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     expect(within(seccion).queryByText(/confirmaremos el resultado automáticamente/)).toBeNull();
   });
 
+  it("HU #15206: detenida gana sobre sigueApareciendo", async () => {
+    const dp = {
+      id: "dp1", radicado: "DA-1", tipologia: null, estado: "Respondido", fechaRadicacion: "2026-11-04", fechaLimiteRespuestaOt: null,
+      correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, verificacionPagoAl: null,
+      confirmacion: { frecuencia: "Todos los días a las 07:48", consultas: 0, necesarias: 3, detenida: true, sigueApareciendo: true },
+      respuesta: { sentido: "FavorablePorConfirmar", origen: "AutomaticaDesaparicion", respuestaRadicadoOt: null, respuestaFecha: "2026-11-07", respuestaArchivoId: null, respuestaRegistradaEn: null },
+    };
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/comparendos/c1") return Promise.resolve({ ...detalle, dp });
+      if (ruta.endsWith("/timeline") || ruta.endsWith("/cambios")) return Promise.resolve([]);
+      return Promise.reject(new Error(`ruta inesperada ${ruta}`));
+    });
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    const seccion = screen.getByTestId("detalle-dp");
+    expect(within(seccion).getByText("Este comparendo tiene un pago en proceso o está en cobro coactivo, así que no lo confirmaremos automáticamente.")).toBeInTheDocument();
+    expect(within(seccion).queryByText(/sigue apareciendo en la fuente/)).toBeNull();
+  });
+
   it("la tarjeta de DP abre su sección", async () => {
     montar();
     await screen.findByTestId("detalle-cabecera");
