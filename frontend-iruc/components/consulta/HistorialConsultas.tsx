@@ -9,6 +9,7 @@ import { iconoComo } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
@@ -19,8 +20,9 @@ import { RESULTADOS_CONSULTA, type DetalleConsulta, type RegistroHistorial, type
 import { formatearFechaHora, formatearPesos } from "@/lib/formato";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros, type TablaFiltrosEstado } from "@/lib/tablas/useTablaFiltros";
-import { csvDesde, descargarCsv, sufijoFecha } from "@/lib/exportar/csv";
+import { csvDesde, descargarCsv, sufijoFecha, type ColumnaCsv } from "@/lib/exportar/csv";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { ResultadoConsulta as ResultadoDetalle } from "./ResultadoConsulta";
 
@@ -59,13 +61,16 @@ export const ACCESORES = {
   },
   busqueda: (r: RegistroHistorial) => [r.servicio, quienConsulto(r)],
 };
-const COLUMNAS_CSV = [
-  { titulo: "Fecha", valor: (r: RegistroHistorial) => formatearFechaHora(r.fecha) },
-  { titulo: "Servicio", valor: (r: RegistroHistorial) => r.servicio },
-  { titulo: "Quién consultó", valor: (r: RegistroHistorial) => quienConsulto(r) },
-  { titulo: "Desde", valor: (r: RegistroHistorial) => etiquetaOrigen(r.origen) },
-  { titulo: "Resultado", valor: (r: RegistroHistorial) => r.resultado },
-];
+/** Columnas que la persona puede mostrar u ocultar (la de «Acciones» es fija). El orden es el de la tabla. */
+const OPCIONES_COLUMNAS = COLUMNAS_FILTRO.map((c) => ({ clave: c.id, texto: c.label }));
+const CLAVES_COLUMNAS = OPCIONES_COLUMNAS.map((c) => c.clave);
+const COLUMNAS_CSV: Record<string, ColumnaCsv<RegistroHistorial>> = {
+  fecha: { titulo: "Fecha", valor: (r) => formatearFechaHora(r.fecha) },
+  servicio: { titulo: "Servicio", valor: (r) => r.servicio },
+  usuario: { titulo: "Quién consultó", valor: (r) => quienConsulto(r) },
+  origen: { titulo: "Desde", valor: (r) => etiquetaOrigen(r.origen) },
+  resultado: { titulo: "Resultado", valor: (r) => r.resultado },
+};
 
 /** Encabezado con embudo de filtro para la columna `id` (el rótulo sale de `COLUMNAS_FILTRO`). */
 const encabezado = (id: string, filtros: TablaFiltrosEstado) => encabezadoFiltrable(COLUMNAS_FILTRO, id, filtros);
@@ -156,7 +161,7 @@ export function HistorialConsultas({ repo = consultaPorDefecto }: { repo?: Consu
   }, [repo, seleccion, intentoDetalle]);
 
   const detalleActual = detalle && detalle.id === seleccion ? detalle : null;
-  const columnas: DataTableColumn<RegistroHistorial>[] = [
+  const columnasTabla: DataTableColumn<RegistroHistorial>[] = [
     { key: "fecha", header: encabezado("fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
     { key: "servicio", header: encabezado("servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
     { key: "usuario", header: encabezado("usuario", filtros), render: (r) => quienConsulto(r) },
@@ -168,6 +173,10 @@ export function HistorialConsultas({ repo = consultaPorDefecto }: { repo?: Consu
       render: (r) => <AccionesFila ariaLabel={`Acciones para la consulta de ${r.servicio}`} items={[{ key: "ver", label: "Ver consulta", icon: iconoComo("ojo"), onSelect: () => setSeleccion(r.id) }]} />,
     },
   ];
+
+  // Lo que se ve es lo que se exporta. Al ocultar una columna se quita su filtro para no dejar filtros invisibles.
+  const columnasVisibles = useColumnasVisibles("historial", CLAVES_COLUMNAS, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
+  const columnas = columnasTabla.filter((c) => c.key === "acciones" || columnasVisibles.esVisible(c.key));
 
   const actual = datos?.clave === clave ? datos : null;
   const filas = useMemo(() => actual?.filas ?? [], [actual]);
@@ -184,7 +193,7 @@ export function HistorialConsultas({ repo = consultaPorDefecto }: { repo?: Consu
     filtros.limpiar();
     pg.setPage(1);
   };
-  const exportar = () => descargarCsv(`historial-consultas-${sufijoFecha()}.csv`, csvDesde(COLUMNAS_CSV, visibles));
+  const exportar = () => descargarCsv(`historial-consultas-${sufijoFecha()}.csv`, csvDesde(columnasVisibles.visibles.map((k) => COLUMNAS_CSV[k]), visibles));
   const opcionesServicio = useMemo(() => servicios.map((s) => ({ value: s.id, label: s.nombre })), [servicios]);
   const opcionesResultado = useMemo(() => RESULTADOS_CONSULTA.map((r) => ({ value: r, label: r })), []);
   const alFiltrar = (fn: () => void) => {
@@ -226,7 +235,8 @@ export function HistorialConsultas({ repo = consultaPorDefecto }: { repo?: Consu
         </div>
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
         <Button variant="secondary" onClick={exportar} disabled={status !== "ready" || visibles.length === 0}>
           Exportar CSV
         </Button>

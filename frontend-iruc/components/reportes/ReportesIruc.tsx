@@ -6,8 +6,10 @@ import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { Button } from "@flit/ui/Button";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { csvDesde, descargarCsv, sufijoFecha, type ColumnaCsv } from "@/lib/exportar/csv";
 import { formatearNumero, formatearPesos } from "@/lib/formato";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { sumarTotales, porcentaje } from "@/lib/reportes/calculos";
 import { reportes as reportesPorDefecto } from "@/lib/reportes/api";
 import type { ReportesRepositorio } from "@/lib/reportes/repositorio";
@@ -30,25 +32,45 @@ const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-b
 const TITULO = "text-base font-bold text-[color:var(--di-text-primary)]";
 const AYUDA = "text-sm text-[color:var(--di-text-secondary)]";
 
-/** Columnas de los CSV de las gráficas: cifras sin formato de moneda para que Excel las sume. */
-const COLUMNAS_TOTALES = <T extends TotalesFila>(): ColumnaCsv<T>[] => [
-  { titulo: "Consultas", valor: (f) => f.consultas },
-  { titulo: "Exitosas", valor: (f) => f.exitosas },
-  { titulo: "Fallidas", valor: (f) => f.fallidas },
-  { titulo: "Ingreso", valor: (f) => f.ingreso },
+/**
+ * Columnas de cada gráfica que la persona puede mostrar u ocultar. El nombre (servicio o compañía) es la fila misma y
+ * va siempre. «Margen» solo existe para quien ve todas las compañías: el cliente nunca lo ve ni se le ofrece.
+ */
+const OPCIONES_TOTALES = [
+  { clave: "consultas", texto: "Consultas" },
+  { clave: "exitosas", texto: "Exitosas" },
+  { clave: "fallidas", texto: "Fallidas" },
+  { clave: "ingreso", texto: "Ingreso" },
 ];
-const COLUMNAS_SERVICIO: ColumnaCsv<FilaServicio>[] = [{ titulo: "Servicio", valor: (s) => s.nombre }, ...COLUMNAS_TOTALES<FilaServicio>()];
-function columnasCompania(conMargen: boolean): ColumnaCsv<FilaCompania>[] {
+const OPCION_MARGEN = { clave: "margen", texto: "Margen" };
+
+/** Columnas de los CSV de las gráficas: cifras sin formato de moneda para que Excel las sume. */
+const CSV_TOTALES: Record<string, ColumnaCsv<TotalesFila>> = {
+  consultas: { titulo: "Consultas", valor: (f) => f.consultas },
+  exitosas: { titulo: "Exitosas", valor: (f) => f.exitosas },
+  fallidas: { titulo: "Fallidas", valor: (f) => f.fallidas },
+  ingreso: { titulo: "Ingreso", valor: (f) => f.ingreso },
+};
+function columnasServicio(visibles: readonly string[]): ColumnaCsv<FilaServicio>[] {
+  return [{ titulo: "Servicio", valor: (s) => s.nombre }, ...visibles.flatMap((k) => (CSV_TOTALES[k] ? [CSV_TOTALES[k]] : []))];
+}
+function columnasCompania(visibles: readonly string[]): ColumnaCsv<FilaCompania>[] {
   return [
     { titulo: "Compañía", valor: (c) => c.nombre },
-    ...COLUMNAS_TOTALES<FilaCompania>(),
-    ...(conMargen ? [{ titulo: "Margen", valor: (c: FilaCompania) => c.margen }] : []),
+    ...visibles.flatMap((k): ColumnaCsv<FilaCompania>[] =>
+      k === "margen" ? [{ titulo: "Margen", valor: (c) => c.margen }] : CSV_TOTALES[k] ? [CSV_TOTALES[k]] : [],
+    ),
   ];
 }
 
-/** Línea de detalle de una fila: éxitos, fallos e ingreso en palabras, sin códigos. */
-function detalle(f: TotalesFila): string {
-  return `${formatearNumero(f.exitosas)} ${f.exitosas === 1 ? "exitosa" : "exitosas"} · ${formatearNumero(f.fallidas)} ${f.fallidas === 1 ? "fallida" : "fallidas"} · ingreso ${formatearPesos(f.ingreso)}`;
+/** Línea de detalle de una fila con las columnas visibles: éxitos, fallos e ingreso (y margen) en palabras, sin códigos. */
+function detalle(f: TotalesFila, visibles: readonly string[], margen?: number | null): string {
+  const partes: string[] = [];
+  if (visibles.includes("exitosas")) partes.push(`${formatearNumero(f.exitosas)} ${f.exitosas === 1 ? "exitosa" : "exitosas"}`);
+  if (visibles.includes("fallidas")) partes.push(`${formatearNumero(f.fallidas)} ${f.fallidas === 1 ? "fallida" : "fallidas"}`);
+  if (visibles.includes("ingreso")) partes.push(`ingreso ${formatearPesos(f.ingreso)}`);
+  if (visibles.includes("margen") && margen !== null && margen !== undefined) partes.push(`margen ${formatearPesos(margen)}`);
+  return partes.join(" · ");
 }
 
 /** Etiqueta de barra: consultas y su porcentaje del total, para que se lea sin calcular. */
@@ -95,6 +117,14 @@ export function ReportesIruc({
   const conMargen = resumen?.companias.length ? resumen.companias.every((c: FilaCompania) => c.margen !== null) : false;
   const margen = resumen?.companias.reduce((n, c) => n + (c.margen ?? 0), 0) ?? 0;
 
+  // Margen solo para quien ve todas las compañías; el cliente (alcance mi-compañía) no lo recibe ni se le ofrece.
+  const ofreceMargen = alcance === "todas" && conMargen;
+  const opcionesCompanias = useMemo(() => (ofreceMargen ? [...OPCIONES_TOTALES, OPCION_MARGEN] : OPCIONES_TOTALES), [ofreceMargen]);
+  const clavesServicios = useMemo(() => OPCIONES_TOTALES.map((o) => o.clave), []);
+  const clavesCompanias = useMemo(() => opcionesCompanias.map((o) => o.clave), [opcionesCompanias]);
+  const colServicios = useColumnasVisibles("reportes-servicios", clavesServicios);
+  const colCompanias = useColumnasVisibles("reportes-companias", clavesCompanias);
+
   const contenido = () => {
     if (pestana === "detallado") return <ReporteDetallado superAdmin={alcance === "todas"} />;
     if (pestana === "personalizada") return <ConsultaPersonalizada superAdmin={alcance === "todas"} />;
@@ -126,18 +156,21 @@ export function ReportesIruc({
                 ¿Qué servicios se consultan más?
               </h2>
               <p className={AYUDA}>Cada barra es un servicio. El número muestra sus consultas y el porcentaje del total.</p>
+              <div className="flex justify-end">
+                <SelectorColumnas columnas={OPCIONES_TOTALES} visibles={colServicios.visibles} onCambio={colServicios.setVisibles} contador />
+              </div>
               <BarList
                 items={resumen.servicios.map((s: FilaServicio) => ({
                   key: s.id,
                   label: s.nombre,
                   value: s.consultas,
-                  valueLabel: cantidad(s, total.consultas),
-                  hint: detalle(s),
+                  valueLabel: colServicios.esVisible("consultas") ? cantidad(s, total.consultas) : "",
+                  hint: detalle(s, colServicios.visibles) || undefined,
                 }))}
                 testId="barras-servicio"
               />
               <div className="flex justify-end">
-                <Button variant="secondary" onClick={() => descargarCsv(`reporte-servicios-${sufijoFecha()}.csv`, csvDesde(COLUMNAS_SERVICIO, resumen.servicios))}>
+                <Button variant="secondary" onClick={() => descargarCsv(`reporte-servicios-${sufijoFecha()}.csv`, csvDesde(columnasServicio(colServicios.visibles), resumen.servicios))}>
                   Exportar CSV
                 </Button>
               </div>
@@ -151,20 +184,23 @@ export function ReportesIruc({
             <p className={AYUDA}>
               Cada barra es una compañía. El número muestra sus consultas y el porcentaje del total. Para ver el cupo que le queda, revisa Clientes habilitados.
             </p>
+            <div className="flex justify-end">
+              <SelectorColumnas columnas={opcionesCompanias} visibles={colCompanias.visibles} onCambio={colCompanias.setVisibles} contador />
+            </div>
             <BarList
               items={resumen.companias.map((c: FilaCompania) => ({
                 key: c.id,
                 label: c.nombre,
                 value: c.consultas,
-                valueLabel: cantidad(c, total.consultas),
-                hint: c.margen === null ? detalle(c) : `${detalle(c)} · margen ${formatearPesos(c.margen)}`,
+                valueLabel: colCompanias.esVisible("consultas") ? cantidad(c, total.consultas) : "",
+                hint: detalle(c, colCompanias.visibles, ofreceMargen ? c.margen : null) || undefined,
               }))}
               testId="barras-compania"
             />
             <div className="flex justify-end">
               <Button
                 variant="secondary"
-                onClick={() => descargarCsv(`reporte-companias-${sufijoFecha()}.csv`, csvDesde(columnasCompania(conMargen), resumen.companias))}
+                onClick={() => descargarCsv(`reporte-companias-${sufijoFecha()}.csv`, csvDesde(columnasCompania(colCompanias.visibles), resumen.companias))}
               >
                 Exportar CSV
               </Button>
