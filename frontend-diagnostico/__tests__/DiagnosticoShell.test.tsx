@@ -9,22 +9,24 @@ import { useSondeoResumenSaneamientos } from "@/lib/backoffice/useResumenSaneami
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ replace, push: vi.fn(), refresh: vi.fn() }) }));
 
-// Épica #14791 (HU #14926): DR. FLIT en el overlay. El componente real (del paquete) aún no existe: se reemplaza por una
-// marca que expone la identidad que recibiría; signOut se espía para probar «Salir».
-const signOut = vi.fn();
+// Épica #14791 (HU #14926): DR. FLIT en el overlay. Del paquete se simulan solo el asistente (una marca con lo que
+// recibe) y el borrado de la conversación; la visibilidad usa el hook real contra GET /api/v1/dr-flit/ui.
+const orden: string[] = [];
 vi.mock("@flit/auth/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@flit/auth/client")>()),
-  signOut: () => signOut(),
+  signOut: () => orden.push("signOut"),
 }));
-vi.mock("@/components/DrFlitMount", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/components/DrFlitMount")>();
-  return {
-    ...real,
-    DrFlitMount: ({ user }: { user: Parameters<typeof real.identidadDrFlit>[0] }) => (
-      <div data-testid="dr-flit-montaje" data-identidad={JSON.stringify(real.identidadDrFlit(user))} />
-    ),
-  };
-});
+vi.mock("@flit/dr-flit/session-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flit/dr-flit/session-store")>()),
+  clearDrFlitSession: () => orden.push("borrar"),
+}));
+vi.mock("@flit/dr-flit/assistant", () => ({
+  DrFlitAssistant: (p: { identity: unknown; http: { baseUrl: string }; routeScope?: string }) => (
+    <div data-testid="dr-flit-montaje" data-identidad={JSON.stringify(p.identity)} data-base={p.http.baseUrl} data-scope={p.routeScope} />
+  ),
+}));
+/** URLs pedidas a la visibilidad de DR. FLIT. */
+const pedidasUi = (f: { mock: { calls: unknown[][] } }) => f.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/dr-flit/ui"));
 
 const usuario = { email: "ana@empresa-prueba.co", tenantName: "Nombre del token", permissions: ["diagnostico.diagnosticos.ver"], roles: ["usuario_diagnostico"], isSuperAdmin: false };
 
@@ -403,15 +405,29 @@ describe("DR. FLIT en el overlay (Épica #14791, HU #14926)", () => {
         <p>pantalla base</p>
       </DiagnosticoShell>,
     );
-  beforeEach(() => signOut.mockReset());
+  /** La visibilidad responde `uiEnabled`; la sesión del producto, lo que diga `sesionResp`; el resto, vacío. */
+  function conUi(uiEnabled: boolean, sesionResp: () => Promise<Response> = async () => Response.json(sesion)) {
+    return vi.fn(async (u: RequestInfo | URL) => {
+      const url = String(u);
+      if (url.includes("/dr-flit/ui")) return Response.json({ uiEnabled });
+      if (url.endsWith("/sesion")) return sesionResp();
+      return Response.json({ items: [], total: 0 });
+    });
+  }
+  beforeEach(() => {
+    orden.length = 0;
+  });
 
-  it("con la sesión abierta lo monta fuera del scroll, con producto diagnostico y la compañía de la sesión", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(sesion)));
+  it("encendido: con la sesión abierta aparece fuera del scroll, con producto diagnostico y la compañía de la sesión", async () => {
+    const f = conUi(true);
+    vi.stubGlobal("fetch", f);
     montarCon();
 
     const montaje = await screen.findByTestId("dr-flit-montaje");
+    expect(pedidasUi(f)).toEqual(["/api/v1/dr-flit/ui?producto=diagnostico"]);
     expect(screen.getByRole("main")).toContainElement(montaje);
     expect(montaje.closest("[data-shell-scroll]")).toBeNull();
+    expect(montaje).toHaveAttribute("data-base", "/api/v1");
     expect(JSON.parse(montaje.getAttribute("data-identidad")!)).toEqual({
       product: "diagnostico",
       role: "gestor",
@@ -422,25 +438,37 @@ describe("DR. FLIT en el overlay (Épica #14791, HU #14926)", () => {
     });
   });
 
-  it("mientras carga la sesión, o si falla, no lo monta", async () => {
-    let soltar: (r: Response) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (soltar = r))));
+  it("apagado: no aparece", async () => {
+    const f = conUi(false);
+    vi.stubGlobal("fetch", f);
     montarCon();
-    expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
 
-    await act(async () => soltar(new Response("x", { status: 500 })));
-    await screen.findByText("No se pudo abrir Diagnóstico");
+    await waitFor(() => expect(pedidasUi(f)).toHaveLength(1));
+    await screen.findByText("pantalla base");
     expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
   });
 
-  it("Salir de la plataforma es un botón que cierra la sesión por /auth/logout (borrando antes la conversación)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(sesion)));
+  it("sin la sesión del producto (cargando o con error) no consulta la visibilidad ni aparece", async () => {
+    let soltar: (r: Response) => void = () => {};
+    const f = conUi(true, () => new Promise<Response>((r) => (soltar = r)));
+    vi.stubGlobal("fetch", f);
+    montarCon();
+    expect(pedidasUi(f)).toHaveLength(0);
+
+    soltar(new Response("x", { status: 500 }));
+    await screen.findByText("No se pudo abrir Diagnóstico");
+    expect(pedidasUi(f)).toHaveLength(0);
+    expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
+  });
+
+  it("Salir de la plataforma borra la conversación y después cierra la sesión por /auth/logout", async () => {
+    vi.stubGlobal("fetch", conUi(true));
     montarCon();
     await screen.findByTestId("dr-flit-montaje");
 
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Menú de usuario" }));
     expect(screen.queryByRole("link", { name: "Salir de la plataforma" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Salir de la plataforma" }));
-    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(orden).toEqual(["borrar", "signOut"]);
   });
 });
