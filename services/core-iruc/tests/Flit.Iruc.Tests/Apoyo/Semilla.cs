@@ -1,3 +1,4 @@
+using Flit.Iruc.Api.Adjuntos;
 using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Persistence;
 using Microsoft.Extensions.Logging;
@@ -36,6 +37,10 @@ public static class Semilla
                 .FijarPrecioBaseAsync(codigo, new FijarPrecioSolicitud { Valor = v }, "sistema", CancellationToken.None);
         return (servicio.Id, proveedor.Id);
     }
+
+    /// <summary>Almacén para las pruebas que no adjuntan econtrato: carpeta temporal en la que no se escribe nada.</summary>
+    internal static IAlmacenAdjuntos AlmacenSinUso() =>
+        new AlmacenDisco(Path.Combine(Path.GetTempPath(), "flit-iruc-tests-adjuntos"), new CifradorAdjuntos(new byte[32]));
 
     public static ILogger<T> Log<T>() => NullLogger<T>.Instance;
 }

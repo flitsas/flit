@@ -19,4 +19,10 @@ internal static partial class IrucLog
 
     [LoggerMessage(EventId = 8106, Level = LogLevel.Error, Message = "Falló un ciclo del despachador de avisos de cupo")]
     public static partial void CicloAvisosFallido(ILogger logger, Exception ex);
+
+    [LoggerMessage(EventId = 8107, Level = LogLevel.Information, Message = "Econtrato cargado en la habilitación {HabilitacionId} por {Usuario}")]
+    public static partial void EcontratoCargado(ILogger logger, Guid habilitacionId, string usuario);
+
+    [LoggerMessage(EventId = 8108, Level = LogLevel.Information, Message = "Econtrato de la habilitación {HabilitacionId} descargado por {Usuario}")]
+    public static partial void EcontratoDescargado(ILogger logger, Guid habilitacionId, string usuario);
 }

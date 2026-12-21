@@ -88,7 +88,10 @@ public sealed class Habilitacion
         texto = texto[(texto.LastIndexOf('/') + 1)..];
         texto = new string(texto.Where(c => !char.IsControl(c)).ToArray()).Trim();
         if (texto.Length > 255)
-            texto = texto[..255];
+        {
+            var extension = Path.GetExtension(texto);
+            texto = extension.Length is > 0 and < 20 ? texto[..(255 - extension.Length)] + extension : texto[..255];
+        }
         return texto;
     }
 
@@ -115,6 +118,15 @@ public sealed class Habilitacion
         EcontratoNombre = null;
         EcontratoTamano = null;
         EcontratoCargadoEn = null;
+    }
+
+    /// <summary>Deja quién y cuándo tocó la habilitación (auditoría de la carga del econtrato).</summary>
+    public void RegistrarActualizacion(string usuario, DateTimeOffset ahora)
+    {
+        if (string.IsNullOrWhiteSpace(usuario))
+            throw new ArgumentException("Falta quién actualiza la habilitación.", nameof(usuario));
+        ActualizadoEn = ahora;
+        ActualizadoPor = usuario.Trim();
     }
 
     public bool Vigente(DateOnly hoy) => hoy >= PeriodoInicio && (PeriodoFin is null || hoy <= PeriodoFin);
