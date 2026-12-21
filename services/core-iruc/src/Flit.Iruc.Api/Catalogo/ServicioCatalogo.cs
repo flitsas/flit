@@ -72,6 +72,10 @@ public sealed partial class ServicioCatalogo
 
     public static string NormalizarCodigo(string? codigo) => (codigo ?? string.Empty).Trim().ToUpperInvariant();
 
+    /// <summary>Huella de lo que define la consulta: con ella se sabe si un contrato probado sigue valiendo.</summary>
+    internal string HuellaContrato() => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Codigo, ProveedorId, Url, Metodo, Parametros, Mapeo })));
+
     /// <summary>
     /// Cambia todo lo que se da de alta: nombre, categoría, proveedor, endpoint, método, parámetros, mapeo y estado.
     /// El código no cambia (identifica el servicio). Valida igual que el alta; si algo no cumple, no cambia nada.
@@ -92,6 +96,7 @@ public sealed partial class ServicioCatalogo
         if (motivoParametros is not null)
             throw new ArgumentException(motivoParametros, nameof(parametros));
         var conexion = NormalizarConexion(url, metodo, parametros, mapeo);
+        var huellaAnterior = HuellaContrato();
 
         Nombre = nombre.Trim();
         Categoria = categoria.Trim();
@@ -104,8 +109,10 @@ public sealed partial class ServicioCatalogo
         Mapeo = conexion.Mapeo;
         ActualizadoEn = ahora;
         ActualizadoPor = editadoPor.Trim();
-        // El mapeo o los parámetros pueden haber cambiado: el contrato se regenera como teórico (HU #15196).
-        RegistrarContrato(GeneradorContrato.Teorico(Codigo, Parametros, Mapeo), OrigenContrato.Teorico, ahora);
+        // Si cambió la consulta (proveedor, URL, método, parámetros o mapeo), el contrato se regenera como teórico (HU #15196).
+        // Un contrato probado sobrevive a cambios que no la tocan (nombre, categoría, estado).
+        if (ContratoOrigen != OrigenContrato.Probado || HuellaContrato() != huellaAnterior)
+            RegistrarContrato(GeneradorContrato.Teorico(Codigo, Parametros, Mapeo), OrigenContrato.Teorico, ahora);
     }
 
     /// <summary>

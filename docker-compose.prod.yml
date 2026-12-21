@@ -776,6 +776,9 @@ services:
       # Llave de 32 bytes en base64 para cifrar credenciales de proveedor. Distinta por ambiente. Sin ella el proceso no arranca.
       Iruc__Credenciales__Llaves__1: ${IRUC_CREDENCIALES_LLAVE_1:-}
       Iruc__Credenciales__VersionActiva: ${IRUC_CREDENCIALES_VERSION_ACTIVA:-1}
+      # «Probar con un dato de ejemplo»: empresa de pruebas de FLIT (su id) y dato de ejemplo ficticio. Vacío: la prueba responde 503.
+      Iruc__ContratoPrueba__TenantId: ${IRUC_CONTRATO_PRUEBA_TENANT_ID:-}
+      Iruc__ContratoPrueba__Dato: ${IRUC_CONTRATO_PRUEBA_DATO:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:${CORE_IRUC_PORT:-4037}/health/ready"]
       interval: 30s

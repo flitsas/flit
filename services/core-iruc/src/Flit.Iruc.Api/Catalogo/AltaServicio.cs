@@ -47,6 +47,9 @@ public sealed class AltaServicioSolicitud
     public string? Metodo { get; init; }
     public IReadOnlyList<CampoMapeoSolicitud>? Mapeo { get; init; }
 
+    /// <summary>Comprobante de «Probar con un dato de ejemplo»: el contrato queda como probado (HU #15197).</summary>
+    public string? PruebaContrato { get; init; }
+
     public override string ToString() => $"AltaServicioSolicitud({Codigo})";
 }
 
@@ -102,7 +105,7 @@ public static class ReglasCredencial
 /// credencial válida, la guarda cifrada (HU #14864) y crea proveedor y servicio en una sola transacción. Si algo no
 /// cumple, no se guarda nada y se informa el motivo por campo.
 /// </summary>
-public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuardaCredencialProveedor guardador, TimeProvider reloj, ILogger<AltaServicioHandler> logger)
+public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuardaCredencialProveedor guardador, TimeProvider reloj, ILogger<AltaServicioHandler> logger, SelloPruebaContrato? sello = null)
 {
     public const string CampoProveedor = "proveedor";
 
@@ -139,9 +142,7 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
         }
 
         // Parámetros que IRUC enviará a la API externa: nombre, origen y ubicación. Se validan antes de guardar.
-        var parametros = (solicitud.Parametros ?? []).Select(p => new ParametroServicio(
-            (p.Nombre ?? string.Empty).Trim(), (p.Origen ?? string.Empty).Trim().ToLowerInvariant(), (p.Etiqueta ?? string.Empty).Trim(),
-            (p.ValorFijo ?? string.Empty).Trim(), (p.Ubicacion ?? string.Empty).Trim().ToLowerInvariant())).ToList();
+        var parametros = LeerParametros(solicitud.Parametros);
         var motivoParametros = ParametroServicio.Validar(parametros);
         if (motivoParametros is not null)
             Agregar(errores, "parametros", motivoParametros);
@@ -151,7 +152,7 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
             Agregar(errores, "url", "Indique la URL del endpoint del proveedor.");
         if (string.IsNullOrWhiteSpace(solicitud.Metodo))
             Agregar(errores, "metodo", "Elija el método de la consulta: GET o POST.");
-        var campos = (solicitud.Mapeo ?? []).Select(c => new CampoMapeo((c.CampoProveedor ?? string.Empty).Trim(), (c.CampoIruc ?? string.Empty).Trim())).ToList();
+        var campos = LeerMapeo(solicitud.Mapeo);
         var motivoMapeo = CampoMapeo.Validar(campos);
         if (motivoMapeo is not null)
             Agregar(errores, "mapeo", motivoMapeo);
@@ -173,6 +174,10 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
         {
             Agregar(errores, Campo(ex.ParamName), SinParametro(ex));
         }
+
+        if (servicio is not null && !string.IsNullOrWhiteSpace(solicitud.PruebaContrato)
+            && sello?.Aplicar(servicio, solicitud.PruebaContrato, usuario) != true)
+            Agregar(errores, SelloPruebaContrato.Campo, SelloPruebaContrato.MensajeNoVale);
 
         if (errores.Count > 0 || servicio is null || proveedor is null)
             return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
@@ -226,6 +231,14 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
         Publicado(logger, servicio.Codigo, proveedor.Id, nuevo, null);
         return new ResultadoAlta(ResultadoAltaTipo.Publicado, servicio, proveedor, new Dictionary<string, string[]>());
     }
+
+    /// <summary>Parámetros del formulario ya recortados y en la forma en que se guardan.</summary>
+    internal static List<ParametroServicio> LeerParametros(IReadOnlyList<ParametroSolicitud>? parametros) => (parametros ?? []).Select(p => new ParametroServicio(
+        (p.Nombre ?? string.Empty).Trim(), (p.Origen ?? string.Empty).Trim().ToLowerInvariant(), (p.Etiqueta ?? string.Empty).Trim(),
+        (p.ValorFijo ?? string.Empty).Trim(), (p.Ubicacion ?? string.Empty).Trim().ToLowerInvariant())).ToList();
+
+    internal static List<CampoMapeo> LeerMapeo(IReadOnlyList<CampoMapeoSolicitud>? mapeo) =>
+        (mapeo ?? []).Select(c => new CampoMapeo((c.CampoProveedor ?? string.Empty).Trim(), (c.CampoIruc ?? string.Empty).Trim())).ToList();
 
     internal const string MensajeClaveNoRegistrada = "No se pudo registrar la clave en FLIT Consultas. No se guardó nada. Intente de nuevo.";
 
