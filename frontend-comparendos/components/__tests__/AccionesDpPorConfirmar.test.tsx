@@ -38,7 +38,7 @@ describe("AccionesDp · registrar respuesta sobre la automática", () => {
   });
 
   it("no aparece si la respuesta la registró una persona", () => {
-    montar(ctx({ sentido: "Favorable", origen: "Usuario" }));
+    montar(ctx({ sentido: "Favorable", origen: "Operador" }));
     expect(boton()).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe("AccionesDp · anular respuesta o confirmación", () => {
     Object.assign(c as unknown as Record<string, unknown>, { sesion: s, soloLectura });
     return c;
   };
-  const respuestaPersona = () => ctx({ sentido: "Desfavorable", origen: "Usuario" }, "Respondido", { puedeAnularRespuesta: true });
+  const respuestaPersona = () => ctx({ sentido: "Desfavorable", origen: "Operador" }, "Respondido", { puedeAnularRespuesta: true });
   const confirmado = () => ctx({ sentido: "Favorable", origen: "AutomaticaDesaparicion" }, "Respondido", { puedeAnularConfirmacion: true });
   const anularResp = () => screen.queryByRole("button", { name: "Anular respuesta" });
   const anularConf = () => screen.queryByRole("button", { name: "Anular confirmación" });
@@ -136,7 +136,7 @@ describe("AccionesDp · anular respuesta o confirmación", () => {
   });
 
   it("obedece a la API: sin puedeAnularRespuesta no aparece aunque haya permiso", () => {
-    montar(conSesion(ctx({ sentido: "Desfavorable", origen: "Usuario" }), admin));
+    montar(conSesion(ctx({ sentido: "Desfavorable", origen: "Operador" }), admin));
     expect(anularResp()).toBeNull();
   });
 
