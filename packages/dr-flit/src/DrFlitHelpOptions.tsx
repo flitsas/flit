@@ -3,7 +3,7 @@
 import type { ComponentType } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
-import { DR_FLIT_HELP_OPTIONS, type DrFlitHelpOptionId } from "./copy";
+import { DR_FLIT_HELP_DESCRIPTION_SIN_MANUAL, DR_FLIT_HELP_OPTIONS, type DrFlitHelpOptionId } from "./copy";
 
 const ICONO_AYUDA = iconoComo("ayuda");
 
@@ -16,11 +16,14 @@ const ICONS: Record<DrFlitHelpOptionId, ComponentType<IconoComoProps>> = {
 
 export function DrFlitHelpOptions({
   normativa,
+  hasManual = true,
   onSelect,
   disabled,
 }: {
   /** «Normativa» la aporta el manual de la app; sin ella no se ofrece. */
   normativa?: { label: string; description: string } | null;
+  /** Sin manual, «Necesito ayuda» no promete documentación. */
+  hasManual?: boolean;
   onSelect: (id: DrFlitHelpOptionId) => void;
   disabled?: boolean;
 }) {
@@ -34,7 +37,9 @@ export function DrFlitHelpOptions({
       </p>
       <ul className="flex flex-col gap-2 list-none m-0 p-0">
         {DR_FLIT_HELP_OPTIONS.flatMap((base) =>
-          base.id !== "normativa" ? [base] : normativa ? [{ ...base, label: normativa.label, description: normativa.description }] : [],
+          base.id === "necesito-ayuda" && !hasManual
+            ? [{ ...base, description: DR_FLIT_HELP_DESCRIPTION_SIN_MANUAL }]
+            : base.id !== "normativa" ? [base] : normativa ? [{ ...base, label: normativa.label, description: normativa.description }] : [],
         ).map((option) => {
           const Icon = ICONS[option.id];
           return (

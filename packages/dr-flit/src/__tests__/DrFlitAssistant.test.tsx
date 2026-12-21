@@ -14,7 +14,7 @@ vi.mock("../api", async (importOriginal) => ({
   postDrFlitSession: vi.fn(),
 }));
 
-import { postDrFlitSession } from "../api";
+import { postDrFlitChat, postDrFlitSession } from "../api";
 import { DrFlitHttpError } from "../http";
 
 /**
@@ -77,6 +77,30 @@ describe("DrFlitAssistant (paquete)", () => {
     await openPanel();
     expect(screen.getByRole("button", { name: /Necesito ayuda/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Normativa/ })).not.toBeInTheDocument();
+  });
+
+  it("AC4 #14926 — sin manual, «Necesito ayuda» no promete documentación ni enlaza al manual: lleva a registrar un caso", async () => {
+    vi.mocked(postDrFlitChat).mockRejectedValue(new Error("Failed to fetch"));
+    renderAssistant({ manual: null, capabilities: [] });
+    const user = await openPanel();
+
+    const ayuda = screen.getByRole("button", { name: /Necesito ayuda/ });
+    expect(ayuda).toHaveTextContent("Pregunta tu duda o registra un caso de soporte");
+    expect(ayuda).not.toHaveTextContent(/documentación/);
+    await user.click(ayuda);
+
+    expect(screen.getByText(/registra un caso de soporte y el equipo te contactará/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Artículos del manual")).not.toBeInTheDocument();
+    expect(screen.queryByText("Abrir Centro de Ayuda")).not.toBeInTheDocument();
+
+    // Si el asistente no responde, tampoco cae a un manual que no existe: ofrece el caso.
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "no me carga el reporte{Enter}");
+    expect(await screen.findByText(/no puedo responderte con el asistente\. Si necesitas ayuda, registra un caso/)).toBeInTheDocument();
+    expect(screen.queryByText(/manual/i)).not.toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Generar un caso de soporte/ }));
+    expect(screen.getByRole("form", { name: "Formulario del caso de soporte" })).toBeInTheDocument();
   });
 
   it("manual diferido: «Normativa» está desde el primer momento y Ayuda espera al manual si aún no llegó", async () => {

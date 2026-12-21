@@ -216,4 +216,15 @@ describe("conversation", () => {
     expect(restored.phase).toBe("confirming_support_case");
     expect(restored.isTyping).toBe(false);
   });
+
+  it("sin manual (chat apagado): la consulta de ayuda lleva a soporte, no al Centro de Ayuda", () => {
+    const awaiting = applySelectHelpOption(createInitialState(), "necesito-ayuda", { hasManual: false })!;
+    expect(awaiting.showSupportInfo).toBe(true);
+    const next = applyUserText(awaiting, "no me carga", { hasManual: false });
+    expect(next.phase).toBe("showing_support");
+    expect(next.showSupportInfo).toBe(true);
+    expect(next.manualHomeHref).toBeNull();
+    expect(next.helpResults).toBeNull();
+    expect(next.messages.at(-1)?.text).toMatch(/registra un caso de soporte/);
+  });
 });

@@ -31,7 +31,8 @@ export function DrFlitFab({
       className={[
         "dr-flit fixed z-[45] h-16 w-16 overflow-visible rounded-full bg-transparent p-0",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dr-flit-focus)] focus-visible:ring-offset-2",
-        "bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 lg:bottom-6 lg:right-6",
+        // Sobre el dock hasta xl: entre 1024 y 1279 px el dock de escritorio llega hasta la esquina y lo tapaba.
+        "bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 lg:right-6 xl:bottom-6",
       ].join(" ")}
       style={{
         boxShadow: "var(--dr-flit-shadow-fab)",

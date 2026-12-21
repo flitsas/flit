@@ -37,6 +37,7 @@ export function DrFlitChatPanel({
   capabilities,
   registry,
   normativa,
+  hasManual = true,
   composerExample,
   onSelectCapability,
   onSelectHelpOption,
@@ -69,6 +70,8 @@ export function DrFlitChatPanel({
   registry: ReadonlyMap<string, DrFlitGestionCapability>;
   /** Opción «Normativa» del menú de Ayuda; `null` si la app no la ofrece. */
   normativa: { label: string; description: string } | null;
+  /** Sin manual, «Necesito ayuda» se describe como preguntar o registrar un caso. */
+  hasManual?: boolean;
   /** Ejemplo del compositor cuando se puede preguntar libremente. */
   composerExample?: string;
   onSelectCapability: (id: string) => void;
@@ -311,6 +314,7 @@ export function DrFlitChatPanel({
             <DrFlitSessionMenu
               capabilities={capabilities}
               normativa={normativa}
+              hasManual={hasManual}
               onSelectCapability={onSelectCapability}
               onSelectHelpOption={onSelectHelpOption}
             />

@@ -29,6 +29,19 @@ export const DR_FLIT_HELP_OPTIONS: readonly DrFlitHelpOption[] = [
   { id: "soporte", label: "Soporte", description: "Canales de contacto y radicación de casos" },
 ] as const;
 
+/** Sin manual (la app no tiene documentación propia): la ayuda es preguntar o registrar un caso. */
+export const DR_FLIT_HELP_DESCRIPTION_SIN_MANUAL = "Pregunta tu duda o registra un caso de soporte";
+export const DR_FLIT_HELP_PROMPT_SIN_MANUAL =
+  "Cuéntame qué necesitas. Si algo no funciona, registra un caso de soporte y el equipo te contactará.";
+
+export function buildSinManualIntro(): string {
+  return "No tengo documentación de este producto para buscarlo. Si necesitas ayuda, registra un caso de soporte.";
+}
+
+export function buildQuickSinManualIntro(): string {
+  return "Ahora mismo no puedo responderte con el asistente. Si necesitas ayuda, registra un caso de soporte.";
+}
+
 export function getHelpOptionById(id: DrFlitHelpOptionId): DrFlitHelpOption | undefined {
   return DR_FLIT_HELP_OPTIONS.find((o) => o.id === id);
 }
