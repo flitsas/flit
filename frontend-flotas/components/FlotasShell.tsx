@@ -40,8 +40,10 @@ export const NAV: NavCatalog = {
     { key: "pesv-plan", label: "Metas y plan anual", href: "/pesv/plan", section: "pesv", icon: iconoComo("documento"), permission: "flotas.pesv.ver" },
     { key: "pesv-indicadores", label: "Indicadores", href: "/pesv/indicadores", section: "pesv", icon: iconoComo("reportes"), permission: "flotas.pesv.ver" },
     { key: "config-alertas", label: "Reglas y canales de alertas", href: "/configuracion/alertas", section: "configuracion", icon: iconoComo("alerta"), permission: "flotas.flota.ver" },
+    { key: "config-nits", label: "NITs y modalidad de flota", href: "/configuracion/nits", section: "configuracion", icon: iconoComo("documento"), permission: "flotas.flota.ver" },
     { key: "config-consultas", label: "Consultas externas (Solo Flotas)", href: "/configuracion/consultas", section: "configuracion", icon: iconoComo("consulta"), permission: "flotas.flota.ver" },
     { key: "config-webhooks", label: "Integraciones y Webhooks", href: "/configuracion/webhooks", section: "configuracion", icon: iconoComo("ajustes"), permission: "flotas.flota.gestionar" },
+    { key: "config-seguimiento", label: "Seguimiento y costos", href: "/configuracion/seguimiento", section: "configuracion", icon: iconoComo("reportes"), permission: "flotas.flota.ver" },
   ],
 };
 

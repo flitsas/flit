@@ -311,7 +311,8 @@ internal static class ListadoPlacas
 
     /// <summary>Situación de cada placa pedida: la misma clasificación del listado (última ejecución exitosa y obligaciones en proceso fiscal).</summary>
     private const string SituacionDePlacas = Clasificadas + """
-        SELECT placa, situacion, COALESCE(hay_exitosa AND exitosa_resultado = 'con_deuda', false) AS con_deuda, exitosa_total
+        SELECT placa, situacion, COALESCE(hay_exitosa AND exitosa_resultado = 'con_deuda', false) AS con_deuda, exitosa_total,
+               departamento_codigo, departamento_nombre, iniciado_en
           FROM clasificadas
          WHERE placa = ANY(@placas)
          ORDER BY placa
@@ -332,7 +333,14 @@ internal static class ListadoPlacas
             cmd.Parameters.Add(parametro);
             await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await lector.ReadAsync(ct).ConfigureAwait(false))
-                filas.Add(new SituacionPlaca(lector.GetString(0), lector.GetString(1), lector.GetBoolean(2), lector.IsDBNull(3) ? null : lector.GetDecimal(3)));
+                filas.Add(new SituacionPlaca(
+                    lector.GetString(0),
+                    lector.GetString(1),
+                    lector.GetBoolean(2),
+                    lector.IsDBNull(3) ? null : lector.GetDecimal(3),
+                    lector.IsDBNull(4) ? null : lector.GetString(4),
+                    lector.IsDBNull(5) ? null : lector.GetString(5),
+                    lector.IsDBNull(6) ? null : lector.GetFieldValue<DateTimeOffset>(6)));
         }
         finally
         {
@@ -342,7 +350,14 @@ internal static class ListadoPlacas
         return filas;
     }
 
-    internal sealed record SituacionPlaca(string Placa, string Situacion, bool ConDeuda, decimal? TotalAPagar);
+    internal sealed record SituacionPlaca(
+        string Placa,
+        string Situacion,
+        bool ConDeuda,
+        decimal? TotalAPagar,
+        string? DepartamentoCodigo = null,
+        string? DepartamentoNombre = null,
+        DateTimeOffset? ConsultadoEn = null);
 
     private sealed record CifrasResumen(
         int ConDeuda, decimal Total, int SinValor, int Coactivo, int AlDia, int SinObligacion, int SinInformacion, int NoAplica);

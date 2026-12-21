@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Globe, Webhook } from "lucide-react";
+import { Activity, Bell, Building2, Globe, Webhook } from "lucide-react";
 
 const SECCIONES = [
   { href: "/configuracion/alertas", etiqueta: "Alertas y canales", Icono: Bell },
+  { href: "/configuracion/nits", etiqueta: "NITs y modalidad", Icono: Building2 },
   { href: "/configuracion/consultas", etiqueta: "Consultas externas (Solo Flotas)", Icono: Globe },
   { href: "/configuracion/webhooks", etiqueta: "Integraciones y Webhooks", Icono: Webhook },
+  { href: "/configuracion/seguimiento", etiqueta: "Seguimiento y costos", Icono: Activity },
 ];
 
 /** Panel unificado de navegación dentro de Configuración (Oleada 1 — Entregable 1.3). */

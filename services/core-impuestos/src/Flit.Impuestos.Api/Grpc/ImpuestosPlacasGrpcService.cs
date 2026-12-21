@@ -36,6 +36,9 @@ internal sealed class ImpuestosPlacasGrpcService(AlmacenCredenciales almacen) : 
                 Situacion = f.Situacion,
                 ConDeuda = f.ConDeuda,
                 TotalAPagar = f.TotalAPagar?.ToString("F2", CultureInfo.InvariantCulture) ?? string.Empty,
+                DepartamentoCodigo = f.DepartamentoCodigo ?? string.Empty,
+                DepartamentoNombre = f.DepartamentoNombre ?? string.Empty,
+                ConsultadoEn = f.ConsultadoEn?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
             });
         }
 

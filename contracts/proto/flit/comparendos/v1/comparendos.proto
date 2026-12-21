@@ -36,6 +36,23 @@ service ComparendosPlacasService {
   // Comparendos de una lista de placas. Mismo criterio que ListarMetricasPorNit: todos salvo los desaparecidos de la fuente y los ya resueltos a
   // favor por derecho de petición. Solo lectura: idempotente.
   rpc ListarComparendosPorPlacas(ListarComparendosPorPlacasRequest) returns (ListarComparendosPorPlacasResponse);
+
+  // Detalle en vivo de un comparendo para Flotas (Oleada 2 — Ley 1581): incluye persona asociada si existe en Comparendos; Flotas no persiste ni loguea PII.
+  rpc ObtenerDetalleComparendoEnVivo(ObtenerDetalleComparendoEnVivoRequest) returns (ObtenerDetalleComparendoEnVivoResponse);
+}
+
+message ObtenerDetalleComparendoEnVivoRequest {
+  string numero = 1;
+  string placa = 2;
+}
+
+message ObtenerDetalleComparendoEnVivoResponse {
+  bool encontrado = 1;
+  ComparendoPlaca comparendo = 2;
+  string tipo_documento_infractor = 3;
+  string numero_documento_infractor = 4;
+  string nombre_infractor = 5;
+  string direccion_infraccion = 6;
 }
 
 message ListarComparendosPorPlacasRequest {
@@ -61,6 +78,12 @@ message ComparendoPlaca {
   string valor = 7;
   // True si sigue por pagar (ni pagado ni prescrito). Lo decide Comparendos: Flotas no interpreta los estados de la fuente.
   bool pendiente = 8;
+  // Oleada 2 (aditivos): secretaría, modalidad de cobro, saldo cero, fecha de consulta y fotodetección.
+  string organismo_transito = 9;
+  string modalidad_cobro = 10;
+  bool saldo_cero = 11;
+  string consultado_en = 12;
+  bool fotodeteccion = 13;
 }
 
 message ObtenerResumenEmpresaRequest {}

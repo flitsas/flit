@@ -12,6 +12,7 @@ import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { listarVehiculos, type FiltroPilar, type ListadoFlota, type VehiculoFlota } from "@/lib/flota/api";
 import { enlaceExporte } from "@/lib/flota/archivos";
+import { PanelAgregadosMultas } from "./PanelAgregadosMultas";
 import { cargarSoloFlotas, consultarExternas, textoResultadoExterno, type EstadoSoloFlotas } from "@/lib/flota/integraciones";
 import { porcentaje, type Monitores } from "@/lib/flota/monitores";
 import { MOTIVO_SIN_CIFRAS, pesos } from "@/lib/flota/pilares";
@@ -41,6 +42,7 @@ export function VistaMonitorMultas({
   const [resultado, setResultado] = useState<{ clave: string; listado?: ListadoFlota; error?: boolean } | null>(null);
   const [solo, setSolo] = useState<EstadoSoloFlotas | null>(null);
   const [consultando, setConsultando] = useState(false);
+  const [placaDetalle, setPlacaDetalle] = useState<string | null>(null);
 
   useEffect(() => {
     const control = new AbortController();
@@ -274,11 +276,14 @@ export function VistaMonitorMultas({
         </div>
       </div>
 
+      <PanelAgregadosMultas placaDetalle={placaDetalle} onCerrarDetalle={() => setPlacaDetalle(null)} />
+
       <DataTable
         ariaLabel="Tabla detallada de Comparendos"
         columns={columnas}
         rows={listado?.filas ?? []}
         getRowKey={(v) => v.id}
+        onRowClick={(v) => setPlacaDetalle(v.placa)}
         status={estado}
         emptyMessage="Ningún vehículo coincide con el filtro de multas."
         errorMessage="No se pudo cargar el monitor de comparendos."

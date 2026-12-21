@@ -7,7 +7,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Flit.Flotas.Api.Modulos.Activos;
 
 /// <summary>Situación del impuesto vehicular de una placa, tal como la informa el producto Impuestos.</summary>
-public sealed record ImpuestoDePlaca(string Placa, string Situacion, bool ConDeuda, decimal? TotalAPagar)
+public sealed record ImpuestoDePlaca(
+    string Placa,
+    string Situacion,
+    bool ConDeuda,
+    decimal? TotalAPagar,
+    string? DepartamentoCodigo = null,
+    string? DepartamentoNombre = null,
+    DateTimeOffset? ConsultadoEn = null)
 {
     /// <summary>En cobro coactivo o embargo: el estado más grave del impuesto.</summary>
     public bool EnCobro => string.Equals(Situacion, "COACTIVO", StringComparison.Ordinal);
@@ -69,8 +76,14 @@ internal sealed partial class FuenteImpuestosGrpc(ImpuestosPlacasService.Impuest
         return new Contratos.LecturaDeFuente<ImpuestoDePlaca>(false, resultado);
     }
 
-    internal static ImpuestoDePlaca Mapear(SituacionImpuestoPlaca s) =>
-        new(s.Placa, s.Situacion, s.ConDeuda, decimal.TryParse(s.TotalAPagar, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null);
+    internal static ImpuestoDePlaca Mapear(SituacionImpuestoPlaca s) => new(
+        s.Placa,
+        s.Situacion,
+        s.ConDeuda,
+        decimal.TryParse(s.TotalAPagar, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null,
+        string.IsNullOrWhiteSpace(s.DepartamentoCodigo) ? null : s.DepartamentoCodigo.Trim(),
+        string.IsNullOrWhiteSpace(s.DepartamentoNombre) ? null : s.DepartamentoNombre.Trim(),
+        DateTimeOffset.TryParse(s.ConsultadoEn, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : null);
 
     [LoggerMessage(EventId = 138003, Level = LogLevel.Warning, Message = "core-impuestos respondió {Codigo} a la consulta por placas; se sigue sin datos de impuesto")]
     private static partial void Fallo(ILogger logger, StatusCode codigo);

@@ -12,6 +12,7 @@ import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { listarVehiculos, type FiltroPilar, type ListadoFlota, type VehiculoFlota } from "@/lib/flota/api";
 import { enlaceExporte } from "@/lib/flota/archivos";
+import { PanelAgregadosImpuestos } from "./PanelAgregadosImpuestos";
 import { cargarSoloFlotas, consultarImpuestoExterno, textoResultadoImpuesto, type EstadoSoloFlotas } from "@/lib/flota/integraciones";
 import { porcentaje, type Monitores } from "@/lib/flota/monitores";
 import { MOTIVO_SIN_CIFRAS, pesos, textoImpuesto } from "@/lib/flota/pilares";
@@ -250,6 +251,8 @@ export function VistaMonitorImpuestos({
           </a>
         </div>
       </div>
+
+      <PanelAgregadosImpuestos />
 
       <DataTable
         ariaLabel="Tabla detallada de Impuesto Vehicular"

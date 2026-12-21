@@ -53,9 +53,45 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.Com
             return null;
         var valor = decimal.TryParse(c.Valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : 0m;
         var situacion = string.IsNullOrWhiteSpace(c.EstadoJuridico) ? (c.Pendiente ? "Pendiente" : "Cerrado") : c.EstadoJuridico.Trim();
-        return new ComparendoDeFlota(c.Numero, c.Placa, fecha, valor, situacion,
+        DateTimeOffset? consultadoEn = DateTimeOffset.TryParse(c.ConsultadoEn, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : null;
+        return new ComparendoDeFlota(
+            c.Numero,
+            c.Placa,
+            fecha,
+            valor,
+            situacion,
             string.IsNullOrWhiteSpace(c.CodigoInfraccion) ? null : c.CodigoInfraccion.Trim(),
-            string.IsNullOrWhiteSpace(c.DescripcionInfraccion) ? null : c.DescripcionInfraccion.Trim(), c.Pendiente);
+            string.IsNullOrWhiteSpace(c.DescripcionInfraccion) ? null : c.DescripcionInfraccion.Trim(),
+            c.Pendiente,
+            string.IsNullOrWhiteSpace(c.OrganismoTransito) ? null : c.OrganismoTransito.Trim(),
+            string.IsNullOrWhiteSpace(c.ModalidadCobro) ? "ORDINARIO" : c.ModalidadCobro.Trim(),
+            c.SaldoCero || valor == 0m,
+            consultadoEn,
+            c.Fotodeteccion);
+    }
+
+    public async Task<DetalleComparendoVivo?> ObtenerDetalleEnVivoAsync(string numero, string placa, CancellationToken ct)
+    {
+        try
+        {
+            var r = await cliente.ObtenerDetalleComparendoEnVivoAsync(
+                new ObtenerDetalleComparendoEnVivoRequest { Numero = numero, Placa = placa },
+                cancellationToken: ct).ConfigureAwait(false);
+            if (!r.Encontrado || r.Comparendo is null) return null;
+            var mapeado = Mapear(r.Comparendo);
+            if (mapeado is null) return null;
+            return new DetalleComparendoVivo(
+                mapeado,
+                string.IsNullOrWhiteSpace(r.TipoDocumentoInfractor) ? null : r.TipoDocumentoInfractor.Trim(),
+                string.IsNullOrWhiteSpace(r.NumeroDocumentoInfractor) ? null : r.NumeroDocumentoInfractor.Trim(),
+                string.IsNullOrWhiteSpace(r.NombreInfractor) ? null : r.NombreInfractor.Trim(),
+                string.IsNullOrWhiteSpace(r.DireccionInfraccion) ? null : r.DireccionInfraccion.Trim());
+        }
+        catch (RpcException ex) when (!ct.IsCancellationRequested)
+        {
+            Fallo(log, ex.StatusCode);
+            return null;
+        }
     }
 
     [LoggerMessage(EventId = 138002, Level = LogLevel.Warning, Message = "core-comparendos respondió {Codigo} a la consulta por placas; se sigue sin comparendos")]
