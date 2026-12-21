@@ -217,7 +217,10 @@ describe("HU15198 · llamadas a core-iruc", () => {
   it("la vista previa usa los mismos errores que core-iruc", () => {
     const cs = readFileSync(path.resolve(__dirname, "../../services/core-iruc/src/Flit.Iruc.Api/Catalogo/ContratoServicio.cs"), "utf-8");
     for (const e of teorico().contenido.errores) {
-      expect(cs).toContain(`Error(${e.estado}, "${e.codigo}", `);
+      // HU #15205: los códigos viven en constantes (`CodigosErrorConsulta`) que comparten contrato y respuesta.
+      const constante = new RegExp(`const string (\\w+) = "${e.codigo}";`).exec(cs)?.[1];
+      expect(constante).toBeDefined();
+      expect(cs).toContain(`Error(${e.estado}, CodigosErrorConsulta.${constante}, `);
       expect(cs).toContain(e.mensaje.replace("«placa»", "«{clave}»"));
     }
   });
