@@ -20,6 +20,13 @@ export const BOTON_PRIMARIO_CLS = buttonClass({ size: "sm", className: "gap-1.5"
 // Acción destructiva: el botón naranja de alerta del Manual UI Kit 2026.
 export const BOTON_PELIGRO_CLS = buttonClass({ variant: "alerta", size: "sm", className: "gap-1.5" });
 
+// Acción destructiva secundaria (HU #15208, anular): contorno con el token `--destructive`, que se lee en claro y oscuro.
+// Misma geometría que el control de 36 px de la fila; el botón relleno de alerta queda para confirmar en el diálogo.
+export const BOTON_CONTORNO_PELIGRO_CLS =
+  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-destructive bg-transparent px-4 text-sm font-semibold " +
+  "text-destructive transition hover:bg-destructive/10 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-[var(--kit-azul-relleno)] disabled:cursor-not-allowed disabled:opacity-50";
+
 export const ETIQUETA_CLS = "flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground";
 
 export const TITULO_CLS = "text-2xl font-semibold text-flit-primary";
