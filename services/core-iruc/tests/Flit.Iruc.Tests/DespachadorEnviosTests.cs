@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Flit.Iruc.Api;
+using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Habilitaciones;
 using Flit.Iruc.Api.Persistence;
 using Flit.Iruc.Tests.Apoyo;
@@ -177,6 +178,74 @@ public sealed class DespachadorEnviosTests : BaseEnvios
         _emisor.Enviados.Should().ContainSingle();
         (await ContarEnviosAsync(EstadoEnvioConsulta.Enviado)).Should().Be(1);
         registro.Todo.Should().Contain("InvalidOperationException").And.NotContain("@").And.NotContain(PlacaA);
+    }
+
+    private Task<ResultadoOperacion<ProgramacionVista>> PausarAsync(Alcance quien, Guid id) =>
+        ProgramandoAsync(h => h.PausarAsync(quien, id.ToString(), Ct));
+
+    private Task<ResultadoOperacion<ProgramacionVista>> ReanudarAsync(Alcance quien, Guid id) =>
+        ProgramandoAsync(h => h.ReanudarAsync(quien, id.ToString(), Ct));
+
+    [Fact]
+    public async Task Pausada_NoSale_YAlReanudarNoEnviaLoAtrasado()
+    {
+        await SembrarOmitiendoAsync();
+        var id = await ProgramarAsync(Ana);
+
+        var pausa = await PausarAsync(Ana, id);
+        var otraPausa = await PausarAsync(Ana, id);
+        IrA(Lunes.AddDays(8));
+        var enPausa = await DespacharAsync();
+        var reanudada = await ReanudarAsync(Ana, id);
+        var otraVez = await ReanudarAsync(Ana, id);
+        var trasReanudar = await DespacharAsync();
+
+        pausa.Valor!.Activa.Should().BeFalse();
+        pausa.Valor.ProximaEjecucion.Should().BeNull();
+        otraPausa.Estado.Should().Be(EstadoOperacion.Ok);
+        enPausa.Should().Be(new ResultadoEnvios(0, 0, 0));
+        reanudada.Valor!.Activa.Should().BeTrue();
+        reanudada.Valor.ProximaEjecucion.Should().Be(Lunes.AddDays(14));
+        otraVez.Valor.Should().BeEquivalentTo(reanudada.Valor);
+        trasReanudar.Should().Be(new ResultadoEnvios(0, 0, 0));
+        _emisor.Enviados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pausar_AnulaElReintentoPendiente_AunqueSeReanude(bool reanudar)
+    {
+        await SembrarOmitiendoAsync();
+        var id = await ProgramarAsync(Ana);
+        _emisor.Falla = true;
+        IrA(Lunes);
+        (await DespacharAsync()).Fallidos.Should().Be(1);
+        _emisor.Falla = false;
+
+        await PausarAsync(Ana, id);
+        if (reanudar)
+            await ReanudarAsync(Ana, id);
+        IrA(Lunes.AddHours(2));
+
+        (await DespacharAsync()).Should().Be(new ResultadoEnvios(0, 0, 0));
+        _emisor.Enviados.Should().BeEmpty();
+        (await ContarEnviosAsync(EstadoEnvioConsulta.Omitido)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PausarYReanudar_SinProgramacionOAjena_Es404()
+    {
+        await SembrarOmitiendoAsync();
+        var sinProgramar = await GuardarConsultaAsync(Ana, "Sin envío");
+        var id = await ProgramarAsync(Ana);
+        var beto = Cliente(Semilla.ClienteA, "beto");
+
+        (await PausarAsync(Ana, sinProgramar)).Estado.Should().Be(EstadoOperacion.NoEncontrado);
+        (await ReanudarAsync(Ana, sinProgramar)).Estado.Should().Be(EstadoOperacion.NoEncontrado);
+        (await PausarAsync(beto, id)).Estado.Should().Be(EstadoOperacion.NoEncontrado);
+        (await ReanudarAsync(beto, id)).Estado.Should().Be(EstadoOperacion.NoEncontrado);
+        (await ProgramacionesAsync()).Single().Activa.Should().BeTrue();
     }
 
     [Fact]

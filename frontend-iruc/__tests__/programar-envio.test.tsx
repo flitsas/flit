@@ -52,6 +52,8 @@ function enviosDe(actual: Programacion | null = null) {
     obtener: vi.fn(async () => actual),
     guardar: vi.fn(async (id: string, datos: GuardarProgramacion) => programada({ ...datos, consultaId: id })),
     textoSugerido: vi.fn(async () => SUGERIDO),
+    pausar: vi.fn(async () => programada({ activa: false, proximaEjecucion: null })),
+    reanudar: vi.fn(async () => programada()),
     enviarAhora: vi.fn(async (_id: string, m: MensajeEnvio): Promise<ResultadoEnvio> => ({
       enviado: true,
       mensaje: `El correo salió a ${m.para.join(", ")}.${m.cc.length ? ` Copia a ${m.cc.join(", ")}.` : ""}`,
@@ -119,7 +121,8 @@ describe("Programar envío (HU #15175)", () => {
     expect(en().getByText(/aparecen en «Para», visibles para todos/)).toBeInTheDocument();
     expect(en().getByText(/datos personales: solo se usan para este envío/)).toBeInTheDocument();
     expect(en().getByText(/como está guardada/)).toBeInTheDocument();
-    expect(en().getByText(/Para detener el envío hay que borrar la consulta/)).toBeInTheDocument();
+    expect(en().queryByText(/hay que borrar la consulta/)).not.toBeInTheDocument();
+    expect(en().queryByText(/Puedes usar/)).not.toBeInTheDocument();
   });
 
   it("Semanal sin día: «Elige al menos un día.» y no guarda", async () => {
@@ -233,6 +236,118 @@ describe("Programar envío (HU #15175)", () => {
   it("Super Admin: dice de qué compañías son los datos", async () => {
     await abrir(enviosDe(), true);
     expect(en().getByText(/El correo lleva datos de todas las compañías\./)).toBeInTheDocument();
+  });
+});
+
+describe("Pausar y reanudar el envío", () => {
+  const PAUSADA = "Envío en pausa. No saldrá ningún correo hasta que lo reanudes. Al reanudarlo se enviará el día 15 de cada mes a las 08:00 (hora de Colombia).";
+  const pulsar = (nombre: string) => fireEvent.click(en().getByRole("button", { name: nombre }));
+  const sinPausa = () => expect(en().queryByRole("button", { name: /^(Pausar|Reanudar) envío$/ })).not.toBeInTheDocument();
+
+  it("sin programación no aparece nada de pausa", async () => {
+    await abrir();
+    sinPausa();
+    expect(en().queryByText(/pausa/i)).not.toBeInTheDocument();
+  });
+
+  it("pausar: cambia la frase y el botón primario, avisa y conserva lo escrito", async () => {
+    const envios = await abrir(enviosDe(programada()));
+    escribir("Asunto", "Sin guardar");
+    pulsar("Pausar envío");
+    expect(await screen.findByText("Envío pausado.")).toBeInTheDocument();
+    expect(envios.pausar).toHaveBeenCalledWith("p1");
+    expect(en().getByText(PAUSADA)).toBeInTheDocument();
+    expect(en().queryByText(/Próximo envío/)).not.toBeInTheDocument();
+    expect(en().getByRole("button", { name: "Reanudar envío" })).toBeInTheDocument();
+    expect(en().getByRole("button", { name: "Guardar y reanudar" })).toBeEnabled();
+    expect(en().getByRole("button", { name: "Enviar ahora" })).toBeEnabled();
+    expect(en().getByLabelText("Asunto")).toHaveValue("Sin guardar");
+  });
+
+  it("reanudar: vuelve el próximo envío y avisa", async () => {
+    const envios = await abrir(enviosDe(programada()));
+    pulsar("Pausar envío");
+    fireEvent.click(await en().findByRole("button", { name: "Reanudar envío" }));
+    expect(await screen.findByText("Envío reanudado.")).toBeInTheDocument();
+    expect(envios.reanudar).toHaveBeenCalledWith("p1");
+    expect(en().getByText(/Próximo envío: 15\/01\/2027 08:00\./)).toBeInTheDocument();
+    expect(en().getByRole("button", { name: "Guardar envío" })).toBeEnabled();
+  });
+
+  it("abre una programación ya pausada y «Guardar y reanudar» guarda", async () => {
+    const envios = enviosDe(programada({ activa: false, proximaEjecucion: null }));
+    await montar(envios);
+    elegirConsulta("Propia", /Mis placas/);
+    fireEvent.click(screen.getByRole("button", { name: "Programar envío" }));
+    expect(await en().findByText(PAUSADA)).toBeInTheDocument();
+    pulsar("Guardar y reanudar");
+    await waitFor(() => expect(envios.guardar).toHaveBeenCalledTimes(1));
+  });
+
+  it("si falla, lo dice sin cerrar el modal ni cambiar el estado", async () => {
+    const envios = enviosDe(programada());
+    envios.pausar.mockRejectedValueOnce(new Error("x"));
+    await abrir(envios);
+    pulsar("Pausar envío");
+    expect(await en().findByText("No se pudo pausar el envío. Intenta de nuevo.")).toBeInTheDocument();
+    expect(en().getByRole("button", { name: "Pausar envío" })).toBeInTheDocument();
+  });
+
+  it("mientras pausa: cargador de FLIT, sin repetir ni guardar", async () => {
+    const envios = enviosDe(programada());
+    envios.pausar.mockImplementationOnce(() => new Promise<Programacion>(() => undefined));
+    await abrir(envios);
+    pulsar("Pausar envío");
+    pulsar("Pausar envío");
+    expect(envios.pausar).toHaveBeenCalledTimes(1);
+    expect(en().getByRole("status", { name: "Pausando…" })).toBeInTheDocument();
+    expect(en().getByRole("button", { name: "Guardar envío" })).toBeDisabled();
+  });
+});
+
+describe("Insertar en el mensaje y «Así se verá»", () => {
+  const insertar = (nombre: string) => fireEvent.click(en().getByRole("button", { name: `Insertar ${nombre}` }));
+  const cuadro = (etiqueta: string) => en().getByLabelText(etiqueta) as HTMLInputElement;
+  const previa = () => en().getByTestId("vista-previa");
+
+  it("inserta en el cursor del cuerpo y devuelve el foco", async () => {
+    await abrir();
+    escribir("Cuerpo del correo", "Hola  fin");
+    fireEvent.focus(cuadro("Cuerpo del correo"));
+    cuadro("Cuerpo del correo").setSelectionRange(5, 5);
+    insertar("total de filas");
+    expect(cuadro("Cuerpo del correo")).toHaveValue("Hola {{total}} fin");
+    expect(cuadro("Cuerpo del correo")).toHaveFocus();
+    expect(cuadro("Cuerpo del correo").selectionStart).toBe(14);
+  });
+
+  it("va al asunto si fue el último enfocado; la tabla siempre al cuerpo", async () => {
+    await abrir();
+    escribir("Asunto", "Reporte ");
+    escribir("Cuerpo del correo", "Hola ");
+    fireEvent.focus(cuadro("Asunto"));
+    insertar("fecha");
+    expect(cuadro("Asunto")).toHaveValue("Reporte {{fecha}}");
+    expect(cuadro("Asunto")).toHaveFocus();
+    insertar("tabla de resultados");
+    expect(cuadro("Asunto")).toHaveValue("Reporte {{fecha}}");
+    expect(cuadro("Cuerpo del correo")).toHaveValue("Hola {{tabla}}");
+  });
+
+  it("vista previa en vivo con ejemplos y la tabla al final si no se inserta", async () => {
+    await abrir();
+    escribir("Asunto", "Reporte {{consulta}}");
+    escribir("Cuerpo del correo", "Corte {{fecha}}: {{total}}. <b>x</b>");
+    expect(previa()).toHaveTextContent("Asunto: Reporte Mis placas");
+    expect(previa().textContent).toMatch(/Corte \d{2}\/\d{2}\/\d{4}: \[Total de filas\]\. <b>x<\/b>\s*\[Tabla de resultados\]$/);
+    expect(previa().querySelector("b")).toBeNull();
+  });
+
+  it("guarda las variables tal cual", async () => {
+    const envios = await abrir(enviosDe(programada({ cuerpo: "" })));
+    insertar("nombre de la consulta");
+    guardar();
+    await waitFor(() => expect(envios.guardar).toHaveBeenCalledWith("p1", expect.objectContaining({ cuerpo: "{{consulta}}" })));
   });
 });
 

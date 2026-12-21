@@ -50,6 +50,9 @@ export interface ProgramacionRepositorio {
   /** `null` si la consulta todavía no tiene envío programado. */
   obtener(consultaId: string): Promise<Programacion | null>;
   guardar(consultaId: string, datos: GuardarProgramacion): Promise<Programacion>;
+  /** Deja de enviar sin borrar la programación. */
+  pausar(consultaId: string): Promise<Programacion>;
+  reanudar(consultaId: string): Promise<Programacion>;
   textoSugerido(): Promise<TextoSugerido>;
   /** Manda ya lo que se escribió; no guarda ni cambia la programación. */
   enviarAhora(consultaId: string, mensaje: MensajeEnvio): Promise<ResultadoEnvio>;
@@ -68,6 +71,8 @@ export const programacionEnvio: ProgramacionRepositorio = {
     }
   },
   guardar: (consultaId, datos) => apiFetch<Programacion>(`${ruta(consultaId)}/programacion`, { method: "PUT", body: datos }),
+  pausar: (consultaId) => apiFetch<Programacion>(`${ruta(consultaId)}/programacion/pausa`, { method: "POST" }),
+  reanudar: (consultaId) => apiFetch<Programacion>(`${ruta(consultaId)}/programacion/reanudacion`, { method: "POST" }),
   textoSugerido: () => apiFetch<TextoSugerido>("/reportes/programacion/texto-sugerido"),
   enviarAhora: (consultaId, mensaje) => apiFetch<ResultadoEnvio>(`${ruta(consultaId)}/enviar-ahora`, { method: "POST", body: mensaje }),
 };
@@ -86,6 +91,21 @@ export const DIAS_SEMANA = [
   { valor: 6, nombre: "Sábado", corto: "Sáb" },
   { valor: 7, nombre: "Domingo", corto: "Dom" },
 ];
+
+/** Variables que el servidor reemplaza al enviar; `etiqueta` es como se le muestran a la persona. */
+export const VARIABLES = [
+  { clave: "{{consulta}}", etiqueta: "Nombre de la consulta", soloCuerpo: false },
+  { clave: "{{fecha}}", etiqueta: "Fecha", soloCuerpo: false },
+  { clave: "{{total}}", etiqueta: "Total de filas", soloCuerpo: false },
+  { clave: "{{tabla}}", etiqueta: "Tabla de resultados", soloCuerpo: true },
+] as const;
+
+export const TABLA = "{{tabla}}";
+
+/** Para la vista previa: cambia todo menos la tabla por valores de ejemplo. Lo que se guarda no se toca. */
+export function conEjemplos(texto: string, ejemplos: { consulta: string; fecha: string; total: string }): string {
+  return texto.replace(/\{\{(consulta|fecha|total)\}\}/g, (_, clave: keyof typeof ejemplos) => ejemplos[clave]);
+}
 
 /** Los mismos textos que responde el servidor. */
 export const SIN_PARA = "Escribe al menos un Para.";

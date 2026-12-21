@@ -12,6 +12,11 @@ internal sealed class ProgramacionesRepositorio(IrucDb db) : IProgramacionesRepo
 
     public void Agregar(ProgramacionConsulta programacion) => db.ProgramacionesConsulta.Add(programacion);
 
+    public Task OmitirPendientesAsync(Guid programacionId, CancellationToken ct) =>
+        db.EnviosConsulta.Where(e => e.ProgramacionId == programacionId && e.Estado == EstadoEnvioConsulta.Pendiente)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(e => e.Estado, EstadoEnvioConsulta.Omitido).SetProperty(e => e.ClaimHasta, (DateTimeOffset?)null), ct);
+
     public async Task<bool> GuardarAsync(CancellationToken ct)
     {
         try

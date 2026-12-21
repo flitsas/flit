@@ -5,7 +5,8 @@ namespace Flit.Iruc.Api.Habilitaciones;
 
 /// <summary>
 /// Programación del envío de «Mis consultas» (HU #15172), bajo <c>/api/v1/iruc/reportes</c>, solo para el dueño de la consulta:
-/// <c>GET|PUT consultas-guardadas/{id}/programacion</c>, <c>POST …/programacion/vista-previa</c>, <c>POST …/enviar-ahora</c> (HU #15174) y
+/// <c>GET|PUT consultas-guardadas/{id}/programacion</c>, <c>POST …/programacion/pausa</c>, <c>POST …/programacion/reanudacion</c>,
+/// <c>POST …/programacion/vista-previa</c>, <c>POST …/enviar-ahora</c> (HU #15174) y
 /// <c>GET programacion/texto-sugerido</c>.
 /// </summary>
 internal static class ProgramacionEndpoints
@@ -24,6 +25,12 @@ internal static class ProgramacionEndpoints
         grupo.MapPut(Consulta + "/programacion", async (string id, SolicitudProgramacion s, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.GuardarAsync(Alcance.De(http.User), id, s, ct).ConfigureAwait(false)))
             .WithName("GuardarProgramacionConsultaIruc");
+        grupo.MapPost(Consulta + "/programacion/pausa", async (string id, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.PausarAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
+            .WithName("PausarProgramacionConsultaIruc");
+        grupo.MapPost(Consulta + "/programacion/reanudacion", async (string id, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ReanudarAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
+            .WithName("ReanudarProgramacionConsultaIruc");
         grupo.MapPost(Consulta + "/programacion/vista-previa", async (string id, SolicitudVistaPrevia s, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.VistaPreviaAsync(Alcance.De(http.User), id, s, ct).ConfigureAwait(false)))
             .WithName("VistaPreviaEnvioIruc");

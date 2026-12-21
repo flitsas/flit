@@ -103,6 +103,9 @@ public interface IProgramacionesRepositorio
 
     void Agregar(ProgramacionConsulta programacion);
 
+    /// <summary>Da por omitidos los envíos pendientes (incluidos los que esperan reintento): ya no salen.</summary>
+    Task OmitirPendientesAsync(Guid programacionId, CancellationToken ct);
+
     /// <returns>Falso si otra petición programó la misma consulta al mismo tiempo.</returns>
     Task<bool> GuardarAsync(CancellationToken ct);
 }
@@ -114,6 +117,8 @@ public interface IProgramacionesRepositorio
 public sealed class ProgramacionEnvioHandler(
     IConsultasGuardadasRepositorio consultas, IProgramacionesRepositorio programaciones, ArmadorCorreoConsulta armador, TimeProvider reloj)
 {
+    private const string SinProgramacion = "La consulta no tiene envío programado.";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<ResultadoOperacion<ProgramacionVista>> ObtenerAsync(Alcance quien, string id, CancellationToken ct)
@@ -123,7 +128,7 @@ public sealed class ProgramacionEnvioHandler(
             return falla!;
         return await programaciones.ObtenerPorConsultaAsync(consulta.Id, ct).ConfigureAwait(false) is { } p
             ? ResultadoOperacion<ProgramacionVista>.Ok(Vista(p))
-            : ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.NoEncontrado, "programacion", "La consulta no tiene envío programado.");
+            : ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.NoEncontrado, "programacion", SinProgramacion);
     }
 
     public async Task<ResultadoOperacion<ProgramacionVista>> GuardarAsync(Alcance quien, string id, SolicitudProgramacion solicitud, CancellationToken ct)
@@ -152,6 +157,48 @@ public sealed class ProgramacionEnvioHandler(
         return await programaciones.GuardarAsync(ct).ConfigureAwait(false)
             ? ResultadoOperacion<ProgramacionVista>.Ok(Vista(actual))
             : ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.Conflicto, "programacion", "La programación cambió mientras guardabas. Intenta de nuevo.");
+    }
+
+    /// <summary>Detiene los envíos: ni los programados ni los reintentos pendientes salen. Repetirlo no falla.</summary>
+    public async Task<ResultadoOperacion<ProgramacionVista>> PausarAsync(Alcance quien, string id, CancellationToken ct)
+    {
+        var (programacion, falla) = await ProgramacionPropiaAsync(quien, id, ct).ConfigureAwait(false);
+        if (programacion is null)
+            return falla!;
+
+        // Primero la pausa: así el despachador no materializa otro envío después de omitir los pendientes.
+        programacion.Pausar();
+        await programaciones.GuardarAsync(ct).ConfigureAwait(false);
+        await programaciones.OmitirPendientesAsync(programacion.Id, ct).ConfigureAwait(false);
+        return ResultadoOperacion<ProgramacionVista>.Ok(Vista(programacion));
+    }
+
+    /// <summary>Reactiva desde ahora, sin enviar lo atrasado. Si ya está activa no cambia nada.</summary>
+    public async Task<ResultadoOperacion<ProgramacionVista>> ReanudarAsync(Alcance quien, string id, CancellationToken ct)
+    {
+        var (p, falla) = await ProgramacionPropiaAsync(quien, id, ct).ConfigureAwait(false);
+        if (p is null)
+            return falla!;
+
+        if (!p.Activa)
+        {
+            await programaciones.OmitirPendientesAsync(p.Id, ct).ConfigureAwait(false);
+            p.Reanudar(CalculoProximaEjecucion.Siguiente(p.Periodicidad, p.DiasSemana, p.DiaMes, p.Hora, reloj.GetUtcNow()));
+            await programaciones.GuardarAsync(ct).ConfigureAwait(false);
+        }
+
+        return ResultadoOperacion<ProgramacionVista>.Ok(Vista(p));
+    }
+
+    private async Task<(ProgramacionConsulta? Programacion, ResultadoOperacion<ProgramacionVista>? Falla)> ProgramacionPropiaAsync(
+        Alcance quien, string id, CancellationToken ct)
+    {
+        var (consulta, falla) = await ConsultaPropiaAsync<ProgramacionVista>(consultas, quien, id, ct).ConfigureAwait(false);
+        if (consulta is null)
+            return (null, falla);
+        return await programaciones.ObtenerPorConsultaAsync(consulta.Id, ct).ConfigureAwait(false) is { } p
+            ? (p, null)
+            : (null, ResultadoOperacion<ProgramacionVista>.Falla(EstadoOperacion.NoEncontrado, "programacion", SinProgramacion));
     }
 
     /// <summary>Cómo queda el correo con los datos de hoy, sin guardar ni enviar nada.</summary>
@@ -227,5 +274,5 @@ public sealed class ProgramacionEnvioHandler(
 
     private static ProgramacionVista Vista(ProgramacionConsulta p) => new(
         p.ConsultaId, p.Periodicidad.ToString().ToLowerInvariant(), p.DiasSemana, p.DiaMes, p.Hora.ToString("HH:mm", CultureInfo.InvariantCulture),
-        p.Para, p.Cc, p.Asunto, p.Cuerpo, p.Activa, p.ProximaEjecucion, p.UltimoEnvio, p.AlcanceGlobal, p.AlcanceTenantId);
+        p.Para, p.Cc, p.Asunto, p.Cuerpo, p.Activa, p.Activa ? p.ProximaEjecucion : null, p.UltimoEnvio, p.AlcanceGlobal, p.AlcanceTenantId);
 }
