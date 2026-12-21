@@ -92,8 +92,7 @@ const en = () => within(modal());
 async function abrir(envios = enviosDe(), superAdmin = false) {
   await montar(envios, superAdmin);
   elegirConsulta("Propia", /Mis placas/);
-  menu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Programar envío" }));
+  fireEvent.click(screen.getByRole("button", { name: "Programar envío" }));
   await waitFor(() => expect(en().getByRole("button", { name: "Guardar envío" })).toBeEnabled());
   return envios;
 }
@@ -106,12 +105,12 @@ function agregarCorreo(etiqueta: string, correo: string) {
 const guardar = () => fireEvent.click(en().getByRole("button", { name: "Guardar envío" }));
 
 describe("Programar envío (HU #15175)", () => {
-  it("Abrir: entre «Renombrar» y «Borrar», con periodicidad, días, hora, Para, CC, asunto y cuerpo", async () => {
+  it("Abrir: botón junto a «Guardar consulta» (una sola vez), con periodicidad, días, hora, Para, CC, asunto y cuerpo", async () => {
     await montar();
     elegirConsulta("Propia", /Mis placas/);
     menu();
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Abrir", "Renombrar", "Programar envío", "Borrar"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Programar envío" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Renombrar", "Borrar"]);
+    fireEvent.click(screen.getByRole("button", { name: "Programar envío" }));
     expect(await en().findByText("Esta consulta todavía no se envía por correo.")).toBeInTheDocument();
     expect(en().getByRole("radiogroup", { name: "Periodicidad" })).toBeInTheDocument();
     expect(en().getByRole("checkbox", { name: "Lunes" })).toBeInTheDocument();
@@ -202,8 +201,7 @@ describe("Programar envío (HU #15175)", () => {
     envios.obtener.mockRejectedValueOnce(new Error("x"));
     await montar(envios);
     elegirConsulta("Propia", /Mis placas/);
-    menu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Programar envío" }));
+    fireEvent.click(screen.getByRole("button", { name: "Programar envío" }));
     expect(await en().findByText("No se pudo cargar la programación de esta consulta.")).toBeInTheDocument();
     expect(en().getByRole("button", { name: "Guardar envío" })).toBeDisabled();
     fireEvent.click(en().getByRole("button", { name: "Reintentar" }));
@@ -304,8 +302,9 @@ describe("«Enviar ahora» y consulta del sistema (HU #15176)", () => {
   it("Consulta del sistema: sin calendario, explica y ofrece guardarla como propia", async () => {
     await montar();
     elegirConsulta("Sistema", /Fallidas/);
-    menu();
-    expect(screen.queryByRole("menuitem", { name: "Programar envío" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Programar envío" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Acciones de la consulta/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar consulta" })).not.toBeInTheDocument();
     expect(screen.getByText("Para programar el envío, primero guárdala como propia.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Guardar como propia" }));
     expect(screen.getByRole("dialog", { name: "Guardar como propia" })).toBeInTheDocument();

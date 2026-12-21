@@ -229,152 +229,159 @@ function Pantalla({
     render: (fila) => celda(campo, fila),
   }));
 
+  const sinResultados = respuesta !== null && total === 0;
+
   return (
     <section aria-labelledby={`${base}-titulo`} className="flex flex-col gap-4">
       <h2 id={`${base}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
         Consultas
       </h2>
 
-      <form
-        className={PANEL}
-        aria-label="Filtros de la consulta"
-        onSubmit={(e) => {
-          e.preventDefault();
-          buscar();
-        }}
+      <MisConsultas
+        repo={guardadas}
+        actual={{ filtros: filtrosParaApi(borrador, superAdmin), campos }}
+        elegidaId={consultaId}
+        onElegir={setConsultaId}
+        onAbrir={abrirGuardada}
+        puedeGuardar={!rangoInvalido}
+        superAdmin={superAdmin}
+        envios={envios}
+        resumen={
+          <>
+            <p role="status" className="py-2 text-sm font-semibold text-[color:var(--di-text-primary)]">
+              {respuesta ? `${total === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(total)} consultas`}.` : ""}
+            </p>
+            {sinResultados ? null : (
+              <div className="flex min-w-[16rem] flex-col gap-1">
+                <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
+                  Buscar en esta página
+                </label>
+                <input
+                  id={`${base}-buscar`}
+                  type="search"
+                  className={WIZARD_INPUT}
+                  value={busqueda}
+                  maxLength={100}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                />
+              </div>
+            )}
+          </>
+        }
+        herramientas={
+          <>
+            <SelectorColumnas
+              etiqueta="Datos a incluir"
+              contador
+              columnas={OPCIONES_CAMPOS}
+              visibles={campos}
+              onCambio={setCampos}
+              grupos={GRUPOS_CAMPOS}
+              atajos={ATAJOS_CAMPOS}
+              nota="Lo que marques es lo que verás en la tabla y en el Excel."
+            />
+            {/* Sin filas sigue visible: al pulsarlo avisa «No hay filas para exportar.» (HU #15169). */}
+            <Button variant="secondary" onClick={() => void descargarExcel()} disabled={!respuesta || exportando}>
+              Descargar Excel
+            </Button>
+          </>
+        }
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {superAdmin ? (
+          <form
+            className={PANEL}
+            aria-label="Filtros de la consulta"
+            onSubmit={(e) => {
+              e.preventDefault();
+              buscar();
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {superAdmin ? (
+                <div className="flex flex-col gap-1">
+                  <span className={WIZARD_LABEL}>Empresa</span>
+                  <SearchableSelect
+                    label="Empresa"
+                    hideLabel
+                    options={companias}
+                    value={borrador.tenantId}
+                    defaultLabel="Todas las empresas"
+                    onChange={(v) => cambiar({ tenantId: v })}
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-1">
+                <span className={WIZARD_LABEL}>Periodo</span>
+                <SearchableSelect label="Periodo" hideLabel options={OPCIONES_PERIODO} value={borrador.periodo} onChange={(v) => elegirPeriodo(v as Periodo)} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${base}-desde`} className={WIZARD_LABEL}>
+                  Desde
+                </label>
+                <input
+                  id={`${base}-desde`}
+                  type="date"
+                  className={WIZARD_INPUT}
+                  value={borrador.desde}
+                  max={borrador.hasta || undefined}
+                  onChange={(e) => cambiar({ periodo: "propio", desde: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${base}-hasta`} className={WIZARD_LABEL}>
+                  Hasta
+                </label>
+                <input
+                  id={`${base}-hasta`}
+                  type="date"
+                  className={WIZARD_INPUT}
+                  value={borrador.hasta}
+                  min={borrador.desde || undefined}
+                  onChange={(e) => cambiar({ periodo: "propio", hasta: e.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className={WIZARD_LABEL}>Servicio</span>
+                <SearchableSelect
+                  label="Servicio"
+                  hideLabel
+                  options={servicios}
+                  value={borrador.servicios.length === 1 ? borrador.servicios[0] : ""}
+                  defaultLabel="Todos los servicios"
+                  onChange={(v) => cambiar({ servicios: v ? [v] : [] })}
+                />
+              </div>
+            </div>
             <div className="flex flex-col gap-1">
-              <span className={WIZARD_LABEL}>Empresa</span>
-              <SearchableSelect
-                label="Empresa"
-                hideLabel
-                options={companias}
-                value={borrador.tenantId}
-                defaultLabel="Todas las empresas"
-                onChange={(v) => cambiar({ tenantId: v })}
+              <label htmlFor={`${base}-placas`} className={WIZARD_LABEL}>
+                Placas
+              </label>
+              <input
+                id={`${base}-placas`}
+                className={WIZARD_INPUT}
+                value={borrador.placas}
+                maxLength={10000}
+                placeholder="Una o varias, separadas por coma o espacio"
+                onChange={(e) => cambiar({ placas: e.target.value })}
               />
             </div>
-          ) : null}
-          <div className="flex flex-col gap-1">
-            <span className={WIZARD_LABEL}>Periodo</span>
-            <SearchableSelect label="Periodo" hideLabel options={OPCIONES_PERIODO} value={borrador.periodo} onChange={(v) => elegirPeriodo(v as Periodo)} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${base}-desde`} className={WIZARD_LABEL}>
-              Desde
-            </label>
-            <input
-              id={`${base}-desde`}
-              type="date"
-              className={WIZARD_INPUT}
-              value={borrador.desde}
-              max={borrador.hasta || undefined}
-              onChange={(e) => cambiar({ periodo: "propio", desde: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${base}-hasta`} className={WIZARD_LABEL}>
-              Hasta
-            </label>
-            <input
-              id={`${base}-hasta`}
-              type="date"
-              className={WIZARD_INPUT}
-              value={borrador.hasta}
-              min={borrador.desde || undefined}
-              onChange={(e) => cambiar({ periodo: "propio", hasta: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className={WIZARD_LABEL}>Servicio</span>
-            <SearchableSelect
-              label="Servicio"
-              hideLabel
-              options={servicios}
-              value={borrador.servicios.length === 1 ? borrador.servicios[0] : ""}
-              defaultLabel="Todos los servicios"
-              onChange={(v) => cambiar({ servicios: v ? [v] : [] })}
-            />
-          </div>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${base}-placas`} className={WIZARD_LABEL}>
-            Placas
-          </label>
-          <input
-            id={`${base}-placas`}
-            className={WIZARD_INPUT}
-            value={borrador.placas}
-            maxLength={10000}
-            placeholder="Una o varias, separadas por coma o espacio"
-            onChange={(e) => cambiar({ placas: e.target.value })}
-          />
-        </div>
-        {chips.length ? (
-          <div role="group" aria-label="Filtros de la consulta guardada" className="flex flex-wrap gap-2">
-            {chips.map((c) => (
-              <ChipFiltro key={c.clave} etiqueta={c.texto} activo aria-label={`Quitar filtro ${c.texto}`} onClick={() => cambiar(c.quitar)} />
-            ))}
-          </div>
-        ) : null}
-        {rangoInvalido ? <InlineAlert tone="error">La fecha inicial no puede ser posterior a la final.</InlineAlert> : null}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={limpiar}>
-            Limpiar
-          </Button>
-          <Button type="submit" disabled={rangoInvalido}>
-            Buscar
-          </Button>
-        </div>
-      </form>
-
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <MisConsultas
-          repo={guardadas}
-          actual={{ filtros: filtrosParaApi(borrador, superAdmin), campos }}
-          elegidaId={consultaId}
-          onElegir={setConsultaId}
-          onAbrir={abrirGuardada}
-          puedeGuardar={!rangoInvalido}
-          superAdmin={superAdmin}
-          envios={envios}
-        >
-          <SelectorColumnas
-            etiqueta="Datos a incluir"
-            contador
-            columnas={OPCIONES_CAMPOS}
-            visibles={campos}
-            onCambio={setCampos}
-            grupos={GRUPOS_CAMPOS}
-            atajos={ATAJOS_CAMPOS}
-            nota="Lo que marques es lo que verás en la tabla y en el Excel."
-          />
-        </MisConsultas>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-[16rem] flex-col gap-1">
-            <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
-              Buscar en esta página
-            </label>
-            <input
-              id={`${base}-buscar`}
-              type="search"
-              className={WIZARD_INPUT}
-              value={busqueda}
-              maxLength={100}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
-          </div>
-          <Button variant="secondary" onClick={() => void descargarExcel()} disabled={!respuesta || exportando}>
-            Descargar Excel
-          </Button>
-        </div>
-      </div>
-
-      <p role="status" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-        {respuesta ? `${total === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(total)} consultas`}.` : ""}
-      </p>
+            {chips.length ? (
+              <div role="group" aria-label="Filtros de la consulta guardada" className="flex flex-wrap gap-2">
+                {chips.map((c) => (
+                  <ChipFiltro key={c.clave} etiqueta={c.texto} activo aria-label={`Quitar filtro ${c.texto}`} onClick={() => cambiar(c.quitar)} />
+                ))}
+              </div>
+            ) : null}
+            {rangoInvalido ? <InlineAlert tone="error">La fecha inicial no puede ser posterior a la final.</InlineAlert> : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={limpiar}>
+                Limpiar
+              </Button>
+              <Button type="submit" disabled={rangoInvalido}>
+                Buscar
+              </Button>
+            </div>
+          </form>
+      </MisConsultas>
 
       {exportando ? <VehicleLoader label="Armando el Excel…" /> : null}
 

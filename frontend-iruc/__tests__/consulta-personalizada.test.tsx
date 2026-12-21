@@ -114,6 +114,8 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
     montar({ repo: repoDe([]) });
     expect(await screen.findByText("No hay consultas para mostrar")).toBeInTheDocument();
     expect(screen.getByText("Salieron 0 consultas.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Buscar en esta página")).not.toBeInTheDocument();
+    for (const n of [/Datos a incluir/, "Descargar Excel", "Guardar consulta"]) expect(screen.getByRole("button", { name: n })).toBeInTheDocument();
   });
 
   it("Error: ofrece «Reintentar» y conserva los filtros", async () => {
@@ -291,11 +293,20 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros).toEqual({ periodo: "30dias", servicios: ["PLACA"], placas: "AAA123" });
   });
 
+  it("volver a elegirla en el combo la recarga después de cambiar filtros", async () => {
+    await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    fireEvent.change(screen.getByLabelText("Placas"), { target: { value: "ZZZ999" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
+    abrirConsulta("Propia", /Mis placas/);
+    expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
+  });
+
   it("Del sistema: se ofrece guardarla como propia, sin tocar la del sistema", async () => {
     const { guardadas } = await preparar();
     abrirConsulta("Sistema", /Fallidas/);
     expect(screen.getByRole("button", { name: "Quitar filtro Resultado: Fallida" })).toBeInTheDocument();
-    guardar();
+    fireEvent.click(screen.getByRole("button", { name: "Guardar como propia" }));
     expect(dialogo()).toHaveAccessibleName("Guardar como propia");
     escribir("Mis fallidas");
     confirmar();

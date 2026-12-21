@@ -168,6 +168,10 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
 
   return (
     <section aria-labelledby={`${base}-titulo`} className="flex flex-col gap-4">
+      <h2 id={`${base}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
+        Reporte detallado
+      </h2>
+
       <div className="flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex flex-col gap-1">
@@ -223,37 +227,41 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
         </div>
       </div>
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id={`${base}-titulo`} className="text-base font-bold text-[color:var(--di-text-primary)]">
-          Reporte detallado
-        </h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-[16rem] flex-col gap-1">
-            <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
-              Buscar en la tabla
-            </label>
-            <input
-              id={`${base}-buscar`}
-              type="search"
-              className={WIZARD_INPUT}
-              placeholder="Quién consultó o servicio"
-              value={filtros.busqueda}
-              maxLength={100}
-              onChange={(e) => filtros.setBusqueda(e.target.value)}
-            />
-          </div>
-          <SelectorColumnas columnas={opcionesColumnas} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
-          <Button variant="secondary" onClick={descargarExcel} disabled={status !== "ready" || visibles.length === 0}>
-            Descargar Excel
-          </Button>
-        </div>
-      </div>
-
       <div className={METRICAS_GRID_CLS}>
         <TarjetaMetrica etiqueta="Consultas" cifra={formatearNumero(visibles.length)} pie="Exitosas y fallidas juntas" icono="rapido" />
         <TarjetaMetrica etiqueta="Exitosas" cifra={formatearNumero(exitosas)} pie="Consultas que respondieron" icono="finalizados" />
         <TarjetaMetrica etiqueta="Fallidas" cifra={formatearNumero(fallidas)} pie="Consultas que no respondieron" icono="pago" />
         <TarjetaMetrica etiqueta="Tasa de éxito" cifra={`${porcentaje(exitosas, visibles.length)} %`} pie="Sobre las consultas de la tabla" icono="productos" />
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <p role="status" className="py-2 text-sm font-semibold text-[color:var(--di-text-primary)]">
+            {status === "ready" ? `${visibles.length === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(visibles.length)} consultas`}.` : ""}
+          </p>
+          {status === "ready" && cargadas.length === 0 ? null : (
+            <div className="flex min-w-[16rem] flex-col gap-1">
+              <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
+                Buscar en la tabla
+              </label>
+              <input
+                id={`${base}-buscar`}
+                type="search"
+                className={WIZARD_INPUT}
+                placeholder="Quién consultó o servicio"
+                value={filtros.busqueda}
+                maxLength={100}
+                onChange={(e) => filtros.setBusqueda(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          <SelectorColumnas columnas={opcionesColumnas} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
+          <Button variant="secondary" onClick={descargarExcel} disabled={status !== "ready" || visibles.length === 0}>
+            Descargar Excel
+          </Button>
+        </div>
       </div>
 
       <UiStateBoundary status={status} errorMessage="No se pudo cargar el reporte detallado." onRetry={reintentar}>

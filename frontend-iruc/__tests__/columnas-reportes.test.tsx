@@ -69,6 +69,22 @@ describe("Reporte detallado: columnas visibles (HU #15193)", () => {
   });
 });
 
+describe("Reporte detallado: orden de la pantalla", () => {
+  it("filtros, totales y una barra sobre la tabla con conteo, búsqueda, columnas y Excel", async () => {
+    await irADetallado();
+    const enOrden = [
+      screen.getByRole("button", { name: "Buscar" }),
+      screen.getByText("Tasa de éxito"),
+      screen.getByText(/^Salieron .+ consultas\.$/),
+      screen.getByLabelText("Buscar en la tabla"),
+      screen.getByRole("button", { name: /^Columnas visibles/ }),
+      screen.getByRole("button", { name: "Descargar Excel" }),
+      screen.getByRole("table"),
+    ];
+    enOrden.slice(1).forEach((el, i) => expect(enOrden[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+  });
+});
+
 describe("Resumen y Por compañía: columnas visibles (HU #15193)", () => {
   it("Resumen: oculta y muestra columnas de la gráfica y del Excel", async () => {
     render(reportes());

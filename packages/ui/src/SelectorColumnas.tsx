@@ -61,6 +61,8 @@ export function SelectorColumnas({
 }: SelectorColumnasProps) {
   const [abierto, setAbierto] = useState(false);
   const [aviso, setAviso] = useState(false);
+  // El panel (w-72) se abre hacia la izquierda cuando el botón está contra el borde derecho: así no se sale de la pantalla.
+  const [haciaIzquierda, setHaciaIzquierda] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const boton = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -134,7 +136,10 @@ export function SelectorColumnas({
         aria-expanded={abierto}
         aria-controls={abierto ? id : undefined}
         aria-label={contador ? undefined : "Columnas: elegir columnas visibles"}
-        onClick={() => setAbierto((a) => !a)}
+        onClick={() => {
+          setHaciaIzquierda((boton.current?.getBoundingClientRect().left ?? 0) + 288 > window.innerWidth - 8);
+          setAbierto((a) => !a);
+        }}
         className={buttonClass({ variant: "secondary", size: "sm", className: "shrink-0 px-4" })}
       >
         <Icono nombre="rejilla" className="h-3.5 w-3.5" />
@@ -146,7 +151,7 @@ export function SelectorColumnas({
           id={id}
           role="dialog"
           aria-label="Elegir columnas visibles"
-          className="absolute left-0 top-full z-30 mt-1 flex max-h-[min(70vh,28rem)] w-72 flex-col overflow-clip rounded-[var(--di-radius-modal)] bg-card text-foreground shadow-[var(--shadow-modal)]"
+          className={`absolute ${haciaIzquierda ? "right-0" : "left-0"} top-full z-30 mt-1 flex max-h-[min(70vh,28rem)] w-72 flex-col overflow-clip rounded-[var(--di-radius-modal)] bg-card text-foreground shadow-[var(--shadow-modal)]`}
         >
           <div className="relative flex shrink-0 items-baseline justify-between gap-2 overflow-clip border-b border-[color:var(--di-border)] bg-card px-5 py-3.5 text-[color:var(--di-heading)]">
             <span className="text-sm font-semibold">Columnas</span>

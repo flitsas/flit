@@ -7,7 +7,6 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { Modal } from "@flit/ui/Modal";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorSegmentado } from "@flit/ui/SelectorSegmentado";
-import { StatusBadge } from "@flit/ui/StatusBadge";
 import { AccionesFila } from "../AccionesFila";
 import { ProgramarEnvio } from "./ProgramarEnvio";
 import { useToast } from "../Toast";
@@ -47,12 +46,19 @@ export interface MisConsultasProps {
   puedeGuardar: boolean;
   superAdmin?: boolean;
   envios?: ProgramacionRepositorio;
-  /** Controles que van entre el selector y «Guardar consulta» (p. ej. «Datos a incluir»). */
+  /** Los filtros: van entre la fila de la consulta y las herramientas del resultado. */
   children?: ReactNode;
+  /** Izquierda de la fila sobre la tabla (cuántas salieron y buscar). */
+  resumen?: ReactNode;
+  /** Controles del resultado que van antes de «Guardar consulta» (datos a incluir, Excel). */
+  herramientas?: ReactNode;
 }
 
-/** Barra de «Mis consultas» (HU #15168): elegir (Sistema/Propia), guardar, renombrar y borrar. */
-export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, superAdmin, envios, children }: MisConsultasProps) {
+/**
+ * «Mis consultas» (HU #15168): elegir (Sistema/Propia) arriba de los filtros, y guardar/programar sobre la tabla.
+ * Entre ambas filas van los filtros (`children`).
+ */
+export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, superAdmin, envios, children, resumen, herramientas }: MisConsultasProps) {
   const base = useId();
   const avisar = useToast().show;
   const [lista, setLista] = useState<ConsultaGuardada[] | null>(null);
@@ -80,7 +86,8 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
     };
   }, [repo, intento]);
 
-  const elegida = lista?.find((c) => c.id === elegidaId) ?? null;
+  // Solo cuenta la consulta que se ve elegida en el combo (la del tipo activo).
+  const elegida = lista?.find((c) => c.id === elegidaId && c.tipo === tipo) ?? null;
 
   const abrir = useCallback(
     (consulta: ConsultaGuardada) => {
@@ -149,6 +156,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
   };
 
   const delSistema = elegida?.tipo === "Sistema";
+  const propia = elegida?.tipo === "Propia" && !elegida.soloLectura ? elegida : null;
   const titulo = dialogo?.modo === "renombrar" ? "Renombrar consulta" : delSistema ? "Guardar como propia" : "Guardar consulta";
   const ayuda =
     dialogo?.modo !== "guardar"
@@ -159,75 +167,82 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
           ? `Con el mismo nombre se actualiza «${elegida.nombre}»; con otro se crea una consulta nueva.`
           : "Se guardan los filtros y los datos marcados.";
 
-  const acciones = elegida
-    ? [
-        { key: "abrir", label: "Abrir", onSelect: () => abrir(elegida) },
-        ...(elegida.soloLectura
-          ? []
-          : [
-              { key: "renombrar", label: "Renombrar", onSelect: () => mostrar({ modo: "renombrar", consulta: elegida }, elegida.nombre) },
-              { key: "programar", label: "Programar envío", onSelect: () => setProgramando(elegida) },
-              { key: "borrar", label: "Borrar", tone: "danger" as const, onSelect: () => mostrar({ modo: "borrar", consulta: elegida }) },
-            ]),
-      ]
-    : [];
-
   return (
     <>
-      <div className="flex flex-wrap items-end gap-3">
-        <SelectorSegmentado<Tipo>
-          etiqueta="Tipo de consulta"
-          valor={tipo}
-          onCambio={setTipo}
-          opciones={[
-            { valor: "Sistema", label: "Sistema" },
-            { valor: "Propia", label: "Propia" },
-          ]}
-        />
-        <div className="flex min-w-[16rem] flex-col gap-1">
-          <span className={WIZARD_LABEL}>Consulta</span>
-          <SearchableSelect
-            label="Consulta"
-            hideLabel
-            placeholder="Elige una consulta"
-            noResultsLabel={tipo === "Propia" ? "Aún no tienes consultas guardadas" : "Sin coincidencias"}
-            disabled={lista === null}
-            options={(lista ?? []).filter((c) => c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre, hint: c.tipo }))}
-            value={elegida?.tipo === tipo ? elegida.id : ""}
-            onChange={(id) => {
-              const consulta = lista?.find((c) => c.id === id);
-              if (consulta) abrir(consulta);
-            }}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-end gap-3">
+          <SelectorSegmentado<Tipo>
+            etiqueta="Tipo de consulta"
+            valor={tipo}
+            onCambio={setTipo}
+            opciones={[
+              { valor: "Sistema", label: "Sistema" },
+              { valor: "Propia", label: "Propia" },
+            ]}
           />
+          <div className="flex min-w-[16rem] flex-col gap-1">
+            <span className={WIZARD_LABEL}>Consulta</span>
+            <SearchableSelect
+              label="Consulta"
+              hideLabel
+              placeholder="Elige una consulta"
+              noResultsLabel={tipo === "Propia" ? "Aún no tienes consultas guardadas" : "Sin coincidencias"}
+              disabled={lista === null}
+              options={(lista ?? []).filter((c) => c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre }))}
+              value={elegida?.id ?? ""}
+              onChange={(id) => {
+                const consulta = lista?.find((c) => c.id === id);
+                if (consulta) abrir(consulta);
+              }}
+            />
+          </div>
+          {propia ? (
+            <div className="ml-auto">
+              <AccionesFila
+                ariaLabel={`Acciones de la consulta ${propia.nombre}`}
+                items={[
+                  { key: "renombrar", label: "Renombrar", onSelect: () => mostrar({ modo: "renombrar", consulta: propia }, propia.nombre) },
+                  { key: "borrar", label: "Borrar", tone: "danger", onSelect: () => mostrar({ modo: "borrar", consulta: propia }) },
+                ]}
+              />
+            </div>
+          ) : null}
         </div>
-        {elegida ? <StatusBadge label={elegida.tipo} tone={elegida.tipo === "Sistema" ? "neutral" : "info"} /> : null}
-        {children}
-        <Button variant="secondary" disabled={!puedeGuardar} onClick={() => mostrar({ modo: "guardar" }, elegida?.tipo === "Propia" ? elegida.nombre : "")}>
-          Guardar consulta
-        </Button>
-        {elegida?.tipo === "Propia" && !elegida.soloLectura ? (
-          <Button variant="secondary" onClick={() => setProgramando(elegida)}>
-            Programar envío
-          </Button>
+        {falloLista ? (
+          <div className="flex w-full flex-wrap items-center gap-3">
+            <InlineAlert tone="error">No se pudieron cargar tus consultas guardadas.</InlineAlert>
+            <Button variant="ghost" size="sm" onClick={() => setIntento((n) => n + 1)}>
+              Reintentar
+            </Button>
+          </div>
         ) : null}
-        {elegida && acciones.length ? <AccionesFila ariaLabel={`Acciones de la consulta ${elegida.nombre}`} items={acciones} /> : null}
       </div>
-      {delSistema ? (
-        <div className="flex w-full flex-wrap items-center gap-3">
-          <p className="text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p>
-          <Button variant="ghost" size="sm" disabled={!puedeGuardar} onClick={() => mostrar({ modo: "guardar" })}>
-            Guardar como propia
-          </Button>
+
+      {children}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">{resumen}</div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            {herramientas}
+            <div className="flex flex-wrap items-center gap-3 sm:border-l sm:border-[color:var(--di-border)] sm:pl-4">
+              <Button
+                variant="secondary"
+                disabled={!puedeGuardar}
+                onClick={() => mostrar({ modo: "guardar" }, elegida?.tipo === "Propia" ? elegida.nombre : "")}
+              >
+                {delSistema ? "Guardar como propia" : "Guardar consulta"}
+              </Button>
+              {propia ? (
+                <Button variant="secondary" onClick={() => setProgramando(propia)}>
+                  Programar envío
+                </Button>
+              ) : null}
+            </div>
+          </div>
         </div>
-      ) : null}
-      {falloLista ? (
-        <div className="flex w-full flex-wrap items-center gap-3">
-          <InlineAlert tone="error">No se pudieron cargar tus consultas guardadas.</InlineAlert>
-          <Button variant="ghost" size="sm" onClick={() => setIntento((n) => n + 1)}>
-            Reintentar
-          </Button>
-        </div>
-      ) : null}
+        {delSistema ? <p className="text-right text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p> : null}
+      </div>
 
       <Modal
         open={dialogo?.modo === "guardar" || dialogo?.modo === "renombrar"}
