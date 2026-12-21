@@ -28,6 +28,8 @@ internal sealed class HabilitacionesRepositorio(IrucDb db) : IHabilitacionesRepo
 
     public void Agregar(Recarga recarga) => db.Recargas.Add(recarga);
 
+    public void Agregar(AvisoRecarga aviso) => db.AvisosRecarga.Add(aviso);
+
     public async Task GuardarAsync(CancellationToken ct)
     {
         try
@@ -83,6 +85,25 @@ internal sealed class AvisosRepositorio(IrucDb db) : IAvisosRepositorio
 
     public Task<Catalogo.ServicioCatalogo?> ObtenerServicioAsync(Guid id, CancellationToken ct) =>
         db.Servicios.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public Task GuardarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
+internal sealed class AvisosRecargaRepositorio(IrucDb db) : IAvisosRecargaRepositorio
+{
+    public async Task<IReadOnlyList<AvisoRecarga>> PendientesAsync(DateTimeOffset ahora, int maximo, CancellationToken ct) =>
+        await db.AvisosRecarga
+            .Where(a => a.Estado == EstadoAviso.Pendiente && a.ProximoIntento <= ahora)
+            .OrderBy(a => a.ProximoIntento).Take(Math.Clamp(maximo, 1, 200))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+    public Task<DatosAvisoRecarga?> ObtenerDatosAsync(Guid recargaId, CancellationToken ct) =>
+        (from r in db.Recargas.AsNoTracking()
+         join h in db.Habilitaciones.AsNoTracking() on r.HabilitacionId equals h.Id
+         join s in db.Servicios.AsNoTracking() on r.ServicioId equals s.Id
+         where r.Id == recargaId
+         select new DatosAvisoRecarga(h.NombreCliente, s.Nombre, r.Cupos))
+        .FirstOrDefaultAsync(ct);
 
     public Task GuardarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }

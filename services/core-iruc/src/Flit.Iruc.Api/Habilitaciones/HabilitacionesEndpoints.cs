@@ -9,7 +9,8 @@ namespace Flit.Iruc.Api.Habilitaciones;
 /// <summary>
 /// Habilitación de servicios a clientes. Administración (solo Super Admin) bajo <c>/api/v1/iruc/habilitaciones</c>:
 /// <c>POST</c> (HU #14847: sin cupo no se guarda), <c>GET ?tenantId=</c> (con estado calculado, HU #14850),
-/// <c>PATCH {id}/estado</c> (Activa/Pausada) y <c>POST {id}/recargas</c> (HU #14849). Cliente: <c>GET /api/v1/iruc/servicios</c>,
+/// <c>PATCH {id}/estado</c> (Activa/Pausada), <c>POST {id}/recargas</c> (HU #14849; exige destinatarios, HU #15185) y
+/// <c>GET {id}/recargas/destinatarios</c> (HU #15186). Cliente: <c>GET /api/v1/iruc/servicios</c>,
 /// los servicios que puede consultar su compañía (activos y vigentes; los pausados no aparecen).
 /// </summary>
 internal static class HabilitacionesEndpoints
@@ -80,6 +81,9 @@ internal static class HabilitacionesEndpoints
             var r = await h.RecargarAsync(id, s, PoliticaSuperAdmin.Usuario(http.User), ct).ConfigureAwait(false);
             return r.Estado == EstadoOperacion.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status201Created) : PreciosEndpoints.Resultado(r);
         }).WithName("RecargarHabilitacionIruc");
+        // HU #15186: destinatarios marcados por defecto en el aviso de recarga.
+        admin.MapGet("/{id:guid}/recargas/destinatarios", async (Guid id, DestinatariosSugeridosHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ObtenerAsync(id, ct).ConfigureAwait(false))).WithName("DestinatariosRecargaIruc");
 
         // Descarga del econtrato: Super Admin o Admin de la compañía de la habilitación (decisión del 18/12/2026). Queda registrada en el log.
         app.MapGet(Prefijo + "/habilitaciones/{id:guid}/econtrato", async (Guid id, HttpContext http, HabilitacionesHandler h, CancellationToken ct) =>

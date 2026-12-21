@@ -78,11 +78,15 @@ public static class Program
         builder.Services.AddScoped<IEmisorAvisos, EmisorAvisosOutbox>();
         builder.Services.AddSingleton(new EmailAssetsConfig(builder.Configuration["Notifications:EmailAssets:BaseUrl"]));
         builder.Services.AddScoped<AvisosHandler>();
+        builder.Services.AddScoped<IAvisosRecargaRepositorio, AvisosRecargaRepositorio>();
+        builder.Services.AddScoped<AvisosRecargaHandler>();
+        builder.Services.AddScoped<DestinatariosSugeridosHandler>();
         builder.Services.AddScoped<IConsumosRepositorio, ConsumosRepositorio>();
         builder.Services.AddScoped<ConsultaServicioHandler>();
         builder.Services.AddScoped<HistorialHandler>();
         builder.Services.AddScoped<ReportesHandler>();
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
+        builder.Services.AddHostedService<DespachadorAvisosRecargaServicio>(); // HU #15185
         // Compañías con IRUC encendido, de Identidad (EmpresasService). Sin dirección no hay lista: el selector lo informa.
         if (Uri.TryCreate(builder.Configuration[CompaniasPlataformaIdentidad.ClaveAddress], UriKind.Absolute, out var identidadUri))
         {

@@ -649,6 +649,74 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.AvisoRecarga", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("Destinatario")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("destinatario");
+
+                    b.Property<DateTimeOffset?>("EnviadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enviado_en");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer")
+                        .HasColumnName("estado");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("intentos");
+
+                    b.Property<DateTimeOffset>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proximo_intento_en");
+
+                    b.Property<Guid>("RecargaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recarga_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ultimo_error");
+
+                    b.HasKey("Id")
+                        .HasName("pk_avisos_recarga");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_avisos_recarga_tenant_id");
+
+                    b.HasIndex("Estado", "ProximoIntento")
+                        .HasDatabaseName("ix_avisos_recarga_estado_proximo_intento_en");
+
+                    b.HasIndex("RecargaId", "Destinatario")
+                        .IsUnique()
+                        .HasDatabaseName("uq_avisos_recarga_recarga_id_destinatario");
+
+                    b.ToTable("avisos_recarga", "iruc", t =>
+                        {
+                            t.HasComment("Aviso de recarga por destinatario (cola de la outbox). El correo solo se usa para este aviso; nunca en logs.");
+
+                            t.HasCheckConstraint("ck_avisos_recarga_estado", "estado IN (1, 2)");
+
+                            t.HasCheckConstraint("ck_avisos_recarga_intentos", "intentos >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Consumo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1197,6 +1265,16 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_quota_alerts_enablements");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.AvisoRecarga", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.Recarga", null)
+                        .WithMany()
+                        .HasForeignKey("RecargaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_avisos_recarga_recharges");
                 });
 
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Consumo", b =>
