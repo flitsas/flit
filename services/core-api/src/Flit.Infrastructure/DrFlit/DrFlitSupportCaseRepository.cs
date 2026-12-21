@@ -24,11 +24,11 @@ internal sealed class DrFlitSupportCaseRepository(FlitDbContext db) : IDrFlitSup
             INSERT INTO dr_flit.support_cases
                 (id, tenant_id, created_by_user_id, status, ado_project, title, environment, affected_module,
                  priority, incidence, requester_name, requester_email, requester_phone, requester_company,
-                 problem_detail, expected_result, created_by, updated_by)
+                 problem_detail, expected_result, created_by, updated_by, product_code)
             VALUES
                 ({id}, {record.TenantId}, {record.UserId}, 'pending', {record.AdoProject}, {t.Title}, {environment}, {record.AffectedModule},
                  {priority}, {incidence}, {t.RequesterName}, {t.RequesterEmail}, {t.RequesterPhone}, {t.Company},
-                 {t.Detail}, {t.ExpectedResult}, {record.UserId}, {record.UserId})
+                 {t.Detail}, {t.ExpectedResult}, {record.UserId}, {record.UserId}, {record.ProductCode})
             """, ct).ConfigureAwait(false);
 
         return id;
@@ -41,6 +41,12 @@ internal sealed class DrFlitSupportCaseRepository(FlitDbContext db) : IDrFlitSup
                    attachment_count = {attachmentCount}, attachment_upload_failures = {attachmentFailures}, updated_at = now()
              WHERE id = {id}
             """, ct);
+
+    /// <summary>Épica #14791 — razón social para el caso en ADO. Lectura simple por PK de <c>identity.tenants</c>.</summary>
+    public Task<string?> GetCompanyNameAsync(Guid tenantId, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<string?>($"SELECT legal_name AS \"Value\" FROM identity.tenants WHERE id = {tenantId}")
+            .FirstOrDefaultAsync(ct);
 
     public Task MarkFailedAsync(Guid id, string errorCode, int attachmentCount, int attachmentFailures, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
