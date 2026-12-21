@@ -208,4 +208,12 @@ describe("conversation", () => {
     expect(restored.capabilityResult).toBeNull();
     expect(restored.messages).toHaveLength(1);
   });
+
+  it("HU #12930 — una radicación interrumpida al recargar vuelve al resumen (radicar exige un clic)", () => {
+    const base = createInitialState();
+    const submitting = { ...base, phase: "submitting_support_case" as const, isTyping: true, supportDraft: null };
+    const restored = restoreChatState(JSON.parse(JSON.stringify(submitting)))!;
+    expect(restored.phase).toBe("confirming_support_case");
+    expect(restored.isTyping).toBe(false);
+  });
 });

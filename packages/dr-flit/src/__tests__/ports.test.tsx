@@ -130,3 +130,35 @@ describe("identityFromSuiteUser", () => {
     expect(identityFromSuiteUser("flotas", { ...base, displayName: "  " }).displayName).toBeNull();
   });
 });
+
+describe("loadManualOnce", () => {
+  it("comparte una carga por puerto y, si falla, permite reintentar", async () => {
+    const { loadManualOnce } = await import("../ports");
+    const runtime = { search: () => [], getBySlug: () => null, homeHref: null };
+    let calls = 0;
+    const load = vi.fn(() => (++calls === 1 ? Promise.reject(new Error("chunk")) : Promise.resolve(runtime)));
+    const port = { load, search: async () => [] };
+
+    const first = await loadManualOnce(port).then(() => null, (e: Error) => e.message);
+    expect(first).toBe("chunk");
+    await Promise.resolve();
+    await expect(Promise.all([loadManualOnce(port), loadManualOnce(port)])).resolves.toEqual([runtime, runtime]);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useDrFlitVisibility con NEXT_PUBLIC_DR_FLIT_UI_ENABLED=true", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("queda encendido sin consultar al servidor", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DR_FLIT_UI_ENABLED", "true");
+    vi.resetModules();
+    const { useDrFlitVisibility: forced } = await import("../visibility");
+    const { result } = renderHook(() => forced("tramites", { baseUrl: "/api/v1" }));
+    expect(result.current).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
