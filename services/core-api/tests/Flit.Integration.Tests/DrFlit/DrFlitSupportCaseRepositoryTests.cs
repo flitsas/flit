@@ -79,6 +79,43 @@ public sealed class DrFlitSupportCaseRepositoryTests(PostgresDatabaseFixture fix
     }
 
     [PostgresFact]
+    public async Task Epica14791_GuardaElProductoDelToken()
+    {
+        var id = await Repo().InsertPendingAsync(
+            new DrFlitSupportCaseRecord(Tenant, User, "FLIT - SOPORTE", Ticket, "Otros Tramites") { ProductCode = "comparendos" },
+            TestContext.Current.CancellationToken);
+
+        (await RowAsync(id))["product_code"].Should().Be("comparendos");
+    }
+
+    [PostgresFact]
+    public async Task Epica14791_SinProductoExplicito_EsTramites()
+    {
+        var id = await InsertAsync();
+
+        (await RowAsync(id))["product_code"].Should().Be("tramites");
+    }
+
+    [PostgresFact]
+    public async Task Epica14791_ElCheckRechazaUnProductoDesconocido()
+    {
+        var insertar = () => Repo().InsertPendingAsync(
+            new DrFlitSupportCaseRecord(Tenant, User, "FLIT - SOPORTE", Ticket, "Otros Tramites") { ProductCode = "caja" },
+            TestContext.Current.CancellationToken);
+
+        (await insertar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+    }
+
+    [PostgresFact]
+    public async Task Epica14791_RazonSocialDeLaCompania()
+    {
+        var nombre = await Repo().GetCompanyNameAsync(Tenant, TestContext.Current.CancellationToken);
+
+        nombre.Should().Be(TenantSeed.Lone().LegalName);
+        (await Repo().GetCompanyNameAsync(Guid.NewGuid(), TestContext.Current.CancellationToken)).Should().BeNull();
+    }
+
+    [PostgresFact]
     public async Task AC1_MarkCreated_GuardaWorkItemYConteos()
     {
         var id = await InsertAsync();

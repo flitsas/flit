@@ -52,6 +52,42 @@ public sealed class DrFlitAssistantTests
         _counter.TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(new DrFlitUsageConsumption(true, usedAfter));
 
+    // ── Épica #14791 (HU #14926 AC4) — fuera de Trámites no hay manual ──────────────────
+
+    [Theory]
+    [InlineData("comparendos")]
+    [InlineData("iruc")]
+    [InlineData("plataforma")]
+    public async Task Epica14791_OtroProducto_OrientacionGeneral_SinCatalogoNiCitasNiLlmNiCupo(string product)
+    {
+        _counter.GetUsedTodayAsync(TenantA, User, TestContext.Current.CancellationToken).Returns(4);
+
+        var result = await Assistant().AskAsync(Ask() with { Product = product }, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(DrFlitChatStatus.Ok);
+        result.Intent.Should().Be(DrFlitIntent.NoClaro);
+        result.Reply.Should().Be(DrFlitAssistant.GeneralOrientationReply);
+        result.Reply.Should().NotContain("Hub").And.NotContain("menú", "el texto es fijo: sin nombre de producto ni menú");
+        result.Citations.Should().BeEmpty();
+        result.GestionTarget.Should().BeNull();
+        result.MessagesUsedToday.Should().Be(4);
+        _catalog.DidNotReceive().GetCatalog();
+        await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+        await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Epica14791_Tramites_UsaElManualComoSiempre()
+    {
+        CounterAllows(usedAfter: 1);
+
+        var result = await Assistant().AskAsync(Ask() with { Product = "tramites" }, TestContext.Current.CancellationToken);
+
+        result.Intent.Should().Be(DrFlitIntent.Duda);
+        result.Citations.Select(c => c.Slug).Should().Equal("crear-tramite");
+        _catalog.Received(1).GetCatalog();
+    }
+
     // ── AC1 — bajo el tope: consume, llama al LLM y reporta el uso ───────────────────────
 
     [Fact]

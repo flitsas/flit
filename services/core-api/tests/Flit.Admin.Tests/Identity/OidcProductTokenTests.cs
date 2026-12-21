@@ -326,6 +326,15 @@ public sealed class OidcProductTokenTests : IClassFixture<WebApplicationFactory<
     [InlineData(new[] { "tramites" }, "/api/v1/auth/me", true)]
     [InlineData(new[] { "comparendos", "plataforma" }, "/api/v1/auth/me", true)]
     [InlineData(new string[0], "/api/v1/auth/me", true)]
+    // Épica #14791 (HU #14923) — DR. FLIT atiende a todos los productos de la suite, salvo Caja.
+    [InlineData(new[] { "comparendos" }, "/api/v1/dr-flit/chat", true)]
+    [InlineData(new[] { "diagnostico" }, "/API/V1/DR-FLIT/UI", true)]
+    [InlineData(new[] { "flotas" }, "/api/v1/dr-flit/support-cases/attachments", true)]
+    [InlineData(new[] { "impuestos" }, "/api/v1/dr-flit/session", true)]
+    [InlineData(new[] { "iruc" }, "/api/v1/dr-flit", true)]
+    [InlineData(new[] { "caja" }, "/api/v1/dr-flit/chat", false)]
+    [InlineData(new[] { "comparendos" }, "/api/v1/dr-flitx/chat", false)]
+    [InlineData(new[] { "comparendos" }, "/api/v1/admin/plataforma/dr-flit", false)]
     public void SoloLasRutasComunes_AceptanElTokenDeUnProductoQueSeAtiendeEnOtroServicio(string[] audiences, string path, bool allowed) =>
         OidcTokenAcceptance.AllowsRoute(audiences, new PathString(path)).Should().Be(allowed);
 

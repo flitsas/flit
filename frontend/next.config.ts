@@ -7,7 +7,7 @@ const monorepoRoot = path.resolve(__dirname, "..");
 
 const nextConfig: NextConfig = {
   // Paquetes del workspace publicados como TypeScript (FLIT Suite, B-02 y B-09).
-  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell"],
+  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell", "@flit/dr-flit"],
   outputFileTracingRoot: monorepoRoot,
   poweredByHeader: false,
   async headers() {

@@ -129,6 +129,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         // HU #14771 (DDL 207): fila única de visibilidad UI de DR. FLIT. Configuración, no catálogo
         // (como persona_natural_settings): se trunca; la prueba que la necesite vuelve a insertar la fila.
         "admin.dr_flit_settings",
+        // Épica #14791 (DDL 223): una fila por producto del interruptor de DR. FLIT. Configuración, no catálogo
+        // (como dr_flit_settings): se trunca; sin fila el producto está apagado y la prueba que lo necesite la inserta.
+        "admin.dr_flit_settings_productos",
         // Épica #14676 (DDL 216): fila única del interruptor de OCR y límite de zip de la carga masiva. Configuración, no catálogo
         // (como dr_flit_settings): se trunca; el servicio la crea al primer guardado y sin fila vale el valor por defecto.
         "admin.carga_documentos_ocr_settings",

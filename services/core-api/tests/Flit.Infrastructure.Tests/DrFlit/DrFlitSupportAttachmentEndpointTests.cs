@@ -117,13 +117,19 @@ public sealed class DrFlitSupportAttachmentEndpointTests
         (await Post(File("captura.png", Png, "image/png"))).Status.Should().Be(StatusCodes.Status400BadRequest);
     }
 
+    /// <summary>
+    /// Épica #14791 — fuera de Trámites no hay <c>X-Tenant-Id</c>: el adjunto queda del tenant del token (antes era 400;
+    /// el middleware de tenant ya fijaba el header desde el token para el usuario de compañía).
+    /// </summary>
     [Fact]
-    public async Task SinXTenantId_400()
+    public async Task Epica14791_SinXTenantId_ElAdjuntoQuedaDelTenantDelToken()
     {
         var ctx = Context();
         var result = await DrFlitEndpoints.UploadAttachmentAsync(ctx, null, File("captura.png", Png, "image/png"), Handler(), TestContext.Current.CancellationToken);
         await result.ExecuteAsync(ctx);
 
-        ctx.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        ctx.Response.StatusCode.Should().Be(StatusCodes.Status201Created);
+        await _store.Received(1).SaveAsync(
+            Tenant, User, "captura.png", "image/png", Arg.Any<Stream>(), Arg.Any<DateTimeOffset>(), TestContext.Current.CancellationToken);
     }
 }

@@ -8,6 +8,8 @@ namespace Flit.DrFlit.Application.Chat;
 /// <summary>
 /// Implementación de <see cref="IDrFlitAssistant"/> (HU #12919, ADR-0060 §6–§7.1). Orden:
 /// <list type="number">
+///   <item>Épica #14791 (HU #14926 AC4): fuera de Trámites no hay manual de ese producto ⇒ orientación general fija,
+///   sin catálogo, sin citas, sin llamar al LLM ni consumir tope.</item>
 ///   <item>LLM apagado o sin manual ⇒ degradado, sin consumir tope (no hubo costo).</item>
 ///   <item>Consume un mensaje del tope diario; si ya estaba alcanzado ⇒ <c>rate_limited</c> sin llamar al LLM.</item>
 ///   <item>Llama al modelo y valida la salida; cualquier desviación ⇒ degradado.</item>
@@ -32,11 +34,29 @@ public sealed class DrFlitAssistant(
     /// </summary>
     public const string DegradedReply = "";
 
+    /// <summary>
+    /// Épica #14791 (HU #14926 AC4) — respuesta en un producto sin manual: orienta y ofrece registrar un caso (el panel
+    /// muestra el botón del caso con <c>no_claro</c>). Fija y sin nombre de producto: el Hub se ve como «Inicio». Sin
+    /// citas: el manual del motor es el de Trámites y sus rutas no existen en otras apps.
+    /// </summary>
+    public const string GeneralOrientationReply =
+        "Todavía no tengo la guía de esta sección para responderte paso a paso. Si algo no funciona como esperas o " +
+        "necesitas ayuda de una persona, registra un caso de soporte y el equipo te contactará.";
+
     public async Task<DrFlitChatResult> AskAsync(DrFlitChatRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var limit = settings.DailyMessageLimit;
+        if (!string.Equals(request.Product, SupportCases.DrFlitProductNames.Tramites, StringComparison.Ordinal))
+        {
+            // Sin modelo no hay costo: no se consume tope, solo se informa el uso del día.
+            var usedToday = await counter.GetUsedTodayAsync(request.TenantId, request.UserId, ct).ConfigureAwait(false);
+            DrFlitAssistantLog.GeneralOrientation(logger, request.TenantId, request.UserId, request.Product);
+            return new DrFlitChatResult(
+                DrFlitChatStatus.Ok, DrFlitIntent.NoClaro, GeneralOrientationReply, [], usedToday, limit);
+        }
+
         var catalog = settings.Enabled ? catalogProvider.GetCatalog() : null;
         if (catalog is null)
         {
@@ -118,6 +138,10 @@ internal static partial class DrFlitAssistantLog
         Message = "DR. FLIT chat degradado por el modelo: tenant {TenantId} user {UserId} estado {CallStatus} latencia {ElapsedMs} ms tokens in {InputTokens} out {OutputTokens}")]
     public static partial void ModelFailed(
         ILogger logger, Guid tenantId, Guid userId, DrFlitModelCallStatus callStatus, long elapsedMs, int inputTokens, int outputTokens);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "DR. FLIT chat sin manual del producto {Product}: orientación general (tenant {TenantId} user {UserId})")]
+    public static partial void GeneralOrientation(ILogger logger, Guid tenantId, Guid userId, string product);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "DR. FLIT chat tope diario alcanzado: tenant {TenantId} user {UserId} usados {UsedToday}/{DailyLimit}")]

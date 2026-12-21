@@ -33,12 +33,16 @@ public static class DrFlitChatStatusWire
 /// <summary>Mensaje libre del usuario, con el contexto que ya validó el endpoint.</summary>
 /// <param name="History">Turnos previos de la conversación (los guarda el cliente), del más viejo al más nuevo.</param>
 /// <param name="Profile">Perfil efectivo del rol del JWT (HU #13023): acota el manual del <c>system</c> a su audiencia.</param>
+/// <param name="Product">
+/// Épica #14791 (HU #14926 AC4) — producto del token. El manual del motor es el de Trámites: en otro producto no se usa.
+/// </param>
 public sealed record DrFlitChatRequest(
     Guid TenantId,
     Guid UserId,
     string Message,
     IReadOnlyList<DrFlitTurn> History,
-    DrFlitManualProfile Profile = DrFlitManualProfile.Gestor);
+    DrFlitManualProfile Profile = DrFlitManualProfile.Gestor,
+    string Product = SupportCases.DrFlitProductNames.Tramites);
 
 /// <summary>Respuesta del chat lista para serializar.</summary>
 /// <param name="Intent">Intención clasificada; <c>null</c> cuando no hubo respuesta válida del LLM.</param>
