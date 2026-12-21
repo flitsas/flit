@@ -7,6 +7,7 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { rutaKit } from "@flit/ui/iconos-mapas";
 import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
+import { DrFlitMount, cerrarSesionConDrFlit } from "@/components/DrFlitMount";
 import { BannerEstadoProducto } from "@/components/BannerEstadoProducto";
 import { CampanaAvisos } from "@/components/CampanaAvisos";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
@@ -20,6 +21,8 @@ export interface UsuarioShell extends ShellUser {
   permissions: string[];
   roles: string[];
   isSuperAdmin: boolean;
+  tenantId?: string | null;
+  entityType?: string | null;
 }
 
 export interface EstadoSesion {
@@ -194,6 +197,9 @@ export function ImpuestosShell({ user, tramitesUrl, children }: { user: UsuarioS
             </>
           ) : undefined
         }
+        onLogout={cerrarSesionConDrFlit}
+        // DR. FLIT (Épica #14791): solo con la sesión del producto abierta, como la campana.
+        overlay={sesion ? <DrFlitMount user={usuario} /> : undefined}
       >
         <div className="flex min-h-full flex-col gap-4 px-4 pt-6 text-flit-primary md:px-6">{contenido}</div>
       </SuiteShell>

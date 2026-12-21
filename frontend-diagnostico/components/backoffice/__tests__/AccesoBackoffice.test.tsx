@@ -88,8 +88,10 @@ describe("HU #14562 AC57 — sin la capacidad backoffice, cada ruta del backoffi
     );
     await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/403?code=SIN_PERMISO_BACKOFFICE"));
     const pedidas = fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://localhost").pathname);
-    // La sesión y la campana del shell (AC50) son de toda la app; nada del backoffice se pide.
-    expect(pedidas.filter((ruta) => !ruta.endsWith("/sesion") && !ruta.endsWith("/notificaciones"))).toEqual([]);
+    // La sesión, la campana del shell (AC50) y la visibilidad de DR. FLIT (Épica #14791) son de toda la app; nada del
+    // backoffice se pide.
+    const deLaApp = (ruta: string) => ruta.endsWith("/sesion") || ruta.endsWith("/notificaciones") || ruta === "/api/v1/dr-flit/ui";
+    expect(pedidas.filter((ruta) => !deLaApp(ruta))).toEqual([]);
     expect(enlacesBackoffice()).toHaveLength(0);
   });
 });

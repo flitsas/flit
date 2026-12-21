@@ -134,6 +134,26 @@ public sealed class AzureDevOpsSupportCaseClientTests
         Fields(handler.Bodies.Single()).Should().NotContainKey("Custom.Primacy");
     }
 
+    /// <summary>Épica #14791 (HU #14923 AC6) — producto y compañía de la cuenta, escapados, después de «compañía».</summary>
+    [Fact]
+    public void Epica14791_ElCuerpoLlevaProductoYCompaniaDeLaCuenta()
+    {
+        var html = AzureDevOpsSupportCaseClient.BuildReproStepsHtml(
+            Ticket with { ProductName = "Comparendos", AccountCompany = "Cuenta <Demo> S.A.S" }, []);
+
+        html.Should().Contain("<li>Producto: Comparendos</li>");
+        html.Should().Contain("<li>Compañía de la cuenta: Cuenta &lt;Demo&gt; S.A.S</li>");
+        html.IndexOf("<li>compañía:", StringComparison.Ordinal).Should().BeLessThan(html.IndexOf("<li>Producto:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Epica14791_SinProducto_NoAgregaLineas()
+    {
+        var html = AzureDevOpsSupportCaseClient.BuildReproStepsHtml(Ticket, []);
+
+        html.Should().NotContain("Producto:").And.NotContain("Compañía de la cuenta");
+    }
+
     [Fact]
     public void AC1_ReproStepsConLasEtiquetasDelFormularioWebYSinHtmlDelUsuario()
     {

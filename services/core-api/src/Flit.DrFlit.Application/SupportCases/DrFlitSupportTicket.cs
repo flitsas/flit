@@ -94,7 +94,32 @@ public sealed record DrFlitSupportTicket(
     string? AffectedModule,
     DateTimeOffset ReportedAt,
     string? OriginPrefix = null,
-    string? OriginDescription = null);
+    string? OriginDescription = null)
+{
+    /// <summary>Épica #14791 — nombre del producto desde el que se radicó (del token). Null = no se muestra.</summary>
+    public string? ProductName { get; init; }
+
+    /// <summary>Épica #14791 — razón social de la compañía de la cuenta (del servidor, no del formulario).</summary>
+    public string? AccountCompany { get; init; }
+}
+
+/// <summary>Épica #14791 — nombres visibles de los productos de la suite con DR. FLIT (los códigos son los del token).</summary>
+public static class DrFlitProductNames
+{
+    public const string Tramites = "tramites";
+
+    public static string DisplayName(string? code) => code switch
+    {
+        "tramites" => "Trámites",
+        "comparendos" => "Comparendos",
+        "diagnostico" => "Diagnóstico",
+        "flotas" => "Flotas",
+        "impuestos" => "Impuestos",
+        "iruc" => "IRUC",
+        "plataforma" => "Hub",
+        _ => code ?? "Trámites",
+    };
+}
 
 /// <summary>Adjunto a subir junto con el caso. El contenido se abre solo al momento de subirlo.</summary>
 public sealed record DrFlitTicketAttachment(

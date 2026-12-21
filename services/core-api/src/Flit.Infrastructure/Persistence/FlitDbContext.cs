@@ -455,6 +455,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
         Set<Entities.Admin.DrFlitSettingsRow>();
 
+    // Épica #14791 (HU #14924) — interruptor de DR. FLIT por producto; global (sin tenant_id / RLS).
+    internal DbSet<Entities.Admin.DrFlitProductSettingsRow> DrFlitProductSettings =>
+        Set<Entities.Admin.DrFlitProductSettingsRow>();
+
     // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva; fila única global (sin tenant_id / RLS).
     internal DbSet<Entities.Admin.CargaDocumentosOcrSettingsRow> CargaDocumentosOcrSettings =>
         Set<Entities.Admin.CargaDocumentosOcrSettingsRow>();

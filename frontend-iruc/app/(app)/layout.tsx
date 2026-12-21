@@ -20,7 +20,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       tramitesUrl={tramitesUrl}
       user={{
         email: user.email,
+        tenantId: user.tenant.id,
         tenantName: user.tenant.name,
+        entityType: user.tenant.entityType,
         // El admin de IRUC ve «Integración API» en solo lectura de su compañía (Épica #14780).
         permissions: [
           ...user.permissions.map((p) => p.toLowerCase()),
