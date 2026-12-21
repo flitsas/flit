@@ -963,7 +963,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
-    public async Task HU15031_RespuestaDelOrganismo_ReemplazaALaAutomatica_YLuegoEsInmodificable()
+    public async Task HU15031_RespuestaDelOrganismo_ReemplazaALaAutomatica_YSoloLaAnulaUnAdministrador()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
@@ -973,6 +973,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var antes = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct);
         antes.GetProperty("dp").GetProperty("puedeRegistrarRespuesta").GetBoolean().Should().BeTrue();
+        antes.GetProperty("dp").GetProperty("puedeAnularRespuesta").GetBoolean().Should().BeFalse("la automática no se anula, se reemplaza");
         antes.GetProperty("dp").GetProperty("respuesta").GetProperty("sentido").GetString().Should().Be("FavorablePorConfirmar");
         antes.GetProperty("estadoProceso").GetString().Should().Be("RespuestaPorConfirmar");
         antes.GetProperty("dp").TryGetProperty("verificacionPagoAl", out _).Should().BeTrue();
@@ -985,13 +986,205 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var despues = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct);
         despues.GetProperty("dp").GetProperty("puedeRegistrarRespuesta").GetBoolean().Should().BeFalse();
+        despues.GetProperty("dp").GetProperty("puedeAnularRespuesta").GetBoolean().Should().BeTrue();
+        // La gestora no la edita ni la anula (HU #15207: solo administración).
         (await cliente.PostAsync($"{Base}/comparendos/{e.ComparendoId}/dp/respuesta", Respuesta("Favorable"), ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await cliente.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta", new { motivo = "error" }, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         // Lo que registró una persona no lo revierte la reaparición.
         api.Reloj.Hoy(Dia0.AddDays(1));
         Presente(e.Nit, "FH-0007");
         await CicloAsync(e);
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.Desfavorable);
+
+        // El administrador la anula: vuelve a esperar respuesta y la gestora puede registrar la correcta.
+        var admin = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpAnular]));
+        (await admin.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta", new { motivo = "Se registró el sentido equivocado" }, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+        (await cliente.PostAsync($"{Base}/comparendos/{e.ComparendoId}/dp/respuesta", Respuesta("Favorable", "2026-10-10"), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
+    }
+
+    /// <summary>
+    /// HU #15206 · regresión GFQ391 (DEV): DP por confirmar mientras una fuente sigue trayendo el comparendo. Las consultas
+    /// en que apareció no prueban nada: evidencia vacía, el detalle en 0 y «sigue apareciendo».
+    /// </summary>
+    [Fact]
+    public async Task HU15206_GFQ391_PorConfirmarConFuentePresente_NoCuentaConsultas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0391");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        var desde = (await DpAsync(e)).RespuestaRegistradaEn!.Value;
+        (await api.EnDbAsync(db => ConfirmacionDp.ConsultasQueCuentanAsync(db, e.ComparendoId, e.Empresa, desde, ct)))
+            .Should().ContainSingle().Which.Cantidad.Should().Be(2, "las dos consultas en que no apareció sí cuentan");
+
+        await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == e.ComparendoId)
+            .ExecuteUpdateAsync(u => u.SetProperty(f => f.Presente, true).SetProperty(f => f.AusenteDesde, (DateTimeOffset?)null), ct));
+
+        (await api.EnDbAsync(db => ConfirmacionDp.ConsultasQueCuentanAsync(db, e.ComparendoId, e.Empresa, desde, ct))).Should().BeEmpty();
+        var conf = (await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]))
+            .GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp").GetProperty("confirmacion");
+        conf.GetProperty("consultas").GetInt32().Should().Be(0);
+        conf.GetProperty("sigueApareciendo").GetBoolean().Should().BeTrue();
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HU15206_ConsultaDeLaMismaClaveAntesDeQueDejaraDeAparecer_NoCuenta()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0392");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        var desde = (await DpAsync(e)).RespuestaRegistradaEn!.Value;
+        // La clave dejó de aparecer justo en la segunda consulta: la primera es anterior y no cuenta; la segunda sí (>=).
+        var finSegunda = await api.EnDbAsync(db => db.LogMigracion.Where(l => l.TenantId == e.Empresa).MaxAsync(l => l.FinEn, ct));
+        await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == e.ComparendoId)
+            .ExecuteUpdateAsync(u => u.SetProperty(f => f.AusenteDesde, finSegunda), ct));
+
+        (await api.EnDbAsync(db => ConfirmacionDp.ConsultasQueCuentanAsync(db, e.ComparendoId, e.Empresa, desde, ct)))
+            .Should().ContainSingle().Which.Cantidad.Should().Be(1);
+        var conf = (await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]))
+            .GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp").GetProperty("confirmacion");
+        (conf.GetProperty("consultas").GetInt32(), conf.GetProperty("sigueApareciendo").GetBoolean()).Should().Be((1, false));
+    }
+
+    [Fact]
+    public async Task HU15207_AnularRespuesta_PermisosMotivoYVuelveAEnviado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0401");
+        var url = $"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta";
+        var admin = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpAnular, Permisos.BandejaVer]));
+        (await admin.PostAsJsonAsync(url, new { motivo = "nada registrado" }, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict, "todavía no hay respuesta");
+
+        var gestora = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder]));
+        (await gestora.PostAsync($"{Base}/comparendos/{e.ComparendoId}/dp/respuesta", Respuesta("Favorable"), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var registrada = await DpAsync(e);
+
+        (await gestora.PostAsJsonAsync(url, new { motivo = "error" }, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "la gestora no tiene dp.anular");
+        var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.DpAnular], SuperAdmin: true));
+        (await super.PostAsJsonAsync(url, new { motivo = "error" }, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "superadmin en solo lectura");
+        var otraEmpresa = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.DpAnular]));
+        (await otraEmpresa.PostAsJsonAsync(url, new { motivo = "error" }, ct)).IsSuccessStatusCode.Should().BeFalse();
+        (await admin.PostAsJsonAsync(url, new { motivo = "  " }, ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await admin.PostAsJsonAsync(url, new { motivo = new string('x', 201) }, ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Respondido, "nada de lo anterior la tocó");
+
+        var r = await admin.PostAsJsonAsync(url, new { motivo = "Era la respuesta de otro comparendo" }, ct);
+        r.StatusCode.Should().Be(HttpStatusCode.NoContent, await r.Content.ReadAsStringAsync(ct));
+
+        var dp = await DpAsync(e);
+        using (new AssertionScope())
+        {
+            dp.Estado.Should().Be(EstadoDp.Enviado, "sigue apareciendo en la fuente");
+            (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId).Should()
+                .Be(((SentidoRespuestaOt?)null, (OrigenRespuestaOt?)null, (string?)null, (DateOnly?)null, (Guid?)null));
+            (dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor, dp.ConfirmadaEn).Should().Be(((DateTimeOffset?)null, (Guid?)null, (DateTimeOffset?)null));
+            dp.Radicado.Should().Be(registrada.Radicado);
+            (await ComparendoAsync(e)).EstadoGestion.Should().Be(EstadoGestion.DpEnviado);
+        }
+        var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().SingleAsync(t => t.ComparendoId == e.ComparendoId && t.Tipo == TipoEventoTimeline.DpRespuestaAnulada, ct));
+        evento.Descripcion.Should().Contain("Era la respuesta de otro comparendo").And.Contain("OT-2026-77");
+        evento.Datos.Should().Contain(registrada.RespuestaArchivoId!.Value.ToString());
+        var auditoria = await api.EnDbAsync(db => db.AuditoriasConfiguracion.AsNoTracking()
+            .SingleAsync(a => a.Entidad == "derecho_peticion" && a.EntidadId == e.DpId.ToString() && a.Accion == "anular_respuesta", ct));
+        auditoria.Cambios.Should().Contain("OT-2026-77").And.Contain("Era la respuesta de otro comparendo");
+
+        var detalle = (await admin.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp");
+        (detalle.GetProperty("puedeAnularRespuesta").GetBoolean(), detalle.GetProperty("puedeRegistrarRespuesta").GetBoolean()).Should().Be((false, true));
+        (await admin.PostAsJsonAsync(url, new { motivo = "otra vez" }, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task HU15207_AnularRespuesta_SinFuentesPresentes_VuelvePorConfirmarEnCero()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0402");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        var gestora = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder, Permisos.BandejaVer]));
+        (await gestora.PostAsync($"{Base}/comparendos/{e.ComparendoId}/dp/respuesta", Respuesta("Desfavorable"), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(5);
+        var admin = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpAnular]));
+        (await admin.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta", new { motivo = "Sentido mal leído" }, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var dp = await DpAsync(e);
+        (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRegistradaEn, dp.RespuestaArchivoId).Should()
+            .Be((EstadoDp.Respondido, SentidoRespuestaOt.FavorablePorConfirmar, OrigenRespuestaOt.AutomaticaDesaparicion, api.Reloj.Ahora, (Guid?)null));
+        (await ComparendoAsync(e)).EstadoGestion.Should().Be(EstadoGestion.RespuestaOt);
+        var conf = (await gestora.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp").GetProperty("confirmacion");
+        conf.GetProperty("consultas").GetInt32().Should().Be(0, "el conteo arranca al anular");
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
+        (await EventosAsync(e)).Should().Contain([TipoEventoTimeline.DpRespuestaAnulada, TipoEventoTimeline.DpFavorablePorConfirmar]);
+    }
+
+    [Fact]
+    public async Task HU15207_AnularRespuesta_SinFuentesPeroConPago_QuedaEnviado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0404");
+        await DesaparecerAsync(e);
+        var gestora = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder, Permisos.PagosRegistrar]));
+        (await gestora.PostAsync($"{Base}/comparendos/{e.ComparendoId}/dp/respuesta", Respuesta("Desfavorable"), ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var pago = new MultipartFormDataContent { { new StringContent("BC"), "tipo" }, { new StringContent("604100"), "valor" }, { new StringContent("2026-10-09"), "fecha" } };
+        (await gestora.PostAsync($"{Base}/comparendos/{e.ComparendoId}/pago", pago, ct)).EnsureSuccessStatusCode();
+
+        var admin = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpAnular]));
+        (await admin.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta", new { motivo = "Sentido mal leído" }, ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var dp = await DpAsync(e);
+        (dp.Estado, dp.RespuestaSentido).Should().Be((EstadoDp.Enviado, (SentidoRespuestaOt?)null), "lo pagado no es un éxito del DP");
+    }
+
+    [Fact]
+    public async Task HU15207_AnularConfirmacion_VuelvePorConfirmar_YNoSeReconfirmaConLasConsultasViejas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0403");
+        await DesaparecerAsync(e);
+        await CicloAsync(e);
+        await CicloAsync(e);
+        var confirmado = await DpAsync(e);
+        (confirmado.RespuestaSentido, confirmado.ConfirmadaEn is null).Should().Be((SentidoRespuestaOt.Favorable, false));
+
+        var admin = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpAnular, Permisos.BandejaVer]));
+        var url = $"{Base}/comparendos/{e.ComparendoId}/dp/anular-confirmacion";
+        var detalle = (await admin.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp");
+        (detalle.GetProperty("puedeAnularConfirmacion").GetBoolean(), detalle.GetProperty("puedeAnularRespuesta").GetBoolean()).Should().Be((true, false));
+        (await admin.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/anular-respuesta", new { motivo = "x" }, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict, "la automática no es respuesta de una persona");
+        (await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder])).PostAsJsonAsync(url, new { motivo = "x" }, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await admin.PostAsJsonAsync(url, new { motivo = "" }, ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.DpAnular], SuperAdmin: true)).PostAsJsonAsync(url, new { motivo = "x" }, ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(5);
+        var r = await admin.PostAsJsonAsync(url, new { motivo = "El organismo dice que sigue vigente" }, ct);
+        r.StatusCode.Should().Be(HttpStatusCode.NoContent, await r.Content.ReadAsStringAsync(ct));
+
+        var dp = await DpAsync(e);
+        (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo, dp.RespuestaRegistradaEn).Should()
+            .Be((EstadoDp.Respondido, SentidoRespuestaOt.FavorablePorConfirmar, OrigenRespuestaOt.AutomaticaDesaparicion, (DateTimeOffset?)null, (Guid?)null, (string?)null, api.Reloj.Ahora));
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(0, "las tres consultas de antes ya no cuentan");
+        (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+        var conf = (await admin.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp").GetProperty("confirmacion");
+        conf.GetProperty("consultas").GetInt32().Should().Be(0);
+        (await EventosAsync(e)).Should().Contain(TipoEventoTimeline.DpConfirmacionAnulada);
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.AsNoTracking().SingleAsync(a => a.EntidadId == e.DpId.ToString() && a.Accion == "anular_confirmacion", ct)))
+            .Cambios.Should().Contain(ConfirmacionDp.MotivoConfirmacion).And.Contain("El organismo dice que sigue vigente");
+        (await admin.PostAsJsonAsync(url, new { motivo = "otra vez" }, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // La siguiente consulta programada en que no aparece vuelve a sumar.
+        await CicloAsync(e);
+        (await admin.GetFromJsonAsync<JsonElement>($"{Base}/comparendos/{e.ComparendoId}", ct)).GetProperty("dp").GetProperty("confirmacion")
+            .GetProperty("consultas").GetInt32().Should().Be(1);
     }
 
     [Fact]
