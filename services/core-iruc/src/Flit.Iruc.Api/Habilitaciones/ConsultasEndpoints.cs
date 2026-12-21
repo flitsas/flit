@@ -53,6 +53,10 @@ internal static class ConsultasEndpoints
         grupo.MapGet("/reportes", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
             .WithName("ReporteConsumoIruc");
+
+        grupo.MapPost("/reportes/consulta-personalizada", async (SolicitudConsultaPersonalizada solicitud, HttpContext http, ConsultaPersonalizadaHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.EjecutarAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false)))
+            .WithName("ConsultaPersonalizadaIruc");
     }
 
     /// <summary>Mismo contrato de respuesta para la consulta web y la de API.</summary>
