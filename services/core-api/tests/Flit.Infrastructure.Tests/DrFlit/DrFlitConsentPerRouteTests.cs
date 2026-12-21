@@ -4,16 +4,20 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Flit.Admin.Application.Plataforma.DrFlit;
 using Flit.DrFlit.Application.Abstractions;
 using Flit.DrFlit.Application.Chat;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using NSubstitute;
+using NSubstitute.ClearExtensions;
 using Xunit;
 
 namespace Flit.Infrastructure.Tests.DrFlit;
@@ -40,6 +44,65 @@ public sealed class DrFlitConsentPerRouteTests : IClassFixture<DrFlitConsentPerR
         _factory.ConsentStore.ClearReceivedCalls();
         _factory.Assistant.ClearReceivedCalls();
         _factory.SupportGateway.ClearReceivedCalls();
+        _factory.EncenderTodo();
+    }
+
+    public static TheoryData<string, string, string> RutasConInterruptor => new()
+    {
+        { "POST", "/api/v1/dr-flit/chat", "json" },
+        { "POST", "/api/v1/dr-flit/support-cases", "json" },
+        { "POST", "/api/v1/dr-flit/support-cases/attachments", "multipart" },
+        { "GET", "/api/v1/dr-flit/consent", "none" },
+        { "POST", "/api/v1/dr-flit/consent", "json" },
+        { "POST", "/api/v1/dr-flit/session", "json" },
+    };
+
+    /// <summary>
+    /// Épica #14791 (HU #14923 AC3) — el interruptor por producto está ENLAZADO a cada ruta, y ANTES del
+    /// consentimiento: apagado da 403 <c>dr_flit_disabled</c> (no 428), sin llamar al LLM ni a ADO.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RutasConInterruptor))]
+    public async Task Epica14791_ProductoApagado_CadaRutaResponde403DrFlitDisabled(string method, string route, string contentKind)
+    {
+        _factory.ProductSettings.IsUiEnabledAsync("tramites", Arg.Any<CancellationToken>()).Returns(false);
+        _factory.ConsentStore.HasAcceptedAsync(UserId, Version, Arg.Any<CancellationToken>()).Returns(true);
+        var client = NewAuthenticatedClient();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), route);
+        if (contentKind != "none")
+            request.Content = ContentFor(contentKind);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"la ruta {route} debe respetar el interruptor");
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        doc.RootElement.GetProperty("code").GetString().Should().Be("dr_flit_disabled");
+        await _factory.Assistant.DidNotReceiveWithAnyArgs().AskAsync(default!, TestContext.Current.CancellationToken);
+        await _factory.SupportGateway.DidNotReceiveWithAnyArgs().CreateBugAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Épica #14791 (JULES) — <c>/api/v1/dr-flit</c> acepta los tokens de todos los productos de la suite: una ruta
+    /// nueva bajo ese prefijo queda abierta a todos ellos. Esta lista obliga a revisarla (y a ponerle el interruptor).
+    /// </summary>
+    [Fact]
+    public void Epica14791_LasRutasBajoDrFlitSonExactamenteLasRevisadas()
+    {
+        var rutas = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Select(e => (Pattern: "/" + e.RoutePattern.RawText!.TrimStart('/'), Methods: e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []))
+            .Where(e => e.Pattern.StartsWith("/api/v1/dr-flit", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(e => e.Methods.Select(m => $"{m} {e.Pattern}"))
+            .ToList();
+
+        rutas.Should().BeEquivalentTo(
+            "GET /api/v1/dr-flit/ui",
+            "POST /api/v1/dr-flit/session",
+            "GET /api/v1/dr-flit/consent",
+            "POST /api/v1/dr-flit/consent",
+            "POST /api/v1/dr-flit/chat",
+            "POST /api/v1/dr-flit/support-cases",
+            "POST /api/v1/dr-flit/support-cases/attachments");
     }
 
     public static TheoryData<string, string> RutasProtegidas => new()
@@ -77,7 +140,7 @@ public sealed class DrFlitConsentPerRouteTests : IClassFixture<DrFlitConsentPerR
         var response = await client.PostAsync(
             "/api/v1/dr-flit/chat", ContentFor("json"), TestContext.Current.CancellationToken);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
         body.GetProperty("status").GetString().Should().Be("ok");
         await _factory.Assistant.ReceivedWithAnyArgs(1).AskAsync(default!, TestContext.Current.CancellationToken);
@@ -166,9 +229,19 @@ public sealed class DrFlitConsentPerRouteTests : IClassFixture<DrFlitConsentPerR
         public IDrFlitAssistant Assistant { get; } = Substitute.For<IDrFlitAssistant>();
         public IDrFlitSupportCaseGateway SupportGateway { get; } = Substitute.For<IDrFlitSupportCaseGateway>();
 
+        /// <summary>Épica #14791 — interruptor por producto; encendido salvo que la prueba lo apague.</summary>
+        public IDrFlitProductSettingsService ProductSettings { get; } = Substitute.For<IDrFlitProductSettingsService>();
+
         public DrFlitConsentWebApplicationFactory()
         {
             ConsentSettings.CurrentVersion.Returns(Version);
+            EncenderTodo();
+        }
+
+        public void EncenderTodo()
+        {
+            ProductSettings.ClearSubstitute();
+            ProductSettings.IsUiEnabledAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         }
 
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
@@ -183,7 +256,10 @@ public sealed class DrFlitConsentPerRouteTests : IClassFixture<DrFlitConsentPerR
                 services.AddSingleton(Assistant);
                 services.RemoveAll<IDrFlitSupportCaseGateway>();
                 services.AddSingleton(SupportGateway);
+                services.RemoveAll<IDrFlitProductSettingsService>();
+                services.AddSingleton(ProductSettings);
             });
         }
     }
 }
+

@@ -19,7 +19,11 @@ public sealed record CreateSupportCaseCommand(
     string? Titulo,
     string? Prioridad,
     string? AffectedModule,
-    IReadOnlyList<Guid>? AttachmentIds);
+    IReadOnlyList<Guid>? AttachmentIds)
+{
+    /// <summary>Épica #14791 — producto desde el que se radica (del token, nunca del body). Por omisión, Trámites.</summary>
+    public string ProductCode { get; init; } = DrFlitProductNames.Tramites;
+}
 
 public enum CreateSupportCaseOutcome
 {
@@ -86,6 +90,10 @@ public sealed class CreateSupportCaseHandler(
         if (pending.Count != ids.Count)
             return new(CreateSupportCaseOutcome.Invalid, Error: "Uno o más adjuntos ya no están disponibles. Vuelve a subirlos.");
 
+        // Épica #14791 (HU #14923) — producto y compañía de la cuenta salen del servidor: quien triagea en ADO no
+        // depende de lo que el usuario escribió en «compañía».
+        var accountCompany = await repository.GetCompanyNameAsync(command.TenantId, ct).ConfigureAwait(false);
+
         var ticket = new DrFlitSupportTicket(
             Title: command.Titulo!.Trim(),
             RequesterName: command.Nombre!.Trim(),
@@ -98,11 +106,18 @@ public sealed class CreateSupportCaseHandler(
             Priority: priority,
             Environment: settings.DeployEnvironment,
             AffectedModule: command.AffectedModule,
-            ReportedAt: now);
+            ReportedAt: now)
+        {
+            ProductName = DrFlitProductNames.DisplayName(command.ProductCode),
+            AccountCompany = accountCompany,
+        };
 
         var caseId = await repository.InsertPendingAsync(
             new DrFlitSupportCaseRecord(
-                command.TenantId, command.UserId, gateway.DestinationName, ticket, gateway.ResolveAffectedModule(command.AffectedModule)),
+                command.TenantId, command.UserId, gateway.DestinationName, ticket, gateway.ResolveAffectedModule(command.AffectedModule))
+            {
+                ProductCode = command.ProductCode,
+            },
             ct).ConfigureAwait(false);
 
         var files = pending
