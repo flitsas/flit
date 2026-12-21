@@ -49,6 +49,55 @@ public sealed class ConsultaProgramada
     public TimeOnly Hora { get; set; }
 
     public List<string> Destinatarios { get; set; } = [];
+
+    /// <summary>Frente 7: con copia.</summary>
+    public List<string> Cc { get; set; } = [];
+
+    /// <summary>Frente 7: varios días ISO (1 = lunes … 7 = domingo) en semanal; reemplaza a <see cref="DiaSemana"/>, que se conserva por compatibilidad.</summary>
+    public List<int> DiasSemana { get; set; } = [];
+
+    /// <summary>Frente 7: asunto y cuerpo editables; null = los de siempre. El cuerpo admite {{tabla}} y las variables del envío.</summary>
+    public string? Asunto { get; set; }
+    public string? Cuerpo { get; set; }
+    public bool AdjuntarExcel { get; set; } = true;
+
+    /// <summary>Frente 7: hasta cuándo cubrió el último envío (filtro «nuevos o con cambio desde el último envío»).</summary>
+    public DateTimeOffset? UltimoCorte { get; set; }
+    public bool Activa { get; set; } = true;
+    public DateTimeOffset? UltimaEjecucion { get; set; }
+    public DateTimeOffset? ProximaEjecucion { get; set; }
+    public string? UltimoResultado { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>
+/// Frente 6 — envío periódico por correo del informe gerencial en PDF de UNA empresa. Es una tabla aparte de
+/// <see cref="ConsultaProgramada"/>: no depende de ninguna consulta guardada.
+/// </summary>
+public sealed class InformeProgramado
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public Guid CreadoPor { get; set; }
+
+    /// <summary>«semanal» o «mensual».</summary>
+    public string Periodicidad { get; set; } = "semanal";
+
+    /// <summary>1 … 28; solo mensual.</summary>
+    public int? DiaMes { get; set; }
+
+    /// <summary>Días ISO (1 = lunes … 7 = domingo); solo semanal.</summary>
+    public List<int> DiasSemana { get; set; } = [];
+
+    /// <summary>Hora de Colombia.</summary>
+    public TimeOnly Hora { get; set; }
+
+    public List<string> Destinatarios { get; set; } = [];
+    public List<string> Cc { get; set; } = [];
+
+    /// <summary>Null = los de siempre. Admiten {{empresa}}, {{fecha}} y {{periodo}}.</summary>
+    public string? Asunto { get; set; }
+    public string? Cuerpo { get; set; }
     public bool Activa { get; set; } = true;
     public DateTimeOffset? UltimaEjecucion { get; set; }
     public DateTimeOffset? ProximaEjecucion { get; set; }

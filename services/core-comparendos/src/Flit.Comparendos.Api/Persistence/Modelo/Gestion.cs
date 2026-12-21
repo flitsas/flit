@@ -195,6 +195,18 @@ public sealed class DerechoPeticion : Auditada
     public Guid? RespuestaArchivoId { get; set; }
     public Guid? RespuestaRegistradaPor { get; set; }
     public DateTimeOffset? RespuestaRegistradaEn { get; set; }
+
+    /// <summary>Frente 2: cuándo un «favorable por confirmar» pasó a favorable.</summary>
+    public DateTimeOffset? ConfirmadaEn { get; set; }
+
+    /// <summary>Frente 2: quién lo confirmó; vacío = el sistema.</summary>
+    public Guid? ConfirmadaPor { get; set; }
+
+    /// <summary>Frente 2: por qué se confirmó (texto corto, visible en el detalle).</summary>
+    public string? ConfirmacionMotivo { get; set; }
+
+    /// <summary>Épica #14915: radicado que asignó el organismo al recibir el DP (sale del acuse de radicación); lo citan sus respuestas.</summary>
+    public string? RadicadoOrganismo { get; set; }
     public Guid EnviadoPor { get; set; }
 
     /// <summary>Epic #14606: lo envió el trabajo automático, no una persona (<see cref="EnviadoPor"/> queda vacío); los reportes de productividad no lo cuentan como de nadie.</summary>
@@ -427,4 +439,36 @@ public sealed class AsociacionLoteDocumento
     public DateTimeOffset? ProximoIntentoEn { get; set; }
     public short Intentos { get; set; }
     public DateTimeOffset? ProcesadoEn { get; set; }
+}
+
+/// <summary>
+/// HU #14757: resolución que sigue a un comparendo (la trae Verifik SIMIT en cada multa). Una por empresa y número
+/// (<c>ux_resolucion_tenant_numero</c>): la siguiente ingesta la actualiza, no crea otra. El comparendo de origen es la
+/// referencia cuando existe; el NIT es el monitoreado que la trajo. El valor total es el que cobra la fuente por el comparendo
+/// (capital + intereses + gestión).
+/// </summary>
+public sealed class Resolucion : Auditada
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string Numero { get; set; } = string.Empty;
+    public string? IdResolucionFuente { get; set; }
+    public string? TipoResolucion { get; set; }
+    public DateOnly? FechaResolucion { get; set; }
+    public decimal? ValorTotal { get; set; }
+    public string? NitConsultado { get; set; }
+    public Guid? IdentificacionMonitoreadaId { get; set; }
+    public Guid? ComparendoId { get; set; }
+    public string? NumeroComparendo { get; set; }
+    public string? EstadoFuente { get; set; }
+    public string? Secretaria { get; set; }
+    /// <summary>Frente 7: datos que trae la consulta de resoluciones (Verifik), además de la consulta SIMIT.</summary>
+    public DateOnly? FechaComparendo { get; set; }
+    public bool? Fotodeteccion { get; set; }
+    public string? NombreInfractor { get; set; }
+    /// <summary>Frente 7: «simit» (vino con el comparendo) o «resoluciones» (consulta aparte, como V1).</summary>
+    public string Origen { get; set; } = "simit";
+    public CanalIngesta Canal { get; set; }
+    public Guid UltimoCicloId { get; set; }
+    public DateTimeOffset UltimaVezVistaEn { get; set; }
 }

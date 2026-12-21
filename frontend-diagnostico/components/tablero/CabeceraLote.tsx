@@ -9,7 +9,7 @@ import { Migas } from "@/components/comun/Migas";
 import { AYUDA_CLS, BOTON_PRIMARIO_CLS, BOTON_SECUNDARIO_CLS } from "@/components/configuracion/estilos";
 import { idCorto } from "@/lib/diagnosticos/listado";
 import type { Grilla } from "@/lib/tablero/api";
-import { fechaDelDato } from "./CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 
 /**
  * HU #14562 AC23/AC31: «ID · modo · trámite · Creado dd/mm/aaaa hh:mm · Por nombre» de `grilla.lote` (B2). Sin `lote` (API
@@ -18,7 +18,7 @@ import { fechaDelDato } from "./CeldaSemaforo";
 export function metadatosLote(grilla: Grilla): string | null {
   const { lote } = grilla;
   if (!lote) return null;
-  const partes = [`ID ${idCorto(grilla.id)}`, lote.modo === "CON_ANALISIS" ? "Con análisis IA" : "Simple"];
+  const partes = [`ID ${idCorto(grilla.id)}`, lote.modo === "CON_ANALISIS" ? "Con análisis" : "Simple"];
   if (lote.tipo_tramite?.nombre) partes.push(lote.tipo_tramite.nombre);
   partes.push(`Creado ${fechaDelDato(lote.creado_en)}`);
   if (lote.usuario_creador?.nombre) partes.push(`Por ${lote.usuario_creador.nombre}`);

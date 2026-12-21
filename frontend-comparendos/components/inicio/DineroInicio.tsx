@@ -4,7 +4,7 @@ import { Cargador } from "@flit/ui/Loader";
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { formatoPesos } from "@/lib/format/date";
-import { pesosCorto, textoPeriodo, type RespuestaDineroInicio } from "@/lib/reportes";
+import { ahorroPorConfirmarCorto, pesosCorto, textoPeriodo, type RespuestaDineroInicio } from "@/lib/reportes";
 
 /**
  * La franja de dinero del Inicio (rediseño R2; segunda desde R4): cuatro tarjetas en un bloque plegable y abierto, para
@@ -44,11 +44,11 @@ export function DineroInicio({ datos }: { datos: RespuestaDineroInicio | null })
           pie={`${d.noExigible.cantidad.toLocaleString("es-CO")} comparendos que el organismo ya no puede cobrar`}
         />
         <TarjetaMetrica
-          etiqueta="Ahorro logrado"
+          etiqueta="Ahorro confirmado"
           cifra={pesosCorto(d.ahorroLogrado)}
           colorCifra="var(--flit-success-ink)"
-          title={formatoPesos(d.ahorroLogrado)}
-          pie={`Derechos de petición favorables · ${periodo}`}
+          title={[formatoPesos(d.ahorroLogrado), d.ahorroPorConfirmar ? `${formatoPesos(d.ahorroPorConfirmar)} por confirmar` : ""].filter(Boolean).join(" · ")}
+          pie={[ahorroPorConfirmarCorto(d.ahorroPorConfirmar), `Derechos de petición favorables · ${periodo}`].filter(Boolean).join(" · ")}
         />
         <TarjetaMetrica
           etiqueta="Pagado"

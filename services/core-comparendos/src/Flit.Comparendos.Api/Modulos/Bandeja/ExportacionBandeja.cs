@@ -28,6 +28,8 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ("valor", [("Valor total", 14, f => f.ValorTotal is { } v ? Cell.Of((double)v) : Cell.Empty)]),
         ("fuente", [("Fuente", 11, f => Cell.Of(Texto(f.Fuente)))]),
         ("semaforo", [("Estado legal", 13, f => Cell.Of(Texto(f.EstadoLegal))), ("Días hábiles restantes", 10, f => f.DiasHabilesRestantes is { } d ? Cell.Of(d) : Cell.Empty)]),
+        ("plazoLegal", [("Plazo legal", 26, f => Cell.Of(PlazoLegal(f)))]),
+        ("etapaSimit", [("Etapa en SIMIT", 16, f => Cell.Of(Etapa(f.EtapaSimit)))]),
         ("ventana", [("Ventana de descuento", 14, f => Cell.Of(Texto(f.VentanaDescuento)))]),
         ("finDescuento", [("Fin del descuento", 13, f => Fecha(f.FinDescuentoVigente))]),
         ("proceso", [("Estado del proceso", 18, f => Cell.Of(Texto(f.EstadoProceso)))]),
@@ -35,9 +37,11 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ("aviso", [("Último hito de notificación", 30, f => Cell.Of(ConsultaBandeja.TextoHito(f.UltimoHito)))]),
         ("cambio", [("Cambio de contraventor", 16, f => Cell.Of(Texto(f.CambioContraventor)))]),
         ("dp", [("Radicado DP", 18, f => Cell.Of(f.DpRadicado)), ("Resultado DP", 14, f => Cell.Of(Texto(f.DpResultado)))]),
+        ("plazoRespuesta", [("Fecha límite de respuesta", 24, f => Fecha(f.PlazoRespuesta?.FechaLimite)), ("Días vencidos", 14, f => f.PlazoRespuesta is { } p ? Cell.Of(p.DiasVencidos) : Cell.Empty)]),
         ("pagado", [("Pagado", 8, f => Cell.Of(f.Pagado ? "Sí" : "No"))]),
         ("activo", [("Activo", 8, f => Cell.Of(f.Activo ? "Sí" : "No"))]),
         ("cobroCoactivo", [("Cobro coactivo", 10, f => Cell.Of(f.EnCobroCoactivo ? "Sí" : "No"))]),
+        ("siguientePaso", [("Siguiente paso", 40, f => Cell.Of(f.SiguientePaso.Ademas is { } aviso ? $"{f.SiguientePaso.Texto}. {aviso}" : f.SiguientePaso.Texto))]),
         ("actividad", [("Última actividad", 17, f => Cell.Of(f.UltimoEventoEn.ToOffset(ColombiaTime.Offset).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)))]),
     ];
 
@@ -76,9 +80,23 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ["Simit"] = "SIMIT", ["Municipal"] = "Municipal", ["Ocr"] = "OCR", ["MigracionV1"] = "V1",
         ["SinNotificar"] = "Sin notificación", ["EnTiempo"] = "En tiempo", ["Vencido"] = "Vencido", ["Caducado"] = "Caducado", ["Prescrito"] = "Prescrito",
         ["Descuento50"] = "Descuento 50%", ["Descuento25"] = "Descuento 25%", ["SinDescuento"] = "Sin descuento", ["SinFechaBase"] = "Sin fecha base",
-        ["SinProcesar"] = "Sin procesar", ["DerechoPeticion"] = "Derecho de petición", ["RespuestaFavorable"] = "Respuesta OT: favorable",
+        ["SinProcesar"] = "Sin procesar", ["DerechoPeticion"] = "Derecho de petición", ["RespuestaFavorable"] = "Respuesta OT: favorable", ["RespuestaPorConfirmar"] = "Favorable por confirmar",
         ["RespuestaDesfavorable"] = "Respuesta OT: desfavorable", ["NoEncontrado"] = "No encontrado en fuente", ["Inactivado"] = "Inactivado",
         ["NoAplica"] = "No aplica", ["SinSolicitar"] = "Sin solicitar", ["Solicitado"] = "En proceso", ["RechazadoOt"] = "Rechazado OT", ["AceptadoOt"] = "Exitoso",
+    };
+
+    /// <summary>«Caducado el dd/mm/aaaa» o «Prescrito el dd/mm/aaaa»; vacío en los demás estados (solo hechos con fecha).</summary>
+    internal static string? PlazoLegal(FilaBandeja f) => f.EstadoLegal switch
+    {
+        "Caducado" when f.FechaCaducidad is { } d => $"Caducado el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        "Prescrito" when f.FechaPrescripcion is { } d => $"Prescrito el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        _ => null,
+    };
+
+    internal static string? Etapa(string? etapa) => etapa switch
+    {
+        "CobroCoactivo" => "Cobro coactivo",
+        _ => etapa,
     };
 
     internal static string? Texto(string? valor) => valor is null ? null : Etiquetas.GetValueOrDefault(valor, valor);

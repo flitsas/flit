@@ -29,6 +29,56 @@ public sealed record ItemFuente
     public string? EstadoFuente { get; init; }
     public string? FotoEvidenciaUrl { get; init; }
 
+    // HU #14757: resolución que sigue al comparendo (solo Verifik SIMIT la trae). No entran a CamposConValor ni al hash
+    // cuando están ausentes, para no alterar las fotos ya guardadas.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NumeroResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IdResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TipoResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? FechaResolucion { get; init; }
+
+    // Frente 2 (HU #15036): coactivo, cartera, señales de pago, intereses y curso (hoy solo Verifik SIMIT). Igual que la
+    // resolución: fuera de CamposConValor y del hash cuando faltan, para no alterar las fotos ya guardadas.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NumeroCoactivo { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? FechaCoactivo { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? EstadoCartera { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? EstadoCarteraCodigo { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? EstadoPago { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReferenciaPago { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LiquidacionImpresa { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ValorIntereses { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PoseeCurso { get; init; }
+
+    /// <summary>
+    /// Frente 7: de qué lista de SIMIT vino («comparendos», «multas» o «resoluciones»); ausente si la fuente no lo distingue
+    /// (SmartCloud, municipal). Fuera de CamposConValor y del hash cuando falta, para no alterar las fotos ya guardadas.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ListaOrigen { get; init; }
+
     /// <summary>Campos con valor, para fusionar repetidos (gana el más completo, S-50).</summary>
     public int CamposConValor => new object?[]
     {
@@ -81,6 +131,33 @@ public interface IFuenteComparendos
     /// petición de la que tomarla: una clave que vigilan varias empresas se consulta una vez, a nombre de una de ellas.
     /// </param>
     Task<RespuestaFuente> ConsultarAsync(ClaveConsulta clave, string proveedor, Guid empresa, CancellationToken ct);
+
+    /// <summary>
+    /// Frente 7: las resoluciones SIMIT de una identificación (consulta aparte de la de comparendos). Las fuentes que no la
+    /// ofrecen responden con un error de negocio, nunca con una lista vacía: la ausencia no dice nada.
+    /// </summary>
+    Task<RespuestaResoluciones> ConsultarResolucionesAsync(TipoDocumento tipoDocumento, string numeroDocumento, string proveedor, Guid empresa, CancellationToken ct) =>
+        Task.FromResult(RespuestaResoluciones.Error("Esta fuente no consulta resoluciones."));
+}
+
+/// <summary>Una resolución tal como la entrega la consulta de resoluciones (Frente 7).</summary>
+public sealed record ResolucionFuente(
+    string Numero,
+    DateOnly? FechaResolucion,
+    string? NumeroComparendo,
+    DateOnly? FechaComparendo,
+    string? Estado,
+    string? Secretaria,
+    bool? Fotodeteccion,
+    decimal? ValorTotal,
+    string? NombreInfractor);
+
+/// <param name="Mensaje">Mensaje de negocio si la consulta falló o respondió con error parcial; null si todo salió bien.</param>
+public sealed record RespuestaResoluciones(IReadOnlyList<ResolucionFuente> Resoluciones, string? Mensaje)
+{
+    public bool Exitosa => Mensaje is null;
+
+    public static RespuestaResoluciones Error(string mensaje) => new([], mensaje);
 }
 
 /// <summary>QA y PDN sin core-consultas configurado: no hay proveedores y no se consulta nada.</summary>

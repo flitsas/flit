@@ -8,6 +8,18 @@ export interface Pagina<T> {
   tamanoPagina: number;
 }
 
+export type EtapaSimit = "Comparendo" | "Multa" | "CobroCoactivo";
+export type ListaSimit = "Comparendos" | "Multas" | "Resoluciones";
+
+/** Frente 7: una resolución de SIMIT unida al comparendo (detalle). */
+export interface ResolucionDetalle {
+  numero: string;
+  fecha: string | null;
+  estado: string | null;
+  /** «simit» o «resoluciones»: de qué consulta salió. */
+  origen: string;
+}
+
 export interface FilaBandeja {
   id: string;
   numero: string;
@@ -37,11 +49,24 @@ export interface FilaBandeja {
   dpRadicado: string | null;
   dpEstado: string | null;
   dpResultado: string | null;
+  plazoRespuesta: { fechaLimite: string; diasVencidos: number } | null;
   pagado: boolean;
   activo: boolean;
   motivoInactivacion: string | null;
   enCobroCoactivo: boolean;
   esFotomulta: boolean;
+  /** Frente 7: en qué etapa está en SIMIT; null si la fuente no lo dice (municipal, OCR). */
+  etapaSimit?: EtapaSimit | null;
+  /** Frente 7: de qué lista de SIMIT vino la fila. */
+  listaSimit?: ListaSimit | null;
+  /** Frente 4: la acción operativa sugerida (opcional hasta que el servidor la entregue). */
+  siguientePaso?: PasoSugerido;
+  /** Frente 4: días hábiles que quedan del descuento vigente. */
+  habilesDescuento?: number | null;
+  numeroResolucion?: string | null;
+  /** Frente 7: base de «Plazo legal» (yyyy-MM-dd). */
+  fechaCaducidad?: string | null;
+  fechaPrescripcion?: string | null;
   ultimoEventoEn: string;
   creadoEn: string;
 }
@@ -53,6 +78,8 @@ export interface Contadores {
   rechazadosOt: number;
   /** HU #13869: cuántos comparendos hay en cada estado legal con los demás filtros aplicados. */
   estadosLegales: Record<string, number>;
+  /** Frente 7: cuántos comparendos hay en cada ventana de descuento (nombres del enum VentanaDescuento). */
+  ventanasDescuento?: Record<string, number>;
 }
 
 export interface EmpresaResumen {
@@ -136,6 +163,10 @@ export interface Contraventor {
 }
 
 export interface DetalleComparendo {
+  /** Frente 4: la acción operativa sugerida (opcional hasta que el servidor la entregue). */
+  siguientePaso?: PasoSugerido;
+  /** Frente 4: hay un correo del organismo asociado al DP que se puede confirmar. */
+  correoConfirmable?: boolean;
   id: string;
   tenantId: string;
   numero: string;
@@ -150,6 +181,11 @@ export interface DetalleComparendo {
     finDescuentoVigente: string | null;
     diasHabilesDescuento: number | null;
   };
+  /** Frente 7: etapa en SIMIT y sus resoluciones. */
+  etapaSimit?: EtapaSimit | null;
+  listaSimit?: ListaSimit | null;
+  numeroResolucion?: string | null;
+  resoluciones?: ResolucionDetalle[];
   plazos: { limiteGestion: string | null; limite50: string | null; limite25: string | null; caducidad: string | null; prescripcion: string | null };
   fuente: string;
   tipoIngreso: string;
@@ -223,7 +259,20 @@ export interface DetalleComparendo {
       respuestaFecha: string | null;
       respuestaArchivoId: string | null;
       respuestaRegistradaEn: string | null;
+      /** Frente 2: cuándo y por qué se confirmó un favorable automático (null mientras esté por confirmar). */
+      confirmadaEn?: string | null;
+      confirmacionMotivo?: string | null;
+      /** Frente 2: true si lo confirmó el sistema; false si lo confirmó una persona. */
+      confirmadaPorSistema?: boolean;
     } | null;
+    /** Frente 2: la gestora puede registrar la respuesta del organismo (no hay respuesta o la actual es automática). */
+    puedeRegistrarRespuesta?: boolean;
+    /** Frente 2: fecha de la última consulta exitosa a la fuente de este comparendo; null si no se sabe. */
+    verificacionPagoAl?: string | null;
+    /** Epic #15109: solo en «favorable por confirmar». La frecuencia de la compañía y cuántas consultas lleva a favor. */
+    confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean } | null;
+    /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
+    valorAlRadicar?: number | null;
   } | null;
   pago: { tipo: string; valorPagado: number; fechaPago: string; comprobanteArchivoId: string | null; origen: string; registradoEn: string; registradoPorNombre: string | null } | null;
   fuentes: { canal: string; municipioCodigo: string | null; presente: boolean; primeraVezEn: string; ultimaVezVistaEn: string; ausenteDesde: string | null }[];
@@ -275,6 +324,17 @@ export interface LogMigracion {
   dpFavorableAutomatico: number;
   resultado: string;
   mensajeError: string | null;
+  desaparicionMasivaPendiente: boolean;
+  revisionAusenciasAbierta: boolean;
+  ausenciasMasivasAceptadas: boolean;
+  /** Comparendos retenidos en la revisión; 0 cuando ya se resolvió o esta fila no la abrió. */
+  ausentes: number;
+}
+
+export interface AusenciasDeLog {
+  total: number;
+  /** Como máximo los primeros 50. */
+  items: { numero: string; placa: string | null; valor: number | null }[];
 }
 
 export interface LogDeCiclo {
@@ -393,6 +453,8 @@ export interface ConfiguracionEmpresa {
   tipoIntegracionConductor: string;
   conjuntoPlantillas: string;
   requiereRepresentanteLegal: boolean;
+  /** Frente 7: lectura y escritura donde hoy se editan los módulos de la empresa. Ausente hasta que el servidor lo mande. */
+  consultarResoluciones?: boolean;
   destinatariosReportes: string[];
   correosAlertaOperativa: string[];
   /** Con DV («900123456-8»); sale en el membrete de los documentos ({{empresa.nit}}). */
@@ -569,4 +631,36 @@ export interface MensajeDetalle {
   plantillaClave: string;
   adjuntos: { archivoId: string; nombre: string; contentType: string; tamanoBytes: number }[];
   intentos: { numero: number; resultadoPlataforma: string | null; mensaje: string | null; duracionMs: number; intentadoEn: string }[];
+}
+
+/**
+ * Frente 4: la única acción operativa sugerida para un comparendo (la calcula el servidor; ver
+ * services/core-comparendos/src/Flit.Comparendos.Domain/Operacion/SiguientePaso.cs). Nunca es consejo legal.
+ */
+export type CodigoSiguientePaso =
+  | "SinAccionesCerrado"
+  | "RevisarRespuestaCorreo"
+  | "ReintentarEnvioDp"
+  | "ConfirmarFavorable"
+  | "RevisarRechazoCambio"
+  | "AsignarConductorDescuento"
+  | "SolicitarCambioDescuento"
+  | "AsignarConductor"
+  | "EnviarAviso"
+  | "OrganismoSinResponder"
+  | "CobroCoactivo"
+  | "SinPendientes";
+
+export type SeccionPaso = "Ninguna" | "Dp" | "Contraventor" | "Pago" | "Aviso";
+export type UrgenciaPaso = "AlDia" | "Revisar" | "Pronto" | "Urgente";
+
+export interface PasoSugerido {
+  codigo: CodigoSiguientePaso;
+  texto: string;
+  seccion: SeccionPaso;
+  urgencia: UrgenciaPaso;
+  dias: number | null;
+  fecha: string | null;
+  /** Epic #15109: aviso de plazo vencido cuando otra acción tiene más prioridad. */
+  ademas?: string | null;
 }

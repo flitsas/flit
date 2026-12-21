@@ -29,6 +29,12 @@ public static class EtiquetasSeguimiento
         ["AvisoEnviado"] = "Aviso enviado",
         ["EvidenciaEnviada"] = "Correo con el documento registrado para envío",
         ["EvidenciaOmitida"] = "Documento asociado sin correo al conductor",
+        ["DpFavorablePorConfirmar"] = "DP favorable por confirmar",
+        ["DpConfirmado"] = "DP favorable confirmado",
+        ["DpRevertidoReaparicion"] = "DP vuelve a esperar respuesta: el comparendo reapareció",
+        ["DpRevertidoPago"] = "DP vuelve a esperar respuesta: se registró un pago",
+        ["DpRevertidoTraslado"] = "DP vuelve a esperar respuesta: se aceptó el cambio de contraventor",
+        ["CorreoOrganismoAsociado"] = "Respuesta del organismo recibida por correo",
         ["ComunicacionEstado"] = "Estado del correo",
         ["PortalAbierto"] = "Portal abierto",
         ["CambioContraventorSolicitado"] = "Cambio solicitado",
@@ -45,10 +51,12 @@ public static class EtiquetasSeguimiento
         // Sin etiqueta en el front todavía: texto en español claro (el título nunca es el nombre técnico del tipo).
         ["DpAutomaticoOmitido"] = "DP automático omitido",
         ["DpEnviandoSinReaccion"] = "DP sin confirmación de envío",
+        // Frente 7: la pantalla (S4) lo etiqueta con EVENTO_TIMELINE; mientras tanto el PDF no dice «Movimiento».
+        ["ResolucionSancionatoria"] = "Resolución sancionatoria",
     };
 
-    /// <summary>Los tipos de evento que la pantalla ya etiqueta (los 30 de <c>EVENTO_TIMELINE</c>).</summary>
-    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.Where(k => k is not ("DpAutomaticoOmitido" or "DpEnviandoSinReaccion")).ToHashSet(StringComparer.Ordinal);
+    /// <summary>Los tipos de evento que la pantalla etiqueta: todos los de <c>EVENTO_TIMELINE</c> (el Frente 4 sumó los dos de DP que faltaban).</summary>
+    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.ToHashSet(StringComparer.Ordinal);
 
     public static string TituloDeEvento(string tipo) => Evento.TryGetValue(tipo, out var t) ? t : "Movimiento";
 
@@ -73,6 +81,7 @@ public static class EtiquetasSeguimiento
         ["SinProcesar"] = "Sin procesar",
         ["DerechoPeticion"] = "Derecho de petición",
         ["RespuestaFavorable"] = "Respuesta OT: favorable",
+        ["RespuestaPorConfirmar"] = "Respuesta OT: favorable por confirmar",
         ["RespuestaDesfavorable"] = "Respuesta OT: desfavorable",
         ["NoEncontrado"] = "No encontrado en fuente",
         ["Inactivado"] = "Inactivado",

@@ -390,6 +390,12 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
             etiqueta="Exige representante legal"
             ayuda="Sin representante activo no se envían DPs."
           />
+          <Interruptor
+            activo={valores.consultarResoluciones}
+            onCambio={(v) => cambiar({ consultarResoluciones: v })}
+            etiqueta="Consultar resoluciones"
+            ayuda="Trae las resoluciones de SIMIT y las une a cada comparendo."
+          />
         </div>
       </section>
 

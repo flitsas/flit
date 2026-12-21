@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { partirCorreos } from "@/lib/correos";
-import { cambiosDeAuditoria, erroresTipologia, limpiarCopias, type TipologiaForm } from "@/lib/parametrizador";
+import { cambiosDeAuditoria, capacidadesDeConfiguracion, erroresTipologia, limpiarCopias, type TipologiaForm } from "@/lib/parametrizador";
 
 const BASE: TipologiaForm = {
   codigo: "DP-DUP",
@@ -43,5 +43,17 @@ describe("correos", () => {
     expect(limpiarCopias([{ correo: " A@x.co ", tipos: ["DpOt", "DpOt"] }, { correo: "a@x.co", tipos: [] }, { correo: "", tipos: [] }])).toEqual([
       { correo: "a@x.co", tipos: ["DpOt"] },
     ]);
+  });
+});
+
+describe("Frente 7: consultar resoluciones en la configuración de la empresa", () => {
+  const base = {
+    empresaId: "e1", empresaNombre: null, hasRightPetitionModule: true, allowsContravenerConsultation: true, allowsContravenerChange: true, hasOcrAccess: false,
+    hasReportesModule: true, notificationChannel: "Email", canalCorreo: "Flit", remitenteNombre: null, correoRespuesta: null, cc: [], bcc: [],
+    tipoIntegracionConductor: "Manual", conjuntoPlantillas: "Flit", requiereRepresentanteLegal: true, destinatariosReportes: [], correosAlertaOperativa: [], empresaNit: null,
+  };
+  it("viaja en el cuerpo de capacidades; mientras el servidor no lo mande vale apagado", () => {
+    expect(capacidadesDeConfiguracion(base).consultarResoluciones).toBe(false);
+    expect(capacidadesDeConfiguracion({ ...base, consultarResoluciones: true }).consultarResoluciones).toBe(true);
   });
 });

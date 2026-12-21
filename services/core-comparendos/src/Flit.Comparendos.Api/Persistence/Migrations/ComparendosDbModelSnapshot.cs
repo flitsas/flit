@@ -484,6 +484,35 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("aviso_conductor", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.BuzonEstado", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Cursor")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("cursor");
+
+                    b.Property<DateTimeOffset?>("UltimaLecturaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultima_lectura_en");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ultimo_error");
+
+                    b.HasKey("Id")
+                        .HasName("pk_buzon_estado");
+
+                    b.ToTable("buzon_estado", "comparendos", t =>
+                        {
+                            t.HasCheckConstraint("ck_buzon_estado_una_fila", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CalendarioDia", b =>
                 {
                     b.Property<DateOnly>("Fecha")
@@ -856,6 +885,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("estado_cambio_contraventor");
 
+                    b.Property<string>("EstadoCartera")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("estado_cartera");
+
+                    b.Property<string>("EstadoCarteraCodigo")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("estado_cartera_codigo");
+
                     b.Property<string>("EstadoConsultaContraventor")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -879,9 +918,27 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("estado_notificacion_conductor");
 
+                    b.Property<string>("EstadoPago")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("estado_pago");
+
+                    b.Property<string>("EtapaSimit")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("etapa_simit");
+
+                    b.Property<DateTimeOffset?>("EtapaSimitCambiadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("etapa_simit_cambiada_en");
+
                     b.Property<DateOnly?>("FechaCaducidad")
                         .HasColumnType("date")
                         .HasColumnName("fecha_caducidad");
+
+                    b.Property<DateOnly?>("FechaCoactivo")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_coactivo");
 
                     b.Property<DateOnly?>("FechaFinDescuento25")
                         .HasColumnType("date")
@@ -945,6 +1002,15 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("legacy_v1id");
 
+                    b.Property<bool?>("LiquidacionImpresa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("liquidacion_impresa");
+
+                    b.Property<string>("ListaSimit")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("lista_simit");
+
                     b.Property<string>("MotivoInactivacion")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
@@ -969,6 +1035,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("numero");
+
+                    b.Property<string>("NumeroCoactivo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("numero_coactivo");
 
                     b.Property<string>("NumeroDocumentoInfractor")
                         .HasMaxLength(20)
@@ -1001,6 +1072,15 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PlazosCalculadosEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("plazos_calculados_en");
+
+                    b.Property<bool?>("PoseeCurso")
+                        .HasColumnType("boolean")
+                        .HasColumnName("posee_curso");
+
+                    b.Property<string>("ReferenciaPago")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("referencia_pago");
 
                     b.Property<string>("SecretariaTexto")
                         .HasMaxLength(250)
@@ -1051,6 +1131,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("valor_capital");
+
+                    b.Property<decimal?>("ValorIntereses")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor_intereses");
 
                     b.Property<decimal?>("ValorTotal")
                         .HasPrecision(14, 2)
@@ -1218,6 +1303,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("PrimeraVezEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("primera_vez_en");
+
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -1511,6 +1600,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("proveedor");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<bool>("SoloDiasHabiles")
                         .HasColumnType("boolean")
                         .HasColumnName("solo_dias_habiles");
@@ -1636,6 +1729,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("conjunto_plantillas");
+
+                    b.Property<bool>("ConsultarResoluciones")
+                        .HasColumnType("boolean")
+                        .HasColumnName("consultar_resoluciones");
 
                     b.Property<string>("CorreoRespuesta")
                         .HasMaxLength(254)
@@ -1861,6 +1958,20 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("activa");
 
+                    b.Property<bool>("AdjuntarExcel")
+                        .HasColumnType("boolean")
+                        .HasColumnName("adjuntar_excel");
+
+                    b.Property<string>("Asunto")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("asunto");
+
+                    b.PrimitiveCollection<List<string>>("Cc")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("cc");
+
                     b.Property<Guid>("ConsultaId")
                         .HasColumnType("uuid")
                         .HasColumnName("consulta_id");
@@ -1872,6 +1983,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<Guid>("CreadoPor")
                         .HasColumnType("uuid")
                         .HasColumnName("creado_por");
+
+                    b.Property<string>("Cuerpo")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("cuerpo");
 
                     b.PrimitiveCollection<List<string>>("Destinatarios")
                         .IsRequired()
@@ -1885,6 +2001,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<int?>("DiaSemana")
                         .HasColumnType("integer")
                         .HasColumnName("dia_semana");
+
+                    b.PrimitiveCollection<List<int>>("DiasSemana")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("dias_semana");
 
                     b.Property<TimeOnly>("Hora")
                         .HasColumnType("time without time zone")
@@ -1907,6 +2028,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("UltimaEjecucion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ultima_ejecucion");
+
+                    b.Property<DateTimeOffset?>("UltimoCorte")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_corte");
 
                     b.Property<string>("UltimoResultado")
                         .HasMaxLength(300)
@@ -2075,6 +2200,199 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("contraventor_historial", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CorreoEntrante", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid?>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<DateTimeOffset?>("AsociadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("asociado_en");
+
+                    b.Property<Guid?>("AsociadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asociado_por");
+
+                    b.Property<string>("Asunto")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("asunto");
+
+                    b.Property<string>("AutenticacionRemitente")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("autenticacion_remitente");
+
+                    b.Property<string>("Clasificacion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clasificacion");
+
+                    b.Property<Guid?>("ComparendoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comparendo_id");
+
+                    b.Property<decimal?>("Confianza")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)")
+                        .HasColumnName("confianza");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid?>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Cuerpo")
+                        .HasColumnType("text")
+                        .HasColumnName("cuerpo");
+
+                    b.Property<string>("DatosExtraidos")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datos_extraidos");
+
+                    b.Property<Guid?>("DerechoPeticionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("derecho_peticion_id");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("Pendiente")
+                        .HasColumnName("estado");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("intentos");
+
+                    b.Property<string>("MessageId")
+                        .IsRequired()
+                        .HasMaxLength(998)
+                        .HasColumnType("character varying(998)")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("MetodoAsociacion")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("metodo_asociacion");
+
+                    b.Property<DateTimeOffset>("RecibidoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recibido_en");
+
+                    b.Property<string>("Remitente")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("remitente");
+
+                    b.Property<string>("SentidoSugerido")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("sentido_sugerido");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ultimo_error");
+
+                    b.HasKey("Id")
+                        .HasName("pk_correo_entrante");
+
+                    b.HasIndex("ComparendoId")
+                        .HasDatabaseName("ix_correo_entrante_comparendo_id");
+
+                    b.HasIndex("DerechoPeticionId")
+                        .HasDatabaseName("ix_correo_entrante_derecho_peticion_id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_correo_entrante_message_id");
+
+                    b.HasIndex("Estado", "RecibidoEn")
+                        .HasDatabaseName("ix_correo_entrante_estado_recibido_en");
+
+                    b.HasIndex("TenantId", "RecibidoEn")
+                        .HasDatabaseName("ix_correo_entrante_tenant_id_recibido_en");
+
+                    b.ToTable("correo_entrante", "comparendos", t =>
+                        {
+                            t.HasCheckConstraint("ck_correo_entrante_asociado_con_empresa", "estado <> 'Asociado' OR tenant_id IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CorreoEntranteAdjunto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArchivoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archivo_id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("content_type");
+
+                    b.Property<Guid>("CorreoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correo_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.Property<long>("TamanoBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tamano_bytes");
+
+                    b.HasKey("Id")
+                        .HasName("pk_correo_entrante_adjunto");
+
+                    b.HasIndex("Sha256")
+                        .HasDatabaseName("ix_correo_entrante_adjunto_sha256");
+
+                    b.HasIndex("CorreoId", "ArchivoId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_correo_entrante_adjunto_correo_id_archivo_id");
+
+                    b.ToTable("correo_entrante_adjunto", "comparendos");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.DerechoPeticion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2102,6 +2420,19 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("uuid[]")
                         .HasColumnName("comunicacion_ids");
+
+                    b.Property<string>("ConfirmacionMotivo")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("confirmacion_motivo");
+
+                    b.Property<DateTimeOffset?>("ConfirmadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmada_en");
+
+                    b.Property<Guid?>("ConfirmadaPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmada_por");
 
                     b.PrimitiveCollection<List<string>>("CorreosDestino")
                         .IsRequired()
@@ -2180,6 +2511,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("radicado");
 
+                    b.Property<string>("RadicadoOrganismo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("radicado_organismo");
+
                     b.Property<Guid?>("RepresentanteLegalId")
                         .HasColumnType("uuid")
                         .HasColumnName("representante_legal_id");
@@ -2238,6 +2574,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.HasIndex("Radicado")
                         .IsUnique()
                         .HasDatabaseName("ix_derecho_peticion_radicado");
+
+                    b.HasIndex("RadicadoOrganismo")
+                        .HasDatabaseName("ix_derecho_peticion_radicado_organismo")
+                        .HasFilter("radicado_organismo IS NOT NULL");
 
                     b.HasIndex("TenantId", "Estado")
                         .HasDatabaseName("ix_derecho_peticion_tenant_id_estado");
@@ -2807,6 +3147,93 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("identificacion_monitoreada", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.InformeProgramado", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<string>("Asunto")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("asunto");
+
+                    b.PrimitiveCollection<List<string>>("Cc")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("cc");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Cuerpo")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("cuerpo");
+
+                    b.PrimitiveCollection<List<string>>("Destinatarios")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("destinatarios");
+
+                    b.Property<int?>("DiaMes")
+                        .HasColumnType("integer")
+                        .HasColumnName("dia_mes");
+
+                    b.PrimitiveCollection<List<int>>("DiasSemana")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("dias_semana");
+
+                    b.Property<TimeOnly>("Hora")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("hora");
+
+                    b.Property<string>("Periodicidad")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("periodicidad");
+
+                    b.Property<DateTimeOffset?>("ProximaEjecucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proxima_ejecucion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UltimaEjecucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultima_ejecucion");
+
+                    b.Property<string>("UltimoResultado")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("ultimo_resultado");
+
+                    b.HasKey("Id")
+                        .HasName("pk_informe_programado");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_informe_programado_tenant_id");
+
+                    b.HasIndex("Activa", "ProximaEjecucion")
+                        .HasDatabaseName("ix_informe_programado_activa_proxima_ejecucion");
+
+                    b.ToTable("informe_programado", "comparendos");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.InfraccionCatalogo", b =>
                 {
                     b.Property<string>("Codigo")
@@ -2835,6 +3262,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<bool>("AusenciasMasivasAceptadas")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ausencias_masivas_aceptadas");
 
                     b.Property<string>("Canal")
                         .IsRequired()
@@ -2883,6 +3314,25 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("clave");
 
+                    b.Property<string>("CoberturaProveedor")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("cobertura_proveedor");
+
+                    b.PrimitiveCollection<Guid[]>("ComparendosEnRevisionPorAusencia")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("comparendos_en_revision_por_ausencia");
+
+                    b.Property<bool>("ConsultaDeReferenciaProveedor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("primera_consulta_tras_cambio");
+
+                    b.Property<bool>("DesaparicionMasivaPendiente")
+                        .HasColumnType("boolean")
+                        .HasColumnName("desaparicion_masiva_pendiente");
+
                     b.Property<DateTimeOffset?>("FinEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fin_en");
@@ -2914,6 +3364,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("resultado");
 
+                    b.Property<Guid?>("RevisionProveedor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_proveedor");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2923,6 +3377,14 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
                     b.HasIndex("CicloId")
                         .HasDatabaseName("ix_log_migracion_ciclo_id");
+
+                    b.HasIndex("RevisionProveedor")
+                        .HasDatabaseName("ix_log_migracion_revision_proveedor")
+                        .HasFilter("primera_consulta_tras_cambio");
+
+                    b.HasIndex("TenantId", "Canal")
+                        .HasDatabaseName("ix_log_migracion_tenant_id_canal")
+                        .HasFilter("comparendos_en_revision_por_ausencia IS NOT NULL");
 
                     b.HasIndex("TenantId", "InicioEn")
                         .HasDatabaseName("ix_log_migracion_tenant_id_inicio_en");
@@ -3214,6 +3676,62 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasDatabaseName("ix_organismo_transito_alias_texto_normalizado");
 
                     b.ToTable("organismo_transito_alias", "comparendos");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDominio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid?>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<Guid?>("CorreoEntranteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correo_entrante_id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid?>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Dominio")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("dominio");
+
+                    b.Property<Guid>("OrganismoTransitoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organismo_transito_id");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
+
+                    b.HasKey("Id")
+                        .HasName("pk_organismo_transito_dominio");
+
+                    b.HasIndex("Dominio")
+                        .HasDatabaseName("ix_organismo_transito_dominio_dominio");
+
+                    b.HasIndex("OrganismoTransitoId", "Dominio")
+                        .IsUnique()
+                        .HasDatabaseName("ix_organismo_transito_dominio_organismo_transito_id_dominio");
+
+                    b.ToTable("organismo_transito_dominio", "comparendos");
                 });
 
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDp", b =>
@@ -3972,6 +4490,141 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasFilter("alcance = 'Identificacion' AND activo");
 
                     b.ToTable("representante_legal", "comparendos");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.Resolucion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid?>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<string>("Canal")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("canal");
+
+                    b.Property<Guid?>("ComparendoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comparendo_id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid?>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("EstadoFuente")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("estado_fuente");
+
+                    b.Property<DateOnly?>("FechaComparendo")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_comparendo");
+
+                    b.Property<DateOnly?>("FechaResolucion")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<bool?>("Fotodeteccion")
+                        .HasColumnType("boolean")
+                        .HasColumnName("fotodeteccion");
+
+                    b.Property<string>("IdResolucionFuente")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("id_resolucion_fuente");
+
+                    b.Property<Guid?>("IdentificacionMonitoreadaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("identificacion_monitoreada_id");
+
+                    b.Property<string>("NitConsultado")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("nit_consultado");
+
+                    b.Property<string>("NombreInfractor")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("nombre_infractor");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("numero");
+
+                    b.Property<string>("NumeroComparendo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("numero_comparendo");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Secretaria")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("secretaria");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TipoResolucion")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("tipo_resolucion");
+
+                    b.Property<DateTimeOffset>("UltimaVezVistaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultima_vez_vista_en");
+
+                    b.Property<Guid>("UltimoCicloId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ultimo_ciclo_id");
+
+                    b.Property<decimal?>("ValorTotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor_total");
+
+                    b.HasKey("Id")
+                        .HasName("pk_resolucion");
+
+                    b.HasIndex("ComparendoId")
+                        .HasDatabaseName("ix_resolucion_comparendo_id");
+
+                    b.HasIndex("TenantId", "NitConsultado")
+                        .HasDatabaseName("ix_resolucion_tenant_id_nit_consultado");
+
+                    b.HasIndex("TenantId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ux_resolucion_tenant_numero");
+
+                    b.HasIndex("TenantId", "NumeroComparendo")
+                        .HasDatabaseName("ix_resolucion_tenant_id_numero_comparendo");
+
+                    b.ToTable("resolucion", "comparendos", t =>
+                        {
+                            t.HasCheckConstraint("ck_resolucion_valor_no_negativo", "valor_total IS NULL OR valor_total >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.SchedulerAviso", b =>
@@ -4753,6 +5406,31 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasConstraintName("fk_contraventor_comparendo_comparendo_id");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CorreoEntrante", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.Comparendo", null)
+                        .WithMany()
+                        .HasForeignKey("ComparendoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_correo_entrante_comparendo_comparendo_id");
+
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.DerechoPeticion", null)
+                        .WithMany()
+                        .HasForeignKey("DerechoPeticionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_correo_entrante_derecho_peticion_derecho_peticion_id");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CorreoEntranteAdjunto", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.CorreoEntrante", null)
+                        .WithMany()
+                        .HasForeignKey("CorreoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_correo_entrante_adjunto_correo_entrante_correo_id");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.DocumentoOcr", b =>
                 {
                     b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.PaqueteOcr", null)
@@ -4803,6 +5481,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasConstraintName("fk_organismo_transito_alias_organismo_transito_organismo_trans");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDominio", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransito", null)
+                        .WithMany()
+                        .HasForeignKey("OrganismoTransitoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organismo_transito_dominio_organismo_transito_organismo_tra");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.PermisoOtEmpresa", b =>
                 {
                     b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransito", null)
@@ -4821,6 +5509,15 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_plantilla_version_plantilla_plantilla_id");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.Resolucion", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.Comparendo", null)
+                        .WithMany()
+                        .HasForeignKey("ComparendoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_resolucion_comparendo_comparendo_id");
                 });
 
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.TimelineEvento", b =>

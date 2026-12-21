@@ -152,7 +152,8 @@ public sealed class BandejaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         }
 
         var completa = await Hoja("orden=numero");
-        completa[0].Should().HaveCount(23, "sin columnas pedidas salen todas, incluidas las que la tabla trae ocultas");
+        completa[0].Should().HaveCount(28, "sin columnas pedidas salen todas, incluidas las que la tabla trae ocultas (Frente 4: «Siguiente paso»)");
+        completa[0].Should().Contain(["Plazo legal", "Etapa en SIMIT"], "Frente 7: las dos columnas nuevas de la bandeja");
         completa.Skip(1).Select(f => f[0]).Should().Equal("A-1", "B-2", "C-3", "D-4");
 
         var visibles = await Hoja("orden=numero&columnas=numero,ot,titular,inventada");

@@ -96,7 +96,7 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
     private static decimal? Pesos(bool tiene, string valor) =>
         tiene && decimal.TryParse(valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
 
-    private static ItemFuente Item(ComparendoDeFuente c) => new()
+    internal static ItemFuente Item(ComparendoDeFuente c) => new()
     {
         Numero = c.Numero,
         Placa = c.HasPlaca ? c.Placa : null,
@@ -118,5 +118,46 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         ValorTotal = Pesos(c.HasValorTotal, c.ValorTotal),
         EstadoFuente = c.HasEstadoFuente ? c.EstadoFuente : null,
         FotoEvidenciaUrl = c.HasFotoEvidenciaUrl ? c.FotoEvidenciaUrl : null,
+        NumeroResolucion = c.HasNumeroResolucion ? c.NumeroResolucion : null,
+        IdResolucion = c.HasIdResolucion ? c.IdResolucion : null,
+        TipoResolucion = c.HasTipoResolucion ? c.TipoResolucion : null,
+        FechaResolucion = Fecha(c.HasFechaResolucion, c.FechaResolucion),
+        NumeroCoactivo = c.HasNumeroCoactivo ? c.NumeroCoactivo : null,
+        FechaCoactivo = Fecha(c.HasFechaCoactivo, c.FechaCoactivo),
+        EstadoCartera = c.HasEstadoCartera ? c.EstadoCartera : null,
+        EstadoCarteraCodigo = c.HasEstadoCarteraCodigo ? c.EstadoCarteraCodigo : null,
+        EstadoPago = c.HasEstadoPago ? c.EstadoPago : null,
+        ReferenciaPago = c.HasReferenciaPago ? c.ReferenciaPago : null,
+        LiquidacionImpresa = c.HasLiquidacionImpresa ? c.LiquidacionImpresa : null,
+        ValorIntereses = Pesos(c.HasValorIntereses, c.ValorIntereses),
+        PoseeCurso = c.HasPoseeCurso ? c.PoseeCurso : null,
+        ListaOrigen = c.HasListaOrigen && !string.IsNullOrWhiteSpace(c.ListaOrigen) ? c.ListaOrigen.Trim().ToLowerInvariant() : null,
     };
+
+    public async Task<RespuestaResoluciones> ConsultarResolucionesAsync(TipoDocumento tipoDocumento, string numeroDocumento, string proveedor, Guid empresa, CancellationToken ct)
+    {
+        var pedido = new ConsultarResolucionesRequest { Proveedor = proveedor, TipoDocumento = tipoDocumento.ToString(), NumeroDocumento = numeroDocumento };
+        try
+        {
+            var r = await cliente.ConsultarResolucionesAsync(pedido, new Metadata { { "x-flit-tenant-id", empresa.ToString() } }, cancellationToken: ct).ConfigureAwait(false);
+            // Un número vacío no sirve de llave: la fila no entra.
+            var lista = r.Resoluciones.Where(x => !string.IsNullOrWhiteSpace(x.NumeroResolucion)).Select(Resolucion).ToList();
+            return new RespuestaResoluciones(lista, r.HasError && !string.IsNullOrWhiteSpace(r.Error) ? r.Error : null);
+        }
+        catch (RpcException ex) when (ex.StatusCode != StatusCode.Cancelled || !ct.IsCancellationRequested)
+        {
+            return RespuestaResoluciones.Error($"core-consultas: {ex.Status.Detail}");
+        }
+    }
+
+    internal static ResolucionFuente Resolucion(ResolucionDeFuente x) => new(
+        x.NumeroResolucion.Trim(),
+        Fecha(x.HasFechaResolucion, x.FechaResolucion),
+        x.HasNumeroComparendo ? x.NumeroComparendo : null,
+        Fecha(x.HasFechaComparendo, x.FechaComparendo),
+        x.HasEstado ? x.Estado : null,
+        x.HasSecretaria ? x.Secretaria : null,
+        x.HasFotodeteccion ? x.Fotodeteccion : null,
+        Pesos(x.HasValorTotal, x.ValorTotal),
+        x.HasNombreInfractor ? x.NombreInfractor : null);
 }

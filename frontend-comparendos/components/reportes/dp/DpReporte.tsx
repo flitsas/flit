@@ -12,7 +12,7 @@ import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { BarraFiltros, periodoEfectivo, useFiltrosUrl } from "@/components/reportes/gestion/filtrosUrl";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
-import { formatoTasa, numeroCorto, pesosCorto, textoPeriodo } from "@/lib/reportes";
+import { formatoTasa, numeroCorto, pesosCorto, textoPeriodo, textoPorConfirmar } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
 import { BotonExcel } from "@/components/reportes/gestion/excel";
 import { DpGerente, enTermino, textoEdad } from "@/components/reportes/gerente/DpGerente";
@@ -150,8 +150,22 @@ export function DpReporte() {
       {d && (
         <>
           <div className={METRICAS_GRID_CLS} data-testid="dp-kpis">
-            <TarjetaMetrica etiqueta="Tasa de éxito" cifra={formatoTasa(d.tasaExito)} pie={`${n(d.favorables)} ${d.favorables === 1 ? "favorable" : "favorables"} de ${n(respondidos)} ${respondidos === 1 ? "respondido" : "respondidos"} · ${texto}`} />
-            <TarjetaMetrica etiqueta="Ahorro" cifra={pesosCorto(d.ahorro)} title={formatoPesos(d.ahorro)} pie="Valor al radicar de los favorables del periodo" />
+            <TarjetaMetrica
+              etiqueta="Tasa de éxito"
+              cifra={formatoTasa(d.tasaExito)}
+              pie={[`${n(d.favorables)} ${d.favorables === 1 ? "favorable" : "favorables"} de ${n(respondidos)} ${respondidos === 1 ? "respondido" : "respondidos"} · ${texto}`, textoPorConfirmar(d.dpPorConfirmar)].filter(Boolean).join(" · ")}
+            />
+            <TarjetaMetrica etiqueta="Ahorro confirmado" cifra={pesosCorto(d.ahorro)} title={formatoPesos(d.ahorro)} pie="Valor al radicar de los favorables confirmados (incluye intereses)" />
+            {/* Frente 2: lo que dejó de aparecer en la fuente todavía no es ahorro; se muestra aparte solo si hay. */}
+            {(d.dpPorConfirmar ?? 0) > 0 && (
+              <TarjetaMetrica
+                etiqueta="Ahorro por confirmar"
+                cifra={pesosCorto(d.ahorroPorConfirmar ?? 0)}
+                colorCifra="var(--badge-warning-fg)"
+                title={formatoPesos(d.ahorroPorConfirmar ?? 0)}
+                pie={`${n(d.dpPorConfirmar ?? 0)} ${d.dpPorConfirmar === 1 ? "DP favorable" : "DP favorables"} sin confirmar todavía`}
+              />
+            )}
             <TarjetaMetrica etiqueta="Enviados" cifra={n(d.enviados)} pie={`Radicados ${texto}`} />
             <TarjetaMetrica
               etiqueta="Esperando respuesta a hoy"

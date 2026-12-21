@@ -21,6 +21,7 @@ public sealed class FuenteDePrueba : IFuenteComparendos
     public ConcurrentDictionary<string, int> Llamadas { get; } = new();
 
     public ConcurrentDictionary<string, string> ProveedorUsado { get; } = new();
+    public Func<ClaveConsulta, CancellationToken, Task>? AntesDeResponderAsync { get; set; }
 
     /// <summary>Por qué empresa se pidió cada clave (la metadata x-flit-tenant-id hacia core-consultas).</summary>
     public ConcurrentDictionary<string, Guid> EmpresaUsada { get; } = new();
@@ -28,16 +29,20 @@ public sealed class FuenteDePrueba : IFuenteComparendos
     public Task<IReadOnlyList<ProveedorFuente>> ProveedoresAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ProveedorFuente>>([
             new ProveedorFuente("prueba", "Fuente de prueba", [CanalIngesta.SimitNit, CanalIngesta.SimitPlaca, CanalIngesta.MunicipalNit, CanalIngesta.MunicipalPlaca], true, null),
+            new ProveedorFuente("verifik_simit", "Verifik", [CanalIngesta.SimitNit], true, null),
+            new ProveedorFuente("smartcloud", "SmartCloud", [CanalIngesta.SimitNit], true, null),
             new ProveedorFuente("otra", "Otra fuente de prueba", [CanalIngesta.SimitNit], true, null),
             new ProveedorFuente("sin_contrato", "Sin contrato", [CanalIngesta.SimitNit], false, "Falta el contrato."),
         ]);
 
-    public Task<RespuestaFuente> ConsultarAsync(ClaveConsulta clave, string proveedor, Guid empresa, CancellationToken ct)
+    public async Task<RespuestaFuente> ConsultarAsync(ClaveConsulta clave, string proveedor, Guid empresa, CancellationToken ct)
     {
         Llamadas.AddOrUpdate($"{clave.Canal}:{clave.Clave}", 1, (_, n) => n + 1);
         ProveedorUsado[$"{clave.Canal}:{clave.Clave}"] = proveedor;
         EmpresaUsada[$"{clave.Canal}:{clave.Clave}"] = empresa;
-        return Task.FromResult(Respuestas.TryGetValue($"{clave.Canal}:{clave.Clave}", out var r) ? r() : RespuestaFuente.Exitosa([]));
+        if (AntesDeResponderAsync is { } antes)
+            await antes(clave, ct);
+        return Respuestas.TryGetValue($"{clave.Canal}:{clave.Clave}", out var r) ? r() : RespuestaFuente.Exitosa([]);
     }
 }
 
@@ -158,6 +163,23 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
     }
 
     [Fact]
+    public async Task VariantesDelNit_MismoComparendo_SeReparteUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "900197269";
+        const string numero = "11001000000041236969";
+        var empresa = await EmpresaConNit(nit);
+        foreach (var variante in Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit))
+            api.Fuente.Respuestas[$"SimitNit:{variante}"] = () => RespuestaFuente.Exitosa([Item(numero)]);
+
+        var ciclo = await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        var log = await api.EnDbAsync(db => db.LogMigracion.SingleAsync(l => l.CicloId == ciclo && l.TenantId == empresa));
+        (log.CantidadObtenidas, log.CantidadNuevas, log.Resultado).Should().Be((1, 1, ResultadoCiclo.Exitoso));
+        (await api.EnDbAsync(db => db.Comparendos.CountAsync(c => c.TenantId == empresa && c.Numero == numero))).Should().Be(1);
+    }
+
+    [Fact]
     public async Task HU13461_AC1_Nuevo_SeCreaConPlazosOtYTimeline()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -201,6 +223,53 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         var eventos = await api.EnDbAsync(db => db.Timeline.Where(t => t.ComparendoId == c.Id).Select(t => t.Tipo).ToListAsync());
         eventos.Should().Contain([TipoEventoTimeline.DatosActualizados, TipoEventoTimeline.CobroCoactivoDetectado]);
         eventos.Count(e => e == TipoEventoTimeline.PlazosCalculados).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("900222401", "Cobro coactivo", null)]
+    [InlineData("900222402", null, "070")]
+    public async Task HU15036_AC3_SoloCambiaLaCarteraOElNumeroDeCoactivo_DetectaElCobroYLoRegistra(string nit, string? cartera, string? numeroCoactivo)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaConNit(nit);
+        var numero = $"C-{nit[^4..]}";
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item(numero)]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        (await Comparendo(empresa, numero.Replace("-", string.Empty, StringComparison.Ordinal)))!.EnCobroCoactivo.Should().BeFalse();
+
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item(numero) with { EstadoCartera = cartera, NumeroCoactivo = numeroCoactivo }]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        var c = (await Comparendo(empresa, numero.Replace("-", string.Empty, StringComparison.Ordinal)))!;
+        (c.EnCobroCoactivo, c.EstadoFuente, c.EstadoCartera, c.NumeroCoactivo).Should().Be((true, "PENDIENTE", cartera, numeroCoactivo), "estado_fuente no cambió");
+        var campos = await api.EnDbAsync(db => db.ComparendoCambios.Where(x => x.ComparendoId == c.Id).Select(x => x.Campo).ToListAsync());
+        campos.Should().ContainSingle().Which.Should().Be(cartera is null ? "numero_coactivo" : "estado_cartera");
+        var eventos = await api.EnDbAsync(db => db.Timeline.Where(t => t.ComparendoId == c.Id).Select(t => t.Tipo).ToListAsync());
+        eventos.Should().Contain(TipoEventoTimeline.CobroCoactivoDetectado);
+
+        // La cartera sale del coactivo (el número se conserva, ausente no borra): la marca se apaga y queda registrado.
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item(numero) with { EstadoCartera = "Pendiente de pago" }]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        (await Comparendo(empresa, numero.Replace("-", string.Empty, StringComparison.Ordinal)))!.EnCobroCoactivo.Should().BeFalse();
+        (await api.EnDbAsync(db => db.Timeline.CountAsync(t => t.ComparendoId == c.Id && t.Tipo == TipoEventoTimeline.CobroCoactivoDetectado))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task HU15036_AC5_MismoItemSinCamposNuevos_NoReescribeLaFotoNiRegistraCambios()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaConNit("900222403");
+        api.Fuente.Respuestas["SimitNit:900222403"] = () => RespuestaFuente.Exitosa([Item("C-2403")]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        var c = (await Comparendo(empresa, "C2403"))!;
+        var antes = await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == c.Id).Select(f => new { f.HashDatos, f.DatosNormalizados }).SingleAsync());
+
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        var despues = await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.ComparendoId == c.Id).Select(f => new { f.HashDatos, f.DatosNormalizados }).SingleAsync());
+        despues.Should().Be(antes);
+        antes.DatosNormalizados.Should().NotContainAny("numeroCoactivo", "estadoCartera", "estadoPago", "poseeCurso");
+        (await api.EnDbAsync(db => db.ComparendoCambios.CountAsync(x => x.ComparendoId == c.Id))).Should().Be(0);
     }
 
     [Fact]
@@ -247,7 +316,7 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         c.MotivoInactivacion.Should().Be(MotivoInactivacion.DesaparecidoFuente);
         c.EstadoGestion.Should().Be(EstadoGestion.RespuestaOt);
         var dp = await api.EnDbAsync(db => db.DerechosPeticion.SingleAsync(d => d.ComparendoId == c.Id));
-        dp.RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
+        dp.RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar, "Frente 2: no es éxito hasta confirmarse");
         dp.RespuestaOrigen.Should().Be(OrigenRespuestaOt.AutomaticaDesaparicion);
     }
 

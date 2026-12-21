@@ -43,6 +43,8 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
         var senderName = ResolveSenderName(settings, message);
         mime.From.Add(new MailboxAddress(senderName, settings.DefaultSenderEmail));
         mime.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
+        if (ResolveReplyTo(message) is { } replyTo)
+            mime.ReplyTo.Add(new MailboxAddress(string.Empty, replyTo));
         foreach (var bcc in message.BccEmails)
         {
             if (!string.IsNullOrWhiteSpace(bcc))
@@ -139,6 +141,38 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
     /// </summary>
     internal static string ResolveSenderName(EmailSettings settings, EmailMessage message) =>
         SenderDisplayNameSanitizer.Sanitize(message.SenderDisplayName) ?? settings.DefaultSenderName;
+
+    /// <summary>
+    /// Épica #14777 — dirección del <c>From</c>: la de <see cref="EmailMessage.SenderEmail"/> si viene y es una dirección válida (los
+    /// correos de identidad con remitente configurado); si no, la del canal (<see cref="EmailSettings.DefaultSenderEmail"/>), que es
+    /// el comportamiento de siempre. Función pura (sin red).
+    /// </summary>
+    internal static string ResolveSenderEmail(EmailSettings settings, EmailMessage message)
+    {
+        var requested = message.SenderEmail?.Trim();
+        return !string.IsNullOrEmpty(requested) && MailboxAddress.TryParse(requested, out var parsed) && parsed is MailboxAddress mailbox
+            && mailbox.Address.Contains('@', StringComparison.Ordinal)
+            ? mailbox.Address
+            : settings.DefaultSenderEmail;
+    }
+
+    /// <summary>
+    /// Épica #14915 — dirección del <c>Reply-To</c>: la de <see cref="EmailMessage.ReplyToEmail"/> solo si es UNA dirección válida
+    /// (sin lista, sin nombre visible, sin saltos de línea); si no, <c>null</c> y el correo sale sin Reply-To, como siempre.
+    /// Función pura (sin red).
+    /// </summary>
+    internal static string? ResolveReplyTo(EmailMessage message)
+    {
+        var requested = message.ReplyToEmail?.Trim();
+        if (string.IsNullOrEmpty(requested) || requested.Contains(',', StringComparison.Ordinal) || requested.Contains(';', StringComparison.Ordinal)
+            || requested.Any(char.IsControl))
+            return null;
+        return MailboxAddress.TryParse(requested, out var parsed) && parsed is MailboxAddress mailbox
+            && string.Equals(mailbox.Address, requested, StringComparison.OrdinalIgnoreCase)
+            && mailbox.Address.Contains('@', StringComparison.Ordinal)
+            ? mailbox.Address
+            : null;
+    }
 
     /// <summary>
     /// <see cref="SmtpErrorCode"/> distingue destinatario de contenido con precisión; para el

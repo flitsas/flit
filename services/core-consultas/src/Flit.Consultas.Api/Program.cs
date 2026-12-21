@@ -138,12 +138,34 @@ public static class Program
             c.Timeout = TimeSpan.FromSeconds(o.TimeoutSeconds);
         });
         builder.Services.AddScoped<Comparendos.IProveedorComparendos, Comparendos.ProveedorVerifikSimit>();
+        builder.Services.AddScoped<Comparendos.IProveedorResoluciones>(sp => (Comparendos.ProveedorVerifikSimit)sp.GetServices<Comparendos.IProveedorComparendos>().First(p => p is Comparendos.ProveedorVerifikSimit));
         // SmartCloud = los SOAP del SIMIT y la API municipal, con el contrato del BackCrudSmartCloud de V1 (HU #13465-#13467).
         var smartCloud = Comparendos.SmartCloudOpciones.Desde(builder.Configuration);
         // SMARTCLOUD_PROXY_URL: proxy solo para este cliente (en PDN, flit-egress de la 177; ver SmartCloudOpciones).
         builder.Services.AddHttpClient(Comparendos.ProveedorSmartCloud.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(smartCloud.TimeoutSegundos))
             .ConfigurePrimaryHttpMessageHandler(smartCloud.CrearManejador);
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorSmartCloud(sp.GetRequiredService<IHttpClientFactory>(), smartCloud));
+        var fcmHabilitado = builder.Configuration.GetValue<bool>("Comparendos:Fcm:Habilitado");
+        if (fcmHabilitado)
+        {
+            builder.Services.AddHttpClient(Comparendos.ConexionEstadoCuentaFcmHttp.HttpClientName, c =>
+            {
+                c.Timeout = Timeout.InfiniteTimeSpan;
+                c.DefaultRequestHeaders.Add("Origin", "https://www.fcm.org.co");
+                c.DefaultRequestHeaders.Referrer = new Uri("https://www.fcm.org.co/");
+                c.DefaultRequestHeaders.UserAgent.ParseAdd("Flit-Comparendos/1.0");
+                c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            builder.Services.AddSingleton<Comparendos.IConexionEstadoCuentaFcm>(sp =>
+                new Comparendos.ConexionEstadoCuentaFcmHttp(sp.GetRequiredService<IHttpClientFactory>(), TimeProvider.System));
+        }
+        else
+        {
+            builder.Services.AddSingleton<Comparendos.IConexionEstadoCuentaFcm, Comparendos.ConexionEstadoCuentaFcmNoDisponible>();
+        }
+
+        builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorFcmSimit(
+            sp.GetRequiredService<Comparendos.IConexionEstadoCuentaFcm>(), fcmHabilitado));
         var municipal = Comparendos.MunicipalOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(Comparendos.ProveedorMunicipal.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(municipal.TimeoutSegundos));
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorMunicipal(sp.GetRequiredService<IHttpClientFactory>(), municipal));
@@ -161,10 +183,17 @@ public static class Program
         // (FailedPrecondition con el nombre de la variable) y el servicio arranca igual.
         var intempo = RuntIntempo.IntempoOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(RuntIntempo.ProveedorRuntIntempo.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(intempo.TimeoutSegundos));
-        builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo));
+        // HU #14752 (D5 = a): tope hacia Intempo por instancia (1 concurrente y 4 por segundo por defecto), para el bus y el gRPC.
+        builder.Services.AddSingleton(sp => new RuntIntempo.LimitadorIntempo(intempo));
+        builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo,
+            sp.GetRequiredService<RuntIntempo.LimitadorIntempo>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<RuntIntempo.ProveedorRuntIntempo>>()));
         var impuesto = Impuesto.OpcionesImpuesto.Desde(builder.Configuration);
         builder.Services.AddSingleton(impuesto);
-        builder.Services.AddHttpClient(Impuesto.TransporteImpuestoHttp.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(impuesto.TimeoutSegundos));
+        builder.Services.AddMemoryCache();
+        builder.Services.AddHttpClient(Impuesto.TransporteImpuestoHttp.HttpClientName, c =>
+            c.Timeout = TimeSpan.FromSeconds(Impuesto.OpcionesImpuesto.TimeoutPeticionSegundos));
+        builder.Services.AddSingleton<Impuesto.ISeguimientoImpuesto, Impuesto.SeguimientoImpuestoBd>();
         builder.Services.AddSingleton<Impuesto.ITransporteImpuesto>(sp =>
         {
             var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
@@ -173,12 +202,39 @@ public static class Program
             return new Impuesto.TransporteImpuestoHttp(
                 sp.GetRequiredService<IHttpClientFactory>(), impuesto, sp.GetRequiredService<ILogger<Impuesto.TransporteImpuestoHttp>>());
         });
+        if (impuesto.IdentidadAddress is not null)
+        {
+            builder.Services.AddFlitGrpcClient<Flit.Identidad.Grpc.V1.CredencialesProductoService.CredencialesProductoServiceClient>(
+                builder.Configuration, impuesto.IdentidadAddress, Impuesto.Credencial.FuenteCredencialImpuestoPlataforma.Scope,
+                o => o.Deadline = TimeSpan.FromSeconds(5));
+            builder.Services.AddSingleton<Impuesto.Credencial.FuenteCredencialImpuestoPlataforma>();
+        }
+
+        builder.Services.AddSingleton<Impuesto.IFuenteCredencialImpuesto>(sp =>
+        {
+            var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
+            if (simulacion.Simula(Bus.FuentesBus.Impuesto) || impuesto.IdentidadAddress is null)
+                return new Impuesto.Credencial.FuenteCredencialImpuestoSimulada();
+            return sp.GetRequiredService<Impuesto.Credencial.FuenteCredencialImpuestoPlataforma>();
+        });
         builder.Services.AddScoped<Impuesto.CatalogoDepartamentosImpuesto>();
         builder.Services.AddScoped<Impuesto.ICatalogoDepartamentosImpuesto>(sp => sp.GetRequiredService<Impuesto.CatalogoDepartamentosImpuesto>());
-        builder.Services.AddScoped(sp => new Impuesto.ProveedorImpuesto(
-            sp.GetRequiredService<Impuesto.ITransporteImpuesto>(),
-            sp.GetRequiredService<Impuesto.OpcionesImpuesto>(),
-            sp.GetRequiredService<Impuesto.ICatalogoDepartamentosImpuesto>()));
+        builder.Services.AddScoped(sp =>
+        {
+            var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
+            var plan = simulacion.Simula(Bus.FuentesBus.Impuesto)
+                ? Impuesto.PlanSondeoImpuesto.Simulado(impuesto.PresupuestoSimuladoSegundos)
+                : Impuesto.PlanSondeoImpuesto.Real(impuesto.TimeoutSegundos);
+            return new Impuesto.ProveedorImpuesto(
+                sp.GetRequiredService<Impuesto.ITransporteImpuesto>(),
+                sp.GetRequiredService<Impuesto.OpcionesImpuesto>(),
+                sp.GetRequiredService<Impuesto.ICatalogoDepartamentosImpuesto>(),
+                sp.GetRequiredService<Impuesto.IFuenteCredencialImpuesto>(),
+                sp.GetRequiredService<Impuesto.ISeguimientoImpuesto>(),
+                plan,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<Impuesto.ProveedorImpuesto>>());
+        });
         var simulados = bool.TryParse(builder.Configuration["Consultations:ComparendosSimulados"], out var sim) ? sim : builder.Environment.IsDevelopment();
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorSimulado(sp.GetRequiredService<TimeProvider>(), simulados));
 

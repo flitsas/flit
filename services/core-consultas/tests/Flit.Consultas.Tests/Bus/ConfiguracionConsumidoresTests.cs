@@ -27,6 +27,7 @@ public sealed class ConfiguracionConsumidoresTests
         var o = OpcionesConsumidoresDiagnostico.Desde(Config([]));
 
         (o.Lote, o.Express, o.TiempoMaximo).Should().Be((new ColaConsumidor(8, 16), new ColaConsumidor(4, 8), TimeSpan.FromSeconds(90)));
+        (o.Impuesto, o.ImpuestoExpress).Should().Be((new ColaConsumidor(1, 1), new ColaConsumidor(1, 1)));
         o.TiempoDe(FuentesBus.Impuesto).Should().Be(TimeSpan.FromSeconds(300));
         o.TiempoDe(FuentesBus.Runt).Should().Be(TimeSpan.FromSeconds(90));
         o.ProductoresPermitidos.Should().Equal("diagnostico");
@@ -67,9 +68,9 @@ public sealed class ConfiguracionConsumidoresTests
 
         (Numero(diagnostico, "Lote", "Concurrencia"), Numero(diagnostico, "Lote", "Prefetch")).Should().Be((8, 16));
         (Numero(diagnostico, "Express", "Concurrencia"), Numero(diagnostico, "Express", "Prefetch")).Should().Be((4, 8));
-        (Numero(diagnostico, "Impuesto", "Concurrencia"), Numero(diagnostico, "Impuesto", "Prefetch")).Should().Be((4, 8));
-        (Numero(diagnostico, "ImpuestoExpress", "Concurrencia"), Numero(diagnostico, "ImpuestoExpress", "Prefetch")).Should().Be((1, 2));
-        (Numero(diagnostico, "Impuesto", "Concurrencia") + Numero(diagnostico, "ImpuestoExpress", "Concurrencia")).Should().Be(5);
+        (Numero(diagnostico, "Impuesto", "Concurrencia"), Numero(diagnostico, "Impuesto", "Prefetch")).Should().Be((1, 1));
+        (Numero(diagnostico, "ImpuestoExpress", "Concurrencia"), Numero(diagnostico, "ImpuestoExpress", "Prefetch")).Should().Be((1, 1));
+        (Numero(diagnostico, "Impuesto", "Concurrencia") + Numero(diagnostico, "ImpuestoExpress", "Concurrencia")).Should().Be(2);
         diagnostico.GetProperty("ProductoresPermitidos").EnumerateArray().Select(p => p.GetString()).Should().Equal("diagnostico");
         consultas.GetProperty("Simulacion").GetProperty("Habilitada").GetBoolean().Should().BeFalse();
     }

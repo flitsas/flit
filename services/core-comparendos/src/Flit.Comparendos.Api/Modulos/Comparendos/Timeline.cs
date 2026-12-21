@@ -30,7 +30,7 @@ public sealed class Timeline(ComparendosDb db, Reloj reloj)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public TimelineEvento Agregar(Comparendo c, TipoEventoTimeline tipo, string descripcion, Actor actor, object? datos = null, string? relacionadoTipo = null, Guid? relacionadoId = null)
+    public TimelineEvento Agregar(Comparendo c, TipoEventoTimeline tipo, string descripcion, Actor actor, object? datos = null, string? relacionadoTipo = null, Guid? relacionadoId = null, DateTimeOffset? ocurridoEn = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(actor);
@@ -41,7 +41,7 @@ public sealed class Timeline(ComparendosDb db, Reloj reloj)
             TenantId = c.TenantId,
             ComparendoId = c.Id,
             Tipo = tipo,
-            OcurridoEn = ahora,
+            OcurridoEn = ocurridoEn is { } o && o < ahora ? o : ahora,
             ActorTipo = actor.Tipo,
             ActorUsuarioId = actor.UsuarioId,
             ActorNombre = actor.Nombre,

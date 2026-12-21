@@ -39,6 +39,11 @@ export interface Dictamen {
   version: number;
   veredicto: "VIABLE" | "BLOQUEADO";
   estado_redaccion: "PENDIENTE" | "COMPLETADA";
+  /**
+   * Contrato 1.6.1: true solo si estado_redaccion es PENDIENTE y la redacción está de verdad en cola. Con PENDIENTE y
+   * false, el texto estándar es el definitivo (nunca se redactará).
+   */
+  redaccion_en_cola: boolean;
   alertamientos: AlertaDictamen[];
   catalogo_version: number;
   creado_en: string;
@@ -46,6 +51,8 @@ export interface Dictamen {
   ajustado_por_flit?: boolean;
   /** Fecha del ajuste; solo con ajustado_por_flit. */
   ajustado_en?: string | null;
+  /** Contrato 1.6.0 §1.2: cambio de propietario del vehículo (true pinta el ícono; false/null, nada). */
+  cambio_propietario?: boolean | null;
 }
 
 export interface DictamenBackoffice extends Dictamen {

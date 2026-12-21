@@ -14,6 +14,7 @@ import {
   CONSULTA_CONTRAVENTOR,
   ESTADO_DP,
   ESTADO_LEGAL,
+  ETAPA_SIMIT,
   estadoLegal,
   RESULTADO_DP,
   ULTIMO_AVISO,
@@ -49,6 +50,7 @@ const textoDe = (mapa: Record<string, Etiqueta>): Record<string, string> =>
 const ESTADOS: Partial<Record<Clave, { campo: string; respaldo: Record<string, string> }>> = {
   estadoLegal: { campo: "estado_legal", respaldo: textoDe(ESTADO_LEGAL) },
   ventanaDescuento: { campo: "ventana_descuento", respaldo: textoDe(VENTANA_DESCUENTO) },
+  etapaSimit: { campo: "etapa_simit", respaldo: textoDe(ETAPA_SIMIT) },
   estadoGestion: {
     campo: "estado_gestion",
     respaldo: { SinGestion: "Sin gestión", DpEnviado: "Derecho de petición enviado", RespuestaOt: "Con respuesta del organismo" },
@@ -124,6 +126,8 @@ const DEFINICION: [Clave, string, string, Tipo, number?, boolean?][] = [
   ["activo", "Activo", G.estado, "siNo"],
   ["estadoLegal", "Estado legal", G.estado, "estado", 16, true],
   ["ventanaDescuento", "Descuento vigente", G.estado, "estado", 16],
+  ["etapaSimit", "Etapa en SIMIT", G.estado, "estado", 16],
+  ["numeroResolucion", "Número de resolución", G.estado, "texto", 22],
   ["enCobroCoactivo", "Cobro coactivo", G.estado, "siNo"],
   ["estadoGestion", "Estado de gestión", G.estado, "estado", 26, true],
   ["gestionado", "Gestionado", G.estado, "siNo"],

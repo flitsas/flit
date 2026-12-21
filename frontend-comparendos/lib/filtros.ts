@@ -1,6 +1,6 @@
 // Filtros de la bandeja (§7.1) y su traducción a la query de GET /comparendos. Lógica pura y probada.
 import type { Query } from "@/lib/api";
-import { CAMBIO_CONTRAVENTOR, ESTADO_LEGAL, ESTADO_PROCESO, FUENTE, ULTIMO_AVISO, type Etiqueta } from "@/lib/etiquetas";
+import { CAMBIO_CONTRAVENTOR, ESTADO_LEGAL, ESTADO_PROCESO, ETAPA_SIMIT, FUENTE, ULTIMO_AVISO, VENTANA_DESCUENTO, type Etiqueta } from "@/lib/etiquetas";
 import { formatoFecha } from "@/lib/format/date";
 
 /** «Radar» no está en la barra: llega desde el KPI del dashboard (§7.8). */
@@ -26,6 +26,10 @@ export interface FiltrosBandeja {
   registroDesde: string;
   registroHasta: string;
   estadoLegal: string[];
+  /** Frente 7: Descuento50, Descuento25 o SinDescuento; lo eligen las tarjetas de la bandeja. */
+  ventanaDescuento: string[];
+  /** Frente 7: Comparendo, Multa o CobroCoactivo. */
+  etapaSimit: string[];
   estadoProceso: string[];
   ultimoAviso: string[];
   cambioContraventor: string[];
@@ -34,10 +38,11 @@ export interface FiltrosBandeja {
   pagado: TriEstado;
   conDp: TriEstado;
   /** Sentido de la respuesta del OT al DP (§7.1): Favorable, Desfavorable o SinRespuesta. */
-  resultadoDp: "" | "Favorable" | "Desfavorable" | "SinRespuesta";
+  resultadoDp: "" | "Favorable" | "PorConfirmar" | "Desfavorable" | "SinRespuesta";
   activos: "activos" | "inactivos" | "todos";
   cobroCoactivo: TriEstado;
   sinGestion: boolean;
+  sinRespuestaFueraDePlazo: boolean;
   rapido: FiltroRapido | null;
   juridico: FiltroJuridico | null;
   /** Los filtros de lista pedidos con «no es». */
@@ -72,6 +77,8 @@ export const FILTROS_VACIOS: FiltrosBandeja = {
   registroDesde: "",
   registroHasta: "",
   estadoLegal: [],
+  ventanaDescuento: [],
+  etapaSimit: [],
   estadoProceso: [],
   ultimoAviso: [],
   cambioContraventor: [],
@@ -83,6 +90,7 @@ export const FILTROS_VACIOS: FiltrosBandeja = {
   activos: "activos",
   cobroCoactivo: "",
   sinGestion: false,
+  sinRespuestaFueraDePlazo: false,
   rapido: null,
   juridico: null,
   negar: [],
@@ -133,6 +141,8 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
     registroDesde: texto(f.registroDesde),
     registroHasta: texto(f.registroHasta),
     estadoLegal: lista(f.estadoLegal),
+    ventanaDescuento: lista(f.ventanaDescuento),
+    etapaSimit: lista(f.etapaSimit),
     estadoProceso: lista(f.estadoProceso),
     ultimoAviso: lista(f.ultimoAviso),
     cambioContraventor: lista(f.cambioContraventor),
@@ -144,6 +154,7 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
     activos: f.activos === "activos" ? undefined : f.activos,
     cobroCoactivo: f.cobroCoactivo || undefined,
     sinGestion: f.sinGestion ? true : undefined,
+    sinRespuestaFueraDePlazo: f.sinRespuestaFueraDePlazo ? true : undefined,
     rapido: f.rapido ?? undefined,
     juridico: f.juridico ?? undefined,
     // «no es» solo de las listas que tienen valores: sin valores no hay nada que negar.
@@ -167,8 +178,9 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
  */
 export function contarFiltros(f: FiltrosBandeja): number {
   let n = 0;
-  for (const v of [f.nits, f.placas, f.numeros, f.organismos, f.estadoProceso, f.ultimoAviso, f.cambioContraventor, f.fuente]) if (v.length) n++;
+  for (const v of [f.nits, f.placas, f.numeros, f.organismos, f.estadoProceso, f.etapaSimit, f.ultimoAviso, f.cambioContraventor, f.fuente]) if (v.length) n++;
   for (const v of [f.conContraventor, f.pagado, f.conDp, f.resultadoDp, f.cobroCoactivo]) if (v) n++;
+  if (f.sinRespuestaFueraDePlazo) n++;
   if (f.imposicionDesde || f.imposicionHasta) n++;
   if (f.notificacionDesde || f.notificacionHasta) n++;
   if (f.registroDesde || f.registroHasta) n++;
@@ -184,9 +196,9 @@ export function leerLista(texto: string): string[] {
 
 /** Lo que se ve en cada etiqueta de la tira y en el resumen de cada campo del menú. */
 export type ClaveEtiqueta =
-  | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "activos" | CampoNegable
+  | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "ventanaDescuento" | "etapaSimit" | "activos" | CampoNegable
   | "imposicion" | "notificacion" | "registro" | "conContraventor" | "pagado" | "conDp" | "resultadoDp" | "cobroCoactivo"
-  | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
+  | "sinRespuestaFueraDePlazo" | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
 
 export interface EtiquetaFiltro {
   clave: ClaveEtiqueta;
@@ -199,7 +211,10 @@ export const NOMBRE_CAMPO: Record<ClaveEtiqueta, string> = {
   rapido: "Búsqueda rápida",
   juridico: "Filtro jurídico",
   sinGestion: "Sin gestión",
-  estadoLegal: "Estado legal",
+  sinRespuestaFueraDePlazo: "Sin respuesta fuera de plazo",
+  estadoLegal: "Plazo legal",
+  ventanaDescuento: "Ventana de descuento",
+  etapaSimit: "Etapa en SIMIT",
   activos: "Activos / inactivos",
   nits: "NIT del propietario",
   placas: "Placa",
@@ -233,7 +248,7 @@ export const TEXTO_RAPIDO: Record<FiltroRapido, string> = {
   Radar: "Radar de vencimientos (7 días hábiles)",
 };
 export const TEXTO_JURIDICO: Record<FiltroJuridico, string> = { CaducidadInmediata: "Caducidad inmediata", NoImpugnables: "No impugnables", C038: "C-038" };
-export const TEXTO_RESULTADO_DP: Record<string, string> = { Favorable: "Favorable", Desfavorable: "Desfavorable", SinRespuesta: "Enviado, sin respuesta" };
+export const TEXTO_RESULTADO_DP: Record<string, string> = { Favorable: "Favorable", PorConfirmar: "Favorable por confirmar", Desfavorable: "Desfavorable", SinRespuesta: "Enviado, sin respuesta" };
 /** Lo que dice cada opción de los filtros de sí o no. */
 export const TEXTO_TRI: Record<"conContraventor" | "pagado" | "conDp" | "cobroCoactivo", { si: string; no: string }> = {
   conContraventor: { si: "Con contraventor", no: "Sin contraventor" },
@@ -241,6 +256,9 @@ export const TEXTO_TRI: Record<"conContraventor" | "pagado" | "conDp" | "cobroCo
   conDp: { si: "Con derecho de petición", no: "Sin derecho de petición" },
   cobroCoactivo: { si: "En cobro coactivo", no: "Sin cobro coactivo" },
 };
+
+/** Frente 7: las etapas en SIMIT que ofrece el filtro, en el orden del proceso. */
+export const OPCIONES_ETAPA_SIMIT = Object.entries(ETAPA_SIMIT).map(([valor, e]) => ({ valor, texto: e.texto }));
 
 /** Los valores de cada lista de estados, con su texto. */
 export const OPCIONES_LISTA: Record<"estadoProceso" | "ultimoAviso" | "cambioContraventor" | "fuente", Record<string, Etiqueta>> = {
@@ -279,7 +297,13 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   if (f.rapido) r.push({ clave: "rapido", texto: TEXTO_RAPIDO[f.rapido] });
   if (f.juridico) r.push({ clave: "juridico", texto: TEXTO_JURIDICO[f.juridico] });
   if (f.sinGestion) r.push({ clave: "sinGestion", texto: "Sin gestión" });
-  if (f.estadoLegal.length) r.push({ clave: "estadoLegal", texto: `Estado legal: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  if (f.estadoLegal.length) {
+    // Caducado y Prescrito son el «Plazo legal» de la bandeja; «Sin notificación» (enlace del reporte) es el estado legal.
+    const soloPlazo = f.estadoLegal.every((v) => v === "Caducado" || v === "Prescrito");
+    r.push({ clave: "estadoLegal", texto: `${soloPlazo ? "Plazo legal" : "Estado legal"}: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  }
+  if (f.ventanaDescuento.length) r.push({ clave: "ventanaDescuento", texto: `Ventana de descuento: ${f.ventanaDescuento.map(de(VENTANA_DESCUENTO)).join(", ")}` });
+  if (f.etapaSimit.length) r.push({ clave: "etapaSimit", texto: `Etapa en SIMIT: ${f.etapaSimit.map(de(ETAPA_SIMIT)).join(", ")}` });
   if (f.activos === "activos") r.push({ clave: "activos", texto: "Activos", porDefecto: true });
   else if (f.activos === "inactivos") r.push({ clave: "activos", texto: "Solo inactivos" });
   lista("numeros", f.numeros);
@@ -300,6 +324,7 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   lista("cambioContraventor", f.cambioContraventor, de(CAMBIO_CONTRAVENTOR));
   lista("ultimoAviso", f.ultimoAviso, de(ULTIMO_AVISO));
   if (f.conDp) r.push({ clave: "conDp", texto: TEXTO_TRI.conDp[f.conDp === "true" ? "si" : "no"] });
+  if (f.sinRespuestaFueraDePlazo) r.push({ clave: "sinRespuestaFueraDePlazo", texto: "Sin respuesta fuera de plazo" });
   if (f.resultadoDp) r.push({ clave: "resultadoDp", texto: `Resultado del DP: ${TEXTO_RESULTADO_DP[f.resultadoDp]}` });
   if (f.pagado) r.push({ clave: "pagado", texto: TEXTO_TRI.pagado[f.pagado === "true" ? "si" : "no"] });
   // Epic #14971: lo que llega desde Reportes. Textos cortos: la etiqueta no parte línea y debe caber en 360 px.
@@ -335,6 +360,10 @@ export function quitarEtiqueta(f: FiltrosBandeja, clave: ClaveEtiqueta): Filtros
       return { ...f, sinGestion: false };
     case "estadoLegal":
       return { ...f, estadoLegal: [] };
+    case "ventanaDescuento":
+      return { ...f, ventanaDescuento: [] };
+    case "etapaSimit":
+      return { ...f, etapaSimit: [] };
     case "activos":
       return { ...f, activos: "todos" };
     case "imposicion":
@@ -353,8 +382,9 @@ export function quitarEtiqueta(f: FiltrosBandeja, clave: ClaveEtiqueta): Filtros
       return { ...f, [clave]: "" };
     case "codigoInfraccion":
       return { ...f, codigoInfraccion: [] };
+    case "sinRespuestaFueraDePlazo":
     case "sinDpFavorable":
-      return { ...f, sinDpFavorable: false };
+      return { ...f, [clave]: false };
     case "conContraventor":
     case "pagado":
     case "conDp":
@@ -396,7 +426,13 @@ const ORDENES_VALIDOS = ["valor", "imposicion", "notificacion", "actividad", "nu
 const TAMANOS_VALIDOS = [10, 20, 30, 50];
 const RAPIDOS: FiltroRapido[] = ["ProximosAVencer", "SinContraventor", "RechazadosOt", "Radar"];
 const JURIDICOS: FiltroJuridico[] = ["CaducidadInmediata", "NoImpugnables", "C038"];
-const RESULTADOS_DP = ["Favorable", "Desfavorable", "SinRespuesta"] as const;
+export const RESULTADOS_DP = ["Favorable", "PorConfirmar", "Desfavorable", "SinRespuesta"] as const;
+/**
+ * Frente 7: la bandeja ya no rotula «Vencido» ni «En tiempo» (confundían el plazo para defenderse con el descuento). Un enlace
+ * viejo con `estadoLegal=Vencido` o `EnTiempo` se ignora. «Sin notificación» se conserva: el reporte del gerente enlaza con
+ * él y, sin filtro, abriría toda la bandeja.
+ */
+const ESTADOS_LEGALES_VIGENTES = ["SinNotificar", "Caducado", "Prescrito"];
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const CODIGO = /^[A-Za-z0-9]{1,10}$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -454,7 +490,9 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     notificacionHasta: fecha("notificacionHasta"),
     registroDesde: fecha("registroDesde"),
     registroHasta: fecha("registroHasta"),
-    estadoLegal: deCatalogo("estadoLegal", ESTADO_LEGAL),
+    estadoLegal: lista("estadoLegal").filter((v) => ESTADOS_LEGALES_VIGENTES.includes(v)),
+    ventanaDescuento: deCatalogo("ventanaDescuento", VENTANA_DESCUENTO),
+    etapaSimit: deCatalogo("etapaSimit", ETAPA_SIMIT),
     estadoProceso: deCatalogo("estadoProceso", ESTADO_PROCESO),
     ultimoAviso: deCatalogo("ultimoAviso", ULTIMO_AVISO),
     cambioContraventor: deCatalogo("cambioContraventor", CAMBIO_CONTRAVENTOR),
@@ -466,6 +504,7 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     activos,
     cobroCoactivo: tri("cobroCoactivo"),
     sinGestion: p.get("sinGestion") === "true",
+    sinRespuestaFueraDePlazo: p.get("sinRespuestaFueraDePlazo") === "true",
     rapido: uno("rapido", RAPIDOS),
     juridico: uno("juridico", JURIDICOS),
     negar: lista("negar").filter((c): c is CampoNegable => (NEGABLES as string[]).includes(c)),
@@ -493,4 +532,13 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
   const origen = uno("origen", ["reportes", "inicio"] as const);
   if (origen) vista.origen = origen;
   return { filtros, vista };
+}
+
+/**
+ * Frente 2: elegir «Resultado del DP». Un DP por confirmar es de un comparendo que dejó de aparecer en la fuente, o sea
+ * inactivo: con «solo activos» (lo de siempre) no saldría ninguno, así que se piden activos e inactivos. Si la gestora
+ * ya eligió «solo inactivos» o «todos», se respeta.
+ */
+export function elegirResultadoDp(f: FiltrosBandeja, v: FiltrosBandeja["resultadoDp"]): FiltrosBandeja {
+  return { ...f, resultadoDp: v, ...(v === "PorConfirmar" && f.activos === "activos" ? { activos: "todos" as const } : {}) };
 }

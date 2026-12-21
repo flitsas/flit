@@ -94,7 +94,7 @@ export const TABLA_MOVIL_CELL_TITULO_CLS =
   'max-lg:mb-1 max-lg:shadow-[inset_0_-1px_0_var(--di-divider)] max-lg:py-2.5 ' +
   'max-lg:text-sm max-lg:font-semibold';
 /** En una fila a todo el ancho (vacío, expandida, `colSpan`) y en su `<td>`: ocupa la rejilla entera. */
-export const TABLA_MOVIL_FILA_ANCHA_CLS = 'max-lg:col-span-full max-lg:block';
+export const TABLA_MOVIL_FILA_ANCHA_CLS = 'max-[900px]:col-span-full max-[900px]:block';
 
 /*
  * HU #14577 · hallazgo E2E H-10 — las mismas tarjetas, pero según el ancho del CONTENEDOR (container query de

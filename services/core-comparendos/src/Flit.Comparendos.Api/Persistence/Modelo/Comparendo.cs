@@ -37,6 +37,22 @@ public sealed class Comparendo : Auditada
     public decimal? ValorTotal { get; set; }
     public string? EstadoFuente { get; set; }
     public bool EnCobroCoactivo { get; set; }
+
+    // Frente 2: datos que la fuente ya manda y antes se perdían. Vacíos = la fuente no lo dijo.
+    public string? NumeroCoactivo { get; set; }
+    public DateOnly? FechaCoactivo { get; set; }
+    public string? EstadoCartera { get; set; }
+    public string? EstadoCarteraCodigo { get; set; }
+    public string? EstadoPago { get; set; }
+    public string? ReferenciaPago { get; set; }
+    public bool? LiquidacionImpresa { get; set; }
+    public decimal? ValorIntereses { get; set; }
+    public bool? PoseeCurso { get; set; }
+    /// <summary>Frente 7: lista SIMIT de origen; null si la fuente no distingue listas.</summary>
+    public ListaSimit? ListaSimit { get; set; }
+    /// <summary>Frente 7: etapa en SIMIT (la calcula la ingesta); null en fuentes municipales u OCR.</summary>
+    public EtapaSimit? EtapaSimit { get; set; }
+    public DateTimeOffset? EtapaSimitCambiadaEn { get; set; }
     public string? FotoEvidenciaUrl { get; set; }
     public Guid? ArchivoEvidenciaId { get; set; }
     public DateOnly? FechaLimiteGestion { get; set; }
@@ -94,6 +110,7 @@ public sealed class ComparendoFuente
     public DateTimeOffset UltimaVezVistaEn { get; set; }
     public DateTimeOffset? AusenteDesde { get; set; }
     public Guid UltimoCicloId { get; set; }
+    public Guid? RevisionProveedor { get; set; }
 }
 
 /// <summary>Cualquier cambio de un campo que traiga la fuente (§3.16) [Excel C2].</summary>
@@ -170,6 +187,14 @@ public sealed class ConsultaFuente
     public const int MaxRespuestaError = 4000;
 }
 
+/// <summary>Qué ausencias puede acreditar la consulta de una clave después de cambiar de proveedor.</summary>
+public enum CoberturaCambioProveedor
+{
+    Pendiente = 1,
+    Acreditada = 2,
+    SoloRevisionActual = 3,
+}
+
 /// <summary>Resultado por gestora y clave monitoreada en un ciclo (§3.12): lo que ve el log de migración.</summary>
 public sealed class LogMigracion
 {
@@ -191,6 +216,13 @@ public sealed class LogMigracion
     public int CantidadInactivadas { get; set; }
     public int CantidadReactivadas { get; set; }
     public int CantidadDpFavorableAutomatico { get; set; }
+    public Guid? RevisionProveedor { get; set; }
+    public bool ConsultaDeReferenciaProveedor { get; set; }
+    public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
+    public bool DesaparicionMasivaPendiente { get; set; }
+    /// <summary>Fotos presentes al abrir la revisión. Solo el log que la abrió guarda la lista, hasta resolverla.</summary>
+    public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    public bool AusenciasMasivasAceptadas { get; set; }
     public ResultadoCiclo Resultado { get; set; }
     public string? MensajeError { get; set; }
 }

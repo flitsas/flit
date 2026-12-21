@@ -16,7 +16,9 @@ const sesion = { current: { usuario: { id: "u1", esSuperAdmin: false }, permisos
 vi.mock("@/components/ComparendosShell", () => ({ useSesion: () => ({ sesion: sesion.current, cargando: false, error: null }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
+const pasoFalla = { codigo: "ReintentarEnvioDp", texto: "El DP no se pudo enviar: reintente el envío", seccion: "Dp", urgencia: "Urgente", dias: null, fecha: null };
 const detalle = {
+  siguientePaso: pasoFalla,
   id: "c1",
   numero: "11001000000012345",
   placa: "ABC123",
@@ -136,10 +138,10 @@ afterEach(() => {
 });
 
 describe("detalle del comparendo como página (rediseño S1)", () => {
-  it("una sola columna: cabecera → barra → resumen → línea de tiempo → contraventor → DP → pago → datos", async () => {
+  it("una sola columna: cabecera → qué conviene hacer → barra → resumen → línea de tiempo → contraventor → DP → pago → datos", async () => {
     montar();
     const cabecera = await screen.findByTestId("detalle-cabecera");
-    const orden = ["detalle-cabecera", "detalle-barra", "detalle-tarjetas", "detalle-timeline", "detalle-contraventor", "detalle-dp", "detalle-pago", "detalle-pestanas"].map((t) =>
+    const orden = ["detalle-cabecera", "detalle-siguiente-paso", "detalle-barra", "detalle-tarjetas", "detalle-timeline", "detalle-contraventor", "detalle-dp", "detalle-pago", "detalle-pestanas"].map((t) =>
       screen.getByTestId(t),
     );
     for (let i = 1; i < orden.length; i++) expect(orden[i - 1].compareDocumentPosition(orden[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -197,7 +199,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     montar();
     await screen.findByText("evento 7");
     expect(screen.queryByText("evento 8")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Ver los 11 eventos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver todo (11 eventos)" }));
     expect(screen.getByText("evento 10")).toBeInTheDocument();
   });
 
@@ -250,7 +252,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     montar();
     await screen.findByTestId("detalle-cabecera");
     const shell = screen.getByTestId("shell-scroll");
-    expect(observadores.length).toBeGreaterThan(0);
+    await waitFor(() => expect(observadores.length).toBeGreaterThan(0));
     for (const o of observadores) expect(o.opciones?.root).toBe(shell);
   });
 
@@ -321,7 +323,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     act(() => {
       shell.dispatchEvent(new Event("scroll"));
     });
-    expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location");
+    await waitFor(() => expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location"));
   });
 
   it("si la gestora mueve la rueda, no se re-ubica después", async () => {
@@ -390,6 +392,35 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     expect(screen.queryByText("Qué respondió la consulta (solo FLIT)")).toBeNull();
   });
 
+  it("Frente 2: un DP favorable por confirmar se ve amarillo, con origen, verificación de pago y cuándo se confirma", async () => {
+    const dp = {
+      id: "dp1", radicado: "DA-261104114736-112", tipologia: null, estado: "Respondido", fechaRadicacion: "2026-11-04", fechaLimiteRespuestaOt: null,
+      correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, verificacionPagoAl: "2026-12-11T12:00:00Z",
+      confirmacion: { frecuencia: "Días hábiles a las 07:00, 13:00", consultas: 2, necesarias: 3 },
+      respuesta: { sentido: "FavorablePorConfirmar", origen: "AutomaticaDesaparicion", respuestaRadicadoOt: null, respuestaFecha: "2026-11-07", respuestaArchivoId: null, respuestaRegistradaEn: null },
+    };
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/comparendos/c1") return Promise.resolve({ ...detalle, dp });
+      if (ruta.endsWith("/timeline") || ruta.endsWith("/cambios")) return Promise.resolve([]);
+      return Promise.reject(new Error(`ruta inesperada ${ruta}`));
+    });
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    // La tarjeta del Resumen: un solo distintivo «Favorable por confirmar», no «Respondido · Favorable».
+    expect(screen.queryByText("Respondido")).toBeNull();
+    const seccion = screen.getByTestId("detalle-dp");
+    expect(within(seccion).getByText("Por confirmar")).toBeInTheDocument();
+    expect(within(seccion).getByText(/^El comparendo dejó de aparecer en la fuente el 07 de nov\.? de 2026$/)).toBeInTheDocument();
+    expect(within(seccion).getByText(/^Sin pago registrado · información al 11 de dic\.? de 2026$/)).toBeInTheDocument();
+    expect(within(seccion).getByText("Cuando lo hayamos revisado 3 veces, siga sin aparecer y no tenga pago")).toBeInTheDocument();
+    expect(within(seccion).getByText(/no cuenta como ahorro/)).toBeInTheDocument();
+    expect(within(seccion).getByRole("heading", { name: "Frecuencia de esta compañía" })).toBeInTheDocument();
+    expect(within(seccion).getByText("Días hábiles a las 07:00, 13:00")).toBeInTheDocument();
+    expect(within(seccion).getByText("2 de 3 consultas")).toBeInTheDocument();
+    expect(within(seccion).getByText("Cuando hayamos revisado 3 veces y el comparendo siga sin aparecer, confirmaremos el resultado automáticamente.")).toBeInTheDocument();
+    expect(screen.getAllByText("Favorable por confirmar").length).toBeGreaterThanOrEqual(2);
+  });
+
   it("la tarjeta de DP abre su sección", async () => {
     montar();
     await screen.findByTestId("detalle-cabecera");
@@ -404,5 +435,189 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     expect(apiFetch.mock.calls.some(([r]) => String(r).endsWith("/cambios"))).toBe(false);
     fireEvent.click(screen.getByRole("tab", { name: /Historial de cambios/ }));
     await waitFor(() => expect(apiFetch.mock.calls.some(([r]) => String(r).endsWith("/cambios"))).toBe(true));
+  });
+});
+
+describe("Frente 7: etapa en SIMIT y resoluciones en el detalle", () => {
+  const conEtapa = {
+    ...detalle,
+    etapaSimit: "Multa",
+    listaSimit: "Multas",
+    numeroResolucion: "R-2026-77",
+    resoluciones: [
+      { numero: "R-2026-77", fecha: "2026-11-24", estado: "Notificada", origen: "simit" },
+      { numero: "R-2026-90", fecha: null, estado: null, origen: "resoluciones" },
+    ],
+  };
+
+  it("la cabecera dice la etapa y el número de resolución; la sección lista las resoluciones sin nombrar proveedores", async () => {
+    apiFetch.mockImplementation((ruta: string) => (ruta === "/comparendos/c1" ? Promise.resolve(conEtapa) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta))));
+    montar();
+    const etapa = await screen.findByTestId("detalle-etapa-simit");
+    expect(etapa).toHaveTextContent("Multa");
+    expect(etapa).toHaveTextContent("Resolución R-2026-77");
+    const seccion = screen.getByTestId("detalle-resoluciones");
+    expect(seccion).toHaveTextContent("R-2026-90");
+    expect(seccion).toHaveTextContent("Con el comparendo");
+    expect(seccion).toHaveTextContent("Consulta de resoluciones");
+    expect(document.body.textContent).not.toMatch(/Verifik|SmartCloud|\bAPI\b/);
+    // Va después de la línea de tiempo y antes del contraventor, y la barra la ofrece.
+    expect(screen.getByTestId("detalle-timeline").compareDocumentPosition(seccion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(seccion.compareDocumentPosition(screen.getByTestId("detalle-contraventor")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId("detalle-barra")).getAllByText(/Resoluciones|Resol\./).length).toBeGreaterThan(0);
+  });
+
+  it("sin etapa ni resoluciones (municipal, OCR) no aparece nada de eso", async () => {
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    expect(screen.queryByTestId("detalle-etapa-simit")).toBeNull();
+    expect(screen.queryByTestId("detalle-resoluciones")).toBeNull();
+  });
+});
+
+describe("Frente 7: la cabecera del detalle ya no tiene semáforo", () => {
+  const con = (situacion: object, plazos: object = {}) => {
+    apiFetch.mockImplementation((ruta: string) =>
+      ruta === "/comparendos/c1" ? Promise.resolve({ ...detalle, situacion: { ...detalle.situacion, ...situacion }, plazos: { ...detalle.plazos, ...plazos } }) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta)),
+    );
+  };
+
+  it("en tiempo, próximo a vencer o vencido no dice «días hábiles», «Vence hoy» ni «Vencido»; sí el descuento y su fecha fin", async () => {
+    for (const [estado, dias] of [["EnTiempo", 9], ["EnTiempo", 0], ["Vencido", null]] as const) {
+      con({ estadoLegal: estado, diasHabilesRestantes: dias, proximoAVencer: dias === 0 });
+      const { unmount } = montar();
+      const cabecera = await screen.findByTestId("detalle-cabecera");
+      expect(cabecera).not.toHaveTextContent(/Vence hoy|Vencido|\d+ días? hábiles? restantes?/);
+      expect(cabecera).not.toHaveTextContent(/^.*En tiempo/);
+      expect(cabecera).toHaveTextContent("Descuento 50%");
+      expect(cabecera).toHaveTextContent("hasta 12 de dic de 2026");
+      unmount();
+    }
+  });
+
+  it("caducado o prescrito muestra «Caducado el …» / «Prescrito el …» con su fecha", async () => {
+    con({ estadoLegal: "Caducado", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { caducidad: "2026-11-03" });
+    const { unmount } = montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Caducado el 03 de nov de 2026");
+    unmount();
+    con({ estadoLegal: "Prescrito", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { prescripcion: "2029-11-03" });
+    montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Prescrito el 03 de nov de 2029");
+  });
+});
+
+// Frente 4: «Qué conviene hacer» y la línea de tiempo con resultado y repeticiones agrupadas.
+describe("Frente 4: qué conviene hacer", () => {
+  const empresa = { id: "e1", nombre: "E", capacidades: { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: false, reportes: false } };
+  const conSesion = (permisos: string[], extra: Record<string, unknown> = {}) => {
+    sesion.current = { usuario: { id: "u1", esSuperAdmin: false }, permisos, empresa, ...extra };
+  };
+  const servir = (d: unknown, eventos: unknown[] = []) =>
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/comparendos/c1") return Promise.resolve(d);
+      if (ruta.endsWith("/timeline")) return Promise.resolve(eventos);
+      return Promise.resolve([]);
+    });
+
+  it("muestra la urgencia, el texto y el botón del paso, y el botón salta a la sección sin abrir modales", async () => {
+    conSesion(["comparendos.dp.enviar"]);
+    servir(detalle);
+    montar();
+    const tarjeta = await screen.findByTestId("detalle-siguiente-paso");
+    expect(tarjeta).toHaveTextContent("Urgente");
+    expect(tarjeta).toHaveTextContent("El DP no se pudo enviar: reintente el envío");
+    fireEvent.click(within(tarjeta).getByRole("button", { name: "Reintentar envío" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("detalle-dp").querySelector("[data-resaltado='si']")).not.toBeNull());
+  });
+
+  it("sin el permiso, sin la capacidad o en solo lectura: solo texto, sin botón", async () => {
+    servir(detalle);
+    conSesion(["comparendos.comparendo.observar"]);
+    const a = montar();
+    expect(within(await screen.findByTestId("detalle-siguiente-paso")).queryByRole("button")).toBeNull();
+    a.unmount();
+    conSesion(["comparendos.dp.enviar"], { empresa: { ...empresa, capacidades: { ...empresa.capacidades, derechosPeticion: false } } });
+    const b = montar();
+    expect(within(await screen.findByTestId("detalle-siguiente-paso")).queryByRole("button")).toBeNull();
+    b.unmount();
+    sesion.current = { usuario: { id: "u1", esSuperAdmin: true }, permisos: [], empresa };
+    montar();
+    const t = await screen.findByTestId("detalle-siguiente-paso");
+    expect(t).toHaveTextContent("El DP no se pudo enviar");
+    expect(within(t).queryByRole("button")).toBeNull();
+  });
+
+  it("«Enviar aviso» lleva a las acciones de la cabecera y las resalta", async () => {
+    conSesion(["comparendos.avisos.enviar"]);
+    servir({ ...detalle, siguientePaso: { codigo: "EnviarAviso", texto: "Avise al conductor", seccion: "Aviso", urgencia: "Revisar", dias: null, fecha: null } });
+    montar();
+    fireEvent.click(within(await screen.findByTestId("detalle-siguiente-paso")).getByRole("button", { name: "Enviar aviso" }));
+    await waitFor(() => expect(screen.getByTestId("detalle-acciones")).toHaveAttribute("data-resaltado", "si"));
+  });
+
+  it("«Solicitar cambio» va hasta el bloque de cambio (centrado), le da el foco y lo anuncia", async () => {
+    conSesion(["comparendos.cambio_contraventor.solicitar"]);
+    servir({ ...detalle, siguientePaso: { codigo: "SolicitarCambioDescuento", texto: "Quedan 2 días del 50 %: solicite el cambio de contraventor", seccion: "Contraventor", urgencia: "Pronto", dias: 2, fecha: null } });
+    montar();
+    fireEvent.click(within(await screen.findByTestId("detalle-siguiente-paso")).getByRole("button", { name: "Solicitar cambio" }));
+    const scroll = Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
+    await waitFor(() => {
+      const i = scroll.mock.contexts.findIndex((c) => (c as Element).id === "detalle-cambio");
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(scroll.mock.calls[i][0]).toMatchObject({ block: "center" });
+    });
+    await waitFor(() => expect(document.activeElement?.id).toBe("detalle-cambio-titulo"));
+    expect(screen.getByTestId("anuncio-paso")).toHaveTextContent("Acción: Solicitar cambio");
+    expect(document.getElementById("detalle-cambio")!.querySelector("[data-resaltado='si']")).not.toBeNull();
+  });
+
+  it("la línea de tiempo etiqueta los dos eventos del DP automático con su texto, no con el nombre interno", async () => {
+    conSesion([]);
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: `d-${id}`, datos: null, relacionadoTipo: null, relacionadoId: null });
+    servir(detalle, [ev("1", "DpAutomaticoOmitido"), ev("2", "DpEnviandoSinReaccion")]);
+    montar();
+    const linea = await screen.findByTestId("detalle-timeline");
+    expect(await within(linea).findByText("DP automático omitido", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).getByText("DP sin confirmación de envío", { selector: "span" })).toBeInTheDocument();
+    expect(within(linea).queryByText("DpAutomaticoOmitido")).toBeNull();
+    expect(within(linea).queryByText("DpEnviandoSinReaccion")).toBeNull();
+  });
+
+  it("al día no lleva botón; sin siguientePaso (servidor viejo) no hay tarjeta", async () => {
+    conSesion([]);
+    servir({ ...detalle, siguientePaso: { codigo: "SinPendientes", texto: "Sin acciones pendientes", seccion: "Ninguna", urgencia: "AlDia", dias: null, fecha: null } });
+    const a = montar();
+    const t = await screen.findByTestId("detalle-siguiente-paso");
+    expect(t).toHaveTextContent("Al día");
+    expect(within(t).queryByRole("button")).toBeNull();
+    a.unmount();
+    servir({ ...detalle, siguientePaso: undefined });
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    expect(screen.queryByTestId("detalle-siguiente-paso")).toBeNull();
+  });
+
+  it("la línea de tiempo muestra el resultado (con ahorro solo si el favorable está confirmado) y agrupa lo repetido", async () => {
+    conSesion([]);
+    const dp = (sentido: string) => ({ id: "d1", radicado: "DP-1", estado: "Respondido", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: null, correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, valorAlRadicar: 633232, respuesta: { sentido, origen: null, respuestaFecha: "2026-11-28T15:00:00Z" } });
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: "Correo abierto", datos: null, relacionadoTipo: null, relacionadoId: null });
+    servir({ ...detalle, dp: dp("Favorable") }, [ev("1", "ComunicacionEstado"), ev("2", "ComunicacionEstado"), ev("3", "ComunicacionEstado"), ev("4", "DpEnviado")]);
+    const a = montar();
+    const r = await screen.findByTestId("timeline-resultado");
+    expect(r).toHaveTextContent("Favorable confirmado");
+    expect(r).toHaveTextContent("24 días");
+    expect(r).toHaveTextContent("Ahorro: $");
+    const linea = screen.getByTestId("detalle-timeline");
+    expect(await within(linea).findByText("Estado del correo · 3 veces")).toBeInTheDocument();
+    expect(within(linea).queryAllByText("Estado del correo", { selector: "span" })).toHaveLength(0);
+    fireEvent.click(within(linea).getByRole("button", { name: "Ver las 3" }));
+    expect(within(linea).getAllByText("Estado del correo", { selector: "span" })).toHaveLength(3);
+    a.unmount();
+    servir({ ...detalle, dp: dp("FavorablePorConfirmar") });
+    montar();
+    const r2 = await screen.findByTestId("timeline-resultado");
+    expect(r2).toHaveTextContent("Favorable por confirmar");
+    expect(r2).not.toHaveTextContent("Ahorro");
   });
 });

@@ -97,7 +97,7 @@ export interface ColumnaEditable<F> {
   guardarAlCambiarMs?: number;
 }
 
-/** "pantalla" (por defecto): tarjetas por debajo de 1024 px de viewport. "contenedor": por el ancho del envoltorio (H-10). */
+/** "pantalla" (por defecto): tarjetas por debajo de 900 px de viewport. "contenedor": por el ancho del envoltorio (H-10). */
 export type ApiladoTabla = "pantalla" | "contenedor";
 
 /** Recetas de tarjeta de cada modo de apilado. */
@@ -440,7 +440,7 @@ function FilaEditable<F>({
               readOnly={guardando}
               aria-readonly={guardando ? "true" : undefined}
               onChange={(e) => cambiar(c, e.target.value as F[keyof F & string])}
-              className="min-h-9 w-full rounded-[9px] border border-[color:var(--di-border-control)] bg-[var(--di-surface)] px-2 text-base text-[color:var(--di-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--di-action)] sm:text-sm"
+              className="min-h-9 w-full rounded-[9px] border border-[color:var(--di-border-control)] bg-[var(--di-surface)] px-2 text-sm text-[color:var(--di-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--di-action)]"
             />
           );
         } else {

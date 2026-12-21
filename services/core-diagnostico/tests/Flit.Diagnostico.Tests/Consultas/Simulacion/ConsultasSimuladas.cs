@@ -177,6 +177,10 @@ internal static class ConsultasSimuladas
             case TipoErrorFuente.Autenticacion:
                 respuesta.TipoError = TipoErrorIntempo.Autenticacion;
                 break;
+            case TipoErrorFuente.LimiteProveedor:
+                respuesta.TipoError = TipoErrorIntempo.LimiteProveedor;
+                respuesta.HttpStatus = 200;
+                break;
             default:
                 respuesta.TipoError = TipoErrorIntempo.RespuestaInvalida;
                 break;
@@ -278,6 +282,7 @@ internal static class ConsultasSimuladas
         {
             ConsultarConductorResponse c => c.Resultado,
             ConsultarRuesResponse r => r.Resultado,
+            ConsultarMultasResponse m => m.Resultado,
             _ => null,
         };
         if (resultado is not null)

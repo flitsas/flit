@@ -1,15 +1,17 @@
 import type { DataTableColumn } from "@flit/ui";
 import { StatusBadge, TABLA_CELDA_SECUNDARIA_CLS } from "@flit/ui";
+import { EstadoTexto } from "@/components/detalle/EstadoTexto";
 import { Chip } from "@/components/ui/Chip";
+import { URGENCIA } from "@/lib/siguientePaso";
 import {
   cambioContraventor,
   consultaContraventor,
   estadoDp,
   estadoProceso,
+  etapaSimit,
   fuente,
+  plazoLegal,
   resultadoDp,
-  textoSemaforo,
-  tonoSemaforo,
   ultimoHito,
   ventanaDescuento,
 } from "@/lib/etiquetas";
@@ -18,7 +20,8 @@ import type { FilaBandeja } from "@/lib/tipos";
 
 /**
  * Columnas de la bandeja (§7.1). Las claves son las mismas del Excel (ExportacionBandeja.cs): lo visible es lo que se
- * exporta. Ventana de descuento, Fin del descuento, Activo y Cobro coactivo vienen ocultas (HU #13871).
+ * exporta. Activo y Cobro coactivo vienen ocultas (HU #13871). Frente 7: «Estado legal» se retiró (mezclaba el plazo para
+ * defenderse con el descuento); en su lugar, «Ventana de descuento», «Fin del descuento», «Plazo legal» y «Etapa en SIMIT».
  */
 export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
   {
@@ -53,13 +56,19 @@ export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
   { key: "notificacion", header: "Notificación", render: (f) => formatoFecha(f.fechaNotificacion) },
   { key: "valor", header: "Valor", align: "right", render: (f) => formatoPesos(f.valorTotal) },
   { key: "fuente", header: "Fuente", render: (f) => <Chip e={fuente(f.fuente)} /> },
-  {
-    key: "semaforo",
-    header: "Estado legal",
-    render: (f) => <StatusBadge label={textoSemaforo(f.estadoLegal, f.diasHabilesRestantes)} tone={tonoSemaforo(f.estadoLegal, f.proximoAVencer)} />,
-  },
   { key: "ventana", header: "Ventana de descuento", render: (f) => <Chip e={ventanaDescuento(f.ventanaDescuento)} /> },
   { key: "finDescuento", header: "Fin del descuento", render: (f) => formatoFecha(f.finDescuentoVigente) },
+  {
+    key: "plazoLegal",
+    header: "Plazo legal",
+    // Solo «Caducado el …» o «Prescrito el …»; en lo demás, «—» como las otras columnas (en celular una celda en blanco
+    // se confunde con que no cargó). No dice qué hacer (eso es asesoría; espera al abogado).
+    render: (f) => {
+      const e = plazoLegal(f.estadoLegal, f.fechaCaducidad, f.fechaPrescripcion, formatoFecha);
+      return e ? <StatusBadge label={e.texto} tone={e.tono} /> : "—";
+    },
+  },
+  { key: "etapaSimit", header: "Etapa en SIMIT", render: (f) => (f.etapaSimit ? <Chip e={etapaSimit(f.etapaSimit)} /> : "—") },
   { key: "proceso", header: "Proceso", render: (f) => <Chip e={estadoProceso(f.estadoProceso)} /> },
   {
     key: "contraventor",
@@ -90,7 +99,30 @@ export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
         "—"
       ),
   },
+  {
+    key: "plazoRespuesta",
+    header: "Plazo de respuesta",
+    render: (f) => f.plazoRespuesta ? (
+      <div className="flex min-w-[11rem] flex-col gap-1">
+        <span>{formatoFecha(f.plazoRespuesta.fechaLimite)}</span>
+        <span className={TABLA_CELDA_SECUNDARIA_CLS}>
+          lleva {f.plazoRespuesta.diasVencidos} {f.plazoRespuesta.diasVencidos === 1 ? "día" : "días"} vencido, en días calendario desde la fecha límite
+        </span>
+      </div>
+    ) : null,
+  },
   { key: "pagado", header: "Pago", render: (f) => (f.pagado ? <StatusBadge label="Pagado" tone="success" /> : "—") },
+  {
+    // Frente 4: la misma acción del detalle («Qué conviene hacer»), solo el texto y su tono. Oculta por defecto; va al Excel con la clave «siguientePaso».
+    key: "siguientePaso",
+    header: "Siguiente paso",
+    render: (f) => f.siguientePaso ? (
+      <div className="flex min-w-[14rem] flex-col gap-1">
+        <EstadoTexto texto={f.siguientePaso.texto} tono={URGENCIA[f.siguientePaso.urgencia].tono} />
+        {f.siguientePaso.ademas && <EstadoTexto texto={f.siguientePaso.ademas} tono={URGENCIA.Revisar.tono} />}
+      </div>
+    ) : "—",
+  },
   { key: "activo", header: "Activo", render: (f) => (f.activo ? "Sí" : "No") },
   { key: "cobroCoactivo", header: "Cobro coactivo", render: (f) => (f.enCobroCoactivo ? "Sí" : "No") },
   { key: "actividad", header: "Última actividad", render: (f) => <span className="whitespace-nowrap">{formatoFechaHora(f.ultimoEventoEn)}</span> },

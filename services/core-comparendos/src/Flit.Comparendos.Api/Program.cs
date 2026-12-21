@@ -28,6 +28,13 @@ public static class Program
 
     public static async Task Main(string[] args)
     {
+        // HU #15048: ensayo de la lectura del buzón (local, sin servidor, sin migrar y sin escribir nada).
+        if (args.Length > 0 && args[0] == Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.Nombre)
+        {
+            Environment.ExitCode = await Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.EjecutarAsync(args[1..], Console.Out, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
         var app = Build(args);
         await MigrateAsync(app).ConfigureAwait(false);
         await app.RunAsync().ConfigureAwait(false);
@@ -115,6 +122,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
 
         app.MapModulosComparendos(Prefijo);
         Modulos.ConsultasPersonalizadas.ConsultasPersonalizadasEndpoints.MapConsultasPersonalizadas(app, Prefijo);
+        Modulos.InformesProgramados.InformesProgramadosEndpoints.MapInformesProgramados(app, Prefijo);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
@@ -165,7 +173,11 @@ app.UseMiddleware<LecturasSuperAdmin>();
 
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        // El índice concurrente del log de migración puede recorrer una tabla grande y esperar transacciones abiertas.
+        var timeoutOriginal = db.Database.GetCommandTimeout();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(30));
         await db.Database.MigrateAsync().ConfigureAwait(false);
+        db.Database.SetCommandTimeout(timeoutOriginal);
         await Semillas.Semillas.SembrarAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None).ConfigureAwait(false);
         await Modulos.Comparendos.CorreccionFechaVacia.AplicarAsync(db, scope.ServiceProvider.GetRequiredService<Modulos.Calendario.CalendarioService>(),
             scope.ServiceProvider.GetRequiredService<Modulos.Comparendos.Timeline>(), scope.ServiceProvider.GetRequiredService<Reloj>(), CancellationToken.None).ConfigureAwait(false);

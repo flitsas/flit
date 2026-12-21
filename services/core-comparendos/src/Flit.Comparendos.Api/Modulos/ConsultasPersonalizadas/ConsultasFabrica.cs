@@ -28,6 +28,13 @@ public static class ConsultasFabrica
     public static readonly Guid InfraccionesC02C29D04C14 = new("c0000000-0000-4000-8000-000000000007");
     public static readonly Guid SeguimientoCompleto = new("c0000000-0000-4000-8000-000000000008");
 
+    /// <summary>Frente 7: la base del reporte por correo. No se programa tal cual (como toda consulta de fábrica): se guarda una copia y se programa.</summary>
+    public static readonly Guid ReporteComparendos = new("c0000000-0000-4000-8000-000000000009");
+
+    /// <summary>Las 10 columnas de la épica (la tabla del correo suma el «#» y son 11).</summary>
+    private static readonly string[] ColumnasReporte =
+        ["placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta"];
+
     private static readonly DateOnly Origen = new(2015, 1, 1);
 
     private static QueryDateFilter Historia(string campo) => new(campo, QueryRangePreset.Personalizado, Origen, null);
@@ -55,6 +62,8 @@ public static class ConsultasFabrica
     /// <summary>En el orden en que se ofrecen. Rangos decididos por S0 (2026-11-24) con el volumen de Renting medido en V1.</summary>
     public static IReadOnlyList<(Guid Id, string Nombre, string Descripcion, QueryDefinition Definicion)> Todas { get; } =
     [
+        (ReporteComparendos, "Reporte de comparendos", "Los comparendos nuevos o con cambio de estado desde el último envío. Se ajusta con los filtros y se programa por correo.",
+            new(new QueryDateFilter(C.FechaUltimoCambio, QueryRangePreset.Ultimos7), [Es(C.Activo, "true")], ColumnasReporte, C.OrdenFecha)),
         (CaducanPronto, "Vence el plazo de gestión en los próximos 30 días", "Activos y sin pagar cuyo límite de gestión llega en los próximos 30 días, el más urgente primero.",
             new(new QueryDateFilter(C.FechaLimiteGestion, QueryRangePreset.Proximos30), [Es(C.Activo, "true"), Es(C.Pagado, "false")], Plazos,
                 C.OrdenFechaLimiteGestion, Descending: false)),

@@ -7,11 +7,13 @@ import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { nombreFuente } from "@/lib/configuracion";
 import { DocumentoDeclarado } from "@/components/comun/DocumentoDeclarado";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import type { EstadoCelda } from "@/lib/tablero/api";
 import {
   FUENTES_PERSONA,
   FRASE_DATO_PARCIAL,
   fraseImpuesto,
+  textoAdvertenciaImpuesto,
   textoMotivoNa,
   textoTipoError,
   textoDuracion,
@@ -27,7 +29,8 @@ import {
   type EstadoPersona,
   type PersonaDetalle,
 } from "@/lib/tablero/detalle";
-import { ChipEstadoCelda, fechaDelDato } from "./CeldaSemaforo";
+import { ChipEstadoCelda } from "./CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { complementoProveedor, licenciasDesdeProveedor } from "@/lib/tablero/etiquetasRespuesta";
 import { RespuestaFuente, RespuestaProveedor } from "./RespuestaFuente";
 import { nombreRol } from "@/lib/rotulos";
@@ -40,6 +43,14 @@ import {
   Vacio,
 } from "./vistasDetalle/comun";
 import { IconoAviso } from "@flit/ui/IconoAviso";
+import { LiquidacionesImpuesto } from "./vistasDetalle/LiquidacionesImpuesto";
+
+/** Datos para descargar las liquidaciones del impuesto; sin ellos (backoffice, pruebas) no hay botones. */
+export interface DescargasDetalle {
+  diagnosticoId: string;
+  /** Capacidad `descargarReportes` de la sesión de la compañía. */
+  puedeDescargar: boolean;
+}
 
 // Cuerpo del detalle de una celda (HU #13801; HU #14087): desde HU #14087 se pinta en su página, en pestaña nueva
 // (PaginaDetalleConsulta), ya sin modal. Aquí quedan la vista (VistaDetalleCelda) y el foco atrapado que usa el formulario
@@ -238,28 +249,46 @@ function AuditoriaIntentos({ fuente, auditoria }: { fuente: string; auditoria: A
   );
 }
 
-function TablaSimple({ etiqueta, columnas, filas }: { etiqueta: string; columnas: string[]; filas: (string | null | undefined)[][] }) {
+/**
+ * HU #14807: las listas del resumen (acuerdos, resoluciones, infracciones) se paginan en el cliente. `clave` es la de cada
+ * tabla («diagnostico.detalle.simit.<tabla>»): el tamaño elegido en una no se aplica a las otras.
+ */
+function TablaSimple({
+  clave,
+  etiqueta,
+  columnas,
+  filas,
+}: {
+  clave: string;
+  etiqueta: string;
+  columnas: string[];
+  filas: (string | null | undefined)[][];
+}) {
+  const paginacion = usePaginacionLocal(filas, clave);
   return (
-    <RegionDesplazable nombre={etiqueta}>
-      <table aria-label={etiqueta} className="w-full text-sm">
-        <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((f, i) => (
-            <tr key={i} className={FILA_TABLA_CLS}>
-              {f.map((v, j) => (
-                <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+    <>
+      <RegionDesplazable nombre={etiqueta}>
+        <table aria-label={etiqueta} className="w-full text-sm">
+          <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
+            <tr>
+              {columnas.map((c) => (
+                <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </RegionDesplazable>
+          </thead>
+          <tbody>
+            {paginacion.visibles.map((f, i) => (
+              <tr key={i} className={FILA_TABLA_CLS}>
+                {f.map((v, j) => (
+                  <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </RegionDesplazable>
+      <PaginadorLocal paginacion={paginacion} nombre={etiqueta} />
+    </>
   );
 }
 
@@ -289,6 +318,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       {resultado.acuerdos_pago && resultado.acuerdos_pago.length > 0 && (
         <TarjetaPlegable titulo="Acuerdos de pago" abiertaInicial>
           <TablaSimple
+            clave="diagnostico.detalle.simit.acuerdos"
             etiqueta="Acuerdos de pago"
             columnas={["Estado", "Cuotas abonadas", "Cuotas pendientes", "Pendiente", "Fecha", "Organismo"]}
             filas={resultado.acuerdos_pago.map((a) => [a.estado, a.cuotas_abonadas, a.cuotas_pendientes, pesosOGuion(a.pendiente), a.fecha, a.organismo])}
@@ -298,6 +328,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       {resoluciones && resoluciones.length > 0 && (
         <TarjetaPlegable titulo="Resoluciones" abiertaInicial>
           <TablaSimple
+            clave="diagnostico.detalle.simit.resoluciones"
             etiqueta="Resoluciones"
             columnas={["Número", "Fecha", "Estado", "Valor", "Organismo"]}
             filas={resoluciones.map((r) => [r.numero, r.fecha, r.estado, pesosOGuion(r.valor), r.organismo])}
@@ -306,7 +337,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       )}
       {infracciones.length > 0 && (
         <TarjetaPlegable titulo="Infracciones por comparendo" abiertaInicial>
-          <TablaSimple etiqueta="Infracciones" columnas={["Comparendo", "Infracción"]} filas={infracciones.map((i) => [i.multa, i.texto])} />
+          <TablaSimple clave="diagnostico.detalle.simit.infracciones" etiqueta="Infracciones" columnas={["Comparendo", "Infracción"]} filas={infracciones.map((i) => [i.multa, i.texto])} />
         </TarjetaPlegable>
       )}
     </Seccion>
@@ -431,7 +462,25 @@ function Impuesto({ resultado }: { resultado: ResultadoImpuestoDetalle }) {
  * proveedor de la celda en su tarjeta plegable (D19).
  * Si no está guardada la respuesta completa, el resultado resumido con un aviso.
  */
-function Respuesta({ detalle }: { detalle: Detalle }) {
+/**
+ * «Advertencias de la fuente» del impuesto (COMPLETADO y ERROR): el campo que no coincide en español y los avisos; nunca los
+ * valores enviados ni los del portal. Aviso estático (vivo=false): es contenido de la página, no un cambio en vivo.
+ */
+function AdvertenciasImpuesto({ detalle }: { detalle: Detalle }) {
+  const lista = detalle.fuente === "IMPUESTO_DEPARTAMENTAL" ? (detalle.advertencias ?? []) : [];
+  if (lista.length === 0) return null;
+  return (
+    <InlineAlert tone="warning" vivo={false} title="Advertencias de la fuente">
+      <ul aria-label="Advertencias de la fuente" className="list-disc pl-5">
+        {lista.map((a, i) => (
+          <li key={`${a.tipo}-${a.campo}-${a.anio ?? ""}-${i}`}>{textoAdvertenciaImpuesto(a)}</li>
+        ))}
+      </ul>
+    </InlineAlert>
+  );
+}
+
+function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: DescargasDetalle }) {
   const porPersona = FUENTES_PERSONA.has(detalle.fuente) || detalle.personas !== null;
   const personas = detalle.personas ?? [];
   let cuerpo: ReactNode;
@@ -471,9 +520,20 @@ function Respuesta({ detalle }: { detalle: Detalle }) {
   } else {
     cuerpo = <Vacio>Esta consulta no trae campos de respuesta para mostrar.</Vacio>;
   }
+  const impuestoCompletado = detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && detalle.estado === "COMPLETADO" && esImpuesto(detalle.resultado);
   return (
     <Seccion titulo="Respuesta de la fuente">
+      {(detalle.estado === "COMPLETADO" || detalle.estado === "ERROR") && <AdvertenciasImpuesto detalle={detalle} />}
       {cuerpo}
+      {impuestoCompletado && esImpuesto(detalle.resultado) && (
+        <LiquidacionesImpuesto
+          diagnosticoId={descargas?.diagnosticoId ?? ""}
+          vehiculoId={detalle.vehiculo_id}
+          identificador={detalle.identificador}
+          resultado={detalle.resultado}
+          puedeDescargar={Boolean(descargas?.diagnosticoId) && (descargas?.puedeDescargar ?? false)}
+        />
+      )}
       {hayCrudo(detalle.respuesta_proveedor) && <CrudoProveedor datos={detalle.respuesta_proveedor} titulo="Respuesta del proveedor" nivel={3} />}
     </Seccion>
   );
@@ -483,12 +543,12 @@ function Respuesta({ detalle }: { detalle: Detalle }) {
  * Cuerpo del detalle ya cargado (HU #14087): «Auditoría de consulta» de FLIT y «Respuesta de la fuente». Solo lee las claves
  * del contrato (DTO cerrado, R-20): las claves de más que llegaran fuera de `resultado` y `respuesta_fuente` no se pintan.
  */
-export function VistaDetalleCelda({ detalle }: { detalle: Detalle }) {
+export function VistaDetalleCelda({ detalle, descargas }: { detalle: Detalle; descargas?: DescargasDetalle }) {
   return (
     <div className="flex flex-col gap-4">
       <Auditoria detalle={detalle} />
       {esSimitTipado(detalle) && <ResumenSimit resultado={detalle.resultado} />}
-      <Respuesta detalle={detalle} />
+      <Respuesta detalle={detalle} descargas={descargas} />
     </div>
   );
 }
