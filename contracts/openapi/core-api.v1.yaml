@@ -16584,8 +16584,9 @@ paths:
       description: >
         Épica #12718, HU #12922 (ADR-0060 §5.1). Cualquier usuario autenticado. El tope diario
         (`Anthropic:DrFlitDailyMessageLimit`) se cuenta por tenant y usuario; para un usuario de
-        compañía el tenant sale del token (el header se exige pero no cambia el cupo), para
-        SuperAdmin sale del header. LLM caído, salida fuera de contrato o manual no disponible
+        compañía el tenant sale del token (el header no cambia el cupo); para SuperAdmin sale del header o,
+        sin él, de su compañía del token. Épica #14791: acepta el token de cualquier producto de la suite (salvo Caja) y
+        aplica el interruptor del producto del token (403 dr_flit_disabled). LLM caído, salida fuera de contrato o manual no disponible
         responden 200 con `status: degraded`, `intent: no_claro` y `reply` vacío; el tope
         alcanzado responde 200 con `status: rate_limited`, sin llamar al LLM. Nunca 5xx por esas
         causas. El texto del mensaje y de la respuesta no se loguea.
@@ -16594,7 +16595,10 @@ paths:
       parameters:
         - in: header
           name: X-Tenant-Id
-          required: true
+          required: false
+          description: >
+            Épica #14791 — opcional. Usuario de compañía: no manda, el tenant sale del token. SuperAdmin: compañía
+            activa si la manda (Trámites); sin él, su compañía del token.
           schema: { type: string, format: uuid }
       requestBody:
         required: true
@@ -16619,6 +16623,11 @@ paths:
                   type: string
                   nullable: true
                   description: Módulo o ruta actual. Aceptado por contrato; hoy no se usa.
+                product:
+                  type: string
+                  nullable: true
+                  enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma]
+                  description: Épica #14791 — opcional; si viene debe ser el producto del token (400 si no). No manda.
       responses:
         "200":
           description: Respuesta del chat (ok, degraded o rate_limited).
@@ -16656,7 +16665,7 @@ paths:
         "400":
           description: Falta X-Tenant-Id, mensaje vacío o > 2000, historial > 12 turnos o turno inválido. No consume tope ni llama al LLM.
         "401": { description: No autenticado. }
-        "403": { description: Usuario de compañía sin tenant en el token. }
+        "403": { description: "Usuario de compañía sin tenant en el token; `dr_flit_disabled` si DR. FLIT está apagado para el producto del token; `dr_flit_product_not_allowed` si el token no es de un usuario de un producto con DR. FLIT (Épica #14791)." }
         "428": { description: "Falta aceptar la versión vigente del tratamiento de datos (code consent_required, HU #12931). No se llama al LLM ni a Azure DevOps." }
 
   /api/v1/dr-flit/support-cases:
@@ -16669,13 +16678,16 @@ paths:
         estructurado que el usuario confirmó. Persiste el intento en dr_flit.support_cases (pending) antes
         de llamar a Azure DevOps y lo marca created o failed. Los campos de clasificación del Bug salen de
         DrFlit:SupportCase:FieldMapping y el ambiente de DR_FLIT_DEPLOY_ENVIRONMENT (default DEV). El Bug se
-        crea sin asignar. Tenant: el del token para usuarios de compañía; el del header para SuperAdmin.
+        crea sin asignar. Tenant: el del token para usuarios de compañía; para SuperAdmin el del header o, sin él, el suyo del token.
       security:
         - bearerAuth: []
       parameters:
         - in: header
           name: X-Tenant-Id
-          required: true
+          required: false
+          description: >
+            Épica #14791 — opcional. Usuario de compañía: no manda, el tenant sale del token. SuperAdmin: compañía
+            activa si la manda (Trámites); sin él, su compañía del token.
           schema: { type: string, format: uuid }
       requestBody:
         required: true
@@ -16698,6 +16710,13 @@ paths:
                   type: string
                   nullable: true
                   description: Mejor esfuerzo del cliente; el backend lo valida contra el allow-list y aplica el default configurado.
+                product:
+                  type: string
+                  nullable: true
+                  enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma]
+                  description: >
+                    Épica #14791 — opcional; si viene debe ser el producto del token (400 si no). El caso guarda el
+                    producto del token (dr_flit.support_cases.product_code) y llega a ADO con producto y compañía de la cuenta.
                 attachmentIds:
                   type: array
                   description: Ids de POST /support-cases/attachments. Deben ser del mismo usuario, estar vigentes y no superar DrFlit:SupportCase:MaxAttachments (default 5).
@@ -16716,7 +16735,7 @@ paths:
                   attachmentsFailed: { type: integer, description: "Adjuntos que no se pudieron subir a ADO (el caso se crea igual)." }
         "400": { description: "Campo faltante o inválido, más adjuntos que el tope, o un adjunto ajeno o vencido." }
         "401": { description: No autenticado. }
-        "403": { description: Usuario de compañía sin tenant en el token. }
+        "403": { description: "Usuario de compañía sin tenant en el token; `dr_flit_disabled` si DR. FLIT está apagado para el producto del token; `dr_flit_product_not_allowed` si el token no es de un usuario de un producto con DR. FLIT (Épica #14791)." }
         "428": { description: "Falta aceptar la versión vigente del tratamiento de datos (code consent_required, HU #12931). No se llama al LLM ni a Azure DevOps." }
         "502":
           description: Azure DevOps no respondió tras el reintento. La fila queda failed; los adjuntos siguen disponibles para reintentar.
@@ -16742,7 +16761,10 @@ paths:
       parameters:
         - in: header
           name: X-Tenant-Id
-          required: true
+          required: false
+          description: >
+            Épica #14791 — opcional. Usuario de compañía: no manda, el tenant sale del token. SuperAdmin: compañía
+            activa si la manda (Trámites); sin él, su compañía del token.
           schema: { type: string, format: uuid }
       requestBody:
         required: true
@@ -16767,19 +16789,26 @@ paths:
                   sizeBytes: { type: integer }
         "400": { description: "Archivo ausente, tipo no permitido o que excede el tamaño máximo." }
         "401": { description: No autenticado. }
-        "403": { description: Usuario de compañía sin tenant en el token. }
+        "403": { description: "Usuario de compañía sin tenant en el token; `dr_flit_disabled` si DR. FLIT está apagado para el producto del token; `dr_flit_product_not_allowed` si el token no es de un usuario de un producto con DR. FLIT (Épica #14791)." }
         "428": { description: "Falta aceptar la versión vigente del tratamiento de datos (code consent_required, HU #12931). No se llama al LLM ni a Azure DevOps." }
 
   /api/v1/dr-flit/ui:
     get:
       tags: [DR. FLIT]
       operationId: drFlitGetUiVisibility
-      summary: Indica si la UI de DR. FLIT (FAB y panel) debe mostrarse
+      summary: Indica si DR. FLIT (FAB y panel) debe mostrarse en el producto del token
       description: >
-        HU #14771 (Feature #14769). Lee `admin.dr_flit_settings.ui_enabled` (fila única de plataforma).
-        Cualquier usuario autenticado. El SuperAdmin cambia el valor con PUT /api/v1/admin/plataforma/dr-flit.
+        Épica #14791 (HU #14924). Solo lectura de `admin.dr_flit_settings_productos`: sin fila = false y nunca
+        inserta. El producto sale del token (claim `product` = `aud`; el JWT de siempre es `tramites`). Cualquier usuario
+        autenticado de un producto con DR. FLIT. El SuperAdmin lo cambia con PUT /api/v1/admin/plataforma/dr-flit/productos/{producto}.
       security:
         - bearerAuth: []
+      parameters:
+        - in: query
+          name: producto
+          required: false
+          description: Opcional; si viene debe ser el producto del token (400 si no).
+          schema: { type: string, enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma] }
       responses:
         "200":
           description: Visibilidad actual.
@@ -16790,14 +16819,66 @@ paths:
                 required: [uiEnabled]
                 properties:
                   uiEnabled: { type: boolean }
+        "400": { description: "`producto` desconocido o distinto del producto del token." }
         "401": { description: No autenticado. }
+        "403": { description: "`dr_flit_product_not_allowed`: el token no es de un usuario de un producto con DR. FLIT." }
+
+  /api/v1/dr-flit/session:
+    post:
+      tags: [DR. FLIT]
+      operationId: drFlitOpenSession
+      summary: Abre la sesión del asistente (modo de transporte y capacidades habilitadas)
+      description: >
+        Épica #14791 · HU #15209 (ADR-0103). Hoy el único modo es `turnos` (POST /api/v1/dr-flit/chat) y `external` es
+        null; el modo `externo` es de la Feature D. Devuelve las capacidades pedidas (sin repetir, en el orden recibido):
+        son consultas de solo lectura que corren en el navegador con la sesión del usuario.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product]
+              properties:
+                product:
+                  type: string
+                  enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma]
+                  description: Debe ser el producto del token (400 si no).
+                capabilities:
+                  type: array
+                  maxItems: 50
+                  items: { type: string, maxLength: 100, pattern: '^[a-z][a-z0-9._-]*[a-z0-9]$|^[a-z]$', example: tramites.buscar-placa }
+      responses:
+        "200":
+          description: Sesión abierta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, capabilities]
+                properties:
+                  mode: { type: string, enum: [turnos, externo] }
+                  capabilities: { type: array, items: { type: string } }
+                  external:
+                    type: object
+                    nullable: true
+                    properties:
+                      signedUrl: { type: string }
+                      expiresAt: { type: string, format: date-time }
+        "400": { description: "Falta el producto, producto desconocido o distinto del token, o capacidades inválidas." }
+        "401": { description: No autenticado. }
+        "403": { description: "`dr_flit_disabled` si DR. FLIT está apagado para el producto; `dr_flit_product_not_allowed`." }
 
   /api/v1/admin/plataforma/dr-flit:
     get:
       tags: [Admin · Plataforma · DR. FLIT]
       operationId: adminPlataformaDrFlitGetSettings
-      summary: Lee la visibilidad de la UI de DR. FLIT (SuperAdmin)
-      description: HU #14771. Fila única `admin.dr_flit_settings`.
+      summary: Interruptor de DR. FLIT en Trámites (SuperAdmin; alias de /productos/tramites)
+      description: >
+        HU #14771 → Épica #14791. Ruta vieja: lee el producto `tramites` de `admin.dr_flit_settings_productos` mientras la
+        pantalla migra a /productos. Sin fila: uiEnabled false y rowVersion null.
       security:
         - bearerAuth: []
       responses:
@@ -16812,8 +16893,10 @@ paths:
     put:
       tags: [Admin · Plataforma · DR. FLIT]
       operationId: adminPlataformaDrFlitUpdateSettings
-      summary: Actualiza la visibilidad de la UI de DR. FLIT (SuperAdmin)
-      description: HU #14771. Concurrencia vía `rowVersion` (409 si no coincide).
+      summary: Enciende o apaga DR. FLIT en Trámites (SuperAdmin; alias de /productos/tramites)
+      description: >
+        HU #14771 → Épica #14791. Misma regla que /productos/{producto}: `rowVersion` null solo crea la fila (409 si ya
+        existe); con valor, 409 si no coincide.
       security:
         - bearerAuth: []
       requestBody:
@@ -16835,6 +16918,72 @@ paths:
                 $ref: '#/components/schemas/DrFlitPlatformSettings'
         "401": { description: No autenticado. }
         "403": { description: No es SuperAdmin. }
+        "409":
+          description: Conflicto de rowVersion.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, example: row_version_conflict }
+
+  /api/v1/admin/plataforma/dr-flit/productos:
+    get:
+      tags: [Admin · Plataforma · DR. FLIT]
+      operationId: adminPlataformaDrFlitListProducts
+      summary: Interruptor de DR. FLIT de cada producto de la suite (SuperAdmin)
+      description: >
+        Épica #14791 (HU #14924, contrato §8). Siempre los 7 productos en este orden: tramites, comparendos, diagnostico,
+        flotas, impuestos, iruc, plataforma. Sin fila: uiEnabled false y rowVersion/updatedAt/updatedBy null. No inserta.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Un ítem por producto.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DrFlitProductSettings' }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+
+  /api/v1/admin/plataforma/dr-flit/productos/{producto}:
+    put:
+      tags: [Admin · Plataforma · DR. FLIT]
+      operationId: adminPlataformaDrFlitUpdateProduct
+      summary: Enciende o apaga DR. FLIT en un producto (SuperAdmin)
+      description: >
+        Épica #14791 (HU #14924, contrato §8). `rowVersion` null crea la fila solo si no existe (si ya existe, 409); con
+        valor, 409 si no coincide. Auditado en admin.tenant_config_audit_logs con el valor anterior y el nuevo.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: producto
+          required: true
+          schema: { type: string, enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uiEnabled]
+              properties:
+                uiEnabled: { type: boolean }
+                rowVersion: { type: integer, format: int64, nullable: true }
+      responses:
+        "200":
+          description: Interruptor actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DrFlitProductSettings'
+        "400": { description: Falta uiEnabled. }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: Producto desconocido (error unknown_product). }
         "409":
           description: Conflicto de rowVersion.
           content:
@@ -16877,7 +17026,10 @@ paths:
       parameters:
         - in: header
           name: X-Tenant-Id
-          required: true
+          required: false
+          description: >
+            Épica #14791 — opcional. Usuario de compañía: no manda, el tenant sale del token. SuperAdmin: compañía
+            activa si la manda (Trámites); sin él, su compañía del token.
           schema: { type: string, format: uuid }
       requestBody:
         required: true
@@ -20396,8 +20548,17 @@ components:
       type: object
       required: [uiEnabled, rowVersion]
       properties:
-        uiEnabled: { type: boolean, description: "true = montar FAB/panel de DR. FLIT" }
-        rowVersion: { type: integer, format: int64 }
+        uiEnabled: { type: boolean, description: "true = DR. FLIT encendido en Trámites (alias, Épica #14791)" }
+        rowVersion: { type: integer, format: int64, nullable: true, description: "null = sin fila" }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedBy: { type: string, format: uuid, nullable: true }
+    DrFlitProductSettings:
+      type: object
+      required: [producto, uiEnabled, rowVersion]
+      properties:
+        producto: { type: string, enum: [tramites, comparendos, diagnostico, flotas, impuestos, iruc, plataforma] }
+        uiEnabled: { type: boolean }
+        rowVersion: { type: integer, format: int64, nullable: true, description: "null = sin fila" }
         updatedAt: { type: string, format: date-time, nullable: true }
         updatedBy: { type: string, format: uuid, nullable: true }
     NotificationTestMailboxResponse:
