@@ -941,21 +941,43 @@ public static class BiometricRules
     public const int VigenciaPorVencerDias = 7;
 
     /// <summary>
-    /// HU #13824 — <see cref="EsAprobadaVigente"/> desde el punto de vista de UN trámite: igual, salvo que una identidad
-    /// vencida a mano por un Super Admin (<see cref="ProcedureInstanceBiometricValidation.VencerManualmente"/>) sigue
-    /// valiendo para los trámites que ya NO están en borrador (hasta su fin de vigencia previo). Los consumidores que
-    /// evalúan la firma de un trámite concreto (gate, listado, FUR) usan este método; la reutilización de una identidad
-    /// para un trámite nuevo o en borrador sigue usando <see cref="EsAprobadaVigente"/>.
+    /// <see cref="EsAprobadaVigente"/> desde el punto de vista de UN trámite: igual, salvo que un trámite que ya NO está en
+    /// borrador y salió de él con esta identidad vigente la conserva:
+    /// <list type="bullet">
+    /// <item>APROBADO (o revocado): conserva la firma con la que se aprobó (<see cref="ConservaFirmaDeAprobado"/>),
+    /// aunque se haya validado después de salir de borrador.</item>
+    /// <item>vencida por TIEMPO (<see cref="VigenciaDias"/>): sin plazo (<see cref="ConservaFirmaTrasVencimientoNatural"/>);
+    /// exige salida de borrador conocida.</item>
+    /// <item>vencida a MANO por un Super Admin (HU #13824,
+    /// <see cref="ProcedureInstanceBiometricValidation.VencerManualmente"/>): hasta su fin de vigencia previo.</item>
+    /// </list>
+    /// Los consumidores que evalúan la firma de un trámite concreto (gate, listado, FUR, certificados) usan este método; la
+    /// reutilización de una identidad para un trámite nuevo o en borrador sigue usando <see cref="EsAprobadaVigente"/>.
+    /// El llamador sigue obligado a comprobar el documento del actor.
     /// </summary>
     public static bool EsAprobadaVigenteParaTramite(
         ProcedureInstanceBiometricValidation validation, string? tramiteStatus, DateTimeOffset now,
-        DateTimeOffset? salidaDeBorradorAt = null)
+        DateTimeOffset? salidaDeBorradorAt = null, DateTimeOffset? aprobadoAt = null)
     {
         ArgumentNullException.ThrowIfNull(validation);
         if (EsAprobadaVigente(validation, now))
             return true;
-        if (validation.Status != BiometricEstados.Aprobado || validation.ExpiredManuallyAt is null)
+        if (validation.Status != BiometricEstados.Aprobado)
             return false;
+        var finEnCurso = validation.ExpiredManuallyAt ?? FinVigenciaEfectiva(validation);
+        if (finEnCurso is { } finAprobado && ConservaFirmaDeAprobado(
+                tramiteStatus, salidaDeBorradorAt, aprobadoAt, validation.ValidatedAt, finAprobado,
+                vencidaAMano: validation.ExpiredManuallyAt is not null))
+        {
+            return true;
+        }
+
+        if (validation.ExpiredManuallyAt is null)
+        {
+            return FinVigenciaEfectiva(validation) is { } fin
+                && ConservaFirmaTrasVencimientoNatural(tramiteStatus, salidaDeBorradorAt, validation.ValidatedAt, fin);
+        }
+
         if (!ConservaFirmaTrasVencimientoManual(
                 tramiteStatus, salidaDeBorradorAt, validation.ValidatedAt, validation.ExpiredManuallyAt))
             return false;
@@ -984,15 +1006,77 @@ public static class BiometricRules
         return expiredManuallyAt is not { } vencidaA || salida <= vencidaA;
     }
 
+    /// <summary>¿El estado fija la firma con la que se aprobó? Aprobado, y revocado (que estuvo aprobado).</summary>
+    public static bool FijaFirmaDeAprobacion(string? tramiteStatus) =>
+        string.Equals(tramiteStatus, Flit.Tramites.Domain.Tramites.Estados.TramiteEstado.Aprobado, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tramiteStatus, Flit.Tramites.Domain.Tramites.Estados.TramiteEstado.Revocado, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// ¿Alguna de las identidades vencidas a mano de la persona (<paramref name="identidades"/>) es la firma con la que el
+    /// Un trámite aprobado conserva la firma con la que se aprobó: identidad validada ANTES de la aprobación y vigente en
+    /// algún momento mientras el trámite iba en curso (después de salir de borrador), sin plazo posterior. Vencida a mano:
+    /// cuenta si la vencieron después de aprobar o si el trámite ya había salido de borrador con ella (HU #13824); una
+    /// vencida por el Super Admin antes de aprobar y con la que no salió, no. Sin fecha de aprobación no aplica.
+    /// </summary>
+    /// <param name="finEnCurso">Fin efectivo de la identidad: el vencimiento manual o, si no, el fin de vigencia.</param>
+    public static bool ConservaFirmaDeAprobado(
+        string? tramiteStatus, DateTimeOffset? salidaDeBorradorAt, DateTimeOffset? aprobadoAt, DateTimeOffset? validadaAt,
+        DateTimeOffset finEnCurso, bool vencidaAMano)
+    {
+        if (!FijaFirmaDeAprobacion(tramiteStatus) || aprobadoAt is not { } aprobacion)
+            return false;
+        if (validadaAt is { } aprobada && aprobada > aprobacion)
+            return false;
+        if (vencidaAMano)
+        {
+            return finEnCurso >= aprobacion
+                || ConservaFirmaTrasVencimientoManual(tramiteStatus, salidaDeBorradorAt, validadaAt, finEnCurso);
+        }
+
+        return finEnCurso > (salidaDeBorradorAt ?? aprobacion);
+    }
+
+    /// <summary>
+    /// Vencimiento por TIEMPO: el trámite conserva la firma solo si salió de borrador cuando ESA identidad ya estaba
+    /// aprobada y todavía no había vencido (<c>validadaAt &lt;= salidaDeBorradorAt &lt; finVigencia</c>). A diferencia del
+    /// vencimiento manual, sin fila de salida en el historial (legado/migrados) NO protege.
+    /// </summary>
+    public static bool ConservaFirmaTrasVencimientoNatural(
+        string? tramiteStatus, DateTimeOffset? salidaDeBorradorAt, DateTimeOffset? validadaAt, DateTimeOffset finVigencia)
+    {
+        if (string.Equals(tramiteStatus, Flit.Tramites.Domain.Tramites.Estados.TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (salidaDeBorradorAt is not { } salida)
+            return false;
+        if (validadaAt is { } aprobada && salida < aprobada)
+            return false;
+        return salida < finVigencia;
+    }
+
+    /// <summary>
+    /// Instante en que la validación deja de ser vigente: <c>valid_until</c> si está estampada o, si falta, la fecha
+    /// calculada desde la aprobación. <c>null</c> cuando no hay ninguna de las dos (no vence).
+    /// </summary>
+    public static DateTimeOffset? FinVigenciaEfectiva(ProcedureInstanceBiometricValidation validation)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        return validation.ValidUntil ?? FechaFinVigencia(validation);
+    }
+
+    /// <summary>
+    /// ¿Alguna de las identidades ya vencidas de la persona (<paramref name="identidades"/>) es la firma con la que el
     /// trámite salió de borrador? Es la misma regla que <see cref="EsAprobadaVigenteParaTramite"/>, sobre los datos
     /// agregados que usa el listado (basta que CUALQUIERA cumpla).
     /// </summary>
     public static bool ConservaFirmaTrasVencimientoManual(
-        string? tramiteStatus, DateTimeOffset? salidaDeBorradorAt, IReadOnlyList<IdentidadVencidaManual>? identidades) =>
+        string? tramiteStatus, DateTimeOffset? salidaDeBorradorAt, IReadOnlyList<IdentidadVencidaManual>? identidades,
+        DateTimeOffset? aprobadoAt = null) =>
         identidades is not null
-        && identidades.Any(i => ConservaFirmaTrasVencimientoManual(tramiteStatus, salidaDeBorradorAt, i.ValidadaAt, i.VencidaAt));
+        && identidades.Any(i =>
+            ConservaFirmaDeAprobado(
+                tramiteStatus, salidaDeBorradorAt, aprobadoAt, i.ValidadaAt, i.VencidaAt, vencidaAMano: !i.PorTiempo)
+            || (!i.SoloAprobados && (i.PorTiempo
+                ? ConservaFirmaTrasVencimientoNatural(tramiteStatus, salidaDeBorradorAt, i.ValidadaAt, i.VencidaAt)
+                : ConservaFirmaTrasVencimientoManual(tramiteStatus, salidaDeBorradorAt, i.ValidadaAt, i.VencidaAt))));
 
     /// <summary>
     /// ¿La validación está APROBADA y VIGENTE en la fecha <paramref name="now"/>? Vigente ⟺ el DÍA
@@ -1183,4 +1267,5 @@ public static class IdentityVigenciaClassifier
 /// </summary>
 /// <param name="ValidadaAt">Cuándo se aprobó (<c>validated_at</c>); nula solo en fixtures.</param>
 /// <param name="VencidaAt">Cuándo la venció a mano un Super Admin (<c>expired_manually_at</c>).</param>
-public readonly record struct IdentidadVencidaManual(DateTimeOffset? ValidadaAt, DateTimeOffset VencidaAt);
+public readonly record struct IdentidadVencidaManual(
+    DateTimeOffset? ValidadaAt, DateTimeOffset VencidaAt, bool PorTiempo = false, bool SoloAprobados = false);
