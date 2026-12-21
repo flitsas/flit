@@ -9,6 +9,8 @@ export class ApiError extends Error {
     readonly code?: string,
     /** Errores por campo (ValidationProblem): `{ campo: ["mensaje"] }`. */
     readonly errores?: Readonly<Record<string, string[]>>,
+    /** Texto de `mensaje` de los errores `{ codigo, mensaje }` de core-iruc. */
+    readonly detalle?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -37,12 +39,12 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (response.status === 204) return undefined as T;
 
   const data = (await safeJson(response)) as
-    | ({ code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]> } & Record<string, unknown>)
+    | ({ code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]>; mensaje?: string } & Record<string, unknown>)
     | null;
   if (response.ok) return data as T;
 
   const mensaje = data?.title ?? data?.message ?? data?.detail ?? `Error ${response.status}`;
-  throw new ApiError(response.status, mensaje, data?.code, data?.errors);
+  throw new ApiError(response.status, mensaje, data?.code, data?.errors, data?.mensaje);
 }
 
 async function safeJson(response: Response): Promise<unknown> {
