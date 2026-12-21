@@ -6,6 +6,7 @@ import type { XlsxSheet } from "@/lib/exportar/xlsx";
 import { ApiError } from "@/lib/api";
 import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
+import { olvidarColumnasEnMemoria } from "@/lib/tablas/useColumnasVisibles";
 
 const hojas: XlsxSheet[] = [];
 const descargas: string[] = [];
@@ -201,6 +202,23 @@ describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
     expect(encabezados()).toEqual(COMPLETA);
     fireEvent.click(within(panel).getByLabelText("Quién consultó"));
     expect(encabezados()).toEqual(COMPLETA.filter((c) => c !== "Quién consultó"));
+  });
+});
+
+describe("Consulta personalizada: datos recordados (HU #15167)", () => {
+  it("al volver a entrar conserva lo marcado", async () => {
+    olvidarColumnasEnMemoria();
+    const primera = render(<ConsultaPersonalizada repo={repoDe()} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} />);
+    await screen.findByText("Salieron 2 consultas.");
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Placa" }));
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    primera.unmount();
+
+    montar();
+    await screen.findByText("Salieron 2 consultas.");
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Compañía"]);
   });
 });
 

@@ -42,6 +42,7 @@ import {
   type RespuestaPersonalizada,
   type Resultado,
 } from "@/lib/reportes/consulta-personalizada";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import type { ProgramacionRepositorio } from "@/lib/reportes/programacion";
 import { excelDeConsulta, todasLasFilas } from "@/lib/reportes/consulta-personalizada-excel";
 
@@ -117,7 +118,10 @@ function Pantalla({
   const base = useId();
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<FiltrosPantalla>(FILTROS_INICIALES);
-  const [campos, setCampos] = useState<readonly Campo[]>(CAMPOS);
+  // Los datos elegidos se recuerdan por usuario en este navegador (HU #15190).
+  const columnasElegidas = useColumnasVisibles("consulta-personalizada", CAMPOS);
+  const campos = columnasElegidas.visibles as Campo[];
+  const setCampos = columnasElegidas.setVisibles;
   const [busqueda, setBusqueda] = useState("");
   const [consultaId, setConsultaId] = useState("");
   const [exportando, setExportando] = useState(false);
@@ -342,7 +346,7 @@ function Pantalla({
             contador
             columnas={OPCIONES_CAMPOS}
             visibles={campos}
-            onCambio={(v) => setCampos(v as Campo[])}
+            onCambio={setCampos}
             grupos={GRUPOS_CAMPOS}
             atajos={ATAJOS_CAMPOS}
             nota="Lo que marques es lo que verás en la tabla y en el Excel."
