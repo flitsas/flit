@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { clearDrFlitSession } from "../session-store";
-import { navigate, openPanel, renderAssistant, runs } from "./fixtures";
+import { fakeManualRuntime, navigate, openPanel, renderAssistant, runs } from "./fixtures";
 
 // El consentimiento ya está aceptado: aquí se prueban el montaje, el menú y la sesión de asistente.
 vi.mock("../api", async (importOriginal) => ({
@@ -77,6 +77,27 @@ describe("DrFlitAssistant (paquete)", () => {
     await openPanel();
     expect(screen.getByRole("button", { name: /Necesito ayuda/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Normativa/ })).not.toBeInTheDocument();
+  });
+
+  it("manual diferido: «Normativa» está desde el primer momento y Ayuda espera al manual si aún no llegó", async () => {
+    let release: (runtime: ReturnType<typeof fakeManualRuntime>) => void = () => undefined;
+    const runtime = fakeManualRuntime();
+    const slow = {
+      load: vi.fn(() => new Promise<ReturnType<typeof fakeManualRuntime>>((resolve) => (release = resolve))),
+      search: vi.fn(async () => []),
+      menu: { normativa: { label: "Normativa", description: "La norma de prueba" } },
+    };
+    renderAssistant({ manual: slow });
+    const user = await openPanel();
+
+    // El manual no ha llegado y la opción ya está (el menú no cambia al llegar el chunk).
+    expect(screen.getByRole("button", { name: /Normativa/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Normativa/ }));
+    expect(screen.queryByText(runtime.normativa!.intro.replace(/\*\*/g, ""))).not.toBeInTheDocument();
+
+    release(runtime);
+    expect(await screen.findByText("Resolución de prueba", { selector: "strong" })).toBeInTheDocument();
+    expect(slow.load).toHaveBeenCalledTimes(1);
   });
 
   it("con capacidades: chips en el orden registrado y la capacidad corre con el valor escrito", async () => {

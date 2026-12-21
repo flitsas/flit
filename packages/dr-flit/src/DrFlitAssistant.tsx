@@ -10,7 +10,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DrFlitAssistantProps } from "./contracts";
 import { DrFlitFab } from "./DrFlitFab";
-import { isManualPort, type DrFlitGestionCapability } from "./ports";
+import { isManualPort, loadManualOnce, type DrFlitGestionCapability } from "./ports";
 
 const loadPanel = () => import("./DrFlitPanelHost");
 
@@ -63,7 +63,7 @@ export function DrFlitAssistant(props: DrFlitAssistantProps & DrFlitAssistantExt
   const manualPort = props.manual;
   const onIntent = useCallback(() => {
     preloadDrFlitPanel();
-    if (isManualPort(manualPort)) void manualPort.load().catch(() => undefined);
+    if (isManualPort(manualPort)) void loadManualOnce(manualPort).catch(() => undefined);
   }, [manualPort]);
 
   const openPanel = useCallback(() => {
