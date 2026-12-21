@@ -42,7 +42,7 @@ export const ETIQUETA_ORIGEN: Record<OrigenContrato, string> = {
 };
 
 const RUTA_CONSULTA = "/api/v1/external/iruc/consultas/";
-const TEXTO_EJEMPLO = "texto de ejemplo";
+const TEXTO_EJEMPLO = "texto";
 
 /** Datos de la conexión tal como se envían al backend (alta, edición y prueba). */
 export function conexionDelBorrador(borrador: BorradorServicio) {

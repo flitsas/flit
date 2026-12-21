@@ -23,7 +23,7 @@ public static class GeneradorContrato
 {
     public const string RutaConsulta = "/api/v1/external/iruc/consultas/";
     public const string CampoDatoRespaldo = "dato";
-    public const string TextoEjemplo = "texto de ejemplo";
+    public const string TextoEjemplo = "texto";
 
     /// <summary>Contrato derivado del mapeo, sin llamar al proveedor. Puro: la misma entrada da el mismo resultado.</summary>
     public static string Teorico(string codigo, IReadOnlyList<ParametroServicio> parametros, IReadOnlyList<CampoMapeo> mapeo)

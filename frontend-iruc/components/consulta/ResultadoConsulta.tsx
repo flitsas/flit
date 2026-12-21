@@ -142,7 +142,7 @@ export function ResultadoConsulta({
       type="button"
       aria-pressed={pestana === valor}
       onClick={() => setPestana(valor)}
-      className={`rounded-[7px] px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+      className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
         pestana === valor
           ? "bg-[color:var(--di-action)] text-[color:var(--di-on-action)] shadow-sm"
           : "text-[color:var(--di-text-secondary)] hover:text-[color:var(--di-text-primary)]"
@@ -227,7 +227,7 @@ export function ResultadoConsulta({
                     type="button"
                     onClick={copiar}
                     aria-live="polite"
-                    className={`rounded-[7px] border px-3 py-1 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                       copiado ? "border-[#22c55e] text-[#4ade80]" : "border-white/20 text-[#e2e8f0] hover:bg-white/10"
                     }`}
                   >

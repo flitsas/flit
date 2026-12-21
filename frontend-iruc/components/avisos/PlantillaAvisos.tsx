@@ -145,7 +145,7 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
               setCarga("cargando");
               setUmbral(a.umbral);
             }}
-            className={`flex flex-col items-start gap-0.5 rounded-[9px] border p-3 text-left transition-colors ${
+            className={`flex flex-col items-start gap-0.5 rounded-full border p-3 text-left transition-colors ${
               umbral === a.umbral
                 ? "border-[color:var(--di-action)] bg-white shadow-[inset_0_0_0_1px_var(--di-action)]"
                 : "border-[color:var(--di-border)] bg-white hover:border-[color:var(--di-action)]"

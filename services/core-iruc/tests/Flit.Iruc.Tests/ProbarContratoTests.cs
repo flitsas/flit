@@ -30,7 +30,7 @@ public sealed class EnmascaradorContratoTests
              "direccion":{"calle":"Calle Falsa 123","estrato":4},"multas":[{"valor":980000},{"valor":1}],"vacio":[]}
             """)!.ToJsonString();
 
-        r.Should().Be("""{"nombre":"texto de ejemplo","documento":0,"activo":false,"nada":null,"direccion":{"calle":"texto de ejemplo","estrato":0},"multas":[{"valor":0}],"vacio":[]}""");
+        r.Should().Be("""{"nombre":"texto","documento":0,"activo":false,"nada":null,"direccion":{"calle":"texto","estrato":0},"multas":[{"valor":0}],"vacio":[]}""");
     }
 
     [Theory]
@@ -57,7 +57,7 @@ public sealed class EnmascaradorContratoTests
     [Fact]
     public void TextoSuelto_YProfundidadExcesiva_NoFiltranNada()
     {
-        Enmascarar("\"Persona Ficticia\"")!.GetValue<string>().Should().Be("texto de ejemplo");
+        Enmascarar("\"Persona Ficticia\"")!.GetValue<string>().Should().Be("texto");
         var profundo = string.Concat(Enumerable.Repeat("{\"a\":", 20)) + "\"secreto\"" + new string('}', 20);
         Enmascarar(profundo)!.ToJsonString().Should().NotContain("secreto");
     }
@@ -117,7 +117,7 @@ public sealed class ProbarContratoTests : BaseConsulta
         var json = JsonSerializer.Serialize(r.Valor!.Contrato);
         json.Should().NotContain(Personal).And.NotContain("1023456789").And.NotContain("ZZZ999").And.NotContain(Dato);
         var datos = r.Valor.Contrato.Contenido!["respuestaCorrecta"]!["cuerpo"]!["datos"]!;
-        datos.ToJsonString().Should().Be("""{"persona":{"nombre":"texto de ejemplo","cedula":0},"placa":"texto de ejemplo"}""", "la prueba ignora el mapeo");
+        datos.ToJsonString().Should().Be("""{"persona":{"nombre":"texto","cedula":0},"placa":"texto"}""", "la prueba ignora el mapeo");
         r.Valor.Campos.Should().Equal(
             new CampoRespuesta("persona", "objeto"), new CampoRespuesta("persona.nombre", "texto"),
             new CampoRespuesta("persona.cedula", "numero"), new CampoRespuesta("placa", "texto"));
@@ -294,7 +294,7 @@ public sealed class ProbarContratoTests : BaseConsulta
         var guardado = await lectura.Servicios.AsNoTracking().SingleAsync(s => s.Codigo == "DEFINITIVO", ct);
         var contrato = JsonNode.Parse(guardado.Contrato!)!;
         contrato["solicitud"]!["ruta"]!.GetValue<string>().Should().EndWith("/DEFINITIVO");
-        contrato["respuestaCorrecta"]!["cuerpo"]!["datos"]!.ToJsonString().Should().Be("""{"Persona":"texto de ejemplo"}""");
+        contrato["respuestaCorrecta"]!["cuerpo"]!["datos"]!.ToJsonString().Should().Be("""{"Persona":"texto"}""");
         guardado.ContratoOrigen.Should().Be(OrigenContrato.Probado);
         guardado.ContratoProbadoEn.Should().Be(probadoEn);
         guardado.Contrato.Should().NotContain(Personal).And.NotContain("1023456789");
@@ -458,7 +458,7 @@ public sealed class ProbarContratoProveedorNuevoTests : BaseConsulta
         r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
         r.Servicio!.ContratoOrigen.Should().Be(OrigenContrato.Probado);
         JsonNode.Parse(r.Servicio.Contrato!)!["respuestaCorrecta"]!["cuerpo"]!["datos"]!.ToJsonString()
-            .Should().Be("""{"Placa":"texto de ejemplo"}""");
+            .Should().Be("""{"Placa":"texto"}""");
     }
 
     [Fact]

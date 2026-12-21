@@ -22,17 +22,17 @@ const pestana = (nombre: string) => fireEvent.click(screen.getByRole("tab", { na
 afterEach(() => vi.unstubAllGlobals());
 
 describe("HU15199 · contrato en la guía del cliente", () => {
-  it("Guía con contrato: Cómo pedirlo, Respuesta correcta y Si algo falla con la etiqueta del origen", () => {
+  it("Guía con contrato: Cómo pedirlo, Contrato de respuesta y Si algo falla con la etiqueta del origen", () => {
     render(<GuiaServicioApi {...habilitado} contrato={teorico} />);
     const pestanas = within(screen.getByRole("tablist", { name: "Contrato del servicio" }));
-    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Cómo pedirlo", "Respuesta correcta (200)", "Si algo falla"]);
+    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Cómo pedirlo", "Contrato de respuesta (200)", "Si algo falla"]);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
     expect(screen.getByLabelText("Solicitud", { selector: "pre" })).toHaveTextContent("/api/v1/external/iruc/consultas/CONSULTA-FICHA");
     // Los ejemplos para copiar conservan su formato, sin sangría añadida.
     expect(screen.getByText(/identificador: int-/).textContent).toContain("\nsecreto:       se muestra una sola vez");
 
-    pestana("Respuesta correcta (200)");
-    expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto de ejemplo"');
+    pestana("Contrato de respuesta (200)");
+    expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto"');
 
     pestana("Si algo falla");
     expect(screen.getByRole("cell", { name: "proveedor_no_responde" })).toBeInTheDocument();
@@ -62,14 +62,14 @@ describe("HU15199 · contrato en la guía del cliente", () => {
   it("Sin contrato guardado: arma el teórico y lo etiqueta", () => {
     render(<GuiaServicioApi {...habilitado} />);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
-    pestana("Respuesta correcta (200)");
-    expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto de ejemplo"');
+    pestana("Contrato de respuesta (200)");
+    expect(screen.getByLabelText("Respuesta 200", { selector: "pre" })).toHaveTextContent('"Marca": "texto"');
   });
 
   it("Datos personales: muestra los valores de relleno del contrato y nada del proveedor", () => {
     render(<GuiaServicioApi {...habilitado} contrato={probado} />);
-    expect(screen.getByText(/los valores son de relleno/)).toBeInTheDocument();
-    pestana("Respuesta correcta (200)");
+    expect(screen.getByText(/el tipo de dato/)).toBeInTheDocument();
+    pestana("Contrato de respuesta (200)");
     const respuesta = JSON.parse(screen.getByLabelText("Respuesta 200", { selector: "pre" }).textContent ?? "");
     expect(respuesta).toEqual(probado.contenido.respuestaCorrecta.cuerpo);
     expect(document.body.textContent).not.toMatch(/proveedorId|credencial|ejemplo\.test/i);

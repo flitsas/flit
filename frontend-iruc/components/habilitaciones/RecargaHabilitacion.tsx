@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Button } from "@flit/ui/Button";
+import { Button, buttonClass } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
@@ -152,7 +152,7 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
               titulo="No encontramos esta habilitación"
               mensaje="Puede que ya no exista. Vuelve a la lista de clientes habilitados."
               acciones={[
-                <Link key="volver" href="/habilitaciones" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
+                <Link key="volver" href="/habilitaciones" className={buttonClass({ size: "sm" })}>
                   Volver a clientes
                 </Link>,
               ]}
@@ -254,7 +254,7 @@ function Recarga({ habilitacionId, repo = repoPorDefecto }: Props) {
           size="sm"
           footer={
             <div className="flex flex-wrap justify-end gap-3">
-              <Link href="/habilitaciones" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
+              <Link href="/habilitaciones" className={buttonClass({ size: "sm" })}>
                 Volver a clientes
               </Link>
               <Button variant="secondary" onClick={reiniciar}>

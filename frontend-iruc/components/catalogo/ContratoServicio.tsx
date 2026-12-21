@@ -54,7 +54,7 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
         {datosReales
           ? "Respuesta real del proveedor, tal cual llegó. La ve solo usted ahora: no se guarda, y los clientes ven valores de ejemplo."
           : probado
-          ? "Ejemplo de la respuesta que recibirá. Los campos son los reales del proveedor; los valores son de relleno."
+          ? "Esto es lo que recibirá: los campos reales del proveedor y, en cada uno, el tipo de dato."
           : "Ejemplo armado con los campos del servicio, sin llamar al proveedor. Los valores son de ejemplo."}
       </p>
       <Pestanas<PestanaContrato>
@@ -74,7 +74,7 @@ export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pe
           },
           {
             id: "respuesta",
-            label: `Respuesta correcta (${respuestaCorrecta.estado})`,
+            label: `Contrato de respuesta (${respuestaCorrecta.estado})`,
             content: (
               <div className="flex flex-col gap-4">
                 <BloqueCodigo titulo={`Respuesta ${respuestaCorrecta.estado}`} codigo={json(respuestaCorrecta.cuerpo)} />

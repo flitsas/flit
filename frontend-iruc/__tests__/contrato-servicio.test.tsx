@@ -64,7 +64,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
   it("Teórico: muestra las tres pestañas con la etiqueta «Ejemplo teórico»", async () => {
     await enMapeo();
     const pestanas = within(screen.getByRole("tablist", { name: "Contrato del servicio" }));
-    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Respuesta correcta (200)", "Si algo falla"]);
+    expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Contrato de respuesta (200)", "Si algo falla"]);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
     verSolicitud();
     expect(screen.getByLabelText("Solicitud", { selector: "pre" })).toHaveTextContent("POST /api/v1/external/iruc/consultas/CONSULTA-FICHA");

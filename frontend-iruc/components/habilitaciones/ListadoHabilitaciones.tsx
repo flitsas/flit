@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { buttonClass } from "@flit/ui/Button";
 import type { ActionsMenuItem } from "@flit/ui/ActionsMenu";
 import { AccionesFila } from "@/components/AccionesFila";
 import { ConAvisos } from "@/components/Toast";
@@ -298,7 +299,7 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
           <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
           <Link
             href="/habilitaciones/nueva"
-            className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)] hover:opacity-90"
+            className={buttonClass({ size: "sm" })}
           >
             Habilitar servicio a un cliente
           </Link>
@@ -317,7 +318,7 @@ function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
             titulo="Aún no hay clientes habilitados"
             mensaje={clienteFiltro ? "Este cliente no tiene servicios habilitados." : "Habilita un servicio a un cliente para que pueda consultarlo."}
             acciones={[
-              <Link key="nueva" href="/habilitaciones/nueva" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
+              <Link key="nueva" href="/habilitaciones/nueva" className={buttonClass({ size: "sm" })}>
                 Habilitar servicio
               </Link>,
             ]}
