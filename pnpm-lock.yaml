@@ -143,6 +143,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell
@@ -222,6 +225,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell
@@ -295,6 +301,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell
@@ -368,6 +377,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell
@@ -444,6 +456,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell
@@ -517,6 +532,9 @@ importers:
       '@flit/brand':
         specifier: workspace:*
         version: link:../packages/brand
+      '@flit/dr-flit':
+        specifier: workspace:*
+        version: link:../packages/dr-flit
       '@flit/shell':
         specifier: workspace:*
         version: link:../packages/shell

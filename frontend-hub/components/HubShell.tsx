@@ -3,11 +3,14 @@
 import { iconoComo } from "@flit/ui/iconoComo";
 import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
 import { rutaKit } from "@flit/ui/iconos-mapas";
+import { DrFlitMount, cerrarSesionConDrFlit } from "@/components/DrFlitMount";
 
 export interface HubUser extends ShellUser {
   permissions: string[];
   roles: string[];
   isSuperAdmin: boolean;
+  tenantId?: string | null;
+  entityType?: string | null;
 }
 
 /**
@@ -37,6 +40,8 @@ export function HubShell({ user, tramitesUrl, children }: { user: HubUser; trami
       homeHref="/?inicio=1"
       accountUrl={tramitesUrl}
       layout="app"
+      onLogout={cerrarSesionConDrFlit}
+      overlay={<DrFlitMount user={user} />}
     >
       {/* Como en Comparendos y Diagnóstico (HU #14487): el fondo de la propuesta del shell y el colchón inferior para
           que el dock no tape la última fila. */}

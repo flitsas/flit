@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
+import { DrFlitMount, cerrarSesionConDrFlit } from "@/components/DrFlitMount";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { rutaKit } from "@flit/ui/iconos-mapas";
 import { CampanaAvisosFlotas } from "@/components/CampanaAvisosFlotas";
@@ -10,6 +11,8 @@ export interface UsuarioShell extends ShellUser {
   permissions: string[];
   roles: string[];
   isSuperAdmin: boolean;
+  tenantId?: string | null;
+  entityType?: string | null;
 }
 
 /**
@@ -57,6 +60,8 @@ export function FlotasShell({ user, tramitesUrl, children }: { user: UsuarioShel
       layout="app"
       dockDistribucion="equilibrada"
       headerActions={<CampanaAvisosFlotas />}
+      onLogout={cerrarSesionConDrFlit}
+      overlay={<DrFlitMount user={user} />}
     >
       <div className="flex min-h-full flex-col gap-4 px-4 pt-6 text-flit-primary md:px-6">{children}</div>
     </SuiteShell>
