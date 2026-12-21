@@ -14,7 +14,7 @@ import { useToast } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { ApiError } from "@/lib/api";
 import type { Campo, ConsultaGuardada, FiltrosApi, MisConsultasRepositorio } from "@/lib/reportes/consulta-personalizada";
-import type { ProgramacionRepositorio } from "@/lib/reportes/programacion";
+import { PRIMERO_GUARDAR, type ProgramacionRepositorio } from "@/lib/reportes/programacion";
 
 const SIN_NOMBRE = "Escribe un nombre.";
 type Tipo = ConsultaGuardada["tipo"];
@@ -207,6 +207,14 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
         </Button>
         {elegida && acciones.length ? <AccionesFila ariaLabel={`Acciones de la consulta ${elegida.nombre}`} items={acciones} /> : null}
       </div>
+      {delSistema ? (
+        <div className="flex w-full flex-wrap items-center gap-3">
+          <p className="text-sm text-[color:var(--di-text-secondary)]">{PRIMERO_GUARDAR}</p>
+          <Button variant="ghost" size="sm" disabled={!puedeGuardar} onClick={() => mostrar({ modo: "guardar" })}>
+            Guardar como propia
+          </Button>
+        </div>
+      ) : null}
       {falloLista ? (
         <div className="flex w-full flex-wrap items-center gap-3">
           <InlineAlert tone="error">No se pudieron cargar tus consultas guardadas.</InlineAlert>

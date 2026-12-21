@@ -38,11 +38,21 @@ export interface TextoSugerido {
   cuerpo: string;
 }
 
+export interface ResultadoEnvio {
+  /** `false` cuando no había filas: el correo no sale. */
+  enviado: boolean;
+  mensaje: string;
+  para: string[];
+  cc: string[];
+}
+
 export interface ProgramacionRepositorio {
   /** `null` si la consulta todavía no tiene envío programado. */
   obtener(consultaId: string): Promise<Programacion | null>;
   guardar(consultaId: string, datos: GuardarProgramacion): Promise<Programacion>;
   textoSugerido(): Promise<TextoSugerido>;
+  /** Manda ya lo que se escribió; no guarda ni cambia la programación. */
+  enviarAhora(consultaId: string, mensaje: MensajeEnvio): Promise<ResultadoEnvio>;
 }
 
 const ruta = (consultaId: string) => `/reportes/consultas-guardadas/${encodeURIComponent(consultaId)}`;
@@ -59,6 +69,7 @@ export const programacionEnvio: ProgramacionRepositorio = {
   },
   guardar: (consultaId, datos) => apiFetch<Programacion>(`${ruta(consultaId)}/programacion`, { method: "PUT", body: datos }),
   textoSugerido: () => apiFetch<TextoSugerido>("/reportes/programacion/texto-sugerido"),
+  enviarAhora: (consultaId, mensaje) => apiFetch<ResultadoEnvio>(`${ruta(consultaId)}/enviar-ahora`, { method: "POST", body: mensaje }),
 };
 
 export const MAX_CORREOS = 10;
@@ -81,6 +92,8 @@ export const SIN_PARA = "Escriba al menos un Para.";
 export const SIN_DIA = "Elija al menos un día.";
 export const SIN_ASUNTO = `Escriba el asunto en una sola línea (máximo ${MAX_ASUNTO} caracteres).`;
 export const DEMASIADOS_CORREOS = `Máximo ${MAX_CORREOS} correos entre Para y CC.`;
+export const DEMASIADOS_ENVIOS = "Ha hecho demasiados envíos en un minuto. Espere un momento e intente de nuevo.";
+export const PRIMERO_GUARDAR = "Para programar su envío, primero guárdela como propia.";
 
 const CORREO = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 

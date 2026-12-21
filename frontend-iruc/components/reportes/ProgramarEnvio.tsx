@@ -13,6 +13,7 @@ import { ApiError } from "@/lib/api";
 import { formatearFechaHora } from "@/lib/formato";
 import type { ConsultaGuardada } from "@/lib/reportes/consulta-personalizada";
 import {
+  DEMASIADOS_ENVIOS,
   DIAS_MES,
   DIAS_SEMANA,
   HORAS,
@@ -26,9 +27,11 @@ import {
   validarMensaje,
   type CampoCorreos,
   type ErroresEnvio,
+  type MensajeEnvio,
   type Periodicidad,
   type Programacion,
   type ProgramacionRepositorio,
+  type ResultadoEnvio,
 } from "@/lib/reportes/programacion";
 
 const TEXTO_REEMPLAZADO = "El texto sugerido reemplazó el asunto y el cuerpo.";
@@ -66,7 +69,7 @@ function mensajeGeneral(error: unknown, generico: string): string {
   if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
     const primero = Object.values(error.errores ?? {})[0]?.[0];
     if (primero) return primero;
-    if (error.status === 429) return error.message;
+    if (error.status === 429) return DEMASIADOS_ENVIOS;
   }
   return generico;
 }
@@ -79,7 +82,7 @@ export interface ProgramarEnvioProps {
   onCerrar: () => void;
 }
 
-/** Modal «Programar envío» (HU #15175). Se monta al abrirlo y se desmonta al cerrarlo. */
+/** Modal «Programar envío» (HU #15175) con «Enviar ahora» (HU #15176). Se monta al abrirlo y se desmonta al cerrarlo. */
 export function ProgramarEnvio({ consulta, superAdmin = false, repo = programacionEnvio, onCerrar }: ProgramarEnvioProps) {
   const base = useId();
   const avisar = useToast().show;
@@ -93,6 +96,9 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
   const [guardando, setGuardando] = useState(false);
   const [sugiriendo, setSugiriendo] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [porEnviar, setPorEnviar] = useState<MensajeEnvio | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
 
   useEffect(() => {
     let vigente = true;
@@ -122,6 +128,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
       return quedan;
     });
     setFallo("");
+    setResultado(null);
   };
 
   const marcar = (nuevos: ErroresEnvio) => {
@@ -135,6 +142,7 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
     if (form.periodicidad === "semanal" && form.diasSemana.length === 0) malos.diasSemana = SIN_DIA;
     setFallo("");
     setNota("");
+    setResultado(null);
     if (Object.keys(malos).length) return marcar(malos);
     setErrores({});
     setGuardando(true);
@@ -154,6 +162,32 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
       if (Object.keys(porCampo).length) marcar(porCampo);
       else setFallo(mensajeGeneral(e, "No se pudo guardar el envío. Intente de nuevo."));
       setGuardando(false);
+    }
+  };
+
+  /** El calendario no cuenta para enviar ya: solo destinatarios y asunto. */
+  const pedirEnvio = () => {
+    const { errores: malos, mensaje } = validarMensaje(form.para, form.cc, form.asunto, form.cuerpo);
+    setFallo("");
+    setNota("");
+    setResultado(null);
+    if (Object.keys(malos).length) return marcar(malos);
+    setErrores({});
+    setPorEnviar(mensaje);
+  };
+
+  const enviar = async () => {
+    if (!porEnviar || enviando) return;
+    setEnviando(true);
+    try {
+      setResultado(await repo.enviarAhora(consulta.id, porEnviar));
+    } catch (e) {
+      const porCampo = erroresDelServidor(e);
+      if (Object.keys(porCampo).length) marcar(porCampo);
+      else setFallo(mensajeGeneral(e, "No se pudo enviar el correo. Intente de nuevo."));
+    } finally {
+      setEnviando(false);
+      setPorEnviar(null);
     }
   };
 
@@ -181,21 +215,31 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
       : "El correo lleva datos de todas las compañías.";
 
   return (
+    <>
     <Modal
       open
       title="Programar envío"
       icono="calendario"
       description={`«${consulta.nombre}» llegará por correo.`}
       size="lg"
-      busy={guardando}
+      busy={guardando || enviando}
       onClose={onCerrar}
       footer={
         <div className="flex flex-col gap-2">
           {fallo ? <InlineAlert tone="error">{fallo}</InlineAlert> : null}
+          {resultado ? (
+            <InlineAlert tone={resultado.enviado ? "success" : "info"}>
+              {resultado.mensaje}
+              {resultado.cc.length ? " La copia aparece en «Para»." : ""}
+            </InlineAlert>
+          ) : null}
           {guardando ? <VehicleLoader label="Guardando…" /> : null}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={onCerrar} disabled={guardando}>
               Cancelar
+            </Button>
+            <Button variant="secondary" onClick={pedirEnvio} disabled={!listo || guardando}>
+              Enviar ahora
             </Button>
             <Button onClick={() => void guardar()} disabled={!listo} cargando={guardando}>
               Guardar envío
@@ -404,5 +448,36 @@ export function ProgramarEnvio({ consulta, superAdmin = false, repo = programaci
         </div>
       ) : null}
     </Modal>
+
+    <Modal
+      open={porEnviar !== null}
+      title="Enviar ahora"
+      size="sm"
+      busy={enviando}
+      onClose={() => setPorEnviar(null)}
+      footer={
+        <div className="flex flex-col gap-2">
+          {enviando ? <VehicleLoader label="Enviando…" /> : null}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPorEnviar(null)} disabled={enviando}>
+              No enviar
+            </Button>
+            <Button onClick={() => void enviar()} cargando={enviando}>
+              Sí, enviar ahora
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {porEnviar ? (
+        <div className="flex flex-col gap-2 text-sm text-[color:var(--di-text-secondary)]">
+          <p>Se enviará un correo de verdad, con las filas de este momento, a:</p>
+          <p className="break-all font-semibold text-[color:var(--di-text-primary)]">{porEnviar.para.join(", ")}</p>
+          {porEnviar.cc.length ? <p className="break-all">Con copia a {porEnviar.cc.join(", ")} (aparece en «Para», no como copia aparte).</p> : null}
+          <p>No guarda ni cambia la programación.</p>
+        </div>
+      ) : null}
+    </Modal>
+    </>
   );
 }

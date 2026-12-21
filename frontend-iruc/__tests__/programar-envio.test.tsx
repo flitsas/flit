@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ConsultaPersonalizada } from "@/components/reportes/ConsultaPersonalizada";
 import { ApiError } from "@/lib/api";
 import type { ConsultaGuardada } from "@/lib/reportes/consulta-personalizada";
-import type { GuardarProgramacion, Programacion } from "@/lib/reportes/programacion";
+import type { GuardarProgramacion, MensajeEnvio, Programacion, ResultadoEnvio } from "@/lib/reportes/programacion";
 
 // Correos ficticios en el dominio reservado `example.com`.
 const PARA = "destino@example.com";
@@ -52,6 +52,12 @@ function enviosDe(actual: Programacion | null = null) {
     obtener: vi.fn(async () => actual),
     guardar: vi.fn(async (id: string, datos: GuardarProgramacion) => programada({ ...datos, consultaId: id })),
     textoSugerido: vi.fn(async () => SUGERIDO),
+    enviarAhora: vi.fn(async (_id: string, m: MensajeEnvio): Promise<ResultadoEnvio> => ({
+      enviado: true,
+      mensaje: `El correo salió a ${m.para.join(", ")}.${m.cc.length ? ` Copia a ${m.cc.join(", ")}.` : ""}`,
+      para: m.para,
+      cc: m.cc,
+    })),
   };
 }
 
@@ -229,5 +235,79 @@ describe("Programar envío (HU #15175)", () => {
   it("Super Admin: dice de qué compañías son los datos", async () => {
     await abrir(enviosDe(), true);
     expect(en().getByText(/El correo lleva datos de todas las compañías\./)).toBeInTheDocument();
+  });
+});
+
+describe("«Enviar ahora» y consulta del sistema (HU #15176)", () => {
+  const enviarAhora = () => fireEvent.click(en().getByRole("button", { name: "Enviar ahora" }));
+  const confirmacion = () => within(screen.getByRole("dialog", { name: "Enviar ahora" }));
+  const confirmar = () => fireEvent.click(confirmacion().getByRole("button", { name: "Sí, enviar ahora" }));
+
+  it("Enviar con filas: pide confirmación e informa a quién salió y a quién va la copia, sin guardar", async () => {
+    const envios = await abrir(enviosDe(programada({ cc: [COPIA] })));
+    enviarAhora();
+    expect(confirmacion().getByText(PARA)).toBeInTheDocument();
+    expect(envios.enviarAhora).not.toHaveBeenCalled();
+    confirmar();
+    expect(await en().findByText(`El correo salió a ${PARA}. Copia a ${COPIA}. La copia aparece en «Para».`)).toBeInTheDocument();
+    expect(envios.enviarAhora).toHaveBeenCalledWith("p1", { para: [PARA], cc: [COPIA], asunto: "Mi asunto", cuerpo: "Mi cuerpo" });
+    expect(envios.guardar).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Enviar ahora" })).not.toBeInTheDocument();
+  });
+
+  it("«No enviar» no manda nada", async () => {
+    const envios = await abrir(enviosDe(programada()));
+    enviarAhora();
+    fireEvent.click(confirmacion().getByRole("button", { name: "No enviar" }));
+    expect(envios.enviarAhora).not.toHaveBeenCalled();
+  });
+
+  it("Sin filas: «No hay filas. El correo no sale.»", async () => {
+    const envios = enviosDe(programada());
+    envios.enviarAhora.mockResolvedValueOnce({ enviado: false, mensaje: "No hay filas. El correo no sale.", para: [], cc: [] });
+    await abrir(envios);
+    enviarAhora();
+    confirmar();
+    expect(await en().findByText("No hay filas. El correo no sale.")).toBeInTheDocument();
+  });
+
+  it("Sin Para: «Escriba al menos un Para.», sin confirmar ni enviar; no exige días", async () => {
+    const envios = await abrir();
+    escribir("Asunto", "Mi asunto");
+    enviarAhora();
+    expect(en().getByRole("alert")).toHaveTextContent("Escriba al menos un Para.");
+    expect(screen.queryByRole("dialog", { name: "Enviar ahora" })).not.toBeInTheDocument();
+    expect(envios.enviarAhora).not.toHaveBeenCalled();
+  });
+
+  it("sexto envío en un minuto (429): lo dice en lenguaje claro", async () => {
+    const envios = enviosDe(programada());
+    envios.enviarAhora.mockRejectedValueOnce(new ApiError(429, "Error 429"));
+    await abrir(envios);
+    enviarAhora();
+    confirmar();
+    expect(await en().findByText("Ha hecho demasiados envíos en un minuto. Espere un momento e intente de nuevo.")).toBeInTheDocument();
+  });
+
+  it("Cargando: botón en espera y cargador de FLIT, sin enviar dos veces", async () => {
+    const envios = enviosDe(programada());
+    envios.enviarAhora.mockImplementationOnce(() => new Promise<ResultadoEnvio>(() => undefined));
+    await abrir(envios);
+    enviarAhora();
+    confirmar();
+    expect(confirmacion().getByRole("button", { name: "Sí, enviar ahora" })).toHaveAttribute("aria-busy", "true");
+    expect(confirmacion().getByRole("status", { name: "Enviando…" })).toBeInTheDocument();
+    confirmar();
+    expect(envios.enviarAhora).toHaveBeenCalledTimes(1);
+  });
+
+  it("Consulta del sistema: sin calendario, explica y ofrece guardarla como propia", async () => {
+    await montar();
+    elegirConsulta("Sistema", /Fallidas/);
+    menu();
+    expect(screen.queryByRole("menuitem", { name: "Programar envío" })).not.toBeInTheDocument();
+    expect(screen.getByText("Para programar su envío, primero guárdela como propia.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guardar como propia" }));
+    expect(screen.getByRole("dialog", { name: "Guardar como propia" })).toBeInTheDocument();
   });
 });
