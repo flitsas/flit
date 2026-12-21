@@ -103,6 +103,83 @@ describe("DrFlitAssistant (paquete)", () => {
     expect(screen.getByRole("form", { name: "Formulario del caso de soporte" })).toBeInTheDocument();
   });
 
+  it("AC4 #14926 — sin manual, las citas del motor a /manual/... no se muestran (serían un 404) y se ofrece el caso", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "duda",
+      reply: "Eso se hace desde el módulo de reportes.",
+      citations: [
+        { slug: "1-gestor/2-crear-tramite", title: "Crear un trámite", href: "/manual/1-gestor/2-crear-tramite", sourceHref: null, primarySource: false },
+        { slug: "externo/guia", title: "Guía del producto", href: "/ayuda/guia", sourceHref: null, primarySource: false },
+      ],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant({ manual: null, capabilities: [] });
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "cómo saco un reporte{Enter}");
+
+    expect(await screen.findByText("Eso se hace desde el módulo de reportes.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Crear un trámite/ })).not.toBeInTheDocument();
+    // Lo que no es del manual se conserva.
+    expect(within(screen.getByLabelText("Artículos del manual")).getByRole("button", { name: /Guía del producto/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Generar un caso de soporte/ }));
+    expect(screen.getByRole("form", { name: "Formulario del caso de soporte" })).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("AC4 #14926 — sin manual, «no_claro» deja a la vista los canales y el caso, sin abrir el formulario solo", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "no_claro",
+      reply: "No tengo esa información. Si algo no funciona, registra un caso de soporte.",
+      citations: [],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant({ manual: null, capabilities: [] });
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "no me sale el reporte{Enter}");
+
+    expect(await screen.findByText(/registra un caso de soporte\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Generar un caso de soporte/ })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Formulario del caso de soporte" })).not.toBeInTheDocument();
+    // Se puede seguir escribiendo.
+    expect(screen.getByLabelText("Pregúntale a DR. FLIT")).toBeEnabled();
+  });
+
+  it("con manual, «no_claro» sigue siendo solo la pregunta de seguimiento (sin canales)", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "no_claro",
+      reply: "¿Quieres buscar un trámite o saber cómo crearlo?",
+      citations: [],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant();
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "lo del trámite{Enter}");
+    expect(await screen.findByText("¿Quieres buscar un trámite o saber cómo crearlo?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Generar un caso de soporte/ })).not.toBeInTheDocument();
+  });
+
+  it("con manual, las citas al manual se muestran como siempre y no se fuerza el caso", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "duda",
+      reply: "Así se crea.",
+      citations: [{ slug: "gestor/crear-tramite", title: "Crear un trámite", href: "/manual/gestor/crear-tramite", sourceHref: null, primarySource: false }],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant();
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "cómo creo un trámite{Enter}");
+    expect(await screen.findByRole("button", { name: /Crear un trámite/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Generar un caso de soporte/ })).not.toBeInTheDocument();
+  });
+
   it("manual diferido: «Normativa» está desde el primer momento y Ayuda espera al manual si aún no llegó", async () => {
     let release: (runtime: ReturnType<typeof fakeManualRuntime>) => void = () => undefined;
     const runtime = fakeManualRuntime();

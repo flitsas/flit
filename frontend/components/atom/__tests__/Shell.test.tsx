@@ -2,7 +2,7 @@
 // anterior; ahora cada entrada es un enlace y la activa sale de la URL. Botón central de inicio, reparto por lado
 // declarado, agrupadores con submenú y menú de cuenta.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setDevSuperAdminToken } from "@/lib/api/client";
 import { TOKEN_STORAGE_KEY } from "@/lib/auth/jwt";
@@ -18,13 +18,21 @@ vi.mock("next/navigation", () => ({
 // S2: el Shell consulta `/dr-flit/ui?producto=tramites` con el cliente propio de `@flit/dr-flit` (un 401 no cierra la
 // sesión), así que se simula esa respuesta HTTP; el resto de llamadas sigue al `fetch` del entorno.
 const drFlitUi = vi.hoisted(() => {
-  const state = { enabled: false, calls: 0 };
+  // `settled`: respuestas de /ui que el cliente ya terminó de leer (para afirmar ausencias sin carreras).
+  const state = { enabled: false, calls: 0, settled: 0 };
   const original = globalThis.fetch;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/api/v1/dr-flit/ui")) {
       state.calls += 1;
-      return Promise.resolve(new Response(JSON.stringify({ uiEnabled: state.enabled }), { status: 200 }));
+      const response = new Response(JSON.stringify({ uiEnabled: state.enabled }), { status: 200 });
+      const read = response.text.bind(response);
+      response.text = async () => {
+        const body = await read();
+        state.settled += 1;
+        return body;
+      };
+      return Promise.resolve(response);
     }
     return original(input, init);
   }) as typeof fetch;
@@ -55,6 +63,7 @@ beforeEach(() => {
   nav.pathname = "/";
   drFlitUi.enabled = false;
   drFlitUi.calls = 0;
+  drFlitUi.settled = 0;
 });
 
 afterEach(() => {
@@ -337,7 +346,12 @@ describe("Shell — DR. FLIT UI (HU #14770)", () => {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, makeToken(GESTOR));
     renderShell();
     await vi.waitFor(() => expect(drFlitUi.calls).toBeGreaterThan(0));
-    await Promise.resolve();
+    // La respuesta ya se leyó y un turno completo del event loop aplica el estado: si el botón fuera a aparecer,
+    // ya estaría aquí.
+    await vi.waitFor(() => expect(drFlitUi.settled).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(screen.queryByRole("button", { name: "Abrir DR. FLIT" })).not.toBeInTheDocument();
   });
 
