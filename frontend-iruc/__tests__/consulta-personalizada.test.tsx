@@ -1,10 +1,27 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsultaPersonalizada, type ConsultaPersonalizadaProps } from "@/components/reportes/ConsultaPersonalizada";
 import { ReportesIruc } from "@/components/reportes/ReportesIruc";
+import type { XlsxSheet } from "@/lib/exportar/xlsx";
 import { ApiError } from "@/lib/api";
 import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
+
+const hojas: XlsxSheet[] = [];
+const descargas: string[] = [];
+vi.mock("@/lib/exportar/xlsx", async (original) => ({
+  ...(await original<typeof import("@/lib/exportar/xlsx")>()),
+  buildXlsx: (hoja: XlsxSheet) => {
+    hojas.push(hoja);
+    return new Uint8Array(new ArrayBuffer(0));
+  },
+}));
+vi.mock("@/lib/exportar/descarga", async (original) => ({
+  ...(await original<typeof import("@/lib/exportar/descarga")>()),
+  descargarArchivo: (nombre: string) => {
+    descargas.push(nombre);
+  },
+}));
 
 const FILAS: FilaPersonalizada[] = [
   { id: "c1", fecha: "2026-12-02T11:00:00+00:00", servicio: "Consulta de placa", resultado: "Exitosa", quienConsulto: "Cliente API", placa: "AAA123", compania: "Empresa Demo" },
@@ -53,7 +70,7 @@ function guardadasDe(lista: ConsultaGuardada[] = [SISTEMA, PROPIA]) {
 }
 
 function montar(props: Partial<ConsultaPersonalizadaProps> = {}) {
-  const repo = repoDe();
+  const repo = (props.repo as ReturnType<typeof repoDe> | undefined) ?? repoDe();
   render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} {...props} />);
   return repo;
 }
@@ -305,5 +322,68 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     await screen.findByRole("table");
     expect(guardadas.listar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Consulta personalizada: Excel (HU #15169)", () => {
+  beforeEach(() => {
+    hojas.length = 0;
+    descargas.length = 0;
+  });
+  const exportar = () => fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+  const marcar = (...campos: string[]) => {
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    for (const c of campos) fireEvent.click(within(screen.getByRole("dialog")).getByLabelText(c));
+  };
+  const titulos = () => hojas[0].columns.map((c) => c.header);
+
+  it("Excel con lo marcado: solo Fecha, Servicio y Resultado, también en la petición", async () => {
+    const repo = montar();
+    await screen.findByRole("table");
+    marcar("Quién consultó", "Placa", "Compañía");
+    exportar();
+    await waitFor(() => expect(descargas).toHaveLength(1));
+    expect(descargas[0]).toMatch(/^consulta-personalizada-.*\.xlsx$/);
+    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado"]);
+    expect(hojas[0].rows.every((f) => f.length === 3)).toBe(true);
+    expect(repo.ejecutar.mock.calls.at(-1)?.[0]).toMatchObject({ campos: ["fecha", "servicio", "resultado"], tamano: 50 });
+  });
+
+  it("Sin Placa: el Excel no la trae", async () => {
+    montar();
+    await screen.findByRole("table");
+    marcar("Placa");
+    exportar();
+    await waitFor(() => expect(hojas).toHaveLength(1));
+    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Compañía"]);
+  });
+
+  it("Todas las filas: 120 aunque la página muestre 10", async () => {
+    const muchas = Array.from({ length: 120 }, (_, i) => ({ ...FILAS[0], id: `x${i}` }));
+    const repo = montar({ repo: repoDe(muchas) });
+    await screen.findByText("Salieron 120 consultas.");
+    exportar();
+    expect(screen.getByRole("status", { name: "Armando el Excel…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeDisabled();
+    await waitFor(() => expect(hojas).toHaveLength(1));
+    expect(hojas[0].rows).toHaveLength(120);
+    expect(repo.ejecutar.mock.calls.slice(1).map((c) => c[0].pagina)).toEqual([1, 2, 3]);
+  });
+
+  it("Sin filas: no baja archivo y lo informa", async () => {
+    montar({ repo: repoDe([]) });
+    await screen.findByText("Salieron 0 consultas.");
+    exportar();
+    expect(await screen.findByText("No hay filas para exportar.")).toBeInTheDocument();
+    expect(descargas).toHaveLength(0);
+  });
+
+  it("si falla, lo informa y el botón vuelve a quedar disponible", async () => {
+    const repo = montar();
+    await screen.findByRole("table");
+    repo.ejecutar.mockRejectedValueOnce(new Error("x"));
+    exportar();
+    expect(await screen.findByText("No se pudo armar el Excel. Intenta de nuevo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeEnabled();
   });
 });

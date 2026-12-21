@@ -13,12 +13,14 @@ import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
 import { MisConsultas } from "./MisConsultas";
-import { ToastProvider } from "../Toast";
+import { ToastProvider, useToast } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { ApiError } from "@/lib/api";
 import { consulta as consultaPorDefecto } from "@/lib/consulta/api";
 import type { ConsultaRepositorio } from "@/lib/consulta/repositorio";
-import { rangoDePeriodoRapido } from "@/lib/exportar/descarga";
+import { sufijoFecha } from "@/lib/exportar/csv";
+import { descargarArchivo, rangoDePeriodoRapido } from "@/lib/exportar/descarga";
+import { XLSX_MIME } from "@/lib/exportar/xlsx";
 import { formatearFechaHora, formatearNumero } from "@/lib/formato";
 import { habilitaciones as habilitacionesPorDefecto } from "@/lib/habilitaciones/repositorio";
 import type { HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
@@ -40,6 +42,7 @@ import {
   type RespuestaPersonalizada,
   type Resultado,
 } from "@/lib/reportes/consulta-personalizada";
+import { excelDeConsulta, todasLasFilas } from "@/lib/reportes/consulta-personalizada-excel";
 
 const OPCIONES_PERIODO = [
   { value: "hoy", label: "Hoy" },
@@ -114,6 +117,8 @@ function Pantalla({
   const [campos, setCampos] = useState<readonly Campo[]>(CAMPOS);
   const [busqueda, setBusqueda] = useState("");
   const [consultaId, setConsultaId] = useState("");
+  const [exportando, setExportando] = useState(false);
+  const avisar = useToast().show;
   const [servicios, setServicios] = useState<{ value: string; label: string }[]>([]);
   const [companias, setCompanias] = useState<{ value: string; label: string }[]>([]);
   const [datos, setDatos] = useState<{ clave: string; respuesta: RespuestaPersonalizada | null; error: string } | null>(null);
@@ -188,6 +193,19 @@ function Pantalla({
     aplicar(FILTROS_INICIALES);
   };
   const elegirPeriodo = (periodo: Periodo) => cambiar(periodo === "propio" ? { periodo } : { periodo, ...rangoDePeriodoRapido(periodo) });
+
+  const descargarExcel = async () => {
+    setExportando(true);
+    try {
+      const todas = await todasLasFilas(repo, filtrosParaApi(aplicados, superAdmin), campos);
+      if (todas.length === 0) avisar("No hay filas para exportar.", "error");
+      else descargarArchivo(`consulta-personalizada-${sufijoFecha()}.xlsx`, excelDeConsulta(todas, campos), XLSX_MIME);
+    } catch {
+      avisar("No se pudo armar el Excel. Intenta de nuevo.", "error");
+    } finally {
+      setExportando(false);
+    }
+  };
 
   // Filtros sin control propio (vienen de una consulta guardada): se muestran para que se vean y se puedan quitar.
   const chips = [
@@ -339,12 +357,17 @@ function Pantalla({
               onChange={(e) => setBusqueda(e.target.value)}
             />
           </div>
+          <Button variant="secondary" onClick={() => void descargarExcel()} disabled={!respuesta || exportando}>
+            Descargar Excel
+          </Button>
         </div>
       </div>
 
       <p role="status" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
         {respuesta ? `${total === 1 ? "Salió 1 consulta" : `Salieron ${formatearNumero(total)} consultas`}.` : ""}
       </p>
+
+      {exportando ? <VehicleLoader label="Armando el Excel…" /> : null}
 
       {!actual ? (
         <VehicleLoader label="Consultando…" />
