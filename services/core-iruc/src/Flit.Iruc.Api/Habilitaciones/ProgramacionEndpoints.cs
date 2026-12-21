@@ -5,7 +5,7 @@ namespace Flit.Iruc.Api.Habilitaciones;
 
 /// <summary>
 /// Programación del envío de «Mis consultas» (HU #15172), bajo <c>/api/v1/iruc/reportes</c>, solo para el dueño de la consulta:
-/// <c>GET|PUT consultas-guardadas/{id}/programacion</c>, <c>POST …/programacion/vista-previa</c> y
+/// <c>GET|PUT consultas-guardadas/{id}/programacion</c>, <c>POST …/programacion/vista-previa</c>, <c>POST …/enviar-ahora</c> (HU #15174) y
 /// <c>GET programacion/texto-sugerido</c>.
 /// </summary>
 internal static class ProgramacionEndpoints
@@ -27,5 +27,12 @@ internal static class ProgramacionEndpoints
         grupo.MapPost(Consulta + "/programacion/vista-previa", async (string id, SolicitudVistaPrevia s, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.VistaPreviaAsync(Alcance.De(http.User), id, s, ct).ConfigureAwait(false)))
             .WithName("VistaPreviaEnvioIruc");
+        grupo.MapPost(Consulta + "/enviar-ahora", async (string id, SolicitudMensajeEnvio s, HttpContext http, EnviarAhoraHandler h, CancellationToken ct) =>
+        {
+            var r = await h.EjecutarAsync(Alcance.De(http.User), id, s, ct).ConfigureAwait(false);
+            return r.ExcedeLimite
+                ? Results.Problem(statusCode: StatusCodes.Status429TooManyRequests, title: EnviarAhoraHandler.DemasiadosEnvios)
+                : PreciosEndpoints.Resultado(r.Resultado!);
+        }).WithName("EnviarAhoraConsultaIruc");
     }
 }

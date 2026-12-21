@@ -84,6 +84,8 @@ public static class Program
         builder.Services.AddScoped<IEmisorConsultas, EmisorConsultasOutbox>();
         builder.Services.AddScoped<DespachadorEnviosHandler>();
         builder.Services.AddHostedService<DespachadorEnviosServicio>(); // HU #15173: envíos programados
+        builder.Services.AddSingleton<LimiteEnviarAhora>(); // HU #15174: tope de «Enviar ahora»
+        builder.Services.AddScoped<EnviarAhoraHandler>();
         builder.Services.AddScoped<BackfillPlacas>();
         builder.Services.AddHostedService<BackfillPlacasServicio>(); // HU #15163: apagado salvo Iruc:Backfill:Placas=true
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
