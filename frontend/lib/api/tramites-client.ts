@@ -80,6 +80,7 @@ import type {
   FurObservacionesResult,
   ReconcileIdentityResult,
   ActivarIdentidadManualResult,
+  SincronizarKyverumResult,
   RegenerarEnlaceManualResult,
   CopiarEnlaceManualResult,
   ProcedureInstanceSummary,
@@ -2578,6 +2579,15 @@ export const tramitesClient = {
   regenerateManualLink: (validationId: string): Promise<RegenerarEnlaceManualResult> =>
     request<RegenerarEnlaceManualResult>(
       `/api/v1/tramites/biometric-validations/${validationId}/regenerate-manual-link`,
+      { method: 'POST' },
+    ),
+
+  // Bug #15020 — SOLO Super Admin. Consulta a Kyverum la verificación cancelada al activar el flujo manual y,
+  // si ya está aprobada, aplica la aprobación. 404; 409 title = sin_verificacion_kyverum | captura_manual_en_revision |
+  // aprobada_manual | tramite_inactivo | no_aplica; 502 kyverum_no_disponible.
+  syncKyverumValidation: (validationId: string): Promise<SincronizarKyverumResult> =>
+    request<SincronizarKyverumResult>(
+      `/api/v1/tramites/biometric-validations/${validationId}/sync-kyverum`,
       { method: 'POST' },
     ),
 

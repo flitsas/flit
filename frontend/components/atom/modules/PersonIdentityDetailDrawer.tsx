@@ -558,6 +558,14 @@ function ValidationAccordionItem({
               descripcion="Identifica esta validación en Verify. Úsalo para buscarla allá."
               value={v.kyverumVerificationId}
             />
+            {/* Bug #15020 — flujo manual: el id de la verificación de Kyverum que se canceló al activarlo (ya no se borra). */}
+            {v.provider === 'manual' && v.kyverumVerificationIdPrevious ? (
+              <CopiableIdStat
+                label="ID de Verify (cancelado)"
+                descripcion="Es la verificación de Kyverum que se canceló al activar el flujo manual."
+                value={v.kyverumVerificationIdPrevious}
+              />
+            ) : null}
             {/* Referencia que FLIT le envió a Kyverum al crear la validación (`externalRef`): el id del trámite. */}
             <CopiableIdStat
               label="Referencia en Verify"

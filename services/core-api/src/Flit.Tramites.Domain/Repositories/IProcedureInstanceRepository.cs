@@ -591,6 +591,15 @@ public interface IProcedureInstanceRepository
     Task<bool> TryPersistManualCaptureAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default);
 
     /// <summary>
+    /// Bug #15020 — vuelve a dejar PENDIENTE (<c>published_at = NULL</c>, <c>attempts = 0</c>) el evento <c>completed</c> que la
+    /// outbox ya tiene para la validación, para que el procesador lo despache otra vez (captura de firma, carta y encadenamiento
+    /// del FUR). <c>UPDATE</c> directo, dentro de la transacción ambiente si la hay. Devuelve <c>false</c> si no hay evento
+    /// <c>completed</c> para esa validación (el caso de uso publica uno nuevo).
+    /// </summary>
+    Task<bool> RequeueCompletedIdentityEventAsync(Guid validationId, DateTimeOffset now, CancellationToken ct = default) =>
+        Task.FromResult(false);
+
+    /// <summary>
     /// Recarga desde la BD los valores de una validación ya rastreada (tras un <c>UPDATE</c> atómico que no
     /// pasó por el change tracker), para que el caller vea el conteo actualizado antes de terminalizar/enriquecer.
     /// </summary>

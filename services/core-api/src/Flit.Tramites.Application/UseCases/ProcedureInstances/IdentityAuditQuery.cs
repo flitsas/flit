@@ -54,6 +54,7 @@ public static class IdentityAuditRevisor
         if (stage is not (IdentityValidationAuditStages.ManualActivado
             or IdentityValidationAuditStages.ManualAprobado
             or IdentityValidationAuditStages.ManualRechazado
+            or IdentityValidationAuditStages.KyverumRecuperado
             or IdentityValidationAuditStages.Send
             or IdentityValidationAuditStages.Resend))
             return null;
