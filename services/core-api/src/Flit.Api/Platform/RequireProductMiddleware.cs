@@ -34,6 +34,17 @@ public sealed partial class RequireProductMiddleware(RequestDelegate next, IOpti
 
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Épica #14791 (HU #14923) — DR. FLIT es de toda la suite: con un token de producto del hub (claim <c>product</c>,
+    /// que el servidor OIDC solo emite si la empresa tiene ese producto) no se exige Trámites. El JWT de siempre no
+    /// trae <c>product</c>: sigue siendo Trámites y sigue pasando por la verificación de abajo.
+    /// </summary>
+    internal static readonly PathString DrFlitPrefix = new("/api/v1/dr-flit");
+
+    internal static bool IsSuiteDrFlitRequest(HttpContext context) =>
+        context.Request.Path.StartsWithSegments(DrFlitPrefix, StringComparison.OrdinalIgnoreCase)
+        && context.User.HasClaim(c => c.Type == "product");
+
     public async Task InvokeAsync(HttpContext context)
     {
         var user = context.User;
@@ -41,6 +52,7 @@ public sealed partial class RequireProductMiddleware(RequestDelegate next, IOpti
         if (user.Identity?.IsAuthenticated != true
             || !path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase)
             || Array.Exists(PlatformPrefixes, p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase))
+            || IsSuiteDrFlitRequest(context)
             || RequestTenantResolver.IsSuperAdmin(user)
             || !RequestTenantResolver.TryResolveTenantId(user, out var tenantId))
         {
