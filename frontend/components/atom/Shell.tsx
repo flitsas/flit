@@ -18,10 +18,11 @@ import {
   TOKEN_STORAGE_KEY,
 } from "@/lib/auth/jwt";
 import { apiFetch } from "@/lib/api/client";
-import { getDrFlitUiVisibility } from "@/lib/api/admin-plataforma-dr-flit";
 import { fetchOtProfile } from "@/lib/api/admin-ot";
 import { SEGMENTO_ORGANISMO_PROPIO, extractTransitOfficeIdFromPath, resolveOtTransitOfficeId } from "@/components/admin/transit-offices/ot-nav";
-import { DrFlitAssistant, DR_FLIT_UI_ENABLED } from "@/components/dr-flit";
+import { useDrFlitVisibility } from "@flit/dr-flit/visibility";
+import { TramitesDrFlit } from "@/components/dr-flit/TramitesDrFlit";
+import { tramitesDrFlitHttp } from "@/lib/dr-flit-tramites/http";
 import { LoteDescargaTracker, LoteDescargaTrackerProvider } from "@/components/shared/LoteDescargaTracker";
 import { CargaDocumentosTracker, CargaDocumentosTrackerProvider } from "@/components/shared/CargaDocumentosTracker";
 import { canCargarDocumentosMasivo } from "@/lib/tramites/carga-documentos/permisos";
@@ -186,21 +187,10 @@ export function Shell({
   // Mismo criterio que el dock: sin filtro RBAC se ve todo; con filtro, solo si el módulo viene.
   const hasModule = (code: string) => (visibleModuleCodes ? visibleModuleCodes.includes(code) : true);
 
-  // HU #14772 — setting de plataforma (API). Env `NEXT_PUBLIC_DR_FLIT_UI_ENABLED=true` fuerza ON (local/emergencia).
-  const [drFlitUiFromApi, setDrFlitUiFromApi] = useState(false);
-  useEffect(() => {
-    if (!currentUser) return;
-    const controller = new AbortController();
-    void getDrFlitUiVisibility(controller.signal)
-      .then((v) => {
-        if (!controller.signal.aborted) setDrFlitUiFromApi(Boolean(v.uiEnabled));
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setDrFlitUiFromApi(false);
-      });
-    return () => controller.abort();
-  }, [currentUser]);
-  const showDrFlitUi = DR_FLIT_UI_ENABLED || drFlitUiFromApi;
+  // HU #14772 / Épica #14791 — interruptor por producto del servidor (`/dr-flit/ui?producto=tramites`) con el
+  // cliente propio de DR. FLIT (un 401 no cierra la sesión). `NEXT_PUBLIC_DR_FLIT_UI_ENABLED=true` fuerza ON.
+  const drFlitHttp = useMemo(() => tramitesDrFlitHttp(), []);
+  const showDrFlitUi = useDrFlitVisibility("tramites", drFlitHttp, { enabled: Boolean(currentUser) });
 
   return (
     // HU #13382 — seguimiento global del lote de descarga masiva: el provider envuelve todo para que
@@ -228,14 +218,14 @@ export function Shell({
             <>
               {/* DR. FLIT — HU #14770/#14772: API de plataforma o env de emergencia. */}
               {showDrFlitUi ? (
-                <DrFlitAssistant
-                  displayName={currentUser?.displayName ?? currentUser?.email ?? null}
+                <TramitesDrFlit
+                  // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
+                  // (no cae al correo); sin nombre, la persona lo escribe.
+                  displayName={currentUser?.displayName ?? null}
+                  email={currentUser?.email || null}
                   routeScope={`${pathname}|${activeModule}`}
                   historialPlacaEnabled={hasModule("historial-placa")}
                   canSearchValidaciones={hasModule("validaciones")}
-                  // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
-                  // (no cae al correo); sin nombre, la persona lo escribe.
-                  supportContact={{ name: currentUser?.displayName ?? null, email: currentUser?.email || null }}
                 />
               ) : null}
               {/* HU #13382 — aviso del lote arriba a la derecha del contenido: fuera de la barra de marca (#12237),

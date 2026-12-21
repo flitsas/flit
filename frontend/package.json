@@ -24,6 +24,7 @@
   "dependencies": {
     "@flit/auth": "workspace:*",
     "@flit/brand": "workspace:*",
+    "@flit/dr-flit": "workspace:*",
     "@flit/shell": "workspace:*",
     "@flit/ui": "workspace:*",
     "@mediapipe/tasks-vision": "1.2.2",
