@@ -87,7 +87,7 @@ export function contratoTeorico(
         { estado: 401, codigo: "pase_vencido", mensaje: "El pase venció o no es válido. Pida uno nuevo y reintente." },
         { estado: 404, codigo: "no_habilitado", mensaje: "El servicio no está habilitado para su compañía." },
         { estado: 409, codigo: "cupo_agotado", mensaje: "El cupo de este servicio se agotó." },
-        { estado: 502, codigo: "proveedor_no_responde", mensaje: "El proveedor no respondió. No descuenta cupo.", nota: "No descuenta cupo ni se cobra." },
+        { estado: 502, codigo: "proveedor_no_responde", mensaje: "El proveedor no respondió.", nota: "No descuenta cupo ni se cobra." },
       ],
     },
   };

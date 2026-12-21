@@ -122,7 +122,7 @@ export function GuiaServicioApi({
                     <div className="grid gap-3 md:grid-cols-2">
                       <TarjetaPaso n={1} titulo="Crea el cliente">
                         <p className="text-sm text-[color:var(--di-text-secondary)]">
-                          Con «+ Nuevo cliente de API» obtienes su identificador y su secreto. Guárdalos en el sistema que va a consultar.
+                          Con «Nuevo cliente de API» obtienes su identificador y su secreto. Guárdalos en el sistema que va a consultar.
                         </p>
                         <Codigo ajustar>{`identificador: int-xxxxxxxxxxxxxxx
 secreto:       se muestra una sola vez`}</Codigo>

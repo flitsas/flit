@@ -315,7 +315,7 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
               Sistemas que consultan con su propio identificador y secreto. Cada uno queda ligado a esta compañía.
             </p>
             <Button variant={creando ? "secondary" : "primary"} onClick={() => setCreando((v) => !v)} aria-expanded={creando}>
-              {creando ? "Cerrar" : "+ Nuevo cliente de API"}
+              {creando ? "Cerrar" : "Nuevo cliente de API"}
             </Button>
           </div>
 

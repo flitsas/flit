@@ -71,7 +71,7 @@ public static class GeneradorContrato
                 Error(401, CodigosErrorConsulta.PaseVencido, "El pase venció o no es válido. Pida uno nuevo y reintente."),
                 Error(404, CodigosErrorConsulta.NoHabilitado, "El servicio no está habilitado para su compañía."),
                 Error(409, CodigosErrorConsulta.CupoAgotado, "El cupo de este servicio se agotó."),
-                Error(502, CodigosErrorConsulta.ProveedorNoResponde, "El proveedor no respondió. No descuenta cupo.", "No descuenta cupo ni se cobra.")),
+                Error(502, CodigosErrorConsulta.ProveedorNoResponde, "El proveedor no respondió.", "No descuenta cupo ni se cobra.")),
         };
         return contrato.ToJsonString();
     }
