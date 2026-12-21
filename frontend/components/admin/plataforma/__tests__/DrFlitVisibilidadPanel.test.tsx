@@ -108,6 +108,19 @@ describe("DrFlitVisibilidadPanel — un interruptor por producto (HU #14925)", (
     await waitFor(() => expect(within(fila).queryByText("No se pudo guardar Flotas")).toBeNull());
   });
 
+  it("un PUT con otro error (500) deja el interruptor como estaba, avisa en la fila y no vuelve a pedir la lista", async () => {
+    servidor(() => [item("hub", false, 1), item("plataforma", false, 2)], () => new ApiError(500, "caída"));
+    render(<DrFlitVisibilidadPanel />);
+    await waitFor(() => screen.getByTestId("dr-flit-settings-ready"));
+
+    await userEvent.click(interruptor("Inicio (Hub)"));
+    const fila = screen.getByTestId("dr-flit-producto-plataforma");
+    await waitFor(() => expect(within(fila).getByText("No se pudo guardar Inicio (Hub)")).toBeInTheDocument());
+    expect(interruptor("Inicio (Hub)")).toHaveAttribute("aria-checked", "false");
+    expect(interruptor("Inicio (Hub)")).toBeEnabled();
+    expect(apiFetch.mock.calls.filter(([, init]) => !init?.method || init.method === "GET")).toHaveLength(1);
+  });
+
   it("mientras una fila guarda, las demás siguen usables", async () => {
     let soltar: (v: Item) => void = () => {};
     apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
