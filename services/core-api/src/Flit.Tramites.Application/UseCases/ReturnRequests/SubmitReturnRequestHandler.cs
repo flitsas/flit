@@ -33,6 +33,19 @@ public enum RuntCheckOutcome
     AlreadyRegistered,
     /// <summary>La consulta al RUNT falló (timeout / error de red). Se puede reintentar.</summary>
     Error,
+    /// <summary>Al expediente le faltan datos para consultar al RUNT. Reintentar no sirve: hay que completarlos.</summary>
+    IncompleteData,
+}
+
+/// <summary>Resultado del chequeo y, con <see cref="RuntCheckOutcome.IncompleteData"/>, qué dato falta.</summary>
+public sealed record RuntCheckResult(RuntCheckOutcome Outcome, string? MissingData = null)
+{
+    public static implicit operator RuntCheckResult(RuntCheckOutcome outcome) => new(outcome);
+
+    /// <summary>Mensaje para el usuario, igual al pedir y al aprobar.</summary>
+    public string IncompleteDataDetail =>
+        $"Para consultar el RUNT falta {MissingData ?? "información del trámite"}. "
+        + "No se puede devolver el estado hasta que se complete.";
 }
 
 /// <summary>
@@ -42,10 +55,16 @@ public enum RuntCheckOutcome
 /// </summary>
 public interface IRuntReturnRequestChecker
 {
-    Task<RuntCheckOutcome> CheckAsync(
+    Task<RuntCheckResult> CheckAsync(
         Flit.Tramites.Domain.Entities.ProcedureInstance instance,
         CancellationToken ct = default);
 }
+
+/// <summary>
+/// Envuelve el trabajo de base de datos en el ámbito (transacción + RLS) del tenant dueño del trámite.
+/// Puede ejecutar <paramref name="work"/> más de una vez (reintentos de la estrategia de ejecución).
+/// </summary>
+public delegate Task ReturnRequestDbScope(Func<Task> work, CancellationToken ct);
 
 /// <summary>
 /// «Pedir la devolución del estado» (HU #15121): el organismo de tránsito envía una solicitud
@@ -75,8 +94,13 @@ public sealed class SubmitReturnRequestHandler(
     public const string SolicitudYaExiste = "solicitud_devolucion_existente";
     public const string RuntYaConfirmado = "runt_ya_confirmado_en_envio";
     public const string ConsultaRuntFallida = "consulta_runt_fallida_en_envio";
+    /// <summary>Mismo código al pedir y al aprobar.</summary>
+    public const string RuntDatosIncompletos = "runt_datos_incompletos";
 
     public const string EventoTipo = "solicitud_operaciones_creada";
+
+    private const string SolicitudYaExisteDetalle =
+        "Ya existe una solicitud de devolución para este trámite. No se puede crear otra.";
 
     private static readonly HashSet<string> EstadosPermitidos =
         new(StringComparer.Ordinal)
@@ -85,20 +109,39 @@ public sealed class SubmitReturnRequestHandler(
             TramiteEstado.Asignado,
         };
 
+    public Task<(SubmitReturnRequestResult? Result, string? Error, string? ErrorDetail)> HandleAsync(
+        SubmitReturnRequestCommand command,
+        CancellationToken ct = default) =>
+        HandleAsync(command, static (work, _) => work(), ct);
+
+    /// <summary>
+    /// Variante con ámbito de base de datos: las lecturas y la escritura van dentro de
+    /// <paramref name="dbScope"/>; la consulta al RUNT (externa y lenta) queda FUERA, para no sostener
+    /// una transacción abierta ni repetirla en un reintento.
+    /// </summary>
     public async Task<(SubmitReturnRequestResult? Result, string? Error, string? ErrorDetail)> HandleAsync(
         SubmitReturnRequestCommand command,
+        ReturnRequestDbScope dbScope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(dbScope);
 
         // AC4 — observaciones obligatorias (fail-fast, sin IO)
         if (string.IsNullOrWhiteSpace(command.RequesterObservations))
             return (null, ObservacionesRequeridas,
                 "Las observaciones son obligatorias. Sin ellas no se envía la solicitud.");
 
-        // Leer el trámite
-        var instance = await instanceRepo.GetByIdAsync(command.ProcedureInstanceId, command.TenantId, ct)
-            .ConfigureAwait(false);
+        // Leer el trámite y la solicitud previa
+        ProcedureInstance? instance = null;
+        ProcedureReturnRequest? existing = null;
+        await dbScope(async () =>
+        {
+            instance = await instanceRepo.GetByIdAsync(command.ProcedureInstanceId, command.TenantId, ct)
+                .ConfigureAwait(false);
+            existing = await returnRepo.FindByProcedureInstanceIdAsync(command.ProcedureInstanceId, ct)
+                .ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
         if (instance is null)
             return (null, TramiteEstadoErrores.NoEncontrado, null);
 
@@ -108,15 +151,12 @@ public sealed class SubmitReturnRequestHandler(
                 $"El botón de devolución solo aplica a trámites en Aprobado o Asignado. El trámite está en '{instance.Status}'.");
 
         // Unicidad — una sola fila por trámite, para siempre (incluye rechazadas)
-        var existing = await returnRepo.FindByProcedureInstanceIdAsync(command.ProcedureInstanceId, ct)
-            .ConfigureAwait(false);
         if (existing is not null)
-            return (null, SolicitudYaExiste,
-                "Ya existe una solicitud de devolución para este trámite. No se puede crear otra.");
+            return (null, SolicitudYaExiste, SolicitudYaExisteDetalle);
 
         // AC1–AC3 — consulta RUNT síncrona
-        var runtOutcome = await runtChecker.CheckAsync(instance, ct).ConfigureAwait(false);
-        switch (runtOutcome)
+        var runt = await runtChecker.CheckAsync(instance, ct).ConfigureAwait(false);
+        switch (runt.Outcome)
         {
             case RuntCheckOutcome.AlreadyRegistered:
                 return (null, RuntYaConfirmado,
@@ -124,6 +164,8 @@ public sealed class SubmitReturnRequestHandler(
             case RuntCheckOutcome.Error:
                 return (null, ConsultaRuntFallida,
                     "No pudimos consultar el RUNT. Inténtalo de nuevo.");
+            case RuntCheckOutcome.IncompleteData:
+                return (null, RuntDatosIncompletos, runt.IncompleteDataDetail);
         }
 
         // AC1 — crear la solicitud pendiente (el estado del trámite NO cambia aquí)
@@ -179,7 +221,16 @@ public sealed class SubmitReturnRequestHandler(
             SubmitReturnRequestLog.NotifyFailed(logger, request.Id, ex);
         }
 
-        await returnRepo.SaveChangesAsync(ct).ConfigureAwait(false);
+        // Lo anterior solo registra cambios en memoria: un reintento repite el guardado, no las altas.
+        try
+        {
+            await dbScope(() => returnRepo.SaveChangesAsync(ct), ct).ConfigureAwait(false);
+        }
+        catch (ReturnRequestAlreadyExistsException)
+        {
+            // Doble envío o dos usuarios a la vez: otro guardó primero entre la lectura y este guardado.
+            return (null, SolicitudYaExiste, SolicitudYaExisteDetalle);
+        }
 
         return (new SubmitReturnRequestResult(
             request.Id,

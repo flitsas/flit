@@ -168,6 +168,41 @@ public sealed class SubmitReturnRequestHandlerTests
         _returnRepo.DidNotReceive().Add(Arg.Any<ProcedureReturnRequest>());
     }
 
+    [Fact]
+    public async Task DatosIncompletos_NoPideReintentar_DiceQueFalta_SinCrearFila()
+    {
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = Aprobado(instanceId, tenantId);
+        _instanceRepo.GetByIdAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _runtChecker.CheckAsync(instance, Arg.Any<CancellationToken>())
+            .Returns(new RuntCheckResult(RuntCheckOutcome.IncompleteData, "el documento del vendedor"));
+
+        var (result, error, detail) = await Handler().HandleAsync(ValidCommand(instanceId, tenantId), CancellationToken.None);
+
+        error.Should().Be(SubmitReturnRequestHandler.RuntDatosIncompletos);
+        detail.Should().Contain("el documento del vendedor").And.NotContain("de nuevo");
+        result.Should().BeNull();
+        _returnRepo.DidNotReceive().Add(Arg.Any<ProcedureReturnRequest>());
+    }
+
+    [Fact]
+    public async Task OtroGuardoPrimero_DevuelveSolicitudExistente()
+    {
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = Aprobado(instanceId, tenantId);
+        _instanceRepo.GetByIdAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _runtChecker.CheckAsync(instance, Arg.Any<CancellationToken>()).Returns(RuntCheckOutcome.NotRegistered);
+        _returnRepo.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new ReturnRequestAlreadyExistsException()));
+
+        var (result, error, _) = await Handler().HandleAsync(ValidCommand(instanceId, tenantId), CancellationToken.None);
+
+        error.Should().Be(SubmitReturnRequestHandler.SolicitudYaExiste);
+        result.Should().BeNull();
+    }
+
     // ── AC4 — Sin observaciones ───────────────────────────────────────────────────
 
     [Fact]

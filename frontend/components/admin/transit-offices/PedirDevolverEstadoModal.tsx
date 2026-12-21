@@ -7,6 +7,7 @@
  * El backend comprueba el RUNT en el momento del envío:
  *  - Trámite ya confirmado → no se puede cambiar (bloqueante, no reintentar).
  *  - Fallo técnico RUNT → se puede reintentar.
+ *  - Otro rechazo del servidor → se muestra su motivo.
  */
 import { useEffect, useId, useState } from "react";
 import { Modal } from "@/components/atom/Modal";
@@ -47,6 +48,24 @@ function esRuntYaRegistrado(err: unknown): boolean {
   return title === "runt_ya_confirmado_en_envio" || err.message.includes("ya está confirmado en el RUNT");
 }
 
+const MENSAJE_RUNT_FALLIDO = "No pudimos consultar el RUNT. Inténtalo de nuevo.";
+const MENSAJE_ENVIO_FALLIDO = "No pudimos enviar la solicitud. Inténtalo de nuevo.";
+
+/**
+ * Mensaje de un error reintentable. El del RUNT es solo para cuando la consulta RUNT falló
+ * (503 `consulta_runt_fallida_en_envio`); un error de negocio (409/422) muestra el `detail` del
+ * servidor y el resto, un texto genérico.
+ */
+function mensajeDeError(err: unknown): string {
+  if (!(err instanceof ApiError)) return MENSAJE_ENVIO_FALLIDO;
+  const body = (err.body ?? null) as { title?: unknown; detail?: unknown } | null;
+  if (err.status === 503 && body?.title === "consulta_runt_fallida_en_envio") {
+    return MENSAJE_RUNT_FALLIDO;
+  }
+  const detail = typeof body?.detail === "string" ? body.detail.trim() : "";
+  return (err.status === 409 || err.status === 422) && detail ? detail : MENSAJE_ENVIO_FALLIDO;
+}
+
 export function PedirDevolverEstadoModal({
   open,
   onClose,
@@ -84,7 +103,6 @@ export function PedirDevolverEstadoModal({
         procedure.id,
         observaciones.trim(),
         scope,
-        procedure.clientTenantId,
       );
       onSuccess(res.gestorNombre ?? null);
       onClose();
@@ -93,10 +111,7 @@ export function PedirDevolverEstadoModal({
         setRuntBloqueante(true);
         setError("Este trámite ya está confirmado en el RUNT. El estado no se puede cambiar.");
       } else {
-        // Fallo técnico del RUNT u otro error de red: se puede reintentar.
-        setError(
-          "No pudimos consultar el RUNT. Inténtalo de nuevo.",
-        );
+        setError(mensajeDeError(err));
       }
     } finally {
       setBusy(false);

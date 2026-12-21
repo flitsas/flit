@@ -8,27 +8,24 @@ using Microsoft.Extensions.Logging;
 namespace Flit.Infrastructure.Runt;
 
 /// <summary>
-/// HU #15121 — comprueba si el trámite ya está registrado en el RUNT en el momento de enviar
-/// la solicitud de devolución (consulta síncrona al proveedor real).
+/// HU #15121 — comprueba, al enviar la solicitud de devolución, si el TRÁMITE ya está aprobado en el RUNT.
 ///
 /// <para>
-/// La consulta es la misma que usa Confirmación RUNT (<see cref="RuntConfirmationRunner.QueryPlan"/>):
-/// matrícula por VIN; si no hay VIN, placa con el documento real del propietario o del comprador.
-/// No se inventa un documento.
+/// Que el RUNT devuelva el vehículo no dice nada: un VIN precargado existe sin ninguna aprobación, y en
+/// traspaso u otros el vehículo existe siempre. «Aprobado» es lo mismo que en Confirmación RUNT: se usa su
+/// plan de consulta (<see cref="RuntConfirmationRunner.QueryPlan"/>), su motor
+/// (<see cref="RuntConfirmationEvaluator"/>, con fecha de corte = radicación) y su desempate por placa.
 /// </para>
 ///
-/// <para>
-/// Estrategia:
-/// <list type="number">
-/// <item>Si <c>RuntConfirmedAt != null</c> → ya confirmado por la corrida
-/// → <see cref="RuntCheckOutcome.AlreadyRegistered"/> sin llamar al proveedor.</item>
-/// <item>Sin VIN y sin placa → <see cref="RuntCheckOutcome.NotRegistered"/>.</item>
-/// <item>Consulta real al proveedor de <c>RuntConfirmationSettings</c>:
-/// <c>Found</c> → <see cref="RuntCheckOutcome.AlreadyRegistered"/>;
-/// <c>NotFound</c> → <see cref="RuntCheckOutcome.NotRegistered"/>;
-/// <c>Error</c> → <see cref="RuntCheckOutcome.Error"/>.</item>
+/// <list type="table">
+/// <item><term>Confirmed</term><description><see cref="RuntCheckOutcome.AlreadyRegistered"/>: se bloquea.</description></item>
+/// <item><term>Pending, Discrepancy (rechazado por el RUNT)</term><description><see cref="RuntCheckOutcome.NotRegistered"/>: no hay aprobación.</description></item>
+/// <item><term>Unverifiable (historial oculto, tipo sin equivalente RUNT)</term><description><see cref="RuntCheckOutcome.NotRegistered"/>: no hay aprobación demostrable y la decide el super admin.</description></item>
+/// <item><term>Error</term><description><see cref="RuntCheckOutcome.Error"/>: se puede reintentar.</description></item>
+/// <item><term>Expediente sin los datos que exige el plan de consulta</term><description><see cref="RuntCheckOutcome.IncompleteData"/>.</description></item>
 /// </list>
-/// </para>
+///
+/// <para>No guarda intentos ni crudos ni toca las columnas <c>runt_*</c>: es una comprobación, no una corrida.</para>
 /// </summary>
 internal sealed class RuntReturnRequestChecker(
     IRuntVehicleRawClient client,
@@ -36,7 +33,7 @@ internal sealed class RuntReturnRequestChecker(
     IRuntConfirmationStore confirmationStore,
     ILogger<RuntReturnRequestChecker> logger) : IRuntReturnRequestChecker
 {
-    public async Task<RuntCheckOutcome> CheckAsync(ProcedureInstance instance, CancellationToken ct = default)
+    public async Task<RuntCheckResult> CheckAsync(ProcedureInstance instance, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instance);
 
@@ -49,8 +46,8 @@ internal sealed class RuntReturnRequestChecker(
 
         // Validación local. Solo actúa si FLIT_RUNT_DEVOLUCION_SIMULAR nombra el radicado.
         // Formato: FT1-0000332:no,FT1-0002215:si
-        // si = el proveedor devolvió el vehículo (no se puede pedir). no = no está (sí se puede pedir).
-        // El tipo de trámite no cambia el veredicto: matrícula, traspaso u otros usan el mismo Found/NotFound.
+        // si = ya aprobado en el RUNT (no se puede pedir). no = sin aprobación (sí se puede pedir).
+        // La simulación fuerza el resultado sin mirar el tipo de trámite ni las solicitudes del RUNT.
         var simulated = SimulatedOutcome(instance.ReferenceNumber);
         if (simulated is { } forced)
         {
@@ -58,51 +55,115 @@ internal sealed class RuntReturnRequestChecker(
             return forced;
         }
 
-        var query = BuildRealQuery(candidate, instance);
-        if (query is null)
+        if (candidate is null)
+            return RuntCheckOutcome.Error;
+
+        // Tipo sin trámite equivalente en el RUNT: el veredicto es No verificable diga lo que diga el
+        // proveedor, así que no se paga la consulta.
+        if (RuntProcedureEquivalence.Find(candidate.ProcedureTypeCode) is null)
+            return Verdict(instance.Id, RuntConfirmationVerdict.Unverifiable);
+
+        var plan = RuntConfirmationRunner.QueryPlan.For(candidate);
+        if (plan.Unverifiable is not null)
         {
-            var plate = (candidate?.Plate ?? instance.Plate)?.Trim();
-            var vin = (candidate?.Vin ?? instance.Vin)?.Trim();
-            if (string.IsNullOrEmpty(plate) && string.IsNullOrEmpty(vin))
+            if (string.IsNullOrWhiteSpace(candidate.Plate) && string.IsNullOrWhiteSpace(candidate.Vin))
                 return RuntCheckOutcome.NotRegistered;
 
             RuntReturnCheckerLog.MissingIdentity(logger, instance.Id);
-            return RuntCheckOutcome.Error;
+            return new RuntCheckResult(RuntCheckOutcome.IncompleteData, MissingData(candidate));
         }
 
-        string providerKey;
         try
         {
             var settings = await settingsRepo.GetAsync(ct).ConfigureAwait(false);
-            providerKey = settings.ProviderKey ?? RuntConfirmationProviderKeys.Kyverum;
+            var verdict = await EvaluateAsync(
+                candidate, plan, settings.ProviderKey ?? RuntConfirmationProviderKeys.Kyverum, ct).ConfigureAwait(false);
+            return Verdict(instance.Id, verdict);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            RuntReturnCheckerLog.SettingsFailed(logger, instance.Id, ex);
+            // Solo el tipo de la excepción: el mensaje del proveedor puede traer documentos.
+            RuntReturnCheckerLog.ConsultFailed(logger, instance.Id, ex.GetType().Name);
             return RuntCheckOutcome.Error;
         }
+    }
 
-        RuntReturnCheckerLog.Consulting(logger, instance.Id, providerKey, query.SubjectKey, query.Vin is not null ? "vin" : "placa");
+    /// <summary>Nombra lo que <see cref="RuntConfirmationRunner.QueryPlan"/> exige y el expediente no tiene.</summary>
+    private static string MissingData(RuntConfirmationCandidate candidate)
+    {
+        if (candidate.Family == ProcedureFamily.Matriculas)
+            return "el VIN, o la placa con el documento del propietario";
 
-        RuntRawQueryResult result;
-        try
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(candidate.Plate))
+            missing.Add("la placa");
+
+        if (candidate.Family == ProcedureFamily.Traspaso)
         {
-            result = await client.ConsultAsync(providerKey, query with { TenantId = instance.TenantId }, ct)
-                .ConfigureAwait(false);
+            if (candidate.Seller is null)
+                missing.Add("el documento del vendedor");
+            if (candidate.Buyer is null)
+                missing.Add("el documento del comprador");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        else if ((candidate.Owner ?? candidate.Buyer ?? candidate.Seller) is null)
         {
-            RuntReturnCheckerLog.ConsultFailed(logger, instance.Id, query.SubjectKey, ex);
-            return RuntCheckOutcome.Error;
+            missing.Add("el documento del propietario");
         }
 
-        if (result.Outcome is not RuntRawOutcome.Found and not RuntRawOutcome.NotFound)
-            RuntReturnCheckerLog.ProviderError(logger, instance.Id, query.SubjectKey, result.Message);
+        return string.Join(" y ", missing);
+    }
 
-        return result.Outcome switch
+    /// <summary>Mismas consultas, en el mismo orden, que <see cref="RuntConfirmationRunner"/> para un trámite.</summary>
+    private async Task<RuntConfirmationVerdict> EvaluateAsync(
+        RuntConfirmationCandidate candidate, RuntConfirmationRunner.QueryPlan plan, string providerKey, CancellationToken ct)
+    {
+        Task<RuntRawQueryResult> Consult(RuntRawQuery query)
         {
-            RuntRawOutcome.Found => RuntCheckOutcome.AlreadyRegistered,
-            RuntRawOutcome.NotFound => RuntCheckOutcome.NotRegistered,
+            RuntReturnCheckerLog.Consulting(logger, candidate.InstanceId, providerKey, query.Vin is not null ? "vin" : "placa");
+            return client.ConsultAsync(providerKey, query with { TenantId = candidate.TenantId }, ct);
+        }
+
+        // Un «no encontrado» sin cuerpo es un dato para el motor, no una ausencia.
+        string? Json(RuntRawQueryResult result) =>
+            result.RawJson ?? (result.Outcome == RuntRawOutcome.NotFound
+                ? RuntVehicleSnapshotParser.NotFoundPayload(providerKey, null, result.Message)
+                : null);
+
+        // Traspaso: en secuencia y vendedor primero (el proveedor colapsa consultas simultáneas de una placa).
+        var seller = plan.Seller is null ? null : await Consult(plan.Seller).ConfigureAwait(false);
+        var primary = await Consult(plan.Primary!).ConfigureAwait(false);
+
+        if (primary.Outcome == RuntRawOutcome.Error || seller?.Outcome == RuntRawOutcome.Error
+            || (seller is not null && RuntConfirmationRunner.ProviderCollapsed(plan, primary, seller)))
+            return RuntConfirmationVerdict.Error;
+
+        var baseline = await confirmationStore
+            .GetBaselinePayloadJsonAsync(candidate.InstanceId, candidate.CutoffAt, ct).ConfigureAwait(false);
+        var sellerJson = seller is null ? null : Json(seller);
+        var decision = RuntConfirmationEvaluator.Evaluate(candidate, Json(primary), sellerJson, baseline);
+
+        // Desempate de matrícula: el historial no sirvió pero el RUNT ya reporta placa.
+        if (decision.TiebreakPlate is { } plate && (candidate.Buyer ?? candidate.Owner) is { } owner)
+        {
+            var tiebreak = await Consult(RuntRawQuery.ByPlate(plate, owner)).ConfigureAwait(false);
+            if (tiebreak.Outcome == RuntRawOutcome.Error)
+                return RuntConfirmationVerdict.Error;
+
+            decision = RuntConfirmationEvaluator.Evaluate(candidate, Json(primary), sellerJson, baseline, Json(tiebreak));
+        }
+
+        return decision.Verdict;
+    }
+
+    private RuntCheckOutcome Verdict(Guid instanceId, RuntConfirmationVerdict verdict)
+    {
+        RuntReturnCheckerLog.Verdict(logger, instanceId, verdict);
+        return verdict switch
+        {
+            RuntConfirmationVerdict.Confirmed => RuntCheckOutcome.AlreadyRegistered,
+            RuntConfirmationVerdict.Pending
+                or RuntConfirmationVerdict.Discrepancy
+                or RuntConfirmationVerdict.Unverifiable => RuntCheckOutcome.NotRegistered,
             _ => RuntCheckOutcome.Error,
         };
     }
@@ -134,41 +195,6 @@ internal sealed class RuntReturnRequestChecker(
 
         return null;
     }
-
-    /// <summary>
-    /// Misma prioridad que <c>RuntConfirmationRunner.QueryPlan.For</c>: el VIN de la matrícula,
-    /// y si no la placa con el documento real del expediente.
-    /// </summary>
-    private static RuntRawQuery? BuildRealQuery(RuntConfirmationCandidate? candidate, ProcedureInstance instance)
-    {
-        var vin = (candidate?.Vin ?? instance.Vin)?.Trim().ToUpperInvariant();
-        var plate = (candidate?.Plate ?? instance.Plate)?.Trim().ToUpperInvariant();
-        var family = candidate?.Family ?? ProcedureFamily.Otros;
-
-        if (family == ProcedureFamily.Matriculas)
-        {
-            if (!string.IsNullOrEmpty(vin))
-                return RuntRawQuery.ByVin(vin);
-            if (!string.IsNullOrEmpty(plate) && (candidate?.Buyer ?? candidate?.Owner) is { } matriculaDoc)
-                return RuntRawQuery.ByPlate(plate, matriculaDoc);
-            return null;
-        }
-
-        if (family == ProcedureFamily.Traspaso)
-        {
-            if (!string.IsNullOrEmpty(plate) && (candidate?.Buyer ?? candidate?.Seller) is { } traspasoDoc)
-                return RuntRawQuery.ByPlate(plate, traspasoDoc);
-            if (!string.IsNullOrEmpty(vin))
-                return RuntRawQuery.ByVin(vin);
-            return null;
-        }
-
-        if (!string.IsNullOrEmpty(plate) && (candidate?.Owner ?? candidate?.Buyer ?? candidate?.Seller) is { } owner)
-            return RuntRawQuery.ByPlate(plate, owner);
-        if (!string.IsNullOrEmpty(vin))
-            return RuntRawQuery.ByVin(vin);
-        return null;
-    }
 }
 
 internal static partial class RuntReturnCheckerLog
@@ -178,22 +204,18 @@ internal static partial class RuntReturnCheckerLog
     public static partial void Simulated(ILogger logger, string reference, string outcome);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "RuntReturnRequestChecker: consultando RUNT real para el trámite {InstanceId} con {Provider} por {Kind} {Subject}.")]
-    public static partial void Consulting(ILogger logger, Guid instanceId, string provider, string subject, string kind);
+        Message = "RuntReturnRequestChecker: consultando RUNT para el trámite {InstanceId} con {Provider} por {Kind}.")]
+    public static partial void Consulting(ILogger logger, Guid instanceId, string provider, string kind);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "RuntReturnRequestChecker: trámite {InstanceId}, veredicto {Verdict}.")]
+    public static partial void Verdict(ILogger logger, Guid instanceId, RuntConfirmationVerdict verdict);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "RuntReturnRequestChecker: el trámite {InstanceId} tiene placa o VIN, pero no el documento real para consultar al RUNT.")]
+        Message = "RuntReturnRequestChecker: el trámite {InstanceId} tiene placa o VIN, pero no los documentos para consultar al RUNT.")]
     public static partial void MissingIdentity(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "RuntReturnRequestChecker: no se pudo leer la configuración RUNT para el trámite {InstanceId}. Se trata como error.")]
-    public static partial void SettingsFailed(ILogger logger, Guid instanceId, Exception ex);
-
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "RuntReturnRequestChecker: consulta RUNT fallida para trámite {InstanceId} / {Subject}.")]
-    public static partial void ConsultFailed(ILogger logger, Guid instanceId, string subject, Exception ex);
-
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "RuntReturnRequestChecker: el proveedor respondió error para el trámite {InstanceId} / {Subject}. {Detail}")]
-    public static partial void ProviderError(ILogger logger, Guid instanceId, string subject, string? detail);
+        Message = "RuntReturnRequestChecker: no se pudo comprobar el trámite {InstanceId} en el RUNT ({ExceptionType}).")]
+    public static partial void ConsultFailed(ILogger logger, Guid instanceId, string exceptionType);
 }

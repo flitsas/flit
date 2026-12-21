@@ -42,6 +42,11 @@ public sealed record DecideReturnRequestResult(
 /// </para>
 ///
 /// <para>
+/// Antes de aprobar se vuelve a comprobar el RUNT (misma regla que al enviar): si el trámite ya está
+/// confirmado, o la consulta falla, no se guarda nada y la solicitud sigue pendiente.
+/// </para>
+///
+/// <para>
 /// <b>Rechazar</b> → estado y placa iguales. La fila queda <c>rechazada</c>. No se puede crear
 /// otra solicitud en ese trámite.
 /// </para>
@@ -55,12 +60,15 @@ public sealed class DecideReturnRequestHandler(
     IProcedureInstanceRepository instanceRepo,
     IProcedureReturnRequestRepository returnRepo,
     ITramiteTransitionRecorder transitionRecorder,
-    ITramiteLifecycleService lifecycleService)
+    ITramiteLifecycleService lifecycleService,
+    IRuntReturnRequestChecker runtChecker)
 {
     public const string ObservacionesRequeridas = "observaciones_decision_requeridas";
     public const string SolicitudNoEncontrada = "solicitud_devolucion_no_encontrada";
     public const string SolicitudNoEsPendiente = "solicitud_devolucion_no_pendiente";
     public const string DecisionInvalida = "decision_invalida";
+    public const string RuntYaConfirmado = "runt_ya_confirmado_en_decision";
+    public const string ConsultaRuntFallida = "consulta_runt_fallida_en_decision";
 
     public const string EventoTipo_Aprobada = "solicitud_superadmin_aprobada";
     public const string EventoTipo_Rechazada = "solicitud_superadmin_rechazada";
@@ -97,10 +105,41 @@ public sealed class DecideReturnRequestHandler(
             return (null, SolicitudNoEsPendiente,
                 $"La solicitud de devolución ya fue decidida (estado: '{request.Status}').");
 
-        var now = DateTimeOffset.UtcNow;
         var approving = string.Equals(decisionNorm, ReturnRequestDecision.Aprobar, StringComparison.Ordinal);
 
+        if (approving)
+        {
+            // El trámite cambió de estado desde que se creó la solicitud (raro, pero defensivo)
+            if (instance.Status is not TramiteEstado.Aprobado and not TramiteEstado.Asignado)
+                return (null, "estado_tramite_incompatible",
+                    $"El trámite ya no está en '{request.OriginState}'. El estado actual es '{instance.Status}'.");
+
+            // El RUNT pudo confirmarlo entre la solicitud y la decisión. Va ANTES de cualquier cambio.
+            var runt = await runtChecker.CheckAsync(instance, ct).ConfigureAwait(false);
+            switch (runt.Outcome)
+            {
+                case RuntCheckOutcome.AlreadyRegistered:
+                    return (null, RuntYaConfirmado,
+                        "Este trámite ya está confirmado en el RUNT. El estado no se puede cambiar.");
+                case RuntCheckOutcome.Error:
+                    return (null, ConsultaRuntFallida,
+                        "No pudimos consultar el RUNT. Inténtalo de nuevo.");
+                case RuntCheckOutcome.IncompleteData:
+                    return (null, SubmitReturnRequestHandler.RuntDatosIncompletos, runt.IncompleteDataDetail);
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+
         string? newTramiteStatus = null;
+
+        // La decisión se registra ANTES de tocar el trámite, sin guardar: todo lo que sigue va en una
+        // sola confirmación (la del final, o la de la transición en Asignado). Si no se confirma, no queda nada.
+        request.Status = approving ? ProcedureReturnRequestStatus.Aprobada : ProcedureReturnRequestStatus.Rechazada;
+        request.DecisionObservations = command.DecisionObservations?.Trim();
+        request.DecidedByName = (command.DecidedByName ?? string.Empty).Trim();
+        request.DecidedAt = now;
+        returnRepo.Update(request);
 
         if (approving)
         {
@@ -144,25 +183,13 @@ public sealed class DecideReturnRequestHandler(
                 newTramiteStatus = TramiteEstado.Entregado;
             }
             // AC2 — Asignado → Preasignacion (libera la placa usando el mecanismo existente del lifecycle service)
-            else if (string.Equals(instance.Status, TramiteEstado.Asignado, StringComparison.Ordinal))
+            else
             {
-                var outcome = await lifecycleService.TransitionAsync(new TramiteTransitionCommand(
-                    instance.Id,
-                    command.TenantId,
-                    TramiteEstado.Preasignacion,
-                    FrasePaso(TramiteEstado.Preasignacion),
-                    command.DecidedByUserId,
-                    Actor: TramiteActor.Ot), ct).ConfigureAwait(false);
-
-                if (!outcome.Success)
-                    return (null, outcome.ErrorCode ?? "lifecycle_error",
-                        outcome.ErrorDetail ?? "No se pudo realizar la transición de estado.");
-
-                // La transición cambia el estado. La placa sigue en el trámite y en el inventario
-                // hasta que se suelta aquí: vuelve a disponible y desaparece de la fila.
-                var liberada = outcome.Instance ?? instance;
-                liberada.Plate = null;
-                liberada.PlateAssignedAt = null;
+                // La placa vuelve a disponible y desaparece del trámite. Se prepara ANTES de la transición,
+                // porque TransitionAsync confirma en un único SaveChanges: un segundo guardado posterior
+                // chocaría con el row_version que el trigger ya subió y dejaría la devolución a medias.
+                instance.Plate = null;
+                instance.PlateAssignedAt = null;
                 await instanceRepo.ReleasePlateReservationAsync(instance.Id, now, ct).ConfigureAwait(false);
 
                 await instanceRepo.AddEventAsync(new ProcedureInstanceEvent
@@ -183,13 +210,20 @@ public sealed class DecideReturnRequestHandler(
                     CreatedBy = command.DecidedByUserId,
                 }, ct).ConfigureAwait(false);
 
+                var outcome = await lifecycleService.TransitionAsync(new TramiteTransitionCommand(
+                    instance.Id,
+                    command.TenantId,
+                    TramiteEstado.Preasignacion,
+                    FrasePaso(TramiteEstado.Preasignacion),
+                    command.DecidedByUserId,
+                    Actor: TramiteActor.Ot), ct).ConfigureAwait(false);
+
+                // Sin confirmación, lo preparado arriba se descarta con la petición.
+                if (!outcome.Success)
+                    return (null, outcome.ErrorCode ?? "lifecycle_error",
+                        outcome.ErrorDetail ?? "No se pudo realizar la transición de estado.");
+
                 newTramiteStatus = TramiteEstado.Preasignacion;
-            }
-            else
-            {
-                // El trámite cambió de estado desde que se creó la solicitud (raro, pero defensivo)
-                return (null, "estado_tramite_incompatible",
-                    $"El trámite ya no está en '{request.OriginState}'. El estado actual es '{instance.Status}'.");
             }
         }
         else
@@ -212,13 +246,7 @@ public sealed class DecideReturnRequestHandler(
             }, ct).ConfigureAwait(false);
         }
 
-        // Actualizar la solicitud
-        request.Status = approving ? ProcedureReturnRequestStatus.Aprobada : ProcedureReturnRequestStatus.Rechazada;
-        request.DecisionObservations = command.DecisionObservations?.Trim();
-        request.DecidedByName = (command.DecidedByName ?? string.Empty).Trim();
-        request.DecidedAt = now;
-        returnRepo.Update(request);
-
+        // En Asignado ya confirmó la transición y aquí no queda nada pendiente.
         await returnRepo.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return (new DecideReturnRequestResult(
