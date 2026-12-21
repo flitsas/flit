@@ -17,6 +17,23 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => busqueda,
 }));
 
+// Épica #14791 (HU #14926): DR. FLIT en el overlay. El componente real (del paquete) aún no existe: se reemplaza por una
+// marca que expone la identidad que recibiría; signOut se espía para probar «Salir».
+const signOut = vi.fn();
+vi.mock("@flit/auth/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flit/auth/client")>()),
+  signOut: () => signOut(),
+}));
+vi.mock("@/components/DrFlitMount", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/DrFlitMount")>();
+  return {
+    ...real,
+    DrFlitMount: ({ user }: { user: Parameters<typeof real.identidadDrFlit>[0] }) => (
+      <div data-testid="dr-flit-montaje" data-identidad={JSON.stringify(real.identidadDrFlit(user))} />
+    ),
+  };
+});
+
 const usuario = { email: "ana@empresa-prueba.co", tenantName: "Nombre del token", permissions: [], roles: [], isSuperAdmin: false };
 
 const PERMISOS_GESTOR = [
@@ -448,5 +465,63 @@ describe("Campana de avisos", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /^Avisos/ })).toBeNull();
+  });
+});
+
+describe("DR. FLIT en el overlay (Épica #14791, HU #14926)", () => {
+  const conCompania = { ...usuario, tenantId: "00000000-0000-7000-8000-0000000000e1" };
+  const montarCon = () =>
+    render(
+      <ImpuestosShell user={conCompania} tramitesUrl="https://tramites.prueba">
+        <p>pantalla base</p>
+      </ImpuestosShell>,
+    );
+  beforeEach(() => signOut.mockReset());
+
+  it("con la sesión abierta lo monta fuera del scroll, con producto impuestos y rol y compañía de la sesión", async () => {
+    vi.stubGlobal("fetch", api(sesion("admin")));
+    montarCon();
+
+    const montaje = await screen.findByTestId("dr-flit-montaje");
+    expect(screen.getByRole("main")).toContainElement(montaje);
+    expect(montaje.closest("[data-shell-scroll]")).toBeNull();
+    expect(JSON.parse(montaje.getAttribute("data-identidad")!)).toEqual({
+      product: "impuestos",
+      role: "gestor",
+      tenantId: "00000000-0000-7000-8000-0000000000e1",
+      tenantName: "Transportes Prueba SAS",
+      displayName: null,
+      email: "ana@empresa-prueba.co",
+    });
+  });
+
+  it("el Super Admin de la sesión va sin compañía", async () => {
+    vi.stubGlobal("fetch", api(sesion("superadmin")));
+    montarCon();
+
+    const montaje = await screen.findByTestId("dr-flit-montaje");
+    expect(JSON.parse(montaje.getAttribute("data-identidad")!)).toMatchObject({ role: "superadmin", tenantId: null, tenantName: null });
+  });
+
+  it("mientras carga la sesión, o si falla, no lo monta", async () => {
+    let soltar: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (soltar = r))));
+    montarCon();
+    expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
+
+    soltar(new Response("x", { status: 500 }));
+    await screen.findByText("No se pudo abrir Impuestos");
+    expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
+  });
+
+  it("Salir de la plataforma es un botón que cierra la sesión por /auth/logout (borrando antes la conversación)", async () => {
+    vi.stubGlobal("fetch", api(sesion("gestor")));
+    montarCon();
+    await screen.findByTestId("dr-flit-montaje");
+
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Menú de usuario" }));
+    expect(screen.queryByRole("link", { name: "Salir de la plataforma" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salir de la plataforma" }));
+    expect(signOut).toHaveBeenCalledTimes(1);
   });
 });

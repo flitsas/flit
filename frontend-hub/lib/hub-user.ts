@@ -6,7 +6,9 @@ import type { HubUser } from "@/components/HubShell";
 export function toHubUser(user: SessionUser): HubUser {
   return {
     email: user.email,
+    tenantId: user.tenant.id,
     tenantName: user.tenant.name,
+    entityType: user.tenant.entityType,
     permissions: user.permissions,
     roles: user.roles.map((r) => r.code),
     isSuperAdmin: user.isSuperAdmin,

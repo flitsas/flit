@@ -14,6 +14,7 @@
   "dependencies": {
     "@flit/auth": "workspace:*",
     "@flit/brand": "workspace:*",
+    "@flit/dr-flit": "workspace:*",
     "@flit/shell": "workspace:*",
     "@flit/ui": "workspace:*",
     "lucide-react": "^1.20.0",

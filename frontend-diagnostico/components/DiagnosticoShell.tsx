@@ -6,6 +6,7 @@ import { iconoComo } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
+import { DrFlitMount, cerrarSesionConDrFlit } from "@/components/DrFlitMount";
 import { rutaKit } from "@flit/ui/iconos-mapas";
 import { CampanaDiagnostico } from "@/components/dx/campana/CampanaDiagnostico";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -17,6 +18,8 @@ export interface UsuarioShell extends ShellUser {
   permissions: string[];
   roles: string[];
   isSuperAdmin: boolean;
+  tenantId?: string | null;
+  entityType?: string | null;
 }
 
 export interface EstadoSesion {
@@ -229,6 +232,9 @@ export function DiagnosticoShell({ user, tramitesUrl, children }: { user: Usuari
         // HU #14583 (spec-ui §9): solo Diagnóstico reparte el dock mitad y mitad; los demás productos no pasan el prop.
         dockDistribucion="equilibrada"
         headerActions={estado.sesion ? <CampanaDiagnostico /> : undefined}
+        onLogout={cerrarSesionConDrFlit}
+        // DR. FLIT (Épica #14791): solo con la sesión del producto abierta, como la campana.
+        overlay={estado.sesion ? <DrFlitMount user={usuario} /> : undefined}
       >
         <div className="flex min-h-full flex-col gap-4 px-4 pt-6 text-flit-primary md:px-6">{contenido}</div>
       </SuiteShell>

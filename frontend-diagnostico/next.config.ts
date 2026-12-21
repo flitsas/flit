@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return CLAVES_DEL_LISTADO.map((clave) => ({ source: "/", has: [{ type: "query" as const, key: clave }], destination: "/diagnosticos", permanent: false }));
   },
-  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell"],
+  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell", "@flit/dr-flit"],
   outputFileTracingRoot: monorepoRoot,
   poweredByHeader: false,
   async headers() {
