@@ -990,6 +990,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -1160,6 +1161,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -1441,6 +1443,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -1526,6 +1529,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -1611,6 +1615,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -1696,6 +1701,7 @@ jobs:
             packages/brand
             packages/auth
             packages/shell
+            packages/dr-flit
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
