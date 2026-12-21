@@ -26,9 +26,13 @@ public sealed class ElegibilidadSaneamientoTests
     [Theory]
     [InlineData(EstadoCelda.Pendiente)]
     [InlineData(EstadoCelda.EnCurso)]
-    [InlineData(EstadoCelda.Error)]
-    public void HU14576_AC2_una_celda_abierta_o_en_error_es_NO_TERMINADO(EstadoCelda abierta) =>
+    public void HU14576_AC2_una_celda_abierta_es_NO_TERMINADO(EstadoCelda abierta) =>
         ElegibilidadSaneamiento.MotivoNoElegible([EstadoCelda.Completado, abierta], null).Should().Be(ElegibilidadSaneamiento.NoTerminado);
+
+    // HU #14872: una celda en ERROR ya no deja el vehículo sin terminar (AvanceVehiculo.Terminado), así que se puede marcar.
+    [Fact]
+    public void HU14872_una_celda_en_ERROR_cuenta_como_terminada() =>
+        ElegibilidadSaneamiento.MotivoNoElegible([EstadoCelda.Completado, EstadoCelda.Error], null).Should().BeNull();
 
     [Fact]
     public void HU14576_AC2_sin_celdas_no_esta_terminado() =>

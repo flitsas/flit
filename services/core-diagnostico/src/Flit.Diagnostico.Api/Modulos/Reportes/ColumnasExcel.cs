@@ -184,7 +184,7 @@ internal static class ColumnasExcel
 
     /// <summary>
     /// Catálogo de códigos de la hoja «Vehículos» (F#14804, ADR-0096): grupos <see cref="GrupoFijas"/>, cada fuente de
-    /// <see cref="FuentesDelCatalogo"/> y <see cref="GrupoSinFuente"/>, con exactamente los encabezados de <see cref="Encabezados"/> (90).
+    /// <see cref="FuentesDelCatalogo"/> y <see cref="GrupoSinFuente"/>, con exactamente los encabezados de <see cref="Encabezados"/> (89).
     /// </summary>
     public static IReadOnlyList<GrupoColumnas> Catalogo => CatalogoConstruido.Value.Grupos;
 

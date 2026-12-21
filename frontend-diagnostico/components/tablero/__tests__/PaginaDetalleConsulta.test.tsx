@@ -341,7 +341,8 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     expect(valorDe(tabla, "Valor sugerido")).toBe("$ 45.000.000");
     expect(within(tabla).queryByText("Fuente principal")).not.toBeInTheDocument();
     const filas = within(within(respuesta(pagina)).getByRole("table", { name: "Fuentes" })).getAllByRole("row").slice(1);
-    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "OK", "$ 45.000.000", "—", "2026-10-22"]);
+    // HU #14872: la columna «Fuente» del avalúo no se muestra (camposVisibles oculta `fuente`).
+    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["OK", "$ 45.000.000", "—", "2026-10-22"]);
   });
 
   it("avalúo sin valor comercial: «Sí» y «—»", async () => {

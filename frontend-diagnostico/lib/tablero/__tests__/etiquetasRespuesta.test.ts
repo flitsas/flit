@@ -139,6 +139,8 @@ describe("etiquetaCampo / textoValor / camposVisibles", () => {
     ]);
     expect(camposVisibles({ resultado: "RESULTADO_RUNT_INTEMPO_ERROR", vehiculo: {} })).toEqual([["vehiculo", {}]]);
     expect(camposVisibles({ clave: "k", fuente: "f", etiqueta: "e" }, true)).toEqual([["etiqueta", "e"]]);
-    expect(camposVisibles({ fuente: "fasecolda" })).toEqual([["fuente", "fasecolda"]]);
+    // HU #14872: `fuente` y `fuente_principal` se ocultan también fuera de los chequeos.
+    expect(camposVisibles({ fuente: "fasecolda" })).toEqual([]);
+    expect(camposVisibles({ fuente_principal: "fasecolda", valor: 1 })).toEqual([["valor", 1]]);
   });
 });

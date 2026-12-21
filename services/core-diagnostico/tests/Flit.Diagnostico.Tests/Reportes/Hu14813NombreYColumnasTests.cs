@@ -43,14 +43,14 @@ public sealed class Hu14813NombreYColumnasTests
 
     private static readonly string[] Fuentes = ["RUNT", "SIMIT_VEHICULO"];
 
-    // Contrato de catálogo (diseño §C) — todo encabezado actual de «Vehículos» tiene un código único que cumple el patrón y son 90.
+    // Contrato de catálogo (diseño §C) — todo encabezado actual de «Vehículos» tiene un código único que cumple el patrón y son 89 (HU #14872 quitó «Fuente principal» del avalúo).
     [Fact]
     public void Catalogo_todo_encabezado_tiene_codigo_unico_con_el_patron()
     {
         var encabezados = ColumnasExcel.Encabezados(Hu14812PreferenciaColumnasTests.Fuentes);
         var codigos = encabezados.Select(ColumnasExcel.CodigoDe).ToList();
 
-        codigos.Should().HaveCount(90).And.OnlyHaveUniqueItems().And.NotContainNulls();
+        codigos.Should().HaveCount(89).And.OnlyHaveUniqueItems().And.NotContainNulls();
         codigos.Should().OnlyContain(c => Regex.IsMatch(c!, "^[a-z0-9_]+(\\.[a-z0-9_]+)?$") && c!.Length <= 64);
         ColumnasExcel.Codigos.Should().Equal(codigos, "el orden del catálogo es el de los encabezados con todas las fuentes");
     }

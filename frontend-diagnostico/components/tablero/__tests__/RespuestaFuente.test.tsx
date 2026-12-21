@@ -96,8 +96,9 @@ describe("RespuestaFuente — valores internos traducidos; los de la fuente, tal
     const chequeos = screen.getByRole("table", { name: "Chequeos" });
     expect(within(chequeos).getAllByRole("row").slice(1).map((f) => within(f).getAllByRole("cell")[1].textContent)).toEqual(["OK", "Advertencia", "Falla", "Desconocido", "Error"]);
     const avaluos = screen.getByRole("table", { name: "Avalúos" });
-    expect(within(avaluos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Fuente", "Estado", "Valor"]);
-    expect(within(avaluos).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "Sin datos", "0"]);
+    // HU #14872: la columna «Fuente» del avalúo no se muestra.
+    expect(within(avaluos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Estado", "Valor"]);
+    expect(within(avaluos).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Sin datos", "0"]);
     expect(document.body.textContent).not.toMatch(/ESTADO_/);
   });
 });

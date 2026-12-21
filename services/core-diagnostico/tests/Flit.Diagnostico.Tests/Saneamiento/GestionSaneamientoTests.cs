@@ -684,7 +684,7 @@ public sealed class GestionSaneamientoTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
         var empresa = DosEmpresas.En(api).A;
-        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SBO129"], ct, abiertas: ["SBO129"]);
+        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["SBO129"], ct, abiertas: ["SBO129"], estadoAbierta: EstadoCelda.Error);
         var vehiculo = lote.Vehiculos[0].Id;
         var celdaEnError = lote.Celda("SBO129", Fuente.SimitVehiculo);
         celdaEnError.Estado.Should().Be(EstadoCelda.Error, "la siembra deja la SIMIT en ERROR para reprocesarla");
