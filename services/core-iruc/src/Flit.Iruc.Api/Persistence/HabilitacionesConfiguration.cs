@@ -263,7 +263,7 @@ internal sealed class EnvioConsultaConfiguration : IEntityTypeConfiguration<Envi
         b.ToTable("envios_consulta", IrucDb.Schema, t =>
         {
             t.HasComment("Cola de envíos de una programación: una fila por ejecución, para reintentar sin duplicar correos.");
-            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3)");
+            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3, 4)");
             t.HasCheckConstraint("ck_envios_consulta_intentos", "intentos >= 0");
         });
         b.HasKey(x => x.Id).HasName("pk_envios_consulta");

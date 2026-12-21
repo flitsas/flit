@@ -876,7 +876,7 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         {
                             t.HasComment("Cola de envíos de una programación: una fila por ejecución, para reintentar sin duplicar correos.");
 
-                            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3, 4)");
 
                             t.HasCheckConstraint("ck_envios_consulta_intentos", "intentos >= 0");
                         });

@@ -14,6 +14,8 @@ public enum EstadoEnvioConsulta
     Pendiente = 1,
     Enviado = 2,
     Fallido = 3,
+    /// <summary>No salió correo: la consulta no tenía filas o la programación estaba pausada.</summary>
+    Omitido = 4,
 }
 
 /// <summary>
@@ -140,6 +142,8 @@ public sealed class ProgramacionConsulta
         ProximaEjecucion = proximaEjecucion;
     }
 
+    public void Avanzar(DateTimeOffset siguiente) => ProximaEjecucion = siguiente;
+
     /// <summary>Registra el envío hecho y deja lista la siguiente ejecución.</summary>
     public void RegistrarEnvio(DateTimeOffset enviadoEn, DateTimeOffset? siguiente)
     {
@@ -154,6 +158,11 @@ public sealed class ProgramacionConsulta
 /// </summary>
 public sealed class EnvioConsulta
 {
+    public const int IntentosMaximos = 5;
+
+    /// <summary>Espera antes de cada reintento, creciente.</summary>
+    private static readonly TimeSpan[] Esperas = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
+
     private EnvioConsulta() { }
 
     public Guid Id { get; private set; }
@@ -190,6 +199,24 @@ public sealed class EnvioConsulta
         Estado = EstadoEnvioConsulta.Enviado;
         EnviadoEn = ahora;
         ClaimHasta = null;
+    }
+
+    public void MarcarOmitido()
+    {
+        Estado = EstadoEnvioConsulta.Omitido;
+        ClaimHasta = null;
+    }
+
+    /// <summary>
+    /// El intento falló: queda pendiente y <see cref="ClaimHasta"/> marca desde cuándo se puede reintentar. Al agotar
+    /// <see cref="IntentosMaximos"/> queda fallido.
+    /// </summary>
+    public void RegistrarFallo(DateTimeOffset ahora)
+    {
+        if (Intentos >= IntentosMaximos)
+            MarcarFallido();
+        else
+            ClaimHasta = ahora + Esperas[Math.Clamp(Intentos - 1, 0, Esperas.Length - 1)];
     }
 
     public void MarcarFallido()

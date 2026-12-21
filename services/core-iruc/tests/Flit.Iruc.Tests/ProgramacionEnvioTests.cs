@@ -208,7 +208,7 @@ public sealed class ProgramacionEnvioTests : BaseEnvios
         r.Valor!.Total.Should().Be(1);
         r.Valor.Asunto.Should().Be("<img src=x> (1)");
         r.Valor.Html.Should().NotContain("<script>").And.NotContain("<img src=x>").And.Contain("&lt;script&gt;a&lt;/script&gt;<br/>fin ");
-        r.Valor.Html.Should().Contain(PlacaA).And.NotContain(PlacaB).And.NotContain("Compañía</th>");
+        r.Valor.Html.Should().Contain(PlacaA).And.NotContain(PlacaB).And.NotContain("Compa&#241;&#237;a</th>");
         r.Valor.Html.Split("<th ").Length.Should().Be(2, "una sola tabla con una columna");
     }
 

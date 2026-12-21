@@ -80,6 +80,10 @@ public static class Program
         builder.Services.AddScoped<IProgramacionesRepositorio, ProgramacionesRepositorio>();
         builder.Services.AddScoped<ArmadorCorreoConsulta>();
         builder.Services.AddScoped<ProgramacionEnvioHandler>();
+        builder.Services.AddScoped<IColaEnvios, ColaEnvios>();
+        builder.Services.AddScoped<IEmisorConsultas, EmisorConsultasOutbox>();
+        builder.Services.AddScoped<DespachadorEnviosHandler>();
+        builder.Services.AddHostedService<DespachadorEnviosServicio>(); // HU #15173: envíos programados
         builder.Services.AddScoped<BackfillPlacas>();
         builder.Services.AddHostedService<BackfillPlacasServicio>(); // HU #15163: apagado salvo Iruc:Backfill:Placas=true
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
