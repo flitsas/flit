@@ -502,6 +502,7 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
           campoConsulta={guiaServicio.campoConsulta}
           claveConsulta={guiaServicio.claveConsulta}
           camposRespuesta={guiaServicio.camposRespuesta}
+          contrato={guiaServicio.contrato}
           onCerrar={() => setGuiaServicio(null)}
         />
       ) : null}
