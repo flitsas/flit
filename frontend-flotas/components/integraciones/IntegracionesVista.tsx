@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { StatusBadge } from "@flit/ui/StatusBadge";
+import { BarraConfiguracion } from "@/components/configuracion/BarraConfiguracion";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import {
@@ -93,13 +94,31 @@ export function IntegracionesVista({
   return (
     <>
       <CabeceraModulo titulo={titulo} descripcion={descripcion} />
+      <BarraConfiguracion />
       <div className="flex max-w-2xl flex-col gap-8">
         {mostrarConsultas ? (
-        <section aria-label="Solo Flotas" className="flex flex-col gap-3">
-          <h2 className="font-semibold">Comparendos por consulta externa (Solo Flotas)</h2>
+        <section aria-label="Solo Flotas" className="flex flex-col gap-3 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Comparendos e impuestos por consulta externa (Solo Flotas)</h2>
+            {solo && <StatusBadge tone={solo.habilitada ? "success" : "neutral"} label={solo.habilitada ? "Activo" : "Inactivo"} />}
+          </div>
           {!solo ? <p className="text-sm">Cargando…</p> : !solo.disponible ? <p className="text-sm" role="status">No está disponible en este ambiente.</p> : (
             <>
-              <p className="text-sm">Si tu compañía no tiene el producto Comparendos, Flotas puede consultar los comparendos de tus placas en la fuente externa. Cada consulta usa cupo: hasta {solo.topeDiario.toLocaleString("es-CO")} por día; hoy van {solo.consumoHoy.toLocaleString("es-CO")}. Un resultado se reutiliza {solo.vigenciaHoras} horas. El impuesto vehicular se consulta aparte: Flotas lee el RUNT (propietario, organismo y modelo) solo durante la consulta, sin guardar el documento ni el nombre, y cada placa usa 2 consultas del cupo.</p>
+              <p className="text-sm text-[color:var(--di-text-secondary)]">Si tu compañía no tiene el producto Comparendos, Flotas puede consultar los comparendos de tus placas en la fuente externa. Cada consulta usa cupo: hasta {solo.topeDiario.toLocaleString("es-CO")} por día; hoy van {solo.consumoHoy.toLocaleString("es-CO")}. Un resultado se reutiliza {solo.vigenciaHoras} horas. El impuesto vehicular se consulta aparte: Flotas lee el RUNT (propietario, organismo y modelo) solo durante la consulta, sin guardar el documento ni el nombre, y cada placa usa 2 consultas del cupo.</p>
+              <div className="rounded-xl border border-[color:var(--di-divider)] bg-[var(--di-surface)] p-3">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-medium text-[color:var(--di-text-secondary)]">Cupo diario consumido</span>
+                  <span className="font-semibold tabular-nums">
+                    {solo.consumoHoy.toLocaleString("es-CO")} / {solo.topeDiario.toLocaleString("es-CO")} ({solo.topeDiario > 0 ? Math.min(100, Math.round((solo.consumoHoy / solo.topeDiario) * 100)) : 0}%)
+                  </span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-[var(--di-divider)]" role="progressbar" aria-valuenow={solo.consumoHoy} aria-valuemin={0} aria-valuemax={solo.topeDiario}>
+                  <div
+                    className="h-full rounded-full bg-[var(--di-action,#0b3d6e)] transition-all"
+                    style={{ width: `${solo.topeDiario > 0 ? Math.min(100, Math.round((solo.consumoHoy / solo.topeDiario) * 100)) : 0}%` }}
+                  />
+                </div>
+              </div>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={solo.habilitada} disabled={!puedeGestionar || ocupado} onChange={() => void alternarSolo()} />
                 Activar para mi compañía

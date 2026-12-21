@@ -4,12 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
+import { Modal } from "@flit/ui/Modal";
 import { Placa } from "@flit/ui/Placa";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { useToast } from "@/components/Toast";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { ApiError } from "@/lib/api";
-import { cargarFicha, quitarMantenimiento, quitarSiniestro, type Ficha, type MantenimientoFila, type SiniestroFila } from "@/lib/activos/api";
+import {
+  cargarFicha, cargarHistorialVehiculo, enlaceFicha360Pdf, quitarMantenimiento, quitarSiniestro, revalidarVehiculo,
+  type EventoHistorial, type Ficha, type MantenimientoFila, type ResultadoRevalidacion, type SiniestroFila,
+} from "@/lib/activos/api";
 import { ESTADO_ACTIVO_TEXTO, RECLAMO_TEXTO, TIPO_SINIESTRO_TEXTO } from "@/lib/activos/catalogos";
 import { enlaceConstanciaPlaca } from "@/lib/flota/archivos";
 import { textoComparendos, textoImpuesto } from "@/lib/flota/pilares";
@@ -32,14 +37,34 @@ export function FichaVista({ placa, puedeGestionar }: { placa: string; puedeGest
   const [modal, setModal] = useState<Modal>(null);
   const [editSiniestro, setEditSiniestro] = useState<SiniestroFila | null>(null);
   const [editMant, setEditMant] = useState<MantenimientoFila | null>(null);
+  const [revalidando, setRevalidando] = useState(false);
+  const [diff, setDiff] = useState<ResultadoRevalidacion | null>(null);
+  const [historial, setHistorial] = useState<EventoHistorial[]>([]);
 
   useEffect(() => {
     const control = new AbortController();
     cargarFicha(placa, control.signal)
       .then((f) => { setFicha(f); setError(null); })
       .catch((e: unknown) => { if (!control.signal.aborted) setError(e instanceof ApiError ? e.message : "No se pudo cargar la ficha."); });
+    cargarHistorialVehiculo(placa, control.signal)
+      .then((h) => setHistorial(h.eventos))
+      .catch(() => undefined);
     return () => control.abort();
   }, [placa, version]);
+
+  const revalidar = async () => {
+    setRevalidando(true);
+    try {
+      const r = await revalidarVehiculo(placa);
+      setDiff(r);
+      recargar();
+      toast.show(r.huboCambios ? `Se detectaron ${r.cambios.length} cambios en RUNT.` : "Revalidado en RUNT: sin cambios.");
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : "No se pudo revalidar en el RUNT.", "error");
+    } finally {
+      setRevalidando(false);
+    }
+  };
 
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
   const cerrar = () => { setModal(null); setEditSiniestro(null); setEditMant(null); };
@@ -65,7 +90,15 @@ export function FichaVista({ placa, puedeGestionar }: { placa: string; puedeGest
         titulo={<span className="flex items-center gap-3"><Placa placa={ficha.placa} size="lg" /> {ficha.marca ?? ""} {ficha.linea ?? ""}</span>}
         miga={[{ etiqueta: "Activos", href: "/activos" }, { etiqueta: ficha.placa }]}
         acciones={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
+              href={enlaceFicha360Pdf(ficha.placa)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ficha 360° (PDF)
+            </a>
             <a
               className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
               href={enlaceConstanciaPlaca(ficha.placa)}
@@ -82,10 +115,14 @@ export function FichaVista({ placa, puedeGestionar }: { placa: string; puedeGest
             </Link>
             {puedeGestionar && (
               <>
+                <Button size="sm" variant="secondary" cargando={revalidando} onClick={() => void revalidar()}>
+                  Revalidar y comparar
+                </Button>
                 <Button size="sm" variant="secondary" onClick={() => setModal("estado")}>Conciliar</Button>
                 <Button size="sm" variant="secondary" onClick={() => setModal("datos")}>Editar datos</Button>
               </>
             )}
+            <DescriptorAyuda clave="origenDatos" alineacion="right" />
           </div>
         }
       />
@@ -223,6 +260,55 @@ export function FichaVista({ placa, puedeGestionar }: { placa: string; puedeGest
           ))}
         </ul>
       </TarjetaPlegable>
+
+      <TarjetaPlegable titulo={`Historial de cambios y revalidaciones (${historial.length})`}>
+        {historial.length === 0 ? (
+          <p className="text-sm text-[color:var(--di-text-secondary)]">Aún no hay eventos registrados para esta placa. Usa «Revalidar y comparar» para consultar el RUNT en vivo.</p>
+        ) : (
+          <ul className="flex flex-col gap-2 text-xs">
+            {historial.map((ev) => (
+              <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--di-divider)] bg-[var(--di-surface)] px-3 py-2">
+                <span className="font-mono font-semibold text-[color:var(--di-text-primary)]">{ev.accion}</span>
+                <span className="text-[color:var(--di-text-tertiary)]">{fecha(ev.fecha.slice(0, 10))}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </TarjetaPlegable>
+
+      {diff && (
+        <Modal
+          open
+          onClose={() => setDiff(null)}
+          title={`Comparación RUNT · ${diff.placa}`}
+          description={diff.huboCambios ? "Se detectaron diferencias respecto a la última información guardada." : "La consulta en RUNT coincide con los datos actuales; no hubo cambios."}
+          size="md"
+          footer={<div className="flex justify-end"><Button onClick={() => setDiff(null)}>Entendido</Button></div>}
+        >
+          {diff.cambios.length === 0 ? (
+            <p className="text-sm text-[color:var(--di-text-secondary)]">Todos los campos verificados permanecen iguales.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[color:var(--di-divider)] text-[color:var(--di-text-tertiary)]">
+                  <th className="py-2 pr-2">Campo</th>
+                  <th className="py-2 pr-2">Antes</th>
+                  <th className="py-2">Ahora</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[color:var(--di-divider)]">
+                {diff.cambios.map((c) => (
+                  <tr key={c.campo}>
+                    <td className="py-2 pr-2 font-semibold">{c.campo}</td>
+                    <td className="py-2 pr-2 text-[color:var(--di-text-tertiary)] line-through">{c.antes ?? "Sin dato"}</td>
+                    <td className="py-2 font-semibold text-emerald-700">{c.ahora ?? "Sin dato"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Modal>
+      )}
 
       {modal === "estado" && <ConciliarModal ficha={ficha} onClose={cerrar} onHecho={recargar} />}
       {modal === "datos" && <DatosActivoModal ficha={ficha} onClose={cerrar} onHecho={recargar} />}

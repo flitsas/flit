@@ -23,6 +23,32 @@ public static class Vencimientos
         return new EstadoVencimiento(clave, dias);
     }
 
+    /// <summary>
+    /// Fecha a partir de la cual aplica la primera revisión técnico-mecánica (Ley 2294 de 2023):
+    /// 5 años desde la matrícula para servicio particular (automóvil/camioneta) y 2 años para servicio público o motocicleta.
+    /// </summary>
+    public static DateOnly? RtmAplicaDesde(DateOnly? fechaMatricula, string? tipoServicio, string? claseVehiculo)
+    {
+        if (fechaMatricula is not { } matricula)
+            return null;
+        var esPublico = !string.IsNullOrWhiteSpace(tipoServicio)
+            && tipoServicio.Contains("PUBLIC", StringComparison.OrdinalIgnoreCase);
+        var esMoto = !string.IsNullOrWhiteSpace(claseVehiculo)
+            && claseVehiculo.Contains("MOTO", StringComparison.OrdinalIgnoreCase);
+        return matricula.AddYears(esPublico || esMoto ? 2 : 5);
+    }
+
+    /// <summary>Estado de la RTM aplicando la regla normativa de primera revisión cuando aún no hay certificado vigente.</summary>
+    public static EstadoVencimiento EstadoRtm(DateOnly? vence, DateOnly hoy, DateOnly? fechaMatricula, string? tipoServicio, string? claseVehiculo)
+    {
+        if (vence is not null)
+            return Estado(vence, hoy);
+        var aplicaDesde = RtmAplicaDesde(fechaMatricula, tipoServicio, claseVehiculo);
+        if (aplicaDesde is { } inicio && hoy < inicio)
+            return new EstadoVencimiento(ClaveVencimiento.NoAplicaAun, inicio.DayNumber - hoy.DayNumber);
+        return new EstadoVencimiento(ClaveVencimiento.SinDato, null);
+    }
+
     public static bool FechaValida(DateOnly? fecha) => fecha is null || (fecha >= Minima && fecha <= Maxima);
 
     /// <summary>¿Algún documento vencido? (filtro «vencidos» de la flota).</summary>
@@ -39,6 +65,7 @@ public enum ClaveVencimiento
     PorVencer,
     Vigente,
     SinDato,
+    NoAplicaAun,
 }
 
 public readonly record struct EstadoVencimiento(ClaveVencimiento Clave, int? Dias)
@@ -49,6 +76,7 @@ public readonly record struct EstadoVencimiento(ClaveVencimiento Clave, int? Dia
         ClaveVencimiento.Vencido => "vencido",
         ClaveVencimiento.PorVencer => "por_vencer",
         ClaveVencimiento.Vigente => "vigente",
+        ClaveVencimiento.NoAplicaAun => "no_aplica_aun",
         _ => "sin_dato",
     };
 }

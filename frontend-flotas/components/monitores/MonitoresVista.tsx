@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
+import { InformePendientesModal } from "./InformePendientesModal";
 import type { FiltroDocumentos } from "@/lib/flota/api";
 import { enlaceConstanciaFlota, enlaceExporte } from "@/lib/flota/archivos";
 import { cargarMonitores, type Monitores } from "@/lib/flota/monitores";
@@ -23,6 +26,7 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
   const [datos, setDatos] = useState<Monitores | null>(null);
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
+  const [informeAbierto, setInformeAbierto] = useState(false);
 
   useEffect(() => {
     const control = new AbortController();
@@ -69,15 +73,19 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
         titulo="Monitores de Flota"
         descripcion="Estado en tiempo real de documentos, impuestos, comparendos y riesgo patrimonial de toda la flota."
         acciones={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setInformeAbierto(true)}>
+              Informe de pendientes
+            </Button>
             <a
-              className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
+              className="inline-flex items-center gap-1 rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
               href={enlaceConstanciaFlota({})}
               target="_blank"
               rel="noreferrer"
             >
               Constancia PDF
             </a>
+            <DescriptorAyuda clave="constanciaPdf" alineacion="right" />
             <a
               className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
               href={enlaceExporte({ frente: "flota360" })}
@@ -128,6 +136,7 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
           )}
         </div>
       )}
+      <InformePendientesModal open={informeAbierto} onClose={() => setInformeAbierto(false)} />
     </div>
   );
 }

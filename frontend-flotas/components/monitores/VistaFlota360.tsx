@@ -26,7 +26,7 @@ import { nombreMes, type Monitores } from "@/lib/flota/monitores";
 import { textoComparendos, textoImpuesto } from "@/lib/flota/pilares";
 import { textoVencimiento } from "@/lib/flota/vencimientos";
 
-const TONO: Record<EstadoDocumento["clave"], StatusTone> = { vencido: "danger", por_vencer: "warning", vigente: "success", sin_dato: "neutral" };
+const TONO: Record<EstadoDocumento["clave"], StatusTone> = { vencido: "danger", por_vencer: "warning", vigente: "success", sin_dato: "neutral", no_aplica_aun: "neutral" };
 const TAMANO = 50;
 
 function fecha(iso: string | null): string {

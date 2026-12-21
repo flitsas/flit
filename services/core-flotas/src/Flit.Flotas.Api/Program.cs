@@ -5,6 +5,8 @@ using Flit.Flotas.Api.Modulos.Conductores;
 using Flit.Flotas.Api.Modulos.Contratos;
 using Flit.Flotas.Api.Modulos.Pesv;
 using Flit.Flotas.Api.Modulos.Alertas;
+using Flit.Flotas.Api.Modulos.Configuracion;
+using Flit.Flotas.Api.Modulos.Seguimiento;
 using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Modulos.Monitores;
@@ -125,8 +127,10 @@ public static class Program
         SesionEndpoints.Map(api);
         FlotaEndpoints.Map(api);
         ReportesEndpoints.Map(api);
+        InformesPendientesEndpoints.Map(api);
         MonitoresEndpoints.Map(api);
         ActivosEndpoints.Map(api);
+        Ficha360Endpoints.Map(api);
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);
         PesvEndpoints.Map(api);
@@ -135,6 +139,9 @@ public static class Program
         AvisosEndpoints.Map(api);
         SoloFlotasEndpoints.Map(api);
         WebhooksEndpoints.Map(api);
+        ConfiguracionNitsEndpoints.Map(api);
+        DetallePilaresEndpoints.Map(api);
+        SeguimientoEndpoints.Map(api);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

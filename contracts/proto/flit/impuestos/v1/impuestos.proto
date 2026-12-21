@@ -62,6 +62,10 @@ message SituacionImpuestoPlaca {
   bool con_deuda = 3;
   // Total a pagar de esa ejecución, decimal en texto ("1234567.00"); vacío si no se informó el valor.
   string total_a_pagar = 4;
+  // Oleada 2 (aditivos): departamento y fecha de última ejecución.
+  string departamento_codigo = 5;
+  string departamento_nombre = 6;
+  string consultado_en = 7;
 }
 
 message ListarContactosLiquidacionRequest {}

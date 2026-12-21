@@ -112,3 +112,13 @@ export const registrarMantenimiento = (d: MantenimientoEntrada) => apiFetch<{ id
 export const corregirMantenimiento = (id: string, d: MantenimientoEntrada) => apiFetch<{ id: string }>(`${A}/mantenimientos/${id}`, { method: "PUT", body: d });
 export const quitarMantenimiento = (id: string) => apiFetch<{ ok: boolean }>(`${A}/mantenimientos/${id}`, { method: "DELETE" });
 export const registrarLectura = (d: { placa: string; leido: string; kilometraje: number }) => apiFetch<{ ok: boolean }>(`${A}/lecturas`, { method: "POST", body: d });
+
+export interface CambioVehiculo { campo: string; antes: string | null; ahora: string | null }
+export interface ResultadoRevalidacion { placa: string; fuente: string; resultado: string; huboCambios: boolean; cambios: CambioVehiculo[]; actualizadoEn: string }
+export interface EventoHistorial { id: string; accion: string; detalle: string; fecha: string }
+
+export const revalidarVehiculo = (placa: string) =>
+  apiFetch<ResultadoRevalidacion>(`${A}/vehiculos/${encodeURIComponent(placa)}/revalidar`, { method: "POST" });
+export const cargarHistorialVehiculo = (placa: string, signal?: AbortSignal) =>
+  apiFetch<{ placa: string; eventos: EventoHistorial[] }>(`${A}/vehiculos/${encodeURIComponent(placa)}/historial`, { signal });
+export const enlaceFicha360Pdf = (placa: string) => `/api/v1/flotas/activos/vehiculos/${encodeURIComponent(placa)}/ficha-360.pdf`;

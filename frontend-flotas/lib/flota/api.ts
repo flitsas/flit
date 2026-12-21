@@ -2,7 +2,7 @@ import { apiFetch } from "@/lib/api";
 import type { FilaVencimiento } from "./vencimientos";
 import type { PilarComparendos, PilarImpuesto, RespuestaExposicion } from "./pilares";
 
-export type ClaveVencimiento = "vencido" | "por_vencer" | "vigente" | "sin_dato";
+export type ClaveVencimiento = "vencido" | "por_vencer" | "vigente" | "sin_dato" | "no_aplica_aun";
 export type FiltroDocumentos =
   | ""
   | "vencidos"

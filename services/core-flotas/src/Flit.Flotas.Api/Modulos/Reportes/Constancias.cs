@@ -199,6 +199,58 @@ internal static class Constancias
         })).GeneratePdf();
     }
 
+    /// <summary>Ficha Ejecutiva 360° de un vehículo en PDF (Oleada 1 — Plan Maestro).</summary>
+    public static byte[] FichaEjecutiva360(
+        string empresa,
+        DateTime corte,
+        string placa,
+        string vehiculo,
+        string vin,
+        string estadoInventario,
+        string origenDatos,
+        string soat,
+        string rtm,
+        string nivelRiesgo,
+        IReadOnlyList<string> motivosRiesgo,
+        decimal costo12m,
+        int siniestros12m,
+        int mantenimientos12m,
+        int? kilometraje,
+        int? kmMes,
+        string? comparendos,
+        string? impuesto)
+    {
+        Preparar();
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.A4);
+            p.Margin(36);
+            p.DefaultTextStyle(t => t.FontFamily(Fuente).FontSize(9));
+            p.Header().Column(c =>
+            {
+                c.Item().Text($"Ficha Ejecutiva 360° · {placa}").FontSize(18).Bold().FontColor("#0b3d6e");
+                c.Item().Text($"{empresa} · Corte: {corte:yyyy-MM-dd HH:mm} (hora de Colombia)").FontSize(8).FontColor(Colors.Grey.Darken1);
+            });
+            p.Content().PaddingVertical(12).Column(c =>
+            {
+                c.Spacing(10);
+                Bloque(c.Item(), "Identificación y activo", $"{vehiculo} · VIN: {vin}");
+                Bloque(c.Item(), "Propiedad e inventario", $"{estadoInventario} · Origen documental: {origenDatos}");
+                Bloque(c.Item(), "Documentos obligatorios", $"SOAT: {soat} · RTM: {rtm}");
+                if (!string.IsNullOrWhiteSpace(comparendos) || !string.IsNullOrWhiteSpace(impuesto))
+                    Bloque(c.Item(), "Obligaciones externas", $"Comparendos: {comparendos ?? "No disponible"} · Impuesto: {impuesto ?? "No disponible"}");
+                Bloque(c.Item(), "Nivel de riesgo actual", $"{nivelRiesgo.ToUpperInvariant()}{(motivosRiesgo.Count > 0 ? " · " + string.Join(" · ", motivosRiesgo) : " · Sin alertas activas")}");
+                Bloque(c.Item(), "Hoja de vida y costos (12 meses)", $"Costo conocido: ${Math.Round(costo12m):N0} · Siniestros: {siniestros12m} · Mantenimientos: {mantenimientos12m}");
+                Bloque(c.Item(), "Odómetro y uso", $"{(kilometraje is not null ? $"{kilometraje:N0} km" : "Sin lectura")}{(kmMes is not null ? $" · Promedio {kmMes:N0} km/mes" : string.Empty)}");
+            });
+            p.Footer().Column(c =>
+            {
+                c.Item().Text(Aviso).FontSize(7).FontColor(Colors.Grey.Darken1);
+                c.Item().AlignRight().Text(x => { x.Span("Página "); x.CurrentPageNumber(); x.Span(" de "); x.TotalPages(); });
+            });
+        })).GeneratePdf();
+    }
+
     private static void Bloque(IContainer c, string titulo, string valor) =>
         c.BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten1).PaddingBottom(6).Column(col =>
         {
