@@ -188,40 +188,30 @@ export function createInitialState(
 }
 
 /** Fases de Gestión de la versión anterior a la épica (conversación guardada antes del despliegue). */
-const LEGACY_GESTION_PHASES = new Set(["awaiting_client_branch", "showing_tramites", "showing_validaciones"]);
-/** Fases que dependen de una capacidad en curso: tras recargar no se pueden retomar. */
-const GESTION_PHASES = new Set(["awaiting_value", "awaiting_branch", "loading", "error"]);
+const LEGACY_GESTION_PHASES = new Set(["awaiting_value", "awaiting_client_branch", "loading", "showing_tramites", "showing_validaciones", "error"]);
 
 /**
- * Valida y migra una conversación guardada. Lo que quedó a mitad de Gestión (o viene de la versión anterior)
- * vuelve al menú conservando los mensajes; chat, ayuda, soporte y consentimiento se conservan. Una
- * radicación interrumpida vuelve al resumen (HU #12930: radicar exige siempre un clic).
+ * Valida y migra una conversación guardada. La de esta versión se restaura tal cual (también a mitad de una
+ * búsqueda: al montar se relanza, como siempre). La de la versión anterior conserva mensajes, chat, ayuda y
+ * soporte, pero lo que estaba a mitad de Gestión vuelve al menú: sus búsquedas ya no existen con esa forma.
+ * Una radicación interrumpida vuelve al resumen (HU #12930: radicar exige siempre un clic).
  */
 export function restoreChatState(raw: unknown): DrFlitChatState | null {
   const s = raw as (Partial<DrFlitChatState> & { phase?: string }) | null;
   if (!s || !Array.isArray(s.messages)) return null;
   syncMessageIdSeqFromState({ messages: s.messages });
-  const legacy = !("capabilityResult" in s) || !("pendingValues" in s);
-  const phase = String(s.phase);
-  if (LEGACY_GESTION_PHASES.has(phase) || GESTION_PHASES.has(phase) || (legacy && phase === "idle")) {
-    return {
+  let state = s as DrFlitChatState;
+  if (!("capabilityResult" in s) || !("pendingValues" in s)) {
+    const midGestion = LEGACY_GESTION_PHASES.has(String(s.phase));
+    state = {
       ...(s as DrFlitChatState),
       ...clearActionState(),
-      session: s.session ?? "gestion",
-      phase: "idle",
-      showBackToSearch: false,
-      ...idleMenuFlags(),
+      queryValue: midGestion ? null : (s.queryValue ?? null),
+      helpResults: midGestion ? null : (s.helpResults ?? null),
+      manualHomeHref: midGestion ? null : (s.manualHomeHref ?? null),
+      ...(midGestion ? { phase: "idle" as const, showBackToSearch: false, ...idleMenuFlags() } : {}),
     };
   }
-  const state: DrFlitChatState = legacy
-    ? {
-        ...(s as DrFlitChatState),
-        ...clearActionState(),
-        queryValue: s.queryValue ?? null,
-        helpResults: s.helpResults ?? null,
-        manualHomeHref: s.manualHomeHref ?? null,
-      }
-    : (s as DrFlitChatState);
   if (state.phase === "submitting_support_case") return { ...state, phase: "confirming_support_case", isTyping: false };
   return state;
 }

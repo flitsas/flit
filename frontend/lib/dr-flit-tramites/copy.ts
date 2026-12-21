@@ -106,3 +106,9 @@ export function buildHelpValuePrompt(): string {
 }
 
 export const DR_FLIT_MANUAL_HOME_HREF = "/manual";
+
+/** Opción «Normativa» del menú de Ayuda (se pinta antes de cargar el manual). */
+export const DR_FLIT_NORMATIVA_MENU = {
+  label: "Normativa",
+  description: "La resolución que avala los trámites virtuales",
+} as const;

@@ -1,34 +1,35 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { createInitialState, applySelectIntent } from "../dr-flit-conversation";
+import { applySelectCapability, createInitialState, restoreChatState } from "../conversation";
 import {
   clearDrFlitSession,
   DR_FLIT_SESSION_STORAGE_KEY,
-  loadDrFlitSession,
+  readDrFlitSession,
   saveDrFlitSession,
-} from "../dr-flit-session-store";
+} from "../session-store";
+import { byKey, fakeCapabilities } from "./fixtures";
 
-describe("dr-flit-session-store", () => {
+describe("session-store", () => {
   beforeEach(() => {
     clearDrFlitSession();
   });
 
   it("guarda y recupera open + state", () => {
-    const state = applySelectIntent(createInitialState("Ana"), "placa")!.next;
+    const state = applySelectCapability(createInitialState("Ana"), byKey(fakeCapabilities(), "placa"))!.next;
     saveDrFlitSession({ open: true, state });
 
-    const loaded = loadDrFlitSession();
+    const loaded = readDrFlitSession();
     expect(loaded?.open).toBe(true);
-    expect(loaded?.state.phase).toBe("awaiting_value");
-    expect(loaded?.state.messages.some((m) => m.text.includes("placa"))).toBe(
-      true,
-    );
+    const restored = restoreChatState(loaded?.state);
+    expect(restored?.phase).toBe("awaiting_value");
+    expect(restored?.messages.some((m) => m.text.includes("placa"))).toBe(true);
   });
 
-  it("clear elimina la clave", () => {
+  it("clear elimina la clave (la misma de siempre: el logout de las ramas existentes la borra)", () => {
     saveDrFlitSession({ open: false, state: createInitialState() });
     clearDrFlitSession();
+    expect(DR_FLIT_SESSION_STORAGE_KEY).toBe("flit.dr-flit.session.v1");
     expect(window.sessionStorage.getItem(DR_FLIT_SESSION_STORAGE_KEY)).toBeNull();
-    expect(loadDrFlitSession()).toBeNull();
+    expect(readDrFlitSession()).toBeNull();
   });
 });

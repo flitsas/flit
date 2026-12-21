@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { DrFlitAssistant } from "../DrFlitAssistant";
+import { navigate, openPanel, renderAssistant } from "./fixtures";
 import {
   applyContinueSupportCase,
   applyOpenSupportCase,
@@ -12,19 +12,20 @@ import {
   applySupportCaseError,
   createInitialState,
   resetMessageIdSeq,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse, DrFlitSupportCaseDraft } from "../dr-flit-chat-types";
+} from "../conversation";
+import type { DrFlitChatResponse, DrFlitSupportCaseDraft } from "../chat-types";
 import {
   clearDrFlitSession,
   saveDrFlitSession,
-} from "../dr-flit-session-store";
-import { createSupportDraft } from "../dr-flit-support-case";
+} from "../session-store";
+import { createSupportDraft } from "../support-case";
 
-vi.mock("@/lib/api/dr-flit-client", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client");
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
   // HU #12931 — el consentimiento ya está aceptado: aquí se prueba el caso, no la autorización.
   return {
     ...actual,
+    postDrFlitSession: vi.fn().mockRejectedValue(new Error("404")),
     postDrFlitChat: vi.fn(),
     uploadSupportAttachment: vi.fn(),
     createSupportCase: vi.fn(),
@@ -36,7 +37,7 @@ import {
   createSupportCase,
   DrFlitSupportCaseError,
   postDrFlitChat,
-} from "@/lib/api/dr-flit-client";
+} from "../api";
 
 /**
  * HU #12930 — confirmación explícita, radicación y manejo de error del caso de soporte.
@@ -103,7 +104,7 @@ describe("HU #12930 — máquina de estados", () => {
 
 describe("HU #12930 — en el panel", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
+    navigate.mockReset();
     vi.mocked(postDrFlitChat).mockReset().mockResolvedValue(soporte);
     vi.mocked(createSupportCase).mockReset();
     clearDrFlitSession();
@@ -118,14 +119,14 @@ describe("HU #12930 — en el panel", () => {
   function renderAtConfirm(state = confirming()) {
     saveDrFlitSession({ open: false, state });
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
+    renderAssistant();
     return user;
   }
 
   it("AC1 — ninguna respuesta del LLM radica: la intención soporte solo abre el formulario", async () => {
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    renderAssistant();
+    await openPanel(user);
 
     await user.type(screen.getByRole("textbox"), "créame el caso de soporte ya{enter}");
 
@@ -136,7 +137,7 @@ describe("HU #12930 — en el panel", () => {
   it("AC1 — el resumen muestra lo que se envía y solo el clic en confirmar radica", async () => {
     vi.mocked(createSupportCase).mockResolvedValue({ caseId: 13001, caseUrl: null, attachmentsFailed: 0 });
     const user = renderAtConfirm();
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    await openPanel(user);
 
     const summary = screen.getByRole("region", { name: "Resumen del caso de soporte" });
     expect(within(summary).getByText("Error al subir factura")).toBeInTheDocument();
@@ -146,7 +147,7 @@ describe("HU #12930 — en el panel", () => {
     await user.click(within(summary).getByRole("button", { name: "Confirmar y radicar caso" }));
 
     await waitFor(() => expect(createSupportCase).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(createSupportCase).mock.calls[0]![0]).toMatchObject({
+    expect(vi.mocked(createSupportCase).mock.calls[0]![1]).toMatchObject({
       titulo: "Error al subir factura",
       prioridad: "Alta",
       frecuencia: "siempre",
@@ -164,15 +165,13 @@ describe("HU #12930 — en el panel", () => {
       attachmentsFailed: 0,
     });
     const user = renderAtConfirm();
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    await openPanel(user);
     await user.click(screen.getByRole("button", { name: "Confirmar y radicar caso" }));
 
     const created = await screen.findByRole("region", { name: "Caso de soporte radicado" });
     await user.click(within(created).getByRole("button", { name: /Abrir el caso en Azure DevOps/ }));
-    expect(window.open).toHaveBeenCalledWith(
+    expect(navigate).toHaveBeenCalledWith(
       "https://dev.azure.com/FlitDevOps/FLIT%20-%20SOPORTE/_workitems/edit/13001",
-      "_blank",
-      "noopener,noreferrer",
     );
   });
 
@@ -181,7 +180,7 @@ describe("HU #12930 — en el panel", () => {
       .mockRejectedValueOnce(new DrFlitSupportCaseError(502, "No pudimos radicar tu caso en este momento.", "support_unavailable"))
       .mockResolvedValueOnce({ caseId: 13002, caseUrl: null, attachmentsFailed: 0 });
     const user = renderAtConfirm();
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    await openPanel(user);
     await user.click(screen.getByRole("button", { name: "Confirmar y radicar caso" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos radicar tu caso en este momento.");
@@ -191,13 +190,13 @@ describe("HU #12930 — en el panel", () => {
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
 
     expect(await screen.findByText("Tu caso #13002 quedó radicado")).toBeInTheDocument();
-    expect(vi.mocked(createSupportCase).mock.calls[1]![0]).toEqual(vi.mocked(createSupportCase).mock.calls[0]![0]);
+    expect(vi.mocked(createSupportCase).mock.calls[1]![1]).toEqual(vi.mocked(createSupportCase).mock.calls[0]![1]);
   });
 
   it("AC3 — tras el error se puede volver a editar el formulario con lo escrito", async () => {
     vi.mocked(createSupportCase).mockRejectedValue(new DrFlitSupportCaseError(502, "No pudimos radicar tu caso.", "support_unavailable"));
     const user = renderAtConfirm();
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    await openPanel(user);
     await user.click(screen.getByRole("button", { name: "Confirmar y radicar caso" }));
     await screen.findByRole("alert");
 
@@ -224,19 +223,19 @@ describe("HU #12930 — en el panel", () => {
         ),
       ),
     );
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    await openPanel(user);
     await user.click(screen.getByRole("button", { name: "Confirmar y radicar caso" }));
 
     const created = await screen.findByRole("region", { name: "Caso de soporte radicado" });
     expect(within(created).getByText("Tu caso #13003 quedó radicado")).toBeInTheDocument();
     expect(within(created).getByText(/2 adjuntos no se pudieron incluir/)).toBeInTheDocument();
-    expect(vi.mocked(createSupportCase).mock.calls[0]![0].attachmentIds).toEqual(["a1", "a2", "a3"]);
+    expect(vi.mocked(createSupportCase).mock.calls[0]![1].attachmentIds).toEqual(["a1", "a2", "a3"]);
   });
 
   it("una radicación interrumpida por recarga no se relanza sola", () => {
     saveDrFlitSession({ open: true, state: applySubmitSupportCase(confirming()) });
 
-    render(<DrFlitAssistant displayName="Ana" />);
+    renderAssistant();
 
     expect(createSupportCase).not.toHaveBeenCalled();
   });

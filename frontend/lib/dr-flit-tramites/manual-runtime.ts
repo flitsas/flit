@@ -13,7 +13,7 @@ import {
   type ManualSource,
 } from "@/lib/manual/catalog";
 import type { DrFlitRole } from "./context";
-import { buildHelpValuePrompt, buildNormativaIntro, DR_FLIT_MANUAL_HOME_HREF } from "./copy";
+import { buildHelpValuePrompt, buildNormativaIntro, DR_FLIT_MANUAL_HOME_HREF, DR_FLIT_NORMATIVA_MENU } from "./copy";
 
 function withSource(
   base: DrFlitHelpResult,
@@ -59,8 +59,7 @@ export function createTramitesManualRuntime(role: () => DrFlitRole): DrFlitManua
       // Fuente principal: la norma que avala la plataforma (resumen por temas y, en la tarjeta, el PDF).
       const article = getArticleBySlug(NORMATIVA_RESOLUCION_SLUG);
       return {
-        label: "Normativa",
-        description: "La resolución que avala los trámites virtuales",
+        ...DR_FLIT_NORMATIVA_MENU,
         intro: buildNormativaIntro(),
         article: article ? toHelpResult(article) : null,
       };

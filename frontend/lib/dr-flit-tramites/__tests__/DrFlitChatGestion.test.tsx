@@ -3,37 +3,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { DrFlitAssistant } from "../DrFlitAssistant";
-import {
-  applyChatSuccess,
-  applyUserText,
-  createInitialState,
-  isComposerEnabled,
-  resetMessageIdSeq,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse } from "../dr-flit-chat-types";
-import { clearDrFlitSession } from "../dr-flit-session-store";
+import { TramitesDrFlit } from "@/components/dr-flit/TramitesDrFlit";
+import { clearDrFlitSession } from "@flit/dr-flit/session-store";
 
-// HU #12931 — el consentimiento ya está aceptado: aquí se prueba el chat, no la autorización.
-vi.mock("@/lib/api/dr-flit-client", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client")),
-  postDrFlitChat: vi.fn(), getDrFlitConsent: vi.fn().mockResolvedValue({ version: "2026-09-25", accepted: true }) }));
-vi.mock("../dr-flit-search", async () => {
-  const actual = await vi.importActual<typeof import("../dr-flit-search")>("../dr-flit-search");
+vi.mock("../search", async () => {
+  const actual = await vi.importActual<typeof import("../search")>("../search");
   return { ...actual, searchTramites: vi.fn(), searchValidaciones: vi.fn() };
 });
 
-import { postDrFlitChat } from "@/lib/api/dr-flit-client";
-import { searchTramites } from "../dr-flit-search";
+import { searchTramites } from "../search";
 
 /**
- * HU #12927 — intención «gestión» enrutada a la sesión Gestión existente y manejo de «no claro».
- *
- * Uso de ejemplo:
- *   applyChatSuccess(loading, { intent: "gestion", suggestGestionIntent: "placa", … }) // pide la placa
+ * HU #12927 — en Trámites, el motor sugiere una búsqueda y corre la capacidad de siempre. La API de DR. FLIT se
+ * simula en `fetch` (consentimiento aceptado; `/session` en 404 → `turnos`).
  */
+const api = vi.hoisted(() => ({ chatReply: null as unknown, chatCalls: 0 }));
 
-function response(overrides: Partial<DrFlitChatResponse>): DrFlitChatResponse {
+function fakeFetch(input: RequestInfo | URL): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  if (url.endsWith("/api/v1/dr-flit/consent")) return json({ version: "2026-09-25", accepted: true });
+  if (url.endsWith("/api/v1/dr-flit/chat")) {
+    api.chatCalls += 1;
+    return json(api.chatReply);
+  }
+  return json({ error: "No encontrado" }, 404);
+}
+
+function response(overrides: Record<string, unknown>) {
   return {
     status: "ok",
     intent: "gestion",
@@ -45,68 +42,17 @@ function response(overrides: Partial<DrFlitChatResponse>): DrFlitChatResponse {
   };
 }
 
-const loading = () => applyUserText(createInitialState("Ana"), "búscame el trámite de la placa ABC123", { chatEnabled: true });
-
-describe("HU #12927 — gestión y no claro (máquina de estados)", () => {
-  beforeEach(() => resetMessageIdSeq());
-
-  it("AC1 — gestión con sugerencia: pide el valor de ese tipo de búsqueda, como el menú", () => {
-    const next = applyChatSuccess(loading(), response({ suggestGestionIntent: "placa" }));
-
-    expect(next.phase).toBe("awaiting_value");
-    expect(next.pendingIntent).toBe("placa");
-    expect(next.session).toBe("gestion");
-    expect(next.messages.slice(-2).map((m) => m.role)).toEqual(["bot", "bot"]);
-    expect(next.messages.at(-2)?.text).toBe("Te llevo a la búsqueda.");
-    expect(next.messages.at(-1)?.text).toMatch(/placa/i);
-    // No se simula un clic del usuario en «Buscar por placa».
-    expect(next.messages.some((m) => m.role === "user" && /Buscar por placa/i.test(m.text))).toBe(false);
-    expect(isComposerEnabled(next)).toBe(true);
-    expect(next.chatUsage).toEqual({ messagesUsedToday: 2, dailyLimit: 30 });
-  });
-
-  it.each(["vin", "tramite", "cliente"] as const)("AC1 — gestión con sugerencia %s", (target) => {
-    const next = applyChatSuccess(loading(), response({ suggestGestionIntent: target }));
-
-    expect(next.phase).toBe("awaiting_value");
-    expect(next.pendingIntent).toBe(target);
-  });
-
-  it("AC2 — gestión sin sugerencia: menú de Gestión para elegir, sin error", () => {
-    const next = applyChatSuccess(loading(), response({ suggestGestionIntent: null }));
-
-    expect(next.phase).toBe("idle");
-    expect(next.session).toBe("gestion");
-    expect(next.showSessionMenu).toBe(true);
-    expect(next.pendingIntent).toBeNull();
-    expect(next.messages.at(-1)?.text).toBe("Te llevo a la búsqueda.");
-  });
-
-  it("AC3 — no claro: muestra la pregunta de seguimiento y permite seguir escribiendo al LLM", () => {
-    const next = applyChatSuccess(
-      loading(),
-      response({ intent: "no_claro", reply: "¿Quieres buscar un trámite o saber cómo crearlo?" }),
-    );
-
-    expect(next.messages.at(-1)).toMatchObject({ role: "bot", text: "¿Quieres buscar un trámite o saber cómo crearlo?" });
-    expect(next.helpResults).toBeNull();
-    expect(isComposerEnabled(next)).toBe(true);
-    expect(applyUserText(next, "buscarlo", { chatEnabled: true }).phase).toBe("chat_loading");
-  });
-
-  it("soporte: muestra los canales de soporte con el reply del LLM", () => {
-    const next = applyChatSuccess(loading(), response({ intent: "soporte", reply: "Lamento el error, te ayudo." }));
-
-    expect(next.phase).toBe("showing_support");
-    expect(next.showSupportInfo).toBe(true);
-    expect(next.messages.at(-1)?.text).toBe("Lamento el error, te ayudo.");
-  });
-});
+async function abrir(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+  await screen.findByRole("dialog", { name: /DR\. FLIT/ });
+}
 
 describe("HU #12927 — gestión en el panel", () => {
   beforeEach(() => {
     vi.stubGlobal("open", vi.fn());
-    vi.mocked(postDrFlitChat).mockReset();
+    vi.stubGlobal("fetch", vi.fn(fakeFetch));
+    api.chatReply = null;
+    api.chatCalls = 0;
     vi.mocked(searchTramites).mockReset();
     clearDrFlitSession();
   });
@@ -117,25 +63,25 @@ describe("HU #12927 — gestión en el panel", () => {
   });
 
   it("AC1 — el LLM sugiere placa, el usuario escribe la placa y corre la búsqueda de siempre", async () => {
-    vi.mocked(postDrFlitChat).mockResolvedValue(response({ suggestGestionIntent: "placa", reply: "Te llevo a buscar por placa." }));
+    api.chatReply = response({ suggestGestionIntent: "placa", reply: "Te llevo a buscar por placa." });
     vi.mocked(searchTramites).mockResolvedValue({ items: [], total: 0 });
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    render(<TramitesDrFlit displayName="Ana" email={null} />);
+    await abrir(user);
 
     await user.type(screen.getByRole("textbox"), "quiero ver los trámites de una placa{enter}");
     expect(await screen.findByText("Te llevo a buscar por placa.")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox"), "ABC123{enter}");
 
     await waitFor(() => expect(searchTramites).toHaveBeenCalledWith("placa", "ABC123", expect.anything()));
-    expect(postDrFlitChat).toHaveBeenCalledTimes(1);
+    expect(api.chatCalls).toBe(1);
   });
 
   it("AC2 — sin sugerencia aparece el menú de Gestión", async () => {
-    vi.mocked(postDrFlitChat).mockResolvedValue(response({ suggestGestionIntent: null }));
+    api.chatReply = response({ suggestGestionIntent: null });
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    render(<TramitesDrFlit displayName="Ana" email={null} />);
+    await abrir(user);
 
     await user.type(screen.getByRole("textbox"), "necesito buscar algo{enter}");
 

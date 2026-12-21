@@ -16,7 +16,7 @@ vi.mock("@/lib/api/admin-ot", () => ({
 import { tramitesClient } from "@/lib/api/tramites-client";
 import { searchOtClientProcedures } from "@/lib/api/admin-ot";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
-import type { DrFlitSearchContext } from "../dr-flit-context";
+import type { DrFlitSearchContext } from "../context";
 import {
   DR_FLIT_PAGE_SIZE,
   esMismoRadicado,
@@ -24,7 +24,7 @@ import {
   normalizeClienteQuery,
   searchTramites,
   searchValidaciones,
-} from "../dr-flit-search";
+} from "../search";
 
 const GESTOR: DrFlitSearchContext = {
   role: "gestor",

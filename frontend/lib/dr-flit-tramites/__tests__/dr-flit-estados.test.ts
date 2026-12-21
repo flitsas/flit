@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { ESTADOS_TRAMITE } from "@/lib/tramites/estados";
-import { DR_FLIT_GESTION_INTENTS } from "../dr-flit-intents";
-import { estadoHint } from "../dr-flit-estados";
+import { DR_FLIT_GESTION_INTENTS } from "../copy";
+import { estadoHint } from "../estados";
 
 describe("dr-flit-estados (HU-E)", () => {
   it("los estados de la ruta de placa y la revocatoria (ADR-0059) tienen pista de acción", () => {

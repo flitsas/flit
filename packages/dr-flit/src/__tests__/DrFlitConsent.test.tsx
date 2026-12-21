@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { ApiError } from "@/lib/api/types";
-import { DrFlitAssistant } from "../DrFlitAssistant";
+import { DrFlitHttpError } from "../http";
+import { navigate, openPanel as abrirPanel, renderAssistant } from "./fixtures";
 import {
   applyConsentAccepted,
   applyConsentDeclined,
@@ -14,13 +14,14 @@ import {
   createInitialState,
   hasConsent,
   resetMessageIdSeq,
-} from "../dr-flit-conversation";
-import type { DrFlitChatResponse } from "../dr-flit-chat-types";
-import { clearDrFlitSession } from "../dr-flit-session-store";
-import { createSupportDraft } from "../dr-flit-support-case";
+} from "../conversation";
+import type { DrFlitChatResponse } from "../chat-types";
+import { clearDrFlitSession } from "../session-store";
+import { createSupportDraft } from "../support-case";
 
-vi.mock("@/lib/api/dr-flit-client", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api/dr-flit-client")>("@/lib/api/dr-flit-client")),
+vi.mock("../api", async () => ({
+  ...(await vi.importActual<typeof import("../api")>("../api")),
+  postDrFlitSession: vi.fn().mockRejectedValue(new Error("404")),
   postDrFlitChat: vi.fn(),
   getDrFlitConsent: vi.fn(),
   acceptDrFlitConsent: vi.fn(),
@@ -32,7 +33,7 @@ import {
   createSupportCase,
   getDrFlitConsent,
   postDrFlitChat,
-} from "@/lib/api/dr-flit-client";
+} from "../api";
 
 /**
  * HU #12931 — consentimiento obligatorio del tratamiento de datos para el chat con IA y el caso de
@@ -106,7 +107,7 @@ describe("HU #12931 — máquina de estados", () => {
 
 describe("HU #12931 — en el panel", () => {
   beforeEach(() => {
-    vi.stubGlobal("open", vi.fn());
+    navigate.mockReset();
     vi.mocked(postDrFlitChat).mockReset().mockResolvedValue(reply);
     vi.mocked(getDrFlitConsent).mockReset().mockResolvedValue({ version: VERSION, accepted: false });
     vi.mocked(acceptDrFlitConsent).mockReset().mockResolvedValue({ version: VERSION, accepted: true });
@@ -121,8 +122,8 @@ describe("HU #12931 — en el panel", () => {
 
   async function openPanel() {
     const user = userEvent.setup();
-    render(<DrFlitAssistant displayName="Ana" />);
-    await user.click(screen.getByRole("button", { name: "Abrir DR. FLIT" }));
+    renderAssistant();
+    await abrirPanel(user);
     await waitFor(() => expect(getDrFlitConsent).toHaveBeenCalled());
     return user;
   }
@@ -138,9 +139,9 @@ describe("HU #12931 — en el panel", () => {
 
     await user.click(within(prompt).getByRole("button", { name: "Acepto y continuar" }));
 
-    expect(acceptDrFlitConsent).toHaveBeenCalledWith(VERSION);
+    expect(acceptDrFlitConsent).toHaveBeenCalledWith(expect.anything(), VERSION);
     expect(await screen.findByText("Así se crea un trámite.")).toBeInTheDocument();
-    expect(vi.mocked(postDrFlitChat).mock.calls[0]![0].message).toBe("¿cómo creo un trámite?");
+    expect(vi.mocked(postDrFlitChat).mock.calls[0]![1].message).toBe("¿cómo creo un trámite?");
   });
 
   it("AC1 — texto corto a la vista; el detalle completo se despliega con «Ver detalle»", async () => {
@@ -210,7 +211,7 @@ describe("HU #12931 — en el panel", () => {
   it("AC3 — si el backend responde 428 (cambió la versión), se pide de nuevo y el mensaje se reenvía al aceptar", async () => {
     vi.mocked(getDrFlitConsent).mockResolvedValue({ version: VERSION, accepted: true });
     vi.mocked(postDrFlitChat)
-      .mockRejectedValueOnce(new ApiError(428, "Falta aceptar", { code: "consent_required", version: "2026-10-01" }))
+      .mockRejectedValueOnce(new DrFlitHttpError(428, "Falta aceptar", "consent_required", { code: "consent_required", version: "2026-10-01" }))
       .mockResolvedValueOnce(reply);
     vi.mocked(acceptDrFlitConsent).mockResolvedValue({ version: "2026-10-01", accepted: true });
     const user = await openPanel();
@@ -218,13 +219,13 @@ describe("HU #12931 — en el panel", () => {
     await user.type(screen.getByRole("textbox"), "hola{enter}");
     await user.click(await screen.findByRole("button", { name: "Acepto y continuar" }));
 
-    expect(acceptDrFlitConsent).toHaveBeenCalledWith("2026-10-01");
+    expect(acceptDrFlitConsent).toHaveBeenCalledWith(expect.anything(), "2026-10-01");
     expect(await screen.findByText("Así se crea un trámite.")).toBeInTheDocument();
     expect(postDrFlitChat).toHaveBeenCalledTimes(2);
   });
 
   it("si el texto cambió mientras lo leía (409), pide leerlo de nuevo sin continuar", async () => {
-    vi.mocked(acceptDrFlitConsent).mockRejectedValue(new ApiError(409, "Versión desactualizada", { code: "consent_version_mismatch", version: "2026-10-01" }));
+    vi.mocked(acceptDrFlitConsent).mockRejectedValue(new DrFlitHttpError(409, "Versión desactualizada", "consent_version_mismatch", { code: "consent_version_mismatch", version: "2026-10-01" }));
     const user = await openPanel();
     await user.type(screen.getByRole("textbox"), "hola{enter}");
 

@@ -3,7 +3,7 @@
 import type { DrFlitHelpOptionId } from "./copy";
 import { DrFlitHelpOptions } from "./DrFlitHelpOptions";
 import { DrFlitSuggestions } from "./DrFlitSuggestions";
-import type { DrFlitGestionCapability, DrFlitManualRuntime } from "./ports";
+import type { DrFlitGestionCapability } from "./ports";
 
 export function DrFlitSessionMenu({
   capabilities,
@@ -13,7 +13,7 @@ export function DrFlitSessionMenu({
   disabled,
 }: {
   capabilities: readonly DrFlitGestionCapability[];
-  normativa: DrFlitManualRuntime["normativa"] | null;
+  normativa: { label: string; description: string } | null;
   onSelectCapability: (id: string) => void;
   onSelectHelpOption: (id: DrFlitHelpOptionId) => void;
   disabled?: boolean;

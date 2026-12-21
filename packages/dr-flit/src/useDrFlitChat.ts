@@ -401,16 +401,39 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     [http],
   );
 
+  /** El manual cargado; si la app lo da en diferido y aún no llegó, se espera (una sola carga). */
+  const ensureManual = useCallback(async (): Promise<DrFlitManualRuntime | null> => {
+    if (manualRef.current) return manualRef.current;
+    const provider = options.manual;
+    if (!isManualPort(provider)) return null;
+    try {
+      const runtime = await provider.load();
+      manualRef.current = runtime;
+      setManual(runtime);
+      return runtime;
+    } catch {
+      return null;
+    }
+  }, [options.manual]);
+
   const selectHelpOption = useCallback(
     (optionId: DrFlitHelpOptionId) => {
-      // HU-G — artículo del módulo actual, si el manual lo tiene para el perfil.
-      const runtime = manualRef.current;
-      const contextArticle = runtime?.contextArticle?.(routeScopeRef.current) ?? null;
-      setState((prev) => applySelectHelpOption(prev, optionId, { contextArticle, manual: runtime }) ?? prev);
-      queueMicrotask(() => inputRef.current?.focus());
+      const apply = (runtime: DrFlitManualRuntime | null) => {
+        // HU-G — artículo del módulo actual, si el manual lo tiene para el perfil.
+        const contextArticle = runtime?.contextArticle?.(routeScopeRef.current) ?? null;
+        setState((prev) => applySelectHelpOption(prev, optionId, { contextArticle, manual: runtime }) ?? prev);
+        queueMicrotask(() => inputRef.current?.focus());
+      };
+      // Soporte no usa el manual; las demás opciones esperan al manual si aún no llegó.
+      if (manualRef.current || optionId === "soporte" || !isManualPort(options.manual)) apply(manualRef.current);
+      else void ensureManual().then(apply);
     },
-    [],
+    [ensureManual, options.manual],
   );
+
+  /** Opción «Normativa» del menú: del manual cargado o, mientras llega, de lo que el puerto declara. */
+  const menuNormativa =
+    manual?.normativa ?? (isManualPort(options.manual) ? (options.manual.menu?.normativa ?? null) : null);
 
   const selectCapability = useCallback(
     (capabilityId: string) => {
@@ -463,6 +486,7 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     capabilities,
     hasGestion,
     manual,
+    menuNormativa,
     registry,
     selectCapability,
     selectBranch,

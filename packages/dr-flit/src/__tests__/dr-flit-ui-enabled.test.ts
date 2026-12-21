@@ -13,19 +13,19 @@ describe("DR_FLIT_UI_ENABLED (HU #14770)", () => {
   it("AC2 — apagado por defecto (sin env o valor distinto de true)", async () => {
     vi.stubEnv("NEXT_PUBLIC_DR_FLIT_UI_ENABLED", undefined);
     vi.resetModules();
-    const { DR_FLIT_UI_ENABLED } = await import("../dr-flit-intents");
+    const { DR_FLIT_UI_ENABLED } = await import("../config");
     expect(DR_FLIT_UI_ENABLED).toBe(false);
 
     vi.stubEnv("NEXT_PUBLIC_DR_FLIT_UI_ENABLED", "false");
     vi.resetModules();
-    const off = await import("../dr-flit-intents");
+    const off = await import("../config");
     expect(off.DR_FLIT_UI_ENABLED).toBe(false);
   });
 
   it("AC2 — solo con 'true' se considera encendido", async () => {
     vi.stubEnv("NEXT_PUBLIC_DR_FLIT_UI_ENABLED", "true");
     vi.resetModules();
-    const { DR_FLIT_UI_ENABLED } = await import("../dr-flit-intents");
+    const { DR_FLIT_UI_ENABLED } = await import("../config");
     expect(DR_FLIT_UI_ENABLED).toBe(true);
   });
 });

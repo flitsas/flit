@@ -54,6 +54,8 @@ export interface DrFlitManualRuntime {
 /** Manual diferido: `load()` trae el catálogo en un chunk aparte la primera vez que se abre el panel. */
 export interface DrFlitManualPort extends DrFlitManualProvider {
   load(): Promise<DrFlitManualRuntime>;
+  /** Lo que el menú necesita antes de cargar el manual (para que no cambie al llegar el chunk). */
+  menu?: { normativa?: { label: string; description: string } };
 }
 
 export function isManualPort(manual: DrFlitManualProvider | null | undefined): manual is DrFlitManualPort {

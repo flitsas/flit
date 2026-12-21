@@ -4,7 +4,6 @@ import type { ComponentType } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import { DR_FLIT_HELP_OPTIONS, type DrFlitHelpOptionId } from "./copy";
-import type { DrFlitManualRuntime } from "./ports";
 
 const ICONO_AYUDA = iconoComo("ayuda");
 
@@ -21,7 +20,7 @@ export function DrFlitHelpOptions({
   disabled,
 }: {
   /** «Normativa» la aporta el manual de la app; sin ella no se ofrece. */
-  normativa?: DrFlitManualRuntime["normativa"] | null;
+  normativa?: { label: string; description: string } | null;
   onSelect: (id: DrFlitHelpOptionId) => void;
   disabled?: boolean;
 }) {

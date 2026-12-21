@@ -1,23 +1,45 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { render, screen } from "@testing-library/react";
+import {
+  buildTramitesCapabilities,
+  TRAMITES_CAPABILITY_IDS,
+  TRAMITES_CLIENTE_TRAMITES_ID,
+  TRAMITES_CLIENTE_VALIDACIONES_ID,
+} from "../capabilities";
+import { DR_FLIT_NO_NETWORK } from "../context";
 
-import { DrFlitClientBranchChoices } from "../DrFlitClientBranch";
+const context = () => ({ role: "gestor" as const, tenantId: null, network: DR_FLIT_NO_NETWORK });
+
+function clienteBranches(canSearchValidaciones: boolean) {
+  const caps = buildTramitesCapabilities({ context, historialPlacaEnabled: true, canSearchValidaciones });
+  return caps.find((c) => c.id === TRAMITES_CAPABILITY_IDS.cliente)!.branches!.options;
+}
 
 // HU #12711 — la API de Validación de Identidad exige el permiso del módulo y rechaza a los
 // organismos: Dr. Flit no ofrece esa búsqueda a quien no ve el módulo en el menú.
-describe("DrFlitClientBranchChoices — búsqueda de validaciones según el módulo (HU #12711)", () => {
+describe("Búsqueda por cliente — ramas según el módulo (HU #12711)", () => {
   it("con el módulo visible ofrece trámites y validación de identidad", () => {
-    render(<DrFlitClientBranchChoices onSelect={vi.fn()} canSearchValidaciones />);
-
-    expect(screen.getByRole("button", { name: /Ver trámites/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ver validación de identidad/ })).toBeInTheDocument();
+    expect(clienteBranches(true).map((b) => [b.label, b.capability.id])).toEqual([
+      ["Ver trámites", TRAMITES_CLIENTE_TRAMITES_ID],
+      ["Ver validación de identidad", TRAMITES_CLIENTE_VALIDACIONES_ID],
+    ]);
   });
 
   it("sin el módulo solo ofrece trámites", () => {
-    render(<DrFlitClientBranchChoices onSelect={vi.fn()} canSearchValidaciones={false} />);
+    expect(clienteBranches(false).map((b) => b.label)).toEqual(["Ver trámites"]);
+  });
+});
 
-    expect(screen.getByRole("button", { name: /Ver trámites/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Ver validación de identidad/ })).not.toBeInTheDocument();
+describe("Capacidades de Trámites (Épica #14791)", () => {
+  it("ids estables y el mismo orden de chips de siempre", () => {
+    const caps = buildTramitesCapabilities({ context, historialPlacaEnabled: true, canSearchValidaciones: true });
+    expect(caps.map((c) => c.id)).toEqual([
+      "tramites.buscar-placa",
+      "tramites.buscar-vin",
+      "tramites.buscar-radicado",
+      "tramites.buscar-cliente",
+    ]);
+    expect(caps.map((c) => c.label)).toEqual(["Buscar por placa", "Buscar por VIN", "Buscar por trámite", "Buscar por cliente"]);
+    expect(caps.map((c) => c.suggestionKey)).toEqual(["placa", "vin", "tramite", "cliente"]);
   });
 });

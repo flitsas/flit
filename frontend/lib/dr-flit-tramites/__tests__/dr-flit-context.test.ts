@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveDrFlitContext, roleFromPayload } from "../dr-flit-context";
+import { resolveDrFlitContext, roleFromPayload } from "../context";
 
 const TENANT = "0b6f0c9e-2a6e-4a3e-9d21-5c3c1f2a7b10";
 const CHILD = "7d1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6";
