@@ -351,6 +351,8 @@ function FrecuenciaConfirmacion({ c }: { c: NonNullable<NonNullable<Detalle["dp"
       <p className={`${TEXTO_SUAVE_CLS} m-0`}>
         {c.detenida
           ? "Este comparendo tiene un pago en proceso o está en cobro coactivo, así que no lo confirmaremos automáticamente."
+          : c.sigueApareciendo
+          ? "El comparendo sigue apareciendo en la fuente: estas consultas no cuentan para confirmarlo."
           : `Cuando hayamos revisado ${c.necesarias} veces y el comparendo siga sin aparecer, confirmaremos el resultado automáticamente.`}
       </p>
     </section>
