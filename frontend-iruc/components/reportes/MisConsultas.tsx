@@ -9,10 +9,12 @@ import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorSegmentado } from "@flit/ui/SelectorSegmentado";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { AccionesFila } from "../AccionesFila";
+import { ProgramarEnvio } from "./ProgramarEnvio";
 import { useToast } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { ApiError } from "@/lib/api";
 import type { Campo, ConsultaGuardada, FiltrosApi, MisConsultasRepositorio } from "@/lib/reportes/consulta-personalizada";
+import type { ProgramacionRepositorio } from "@/lib/reportes/programacion";
 
 const SIN_NOMBRE = "Escribe un nombre.";
 type Tipo = ConsultaGuardada["tipo"];
@@ -43,12 +45,14 @@ export interface MisConsultasProps {
   onElegir: (id: string) => void;
   onAbrir: (consulta: ConsultaGuardada) => void;
   puedeGuardar: boolean;
+  superAdmin?: boolean;
+  envios?: ProgramacionRepositorio;
   /** Controles que van entre el selector y «Guardar consulta» (p. ej. «Datos a incluir»). */
   children?: ReactNode;
 }
 
 /** Barra de «Mis consultas» (HU #15168): elegir (Sistema/Propia), guardar, renombrar y borrar. */
-export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, children }: MisConsultasProps) {
+export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puedeGuardar, superAdmin, envios, children }: MisConsultasProps) {
   const base = useId();
   const avisar = useToast().show;
   const [lista, setLista] = useState<ConsultaGuardada[] | null>(null);
@@ -59,6 +63,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
   const [nombre, setNombre] = useState("");
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [programando, setProgramando] = useState<ConsultaGuardada | null>(null);
 
   useEffect(() => {
     let vigente = true;
@@ -161,6 +166,7 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
           ? []
           : [
               { key: "renombrar", label: "Renombrar", onSelect: () => mostrar({ modo: "renombrar", consulta: elegida }, elegida.nombre) },
+              { key: "programar", label: "Programar envío", onSelect: () => setProgramando(elegida) },
               { key: "borrar", label: "Borrar", tone: "danger" as const, onSelect: () => mostrar({ modo: "borrar", consulta: elegida }) },
             ]),
       ]
@@ -281,11 +287,13 @@ export function MisConsultas({ repo, actual, elegidaId, onElegir, onAbrir, puede
         }
       >
         {dialogo?.modo === "borrar" ? (
-          <p className="text-sm text-[color:var(--di-text-secondary)]">«{dialogo.consulta.nombre}» saldrá de Mis consultas. Esta acción no se puede deshacer.</p>
+          <p className="text-sm text-[color:var(--di-text-secondary)]">«{dialogo.consulta.nombre}» saldrá de Mis consultas y, si tiene un envío programado, este se detiene. Esta acción no se puede deshacer.</p>
         ) : null}
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
         {ocupado ? <VehicleLoader label="Borrando…" /> : null}
       </Modal>
+
+      {programando ? <ProgramarEnvio consulta={programando} superAdmin={superAdmin} repo={envios} onCerrar={() => setProgramando(null)} /> : null}
     </>
   );
 }
