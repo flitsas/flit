@@ -270,7 +270,22 @@ public static class StatusHistoryModificacionLectura
         ["tramite_pausado"] = ("Trámite pausado", "pausa"), // HU #14691
         ["tramite_reanudado"] = ("Trámite reanudado", "reanudacion"), // HU #14691
         ["observacion_fur_actualizada"] = ("Observación del FUR actualizada", "observacion_fur"), // HU #14949
+        // HU #15124 / #15125 — la solicitud y la decisión van aparte del paso de estado.
+        ["solicitud_operaciones_creada"] = ("Solicitud para devolver el estado", "devolucion_estado"),
+        ["solicitud_superadmin_aprobada"] = ("Devolución aprobada", "devolucion_estado"),
+        ["solicitud_superadmin_rechazada"] = ("Devolución rechazada", "devolucion_estado"),
     };
+
+    public static void CompletarObservacionesSolicitud(List<Fila> filas, string? notas)
+    {
+        if (!EsFraseCortaSegura(notas, out var texto))
+            return;
+        for (var i = 0; i < filas.Count; i++)
+        {
+            if (filas[i].Tipo == "solicitud_operaciones_creada" && string.IsNullOrWhiteSpace(filas[i].Nuevo))
+                filas[i] = filas[i] with { Nuevo = texto };
+        }
+    }
 
     /// <summary>Tipos que entran en la línea de Modificaciones. Lista local para que EF la traduzca a IN.</summary>
     public static List<string> Tipos() =>
@@ -285,6 +300,9 @@ public static class StatusHistoryModificacionLectura
         "tramite_pausado", // HU #14691
         "tramite_reanudado", // HU #14691
         "observacion_fur_actualizada", // HU #14949
+        "solicitud_operaciones_creada",
+        "solicitud_superadmin_aprobada",
+        "solicitud_superadmin_rechazada",
     ];
 
     public readonly record struct Fila(
@@ -323,6 +341,29 @@ public static class StatusHistoryModificacionLectura
 
         if (!Actos.TryGetValue(tipo, out var map))
             return false;
+
+        if (map.Campo == "devolucion_estado")
+        {
+            var docDev = OpenObject(payload);
+            var observaciones = "";
+            var origen = "";
+            if (docDev is not null)
+            {
+                using (docDev)
+                {
+                    var root = docDev.RootElement;
+                    var texto = ReadString(root, "observaciones");
+                    if (string.IsNullOrWhiteSpace(texto))
+                        texto = ReadString(root, "observations");
+                    observaciones = EsFraseCortaSegura(texto, out var segura) ? segura : "";
+                    origen = ReadString(root, "origin_state");
+                }
+            }
+
+            fila = new Fila(
+                id, tipo, map.Etiqueta, map.Campo, origen, observaciones, createdAt, createdBy, true);
+            return true;
+        }
 
         var nuevoActo = map.Etiqueta;
         var anteriorActo = "";

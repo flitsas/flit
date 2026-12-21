@@ -6,7 +6,7 @@ import { Modal } from '@/components/atom/Modal';
 import { SeccionCargando, SeccionError } from '@/components/operacion/detalle/primitivos';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { estadoLabel, estadoLabelConOrigen } from '@/lib/tramites/estados';
-import { textoDocumentoCargadoAdmin, textoObservacionFurActualizada } from '@/components/operacion/detalle/timeline-mappers';
+import { textoDocumentoCargadoAdmin, textoObservacionFurActualizada, faseDevolucionEstado, textoSolicitudDevolucion, textoDecisionDevolucion } from '@/components/operacion/detalle/timeline-mappers';
 import { EtiquetaEstado } from './EtiquetaEstado';
 import { tramiteLabel, vehiculo } from '@/lib/tramites/tramites-row-labels';
 import type {
@@ -296,7 +296,7 @@ const PARTE_LABEL: Record<string, string> = {
  * descendente. Los eventos NUNCA reemplazan un movimiento de estado, solo se agregan.
  */
 function construirLinea(history: StatusHistoryItem[], events: ProcedureInstanceEvent[]): ItemLinea[] {
-  const deEstados: ItemLinea[] = history.map((m) => ({
+    const deEstados: ItemLinea[] = history.map((m) => ({
     key: m.id,
     kind: 'estado',
     fecha: m.changedAt,
@@ -305,16 +305,27 @@ function construirLinea(history: StatusHistoryItem[], events: ProcedureInstanceE
       m.changedByName || m.changedByCompania
         ? [m.changedByCompania, m.changedByName].filter(Boolean).join(' · ')
         : null,
-    motivo: m.reason?.trim() || null,
+    motivo: frasePasoDevolucion(m, events) ?? (m.reason?.trim() || null),
   }));
-  const deEventos: ItemLinea[] = events.map((e, i) => eventoALinea(e, i));
-  return [...deEstados, ...deEventos].sort(
-    (a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime(),
-  );
+  const deEventos: ItemLinea[] = events.map((e, i) => eventoALinea(e, i, events));
+  return [...deEstados, ...deEventos].sort((a, b) => {
+    const dt = new Date(b.fecha).getTime() - new Date(a.fecha).getTime();
+    // El paso de estado, la decisión y la solicitud se escriben en el mismo instante.
+    // La demo los muestra en ese orden: primero a dónde pasó, luego la decisión, luego el pedido.
+    if (Math.abs(dt) > 2000) return dt;
+    return rangoHistorial(a) - rangoHistorial(b);
+  });
+}
+
+function rangoHistorial(m: ItemLinea): number {
+  if (m.kind === 'estado') return 0;
+  if (m.titulo === 'Devolución aprobada' || m.titulo === 'Devolución rechazada') return 1;
+  if (m.titulo === 'Solicitud para devolver el estado') return 2;
+  return 3;
 }
 
 /** Mismo lenguaje que `mapEventsToTimelineNodes` (`timeline-mappers.ts`), sin acoplarse a él. */
-function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
+function eventoALinea(e: ProcedureInstanceEvent, index: number, events: ProcedureInstanceEvent[]): ItemLinea {
   const quien = e.createdByName ? `Ejecutado por ${e.createdByName}` : 'Ejecutado por admin';
   const key = `evento-${e.tipo}-${e.createdAt}-${index}`;
 
@@ -430,6 +441,30 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
     };
   }
 
+  // HU #15124 / #15125 — el mismo relato de la demo: solicitud, decisión y, aparte, el paso de estado.
+  if (
+    e.tipo === 'solicitud_operaciones_creada' ||
+    e.tipo === 'solicitud_superadmin_aprobada' ||
+    e.tipo === 'solicitud_superadmin_rechazada'
+  ) {
+    const obs = e.observacion?.trim() || 'Sin observaciones registradas';
+    const solicitud = e.tipo === 'solicitud_operaciones_creada';
+    const aprobada = e.tipo === 'solicitud_superadmin_aprobada';
+    const organismo = [e.createdByCompania?.trim(), e.createdByName?.trim()].filter(Boolean).join(' · ');
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: solicitud ? 'Solicitud para devolver el estado' : aprobada ? 'Devolución aprobada' : 'Devolución rechazada',
+      quien: solicitud
+        ? organismo || 'Organismo de tránsito'
+        : e.createdByName?.trim() || 'Super admin',
+      motivo: solicitud
+        ? textoSolicitudDevolucion(faseDevolucionEstado(events), obs)
+        : textoDecisionDevolucion(aprobada, obs, e.estadoAlMomento ? estadoLabel(e.estadoAlMomento) : null),
+    };
+  }
+
   // reenvio_validacion_admin
   const parte = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
   // Correo en claro (a pedido del producto): el admin necesita ver la dirección exacta reenviada.
@@ -514,4 +549,19 @@ function hito(m: StatusHistoryItem): string {
   const to = estadoLabel(m.toStatus);
   const from = m.fromStatus ? estadoLabel(m.fromStatus) : null;
   return `${to}${from ? ` desde ${from}` : ''}`;
+}
+
+/** El paso que provocó la devolución dice el resultado, como la demo. Las observaciones quedan en la decisión. */
+function frasePasoDevolucion(m: StatusHistoryItem, events: ProcedureInstanceEvent[]): string | null {
+  const decision = events.find(
+    (e) => e.tipo === 'solicitud_superadmin_aprobada' || e.tipo === 'devolucion_estado_aprobada',
+  );
+  if (!decision) return null;
+  const dt = Math.abs(new Date(m.changedAt).getTime() - new Date(decision.createdAt).getTime());
+  if (dt > 60_000) return null;
+  const esRetorno =
+    (m.fromStatus === 'aprobado' && m.toStatus === 'entregado') ||
+    (m.fromStatus === 'asignado' && m.toStatus === 'preasignacion');
+  if (!esRetorno) return null;
+  return `Resultado: el trámite pasó a ${estadoLabel(m.toStatus)}.`;
 }

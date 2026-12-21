@@ -173,6 +173,19 @@ export interface OtClientProcedure {
   revocationRequestReason?: string | null;
   revocationDecisionReason?: string | null;
   /**
+   * HU #15124 — estado de la solicitud de devolución de estado del gestor OT.
+   * 'pendiente' = solicitud activa, el super admin no ha decidido todavía.
+   * 'aprobada'  = el super admin aprobó; el trámite ya cambió de estado.
+   * 'rechazada' = el super admin rechazó; el gestor OT NO puede volver a pedir.
+   * null/ausente = nunca se solicitó (el botón puede aparecer si el estado lo permite).
+   */
+  devolucionEstadoStatus?: 'pendiente' | 'aprobada' | 'rechazada' | null;
+  /**
+   * HU #15124 — nombre del gestor asignado cuando se creó la solicitud (para el mensaje de éxito).
+   * Solo viene con valor en la respuesta de POST /api/v1/tramites/instances/{id}/devolucion-estado.
+   */
+  devolucionEstadoGestorNombre?: string | null;
+  /**
    * HU #12791 (Épica #12760) — vigencia de los consolidados del trámite. Las respuestas de
    * aprobar/rechazar/revocar los devuelven en `null` (no los recalculan): no deben pisar el valor
    * que ya tiene el estado local (ver `conservarCamposConsolidadoOt`).
@@ -186,6 +199,36 @@ export interface OtClientProcedure {
   quipuxRadicadoEn?: string | null;
   /** HU #12791 — uuid del adjunto maestro que se radicó en Quipux; `null` si no se conoce. */
   quipuxMaestroAttachmentId?: string | null;
+  /**
+   * HU #15125 — `true` cuando el consolidado maestro es histórico: la devolución de estado
+   * fue aprobada y el trámite volvió a un estado anterior. El archivo se conserva pero ya no
+   * es el documento vigente del trámite actual.
+   */
+  consolidadoMaestroHistorico?: boolean | null;
+}
+
+/** HU #15124 — respuesta de POST /api/v1/tramites/instances/{id}/devolucion-estado (gestor OT). */
+export interface DevolucionEstadoResponse {
+  status: 'pendiente';
+  /** Nombre del gestor asignado en el momento de crear la solicitud (para el mensaje de éxito). */
+  gestorNombre?: string | null;
+}
+
+/** HU #15124 — respuesta de GET /api/v1/tramites/instances/{id}/devolucion-estado (super admin). */
+export interface DevolucionEstadoDetalle {
+  status: 'pendiente' | 'aprobada' | 'rechazada';
+  observaciones: string;
+  solicitadoPorNombre?: string | null;
+  solicitadoEn?: string | null;
+}
+
+/** HU #15125 — respuesta de POST /api/v1/admin/tramites/{id}/devolucion-estado/decision. */
+export interface DevolucionEstadoDecision {
+  decision: 'aprobar' | 'rechazar';
+  status: 'aprobada' | 'rechazada';
+  observaciones: string;
+  /** Estado resultante del trámite tras la aprobación. */
+  nuevoEstado?: string | null;
 }
 
 export interface OtClientProcedureVehicleSnapshot {
