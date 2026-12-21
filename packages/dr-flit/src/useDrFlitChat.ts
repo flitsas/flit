@@ -47,7 +47,7 @@ import {
 } from "./conversation";
 import type { DrFlitHelpResult } from "./help-types";
 import { DrFlitHttpError, type DrFlitHttpClient } from "./http";
-import { isManualPort, type DrFlitGestionCapability, type DrFlitManualRuntime } from "./ports";
+import { isManualPort, loadManualOnce, type DrFlitGestionCapability, type DrFlitManualRuntime } from "./ports";
 import { clearDrFlitSession, readDrFlitSession, saveDrFlitSession } from "./session-store";
 import { createSupportDraft, toSupportCaseRequest } from "./support-case";
 import { createTurnosTransport, resolveDrFlitSession } from "./transport";
@@ -142,8 +142,7 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     const provider = options.manual;
     if (!isManualPort(provider)) return;
     let cancelled = false;
-    provider
-      .load()
+    loadManualOnce(provider)
       .then((runtime) => {
         if (!cancelled) setManual(runtime);
       })
@@ -407,7 +406,7 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
     const provider = options.manual;
     if (!isManualPort(provider)) return null;
     try {
-      const runtime = await provider.load();
+      const runtime = await loadManualOnce(provider);
       manualRef.current = runtime;
       setManual(runtime);
       return runtime;

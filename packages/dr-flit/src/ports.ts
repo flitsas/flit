@@ -62,6 +62,22 @@ export function isManualPort(manual: DrFlitManualProvider | null | undefined): m
   return typeof (manual as DrFlitManualPort | null | undefined)?.load === "function";
 }
 
+const manualLoads = new WeakMap<DrFlitManualPort, Promise<DrFlitManualRuntime>>();
+
+/**
+ * Carga el manual una sola vez por puerto (precarga del botón, montaje del panel y Ayuda comparten la misma
+ * promesa). Si falla, se olvida para poder reintentar la próxima vez.
+ */
+export function loadManualOnce(port: DrFlitManualPort): Promise<DrFlitManualRuntime> {
+  let pending = manualLoads.get(port);
+  if (!pending) {
+    pending = port.load();
+    manualLoads.set(port, pending);
+    pending.catch(() => manualLoads.delete(port));
+  }
+  return pending;
+}
+
 /** Adapta un `DrFlitManualProvider` asíncrono simple: sin búsquedas síncronas, solo lo que devuelve. */
 export function manualRuntimeFromRefs(): DrFlitManualRuntime {
   return { search: () => [], getBySlug: () => null, homeHref: null };
