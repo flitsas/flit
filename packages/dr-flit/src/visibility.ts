@@ -5,7 +5,7 @@
  * propio del paquete (un 401 aquí no cierra la sesión). `NEXT_PUBLIC_DR_FLIT_UI_ENABLED=true` la fuerza.
  */
 import { useEffect, useMemo, useState } from "react";
-import { getDrFlitUi } from "./api";
+import { getDrFlitUi } from "./ui-api";
 import { DR_FLIT_UI_ENABLED } from "./config";
 import type { DrFlitHttpClientOptions, DrFlitProductCode } from "./contracts";
 import { createDrFlitHttpClient } from "./http";

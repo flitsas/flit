@@ -8,12 +8,7 @@ import type {
   DrFlitSupportAttachment,
   DrFlitSupportCaseCreated,
 } from "./chat-types";
-import type {
-  DrFlitProductCode,
-  DrFlitSessionRequest,
-  DrFlitSessionResponse,
-  DrFlitVisibility,
-} from "./contracts";
+import type { DrFlitSessionRequest, DrFlitSessionResponse } from "./contracts";
 import { DrFlitHttpError, type DrFlitHttpClient } from "./http";
 
 /** Máximo de turnos previos que acepta el backend (`history.maxItems` del contrato). */
@@ -117,11 +112,4 @@ export function postDrFlitSession(
   return http.request<DrFlitSessionResponse>("/dr-flit/session", { method: "POST", json: request, signal });
 }
 
-/** Épica #14791 — `GET /api/v1/dr-flit/ui?producto=<code>` (solo lectura). */
-export function getDrFlitUi(
-  http: DrFlitHttpClient,
-  product: DrFlitProductCode,
-  signal?: AbortSignal,
-): Promise<DrFlitVisibility> {
-  return http.request<DrFlitVisibility>(`/dr-flit/ui?producto=${encodeURIComponent(product)}`, { signal });
-}
+export { getDrFlitUi } from "./ui-api";
