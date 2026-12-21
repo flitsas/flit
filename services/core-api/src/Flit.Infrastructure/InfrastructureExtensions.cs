@@ -82,6 +82,7 @@ public static class InfrastructureExtensions
             NpgsqlConventions.Apply(opts, connectionString));
         // Epic #13217 (HU #13231): los repositorios de identidad dependen de IIdentityDb; en core-api es el mismo contexto.
         services.AddScoped<IIdentityDb>(sp => sp.GetRequiredService<FlitDbContext>());
+        services.AddScoped<IOtClientScopeDb>(sp => sp.GetRequiredService<FlitDbContext>());
 
         // ── Runtime de trámites (rework #10128) ──────────────────────────────
         services.AddScoped<IProcedureTypeRepository, ProcedureTypeRepository>();
@@ -191,6 +192,13 @@ public static class InfrastructureExtensions
             MaxCandidatesPerRun = int.TryParse(configuration["RuntConfirmation:MaxCandidatesPerRun"], out var rcCap) && rcCap > 0 ? rcCap : 5000,
         });
         services.AddHostedService<RuntConfirmation.RuntConfirmationSchedulerProcessor>();
+        // HU #14790 (Feature #14787) — avisos diarios de vencimiento de la identidad del mandatario (hora y bandera por ambiente).
+        services.Configure<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosOptions>(
+            configuration.GetSection(MandatarioIdentidadAvisos.MandatarioIdentidadAvisosOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<MandatarioIdentidadAvisos.IMandatarioIdentidadAvisoStore, MandatarioIdentidadAvisos.MandatarioIdentidadAvisoStore>();
+        services.AddScoped<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosRunner>();
+        services.AddHostedService<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
@@ -327,6 +335,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IUserPermissionOverrideRepository, UserPermissionOverrideRepository>(); // HU #13642
         services.AddScoped<IOverrideTargetDirectory, OverrideTargetDirectory>(); // HU #13645
         services.AddScoped<IRoleChangeOverridesPurger, RoleChangeOverridesPurger>(); // HU #13646
+        services.AddScoped<Flit.Modules.Security.Domain.Sessions.IEffectivePermissionsReader, SessionCutoffRepository>(); // HU #14827
+        services.AddScoped<Flit.Modules.Security.Domain.Sessions.IUserSessionCutoff, SessionCutoffRepository>();
         services.AddScoped<IPermissionAuditReader, PermissionAuditReader>(); // HU #13647
 
         // Feature #14420 / ADR-0077 — invitación masiva por Excel: topes (BulkInvitations:*), lectura del destino y
@@ -499,6 +509,10 @@ public static class InfrastructureExtensions
             PlateAssignmentEmailModelProjectorService>();
         // HU #13287 (Feature #13280, Épica #13202) — correo con el enlace de captura de la identidad manual, por el mismo
         // canal de correo (IEmailSender) y el mismo tema de marca que el resto de avisos.
+        // Configurador global de rondas de identidad: almacén global (admin.*), alerta por correo y auditoría de cambios.
+        services.AddScoped<Flit.Tramites.Application.Identity.Rounds.IIdentityRoundsStore, Flit.Infrastructure.IdentityRounds.IdentityRoundsStore>();
+        services.AddScoped<Flit.Tramites.Application.Identity.Rounds.IIdentityRoundsAlertSender, Flit.Infrastructure.IdentityRounds.IdentityRoundsAlertSender>();
+        services.AddScoped<Flit.Tramites.Application.Identity.Rounds.IIdentityRoundsConfigAuditor, Flit.Infrastructure.IdentityRounds.IdentityRoundsConfigAuditor>();
         services.AddScoped<Flit.Tramites.Application.Identity.IManualCaptureLinkNotifier,
             Flit.Infrastructure.Notifications.Identity.EmailManualCaptureLinkNotifier>();
         services.AddSingleton<Flit.Tramites.Application.Identity.IManualCaptureTokenProtector,

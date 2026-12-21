@@ -25,7 +25,7 @@ export function DrFlitFab({
       className={[
         "dr-flit fixed z-[45] h-16 w-16 overflow-visible rounded-full bg-transparent p-0",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dr-flit-focus)] focus-visible:ring-offset-2",
-        "bottom-24 right-4 lg:bottom-6 lg:right-6",
+        "bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 lg:bottom-6 lg:right-6",
       ].join(" ")}
       style={{
         boxShadow: "var(--dr-flit-shadow-fab)",

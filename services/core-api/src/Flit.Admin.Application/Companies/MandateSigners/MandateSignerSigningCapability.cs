@@ -38,9 +38,11 @@ public static class MandateSignerSigningCapability
 
     /// <summary>
     /// Estado de identidad que cuenta como resuelta o en curso. <c>expired</c> NO cuenta: una
-    /// validación vencida no estampa sello, y renovarla es una acción explícita del gestor.
+    /// validación vencida no estampa sello, y renovarla es una acción explícita del gestor. <c>identity_expired</c> (HU #14788:
+    /// aprobada, con el rango del mandatario ya terminado) SÍ cuenta como resuelta: la identidad existe y vuelve a contar al ampliar
+    /// el rango, así que guardar o editar al mandatario no exige ni lanza otra validación.
     /// </summary>
-    private static readonly string[] IdentidadResueltaOEnCurso = ["valid", "pending"];
+    private static readonly string[] IdentidadResueltaOEnCurso = ["valid", "pending", "identity_expired"];
 
     /// <summary>
     /// Organismos de <paramref name="offices"/> en los que el mandatario quedaría sin poder firmar.

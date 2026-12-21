@@ -20,7 +20,7 @@ public sealed class GetIdentityAuditByValidationHandler(IProcedureInstanceReposi
             return (null, "not_found");
 
         var events = await repo.ListIdentityAuditByValidationAsync(validationId, ct);
-        var dtos = events.Select(IdentityAuditEventMapper.ToDto).ToList();
+        var dtos = IdentityAuditEventMapper.ToDtos(events);
 
         // Sin instanceId no aplica el concepto de "referenciada desde OTRO trámite" (eso solo tiene
         // sentido cuando se consulta relativo a una instancia concreta): siempre false aquí.

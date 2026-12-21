@@ -2,7 +2,7 @@
 
 import { buttonClass } from "@flit/ui/Button";
 import { DIALOGO_PANEL_CLS, DIALOGO_TITULO_CLS, DIALOGO_VELO_CLS, FranjaDialogo } from "@/components/admin/dialogo-propio";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
@@ -17,6 +17,7 @@ import {
   resendOtInvitation,
   cancelOtInvitation,
   reactivateOtInvitation,
+  updateOtInvitationRoles,
   type OtClientScopeInput,
   type OtUserItem,
 } from "@/lib/api/admin-ot-security";
@@ -25,6 +26,7 @@ import {
   ClientScopeFields,
   OtEditUserModal,
   clientScopeErrorMessage,
+  CLIENT_SCOPE_SAVED_MESSAGE,
   clientScopeLabel,
   isClientScopeValid,
   toClientScopeInput,
@@ -48,6 +50,7 @@ import { RestoreUserDialog } from "@/components/atom/modules/users/RestoreUserDi
 import { ResendInvitationButton } from "@/components/atom/modules/users/ResendInvitationButton";
 import { ReactivateInvitationButton } from "@/components/atom/modules/users/ReactivateInvitationButton";
 import { CancelInvitationDialog } from "@/components/atom/modules/users/CancelInvitationDialog";
+import { EditInvitationRoleModal } from "@/components/atom/modules/users/EditInvitationRoleModal";
 import { UsersTable, toUserRow } from "@/components/atom/modules/users/UsersTable";
 import { isInvitationRow } from "@/lib/users/invitationRow";
 import { UserAuditHistoryDrawer } from "@/components/atom/modules/users/UserAuditHistoryDrawer";
@@ -61,6 +64,7 @@ import { RowActions, type RowAction } from "@/components/atom/RowActions";
 import { assignRole, getRoles, type TenantRole } from "@/lib/api/security";
 import { isAdministratorRoleCode, isOtModuleCode } from "@/lib/permissions/modulePermissions";
 import { superadminClient } from "@/lib/api/superadmin-client";
+import { isSuperAdminRole } from "@/lib/users/profiles";
 import { formatOtDate } from "./ot-utils";
 import {
   SuspendOrDeactivateModal,
@@ -96,6 +100,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
   const bulkClient = useMemo(() => createOtBulkInvitationsClient({ transitOfficeId }), [transitOfficeId]);
   const [suspendTarget, setSuspendTarget] = useState<{ user: OtUserItem; mode: SuspendMode } | null>(null);
   const [editTarget, setEditTarget] = useState<OtUserItem | null>(null);
+  const editDataChanged = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<OtUserItem | null>(null);
   // HU #10623 (AC3/AC4): "Ver eliminados" es exclusivo de SuperAdmin — este hub no tiene tabs
   // (a diferencia de Usuarios.tsx), así que se ofrece como toggle en el header.
@@ -106,6 +111,8 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
   const [restoreTarget, setRestoreTarget] = useState<OtUserItem | null>(null);
   // HU #10628 — objetivo del diálogo de confirmación "Cancelar invitación" (filas "Pendiente").
   const [cancelTarget, setCancelTarget] = useState<OtUserItem | null>(null);
+  // HU #14956 — objetivo del modal «Corregir rol» (filas "Pendiente").
+  const [roleFixTarget, setRoleFixTarget] = useState<OtUserItem | null>(null);
   const [auditTarget, setAuditTarget] = useState<OtUserItem | null>(null);
   const [permissionsTarget, setPermissionsTarget] = useState<OtUserItem | null>(null);
   // HU #13655: sub-pestañas «Usuarios | Auditoría de permisos» (mismo componente que Mandatos), solo para el Admin OT.
@@ -170,7 +177,9 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
   }, [showDeleted, isSuperAdmin, loadDeleted]);
 
   useEffect(() => {
-    if (!editTarget || isInvitationRow(editTarget)) {
+    // HU #14956: el modal «Corregir rol» (invitación pendiente) reutiliza el mismo catálogo de roles.
+    const rolesTarget = roleFixTarget ?? editTarget;
+    if (!rolesTarget || (rolesTarget === editTarget && isInvitationRow(rolesTarget))) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setEditRoles([]);
       return;
@@ -180,7 +189,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
     const load = isSuperAdmin
       ? superadminClient.listRoles("TRANSIT_OFFICE").then((list) =>
           list
-            .filter((r) => r.isActive)
+            .filter((r) => r.isActive && !(roleFixTarget && isSuperAdminRole(r.code)))
             .map((r) => ({
               id: r.id,
               code: r.code,
@@ -196,7 +205,9 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
 
     void load
       .then((list) => {
-        if (!cancelled) setEditRoles(list);
+        // Misma regla que al invitar: quien no administra no ofrece roles de administrador.
+        const assignable = roleFixTarget && !isUserAdmin ? list.filter((r) => !isAdministratorRoleCode(r.code)) : list;
+        if (!cancelled) setEditRoles(assignable);
       })
       .catch(() => {
         if (!cancelled) setEditRoles([]);
@@ -208,7 +219,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
     return () => {
       cancelled = true;
     };
-  }, [editTarget, isSuperAdmin]);
+  }, [editTarget, roleFixTarget, isSuperAdmin, isUserAdmin]);
 
   // Acciones de la fila como datos: UsersTable las muestra en un solo botón «Acciones» con menú
   // (RowActionsMenu), con las destructivas al final.
@@ -280,6 +291,16 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
         label: `Eliminar usuario ${u.fullName}`,
         tone: "danger",
         onClick: () => setDeleteTarget(u),
+      });
+    }
+
+    // HU #14956: «Corregir rol» SOLO en filas pendientes, junto a Reenviar y Cancelar invitación.
+    if (u.status === "pending" && (isUserAdmin || !isAdministratorRoleCode(u.roleCode))) {
+      actions.push({
+        icon: iconoComo("lapiz"),
+        label: `Corregir rol de ${u.fullName}`,
+        tone: "primary",
+        onClick: () => setRoleFixTarget(u),
       });
     }
 
@@ -356,6 +377,9 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
     userId: string,
     payload: { displayName?: string; email?: string; rowVersion: number },
   ) {
+    // Para elegir un único toast: ¿se editaron datos del usuario (no solo el alcance)?
+    editDataChanged.current =
+      payload.displayName !== undefined && payload.displayName !== editTarget?.fullName;
     return updateOtUser(userId, payload, { transitOfficeId });
   }
 
@@ -381,6 +405,11 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
   // viven en el propio diálogo; aquí solo se persiste.
   function handleCancelInvitation(invitationId: string) {
     return cancelOtInvitation(invitationId, { transitOfficeId });
+  }
+
+  // HU #14956 — Inyectado a EditInvitationRoleModal: liga el scope OT a updateOtInvitationRoles.
+  function handleUpdateInvitationRoles(invitationId: string, roleIds: string[]) {
+    return updateOtInvitationRoles(invitationId, roleIds, { transitOfficeId });
   }
 
   // HU #11552 / ADR-0048 — Inyectado a ReactivateInvitationButton: liga el scope OT a
@@ -451,8 +480,8 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56">
           <h2 className="text-sm font-bold text-foreground">
             Usuarios
           </h2>
@@ -460,7 +489,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
             Invita colaboradores a este organismo de tránsito y gestiona su acceso.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* AC4 (HU #10623): "Ver eliminados" es exclusivo de SuperAdmin — ot_admin nunca lo ve. */}
           {isSuperAdmin && showingUsers && (
             <button
@@ -545,7 +574,8 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
           // Sin llamar endpoints: la fila propia del listado trae el alcance del Gestor.
           inheritsRestrictedScope={
             !isUserAdmin &&
-            users.find((u) => u.id === currentUserId)?.clientScope?.mode === "especificos"
+            (users.find((u) => u.id === currentUserId)?.clientScope?.mode === "especificos" ||
+              users.find((u) => u.id === currentUserId)?.clientScope?.mode === "excepto_reservados")
           }
         />
       )}
@@ -570,9 +600,15 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
             rowVersion: editTarget.rowVersion,
           }}
           onClose={() => setEditTarget(null)}
-          onSaved={() => {
+          onSaved={({ scopeSaved }) => {
             setEditTarget(null);
-            show("Usuario actualizado correctamente.", "success");
+            // Un único toast: solo cambió el alcance → mensaje de asignación; si también hubo datos, el de la edición.
+            show(
+              scopeSaved && !editDataChanged.current
+                ? CLIENT_SCOPE_SAVED_MESSAGE
+                : "Usuario actualizado correctamente.",
+              "success",
+            );
             void load();
           }}
           onUpdate={handleUpdateUser}
@@ -654,6 +690,25 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
           }}
           onStale={() => void load()}
           onCancel={handleCancelInvitation}
+        />
+      )}
+      {roleFixTarget && (
+        <EditInvitationRoleModal
+          invitation={{
+            id: roleFixTarget.id,
+            fullName: roleFixTarget.fullName,
+            email: roleFixTarget.email,
+            roleId: roleFixTarget.roleId,
+          }}
+          roles={editRoles}
+          rolesLoading={editRolesLoading}
+          onSave={handleUpdateInvitationRoles}
+          onClose={() => setRoleFixTarget(null)}
+          onSaved={() => {
+            show(`Rol actualizado. ${roleFixTarget.fullName} sigue pendiente.`, "success");
+            void load();
+          }}
+          onStale={() => void load()}
         />
       )}
       {restoreTarget && (

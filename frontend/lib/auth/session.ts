@@ -7,12 +7,6 @@ import { TOKEN_COOKIE, TOKEN_STORAGE_KEY } from "./jwt";
 /** Evento que dispara el modal de "sesión expirada" cuando la API devuelve SESSION_EXPIRED. */
 export const SESSION_EXPIRED_EVENT = "flit:session-expired";
 
-/** Motivo del corte de sesión cuando cambian permisos/roles (HU14828). */
-export const PERMISSIONS_CHANGED_REASON = "PERMISSIONS_CHANGED";
-
-/** Motivo del corte por inactividad (HU14833). */
-export const IDLE_REASON = "IDLE";
-
 const LEGACY_AUTHED_KEY = "flit:authed";
 const REMEMBERED_EMAIL_KEY = "flit:remembered-email";
 
@@ -42,7 +36,13 @@ export function clearToken(): void {
   }
 }
 
-/** Notifica globalmente que la sesión expiró (lo escucha SessionExpiredListener). */
+/** Motivo con el que la API cierra la sesión cuando cambian los permisos (HU #14828, ADR-0097). */
+export const PERMISSIONS_CHANGED_REASON = "PERMISSIONS_CHANGED";
+
+/** Motivo con el que se cierra la sesión por inactividad (HU #14833, ADR-0097 C). */
+export const IDLE_REASON = "IDLE";
+
+/** Notifica globalmente que la sesión expiró (lo escucha SessionExpiredListener). `reason` es el campo del 401. */
 export function emitSessionExpired(reason?: string): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason } }));

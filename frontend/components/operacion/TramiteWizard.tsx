@@ -2494,7 +2494,7 @@ export function TramiteWizard(props: Props) {
             )}
         </div>
 
-          <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t px-2 pb-3 pt-4 sm:px-5">
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t px-2 pb-3 pt-4 max-sm:[&_button]:min-h-[1.5rem] max-sm:[&>button]:w-full sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:px-5">
             <button
               onClick={() => goToStep(Math.max(0, activeIndex - 1))}
               disabled={activeIndex === 0}
@@ -2508,11 +2508,11 @@ export function TramiteWizard(props: Props) {
 
             {/* PDF / prototipo: sin barra central «Estado del trámite» + Anular duplicado.
                 El estado vive en la franja de identidad; Anular queda solo junto a Continuar. */}
-            <div className="min-w-0" aria-hidden="true" />
+            <div className="hidden min-w-0 sm:block" aria-hidden="true" />
 
             {/* `gap-3` como el pie de la propuesta: sin él los botones quedaban pegados y se leían
                 como una sola pieza, con "Anular trámite" y el avance sin aire entre medias. */}
-            <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex flex-col gap-3 max-sm:[&>button]:w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             {/* Acción derecha del footer:
                 · Preparado o borrador con identidad OK / en borrador finalizado: la acción terminal
                   ("Finalizar y enviar trámite") ya NO vive aquí — se movió al cuerpo del paso de
@@ -2626,6 +2626,7 @@ export function TramiteWizard(props: Props) {
                   <button
                     type="button"
                     onClick={() => setConfirmCancel(true)}
+                    style={{ background: 'var(--di-surface-elevated)' }}
                     // HU #14482 — patrón de peligro de la propuesta (como BOTON_PELIGRO_CLS de
                     // comparendos): secundario con aro de alerta y texto de error, sin naranja sólido.
                     className={buttonClass({
@@ -5108,7 +5109,7 @@ function ConsultaStep({
             checked={pazSalvoConfirmado}
             onChange={(e) => void handlePazSalvo(e.target.checked)}
             disabled={readOnly || pazSalvoSaving}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-flit-brand disabled:opacity-60"
+            className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 accent-flit-brand disabled:opacity-60"
           />
           <span className="text-xs">
             <span className="font-semibold">Confirmo paz y salvo de impuesto vehicular</span>

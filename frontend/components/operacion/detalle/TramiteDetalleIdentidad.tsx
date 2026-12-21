@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { IdentityValidationTrackingPanel } from '@/components/atom/IdentityValidationTrackingPanel';
+import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { useConsultaMode } from '@/components/operacion/ConsultaModeContext';
 import {
@@ -81,6 +82,8 @@ interface FilaIdentidad {
   timestamp: string | null;
   validationId: string | null;
   certificado: EstadoCertificado;
+  /** HU #14952 — solo una validación aprobada tiene certificado con capturas. */
+  aprobada?: boolean;
 }
 
 /**
@@ -121,6 +124,7 @@ function construirFilas(
         timestamp: ultima.validatedAt ?? ultima.createdAt ?? null,
         validationId: ultima.id,
         certificado: estadoCertificado(ultima),
+        aprobada: ultima.status === 'aprobado',
       };
     }
     if (enBaul) {
@@ -200,6 +204,9 @@ function FilaValidacion({
           ) : null}
         </span>
       </div>
+      {fila.validationId && fila.aprobada ? (
+        <CapturasIdentidadSuperAdmin validationId={fila.validationId} tenantId={tenantId} />
+      ) : null}
       {fila.validationId ? (
         <IdentityValidationTrackingPanel validationId={fila.validationId} tenantId={tenantId} compacto />
       ) : null}

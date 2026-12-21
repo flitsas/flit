@@ -46,7 +46,7 @@ export interface MandateSigner {
    * Estado de la validación de identidad (HU #10994): `"valid"` (aprobada y vigente),
    * `"expired"` (vencida/rechazada ⇒ se puede renovar), `"pending"` (enviada/en proceso) o `"none"`.
    */
-  identityStatus: "valid" | "expired" | "pending" | "none";
+  identityStatus: "valid" | "identity_expired" | "expired" | "pending" | "none";
   /**
    * HU #11060 — hasta cuándo es válida la identidad. Solo viene con `identityStatus: "valid"`; `null`
    * en el resto de estados y también en una aprobación sin caducidad registrada.

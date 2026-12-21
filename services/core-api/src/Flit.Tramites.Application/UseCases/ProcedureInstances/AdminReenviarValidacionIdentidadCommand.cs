@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Tramites.Application.Identity;
 using Flit.Tramites.Application.Identity.Events;
+using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.UseCases.Persons;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
@@ -104,7 +105,8 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
     IWebhookSecretProtector secretProtector,
     IIdentityValidationEventPublisher events,
     IIdentityValidationAuditLog audit,
-    IniciarKyverumVerifyHandler kyverumVerify)
+    IniciarKyverumVerifyHandler kyverumVerify,
+    IIdentityRoundsPolicy? rounds = null)
 {
     /// <summary>Tipo del evento PROPIO de bitácora del trámite (historial visible en el dashboard admin).</summary>
     public const string EventoTipo = "reenvio_validacion_admin";
@@ -124,7 +126,13 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
     /// </summary>
     private const string RevocadoPendienteHu12165 = "revocado";
 
-    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events);
+    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
+
+    /// <summary>
+    /// HU #14937 — <c>; usuario=&lt;guid&gt;</c> al final del Detail: quién envió/reenvió (solo el guid, sin PII; el nombre se
+    /// resuelve al leer y solo lo ve el Super Admin). Vacío si no hay usuario humano.
+    /// </summary>
+    internal static string UsuarioDetail(Guid? userId) => userId is { } id && id != Guid.Empty ? $"; usuario={id}" : string.Empty;
 
     public async Task<(AdminReenviarValidacionIdentidadResult? Result, string? Error, string? ErrorDetail, int? CooldownMinutos)> HandleAsync(
         AdminReenviarValidacionIdentidadCommand command,
@@ -201,7 +209,8 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
                     + $"{EditarPrevalidacionHandler.MaskEmail(emailActual)} -> {EditarPrevalidacionHandler.MaskEmail(emailDestino)}."
                 : $"Reenvío administrativo al correo actual ({EditarPrevalidacionHandler.MaskEmail(emailDestino)}).",
             Detail: $"correo_destino={EditarPrevalidacionHandler.MaskEmail(emailDestino)}; "
-                + $"correo_actualizado={emailActualizado}; reenvios_acumulados={validation.ResendCount}; encolado={queued}"),
+                + $"correo_actualizado={emailActualizado}; reenvios_acumulados={validation.ResendCount}; encolado={queued}"
+                + UsuarioDetail(command.ChangedByUserId)),
             ct).ConfigureAwait(false);
 
         // Evento PROPIO — historial visible del trámite (dashboard admin, AC1/AC2), distinto de la
@@ -364,7 +373,8 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
             ValidationId: coreResult!.Validation.Id,
             PartyRole: parte,
             Message: "Envío administrativo por primera vez (sin fila previa).",
-            Detail: $"correo_destino={EditarPrevalidacionHandler.MaskEmail(emailDestino)}; encolado={coreResult.Queued}"),
+            Detail: $"correo_destino={EditarPrevalidacionHandler.MaskEmail(emailDestino)}; encolado={coreResult.Queued}"
+                + UsuarioDetail(command.ChangedByUserId)),
             ct).ConfigureAwait(false);
 
         await repo.AddEventAsync(new ProcedureInstanceEvent

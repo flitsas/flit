@@ -91,7 +91,17 @@ public sealed record ProcedureInstanceEventDto(
     // identidad_manual_rechazada (Bug #14634) — motivo YA homologado a texto (lista cerrada, HU #13299): no revela
     // el mecanismo, así que se expone a todos (a diferencia de `rejectionReasonCode` en BiometricValidationDto, que
     // `ocultar-manual.ts` sí sigue disfrazando de cara al provider/estado). Reutiliza `PartyRole` de arriba.
-    string? RejectionReasonLabel = null);
+    string? RejectionReasonLabel = null,
+    // identidad_ayuda_solicitada (Épica #14777) — el cliente pidió ayuda en su enlace de captura: novedad en texto libre, paso desde el
+    // que la pidió y el ticket de soporte (id como texto; null mientras no se haya creado: se resuelve al leer desde la cabecera de
+    // la solicitud). Sin autor (CreatedByName = null): lo pide el cliente. Reutiliza `PartyRole`.
+    string? HelpNovedad = null,
+    string? HelpPaso = null,
+    string? HelpTicketId = null,
+    // identidad_solicitada (Épica #14777) — quién (usuario FLIT) pidió la validación de identidad de un actor del trámite: su rol y su
+    // compañía. El nombre va en `CreatedByName`. Reutiliza `PartyRole`. Los trámites históricos no tienen este evento.
+    string? RequestedByRole = null,
+    string? RequestedByCompany = null);
 
 /// <summary>
 /// HU #12575 (Feature #12565, AC1) — sub-estado ACTIVO de revocatoria sobre un trámite
@@ -259,6 +269,13 @@ public sealed class GetProcedureInstanceHandler(
         // Bug #14634 — rechazo de una revisión de identidad (RechazarValidacionManualHandler.EventoTipo): deja
         // rastro del motivo de ESE intento aunque la validación ya se haya repetido o aprobado después.
         "identidad_manual_rechazada",
+        // HU #14949 — observación del FUR guardada con el trámite Entregado (GuardarFurObservacionesHandler.EventoTipo).
+        // Es un evento de control del tracking, NO una línea del historial de estados.
+        "observacion_fur_actualizada",
+        // Épica #14777 — el cliente pide ayuda en la captura manual (SolicitarAyudaCapturaManualHandler.EventoTipo) y quién solicitó
+        // la validación de identidad de un actor (IdentidadSolicitadaEvento.EventoTipo).
+        "identidad_ayuda_solicitada",
+        "identidad_solicitada",
     };
 
     public async Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleAsync(
@@ -479,6 +496,18 @@ public sealed class GetProcedureInstanceHandler(
         }
 
         var names = await repo.GetUserDisplayNamesAsync(userIds, ct).ConfigureAwait(false);
+
+        // identidad_ayuda_solicitada (Épica #14777) — el ticket se crea en segundo plano, DESPUÉS del evento: su id no está en el
+        // payload, se resuelve ahora desde la cabecera de la solicitud (una consulta batch para todos los eventos).
+        var helpRequestIds = parsed
+            .Where(p => p.Event.Tipo == "identidad_ayuda_solicitada" && TryGetGuid(p.Payload, "solicitud_id", out _))
+            .Select(p => { TryGetGuid(p.Payload, "solicitud_id", out var rid); return rid; })
+            .Distinct()
+            .ToList();
+        var helpTickets = helpRequestIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await repo.GetIdentityHelpTicketIdsAsync(helpRequestIds, ct).ConfigureAwait(false);
+
         // Hallazgo posterior al Bug #12526: el mismo vacío de Correo/Empresa ocurría en las tarjetas
         // de evento administrativo (Reasignación de gestor, Reenvío de validación), que viven en esta
         // función en vez de en BuildStatusHistoryActorInfoAsync — se resuelve con los mismos métodos.
@@ -570,6 +599,20 @@ public sealed class GetProcedureInstanceHandler(
                     Observacion: Str(payload, "observacion"));
             }
 
+            // observacion_fur_actualizada (HU #14949) — payload: { observacion, observacion_anterior, estado,
+            // actualizada_at }. El ejecutor (CreatedBy) es quien guardó la observación.
+            if (e.Tipo == GuardarFurObservacionesHandler.EventoTipo)
+            {
+                static string? Str(JsonElement o, string name) =>
+                    o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                return new ProcedureInstanceEventDto(
+                    e.Tipo, e.CreatedAt, createdByName,
+                    CreatedByEmail: e.CreatedBy is { } autor && emails.TryGetValue(autor, out var aem) ? aem : null,
+                    CreatedByCompania: createdByCompania,
+                    EstadoAlMomento: Str(payload, "estado"),
+                    Observacion: Str(payload, "observacion"));
+            }
+
             // identidad_manual_rechazada (Bug #14634) — payload: { party_role, rejection_reason_code,
             // rejection_reason_label }. El ejecutor (CreatedBy) es quien revisó y rechazó.
             if (e.Tipo == "identidad_manual_rechazada")
@@ -580,6 +623,35 @@ public sealed class GetProcedureInstanceHandler(
                     e.Tipo, e.CreatedAt, createdByName,
                     PartyRole: Str(payload, "party_role"),
                     RejectionReasonLabel: Str(payload, "rejection_reason_label"));
+            }
+
+            // identidad_ayuda_solicitada (Épica #14777) — payload: { party_role, novedad, paso, solicitud_id }. Sin autor: lo pide el cliente.
+            if (e.Tipo == "identidad_ayuda_solicitada")
+            {
+                static string? Str(JsonElement o, string name) =>
+                    o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var ticket = TryGetGuid(payload, "solicitud_id", out var helpId) && helpTickets.TryGetValue(helpId, out var ticketId)
+                    ? ticketId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : null;
+                return new ProcedureInstanceEventDto(
+                    e.Tipo, e.CreatedAt, CreatedByName: null,
+                    PartyRole: Str(payload, "party_role"),
+                    HelpNovedad: Str(payload, "novedad"),
+                    HelpPaso: Str(payload, "paso"),
+                    HelpTicketId: ticket);
+            }
+
+            // identidad_solicitada (Épica #14777) — payload: { party_role, user_role, user_company }. El ejecutor (CreatedBy) es el
+            // usuario FLIT que pidió la validación; su nombre sale del batch de nombres. La compañía del payload es la de ese momento.
+            if (e.Tipo == "identidad_solicitada")
+            {
+                static string? Str(JsonElement o, string name) =>
+                    o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                return new ProcedureInstanceEventDto(
+                    e.Tipo, e.CreatedAt, createdByName,
+                    PartyRole: Str(payload, "party_role"),
+                    RequestedByRole: Str(payload, "user_role"),
+                    RequestedByCompany: Str(payload, "user_company") ?? createdByCompania);
             }
 
             // reenvio_validacion_admin

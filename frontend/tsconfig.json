@@ -30,5 +30,11 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "e2e-audit", "playwright.audit.config.ts"]
+  "exclude": [
+    "node_modules",
+    "e2e-audit",
+    "playwright.audit.config.ts",
+    "e2e-responsive",
+    "playwright.responsive.config.ts"
+  ]
 }

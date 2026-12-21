@@ -136,8 +136,8 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <summary>
     /// Cuántas veces el worker de reconciliación (<c>IdentityValidationReconcileProcessor</c>) ya sondeó a
     /// Kyverum en la ventana de espera ACTUAL. El worker solo reclama validaciones con
-    /// <c>ReconcilePollCount &lt; <see cref="BiometricRules.KyverumMaxReconcilePolls"/></c> (3): así, si el
-    /// cliente hace un intento y se queda quieto, el worker sondea a lo sumo 3 veces (~6 min) y luego CALLA en
+    /// <c>ReconcilePollCount &lt; <see cref="BiometricRules.KyverumMaxReconcilePolls"/></c> (10): así, si el
+    /// cliente hace un intento y se queda quieto, el worker sondea a lo sumo 10 veces (~10 min) y luego CALLA en
     /// vez de pegarle a Kyverum cada 2 min durante horas. Se REINICIA a 0 cuando hay señal de actividad nueva:
     /// un intento nuevo por webhook, el (re)envío de la validación, o un reconcile manual del gestor.
     /// </summary>
@@ -350,7 +350,7 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <summary>
     /// HU #13284 — activa el flujo manual SOBRE ESTA MISMA FILA (una sola fuente de vigencia, ADR-0050): pasa a
     /// <see cref="BiometricProviders.Manual"/> / <see cref="BiometricEstados.ManualActivo"/>, deja el enlace de captura
-    /// vigente <see cref="BiometricRules.TokenTtlHoras"/> horas (<paramref name="tokenHash"/> es el SHA-256 hex del
+    /// vigente <see cref="BiometricRules.TokenTtlManualDias"/> días (<paramref name="tokenHash"/> es el SHA-256 hex del
     /// token; el crudo jamás entra a la entidad) y estampa quién y cuándo lo activó.
     /// <para>
     /// Cancela la verificación Kyverum para FLIT: limpia <see cref="KyverumVerificationId"/>, <see cref="CaptureUrl"/>
@@ -407,14 +407,14 @@ public sealed class ProcedureInstanceBiometricValidation
     /// HU #13287 (Feature #13280 A5) — ¿se puede regenerar el enlace de captura? Solo con el flujo manual esperando captura
     /// (<see cref="EsperaCapturaManual"/>: <see cref="BiometricEstados.ManualActivo"/> o <c>rechazado</c> con motivo, HU #13299: el
     /// Super Admin puede reenviar el enlace si el cliente no lo recibió). Un enlace vencido (más de
-    /// <see cref="BiometricRules.TokenTtlHoras"/> h) sí se regenera: es el caso de uso principal.
+    /// <see cref="BiometricRules.TokenTtlManualDias"/> días) sí se regenera: es el caso de uso principal.
     /// </summary>
     public bool PuedeRegenerarEnlaceManual => EsperaCapturaManual;
 
     /// <summary>
     /// HU #13287 — emite un enlace de captura NUEVO que REEMPLAZA al anterior: <paramref name="tokenHash"/> (SHA-256 hex del
     /// token nuevo; el crudo jamás entra a la entidad) sustituye a <see cref="TokenHash"/>, así el token viejo deja de
-    /// encontrarse por hash, y la vigencia se reinicia a <see cref="BiometricRules.TokenTtlHoras"/> horas desde
+    /// encontrarse por hash, y la vigencia se reinicia a <see cref="BiometricRules.TokenTtlManualDias"/> días desde
     /// <paramref name="now"/>. Cuenta el reenvío (<see cref="ResendCount"/>, <see cref="LastResentAt"/>). No toca el estado,
     /// quién ni cuándo se activó, ni las fotos o el consentimiento (en <c>rechazado</c> sigue <c>rechazado</c>).
     /// </summary>
@@ -611,7 +611,7 @@ public sealed class ProcedureInstanceBiometricValidation
     /// como «Rechazada»; NO vuelve a <c>manual_activo</c>): registra <see cref="RejectionReasonCode"/>, <see cref="ReviewedBy"/> y
     /// <see cref="ReviewedAt"/> (se conservan hasta que la siguiente captura los limpie, ver <see cref="RegistrarCapturaManual"/>) y
     /// deja el enlace nuevo (<paramref name="tokenHash"/>, SHA-256 hex; el crudo jamás entra a la entidad) vigente
-    /// <see cref="BiometricRules.TokenTtlHoras"/> horas. Con ese enlace la sesión de captura cuenta como vigente
+    /// <see cref="BiometricRules.TokenTtlManualDias"/> días. Con ese enlace la sesión de captura cuenta como vigente
     /// (<see cref="EsperaCapturaManual"/>). Sin tope de intentos.
     /// <para>
     /// Abre un CICLO nuevo: <see cref="ManualActivatedAt"/> pasa a <paramref name="now"/> (como una activación), así el consentimiento
@@ -816,7 +816,7 @@ public static class BiometricRules
     /// por webhook o un reconcile manual) para volver a sondear. Ver
     /// <see cref="ProcedureInstanceBiometricValidation.ReconcilePollCount"/>.
     /// </summary>
-    public const int KyverumMaxReconcilePolls = 3;
+    public const int KyverumMaxReconcilePolls = 10;
 
     /// <summary>
     /// ¿Es un rechazo de Kyverum aplicado ANTES de agotar los intentos? Pasaba cuando la consulta de estado traía
@@ -865,7 +865,16 @@ public static class BiometricRules
     public const int ThresholdAprobacion = 60;
     public const int TokenTtlHoras = 24;
 
-    /// <summary>Vigencia (días) del enlace de captura del FLUJO MANUAL: activación, regeneración y enlace nuevo tras rechazo.</summary>
+    /// <summary>
+    /// Vigencia del registro de una validación de Kyverum Verify (30 días, pedido del PO 18/11/2026): la misma del
+    /// enlace de captura en Verify. Antes era <see cref="TokenTtlHoras"/> (24 h) y FLIT daba por vencida la
+    /// validación aunque el enlace siguiera sirviendo. El flujo manual conserva sus 24 h.
+    /// </summary>
+    public const int KyverumTokenTtlHoras = 720;
+    /// Vigencia (días calendario) del enlace de captura del FLUJO MANUAL de identidad: activación, regeneración y enlace nuevo
+    /// tras un rechazo. Es más larga que <see cref="TokenTtlHoras"/> porque la persona puede tardar en tomar sus fotos y su
+    /// firma; el resto de enlaces (Kyverum, prevalidación, biometría) sigue con horas.
+    /// </summary>
     public const int TokenTtlManualDias = 30;
 
     public const string ParteComprador = "comprador";
@@ -1073,6 +1082,12 @@ public static class IdentityVigenciaEstados
 
     /// <summary>Aprobada pero fuera de ventana, o expirada explícitamente.</summary>
     public const string Vencida = "vencida";
+
+    /// <summary>
+    /// HU #14788 — la identidad del mandatario quedó fuera del rango de vigencia del mandato; distinta de <see cref="Vencida"/>
+    /// (ventana biométrica). Valor: identidad_vencida.
+    /// </summary>
+    public const string IdentidadVencida = "identidad_vencida";
 }
 
 /// <summary>

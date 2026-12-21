@@ -37,7 +37,7 @@ export function ConsultaProvidersSection({
     <div className="space-y-4">
       <ClampedText text="Proveedor que resuelve cada consulta al RUNT. Kyverum es el predeterminado; si no responde, la consulta cae automáticamente al proveedor de contingencia." />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <ProviderSelect
           id="consultaVin"
           label="Vehículo por VIN"

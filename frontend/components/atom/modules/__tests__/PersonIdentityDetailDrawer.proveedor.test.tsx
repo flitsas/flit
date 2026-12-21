@@ -1,6 +1,6 @@
 /**
  * HU-C8 (#13303) — el detalle de Identidad no nombra a Kyverum en validaciones manuales ni simuladas.
- * kyverum → «Intentos Kyverum»; mock → «Intentos»; manual → sin fila de intentos.
+ * kyverum y mock → «Intentos con este enlace: N de M» (sin nombrar al proveedor); manual → sin fila de intentos.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -62,26 +62,26 @@ beforeEach(() => {
 });
 
 describe('Detalle de Identidad: etiqueta de intentos según proveedor', () => {
-  it('kyverum conserva «Intentos Kyverum» con su contador y NO muestra «Abrir captura Kyverum» (Bug #14674)', async () => {
+  it('kyverum muestra «Intentos con este enlace» con su contador y NO muestra «Abrir captura Kyverum» (Bug #14674)', async () => {
     renderCon(validacion({ provider: 'kyverum', intentos: 2 }));
-    expect(await screen.findByText('Intentos Kyverum')).toBeInTheDocument();
-    expect(screen.getByText('2 / 5')).toBeInTheDocument();
+    expect(await screen.findByText('Intentos con este enlace')).toBeInTheDocument();
+    expect(screen.getByText('2 de 5')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /abrir captura/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId('identity-capture-qr')).not.toBeInTheDocument();
   });
 
-  it('mock muestra «Intentos» sin nombrar al proveedor', async () => {
+  it('mock muestra «Intentos con este enlace» sin nombrar al proveedor', async () => {
     renderCon(validacion({ provider: 'mock' }));
-    expect(await screen.findByText('Intentos')).toBeInTheDocument();
-    expect(screen.getByText('0 / 5')).toBeInTheDocument();
+    expect(await screen.findByText('Intentos con este enlace')).toBeInTheDocument();
+    expect(screen.getByText('0 de 5')).toBeInTheDocument();
     expect(screen.queryByText(/Kyverum/i)).not.toBeInTheDocument();
   });
 
   it('manual no muestra la fila de intentos y ninguna etiqueta visible contiene «Kyverum»', async () => {
     renderCon(validacion({ provider: 'manual', approvalOrigin: null }));
     await screen.findByText('Fecha de registro');
-    expect(screen.queryByText('Intentos')).not.toBeInTheDocument();
-    expect(screen.queryByText('0 / 5')).not.toBeInTheDocument();
+    expect(screen.queryByText('Intentos con este enlace')).not.toBeInTheDocument();
+    expect(screen.queryByText('0 de 5')).not.toBeInTheDocument();
     expect(screen.queryByText(/Kyverum/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /abrir (enlace de )?captura/i })).not.toBeInTheDocument();
     expect(document.body.textContent ?? "").not.toMatch(/Kyverum/i);

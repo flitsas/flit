@@ -7,7 +7,7 @@ import {
   MANUAL_IMAGE_KINDS,
   type ManualApproveResult,
   type ManualDetail,
-  type ManualImageKind,
+  type ManualGalleryKind,
   type ManualListItem,
   type ManualOrigin,
   type ManualRejectResult,
@@ -40,8 +40,10 @@ function svg(body: string): string {
 }
 
 /** Imagen sintética por tipo de captura: siluetas genéricas, sin rasgos de nadie. */
-export function syntheticImageSvg(kind: ManualImageKind): string {
+export function syntheticImageSvg(kind: ManualGalleryKind): string {
   switch (kind) {
+    case 'vida-derecha':
+    case 'vida-izquierda':
     case 'rostro':
       return svg(
         '<rect width="320" height="220" fill="#EEF5FF"/><ellipse cx="160" cy="105" rx="52" ry="68" fill="#DFE5ED" stroke="#557EFF" stroke-width="3"/><circle cx="140" cy="95" r="5" fill="#162744"/><circle cx="180" cy="95" r="5" fill="#162744"/><path d="M142 130 Q160 145 178 130" stroke="#162744" stroke-width="3" fill="none"/>',
@@ -89,7 +91,7 @@ function buildRows(count: number, now: Date): ManualDetail[] {
           ? { name: 'Revisor demo', email: 'revisor@flit.local', role: 'Super Admin' }
           : null,
       rejectionReasonCode: status === 'rechazado' ? MOTIVOS_RECHAZO_MANUAL[i % 6].code : null,
-      // Como el backend: el enlace vigente solo existe esperando captura o tras un rechazo (enlace nuevo de 24 h).
+      // Como el backend: el enlace vigente solo existe esperando captura o tras un rechazo (enlace nuevo de 30 días).
       linkExpiresAt:
         status === 'manual_activo' || status === 'rechazado'
           ? new Date(now.getTime() + 20 * 3_600_000).toISOString()
@@ -151,7 +153,9 @@ export function createMockManualReviewClient(options: MockOptions = {}): ManualR
     async getManualImage(id, kind) {
       await pause();
       const row = find(id);
-      if (!row.images.find((i) => i.kind === kind)?.available) {
+      const disponible =
+        row.images.find((i) => i.kind === kind)?.available || (row.vidaImagenes ?? []).some((k) => k === kind);
+      if (!disponible) {
         throw new ApiError(404, 'La imagen no está disponible.');
       }
       return new Blob([syntheticImageSvg(kind)], { type: 'image/svg+xml' });
@@ -186,10 +190,11 @@ export function createMockManualReviewClient(options: MockOptions = {}): ManualR
       row.status = 'rechazado';
       row.waitingMinutes = null;
       row.rejectionReasonCode = reasonCode;
+      // Tras un rechazo el enlace nuevo del flujo manual vive 30 días (como el backend).
+      row.linkExpiresAt = new Date(Date.now() + 30 * 24 * 3_600_000).toISOString();
       row.reviewedAt = new Date().toISOString();
       row.reviewedBy = 'Revisor demo';
       row.reviewer = { name: 'Revisor demo', email: 'revisor@flit.local', role: 'Super Admin' };
-      row.linkExpiresAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
       return {
         validationId: row.id,
         tenantId: 'mock-tenant',

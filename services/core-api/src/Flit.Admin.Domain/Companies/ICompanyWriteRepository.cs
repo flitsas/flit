@@ -41,6 +41,16 @@ public interface ICompanyWriteRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// HU #14953 — como <see cref="SetActiveAsync"/> para varias compañías en UNA transacción: si alguna
+    /// falla no se cambia ninguna. Devuelve las proyecciones actualizadas, o <c>null</c> si alguna no existe.
+    /// </summary>
+    Task<IReadOnlyList<CompanyListItem>?> SetActiveManyAsync(
+        IReadOnlyList<Guid> tenantIds,
+        bool isActive,
+        Guid? changedBy,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Actualiza los datos editables de la compañía (razón social, NIT, tipo y estado)
     /// sobre <c>identity.tenants</c> y devuelve su proyección de listado actualizada, o
     /// <c>null</c> si el tenant no existe. El <c>code</c> es inmutable (no se toca).

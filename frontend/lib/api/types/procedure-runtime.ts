@@ -689,7 +689,10 @@ export interface ProcedureInstanceEvent {
     | 'revocatoria_aprobada'
     | 'revocatoria_rechazada'
     | 'documento_cargado_admin'
-    | 'identidad_manual_rechazada';
+    | 'identidad_manual_rechazada'
+    | 'observacion_fur_actualizada'
+    | 'identidad_solicitada'
+    | 'identidad_ayuda_solicitada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin
@@ -735,6 +738,18 @@ export interface ProcedureInstanceEvent {
   // delata el mecanismo, así que se ve en el tracking para cualquiera con acceso al módulo. Reutiliza
   // `partyRole` de arriba.
   rejectionReasonLabel?: string | null;
+  // identidad_solicitada (Épica #14777) — quién pidió la validación de identidad de la parte y desde dónde.
+  // Reutiliza `createdByName` y `partyRole`.
+  requestedByRole?: string | null;
+  requestedByCompany?: string | null;
+  // identidad_ayuda_solicitada (Épica #14777) — el cliente pidió ayuda desde la página pública (sin sesión:
+  // `createdByName` es null). Reutiliza `partyRole`.
+  /** Novedad escrita por el cliente. */
+  helpNovedad?: string | null;
+  /** Paso del flujo desde el que pidió ayuda. */
+  helpPaso?: string | null;
+  /** Caso de soporte; null mientras se radica. */
+  helpTicketId?: string | null;
 }
 
 /** Item del body de PATCH /instances/{id}/field-values. */
@@ -1832,6 +1847,21 @@ export interface BiometricValidation {
   kyverumVerificationIdPrevious?: string | null;
   /** Bug #15020 — true si el Super Admin puede pulsar «Actualizar desde Kyverum» (hay verificación previa por consultar). */
   kyverumRecuperable?: boolean;
+  /**
+   * HU #14952 (backend #14951) — estado de las 4 capturas del certificado. Ausente en respuestas anteriores.
+   * Abrir el detalle (`GET .../biometric-validations/{id}`) dispara el backfill en el backend.
+   */
+  imagenes?: IdentityImagesStatus | null;
+}
+
+/** `no_devuelta`: el proveedor respondió pero el certificado no trae esa captura. */
+export type IdentityImageState = 'disponible' | 'no_devuelta';
+
+export interface IdentityImagesStatus {
+  rostro: IdentityImageState;
+  anverso: IdentityImageState;
+  reverso: IdentityImageState;
+  firma: IdentityImageState;
 }
 
 /**
@@ -1909,6 +1939,15 @@ export interface IdentityAuditEvent {
   rejectionReasonLabel?: string | null;
   /** Quién activó (manual_activado) o aprobó/rechazó (manual_aprobado/manual_rechazado); solo para el Super Admin FLIT. */
   revisor?: { name: string | null; email: string | null; role: string | null } | null;
+  /**
+   * Épica #14913 — qué significa este evento para el gestor. Opcional: una respuesta vieja no lo trae y la
+   * lectura lo deriva de stage/outcome/providerStatus (`resultadoDeEvento`).
+   */
+  resultado?: 'aprobado' | 'rechazado' | 'intento_rechazado' | 'nueva_validacion' | null;
+  /** Quién reenvió el enlace; solo llega al Super Admin FLIT. Sin él no se muestra autor. */
+  autor?: string | null;
+  /** Qué hacer ante el rechazo, redactado por el backend (ahora también para Kyverum). */
+  accionSugerida?: string | null;
 }
 
 /** Respuesta de GET .../biometric/{validationId}/audit (espejo de IdentityAuditResponse). */
@@ -2859,4 +2898,13 @@ export interface MandateSignerPrevisto {
 export interface ForzarMatriculaResult {
   id: string;
   forzada: boolean;
+}
+
+/** HU #14949/#14950 — respuesta de `PUT /instances/{id}/fur-observaciones`. */
+export interface FurObservacionesResult {
+  observacion: string | null;
+  cambio: boolean;
+  /** `false`: la observación quedó guardada pero el FUR no se regeneró. */
+  furRegenerado: boolean;
+  errorRegeneracion?: string | null;
 }

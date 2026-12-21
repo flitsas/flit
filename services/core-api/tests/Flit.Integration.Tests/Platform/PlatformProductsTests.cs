@@ -43,8 +43,11 @@ public sealed class PlatformProductsTests(PostgresDatabaseFixture fixture) : Pos
         var products = await new ProductCatalogRepository(ctx).ListAsync();
 
         // `caja` (DDL 199) existe porque el rol ot_caja es de ese producto; no es una app de la suite (ListMyApps la excluye, ADR-0082).
-        products.Select(p => p.Code).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "iruc");
-        products.Should().OnlyContain(p => p.IsActive);
+        // `impuestos` (DDL 205, HU #14694) va en sort_order 60 e `iruc` (DDL 210, épica #14780) en 70.
+        products.Select(p => p.Code).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "impuestos", "iruc");
+        // BLOQ-1 (a, HU #14694): `impuestos` nace inactivo y se activa por ambiente (docs/impuestos/guia-despliegue.md).
+        products.Where(p => p.Code != "impuestos").Should().OnlyContain(p => p.IsActive);
+        products.Single(p => p.Code == "impuestos").IsActive.Should().BeFalse();
         products.Single(p => p.Code == "tramites").Name.Should().Be("Trámites");
     }
 
@@ -100,8 +103,9 @@ public sealed class PlatformProductsTests(PostgresDatabaseFixture fixture) : Pos
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                // Cuatro del catálogo + `caja` (DDL 199) + `iruc` + `demo`, que el DDL 119 vuelve a sembrar: sin duplicados.
-                (await ctx.Set<ProductEntity>().CountAsync()).Should().Be(7);
+                // Cuatro del catálogo + `caja` (DDL 199) + `impuestos` (DDL 205) + `iruc` (épica #14780) + `demo`, que el
+                // DDL 119 vuelve a sembrar: sin duplicados.
+                (await ctx.Set<ProductEntity>().CountAsync()).Should().Be(8);
             }
             finally
             {

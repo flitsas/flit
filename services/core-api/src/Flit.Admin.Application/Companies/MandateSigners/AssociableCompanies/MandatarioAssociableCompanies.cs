@@ -45,7 +45,7 @@ public sealed class MandatarioAssociableCompanies : IMandatarioAssociableCompani
         string? search,
         int page,
         int pageSize,
-        IReadOnlyCollection<Guid>? allowedTenantIds,
+        Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction? restriction,
         CancellationToken cancellationToken)
     {
         if (!TryParseSearch(search, out var term))
@@ -54,8 +54,7 @@ public sealed class MandatarioAssociableCompanies : IMandatarioAssociableCompani
         }
 
         var all = await _directory.ListAsync(cancellationToken).ConfigureAwait(false);
-        var allowed = allowedTenantIds?.ToHashSet();
-        var candidates = DeduplicateByNit(all.Where(c => c.IsActive && (allowed is null || allowed.Contains(c.Id))))
+        var candidates = DeduplicateByNit(all.Where(c => c.IsActive && (restriction is null || restriction.Allows(c.Id))))
             .Select(c => new AssociableCompany(c.Id, c.Name, c.Nit))
             .ToList();
 

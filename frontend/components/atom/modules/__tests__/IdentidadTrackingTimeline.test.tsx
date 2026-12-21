@@ -47,4 +47,26 @@ describe('IdentidadTrackingTimeline', () => {
     expect(screen.getByText('Intento 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ver solo los recientes' })).toHaveAttribute('aria-expanded', 'true');
   });
+
+  it('pinta motivo destacado, nota de acción, tiempo en la línea de hora y autor del reenvío', () => {
+    render(
+      <IdentidadHitosTimeline
+        hitos={[
+          hito(2, { titulo: 'Se reenvió el enlace', reenviadoPor: 'Reenviado por Marta Ruiz' }),
+          hito(1, {
+            titulo: 'Identidad rechazada',
+            tono: 'alerta',
+            detalle: 'La selfie corta la frente y el motivo es largo '.repeat(6),
+            destacado: true,
+            accion: 'Acción: pide que aleje la cámara.',
+            despuesDe: '20 minutos después del envío anterior',
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('Acción: pide que aleje la cámara.')).toBeInTheDocument();
+    expect(screen.getByText(/La selfie corta la frente/)).toHaveClass('break-words');
+    expect(screen.getByText(/20 minutos después del envío anterior/)).toHaveTextContent(' · 20 minutos');
+    expect(screen.getByText('Reenviado por Marta Ruiz')).toBeInTheDocument();
+  });
 });

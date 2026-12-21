@@ -722,6 +722,29 @@ public sealed class OtQueryRepositoryTests
         result.Should().BeNull();
     }
 
+    [Fact] // HU #14963 AC13: consultas
+    public async Task ExceptoReservados_Consultas_NoDevuelveElClienteReservado()
+    {
+        var db = NewDbName();
+        await using (var seed = NewContext(db))
+        {
+            SeedScope(seed);
+            Radicar(seed, "REF-1", placa: "ABC123", radicadoEn: Hace(3), tenantId: ClientTenant);
+            Radicar(seed, "REF-2", placa: "XYZ789", radicadoEn: Hace(3), tenantId: OtraEmpresa);
+            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var ctx = NewContext(db);
+        var repo = new OtQueryRepository(
+            ctx, clientScope: new Flit.Admin.Tests.OtClientProcedures.FixedRestrictionResolver(
+                Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([OtraEmpresa])));
+
+        var result = await repo.ExecuteAsync(
+            OtTenant, new QueryRequest(Definir(), 1, 50), cancellationToken: TestContext.Current.CancellationToken);
+
+        result!.Total.Should().Be(1);
+    }
+
     // ── Infraestructura de prueba ─────────────────────────────────────────────────────────────
 
     private static QueryCondition Cond(string fieldId, params string[] values) =>

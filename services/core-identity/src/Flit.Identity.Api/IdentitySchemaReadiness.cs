@@ -48,7 +48,8 @@ internal sealed class IdentitySchemaReadiness
         }
         catch (Npgsql.PostgresException ex) when (ex.SqlState is "42P01" or "42703")
         {
-            return "schema_behind_code"; // falta una tabla (42P01) o una columna (42703) que este código usa
+            // Incluye tabla/columna para diagnosticar en CI (p. ej. IdentityHostTests).
+            return $"schema_behind_code:{ex.SqlState}:{ex.TableName ?? ex.MessageText}";
         }
         catch (Npgsql.PostgresException)
         {

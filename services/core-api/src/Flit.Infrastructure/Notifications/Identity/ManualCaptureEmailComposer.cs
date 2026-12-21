@@ -60,7 +60,7 @@ public static class ManualCaptureEmailComposer
 
     /// <summary>
     /// HU #13299 — variante «rechazo»: la revisión no aprobó la captura. El cliente recibe el motivo en texto legible (etiqueta de
-    /// la lista cerrada, nunca texto libre) y un enlace NUEVO de 24 horas para repetirla. Reutiliza el MISMO
+    /// la lista cerrada, nunca texto libre) y un enlace NUEVO de 30 días para repetirla. Reutiliza el MISMO
     /// <see cref="IdentityVerificationEmailLayout"/> que el correo inicial (aviso, título, botón y pie propios), sin duplicar HTML.
     /// El aviso lo escapa el layout; el correo no incluye datos sensibles, solo el motivo y el enlace.
     /// </summary>

@@ -24,6 +24,26 @@ internal sealed class IdentitySignatureArtifactStorage(IAttachmentStorage storag
         return new StoredIdentitySignature(stored.StoragePath, stored.Sha256);
     }
 
+    public async Task<StoredIdentitySignature> SaveCaptureAsync(
+        Guid tenantId,
+        string kind,
+        byte[] image,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (image.Length == 0)
+            throw new ArgumentException("La captura no puede estar vacía.", nameof(image));
+        if (kind is not ("rostro" or "anverso" or "reverso"))
+            throw new ArgumentException("Tipo de captura no válido.", nameof(kind));
+
+        var extension = IdentitySignatureImageFormat.IsJpeg(image) ? "jpg" : "png";
+        using var content = new MemoryStream(image, writable: false);
+        var stored = await storage
+            .SaveAsync(tenantId, $"identity_capture_{kind}", $"{kind}.{extension}", content, cancellationToken)
+            .ConfigureAwait(false);
+        return new StoredIdentitySignature(stored.StoragePath, stored.Sha256);
+    }
+
     public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(storagePath))

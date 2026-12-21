@@ -388,7 +388,7 @@ export function MandatoSimuladorPanel({ offices }: MandatoSimuladorPanelProps) {
                 disabled={busy || inferredLocks.lockColor}
                 onChange={(e) => setCambioColor(e.target.checked)}
                 data-testid="simulador-cambio-color"
-                className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
               />
               Cambio de color
             </label>
@@ -399,7 +399,7 @@ export function MandatoSimuladorPanel({ offices }: MandatoSimuladorPanelProps) {
                 disabled={busy || inferredLocks.lockCombustible}
                 onChange={(e) => setCambioCombustible(e.target.checked)}
                 data-testid="simulador-cambio-combustible"
-                className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
               />
               Cambio de combustible
             </label>
@@ -410,7 +410,7 @@ export function MandatoSimuladorPanel({ offices }: MandatoSimuladorPanelProps) {
                 disabled={busy || inferredLocks.lockCarroceria}
                 onChange={(e) => setCambioCarroceria(e.target.checked)}
                 data-testid="simulador-cambio-carroceria"
-                className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
               />
               Cambio de carrocería
             </label>
@@ -421,7 +421,7 @@ export function MandatoSimuladorPanel({ offices }: MandatoSimuladorPanelProps) {
                 disabled={busy || inferredLocks.lockBlindaje}
                 onChange={(e) => setBlindaje(e.target.checked)}
                 data-testid="simulador-blindaje"
-                className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
               />
               Blindaje
             </label>

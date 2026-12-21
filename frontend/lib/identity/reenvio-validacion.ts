@@ -86,7 +86,7 @@ export function motivoReenvioBloqueado(
   rondas?: RondasEnvio | null,
 ): string | null {
   if (rondas) {
-    if (rondas.usadas >= rondas.max) return `Ya usó los ${rondas.max} intentos de envío.`;
+    if (rondas.usadas >= rondas.max) return `Ya usó los ${rondas.max} envíos.`;
   } else if (meta && meta.count >= MAX_REENVIOS) {
     return 'Se agotó el tope de 3 reenvíos.';
   }

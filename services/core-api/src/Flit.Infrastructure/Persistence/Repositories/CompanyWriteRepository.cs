@@ -114,6 +114,59 @@ internal sealed class CompanyWriteRepository : ICompanyWriteRepository
         return await ProjectAsync(entity, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<CompanyListItem>?> SetActiveManyAsync(
+        IReadOnlyList<Guid> tenantIds,
+        bool isActive,
+        Guid? changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tenantIds);
+
+        // HU #14953: todo o nada. Con Npgsql la transacción de usuario corre DENTRO de la estrategia de reintentos.
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction is null)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await _context.Database
+                    .BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                var result = await ApplyManyAsync(tenantIds, isActive, changedBy, cancellationToken)
+                    .ConfigureAwait(false);
+                if (result is null)
+                {
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    return null;
+                }
+
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return result;
+            }).ConfigureAwait(false);
+        }
+
+        return await ApplyManyAsync(tenantIds, isActive, changedBy, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<CompanyListItem>?> ApplyManyAsync(
+        IReadOnlyList<Guid> tenantIds,
+        bool isActive,
+        Guid? changedBy,
+        CancellationToken cancellationToken)
+    {
+        var items = new List<CompanyListItem>(tenantIds.Count);
+        foreach (var id in tenantIds)
+        {
+            var item = await SetActiveAsync(id, isActive, changedBy, cancellationToken).ConfigureAwait(false);
+            if (item is null)
+            {
+                return null;
+            }
+
+            items.Add(item);
+        }
+
+        return items;
+    }
+
     public async Task<CompanyListItem?> GetByIdAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default)

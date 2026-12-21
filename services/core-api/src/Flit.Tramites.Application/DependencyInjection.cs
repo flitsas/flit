@@ -75,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<NetworkAttachmentsHandler>();
         services.AddScoped<GetTramitesQueryFieldsHandler>();
         services.AddScoped<PatchFieldValuesHandler>();
+        services.AddScoped<GuardarFurObservacionesHandler>(); // HU #14949 — observación del FUR en Entregado
         // HU #10975 (Feature #10972) — persiste en field_values lo que el OCR semántico ya extrae.
         services.AddScoped<PersistOcrFieldsHandler>();
         // HU #10990 (Feature #10972) — resuelve el RUES por actor al generar el expediente.
@@ -193,6 +194,7 @@ public static class DependencyInjection
         // HU #13297 — detalle e imágenes (auditados) de una validación manual, solo Super Admin.
         services.AddScoped<GetManualDetailHandler>();
         services.AddScoped<GetManualImageHandler>();
+        services.AddScoped<GetProviderImageHandler>(); // HU #14951
         // HU #11270 — vista agrupada por persona (ADR-0040); endpoint propio.
         services.AddScoped<ListTenantBiometricPersonsHandler>();
         // HU #12708 — Validación de Identidad de la red (cabeza de grupo, solo lectura).
@@ -239,6 +241,12 @@ public static class DependencyInjection
         // Punto único de aplicación del resultado (webhook + reconciliación) y reconciliación por consulta
         // (fallback cuando el webhook se pierde): desatasca validaciones colgadas consultando a Kyverum.
         services.AddScoped<Identity.IdentityValidationResultApplier>();
+        // Configurador GLOBAL de rondas de identidad: tope de reenvíos (por fila) y alerta por correo al rechazo terminal.
+        services.AddScoped<Identity.Rounds.IIdentityRoundsPolicy, Identity.Rounds.IdentityRoundsPolicy>();
+        // Reemisión automática tras un rechazo terminal de Kyverum (respeta el tope de rondas).
+        services.AddScoped<Identity.IIdentityRejectionReissue, UseCases.Persons.IdentityRejectionReissueService>();
+        services.AddScoped<UseCases.IdentityRounds.GetIdentityRoundsConfigHandler>();
+        services.AddScoped<UseCases.IdentityRounds.UpdateIdentityRoundsConfigHandler>();
         services.AddScoped<ReconciliarIdentidadHandler>();
 
         // HU #10349 (fase 2) — consumidor de IdentityValidationCompleted: encadena firma/FUR de los

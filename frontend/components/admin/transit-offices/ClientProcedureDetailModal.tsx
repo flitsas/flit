@@ -35,6 +35,8 @@ import {
   OT_WARN_TEXT,
 } from "./detalle/ot-detalle-visual";
 import { formatOtProcedureStatus, procedureStatusChip } from "./ot-utils";
+import { esFueraDeAlcanceOt } from "./ot-fuera-de-alcance";
+import { OtSinAlcance } from "./OtSinAlcance";
 import { ESTADO_ICONO, estadoChipClass, type EstadoTramite } from "@/lib/tramites/estados";
 
 import { formatFechaHora } from "@/lib/format/date";
@@ -157,6 +159,8 @@ export function ClientProcedureDetailModal({
   const [detail, setDetail] = useState<OtClientProcedure | null>(procedure);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  /** HU #14968 — el servidor respondió 403 OT_PROCEDURE_OUT_OF_SCOPE: no se muestra ningún dato. */
+  const [sinAlcance, setSinAlcance] = useState(false);
   const [docs, setDocs] = useState<OtProcedureAttachment[]>([]);
   const [abiertos, setAbiertos] = useState<Record<OtDetalleSeccionId, boolean>>({
     vehiculo: false,
@@ -200,6 +204,7 @@ export function ClientProcedureDetailModal({
       }
       setDetailLoading(true);
       setDetailError(null);
+      setSinAlcance(false);
 
       const [full, expediente] = await Promise.allSettled([
         fetchOtClientProcedure(procedure.id, controller.signal, scope),
@@ -210,6 +215,10 @@ export function ClientProcedureDetailModal({
 
       if (full.status === "fulfilled") {
         setDetail(full.value);
+      } else if (esFueraDeAlcanceOt(full.reason)) {
+        // Fail-closed: solo ese 403 concreto. Red, 5xx o 404 siguen el error genérico de abajo.
+        setSinAlcance(true);
+        setDocs([]);
       } else {
         // La fila de la bandeja ya está pintada: se avisa del desfase en vez de vaciar el modal.
         setDetailError("No se pudo refrescar el detalle; se muestran los datos de la bandeja.");
@@ -228,6 +237,20 @@ export function ClientProcedureDetailModal({
   // Bug #14604 — «Ver» del archivo nuevo o anterior de un documento actualizado, desde la línea de tiempo.
   const visorArchivo = useOtVisorArchivo(procedure?.id ?? "", scope);
   if (!open || !row) return null;
+
+  if (sinAlcance) {
+    // Sin cabecera, radicado, placa ni estado: nada del trámite se renderiza (Habeas Data).
+    return (
+      <OtDetalleShell
+        open
+        onClose={onClose}
+        title="Sin alcance"
+        header={({ titleId }) => <OtSinAlcance onVolver={onClose} titleId={titleId} />}
+      >
+        {null}
+      </OtDetalleShell>
+    );
+  }
 
   const alternar = (id: OtDetalleSeccionId) =>
     setAbiertos((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -277,6 +300,17 @@ export function ClientProcedureDetailModal({
           mapStatusHistoryToTimelineNodes(historyVisible),
         )
       : mapStatusHistoryToTimelineNodes(history);
+
+  // HU #14946 — última transición a «rechazado»: de ahí salen el autor y la fecha del bloque.
+  const rechazoEntrada =
+    row.status === "rechazado"
+      ? ([...(row.statusHistory ?? [])].reverse().find((h) => h.toStatus === "rechazado") ?? null)
+      : null;
+  const motivoRechazoTexto = row.motivoRechazo?.trim() || rechazoEntrada?.reason?.trim() || "";
+  const rechazoAutor = [rechazoEntrada?.changedByCompania, rechazoEntrada?.changedByName]
+    .map((x) => x?.trim())
+    .filter(Boolean)
+    .join(" · ");
 
   const header = ({ titleId }: { titleId: string }) => (
     <div className="flex flex-wrap items-start justify-between gap-3 px-1 py-1">
@@ -343,6 +377,32 @@ export function ClientProcedureDetailModal({
                 <li key={aviso}>{aviso}</li>
               ))}
             </ul>
+          </div>
+        </div>
+      ) : null}
+      {/* HU #14946 — motivo del rechazo: visible siempre que el trámite esté rechazado, aunque la
+          columna de la bandeja esté oculta. Autor y fecha salen de la última transición a rechazado. */}
+      {row.status === "rechazado" ? (
+        <div
+          className="mt-3 flex w-full items-start gap-2 rounded-xl px-3 py-2.5"
+          style={{ background: "var(--badge-danger-bg)", border: "1px solid var(--badge-danger-border)" }}
+          role="status"
+          data-testid="ot-detalle-motivo-rechazo"
+        >
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--badge-danger-fg)" }} />
+          <div className="min-w-0 text-[11.5px] font-medium" style={{ color: "var(--badge-danger-fg)" }}>
+            <strong>Motivo del rechazo</strong>
+            {motivoRechazoTexto ? (
+              <p className="mt-0.5 whitespace-pre-wrap break-words">{motivoRechazoTexto}</p>
+            ) : (
+              <p className="mt-0.5 opacity-80">Sin motivo registrado</p>
+            )}
+            {rechazoEntrada ? (
+              <p className="mt-0.5 opacity-80" data-testid="ot-detalle-motivo-rechazo-meta">
+                {rechazoAutor ? `Rechazado por ${rechazoAutor} · ` : "Rechazado · "}
+                {formatFechaHora(rechazoEntrada.changedAt)}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -34,6 +34,9 @@ internal static class IdentityVigenciaLegacyMapper
         {
             IdentityVigenciaEstados.AprobadaVigente =>
                 new AdminIdentityVigencia.Resultado(AdminIdentityVigencia.Valid, result.ValidUntil),
+            // HU #14788 — identidad aprobada del mandatario cuyo rango terminó: estado propio (no «expired») con su fecha de fin.
+            IdentityVigenciaEstados.IdentidadVencida =>
+                new AdminIdentityVigencia.Resultado(AdminIdentityVigencia.IdentityExpired, result.ValidUntil),
             IdentityVigenciaEstados.EnCurso =>
                 new AdminIdentityVigencia.Resultado(AdminIdentityVigencia.Pending, null),
             IdentityVigenciaEstados.Vencida =>

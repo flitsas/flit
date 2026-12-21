@@ -70,6 +70,75 @@ internal sealed class IdentitySignatureExtractor : IIdentitySignatureExtractor
     }
 
     /// <summary>
+    /// HU #14951 — fotos del certificado (rostro, anverso, reverso). SUPUESTO a validar con un certificado real: el PDF trae
+    /// las tres fotos como XObject /Image sin máscara (/SMask ni /Mask), JPEG (DCT), de lado mayor ≥ 300 px y de igual
+    /// tamaño (p. ej. 1280x960), en este orden de aparición (página, luego orden del diccionario de recursos): rostro, anverso,
+    /// reverso. La rúbrica lleva /SMask, el logo mide ~200 px de alto y el QR ~132 px, así que no entran. Con 1 o 2 fotos se
+    /// asignan en ese mismo orden; con más de 3 la heurística no es fiable y no se clasifica ninguna. Se entrega el archivo
+    /// original sin reencodar.
+    /// </summary>
+    public IdentityCertificateCaptures? TryExtractCaptures(byte[] pdfBytes)
+    {
+        if (pdfBytes is not { Length: > 4 })
+            return null;
+
+        try
+        {
+            using var input = new MemoryStream(pdfBytes, writable: false);
+            using var doc = PdfReader.Open(input, PdfDocumentOpenMode.Import);
+            var photos = new List<byte[]>();
+            foreach (PdfPage page in doc.Pages)
+            {
+                foreach (var dict in EnumerateImageDicts(page))
+                {
+                    if (PdfXObjectPngDecoder.HasTransparencyMask(dict))
+                        continue;
+                    var bytes = TryReadPhoto(dict);
+                    if (bytes is not null)
+                        photos.Add(bytes);
+                }
+            }
+
+            if (photos.Count is 0 or > 3)
+                return null;
+
+            return new IdentityCertificateCaptures(
+                photos[0],
+                photos.Count > 1 ? photos[1] : null,
+                photos.Count > 2 ? photos[2] : null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or InsufficientExecutionStackException))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Tope de bytes de una foto del certificado (las de 1280x960 pesan unos cientos de KB).</summary>
+    internal const int MaxCaptureBytes = 3_000_000;
+
+    /// <summary>Foto candidata (JPEG tal cual; otro raster, como PNG) con lado menor ≥ 300 px, o <c>null</c>.</summary>
+    private static byte[]? TryReadPhoto(PdfDictionary dict)
+    {
+        var raw = dict.Stream?.Value;
+        if (raw is not { Length: > 0 } || raw.Length > MaxCaptureBytes)
+            return null;
+
+        var isJpeg = IdentitySignatureImageFormat.IsJpeg(raw);
+        var bytes = isJpeg ? raw : PdfXObjectPngDecoder.TryDecode(dict);
+        if (bytes is not { Length: > 0 } || bytes.Length > MaxCaptureBytes)
+            return null;
+        if (!TryMeasure(bytes, out var width, out var height) || Math.Min(width, height) < 300)
+            return null;
+
+        // Un raster no JPEG con forma de rúbrica (apaisado y ≤ 1 M px) es la firma sin máscara, no una foto.
+        return isJpeg || !Candidate.IsSignatureShaped(width, height) ? bytes : null;
+    }
+
+    /// <summary>
     /// Bug #13304 — además de tinta visible exige fondo transparente y paleta baja: el logo «Verify»
     /// persistido por error deja de valer y la captura lo re-extrae (autocorrección).
     /// </summary>

@@ -1,3 +1,4 @@
+using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Domain.PermissionOverrides;
 using Flit.Modules.Security.Domain.UserRoles;
 
@@ -15,7 +16,8 @@ namespace Flit.Modules.Security.Application.UserRoles;
 /// </summary>
 public sealed class AssignRoleHandler(
     IUserRoleAssignmentRepository repo,
-    IRoleChangeOverridesPurger? purger = null)
+    IRoleChangeOverridesPurger? purger = null,
+    SessionCutoffCoordinator? sessionCutoff = null)
 {
     public async Task HandleAsync(AssignRoleCommand cmd, CancellationToken ct)
     {
@@ -60,6 +62,7 @@ public sealed class AssignRoleHandler(
         if (purger is null)
         {
             await ReplaceAsync(cmd, tenantId, current, ct);
+            await CutAsync(cmd, ct);
             return;
         }
 
@@ -72,7 +75,12 @@ public sealed class AssignRoleHandler(
             await ReplaceAsync(cmd, tenantId, current, ct);
             await purger.PurgeAsync(tenantId, cmd.UserId, affected, cmd.AssignedBy, ct);
         }, ct);
+        await CutAsync(cmd, ct);
     }
+
+    // HU #14827 (ADR-0097, A1): cambiar el rol cierra la sesión de la persona; quien asigna no se corta.
+    private Task CutAsync(AssignRoleCommand cmd, CancellationToken ct) =>
+        sessionCutoff is null ? Task.CompletedTask : sessionCutoff.CutAsync([cmd.UserId], cmd.AssignedBy, ct);
 
     private async Task ReplaceAsync(
         AssignRoleCommand cmd, Guid tenantId, IReadOnlyList<UserRoleAssignmentSnapshot> current, CancellationToken ct)

@@ -69,4 +69,9 @@ public sealed record MandateSignerResponse(
     /// <summary>HU #13134 — el actor puede editar, inactivar y reactivar este mandatario (regla única por origen y rol).</summary>
     bool PuedeEditar = true,
     /// <summary>HU #13134 — el actor puede eliminar este mandatario (misma regla que <see cref="PuedeEditar"/>).</summary>
-    bool PuedeEliminar = true);
+    bool PuedeEliminar = true,
+    /// <summary>
+    /// HU #14788/#14789 — hasta cuándo vale la identidad aprobada: con vigencia por rango, la fecha fin del rango a las
+    /// 23:59:59 de Colombia (también cuando ya venció, <c>identity_expired</c>); nulo con vigencia fija o sin aprobada.
+    /// </summary>
+    DateTimeOffset? IdentityValidUntil = null);
