@@ -36,7 +36,8 @@ public enum ResultadoConsulta
     ContadorNoDisponible,
 }
 
-public sealed record RespuestaConsulta(ResultadoConsulta Resultado, string Mensaje, string? Datos = null, long? CupoRestante = null);
+/// <summary><see cref="Codigo"/> solo se fija donde el resultado no basta para saberlo (400 por el dato frente a otros 400).</summary>
+public sealed record RespuestaConsulta(ResultadoConsulta Resultado, string Mensaje, string? Datos = null, long? CupoRestante = null, string? Codigo = null);
 
 /// <summary>
 /// Consulta rápida de un servicio (HUs #14856, #14857 y #14865). Orden: servicio y habilitación vigentes → credencial propia del
@@ -59,7 +60,7 @@ public sealed class ConsultaServicioHandler(
         var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
         var (dato, nombreDato) = ResolverDato(solicitud, servicio);
         if (string.IsNullOrEmpty(dato) || dato.Length > LargoMaximoDato || dato.Any(char.IsControl))
-            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato), Codigo: CodigosErrorConsulta.DatoRequerido);
         var origen = string.IsNullOrWhiteSpace(solicitud.Origen) ? "web" : solicitud.Origen.Trim().ToLowerInvariant();
         if (!Consumo.Origenes.Contains(origen))
             return new RespuestaConsulta(ResultadoConsulta.Invalida, "El origen debe ser web o api.");
@@ -139,7 +140,7 @@ public sealed class ConsultaServicioHandler(
         var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
         var (valor, nombreDato) = ResolverDato(solicitud, servicio);
         if (string.IsNullOrEmpty(valor) || valor.Length > LargoMaximoDato || valor.Any(char.IsControl))
-            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato), Codigo: CodigosErrorConsulta.DatoRequerido);
         return await PruebaAsync(tenantId, "api-prueba:" + consumidor, codigoServicio, valor, ct).ConfigureAwait(false);
     }
 

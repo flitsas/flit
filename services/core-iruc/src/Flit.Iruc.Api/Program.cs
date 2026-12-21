@@ -58,6 +58,10 @@ public static class Program
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<AltaServicioHandler>();
         builder.Services.AddScoped<ProbarConexionHandler>();
+        // HU #15197: «Probar con un dato de ejemplo». El cifrador se pide al usar el comprobante, no antes.
+        builder.Services.AddSingleton<LimiteDePruebas>();
+        builder.Services.AddScoped(sp => new SelloPruebaContrato(() => sp.GetRequiredService<ICifradorCredenciales>(), sp.GetRequiredService<TimeProvider>()));
+        builder.Services.AddScoped<ProbarContratoHandler>();
         builder.Services.AddScoped<IPreciosRepositorio, PreciosRepositorio>();
         builder.Services.AddScoped<PreciosHandler>();
         builder.Services.AddScoped<IPreciosPactadosRepositorio, PreciosPactadosRepositorio>();

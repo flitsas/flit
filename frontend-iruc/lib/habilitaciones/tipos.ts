@@ -1,3 +1,5 @@
+import type { ContratoServicio } from "../catalogo/contrato";
+
 /** Habilitación de un servicio a un cliente (épica #14780). Estados calculados por el backend a partir del consumo. */
 export type EstadoCalculado = "Activa" | "PorAgotarse" | "Agotada" | "Pausada" | "Vencida";
 
@@ -33,6 +35,8 @@ export interface Habilitacion {
   claveConsulta: string;
   /** Nombres de los campos que devuelve el servicio (los que muestra IRUC). */
   camposRespuesta: string[];
+  /** Contrato del servicio (HU #15199): solo estructura y valores de ejemplo o enmascarados. */
+  contrato?: ContratoServicio;
 }
 
 export interface ClienteOpcion {

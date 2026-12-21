@@ -1,3 +1,4 @@
+import { contratoTeorico } from "./contrato";
 import type { CatalogoRepositorio } from "./repositorio";
 import type { BorradorServicio, EstadoServicio, FiltrosCatalogo, ServicioCatalogo } from "./tipos";
 
@@ -70,6 +71,11 @@ export function crearCatalogoDeMuestra(inicial: ServicioCatalogo[] = semillaDeMu
       if (i < 0) throw new Error("No existe el servicio.");
       servicios[i] = { ...servicios[i], nombre: b.nombre.trim(), categoria: b.categoria.trim(), proveedor: b.proveedor, estado };
       return servicios[i];
+    },
+    async probarContrato(codigo: string, b: BorradorServicio) {
+      await espera();
+      const teorico = contratoTeorico(codigo, b.parametros, b.mapeo.map((c) => c.campoIruc));
+      return { contrato: { ...teorico, origen: "probado" as const, probadoEn: new Date().toISOString() }, pruebaContrato: "muestra" };
     },
     async eliminar(codigo: string) {
       await espera();

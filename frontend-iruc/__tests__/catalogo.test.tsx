@@ -214,6 +214,7 @@ describe("editar y eliminar servicio", () => {
       "CONSULTA-FICHA",
       expect.objectContaining({ url: "https://api.ejemplo.test/ficha", metodo: "GET", mapeo: [{ campoProveedor: "vehiculo.placa", campoIruc: "Placa" }] }),
       "Activo",
+      undefined, // sin prueba con el proveedor no viaja comprobante
     );
   });
 

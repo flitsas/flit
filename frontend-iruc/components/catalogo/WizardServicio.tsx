@@ -9,15 +9,20 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 import { PasosHorizontal, type PasoHorizontal } from "@flit/ui/PasosHorizontal";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { ApiError } from "@/lib/api";
 import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
 import { categoriaCanonica } from "@/lib/catalogo/categorias";
+import { codigoDesdeNombre } from "@/lib/catalogo/codigo";
+import { claveConfiguracion, contratoTeorico, type ContratoServicio } from "@/lib/catalogo/contrato";
 import type { CatalogoRepositorio } from "@/lib/catalogo/repositorio";
 import { BORRADOR_VACIO, PROVEEDOR_NUEVO, requiereLlave, type BorradorServicio, type MetodoHttp, type ServicioCatalogo, type TipoAutenticacion } from "@/lib/catalogo/tipos";
 import { PASOS, validarPaso, validarTodo, type ErroresPaso } from "@/lib/catalogo/validacion";
+import { ContratoMapeo } from "./ContratoMapeo";
 import { MapeoRespuesta } from "./MapeoRespuesta";
 import { ParametrosConsulta } from "./ParametrosConsulta";
 import { WIZARD_INPUT, WIZARD_LABEL } from "./wizard-field-styles";
 import { ClaveProveedorActual, ProveedorNuevoCampos } from "./ProveedorNuevoCampos";
+import { usePruebaContrato } from "./usePruebaContrato";
 
 const ERROR_CLS = "text-xs font-medium text-flit-alert";
 const METODOS: MetodoHttp[] = ["GET", "POST"];
@@ -53,6 +58,17 @@ interface Props {
   codigo?: string;
   inicial?: BorradorServicio;
   estadoInicial?: EstadoEditable;
+  /** Contrato guardado del servicio (edición). Se muestra mientras no cambie la consulta. */
+  contratoGuardado?: ContratoServicio;
+}
+
+/** Por qué todavía no se puede probar con el proveedor; `undefined` = se puede. */
+function motivoSinPrueba(edicion: boolean, borrador: BorradorServicio): string | undefined {
+  if (!edicion) return "Primero publica el servicio. Después ábrelo con «Editar» y pruébalo en este paso.";
+  if (borrador.proveedor === PROVEEDOR_NUEVO)
+    return "El proveedor nuevo todavía no está guardado. Guarda los cambios, vuelve a editar el servicio y pruébalo en este paso.";
+  if (!/^https:\/\//i.test(borrador.url.trim())) return "La prueba solo funciona con direcciones que empiecen por https://.";
+  return undefined;
 }
 
 /**
@@ -60,7 +76,7 @@ interface Props {
  * que muestra IRUC). El alta y la edición usan estos mismos pasos. La credencial no se pide aquí: cada empresa la
  * registra para el proveedor.
  */
-export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codigo, inicial, estadoInicial = "Activo", tipoAutenticacionProveedor }: Props) {
+export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codigo, inicial, estadoInicial = "Activo", tipoAutenticacionProveedor, contratoGuardado }: Props) {
   const router = useRouter();
   const base = useId();
   const edicion = modo === "edicion";
@@ -73,6 +89,19 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
   const [publicando, setPublicando] = useState(false);
   const [errorPublicar, setErrorPublicar] = useState<string | null>(null);
   const [publicado, setPublicado] = useState<ServicioCatalogo | null>(null);
+
+  const clave = claveConfiguracion(borrador);
+  const { probando, prueba, fallo, probar, descartar } = usePruebaContrato(repo, clave);
+  const codigoContrato = codigo ?? codigoDesdeNombre(borrador.nombre);
+  const guardadoVigente = contratoGuardado && inicial && claveConfiguracion(inicial) === clave ? contratoGuardado : undefined;
+  const contrato =
+    prueba?.contrato ?? guardadoVigente ?? contratoTeorico(codigoContrato, borrador.parametros, borrador.mapeo.filter((c) => c.campoProveedor.trim()).map((c) => c.campoIruc));
+
+  const probarContrato = () => {
+    const e = validarPaso(2, borrador, tipoAutenticacionProveedor);
+    setErrores(e);
+    if (Object.keys(e).length === 0) void probar(codigoContrato, borrador);
+  };
 
   useEffect(() => {
     let vigente = true;
@@ -122,10 +151,17 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
       // La categoría se envía con la forma que ya existe en el catálogo, si la hay.
       const categoria = categoriaCanonica(borrador.categoria, categorias);
       const datos = { ...borrador, categoria };
-      const guardado = edicion && codigo ? await repo.actualizar(codigo, datos, estado) : await repo.publicar(datos);
+      const guardado = edicion && codigo ? await repo.actualizar(codigo, datos, estado, prueba?.pruebaContrato) : await repo.publicar(datos);
       setPublicado(guardado);
     } catch (error) {
-      setErrorPublicar(error instanceof Error && error.message ? error.message : "Intenta de nuevo en unos segundos.");
+      const sello = error instanceof ApiError ? error.errores?.pruebaContrato : undefined;
+      if (sello) {
+        // El comprobante venció o no corresponde: se descarta para que el siguiente guardado no vuelva a fallar.
+        descartar();
+        setErrorPublicar(`${sello.join(" ")} Pulsa «Probar con un dato de ejemplo» otra vez, o guarda sin volver a probar.`);
+      } else {
+        setErrorPublicar(error instanceof Error && error.message ? error.message : "Intenta de nuevo en unos segundos.");
+      }
     } finally {
       setPublicando(false);
     }
@@ -268,6 +304,14 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
         {paso === 2 && (
           <>
             <MapeoRespuesta value={borrador.mapeo} onChange={(c) => cambiar("mapeo", c)} error={errores.mapeo} />
+            <ContratoMapeo
+              contrato={contrato}
+              motivoSinPrueba={motivoSinPrueba(edicion, borrador)}
+              probando={probando}
+              probado={prueba !== null}
+              fallo={fallo}
+              onProbar={probarContrato}
+            />
             <dl className="grid gap-3 border-t border-[color:var(--di-border)] pt-4 sm:grid-cols-2">
               {[
                 ["Nombre", borrador.nombre],

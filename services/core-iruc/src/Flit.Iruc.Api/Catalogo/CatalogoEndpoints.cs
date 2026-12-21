@@ -13,11 +13,11 @@ public sealed record PruebaConexionRespuesta(bool Conectado, string Resultado, i
 public sealed record EdicionServicioSolicitud(
     string? Nombre, string? Categoria, string? Estado, Guid? ProveedorId, string? Url, string? Metodo,
     IReadOnlyList<ParametroSolicitud>? Parametros, IReadOnlyList<CampoMapeoSolicitud>? Mapeo,
-    ProveedorNuevoSolicitud? ProveedorNuevo = null, string? ClaveProveedor = null);
+    ProveedorNuevoSolicitud? ProveedorNuevo = null, string? ClaveProveedor = null, string? PruebaContrato = null);
 
 public sealed record ServicioRespuesta(
     Guid Id, string Codigo, string Nombre, string Categoria, string Estado, ProveedorRespuesta Proveedor,
-    string? Url, string Metodo, IReadOnlyList<ParametroServicio> Parametros, IReadOnlyList<CampoMapeo> Mapeo);
+    string? Url, string Metodo, IReadOnlyList<ParametroServicio> Parametros, IReadOnlyList<CampoMapeo> Mapeo, ContratoVista Contrato);
 
 /// <summary>
 /// Administración del catálogo, solo Super Admin (<see cref="PoliticaSuperAdmin"/>). <c>POST /api/v1/iruc/catalogo/servicios</c>
@@ -38,6 +38,7 @@ internal static class CatalogoEndpoints
         grupo.MapPut("/servicios/{codigo}", EditarServicioAsync).WithName("EditarServicioIruc");
         grupo.MapDelete("/servicios/{codigo}", EliminarServicioAsync).WithName("EliminarServicioIruc");
         grupo.MapPost("/proveedores/probar-conexion", ProbarConexionAsync).WithName("ProbarConexionProveedorIruc");
+        grupo.MapPost("/servicios/probar-contrato", ProbarContratoAsync).WithName("ProbarContratoServicioIruc");
         // HU #14840 (listado con filtros), detalle y categorías para el filtro. Solo lectura; mismo alcance Super Admin.
         grupo.MapGet("/servicios", ListarServiciosAsync).WithName("ListarCatalogoIruc");
         grupo.MapGet("/servicios/{codigo}", ObtenerServicioAsync).WithName("ObtenerServicioCatalogoIruc");
@@ -83,7 +84,7 @@ internal static class CatalogoEndpoints
     /// Edita el servicio completo (mismos datos que el alta). Una categoría escrita a mano se reutiliza si ya existe.
     /// Si el cambio no cumple, responde con el motivo por campo y no guarda nada.
     /// </summary>
-    private static async Task<IResult> EditarServicioAsync(string codigo, EdicionServicioSolicitud solicitud, ICatalogoRepositorio repo, IGuardaCredencialProveedor guardador, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> EditarServicioAsync(string codigo, EdicionServicioSolicitud solicitud, ICatalogoRepositorio repo, IGuardaCredencialProveedor guardador, SelloPruebaContrato sello, HttpContext http, CancellationToken ct)
     {
         var servicio = await repo.ObtenerServicioRastreadoAsync(codigo, ct).ConfigureAwait(false);
         if (servicio is null)
@@ -122,9 +123,7 @@ internal static class CatalogoEndpoints
                 Agregar("proveedorId", "El proveedor indicado no existe.");
         }
 
-        var parametros = (solicitud.Parametros ?? []).Select(p => new ParametroServicio(
-            (p.Nombre ?? string.Empty).Trim(), (p.Origen ?? string.Empty).Trim().ToLowerInvariant(), (p.Etiqueta ?? string.Empty).Trim(),
-            (p.ValorFijo ?? string.Empty).Trim(), (p.Ubicacion ?? string.Empty).Trim().ToLowerInvariant())).ToList();
+        var parametros = AltaServicioHandler.LeerParametros(solicitud.Parametros);
         var motivoParametros = ParametroServicio.Validar(parametros);
         if (motivoParametros is not null)
             Agregar("parametros", motivoParametros);
@@ -133,7 +132,7 @@ internal static class CatalogoEndpoints
             Agregar("url", "Indique la URL del endpoint del proveedor.");
         if (string.IsNullOrWhiteSpace(solicitud.Metodo))
             Agregar("metodo", "Elija el método de la consulta: GET o POST.");
-        var mapeo = (solicitud.Mapeo ?? []).Select(c => new CampoMapeo((c.CampoProveedor ?? string.Empty).Trim(), (c.CampoIruc ?? string.Empty).Trim())).ToList();
+        var mapeo = AltaServicioHandler.LeerMapeo(solicitud.Mapeo);
 
         var categoria = (solicitud.Categoria ?? string.Empty).Trim();
         if (categoria.Length > 0)
@@ -161,6 +160,9 @@ internal static class CatalogoEndpoints
             {
                 servicio.Editar(solicitud.Nombre ?? string.Empty, categoria, estado, proveedor!, solicitud.Url, solicitud.Metodo,
                     parametros, mapeo, PoliticaSuperAdmin.Usuario(http.User), DateTimeOffset.UtcNow);
+                if (!string.IsNullOrWhiteSpace(solicitud.PruebaContrato)
+                    && !sello.Aplicar(servicio, solicitud.PruebaContrato, PoliticaSuperAdmin.Usuario(http.User)))
+                    Agregar(SelloPruebaContrato.Campo, SelloPruebaContrato.MensajeNoVale);
             }
             catch (ArgumentException ex)
             {
@@ -225,11 +227,24 @@ internal static class CatalogoEndpoints
         return Results.Ok(new PruebaConexionRespuesta(c.Conectado, c.Tipo.ToString(), c.EstadoHttp, c.Motivo));
     }
 
+    private static async Task<IResult> ProbarContratoAsync(ProbarContratoSolicitud solicitud, ProbarContratoHandler handler, HttpContext http, CancellationToken ct)
+    {
+        var r = await handler.EjecutarAsync(solicitud, PoliticaSuperAdmin.Usuario(http.User), ct).ConfigureAwait(false);
+        return r.Tipo switch
+        {
+            ResultadoPruebaContrato.Probado => Results.Ok(r.Valor),
+            ResultadoPruebaContrato.Invalido => Results.ValidationProblem(Copiar(r.Errores!), title: r.Mensaje),
+            ResultadoPruebaContrato.DemasiadasPruebas => Results.Json(new { codigo = "demasiadas_pruebas", mensaje = r.Mensaje }, statusCode: StatusCodes.Status429TooManyRequests),
+            ResultadoPruebaContrato.NoConfigurada => Results.Json(new { codigo = "prueba_no_configurada", mensaje = r.Mensaje }, statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Json(new { codigo = "proveedor_no_responde", mensaje = r.Mensaje }, statusCode: StatusCodes.Status502BadGateway),
+        };
+    }
+
     private static Dictionary<string, string[]> Copiar(IReadOnlyDictionary<string, string[]> errores) =>
         errores.ToDictionary(e => e.Key, e => e.Value);
 
     internal static ServicioRespuesta Respuesta(ServicioCatalogo s, Proveedor p) =>
         new(s.Id, s.Codigo, s.Nombre, s.Categoria, s.Estado.ToString(),
             new ProveedorRespuesta(p.Id, p.Nombre, p.UrlBase, p.TipoAutenticacion.ToString(), p.CredencialCifrada is { Length: > 0 }),
-            s.Url, s.Metodo ?? "GET", s.Parametros, s.Mapeo);
+            s.Url, s.Metodo ?? "GET", s.Parametros, s.Mapeo, ContratoVista.De(s));
 }

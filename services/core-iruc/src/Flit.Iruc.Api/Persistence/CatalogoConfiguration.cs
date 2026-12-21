@@ -44,7 +44,10 @@ internal sealed class ServicioCatalogoConfiguration : IEntityTypeConfiguration<S
     public void Configure(EntityTypeBuilder<ServicioCatalogo> b)
     {
         b.ToTable("catalog_services", IrucDb.Schema, t =>
-            t.HasCheckConstraint("ck_catalog_services_status", "status IN ('Activo','Inactivo')"));
+        {
+            t.HasCheckConstraint("ck_catalog_services_status", "status IN ('Activo','Inactivo')");
+            t.HasCheckConstraint("ck_catalog_services_contrato_origen", "contrato_origen IS NULL OR contrato_origen IN ('teorico','probado')");
+        });
         b.HasKey(x => x.Id).HasName("pk_catalog_services");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         b.Property(x => x.Codigo).HasColumnName("code").HasMaxLength(50).IsRequired();
@@ -70,6 +73,11 @@ internal sealed class ServicioCatalogoConfiguration : IEntityTypeConfiguration<S
                     (x, y) => System.Text.Json.JsonSerializer.Serialize(x, JsonParametros) == System.Text.Json.JsonSerializer.Serialize(y, JsonParametros),
                     v => System.Text.Json.JsonSerializer.Serialize(v, JsonParametros).GetHashCode(),
                     v => v.ToList()));
+        b.Property(x => x.Contrato).HasColumnName("contrato").HasColumnType("jsonb");
+        b.Property(x => x.ContratoOrigen).HasColumnName("contrato_origen").HasMaxLength(20)
+            .HasConversion(v => v == null ? null : v.Value.ToString().ToLowerInvariant(),
+                s => s == null ? null : Enum.Parse<OrigenContrato>(s, true));
+        b.Property(x => x.ContratoProbadoEn).HasColumnName("contrato_probado_en");
         b.Property(x => x.CreadoEn).HasColumnName("created_at").IsRequired();
         b.Property(x => x.CreadoPor).HasColumnName("created_by").HasMaxLength(200).IsRequired();
         b.Property(x => x.ActualizadoEn).HasColumnName("updated_at");

@@ -4,8 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
+import { ContratoServicio } from "@/components/catalogo/ContratoServicio";
 import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
+import { contratoTeorico, type ContratoServicio as Contrato } from "@/lib/catalogo/contrato";
 import type { DetalleServicio } from "@/lib/catalogo/repositorio";
 import { construirGuiaServicio, MARCADOR_URL_API } from "@/lib/integracion/guia";
 import { useUrlsPublicasIruc } from "@/components/integracion/UrlsPublicasIruc";
@@ -22,11 +25,13 @@ interface Props {
   /** Clave del JSON y campos de respuesta ya conocidos (la compañía los recibe con su habilitación; no lee el catálogo). */
   claveConsulta?: string;
   camposRespuesta?: string[];
+  /** Contrato que llega con la habilitación. Sin él se toma del catálogo o se arma como ejemplo teórico. */
+  contrato?: Contrato;
 }
 
 /**
- * Cómo consumir por API UN servicio habilitado: qué escribir en `dato`, qué campos devuelve (los nombres que IRUC muestra)
- * y ejemplos listos para copiar. Sale de la configuración real del servicio en el catálogo.
+ * Cómo consumir por API UN servicio habilitado: el contrato del servicio (cómo pedirlo, respuesta correcta y errores) con
+ * los pasos y ejemplos para copiar. Nunca muestra credenciales, datos del proveedor ni valores sin enmascarar.
  */
 export function GuiaServicioApi({
   codigo,
@@ -36,6 +41,7 @@ export function GuiaServicioApi({
   cargarDetalle = catalogoPorDefecto.obtener,
   claveConsulta,
   camposRespuesta,
+  contrato,
 }: Props) {
   const precargada = claveConsulta !== undefined;
   const [estado, setEstado] = useState<{ clave: string; detalle: DetalleServicio | null; error: boolean }>({ clave: "", detalle: null, error: false });
@@ -72,6 +78,16 @@ export function GuiaServicioApi({
     return construirGuiaServicio({ ...base, codigo, campoConsulta: campoConsulta || deCatalogo, claveConsulta: parametro?.nombre ?? "dato", campos });
   }, [detalle, codigo, campoConsulta, precargada, claveConsulta, camposRespuesta, urls.desdeServidor, urls.api]);
 
+  const contratoVisible = useMemo(() => {
+    if (!guia) return null;
+    // El servidor siempre lo envía; si faltara, se arma el ejemplo teórico con lo que sí se conoce.
+    return (
+      contrato ??
+      detalle?.contrato ??
+      contratoTeorico(codigo, [{ nombre: guia.claveConsulta, origen: "usuario", etiqueta: guia.campoConsulta }], guia.campos)
+    );
+  }, [contrato, detalle, guia, codigo]);
+
   return (
     <Modal
       open
@@ -85,92 +101,88 @@ export function GuiaServicioApi({
         </div>
       }
     >
-      <UiStateBoundary status={status} errorMessage="No se pudo cargar la configuración del servicio." onRetry={() => setIntento((n) => n + 1)}>
-        {guia ? (
-          <div className="flex flex-col gap-5">
-            {!guia.urlConfigurada ? (
-              <InlineAlert tone="warning" title="Falta la dirección de la API">
-                Este ambiente no tiene configurada la dirección de la API externa. Los ejemplos muestran {MARCADOR_URL_API}.
-              </InlineAlert>
-            ) : null}
+      {status === "loading" ? (
+        <VehicleLoader label="Cargando el contrato del servicio…" />
+      ) : (
+        <UiStateBoundary status={status} errorMessage="No se pudo cargar la configuración del servicio." onRetry={() => setIntento((n) => n + 1)}>
+          {guia && contratoVisible ? (
+            <div className="flex flex-col gap-5">
+              {!guia.urlConfigurada ? (
+                <InlineAlert tone="warning" title="Falta la dirección de la API">
+                  Este ambiente no tiene configurada la dirección de la API externa. Los ejemplos muestran {MARCADOR_URL_API}.
+                </InlineAlert>
+              ) : null}
 
-            <div className="grid gap-3 md:grid-cols-2">
-              <TarjetaPaso n={1} titulo="Crea el cliente">
-                <p className="text-sm text-[color:var(--di-text-secondary)]">
-                  Con «+ Nuevo cliente de API» obtienes su identificador y su secreto. Guárdalos en el sistema que va a consultar.
-                </p>
-                <Codigo ajustar>{`identificador: int-xxxxxxxxxxxxxxx
+              <ContratoServicio
+                contrato={contratoVisible}
+                etiquetaSolicitud="Cómo pedirlo"
+                baseUrl={guia.baseUrl}
+                antesDeSolicitud={
+                  <>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <TarjetaPaso n={1} titulo="Crea el cliente">
+                        <p className="text-sm text-[color:var(--di-text-secondary)]">
+                          Con «+ Nuevo cliente de API» obtienes su identificador y su secreto. Guárdalos en el sistema que va a consultar.
+                        </p>
+                        <Codigo ajustar>{`identificador: int-xxxxxxxxxxxxxxx
 secreto:       se muestra una sola vez`}</Codigo>
-              </TarjetaPaso>
-              <TarjetaPaso n={2} titulo="Pide el pase">
-                <p className="text-sm text-[color:var(--di-text-secondary)]">Cambia el identificador y el secreto por un token de 30 minutos.</p>
-                <Codigo ajustar>{`curl -X POST "${guia.baseUrl}/api/v1/external/auth/token" \\
+                      </TarjetaPaso>
+                      <TarjetaPaso n={2} titulo="Pide el pase">
+                        <p className="text-sm text-[color:var(--di-text-secondary)]">Cambia el identificador y el secreto por un token de 30 minutos.</p>
+                        <Codigo ajustar>{`curl -X POST "${guia.baseUrl}/api/v1/external/auth/token" \\
   -H "Content-Type: application/json" \\
   -d '{"clientId": "<identificador>", "clientSecret": "<secreto>"}'`}</Codigo>
-              </TarjetaPaso>
-              <TarjetaPaso n={3} titulo="Consulta este servicio" className="md:col-span-2">
-                <p className="text-sm text-[color:var(--di-text-secondary)]">
-                  En <code className="font-mono text-xs">{guia.claveConsulta}</code> va el valor de «<strong>{guia.campoConsulta}</strong>». Envía el token en el encabezado
-                  Authorization. Cada consulta descuenta cupo de la compañía y queda en el historial como «Integración (API)».
-                </p>
-                <Codigo>{`curl -X POST "${guia.baseUrl}${guia.ruta}" \\
+                      </TarjetaPaso>
+                      <TarjetaPaso n={3} titulo="Consulta este servicio" className="md:col-span-2">
+                        <p className="text-sm text-[color:var(--di-text-secondary)]">
+                          En <code className="font-mono text-xs">{guia.claveConsulta}</code> va el valor de «<strong>{guia.campoConsulta}</strong>». Envía el token en el encabezado
+                          Authorization. Cada consulta descuenta cupo de la compañía y queda en el historial como «Integración (API)».
+                        </p>
+                        <Codigo>{`curl -X POST "${guia.baseUrl}${guia.ruta}" \\
   -H "Authorization: Bearer <accessToken>" \\
   -H "Content-Type: application/json" \\
   -d '${guia.cuerpo}'`}</Codigo>
-              </TarjetaPaso>
+                      </TarjetaPaso>
+                    </div>
+                    <section aria-labelledby="gs-ejemplos" className="flex flex-col gap-2">
+                      <h4 id="gs-ejemplos" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
+                        Ejemplo con JavaScript
+                      </h4>
+                      <Codigo>{guia.javascript}</Codigo>
+                    </section>
+                  </>
+                }
+                despuesDeRespuesta={
+                  <section aria-labelledby="gs-recibes" className="flex flex-col gap-2">
+                    <h4 id="gs-recibes" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
+                      Qué recibes
+                    </h4>
+                    {guia.campos.length > 0 ? (
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-[color:var(--di-border)] text-[color:var(--di-text-secondary)]">
+                            <th scope="col" className="py-2 pr-3 font-semibold">Campo en «datos»</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {guia.campos.map((campo) => (
+                            <tr key={campo} className="border-b border-[color:var(--di-border)]">
+                              <td className="py-2 font-mono text-xs">{campo}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <p className="text-sm text-[color:var(--di-text-secondary)]">Este servicio devuelve la respuesta completa del proveedor.</p>
+                    )}
+                  </section>
+                }
+              />
             </div>
-
-            <section aria-labelledby="gs-recibes" className="flex flex-col gap-2">
-              <h3 id="gs-recibes" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-                Qué recibes
-              </h3>
-              {guia.campos.length > 0 ? (
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[color:var(--di-border)] text-[color:var(--di-text-secondary)]">
-                      <th className="py-2 pr-3 font-semibold">Campo en «datos»</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {guia.campos.map((campo) => (
-                      <tr key={campo} className="border-b border-[color:var(--di-border)]">
-                        <td className="py-2 font-mono text-xs">{campo}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="text-sm text-[color:var(--di-text-secondary)]">Este servicio devuelve la respuesta completa del proveedor.</p>
-              )}
-              <Bloque titulo="Respuesta 200 (ejemplo)" valor={guia.respuestaEjemplo} />
-              <p className="text-xs text-[color:var(--di-text-secondary)]">
-                «datos» llega como objeto JSON, listo para usar. Los errores (400, 403, 404, 409, 502) son los de la guía
-                general de IRUC.
-              </p>
-            </section>
-
-            <section aria-labelledby="gs-ejemplos" className="flex flex-col gap-2">
-              <h3 id="gs-ejemplos" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-                Ejemplo con JavaScript
-              </h3>
-              <Codigo>{guia.javascript}</Codigo>
-            </section>
-
-          </div>
-        ) : null}
-      </UiStateBoundary>
+          ) : null}
+        </UiStateBoundary>
+      )}
     </Modal>
-  );
-}
-
-function Bloque({ titulo, valor }: { titulo: string; valor: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs font-semibold text-[color:var(--di-text-secondary)]">{titulo}</span>
-      <code className="break-all rounded-[9px] bg-[color:var(--di-surface)] px-3 py-2 font-mono text-xs text-[color:var(--di-text-primary)]">
-        {valor}
-      </code>
-    </div>
   );
 }
 

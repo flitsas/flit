@@ -1,4 +1,5 @@
 import { apiFetch } from "../api";
+import type { ContratoServicio } from "../catalogo/contrato";
 import type { ClienteOpcion, EstadoElegible, Habilitacion, NuevaHabilitacion, PreciosCliente, ResultadoRecarga, ServicioOpcion } from "./tipos";
 
 /** Acceso a datos de habilitaciones (solo Super Admin). Las pantallas dependen de esta interfaz. */
@@ -35,6 +36,7 @@ interface HabilitacionApi {
   campoConsulta: string;
   claveConsulta?: string;
   camposRespuesta?: string[];
+  contrato?: ContratoServicio;
 }
 
 interface RecargaApi {
@@ -65,6 +67,7 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
     campoConsulta: h.campoConsulta,
     claveConsulta: h.claveConsulta ?? "dato",
     camposRespuesta: h.camposRespuesta ?? [],
+    contrato: h.contrato,
   };
 }
 
