@@ -731,12 +731,22 @@ internal sealed partial class ProcedureInstanceRepository(
     {
         // HU #13824 — identidad vencida a mano que los trámites fuera de borrador siguen honrando hasta su fin previo,
         // siempre que el trámite haya salido de borrador antes del vencimiento (ConservaFirmaTrasVencimientoManual).
+        // Vencida por TIEMPO: solo con salida conocida, aprobada antes de salir y aún vigente en ese instante
+        // (ConservaFirmaTrasVencimientoNatural). La identidad migrada de V1 vale solo para su trámite: no se referencia.
+        var porTiempo = salidaDeBorradorAt is not null;
+        var salida = salidaDeBorradorAt ?? now;
+        var corteAlSalir = salida.AddDays(-(BiometricRules.VigenciaDias + 1));
         var candidates = await db.ProcedureInstanceBiometricValidations
             .AsNoTracking()
             .Where(v => v.TenantId == tenantId
                 && v.Status == BiometricEstados.Aprobado
-                && v.ExpiredManuallyAt != null
-                && (v.ValidUntilPrevious == null || v.ValidUntilPrevious > now))
+                && ((v.ExpiredManuallyAt != null && (v.ValidUntilPrevious == null || v.ValidUntilPrevious > now))
+                    || (porTiempo
+                        && v.ExpiredManuallyAt == null
+                        && v.Provider != BiometricProviders.MigracionV1
+                        && (v.ValidatedAt == null || v.ValidatedAt <= salida)
+                        && ((v.ValidUntil != null && v.ValidUntil > salida)
+                            || (v.ValidUntil == null && v.ValidatedAt != null && v.ValidatedAt >= corteAlSalir)))))
             .WhereDocumentoVigenteCandidato(tipoDoc, documento)
             .WhereInstanciaVigente()
             .OrderByDescending(v => v.ValidatedAt)
@@ -778,6 +788,55 @@ internal sealed partial class ProcedureInstanceRepository(
         return filas.ToDictionary(f => f.Id, f => f.Salida);
     }
 
+    public async Task<DateTimeOffset?> GetAprobacionAtAsync(Guid instanceId, Guid tenantId, CancellationToken ct) =>
+        await db.ProcedureInstanceStatusHistories
+            .AsNoTracking()
+            .Where(h => h.ProcedureInstanceId == instanceId
+                && h.TenantId == tenantId
+                && h.ToStatus == TramiteEstado.Aprobado
+                && h.FromStatus != TramiteEstado.Aprobado)
+            .OrderBy(h => h.ChangedAt)
+            .Select(h => (DateTimeOffset?)h.ChangedAt)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ListAprobacionesAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<Guid> instanceIds, CancellationToken ct)
+    {
+        if (instanceIds.Count == 0 || tenantIds.Count == 0)
+            return new Dictionary<Guid, DateTimeOffset>();
+
+        var filas = await db.ProcedureInstanceStatusHistories
+            .AsNoTracking()
+            .Where(h => tenantIds.Contains(h.TenantId)
+                && instanceIds.Contains(h.ProcedureInstanceId)
+                && h.ToStatus == TramiteEstado.Aprobado
+                && h.FromStatus != TramiteEstado.Aprobado)
+            .GroupBy(h => h.ProcedureInstanceId)
+            .Select(g => new { Id = g.Key, Aprobado = g.Min(h => h.ChangedAt) })
+            .ToListAsync(ct);
+        return filas.ToDictionary(f => f.Id, f => f.Aprobado);
+    }
+
+    public async Task<ProcedureInstanceBiometricValidation?> FindFirmaDeAprobadoAsync(
+        Guid tenantId, string tipoDoc, string documento, DateTimeOffset now, DateTimeOffset? salidaDeBorradorAt,
+        DateTimeOffset aprobadoAt, CancellationToken ct)
+    {
+        var candidates = await db.ProcedureInstanceBiometricValidations
+            .AsNoTracking()
+            .Where(v => v.TenantId == tenantId
+                && v.Status == BiometricEstados.Aprobado
+                && v.Provider != BiometricProviders.MigracionV1
+                && (v.ValidatedAt == null || v.ValidatedAt <= aprobadoAt))
+            .WhereDocumentoVigenteCandidato(tipoDoc, documento)
+            .WhereInstanciaVigente()
+            .OrderByDescending(v => v.ValidatedAt)
+            .Take(20)
+            .ToListAsync(ct);
+
+        return candidates.FirstOrDefault(v => BiometricRules.EsAprobadaVigenteParaTramite(
+            v, TramiteEstado.Aprobado, now, salidaDeBorradorAt, aprobadoAt));
+    }
+
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>> ListProtegidasPorVencimientoManualKeysAsync(
         IReadOnlyCollection<Guid> tenantIds, DateTimeOffset now, CancellationToken ct)
     {
@@ -810,6 +869,51 @@ internal sealed partial class ProcedureInstanceRepository(
             if (!keys.TryGetValue(key, out var lista))
                 keys[key] = lista = new List<IdentidadVencidaManual>();
             ((List<IdentidadVencidaManual>)lista).Add(new IdentidadVencidaManual(v.ValidatedAt, vencidaA));
+        }
+
+        return keys;
+    }
+
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>> ListVencidasPorTiempoKeysAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<string> numerosDocumento, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var keys = new Dictionary<string, IReadOnlyList<IdentidadVencidaManual>>(StringComparer.Ordinal);
+        if (tenantIds.Count == 0 || numerosDocumento.Count == 0)
+            return keys;
+
+        // Acotada a los documentos pedidos: sin ese filtro traería todo el histórico de aprobadas vencidas del tenant.
+        var numeros = numerosDocumento.Select(n => n.Trim().ToUpperInvariant()).Distinct().ToList();
+        var candidates = await db.ProcedureInstanceBiometricValidations
+            .AsNoTracking()
+            .Where(v => tenantIds.Contains(v.TenantId)
+                && v.MandateSignerId == null
+                && v.PortalSolicitudRef == null
+                && v.Status == BiometricEstados.Aprobado
+                // Migrada de V1: vale solo para su trámite (la fila propia la resuelve el llamador).
+                && v.Provider != BiometricProviders.MigracionV1
+                && v.DocumentType != null
+                && v.DocumentNumber != null
+                && numeros.Contains(v.DocumentNumber.Trim().ToUpper())
+                && ((v.ExpiredManuallyAt == null
+                        && ((v.ValidUntil != null && v.ValidUntil <= now) || (v.ValidUntil == null && v.ValidatedAt != null)))
+                    // Vencidas a mano cuyo fin previo ya pasó: solo las siguen honrando los trámites aprobados.
+                    || (v.ExpiredManuallyAt != null && v.ValidUntilPrevious != null && v.ValidUntilPrevious <= now))
+                && (v.ProcedureInstanceId == null
+                    || (v.ProcedureInstance != null && v.ProcedureInstance.DeletedAt == null)))
+            .ToListAsync(ct);
+
+        foreach (var v in candidates)
+        {
+            if (BiometricRules.EsAprobadaVigente(v, now)
+                || (v.ExpiredManuallyAt ?? BiometricRules.FinVigenciaEfectiva(v)) is not { } fin)
+                continue;
+            var key = BiometricRules.IdentidadKey(v.TenantId, v.DocumentType, v.DocumentNumber);
+            if (!keys.TryGetValue(key, out var lista))
+                keys[key] = lista = new List<IdentidadVencidaManual>();
+            ((List<IdentidadVencidaManual>)lista).Add(v.ExpiredManuallyAt is null
+                ? new IdentidadVencidaManual(v.ValidatedAt, fin, PorTiempo: true)
+                : new IdentidadVencidaManual(v.ValidatedAt, fin, SoloAprobados: true));
         }
 
         return keys;

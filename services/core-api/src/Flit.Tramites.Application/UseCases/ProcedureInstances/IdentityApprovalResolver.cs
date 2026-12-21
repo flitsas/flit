@@ -40,11 +40,10 @@ internal static class IdentityApprovalResolver
             .ConfigureAwait(false);
         var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // HU #13824 - la salida de borrador solo se consulta si hace falta (una fila propia vencida a mano) o, mas
-        // abajo, al caer al fallback de identidad vencida a mano de otro tramite.
-        var salidaCargada = TieneVencidaManualLocal(instance);
-        DateTimeOffset? salidaDeBorrador = salidaCargada
-            ? await repo.GetSalidaDeBorradorAtAsync(instance.Id, instance.TenantId, ct).ConfigureAwait(false)
+        // La salida de borrador solo se consulta si hace falta (una fila propia ya vencida) o, mas abajo, al caer al
+        // fallback de identidad vencida de otro tramite.
+        HitosFirma? hitos = TieneVencidaLocal(instance, now)
+            ? await HitosAsync(repo, instance, ct).ConfigureAwait(false)
             : null;
         foreach (var parte in Partes)
         {
@@ -79,7 +78,7 @@ internal static class IdentityApprovalResolver
                     continue; // este actor queda cubierto por el baúl.
 
                 // 1) Fila PROPIA del trámite (aprobada+vigente+documento del actor): validó EN este trámite.
-                if (HasLocalVigente(instance, parte, tipoDoc, documento, now, salidaDeBorrador))
+                if (HasLocalVigente(instance, parte, tipoDoc, documento, now, hitos?.Salida, hitos?.Aprobacion))
                     continue; // este actor queda cubierto por su fila propia.
 
                 // 2) Sin fila propia → se REFERENCIA la identidad vigente de la PERSONA (documento) en otro
@@ -92,19 +91,13 @@ internal static class IdentityApprovalResolver
 
                 var vigente = await repo.FindVigenteApprovedByDocumentAsync(
                     instance.TenantId, tipoDoc.Trim(), documento.Trim(), now, ct);
-                // HU #13824 — un trámite que ya NO está en borrador conserva su firma aunque un Super Admin haya vencido
-                // a mano la identidad de la persona (hasta el fin de vigencia que tenía). Un borrador no la conserva.
+                // Un trámite que ya NO está en borrador conserva la firma con la que salió aunque la identidad de la
+                // persona haya vencido por tiempo o la haya vencido a mano un Super Admin (HU #13824). Un borrador no.
                 if (vigente is null && !EsBorrador(instance))
                 {
-                    if (!salidaCargada)
-                    {
-                        salidaDeBorrador = await repo.GetSalidaDeBorradorAtAsync(instance.Id, instance.TenantId, ct)
-                            .ConfigureAwait(false);
-                        salidaCargada = true;
-                    }
-
-                    vigente = await repo.FindProtegidaPorVencimientoManualAsync(
-                        instance.TenantId, tipoDoc.Trim(), documento.Trim(), now, salidaDeBorrador, ct);
+                    hitos ??= await HitosAsync(repo, instance, ct).ConfigureAwait(false);
+                    vigente = await ProtegidaAsync(
+                        repo, instance, tipoDoc.Trim(), documento.Trim(), now, hitos.Value, ct).ConfigureAwait(false);
                 }
                 if (vigente is null)
                 {
@@ -156,7 +149,8 @@ internal static class IdentityApprovalResolver
         DateTimeOffset now,
         IReadOnlyDictionary<string, bool>? firmaBaulVigentePorPersona = null,
         IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>? protegidasKeys = null,
-        DateTimeOffset? salidaDeBorradorAt = null)
+        DateTimeOffset? salidaDeBorradorAt = null,
+        DateTimeOffset? aprobadoAt = null)
     {
         var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var parte in Partes)
@@ -168,7 +162,8 @@ internal static class IdentityApprovalResolver
                 continue;
 
             var todosCubiertos = actores.TrueForAll(actor => ActorCubiertoPorClaves(
-                instance, parte, actor, approvedKeys, now, firmaBaulVigentePorPersona, protegidasKeys, salidaDeBorradorAt));
+                instance, parte, actor, approvedKeys, now, firmaBaulVigentePorPersona, protegidasKeys, salidaDeBorradorAt,
+                aprobadoAt));
 
             if (todosCubiertos)
                 approved.Add(parte);
@@ -189,7 +184,8 @@ internal static class IdentityApprovalResolver
         DateTimeOffset now,
         IReadOnlyDictionary<string, bool>? firmaBaulVigentePorPersona = null,
         IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>? protegidasKeys = null,
-        DateTimeOffset? salidaDeBorradorAt = null)
+        DateTimeOffset? salidaDeBorradorAt = null,
+        DateTimeOffset? aprobadoAt = null)
     {
         var cubiertos = new HashSet<ProcedureInstanceActor>(ReferenceEqualityComparer.Instance);
         foreach (var parte in Partes)
@@ -197,7 +193,8 @@ internal static class IdentityApprovalResolver
             foreach (var actor in ActoresDe(instance, parte))
             {
                 if (ActorCubiertoPorClaves(
-                        instance, parte, actor, approvedKeys, now, firmaBaulVigentePorPersona, protegidasKeys, salidaDeBorradorAt))
+                        instance, parte, actor, approvedKeys, now, firmaBaulVigentePorPersona, protegidasKeys, salidaDeBorradorAt,
+                        aprobadoAt))
                     cubiertos.Add(actor);
             }
         }
@@ -213,8 +210,9 @@ internal static class IdentityApprovalResolver
     internal static bool ActorCubierto(
         ProcedureInstance instance, string parte, ProcedureInstanceActor actor, IReadOnlySet<string> approvedKeys,
         DateTimeOffset now, IReadOnlyDictionary<string, bool>? firmaBaul,
-        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>? protegidasKeys, DateTimeOffset? salida) =>
-        ActorCubiertoPorClaves(instance, parte, actor, approvedKeys, now, firmaBaul, protegidasKeys, salida);
+        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>? protegidasKeys, DateTimeOffset? salida,
+        DateTimeOffset? aprobadoAt = null) =>
+        ActorCubiertoPorClaves(instance, parte, actor, approvedKeys, now, firmaBaul, protegidasKeys, salida, aprobadoAt);
 
     private static bool ActorCubiertoPorClaves(
         ProcedureInstance instance,
@@ -224,7 +222,8 @@ internal static class IdentityApprovalResolver
         DateTimeOffset now,
         IReadOnlyDictionary<string, bool>? firmaBaulVigentePorPersona,
         IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>? protegidasKeys,
-        DateTimeOffset? salidaDeBorradorAt)
+        DateTimeOffset? salidaDeBorradorAt,
+        DateTimeOffset? aprobadoAt)
     {
         var (tipoDoc, documento) = ActorDoc(actor);
 
@@ -237,7 +236,7 @@ internal static class IdentityApprovalResolver
             && baulVigente)
             return true;
 
-        if (HasLocalVigente(instance, parte, tipoDoc, documento, now, salidaDeBorradorAt))
+        if (HasLocalVigente(instance, parte, tipoDoc, documento, now, salidaDeBorradorAt, aprobadoAt))
             return true;
 
         if (string.IsNullOrWhiteSpace(tipoDoc) || string.IsNullOrWhiteSpace(documento))
@@ -245,10 +244,10 @@ internal static class IdentityApprovalResolver
 
         var key = BiometricRules.IdentidadKey(instance.TenantId, tipoDoc, documento);
         return approvedKeys.Contains(key)
-            // HU #13824 — ver ResolveApprovedPartiesAsync: fuera de borrador se conserva la firma.
+            // Ver ResolveApprovedPartiesAsync: fuera de borrador se conserva la firma con la que salió.
             || (protegidasKeys is not null
                 && protegidasKeys.TryGetValue(key, out var vencidas)
-                && BiometricRules.ConservaFirmaTrasVencimientoManual(instance.Status, salidaDeBorradorAt, vencidas));
+                && BiometricRules.ConservaFirmaTrasVencimientoManual(instance.Status, salidaDeBorradorAt, vencidas, aprobadoAt));
     }
 
     /// <summary>
@@ -281,22 +280,115 @@ internal static class IdentityApprovalResolver
     /// <summary>¿El trámite tiene una validación PROPIA de la parte aprobada+vigente y del documento del actor?</summary>
     private static bool HasLocalVigente(
         ProcedureInstance instance, string parte, string? tipoDoc, string? documento, DateTimeOffset now,
-        DateTimeOffset? salidaDeBorradorAt) =>
+        DateTimeOffset? salidaDeBorradorAt, DateTimeOffset? aprobadoAt) =>
         instance.BiometricValidations.Any(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
-            && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, salidaDeBorradorAt)
+            && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, salidaDeBorradorAt, aprobadoAt)
             && BiometricRules.DocumentoCoincide(v, tipoDoc, documento));
 
-    /// <summary>Tiene el tramite (fuera de borrador) alguna fila propia aprobada y vencida a mano? Solo entonces su salida de borrador cambia el veredicto.</summary>
-    internal static bool TieneVencidaManualLocal(ProcedureInstance instance) =>
+    /// <summary>¿Tiene el trámite (fuera de borrador) alguna fila propia aprobada y ya vencida (por tiempo o a mano)? Solo entonces su salida de borrador cambia el veredicto.</summary>
+    internal static bool TieneVencidaLocal(ProcedureInstance instance, DateTimeOffset now) =>
         !EsBorrador(instance)
         && instance.BiometricValidations.Any(v =>
-            v.Status == BiometricEstados.Aprobado && v.ExpiredManuallyAt != null);
+            v.Status == BiometricEstados.Aprobado && !BiometricRules.EsAprobadaVigente(v, now));
+
+    /// <summary>Hitos del historial que deciden si un trámite conserva una identidad ya vencida.</summary>
+    internal readonly record struct HitosFirma(DateTimeOffset? Salida, DateTimeOffset? Aprobacion);
+
+    /// <summary>Salida de borrador y, solo en trámites aprobados o revocados, fecha de aprobación.</summary>
+    internal static async Task<HitosFirma> HitosAsync(
+        IProcedureInstanceRepository repo, ProcedureInstance instance, CancellationToken ct)
+    {
+        var salida = await SalidaDeBorradorAsync(repo, instance, ct).ConfigureAwait(false);
+        var aprobacion = BiometricRules.FijaFirmaDeAprobacion(instance.Status)
+            ? await repo.GetAprobacionAtAsync(instance.Id, instance.TenantId, ct).ConfigureAwait(false)
+            : null;
+        return new HitosFirma(salida, aprobacion);
+    }
+
+    /// <summary>Identidad ya vencida de otro trámite que este puede seguir honrando.</summary>
+    private static async Task<ProcedureInstanceBiometricValidation?> ProtegidaAsync(
+        IProcedureInstanceRepository repo, ProcedureInstance instance, string tipoDoc, string documento,
+        DateTimeOffset now, HitosFirma hitos, CancellationToken ct)
+    {
+        var protegida = await repo.FindProtegidaPorVencimientoManualAsync(
+            instance.TenantId, tipoDoc, documento, now, hitos.Salida, ct).ConfigureAwait(false);
+        if (protegida is not null || hitos.Aprobacion is not { } aprobacion)
+            return protegida;
+
+        return await repo.FindFirmaDeAprobadoAsync(
+            instance.TenantId, tipoDoc, documento, now, hitos.Salida, aprobacion, ct).ConfigureAwait(false);
+    }
 
     /// <summary>
-    /// Salida de borrador del tramite para decidir si conserva una identidad vencida a mano
-    /// (<see cref="BiometricRules.ConservaFirmaTrasVencimientoManual"/>). Nula en borrador (no hace falta) y cuando no hay
-    /// fila en el historial (legado/migrados: comportamiento previo).
+    /// Identidad de la persona que sirve a ESTE trámite desde fuera de su fila propia. Aprobado o revocado: primero la firma
+    /// con la que se aprobó (una revalidación posterior no la reemplaza). En otro estado: la vigente del tenant o, fuera
+    /// de borrador, la que tenía al salir de él y ya venció.
+    /// </summary>
+    internal static async Task<ProcedureInstanceBiometricValidation?> ReferenciadaParaTramiteAsync(
+        IProcedureInstanceRepository repo, ProcedureInstance instance, string tipoDoc, string documento,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        HitosFirma? hitos = null;
+        if (BiometricRules.FijaFirmaDeAprobacion(instance.Status))
+        {
+            hitos = await HitosAsync(repo, instance, ct).ConfigureAwait(false);
+            if (hitos.Value.Aprobacion is { } aprobacion
+                && await repo.FindFirmaDeAprobadoAsync(
+                    instance.TenantId, tipoDoc, documento, now, hitos.Value.Salida, aprobacion, ct).ConfigureAwait(false)
+                    is { } deAprobacion)
+            {
+                return deAprobacion;
+            }
+        }
+
+        var vigente = await repo.FindVigenteApprovedByDocumentAsync(instance.TenantId, tipoDoc, documento, now, ct)
+            .ConfigureAwait(false);
+        if (vigente is not null || EsBorrador(instance))
+            return vigente;
+
+        hitos ??= await HitosAsync(repo, instance, ct).ConfigureAwait(false);
+        return await repo.FindProtegidaPorVencimientoManualAsync(
+            instance.TenantId, tipoDoc, documento, now, hitos.Value.Salida, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Claves (para listados) de las identidades ya vencidas que los trámites fuera de borrador pueden seguir honrando:
+    /// las vencidas a mano (HU #13824) más las vencidas por tiempo de las personas de ESOS trámites. Dos consultas en lote
+    /// como máximo (la segunda se omite si toda la página está en borrador).
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>> ListarProtegidasAsync(
+        IProcedureInstanceRepository repo, IReadOnlyCollection<ProcedureInstance> instances,
+        IReadOnlyCollection<Guid> tenantIds, DateTimeOffset now, CancellationToken ct)
+    {
+        var manuales = await repo.ListProtegidasPorVencimientoManualKeysAsync(tenantIds, now, ct).ConfigureAwait(false)
+            ?? ListProcedureInstancesHandler.EmptyProtegidas;
+
+        var documentos = instances
+            .Where(i => !EsBorrador(i))
+            .SelectMany(i => Partes.SelectMany(parte => ActoresDe(i, parte)))
+            .Select(a => ActorDoc(a).Documento?.Trim().ToUpperInvariant())
+            .OfType<string>()
+            .Where(d => d.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (documentos.Count == 0)
+            return manuales;
+
+        var porTiempo = await repo.ListVencidasPorTiempoKeysAsync(tenantIds, documentos, now, ct).ConfigureAwait(false);
+        if (porTiempo is null || porTiempo.Count == 0)
+            return manuales;
+
+        var todas = new Dictionary<string, IReadOnlyList<IdentidadVencidaManual>>(porTiempo, StringComparer.Ordinal);
+        foreach (var (key, lista) in manuales)
+            todas[key] = todas.TryGetValue(key, out var previas) ? [.. previas, .. lista] : lista;
+        return todas;
+    }
+
+    /// <summary>
+    /// Salida de borrador del tramite para decidir si conserva una identidad ya vencida
+    /// (<see cref="BiometricRules.EsAprobadaVigenteParaTramite"/>). Nula en borrador (no hace falta) y cuando no hay
+    /// fila en el historial (legado/migrados: la vencida a mano sigue protegida, la vencida por tiempo no).
     /// </summary>
     internal static async Task<DateTimeOffset?> SalidaDeBorradorAsync(
         IProcedureInstanceRepository repo, ProcedureInstance instance, CancellationToken ct) =>
