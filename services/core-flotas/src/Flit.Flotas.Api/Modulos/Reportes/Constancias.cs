@@ -138,6 +138,119 @@ internal static class Constancias
 
     private static string Dias(int d) => d < 0 ? $"vencido hace {-d} días" : d == 0 ? "vence hoy" : $"faltan {d} días";
 
+    public sealed record PasoReportePesv(int Numero, string Fase, string Nombre, string Estado, string? Evidencia, string? Responsable);
+
+    public static byte[] ReportePesv(
+        string empresa, int anio, DateTime corte, string nivel, string? cargoLider, int vehiculos, int conductores,
+        int cumplidos, int aplicables, int metasAlcanzadas, int totalMetas, int actividadesEjecutadas, int totalActividades,
+        int hallazgosCerrados, int totalHallazgos, IReadOnlyList<PasoReportePesv> pasos)
+    {
+        Preparar();
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.A4);
+            p.Margin(30);
+            p.DefaultTextStyle(t => t.FontFamily(Fuente).FontSize(8.5f));
+            p.Header().Column(c =>
+            {
+                c.Item().Text($"Borrador Reporte Anual PESV {anio}").FontSize(18).Bold().FontColor("#0b3d6e");
+                c.Item().Text($"{empresa} · Resolución 40595 de 2022 · Corte: {corte:yyyy-MM-dd HH:mm} (hora de Colombia)").FontColor(Colors.Grey.Darken1);
+            });
+            p.Content().PaddingVertical(10).Column(c =>
+            {
+                c.Spacing(10);
+                c.Item().Text($"Nivel PESV: {nivel} · Vehículos: {vehiculos:N0} · Conductores: {conductores:N0}{(string.IsNullOrWhiteSpace(cargoLider) ? string.Empty : $" · Líder: {cargoLider}")}").Bold();
+                c.Item().Text($"Avance: {cumplidos} de {aplicables} pasos cumplidos · Metas alcanzadas: {metasAlcanzadas}/{totalMetas} · Plan anual ejecutado: {actividadesEjecutadas}/{totalActividades} · Hallazgos cerrados: {hallazgosCerrados}/{totalHallazgos}");
+                c.Item().Table(t =>
+                {
+                    t.ColumnsDefinition(cols =>
+                    {
+                        cols.ConstantColumn(28);
+                        cols.ConstantColumn(60);
+                        cols.RelativeColumn(2.2f);
+                        cols.ConstantColumn(66);
+                        cols.RelativeColumn(2.5f);
+                    });
+                    t.Header(h =>
+                    {
+                        h.Cell().Element(Cab).Text("N.º");
+                        h.Cell().Element(Cab).Text("Fase");
+                        h.Cell().Element(Cab).Text("Paso");
+                        h.Cell().Element(Cab).Text("Estado");
+                        h.Cell().Element(Cab).Text("Evidencia / Responsable");
+                    });
+                    foreach (var s in pasos)
+                    {
+                        t.Cell().Element(Celda).Text(s.Numero.ToString(System.Globalization.CultureInfo.InvariantCulture)).Bold();
+                        t.Cell().Element(Celda).Text(s.Fase);
+                        t.Cell().Element(Celda).Text(s.Nombre);
+                        t.Cell().Element(Celda).Text(s.Estado);
+                        var ev = string.IsNullOrWhiteSpace(s.Evidencia) ? "Sin evidencia registrada" : s.Evidencia;
+                        if (!string.IsNullOrWhiteSpace(s.Responsable)) ev += $" ({s.Responsable})";
+                        t.Cell().Element(Celda).Text(ev);
+                    }
+                });
+            });
+            p.Footer().Column(c =>
+            {
+                c.Item().Text("Documento borrador generado por FLIT Flotas para soporte de auditoría interna y seguimiento PESV (Resolución 40595 de 2022).").FontSize(7).FontColor(Colors.Grey.Darken1);
+                c.Item().AlignRight().Text(x => { x.Span("Página "); x.CurrentPageNumber(); x.Span(" de "); x.TotalPages(); });
+            });
+        })).GeneratePdf();
+    }
+
+    /// <summary>Ficha Ejecutiva 360° de un vehículo en PDF (Oleada 1 — Plan Maestro).</summary>
+    public static byte[] FichaEjecutiva360(
+        string empresa,
+        DateTime corte,
+        string placa,
+        string vehiculo,
+        string vin,
+        string estadoInventario,
+        string origenDatos,
+        string soat,
+        string rtm,
+        string nivelRiesgo,
+        IReadOnlyList<string> motivosRiesgo,
+        decimal costo12m,
+        int siniestros12m,
+        int mantenimientos12m,
+        int? kilometraje,
+        int? kmMes,
+        string? comparendos,
+        string? impuesto)
+    {
+        Preparar();
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.A4);
+            p.Margin(36);
+            p.DefaultTextStyle(t => t.FontFamily(Fuente).FontSize(9));
+            p.Header().Column(c =>
+            {
+                c.Item().Text($"Ficha Ejecutiva 360° · {placa}").FontSize(18).Bold().FontColor("#0b3d6e");
+                c.Item().Text($"{empresa} · Corte: {corte:yyyy-MM-dd HH:mm} (hora de Colombia)").FontSize(8).FontColor(Colors.Grey.Darken1);
+            });
+            p.Content().PaddingVertical(12).Column(c =>
+            {
+                c.Spacing(10);
+                Bloque(c.Item(), "Identificación y activo", $"{vehiculo} · VIN: {vin}");
+                Bloque(c.Item(), "Propiedad e inventario", $"{estadoInventario} · Origen documental: {origenDatos}");
+                Bloque(c.Item(), "Documentos obligatorios", $"SOAT: {soat} · RTM: {rtm}");
+                if (!string.IsNullOrWhiteSpace(comparendos) || !string.IsNullOrWhiteSpace(impuesto))
+                    Bloque(c.Item(), "Obligaciones externas", $"Comparendos: {comparendos ?? "No disponible"} · Impuesto: {impuesto ?? "No disponible"}");
+                Bloque(c.Item(), "Nivel de riesgo actual", $"{nivelRiesgo.ToUpperInvariant()}{(motivosRiesgo.Count > 0 ? " · " + string.Join(" · ", motivosRiesgo) : " · Sin alertas activas")}");
+                Bloque(c.Item(), "Hoja de vida y costos (12 meses)", $"Costo conocido: ${Math.Round(costo12m):N0} · Siniestros: {siniestros12m} · Mantenimientos: {mantenimientos12m}");
+                Bloque(c.Item(), "Odómetro y uso", $"{(kilometraje is not null ? $"{kilometraje:N0} km" : "Sin lectura")}{(kmMes is not null ? $" · Promedio {kmMes:N0} km/mes" : string.Empty)}");
+            });
+            p.Footer().Column(c =>
+            {
+                c.Item().Text(Aviso).FontSize(7).FontColor(Colors.Grey.Darken1);
+                c.Item().AlignRight().Text(x => { x.Span("Página "); x.CurrentPageNumber(); x.Span(" de "); x.TotalPages(); });
+            });
+        })).GeneratePdf();
+    }
+
     private static void Bloque(IContainer c, string titulo, string valor) =>
         c.BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten1).PaddingBottom(6).Column(col =>
         {

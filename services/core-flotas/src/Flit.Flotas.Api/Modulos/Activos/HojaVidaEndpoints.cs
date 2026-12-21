@@ -26,6 +26,7 @@ internal static class HojaVidaEndpoints
 
         activos.MapGet("/mantenimientos", ListarMantenimientosAsync).RequirePermiso(Permisos.ActivosVer).WithName("ListarMantenimientos");
         activos.MapPost("/mantenimientos", RegistrarMantenimientoAsync).RequirePermiso(Permisos.ActivosGestionar).WithName("RegistrarMantenimiento");
+        activos.MapPut("/mantenimientos/{id:guid}", CorregirMantenimientoAsync).RequirePermiso(Permisos.ActivosGestionar).WithName("CorregirMantenimiento");
         activos.MapDelete("/mantenimientos/{id:guid}", QuitarMantenimientoAsync).RequirePermiso(Permisos.ActivosGestionar).WithName("QuitarMantenimiento");
         activos.MapPost("/mantenimientos/carga", CargarMantenimientosAsync).RequirePermiso(Permisos.ActivosGestionar).WithName("CargarMantenimientos");
 
@@ -316,6 +317,32 @@ internal static class HojaVidaEndpoints
         }
 
         Auditoria.Registrar(db, empresa, actor, "mantenimientos.registrado", new { placa, tipo }, ahora);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new { id = m.Id });
+    }
+
+    private static async Task<IResult> CorregirMantenimientoAsync(Guid id, MantenimientoRequest c, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        ArgumentNullException.ThrowIfNull(c);
+        var m = await db.Mantenimientos.FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("El mantenimiento");
+        var placa = Validacion.Placa(c.Placa);
+        var fecha = Validacion.Pasado(c.Fecha, FlotaEndpoints.Hoy(reloj), "fecha");
+        var tipo = Validacion.Elegir(c.Tipo, TiposMantenimiento.Todos, "Elige si fue preventivo o correctivo.", "tipo");
+        var km = Validacion.Kilometraje(c.Kilometraje, "kilometraje");
+        var descripcion = Validacion.Texto(c.Descripcion, 300, "La descripción", "descripcion") ?? string.Empty;
+        await EnFlotaAsync(db, placa, ct).ConfigureAwait(false);
+
+        m.Placa = placa;
+        m.Fecha = fecha;
+        m.Tipo = tipo;
+        m.Kilometraje = km;
+        m.Descripcion = descripcion;
+        m.Taller = Validacion.Texto(c.Taller, 80, "El taller", "taller");
+        m.Costo = Validacion.Pesos(c.Costo, "costo");
+        Auditoria.Registrar(db, empresa, actor, "mantenimientos.corregido", new { placa, tipo }, reloj.GetUtcNow());
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { id = m.Id });
     }

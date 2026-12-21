@@ -4,8 +4,21 @@ using Grpc.Core;
 
 namespace Flit.Flotas.Api.Modulos.Verificacion;
 
-/// <summary>Resultado de verificar una placa en el RUNT: solo las dos fechas que Flotas guarda. Nada de propietarios ni documentos.</summary>
-public sealed record DocumentosRunt(string Resultado, DateOnly? SoatVence, DateOnly? RtmVence);
+/// <summary>Datos técnicos no-PII extraídos en la misma sesión de consulta RUNT (sin propietarios ni documentos personales).</summary>
+public sealed record DatosTecnicosRunt(
+    string? Marca,
+    string? Linea,
+    string? Vin,
+    string? Modelo,
+    string? ClaseVehiculo,
+    string? TipoServicio,
+    string? Cilindraje,
+    string? Combustible,
+    string? OrganismoTransito,
+    DateOnly? FechaMatricula);
+
+/// <summary>Resultado de verificar una placa en el RUNT: fechas y datos técnicos no-PII en una sola llamada.</summary>
+public sealed record DocumentosRunt(string Resultado, DateOnly? SoatVence, DateOnly? RtmVence, DatosTecnicosRunt? Tecnicos = null);
 
 public static class ResultadosVerificacion
 {
@@ -77,10 +90,24 @@ internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoSe
         // El SOAT que cuenta es el de vencimiento más lejano; de la revisión, la fecha de vigencia más lejana.
         var soat = v?.Soat.Select(s => FechaRunt(s.FechaVencimiento)).Where(f => f is not null).Max();
         var rtm = v?.TecnoMecanica.Select(t => FechaRunt(t.FechaVigente)).Where(f => f is not null).Max();
-        return soat is null && rtm is null
+        var ig = v?.InformacionGeneral;
+        DatosTecnicosRunt? tecnicos = ig is null ? null : new DatosTecnicosRunt(
+            Texto(ig.Marca),
+            Texto(ig.Linea),
+            Texto(ig.NoVin) ?? Texto(v?.Vin),
+            Texto(ig.Modelo),
+            Texto(ig.ClaseVehiculo),
+            Texto(ig.TipoServicio),
+            Texto(ig.Cilidraje),
+            Texto(ig.TipoCombustible),
+            Texto(ig.OrganismoTransito),
+            FechaRunt(ig.FechaMatricula));
+        return soat is null && rtm is null && tecnicos is null
             ? new DocumentosRunt(ResultadosVerificacion.SinDatos, null, null)
-            : new DocumentosRunt(ResultadosVerificacion.Ok, soat, rtm);
+            : new DocumentosRunt(ResultadosVerificacion.Ok, soat, rtm, tecnicos);
     }
+
+    private static string? Texto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
 
     /// <summary>Fecha del RUNT, <c>dd/MM/yyyy</c> (también acepta <c>yyyy-MM-dd</c>); null si no es una fecha.</summary>
     internal static DateOnly? FechaRunt(string? texto) =>

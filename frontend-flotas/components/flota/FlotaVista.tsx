@@ -30,7 +30,7 @@ import { AgregarPlacasModal } from "./AgregarPlacasModal";
 import { CargarVencimientosModal } from "./CargarVencimientosModal";
 import { EditarVencimientosModal } from "./EditarVencimientosModal";
 
-const TONO: Record<EstadoDocumento["clave"], StatusTone> = { vencido: "danger", por_vencer: "warning", vigente: "success", sin_dato: "neutral" };
+const TONO: Record<EstadoDocumento["clave"], StatusTone> = { vencido: "danger", por_vencer: "warning", vigente: "success", sin_dato: "neutral", no_aplica_aun: "neutral" };
 
 const FILTROS: { valor: FiltroDocumentos; etiqueta: string }[] = [
   { valor: "", etiqueta: "Todos" },

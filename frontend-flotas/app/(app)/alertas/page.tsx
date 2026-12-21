@@ -1,9 +1,6 @@
-import { AlertasVista } from "@/components/alertas/AlertasVista";
-import { puedeGestionarFlota } from "@/lib/acceso.server";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-/** /alertas : correos que reciben el resumen diario de SOAT y revisiones vencidas o por vencer. */
-export default async function PaginaAlertas() {
-  return <AlertasVista puedeGestionar={await puedeGestionarFlota()} />;
+/** /alertas : redirección compatible hacia Configuración -> Alertas. */
+export default function PaginaAlertas() {
+  redirect("/configuracion/alertas");
 }

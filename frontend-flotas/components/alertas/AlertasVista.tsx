@@ -6,6 +6,7 @@ import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import Link from "next/link";
 import { StatusBadge } from "@flit/ui/StatusBadge";
+import { BarraConfiguracion } from "@/components/configuracion/BarraConfiguracion";
 import { alternarFrente, cargarAlertas, cargarAvisos, correosDeTexto, ETIQUETA_FRENTE, guardarAlertas, marcarAvisosLeidos, type Bandeja, type ConfiguracionAlertas } from "@/lib/alertas/api";
 
 /** Configuración del resumen diario de vencimientos. Cada empresa registra hasta 5 correos de contacto; apagado por defecto. */
@@ -64,13 +65,17 @@ export function AlertasVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   if (!config) return <p className="text-sm text-[color:var(--di-text-secondary)]">Cargando…</p>;
 
   return (
-    <section className="flex max-w-xl flex-col gap-4">
-      <header>
-        <h1 className="text-xl font-semibold">Alertas de vencimientos</h1>
-        <p className="mt-1 text-sm text-[color:var(--di-text-secondary)]">
-          Cada día enviamos un resumen de los vehículos con SOAT o revisión técnico-mecánica vencidos o que vencen en {config.avisoDias} días o menos.
-          Solo se envía si hay algo que avisar.
-        </p>
+    <section className="flex max-w-2xl flex-col gap-4 pb-8">
+      <BarraConfiguracion />
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold">Alertas de vencimientos</h1>
+          <p className="mt-1 text-sm text-[color:var(--di-text-secondary)]">
+            Cada día enviamos un resumen de los vehículos con SOAT o revisión técnico-mecánica vencidos o que vencen en {config.avisoDias} días o menos.
+            Solo se envía si hay algo que avisar.
+          </p>
+        </div>
+        <StatusBadge tone={habilitada ? "success" : "neutral"} label={habilitada ? "Activo" : "Inactivo"} />
       </header>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={habilitada} disabled={!puedeGestionar} onChange={(e) => setHabilitada(e.target.checked)} />

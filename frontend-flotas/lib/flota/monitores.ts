@@ -3,6 +3,7 @@ import type { EstadoPilar } from "./pilares";
 
 export interface Distribucion { vencidos: number; hasta7: number; hasta30: number; hasta60: number; mas60: number; sinFecha: number }
 export interface PorMes { mes: string; vencen: number }
+export interface MesCalendario { mes: string; soat: number; rtm: number; total: number; esPico: boolean }
 export interface PlacaVence { placa: string; vence: string | null; dias: number | null }
 export interface MonitorDocumento { distribucion: Distribucion; meses: PorMes[]; proximas: PlacaVence[] }
 export interface PlacaComparendos { placa: string; pendientes: number; valor: number; coactivo: number }
@@ -10,12 +11,63 @@ export interface PlacaImpuesto { placa: string; situacion: string | null; total:
 export interface MonitorComparendos { estado: EstadoPilar; placasConPendientes: number; valor: number; coactivo: number; placas: PlacaComparendos[] }
 export interface MonitorImpuesto { estado: EstadoPilar; placasConDeuda: number; total: number; coactivo: number; placas: PlacaImpuesto[] }
 
+export interface AlertasPorFrente {
+  bloqueados: number;
+  soat: number;
+  rtm: number;
+  impuestos: number;
+  multas: number;
+}
+
+export interface ResumenAmpliado {
+  bloqueados: number;
+  preventivos: number;
+  alDia: number;
+  sinConciliar: number;
+  deudaTotal: number;
+  deudaComparendos: number;
+  deudaImpuestos: number;
+  valorActivos: number;
+  mesPico: MesCalendario | null;
+}
+
+export interface FilaMatrizDeuda {
+  frente: string;
+  area: string;
+  concepto: string;
+  detalle: string;
+  placas: number;
+  valor: number | null;
+  severidad: "danger" | "warning" | "success";
+}
+
+export interface ImpuestoDistribucion {
+  alDia: number;
+  conDeuda: number;
+  coactivo: number;
+  noAplica: number;
+  sinCobertura: number;
+  sinConsultar: number;
+}
+
+export interface MultasDistribucion {
+  sinMultas: number;
+  ordinarios: number;
+  coactivo: number;
+}
+
 export interface Monitores {
   hoy: string;
   evaluadas: number;
   truncada: boolean;
   pilares: boolean;
   resumen: { vehiculos: number; alDia: number; sinFechas: number; soatVencidos: number; rtmVencidos: number };
+  alertasPorFrente?: AlertasPorFrente;
+  resumenAmpliado?: ResumenAmpliado;
+  calendario12m?: MesCalendario[];
+  matrizDeuda?: FilaMatrizDeuda[];
+  impuestoDistribucion?: ImpuestoDistribucion | null;
+  multasDistribucion?: MultasDistribucion | null;
   soat: MonitorDocumento;
   rtm: MonitorDocumento;
   comparendos: MonitorComparendos | null;

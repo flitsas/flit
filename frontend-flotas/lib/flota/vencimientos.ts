@@ -2,7 +2,7 @@ import { PLACA } from "./placas";
 
 /** Vencimientos de los documentos de un vehículo: cuántos días faltan y en qué estado queda cada uno. Portado de Kyverum (shared/vencimientos.ts); espejo de Vencimientos.cs en core-flotas. */
 export const AVISO_DIAS = 30;
-export type EstadoVencimiento = { clave: "vencido" | "por_vencer" | "vigente" | "sin_dato"; dias: number | null };
+export type EstadoVencimiento = { clave: "vencido" | "por_vencer" | "vigente" | "sin_dato" | "no_aplica_aun"; dias: number | null };
 
 export function estadoVencimiento(vence: string | null, hoy: string): EstadoVencimiento {
   if (!vence) return { clave: "sin_dato", dias: null };
@@ -10,8 +10,11 @@ export function estadoVencimiento(vence: string | null, hoy: string): EstadoVenc
   return { clave: dias < 0 ? "vencido" : dias <= AVISO_DIAS ? "por_vencer" : "vigente", dias };
 }
 
-/** Texto corto del estado: «Venció hace 3 días», «Vence hoy», «Vence en 12 días». */
+/** Texto corto del estado: «Venció hace 3 días», «Vence hoy», «Vence en 12 días», «No aplica aún». */
 export function textoVencimiento(estado: EstadoVencimiento): string {
+  if (estado.clave === "no_aplica_aun") {
+    return estado.dias && estado.dias > 0 ? `No aplica aún (${estado.dias.toLocaleString("es-CO")} d)` : "No aplica aún";
+  }
   if (estado.dias === null) return "Sin dato";
   if (estado.dias < 0) return estado.dias === -1 ? "Venció ayer" : `Venció hace ${Math.abs(estado.dias).toLocaleString("es-CO")} días`;
   if (estado.dias === 0) return "Vence hoy";

@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { API_PREFIX, apiFetch } from "@/lib/api";
 import type { EstadoPaso, NivelPesv, OrigenHallazgo, TipoActividad } from "@/lib/flota/pesv";
 
 const P = "/pesv";
@@ -44,3 +44,4 @@ export const crearHallazgo = (b: { anio: number; origen: OrigenHallazgo; descrip
   apiFetch<{ id: string }>(`${P}/hallazgos`, { method: "POST", body: b });
 export const cerrarHallazgo = (id: string, fecha: string | null) => apiFetch<{ ok: boolean }>(`${P}/hallazgos/${id}/cerrar`, { method: "PUT", body: { fecha } });
 export const quitarPesv = (que: "meta" | "actividad" | "hallazgo", id: string) => apiFetch<{ ok: boolean }>(`${P}/${que}/${id}`, { method: "DELETE" });
+export const enlaceReportePesvPdf = (anio: number) => `${API_PREFIX}${P}/reporte/${anio}/pdf`;

@@ -125,8 +125,10 @@ public static class Program
         SesionEndpoints.Map(api);
         FlotaEndpoints.Map(api);
         ReportesEndpoints.Map(api);
+        InformesPendientesEndpoints.Map(api);
         MonitoresEndpoints.Map(api);
         ActivosEndpoints.Map(api);
+        Ficha360Endpoints.Map(api);
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);
         PesvEndpoints.Map(api);
