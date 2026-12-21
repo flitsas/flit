@@ -206,15 +206,17 @@ public sealed class ListProcedureInstancesHandler(
         IReadOnlySet<string> identidadKeys = await repo.ListVigenteApprovedIdentityKeysAsync(
             instances.Select(i => i.TenantId).Distinct().ToList(), now, ct) ?? new HashSet<string>();
 
-        // HU #13824 — identidades vencidas a mano por un Super Admin que los trámites fuera de borrador siguen honrando
-        // (una consulta en lote sobre el índice parcial de las filas vencidas a mano).
-        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys = await repo.ListProtegidasPorVencimientoManualKeysAsync(
-            instances.Select(i => i.TenantId).Distinct().ToList(), now, ct) ?? EmptyProtegidas;
+        // Identidades ya vencidas (a mano, HU #13824, o por tiempo) que los trámites fuera de borrador siguen honrando
+        // (consultas en lote; la de vencidas por tiempo se acota a las personas de esta página).
+        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys = await IdentityApprovalResolver.ListarProtegidasAsync(
+            repo, instances, instances.Select(i => i.TenantId).Distinct().ToList(), now, ct);
 
-        // Salida de borrador (en lote, sin N+1) de los tramites a los que importa: una identidad vencida a mano solo
-        // vale para quien salio de borrador ANTES del vencimiento (BiometricRules.ConservaFirmaTrasVencimientoManual).
+        // Salida de borrador (en lote, sin N+1) de los tramites a los que importa: una identidad ya vencida solo
+        // vale para quien salio de borrador ANTES del vencimiento (BiometricRules.EsAprobadaVigenteParaTramite).
         var salidas = await ListProcedureInstancesHandler
-            .ResolverSalidasDeBorradorAsync(repo, instances, protegidasKeys, ct).ConfigureAwait(false);
+            .ResolverSalidasDeBorradorAsync(repo, instances, protegidasKeys, now, ct).ConfigureAwait(false);
+        var aprobaciones = await ResolverAprobacionesAsync(repo, instances, now, protegidasKeys, ct)
+            .ConfigureAwait(false);
 
         // Ajuste del PO sobre HU #11056 — las columnas "Firmado" acreditan por identidad O por firma del
         // baúl, y tienen que distinguir «baúl vigente» de «baúl vencido». UNA consulta para todos los
@@ -256,7 +258,8 @@ public sealed class ListProcedureInstancesHandler(
                 return ToSummary(
                     e,
                     IdentityApprovalResolver.ApprovedPartiesFromKeys(
-                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null),
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null,
+                        aprobaciones.TryGetValue(e.Id, out var salidaAprobacion) ? salidaAprobacion : null),
                     nombres.GetValueOrDefault(e.TenantId),
                     // HU #12162 — mismo id EFECTIVO usado para resolver el lote de arriba.
                     gestores.GetValueOrDefault(e.GestorEfectivoUserId),
@@ -266,7 +269,8 @@ public sealed class ListProcedureInstancesHandler(
                     exentas.Contains(e.Id),
                     // ADR-0053 — misma comprobación, actor por actor, para el desplegable de copropietarios.
                     IdentityApprovalResolver.ApprovedActorsFromKeys(
-                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null),
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null,
+                        aprobaciones.TryGetValue(e.Id, out var salidaActoresAprobacion) ? salidaActoresAprobacion : null),
                     quipuxEstados.GetValueOrDefault(e.Id));
             })
             .ToList();
@@ -327,15 +331,40 @@ public sealed class ListProcedureInstancesHandler(
     /// identidades vencidas a mano en su tenant o ellas mismas tienen una fila propia vencida a mano. Sin candidatas no
     /// se consulta nada.
     /// </summary>
-    internal static async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ResolverSalidasDeBorradorAsync(
+    /// <summary>
+    /// Fechas de aprobación (en lote) de los trámites aprobados o revocados que pueden estar honrando una identidad ya
+    /// vencida. Sin candidatos no consulta.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ResolverAprobacionesAsync(
         IProcedureInstanceRepository repo,
         IEnumerable<ProcedureInstance> instances,
+        DateTimeOffset now,
         IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys,
         CancellationToken ct)
     {
         var candidatas = instances
+            .Where(i => BiometricRules.FijaFirmaDeAprobacion(i.Status)
+                        && (protegidasKeys.Count > 0 || IdentityApprovalResolver.TieneVencidaLocal(i, now)))
+            .ToList();
+        if (candidatas.Count == 0)
+            return new Dictionary<Guid, DateTimeOffset>();
+
+        var tenantIds = candidatas.Select(i => i.TenantId).Distinct().ToList();
+        var ids = candidatas.Select(i => i.Id).ToList();
+        return await repo.ListAprobacionesAsync(tenantIds, ids, ct).ConfigureAwait(false)
+               ?? new Dictionary<Guid, DateTimeOffset>();
+    }
+
+    internal static async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ResolverSalidasDeBorradorAsync(
+        IProcedureInstanceRepository repo,
+        IEnumerable<ProcedureInstance> instances,
+        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var candidatas = instances
             .Where(i => !string.Equals(i.Status, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase)
-                        && (protegidasKeys.Count > 0 || IdentityApprovalResolver.TieneVencidaManualLocal(i)))
+                        && (protegidasKeys.Count > 0 || IdentityApprovalResolver.TieneVencidaLocal(i, now)))
             .ToList();
         if (candidatas.Count == 0)
             return new Dictionary<Guid, DateTimeOffset>();

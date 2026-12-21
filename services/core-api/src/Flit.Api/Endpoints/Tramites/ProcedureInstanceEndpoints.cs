@@ -92,8 +92,12 @@ internal static class ProcedureInstanceEndpoints
             }
 
             var (result, error) = await handler.HandleAsync(effectiveRequest, ct);
+            if (TramiteActivoDuplicado.TryParse(error, out var enProceso))
+                return TramiteDuplicado(enProceso);
+
             return error switch
             {
+                CreateProcedureInstanceHandler.IdentificadorInvalidoError => Results.Problem(statusCode: 400, title: "Bad Request", detail: "El VIN o la placa tiene más caracteres de los permitidos."),
                 "invalid_request" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Debe indicar exactamente uno de procedureTypeId o modalidad."),
                 "modalidad_not_available" => Results.Problem(statusCode: 409, title: "Conflict", detail: "No hay un tipo de trámite publicado para la modalidad indicada."),
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure type not found."),
@@ -496,7 +500,9 @@ internal static class ProcedureInstanceEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
             // HU #14172 — el usuario autenticado queda como CreatedBy del evento de bitácora.
-            var (result, error) = await handler.HandleAsync(id, tenantId.Value, request, ResolveUserId(http.User), ct);
+            var (result, error) = await handler.HandleEdicionAsync(id, tenantId.Value, request, ResolveUserId(http.User), ct);
+            if (TramiteActivoDuplicado.TryParse(error, out var enProceso))
+                return TramiteDuplicado(enProceso);
 
             // Matrícula ICT con placa de rango (tipo 4): la secretaría queda fija. 409 con código estable.
             if (PatchFieldValuesHandler.TryParseOtFijado(error, out var placaFija))
@@ -752,6 +758,7 @@ internal static class ProcedureInstanceEndpoints
                 TramiteEstadoErrores.FirmaPendiente => FirmaPendienteProblem.Crear(TramiteEstadoErrores.FirmaPendiente, null, bloqueoFirma.PartesSinFirma),
                 // HU #10459 — gate completo de traspaso: la firma de compraventa bloquea la radicación.
                 SubmitGate.FirmaCompraventaRequerida => Results.Problem(statusCode: 409, title: SubmitGate.FirmaCompraventaRequerida, detail: "Falta la firma del contrato de compraventa de comprador y vendedor."),
+                InitialProcedureValidationGate.DuplicateActiveProcedure => Results.Problem(statusCode: 409, title: InitialProcedureValidationGate.DuplicateActiveProcedure, detail: "Ya existe otro trámite en proceso para este VIN/placa. Anule uno de los dos para continuar."),
                 "fur_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Debe generar el FUR antes de radicar."),
                 "organismo_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Debe seleccionar el organismo de tránsito antes de radicar."),
                 SubmitGate.ImprontaRequerida => Results.Problem(statusCode: 409, title: SubmitGate.ImprontaRequerida, detail: "Debe generar o cargar la impronta antes de radicar."),
@@ -929,6 +936,9 @@ internal static class ProcedureInstanceEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, ResolveUserId(http.User), ct: ct);
+            if (TramiteActivoDuplicado.TryParse(error, out var enProceso))
+                return TramiteDuplicado(enProceso);
+
             return error switch
             {
                 null => Results.Ok(result),
@@ -1006,6 +1016,8 @@ internal static class ProcedureInstanceEndpoints
                 TramiteEstadoErrores.PrendaDecisionRequerida
                     or TramiteEstadoErrores.PrendaDocumentoRequerido
                     or TramiteEstadoErrores.PrendaDocumentoRequeridoOt =>
+                    Results.Problem(statusCode: 409, title: errorCode, detail: errorDetail),
+                InitialProcedureValidationGate.DuplicateActiveProcedure =>
                     Results.Problem(statusCode: 409, title: errorCode, detail: errorDetail),
                 // ADR-0036 §D9 (HU #10916) — al aprobar hay varios mandatarios y ninguno cotejó: elegir uno
                 // (409, subsanable reintentando con mandateSignerId).
@@ -1341,6 +1353,13 @@ internal static class ProcedureInstanceEndpoints
 
         return validos.Count > 0 ? validos : null;
     }
+
+    /// <summary>409 de duplicidad: misma forma que el preflight, para que la pantalla ofrezca retomar el existente.</summary>
+    private static IResult TramiteDuplicado(Guid existente) => Results.Problem(
+        statusCode: 409,
+        title: InitialProcedureValidationGate.DuplicateActiveProcedure,
+        detail: "Ya existe un trámite en proceso para este VIN/placa.",
+        extensions: new Dictionary<string, object?> { ["procedureInstanceId"] = existente });
 
     /// <summary>HU #13664 — falta el «Crear» de la familia del trámite (en AND con tramites.create de la ruta).</summary>
     private static IResult FamilyForbidden() => Results.Problem(

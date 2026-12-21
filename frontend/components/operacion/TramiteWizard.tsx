@@ -536,6 +536,7 @@ export function TramiteWizard(props: Props) {
   const deferredCreation = !existingInstanceId && !!entryFamily && !instanceId;
   // Consulta resuelta en el paso 1 (token + identificadores) a la espera de crear el trámite.
   const [pendingConsulta, setPendingConsulta] = useState<PendingConsulta | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   // Condiciones marcadas en el paso 1 antes de que el trámite exista (leasing, carrocería, paz y
   // salvo, riesgo aceptado, transformaciones). Se persisten en el mismo acto de la creación, para
   // que el paso 1 ofrezca lo MISMO que antes y solo cambie el momento del guardado.
@@ -558,6 +559,8 @@ export function TramiteWizard(props: Props) {
     if (!consulta) {
       setPendingRiesgoAceptado(false);
       pendingFieldValuesRef.current.delete('riesgo_aceptado');
+      // El error de la creación hablaba del vehículo anterior.
+      setSubmitError(null);
     }
   }, []);
 
@@ -750,7 +753,6 @@ export function TramiteWizard(props: Props) {
     /** Estado real tras radicar (ADR-0059): `preasignacion` en Ruta Larga, `entregado` en el resto. */
     estado: string | null;
   } | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   // Paridad FLIT 1 — «Vehículo ya matriculado» devuelto al crear el trámite (from-consulta) o al
   // radicar (submit). Solo se llena si el backend marcó `canForce` (Admin FLIT); `origen` decide cómo
   // se fuerza: repetir la creación con la marca, o POST /forzar-matricula y reintentar la radicación.
@@ -3576,6 +3578,11 @@ function ConsultaStep({
   // AC1 (HU #10882) — id del trámite existente cuando el preflight bloquea por duplicidad (409
   // DUPLICATE_ACTIVE_PROCEDURE, HU #10876). Presente ⇒ se ofrece "Retomar" (AC2) en vez del error genérico.
   const [duplicateInstanceId, setDuplicateInstanceId] = useState<string | null>(null);
+  // El aviso se pinta bajo las tarjetas del vehículo, que con datos previos lo dejan fuera de la vista.
+  const avisoDuplicadoRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (duplicateInstanceId) avisoDuplicadoRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [duplicateInstanceId]);
   // AC1/AC2 (HU #10884) — detalle del bloqueo DURO "vehículo ya matriculado" (422
   // VEHICLE_STATE_INVALID_FOR_TYPE, CF-03 de HU #10877). Presente ⇒ banner de bloqueo no
   // subsanable (sin acción de continuar): el preflight no se persiste, así que el paso nunca
@@ -5050,23 +5057,25 @@ function ConsultaStep({
           VIN/placa (409 DUPLICATE_ACTIVE_PROCEDURE del preflight, HU #10876). "Retomar" abre
           ese trámite existente en vez de continuar este borrador duplicado. */}
       {duplicateInstanceId && (
-        <InlineAlert
-          tone="warning"
-          title="Ya existe un trámite en curso para este vehículo"
-          action={
-            <button
-              type="button"
-              onClick={handleRetomarDuplicado}
-              className="shrink-0 rounded-xl px-4 py-2 text-xs font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
-              style={{ background: 'var(--gradient-action)' }}
-              aria-label="Retomar el trámite existente"
-            >
-              Retomar
-            </button>
-          }
-        >
-          Puedes retomarlo en vez de abrir uno nuevo para la misma placa o VIN.
-        </InlineAlert>
+        <div ref={avisoDuplicadoRef}>
+          <InlineAlert
+            tone="warning"
+            title="Ya existe un trámite en curso para este vehículo"
+            action={
+              <button
+                type="button"
+                onClick={handleRetomarDuplicado}
+                className="shrink-0 rounded-xl px-4 py-2 text-xs font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+                style={{ background: 'var(--gradient-action)' }}
+                aria-label="Retomar el trámite existente"
+              >
+                Retomar
+              </button>
+            }
+          >
+            Puedes retomarlo en vez de abrir uno nuevo para la misma placa o VIN.
+          </InlineAlert>
+        </div>
       )}
 
       {/* AC1/AC2 (HU #10884) — bloqueo DURO "vehículo ya matriculado": el RUNT reporta el vehículo

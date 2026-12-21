@@ -65,7 +65,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
         var id = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant);
-        _repo.GetByIdWithDetailsAsync(id, tenant, ct).Returns(instance);
+        _repo.GetByIdWithWizardGraphAsync(id, tenant, ct).Returns(instance);
 
         var (result, error) = await _sut.HandleAsync(id, tenant, "documentos", ct);
 
@@ -84,7 +84,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
         var id = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant, status: TramiteEstado.Entregado);
-        _repo.GetByIdWithDetailsAsync(id, tenant, ct).Returns(instance);
+        _repo.GetByIdWithWizardGraphAsync(id, tenant, ct).Returns(instance);
 
         var (result, error) = await _sut.HandleAsync(id, tenant, "documentos", ct);
 
@@ -102,7 +102,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
         var id = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant, vehiculoConsultado: false);
-        _repo.GetByIdWithDetailsAsync(id, tenant, ct).Returns(instance);
+        _repo.GetByIdWithWizardGraphAsync(id, tenant, ct).Returns(instance);
 
         var (result, error) = await _sut.HandleAsync(id, tenant, "documentos", ct);
 
@@ -120,7 +120,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
         var id = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant);
-        _repo.GetByIdWithDetailsAsync(id, tenant, ct).Returns(instance);
+        _repo.GetByIdWithWizardGraphAsync(id, tenant, ct).Returns(instance);
 
         var (result, error) = await _sut.HandleAsync(id, tenant, "paso_inexistente", ct);
 
@@ -138,7 +138,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
 
         result.Should().BeNull();
         error.Should().Be(SetCurrentStepProcedureInstanceHandler.StepInvalid);
-        await _repo.DidNotReceive().GetByIdWithDetailsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await _repo.DidNotReceive().GetByIdWithWizardGraphAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     // ── Idempotencia ──────────────────────────────────────────────────────────────
@@ -150,7 +150,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
         var id = Guid.NewGuid();
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant, currentStep: "comprador");
-        _repo.GetByIdWithDetailsAsync(id, tenant, ct).Returns(instance);
+        _repo.GetByIdWithWizardGraphAsync(id, tenant, ct).Returns(instance);
 
         var (result, error) = await _sut.HandleAsync(id, tenant, "comprador", ct);
 
@@ -165,7 +165,7 @@ public sealed class SetCurrentStepProcedureInstanceTests
     public async Task Advance_NotFound_ReturnsNotFound()
     {
         var ct = TestContext.Current.CancellationToken;
-        _repo.GetByIdWithDetailsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), ct).Returns((ProcedureInstance?)null);
+        _repo.GetByIdWithWizardGraphAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), ct).Returns((ProcedureInstance?)null);
 
         var (result, error) = await _sut.HandleAsync(Guid.NewGuid(), Guid.NewGuid(), "documentos", ct);
 

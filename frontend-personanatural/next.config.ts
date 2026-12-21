@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   // @flit/auth se publica como TypeScript del workspace (sesión OIDC de la caja del organismo).
   transpilePackages: ["@flit/auth"],
   outputFileTracingRoot: monorepoRoot,
+  poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: cabecerasDeSeguridad(process.env.NODE_ENV === "development") }];
   },

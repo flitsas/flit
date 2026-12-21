@@ -512,6 +512,31 @@ public interface IProcedureInstanceRepository
         IReadOnlyCollection<Guid> tenantIds, DateTimeOffset now, CancellationToken ct = default);
 
     /// <summary>
+    /// Identidades aprobadas ya vencidas POR TIEMPO (no a mano) de las personas pedidas, por
+    /// <see cref="Entities.BiometricRules.IdentidadKey"/> y marcadas <c>PorTiempo</c>. Las honran los trámites que salieron
+    /// de borrador mientras seguían vigentes (<see cref="Entities.BiometricRules.ConservaFirmaTrasVencimientoNatural"/>).
+    /// <paramref name="numerosDocumento"/> acota la consulta a las personas de los trámites que se están evaluando.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<Entities.IdentidadVencidaManual>>> ListVencidasPorTiempoKeysAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<string> numerosDocumento, DateTimeOffset now,
+        CancellationToken ct);
+
+    /// <summary>Primera vez que el trámite quedó aprobado según el historial; <c>null</c> si nunca (o no hay historial).</summary>
+    Task<DateTimeOffset?> GetAprobacionAtAsync(Guid instanceId, Guid tenantId, CancellationToken ct);
+
+    /// <summary>Versión en lote de <see cref="GetAprobacionAtAsync"/> para los listados (sin N+1).</summary>
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ListAprobacionesAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<Guid> instanceIds, CancellationToken ct);
+
+    /// <summary>
+    /// Identidad de la persona con la que se aprobó el trámite (<see cref="Entities.BiometricRules.ConservaFirmaDeAprobado"/>),
+    /// la más reciente si hay varias; <c>null</c> si ninguna cumple. La migrada de V1 no se referencia.
+    /// </summary>
+    Task<Entities.ProcedureInstanceBiometricValidation?> FindFirmaDeAprobadoAsync(
+        Guid tenantId, string tipoDoc, string documento, DateTimeOffset now, DateTimeOffset? salidaDeBorradorAt,
+        DateTimeOffset aprobadoAt, CancellationToken ct);
+
+    /// <summary>
     /// HU #13824 — trámites EN BORRADOR del tenant (no eliminados) que tienen un actor con ese documento (el propio o el
     /// de su representante legal), con actores y validaciones cargados. Ordenados del más reciente al más antiguo
     /// (<c>updated_at</c> o, si no hay, <c>created_at</c>). La coincidencia exacta con el sujeto de identidad se resuelve
@@ -678,6 +703,21 @@ public interface IProcedureInstanceRepository
     Task<AddProcedureInstanceOutcome> AddWithUniqueReferenceAsync(ProcedureInstance instance, CancellationToken ct = default);
 
     /// <summary>
+    /// Igual que <see cref="AddWithUniqueReferenceAsync"/>, pero solo inserta si ningún otro trámite EN PROCESO de la
+    /// compañía tiene el mismo vehículo. La comprobación y el INSERT van en una transacción con un candado por
+    /// vehículo: de dos altas simultáneas, una crea y la otra recibe el id de la que ganó.
+    /// </summary>
+    Task<(AddProcedureInstanceOutcome Outcome, Guid? DuplicateId)> AddIfVehicleFreeAsync(
+        ProcedureInstance instance, VehiculoLlave llave, CancellationToken ct = default);
+
+    /// <summary>
+    /// Guarda los cambios pendientes solo si el vehículo está libre (mismo candado que
+    /// <see cref="AddIfVehicleFreeAsync"/>). Devuelve el id del trámite que lo ocupa, sin guardar nada, o <c>null</c>.
+    /// </summary>
+    Task<Guid?> SaveChangesIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default);
+
+    /// <summary>
     /// Resuelve el <c>FormField.Id</c> de un <paramref name="fieldKey"/> dentro del grafo
     /// steps→sections→fields del <paramref name="procedureTypeId"/>. Null si no existe.
     /// </summary>
@@ -734,6 +774,15 @@ public interface IProcedureInstanceRepository
     /// <c>DbUpdateConcurrencyException</c> vive en el repositorio). <c>true</c> = commit OK.
     /// </summary>
     Task<bool> SaveChangesWithConcurrencyGuardAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="SaveChangesWithConcurrencyGuardAsync"/> con el candado por vehículo de
+    /// <see cref="AddIfVehicleFreeAsync"/>: <c>Ocupado</c> es el trámite que tiene el vehículo y <c>Conflicto</c> indica que
+    /// otro proceso cambió la instancia. En ambos casos no se guarda nada. Con <paramref name="cuentanBorradores"/> en
+    /// <c>false</c> un borrador no ocupa el vehículo.
+    /// </summary>
+    Task<(Guid? Ocupado, bool Conflicto)> SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct = default);
 
     /// <summary>
     /// HU #12797 (Épica #12760) — ¿<paramref name="ex"/> es un conflicto de concurrencia optimista del
