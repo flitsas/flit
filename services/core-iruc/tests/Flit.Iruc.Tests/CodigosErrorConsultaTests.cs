@@ -111,7 +111,7 @@ public sealed class CodigosErrorConsultaTests : BaseConsulta
         Anotar(await ConsultarHttpAsync(Semilla.ClienteA));
         await using (var db = NuevoContexto())
             (await Habilitaciones(db).RecargarAsync(
-                db.Habilitaciones.Single().Id, new RecargarSolicitud { Valor = 900m }, "admin-1", CancellationToken.None)).Estado.Should().Be(EstadoOperacion.Ok);
+                db.Habilitaciones.Single().Id, new RecargarSolicitud { Valor = 900m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", CancellationToken.None)).Estado.Should().Be(EstadoOperacion.Ok);
         Proveedor.Lanza = new HttpRequestException("sin respuesta");
         Anotar(await ConsultarHttpAsync(Semilla.ClienteA));
 
