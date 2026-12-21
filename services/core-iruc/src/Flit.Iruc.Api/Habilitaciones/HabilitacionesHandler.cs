@@ -17,6 +17,8 @@ public sealed class HabilitarSolicitud
 public sealed class RecargarSolicitud
 {
     public decimal? Valor { get; init; }
+    /// <summary>A quién se avisa de la recarga (HU #15185): de 1 a 10 correos.</summary>
+    public IReadOnlyList<string?>? Destinatarios { get; init; }
 }
 
 public sealed class CambiarEstadoSolicitud
@@ -29,7 +31,9 @@ public sealed record HabilitacionVista(
     long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado,
     string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta);
 
-public sealed record RecargaVista(Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado);
+public sealed record RecargaVista(
+    Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado,
+    string Cliente, string Mensaje);
 
 /// <summary>
 /// Habilitación de servicios a clientes (HUs #14847, #14849, #14850). El cupo vendido vive en la habilitación; el contador atómico
@@ -106,6 +110,10 @@ public sealed class HabilitacionesHandler(
             return ResultadoOperacion<RecargaVista>.Falla(EstadoOperacion.Invalido, "valor", "El valor pagado es obligatorio.");
         if (Dinero.Motivo(valor) is { } motivo)
             return ResultadoOperacion<RecargaVista>.Falla(EstadoOperacion.Invalido, "valor", motivo);
+        // Antes de tocar nada (HU #15185): sin destinatarios válidos no hay recarga.
+        var (destinatarios, errorDestinatarios) = DestinatariosRecarga.Validar(solicitud.Destinatarios);
+        if (errorDestinatarios is not null)
+            return ResultadoOperacion<RecargaVista>.Falla(EstadoOperacion.Invalido, "destinatarios", errorDestinatarios);
 
         var h = await habilitaciones.ObtenerAsync(id, ct).ConfigureAwait(false);
         if (h is null)
@@ -115,6 +123,8 @@ public sealed class HabilitacionesHandler(
 
         var recarga = h.Recargar(valor, usuario, reloj.GetUtcNow());
         habilitaciones.Agregar(recarga);
+        foreach (var correo in destinatarios)
+            habilitaciones.Agregar(AvisoRecarga.Crear(recarga, correo, recarga.RecargadoEn));
         try
         {
             await habilitaciones.GuardarAsync(ct).ConfigureAwait(false);
@@ -127,7 +137,8 @@ public sealed class HabilitacionesHandler(
         var servicio = (await catalogo.ObtenerServiciosAsync([h.ServicioId], ct).ConfigureAwait(false)) is { Count: > 0 } l ? l[0] : null;
         var estado = servicio is null ? null : await SincronizarAsync(h, servicio, ct).ConfigureAwait(false);
         return ResultadoOperacion<RecargaVista>.Ok(new RecargaVista(
-            recarga.Id, recarga.ValorPagado, recarga.PrecioUnitario, recarga.Cupos, h.CupoTotal, h.SaldoAFavor, estado is not null && estado.Total >= h.CupoTotal));
+            recarga.Id, recarga.ValorPagado, recarga.PrecioUnitario, recarga.Cupos, h.CupoTotal, h.SaldoAFavor, estado is not null && estado.Total >= h.CupoTotal,
+            h.NombreCliente, $"Se avisó la recarga de {h.NombreCliente}"));
     }
 
     public async Task<ResultadoOperacion<HabilitacionVista>> CambiarEstadoAsync(Guid id, CambiarEstadoSolicitud solicitud, string usuario, CancellationToken ct)

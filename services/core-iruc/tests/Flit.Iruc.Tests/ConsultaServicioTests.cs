@@ -329,7 +329,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
         for (var i = 0; i < 4; i++)
             await ConsultarAsync(Semilla.ClienteA); // 4 de 5 = 80 %
         await using (var db = NuevoContexto())
-            await Habilitaciones(db).RecargarAsync(id, new RecargarSolicitud { Valor = 900m }, "admin-1", Ct); // 6 cupos, ciclo 2
+            await Habilitaciones(db).RecargarAsync(id, new RecargarSolicitud { Valor = 900m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", Ct); // 6 cupos, ciclo 2
 
         await ConsultarAsync(Semilla.ClienteA); // 5 de 6 = 83 %
 

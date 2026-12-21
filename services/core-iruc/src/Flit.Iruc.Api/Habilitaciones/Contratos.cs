@@ -65,6 +65,9 @@ public interface IHabilitacionesRepositorio
 
     void Agregar(Recarga recarga);
 
+    /// <summary>Aviso pendiente de una recarga (HU #15185): se confirma en el mismo guardado que la recarga.</summary>
+    void Agregar(AvisoRecarga aviso);
+
     /// <exception cref="CambioConcurrenteException">Otro cambio ganó la carrera (o la habilitación ya existe).</exception>
     Task GuardarAsync(CancellationToken ct);
 }
