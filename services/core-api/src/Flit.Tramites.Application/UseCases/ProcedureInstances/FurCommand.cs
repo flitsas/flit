@@ -1429,10 +1429,10 @@ public sealed class GenerarFurHandler(
     {
         var subject = actor is null ? null : IdentitySubjectResolver.For(actor);
 
-        // HU #13824 - salida de borrador: una identidad vencida a mano solo vale si el tramite salio ANTES del vencimiento.
-        var salidaDeBorrador = IdentityApprovalResolver.TieneVencidaManualLocal(instance)
-            ? await repo.GetSalidaDeBorradorAtAsync(instance.Id, instance.TenantId, ct)
-            : null;
+        // Salida de borrador: una identidad ya vencida solo vale si el tramite salio ANTES del vencimiento.
+        var hitos = IdentityApprovalResolver.TieneVencidaLocal(instance, now)
+            ? await IdentityApprovalResolver.HitosAsync(repo, instance, ct)
+            : default;
 
         // Fila propia aprobada+vigente del rol Y del documento del sujeto actual. El filtro por documento es
         // PARIDAD EXACTA con el gate (IdentityApprovalResolver.HasLocalVigente): sin él, una fila propia con
@@ -1440,7 +1440,7 @@ public sealed class GenerarFurHandler(
         // referenciada mientras el sello estamparía otro documento/certificado — inconsistencia en el FUR.
         var own = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
-            && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, salidaDeBorrador)
+            && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, hitos.Salida, hitos.Aprobacion)
             && BiometricRules.DocumentoCoincide(v, subject?.TipoDocumento, subject?.NumeroDocumento));
         if (own is not null)
             return own;
@@ -1448,18 +1448,8 @@ public sealed class GenerarFurHandler(
         // Identidad vigente REFERENCIADA por documento del sujeto (HU #10350, sin clonar).
         if (subject is not null && !string.IsNullOrWhiteSpace(subject.TipoDocumento) && !string.IsNullOrWhiteSpace(subject.NumeroDocumento))
         {
-            var referenciada = await repo.FindVigenteApprovedByDocumentAsync(
-                instance.TenantId, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now, ct);
-            // HU #13824 — fuera de borrador el FUR conserva el sello de una identidad que un Super Admin venció a mano.
-            if (referenciada is null
-                && !string.Equals(instance.Status, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))
-            {
-                salidaDeBorrador ??= await repo.GetSalidaDeBorradorAtAsync(instance.Id, instance.TenantId, ct);
-                referenciada = await repo.FindProtegidaPorVencimientoManualAsync(
-                    instance.TenantId, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now,
-                    salidaDeBorrador, ct);
-            }
-            return referenciada;
+            return await IdentityApprovalResolver.ReferenciadaParaTramiteAsync(
+                repo, instance, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now, ct);
         }
 
         return null;
@@ -1905,8 +1895,8 @@ public sealed class GenerarFurHandler(
         if (bio is not null)
             return bio;
 
-        var source = await repo.FindVigenteApprovedByDocumentAsync(
-            instance.TenantId, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
+        var source = await IdentityApprovalResolver.ReferenciadaParaTramiteAsync(
+            repo, instance, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
         return source is not null && EsKyverumConId(source) ? source : null;
     }
 
@@ -1984,8 +1974,8 @@ public sealed class GenerarFurHandler(
         if (bio is not null)
             return bio;
 
-        var source = await repo.FindVigenteApprovedByDocumentAsync(
-            instance.TenantId, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
+        var source = await IdentityApprovalResolver.ReferenciadaParaTramiteAsync(
+            repo, instance, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
         return source is { CorrespondeCartaIdentidad: true } ? source : null;
     }
 
