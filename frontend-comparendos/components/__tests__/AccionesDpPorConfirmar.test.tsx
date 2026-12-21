@@ -120,6 +120,19 @@ describe("AccionesDp · anular respuesta o confirmación", () => {
     const superAdmin = { ...sesion, usuario: { id: "u0", esSuperAdmin: true }, permisos: [] };
     montar(conSesion(respuestaPersona(), superAdmin, true));
     expect(anularResp()).toBeNull();
+    cleanup();
+    montar(conSesion(confirmado(), superAdmin, true));
+    expect(anularConf()).toBeNull();
+  });
+
+  it("«Cancelar» cierra el diálogo sin llamar a la API", () => {
+    vi.mocked(apiFetch).mockClear().mockResolvedValue(undefined);
+    montar(conSesion(respuestaPersona(), admin));
+    fireEvent.click(anularResp()!);
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Algo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(vi.mocked(apiFetch).mock.calls.some(([r]) => String(r).includes("/dp/anular"))).toBe(false);
   });
 
   it("obedece a la API: sin puedeAnularRespuesta no aparece aunque haya permiso", () => {
