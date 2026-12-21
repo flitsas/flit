@@ -118,7 +118,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
   }, [repo]);
 
   const opcionesProveedor = useMemo(
-    () => [{ value: PROVEEDOR_NUEVO, label: "+ Registrar proveedor nuevo…" }, ...proveedores.map((c) => ({ value: c, label: c }))],
+    () => [{ value: PROVEEDOR_NUEVO, label: "Registrar proveedor nuevo…" }, ...proveedores.map((c) => ({ value: c, label: c }))],
     [proveedores],
   );
   const opcionesMetodo = useMemo(() => METODOS.map((m) => ({ value: m, label: m })), []);
