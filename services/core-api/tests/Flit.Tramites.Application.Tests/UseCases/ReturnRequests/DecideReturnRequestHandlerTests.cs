@@ -23,6 +23,10 @@ public sealed class DecideReturnRequestHandlerTests
 
     private readonly IRuntReturnRequestChecker _runtChecker = Substitute.For<IRuntReturnRequestChecker>();
 
+    public DecideReturnRequestHandlerTests() =>
+        _runtChecker.CheckAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>())
+            .Returns(RuntCheckOutcome.NotRegistered);
+
     private static ProcedureInstance MakeInstance(Guid id, Guid tenantId, string status) => new()
     {
         Id = id,
@@ -173,6 +177,8 @@ public sealed class DecideReturnRequestHandlerTests
     [InlineData(TramiteEstado.Asignado, RuntCheckOutcome.AlreadyRegistered, DecideReturnRequestHandler.RuntYaConfirmado)]
     [InlineData(TramiteEstado.Aprobado, RuntCheckOutcome.Error, DecideReturnRequestHandler.ConsultaRuntFallida)]
     [InlineData(TramiteEstado.Asignado, RuntCheckOutcome.Error, DecideReturnRequestHandler.ConsultaRuntFallida)]
+    [InlineData(TramiteEstado.Aprobado, RuntCheckOutcome.IncompleteData, SubmitReturnRequestHandler.RuntDatosIncompletos)]
+    [InlineData(TramiteEstado.Asignado, RuntCheckOutcome.IncompleteData, SubmitReturnRequestHandler.RuntDatosIncompletos)]
     public async Task Aprobar_ConRuntConfirmadoOConsultaFallida_NoCambiaNada(
         string estado, RuntCheckOutcome runt, string codigo)
     {

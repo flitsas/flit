@@ -2216,8 +2216,7 @@ public static partial class AdminOtEndpoints
             ResolveUserId(user),
             user.FindFirst("name")?.Value
                 ?? user.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
-                ?? user.FindFirst("email")?.Value
-                ?? "usuario");
+                ?? "Usuario del organismo");
 
         var (result, error, errorDetail) = await handler.HandleAsync(
             command,

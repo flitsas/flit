@@ -80,6 +80,16 @@ public sealed class OtDevolucionEstadoEndpointTests : IClassFixture<OtDevolucion
     }
 
     [Fact]
+    public async Task SinNombreEnElToken_NoGuardaElCorreo()
+    {
+        var response = await PostAsync(Proc, "ot_admin", OtTenant, name: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+        await using var db = _host.NewContext();
+        (await db.ProcedureReturnRequests.SingleAsync(Ct)).RequestedByName.Should().Be("Usuario del organismo");
+    }
+
+    [Fact]
     public async Task SegundaSolicitud_409ConElCodigoComoTitle()
     {
         (await PostAsync(Proc, "ot_admin", OtTenant)).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -92,6 +102,7 @@ public sealed class OtDevolucionEstadoEndpointTests : IClassFixture<OtDevolucion
     [Theory]
     [InlineData(RuntCheckOutcome.AlreadyRegistered, HttpStatusCode.Conflict, SubmitReturnRequestHandler.RuntYaConfirmado)]
     [InlineData(RuntCheckOutcome.Error, HttpStatusCode.ServiceUnavailable, SubmitReturnRequestHandler.ConsultaRuntFallida)]
+    [InlineData(RuntCheckOutcome.IncompleteData, HttpStatusCode.UnprocessableEntity, SubmitReturnRequestHandler.RuntDatosIncompletos)]
     public async Task ResultadoRunt_ConservaElCodigoHttp_YNoGuardaNada(RuntCheckOutcome outcome, HttpStatusCode status, string code)
     {
         _host.Runt.CheckAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>()).Returns(outcome);
@@ -144,11 +155,12 @@ public sealed class OtDevolucionEstadoEndpointTests : IClassFixture<OtDevolucion
     }
 
     private Task<HttpResponseMessage> PostAsync(
-        Guid procedureId, string role, Guid tenantId, string observaciones = "se radicó con un dato errado") =>
-        ClientFor(role, tenantId).PostAsJsonAsync(
+        Guid procedureId, string role, Guid tenantId, string observaciones = "se radicó con un dato errado",
+        string? name = "Funcionario OT") =>
+        ClientFor(role, tenantId, name).PostAsJsonAsync(
             $"/api/v1/admin/ot/client-procedures/{procedureId}/devolucion-estado", new { observaciones }, Ct);
 
-    private HttpClient ClientFor(string role, Guid tenantId)
+    private HttpClient ClientFor(string role, Guid tenantId, string? name = "Funcionario OT")
     {
         var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -157,7 +169,7 @@ public sealed class OtDevolucionEstadoEndpointTests : IClassFixture<OtDevolucion
             Subject = new ClaimsIdentity(
             [
                 new Claim("sub", "33333333-3333-3333-3333-333333333333"),
-                new Claim("name", "Funcionario OT"),
+                name is null ? new Claim("email", "funcionario@organismo.test") : new Claim("name", name),
                 new Claim("role", role),
                 new Claim("role_code", role),
                 new Claim("tenant_id", tenantId.ToString()),

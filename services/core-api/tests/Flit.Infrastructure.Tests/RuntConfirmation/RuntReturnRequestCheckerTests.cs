@@ -114,11 +114,35 @@ public sealed class RuntReturnRequestCheckerTests
         (await CheckAsync(Traspaso())).Should().Be(RuntCheckOutcome.AlreadyRegistered);
     }
 
-    [Fact]
-    public async Task Traspaso_SinDocumentoDeVendedor_Error_SinConsultar()
+    [Theory]
+    [InlineData(true, false, false, "el documento del vendedor")]
+    [InlineData(false, true, false, "el documento del comprador")]
+    [InlineData(false, false, true, "la placa")]
+    [InlineData(true, true, false, "el documento del vendedor y el documento del comprador")]
+    public async Task Traspaso_SinDatosDelPlan_DatosIncompletos_SinConsultar(
+        bool sinVendedor, bool sinComprador, bool sinPlaca, string falta)
     {
-        (await CheckAsync(Traspaso() with { Seller = null })).Should().Be(RuntCheckOutcome.Error);
+        var tramite = Traspaso();
+        tramite = tramite with
+        {
+            Seller = sinVendedor ? null : tramite.Seller,
+            Buyer = sinComprador ? null : tramite.Buyer,
+            Plate = sinPlaca ? null : tramite.Plate,
+        };
 
+        var result = await FullCheckAsync(tramite);
+
+        result.Should().Be(new RuntCheckResult(RuntCheckOutcome.IncompleteData, falta));
+        await NoConsultoAsync();
+    }
+
+    [Fact]
+    public async Task OtroTramite_SinPlaca_DatosIncompletos()
+    {
+        var result = await FullCheckAsync(
+            Matricula() with { ProcedureTypeCode = "TRASPASO_STANDARD", Family = ProcedureFamily.Otros });
+
+        result.Should().Be(new RuntCheckResult(RuntCheckOutcome.IncompleteData, "la placa"));
         await NoConsultoAsync();
     }
 
@@ -160,7 +184,10 @@ public sealed class RuntReturnRequestCheckerTests
 
     // ── Soporte ──────────────────────────────────────────────────────────────
 
-    private Task<RuntCheckOutcome> CheckAsync(RuntConfirmationCandidate candidate)
+    private async Task<RuntCheckOutcome> CheckAsync(RuntConfirmationCandidate candidate) =>
+        (await FullCheckAsync(candidate)).Outcome;
+
+    private Task<RuntCheckResult> FullCheckAsync(RuntConfirmationCandidate candidate)
     {
         _store.GetCandidateAsync(candidate.InstanceId, Arg.Any<CancellationToken>()).Returns(candidate);
         var checker = new RuntReturnRequestChecker(_client, _settings, _store, NullLogger<RuntReturnRequestChecker>.Instance);

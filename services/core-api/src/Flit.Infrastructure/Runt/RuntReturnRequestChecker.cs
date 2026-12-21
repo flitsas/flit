@@ -1,6 +1,7 @@
 using Flit.Tramites.Application.UseCases.ReturnRequests;
 using Flit.Tramites.Application.UseCases.RuntConfirmation;
 using Flit.Tramites.Domain.Entities;
+using Flit.Tramites.Domain.Enums;
 using Flit.Tramites.Domain.RuntConfirmation;
 using Microsoft.Extensions.Logging;
 
@@ -20,7 +21,8 @@ namespace Flit.Infrastructure.Runt;
 /// <item><term>Confirmed</term><description><see cref="RuntCheckOutcome.AlreadyRegistered"/>: se bloquea.</description></item>
 /// <item><term>Pending, Discrepancy (rechazado por el RUNT)</term><description><see cref="RuntCheckOutcome.NotRegistered"/>: no hay aprobación.</description></item>
 /// <item><term>Unverifiable (historial oculto, tipo sin equivalente RUNT)</term><description><see cref="RuntCheckOutcome.NotRegistered"/>: no hay aprobación demostrable y la decide el super admin.</description></item>
-/// <item><term>Error, o expediente sin datos para consultar</term><description><see cref="RuntCheckOutcome.Error"/>.</description></item>
+/// <item><term>Error</term><description><see cref="RuntCheckOutcome.Error"/>: se puede reintentar.</description></item>
+/// <item><term>Expediente sin los datos que exige el plan de consulta</term><description><see cref="RuntCheckOutcome.IncompleteData"/>.</description></item>
 /// </list>
 ///
 /// <para>No guarda intentos ni crudos ni toca las columnas <c>runt_*</c>: es una comprobación, no una corrida.</para>
@@ -31,7 +33,7 @@ internal sealed class RuntReturnRequestChecker(
     IRuntConfirmationStore confirmationStore,
     ILogger<RuntReturnRequestChecker> logger) : IRuntReturnRequestChecker
 {
-    public async Task<RuntCheckOutcome> CheckAsync(ProcedureInstance instance, CancellationToken ct = default)
+    public async Task<RuntCheckResult> CheckAsync(ProcedureInstance instance, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instance);
 
@@ -68,7 +70,7 @@ internal sealed class RuntReturnRequestChecker(
                 return RuntCheckOutcome.NotRegistered;
 
             RuntReturnCheckerLog.MissingIdentity(logger, instance.Id);
-            return RuntCheckOutcome.Error;
+            return new RuntCheckResult(RuntCheckOutcome.IncompleteData, MissingData(candidate));
         }
 
         try
@@ -84,6 +86,31 @@ internal sealed class RuntReturnRequestChecker(
             RuntReturnCheckerLog.ConsultFailed(logger, instance.Id, ex.GetType().Name);
             return RuntCheckOutcome.Error;
         }
+    }
+
+    /// <summary>Nombra lo que <see cref="RuntConfirmationRunner.QueryPlan"/> exige y el expediente no tiene.</summary>
+    private static string MissingData(RuntConfirmationCandidate candidate)
+    {
+        if (candidate.Family == ProcedureFamily.Matriculas)
+            return "el VIN, o la placa con el documento del propietario";
+
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(candidate.Plate))
+            missing.Add("la placa");
+
+        if (candidate.Family == ProcedureFamily.Traspaso)
+        {
+            if (candidate.Seller is null)
+                missing.Add("el documento del vendedor");
+            if (candidate.Buyer is null)
+                missing.Add("el documento del comprador");
+        }
+        else if ((candidate.Owner ?? candidate.Buyer ?? candidate.Seller) is null)
+        {
+            missing.Add("el documento del propietario");
+        }
+
+        return string.Join(" y ", missing);
     }
 
     /// <summary>Mismas consultas, en el mismo orden, que <see cref="RuntConfirmationRunner"/> para un trámite.</summary>
