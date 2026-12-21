@@ -16,6 +16,9 @@ public static class DpEndpoints
     /// <summary>Frente 2: confirmación manual de un «favorable por confirmar»; el motivo queda en el detalle.</summary>
     public sealed record PedidoConfirmacionDp(string? Motivo);
 
+    /// <summary>HU #15207: anular la respuesta del OT o la confirmación del favorable; el motivo queda en la auditoría y el evento.</summary>
+    public sealed record PedidoAnulacionDp(string? Motivo);
+
     public static void Map(RouteGroupBuilder api)
     {
         var g = api.MapGroup("/comparendos/{id:guid}/dp").RequireCapacidad(Capacidad.DerechosPeticion);
@@ -27,6 +30,8 @@ public static class DpEndpoints
         g.MapPost("/reintentar", Reintentar).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/respuesta", Responder).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
         g.MapPost("/confirmar", Confirmar).RequirePermiso(Permisos.DpResponder);
+        g.MapPost("/anular-respuesta", AnularRespuesta).RequirePermiso(Permisos.DpAnular);
+        g.MapPost("/anular-confirmacion", AnularConfirmacion).RequirePermiso(Permisos.DpAnular);
     }
 
     private static async Task<IResult> Tipologias(Guid id, AccesoComparendo acceso, ServicioDp servicio, CancellationToken ct)
@@ -173,6 +178,43 @@ public static class DpEndpoints
             if (!RespuestaAutomaticaDp.EsAutomatica(dp) || dp.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar)
                 throw ReglaException.Conflicto("DP_NO_POR_CONFIRMAR", "El derecho de petición no está favorable por confirmar.");
             RespuestaAutomaticaDp.Confirmar(c, dp, motivo, Actor.De(usuario), reloj.Ahora, timeline);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>HU #15207: el administrador anula una respuesta del organismo mal registrada (vuelve a Enviado o a por confirmar).</summary>
+    private static Task<IResult> AnularRespuesta(Guid id, PedidoAnulacionDp pedido, AccesoComparendo acceso, UsuarioActual usuario, ComparendosDb db, ServicioDp servicio, CancellationToken ct) =>
+        AnularAsync(id, pedido, acceso, db, (c, dp, motivo) => servicio.AnularRespuestaAsync(c, dp, motivo, Actor.De(usuario), ct), ct);
+
+    /// <summary>HU #15207: el administrador anula la confirmación del favorable automático (vuelve a por confirmar, contador en 0).</summary>
+    private static Task<IResult> AnularConfirmacion(Guid id, PedidoAnulacionDp pedido, AccesoComparendo acceso, UsuarioActual usuario, ComparendosDb db, ServicioDp servicio, CancellationToken ct) =>
+        AnularAsync(id, pedido, acceso, db, (c, dp, motivo) =>
+        {
+            servicio.AnularConfirmacion(c, dp, motivo, Actor.De(usuario));
+            return Task.CompletedTask;
+        }, ct);
+
+    /// <summary>Mismo motivo, acceso y candados que <see cref="Confirmar"/>: compite con el confirmador y la reconciliación.</summary>
+    private static async Task<IResult> AnularAsync(Guid id, PedidoAnulacionDp pedido, AccesoComparendo acceso, ComparendosDb db, Func<Comparendo, DerechoPeticion, string, Task> anular, CancellationToken ct)
+    {
+        var motivo = pedido.Motivo?.Trim();
+        if (string.IsNullOrEmpty(motivo) || motivo.Length > 200)
+            throw new ReglaException("MOTIVO_REQUERIDO", "Escribe el motivo (hasta 200 caracteres).");
+        await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.Database.SqlQuery<Guid>($"""
+                SELECT c.id AS "Value" FROM comparendos.comparendo c
+                JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
+                WHERE c.id = {id} FOR UPDATE OF c, d
+                """).ToListAsync(ct).ConfigureAwait(false);
+            var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+            var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id && d.TenantId == c.TenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
+            await anular(c, dp, motivo).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }).ConfigureAwait(false);

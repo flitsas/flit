@@ -487,6 +487,11 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
 
         // Con la respuesta registrada con su archivo, ya no se puede desasociar.
         (await a.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/correos-organismo/{correoId}/desasociar", null, Ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // HU #15207: si el administrador anula esa respuesta, el archivo ya no está en uso y el correo se puede desasociar.
+        var admin = api.Cliente(new UsuarioDePrueba(a.Empresa, [Permisos.DpAnular]));
+        (await admin.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/dp/anular-respuesta", new { motivo = "Correo de otro comparendo" }, Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await a.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/correos-organismo/{correoId}/desasociar", null, Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]
