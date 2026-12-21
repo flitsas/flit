@@ -11,8 +11,8 @@ vi.mock("@/lib/api/client", () => ({ apiFetch: (...args: unknown[]) => apiFetch(
 
 const RUTA = "/api/v1/admin/plataforma/dr-flit/productos";
 
-type Item = { producto: string; uiEnabled: boolean; rowVersion: number; updatedAt: string | null; updatedBy: string | null };
-const item = (producto: string, uiEnabled: boolean, rowVersion: number): Item => ({
+type Item = { producto: string; uiEnabled: boolean; rowVersion: number | null; updatedAt: string | null; updatedBy: string | null };
+const item = (producto: string, uiEnabled: boolean, rowVersion: number | null): Item => ({
   producto,
   uiEnabled,
   rowVersion,
@@ -21,8 +21,8 @@ const item = (producto: string, uiEnabled: boolean, rowVersion: number): Item =>
 });
 
 /** Responde GET con la lista y cada PUT con lo que diga `put`. */
-function servidor(lista: () => Item[], put: (producto: string, body: { uiEnabled: boolean; rowVersion: number }) => Item | Error) {
-  apiFetch.mockImplementation(async (path: string, init?: { method?: string; body?: { uiEnabled: boolean; rowVersion: number } }) => {
+function servidor(lista: () => Item[], put: (producto: string, body: { uiEnabled: boolean; rowVersion: number | null }) => Item | Error) {
+  apiFetch.mockImplementation(async (path: string, init?: { method?: string; body?: { uiEnabled: boolean; rowVersion: number | null } }) => {
     if (path === RUTA && (!init?.method || init.method === "GET")) return lista();
     if (init?.method === "PUT" && path.startsWith(`${RUTA}/`)) {
       const r = put(decodeURIComponent(path.slice(RUTA.length + 1)), init.body!);
@@ -63,7 +63,7 @@ describe("DrFlitVisibilidadPanel — un interruptor por producto (HU #14925)", (
   it("al cambiar un producto hace PUT …/productos/{producto} con su rowVersion y solo cambia esa fila", async () => {
     servidor(
       () => [item("tramites", true, 2), item("comparendos", false, 7)],
-      (producto, body) => item(producto, body.uiEnabled, body.rowVersion + 1),
+      (producto, body) => item(producto, body.uiEnabled, (body.rowVersion ?? 0) + 1),
     );
     render(<DrFlitVisibilidadPanel />);
     await waitFor(() => screen.getByTestId("dr-flit-settings-ready"));
@@ -89,7 +89,7 @@ describe("DrFlitVisibilidadPanel — un interruptor por producto (HU #14925)", (
       },
       (producto, body) => {
         putN += 1;
-        return putN === 1 ? new ApiError(409, "conflicto") : item(producto, body.uiEnabled, body.rowVersion + 1);
+        return putN === 1 ? new ApiError(409, "conflicto") : item(producto, body.uiEnabled, (body.rowVersion ?? 0) + 1);
       },
     );
     render(<DrFlitVisibilidadPanel />);
@@ -106,6 +106,27 @@ describe("DrFlitVisibilidadPanel — un interruptor por producto (HU #14925)", (
     const puts = apiFetch.mock.calls.filter(([, init]) => init?.method === "PUT");
     expect(puts[1][1].body).toEqual({ uiEnabled: false, rowVersion: 9 });
     await waitFor(() => expect(within(fila).queryByText("No se pudo guardar Flotas")).toBeNull());
+  });
+
+  it("un producto sin fila llega apagado con rowVersion null, se marca «Sin configurar» y el PUT con null la crea", async () => {
+    servidor(
+      () => [item("tramites", true, 4), item("iruc", false, null)],
+      (producto, body) => item(producto, body.uiEnabled, 1),
+    );
+    render(<DrFlitVisibilidadPanel />);
+    await waitFor(() => screen.getByTestId("dr-flit-settings-ready"));
+
+    const fila = screen.getByTestId("dr-flit-producto-iruc");
+    expect(within(fila).getByText(/Sin configurar/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("dr-flit-producto-tramites")).queryByText(/Sin configurar/)).toBeNull();
+    expect(interruptor("IRUC")).toHaveAttribute("aria-checked", "false");
+
+    await userEvent.click(interruptor("IRUC"));
+    await waitFor(() => expect(interruptor("IRUC")).toHaveAttribute("aria-checked", "true"));
+    const puts = apiFetch.mock.calls.filter(([, init]) => init?.method === "PUT");
+    expect(puts[0][0]).toBe(`${RUTA}/iruc`);
+    expect(puts[0][1].body).toEqual({ uiEnabled: true, rowVersion: null });
+    expect(within(fila).queryByText(/Sin configurar/)).toBeNull();
   });
 
   it("un PUT con otro error (500) deja el interruptor como estaba, avisa en la fila y no vuelve a pedir la lista", async () => {

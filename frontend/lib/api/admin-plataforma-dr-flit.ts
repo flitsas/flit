@@ -14,7 +14,8 @@ export type DrFlitProducto = "tramites" | "comparendos" | "diagnostico" | "flota
 export type DrFlitProductoSettings = {
   producto: string;
   uiEnabled: boolean;
-  rowVersion: number;
+  /** null: el producto aún no tiene fila (apagado); el PUT con null la crea. */
+  rowVersion: number | null;
   updatedAt: string | null;
   updatedBy: string | null;
 };
@@ -38,7 +39,7 @@ export function getDrFlitProductos(signal?: AbortSignal) {
 
 export function putDrFlitProducto(
   producto: string,
-  body: { uiEnabled: boolean; rowVersion: number },
+  body: { uiEnabled: boolean; rowVersion: number | null },
   signal?: AbortSignal,
 ) {
   return apiFetch<DrFlitProductoSettings>(`${RUTA_PRODUCTOS}/${encodeURIComponent(producto)}`, {

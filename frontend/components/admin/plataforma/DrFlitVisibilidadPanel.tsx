@@ -30,7 +30,7 @@ function ordenar(items: DrFlitProductoSettings[]): DrFlitProductoSettings[] {
 
 /**
  * HU #14772 y #14925 (Épica #14791) — SuperAdmin: un interruptor de DR. FLIT por producto de la suite. Cada fila guarda
- * sola (`PUT …/productos/{producto}` con su `rowVersion`): mientras una guarda, las demás siguen usables, y un 409
+ * sola (`PUT …/productos/{producto}` con su `rowVersion`; null si el producto aún no tiene fila y el PUT la crea): mientras una guarda, las demás siguen usables, y un 409
  * refresca solo esa fila con el valor actual del servidor.
  */
 export function DrFlitVisibilidadPanel() {
@@ -144,6 +144,7 @@ export function DrFlitVisibilidadPanel() {
                   <p className="text-sm font-semibold text-foreground">{nombre}</p>
                   <p className="text-[11px] text-muted-foreground">
                     {item.uiEnabled ? "Activo" : "Apagado"}
+                    {item.rowVersion === null ? " · Sin configurar" : ""}
                     {item.updatedAt ? ` · Último cambio: ${new Date(item.updatedAt).toLocaleString("es-CO")}` : ""}
                   </p>
                 </div>
