@@ -41,6 +41,17 @@ internal static class ConsultasEndpoints
             return ResponderConsulta(await h.EjecutarAsync(quien, servicio, solicitud, ct).ConfigureAwait(false));
         }).WithName("ConsultarServicioIrucExterna");
 
+        // HU #15160 — PDF del resumen que la pantalla ya muestra. No consulta al proveedor, no descuenta cupo, no escribe en
+        // IrucDb ni en disco, y no registra el contenido en logs (Habeas Data). Tope de cuerpo: 256 KB.
+        grupo.MapPost("/consultas/resumen-pdf", (ResumenPdfSolicitud? cuerpo) =>
+        {
+            var error = ResumenPdfGenerador.Validar(cuerpo);
+            if (error is not null)
+                return Results.BadRequest(new { codigo = "resumen_invalido", mensaje = error });
+            return Results.File(ResumenPdfGenerador.Generar(cuerpo!), "application/pdf");
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ResumenPdfGenerador.MaxBytesCuerpo))
+          .WithName("ResumenPdfConsultaIruc");
+
         grupo.MapGet("/consultas/historial", async (HttpContext http, HistorialHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta,
             string? servicio, string? resultado, int? pagina, int? tamano, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, servicio, resultado, pagina ?? 1, tamano ?? 20, ct).ConfigureAwait(false)))

@@ -1,4 +1,4 @@
-import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ServicioHabilitado } from "./tipos";
+import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ResumenPdf, ServicioHabilitado } from "./tipos";
 
 /**
  * Acceso a datos de la consulta rápida y el historial. Hoy lo implementa `muestra.ts` (en memoria); cuando core-iruc
@@ -12,6 +12,8 @@ export interface ConsultaRepositorio {
   cupo(): Promise<Cupo>;
   consultar(servicioId: string, dato: string): Promise<RespuestaConsulta>;
   historial(filtros?: FiltrosHistorial): Promise<RegistroHistorial[]>;
+  /** PDF del resumen que se ve en pantalla. No consulta al proveedor, no cobra y no toca el cupo ni el historial. */
+  resumenPdf(resumen: ResumenPdf): Promise<Blob>;
   /** Dato consultado y respuesta del proveedor de una consulta del historial. */
   detalle(id: string): Promise<DetalleConsulta>;
 }

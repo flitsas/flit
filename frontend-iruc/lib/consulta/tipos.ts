@@ -59,3 +59,11 @@ export type RespuestaConsulta =
   | { estado: "cupo-agotado"; cupo: Cupo }
   /** El proveedor falló: el cupo reservado se devolvió. */
   | { estado: "fallo-proveedor"; cupo: Cupo };
+
+/** Lo que se imprime en el PDF del resumen: lo mismo que se ve en pantalla, sin volver a consultar al proveedor. */
+export interface ResumenPdf {
+  servicio: string;
+  /** Fecha ya formateada (DD/MM/YYYY HH:mm). */
+  fecha: string;
+  filas: { etiqueta: string; valor: string }[];
+}
