@@ -284,6 +284,7 @@ export function useDrFlitChat(options: UseDrFlitChatOptions) {
             supportDraft: ok.intent === "soporte" ? newSupportDraft() : null,
             capabilities,
             manual: manualRef.current,
+            hasManual,
             hasGestion,
           }),
         );

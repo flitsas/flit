@@ -60,7 +60,10 @@ export interface DrFlitIdentity {
 export interface DrFlitHttpClientOptions {
   /** Prefijo hasta `/api/v1`, sin barra final. En las apps de la suite suele ser "/api/v1". */
   baseUrl: string;
-  /** Cabeceras extra por petición (p. ej. `X-Tenant-Id` del SuperAdmin en Trámites). */
+  /**
+   * Cabeceras extra por petición (p. ej. `X-Tenant-Id` del SuperAdmin en Trámites). El cliente se crea una vez por
+   * `baseUrl`; esta función se lee en CADA petición, así que puede devolver valores que cambian (token, tenant).
+   */
   headers?: () => Record<string, string>;
 }
 

@@ -576,6 +576,11 @@ export function buildChatHistory(state: DrFlitChatState): DrFlitChatTurn[] {
 }
 
 /** Tarjeta del manual a partir de una cita del LLM; del manual cargado salen la audiencia y el resumen. */
+/** Enlace al manual de una app (`/manual` o `/manual/...`). */
+function isManualHref(href: string): boolean {
+  return href === "/manual" || href.startsWith("/manual/") || href.startsWith("/manual?");
+}
+
 export function citationToHelpResult(citation: DrFlitCitation, manual?: DrFlitManualRuntime | null): DrFlitHelpResult {
   const article = manual?.getBySlug(citation.slug);
   if (article) return article;
@@ -624,8 +629,11 @@ export function applyChatSuccess(
     };
   }
 
-  const helpResults =
-    response.intent === "duda" ? response.citations.map((c) => citationToHelpResult(c, options.manual)) : [];
+  // AC4 #14926 — sin manual en esta app, una cita a `/manual/...` llevaría a una página que no existe: se
+  // descarta y, en su lugar, quedan a la vista los canales y «Generar un caso de soporte».
+  const citations = response.intent === "duda" ? response.citations : [];
+  const usable = options.hasManual === false ? citations.filter((c) => !isManualHref(c.href)) : citations;
+  const helpResults = usable.map((c) => citationToHelpResult(c, options.manual));
   return {
     ...withReply,
     ...clearActionState(),
@@ -633,7 +641,7 @@ export function applyChatSuccess(
     session: "ayuda",
     queryValue: state.queryValue,
     showSessionMenu: false,
-    showSupportInfo: false,
+    showSupportInfo: usable.length < citations.length,
     showBackToSearch: true,
     helpResults: helpResults.length > 0 ? helpResults : null,
   };
