@@ -10,8 +10,9 @@
 --    DO NOTHING: correrlo dos veces no pisa lo que el SuperAdmin ya cambió.
 -- 2. dr_flit.support_cases.product_code: producto desde el que se radicó el caso (del token, nunca del body).
 --    NOT NULL DEFAULT 'tramites': en PostgreSQL 11+ un DEFAULT constante es solo catálogo (no reescribe la tabla
---    ni dispara tr_support_cases_audit), y los casos anteriores eran todos de Trámites. El CHECK va NOT VALID y
---    se valida aparte.
+--    ni dispara tr_support_cases_audit), y los casos anteriores eran todos de Trámites. El CHECK se agrega NOT VALID
+--    y se valida justo después, en la MISMA transacción de la migración (EF no la parte): no ahorra bloqueo; se
+--    mantiene por convención (DDL 172). La tabla es chica.
 -- IDEMPOTENTE: se puede correr más de una vez.
 -- =============================================================================
 

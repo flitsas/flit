@@ -139,7 +139,8 @@ public static class DrFlitEndpoints
         var result = await assistant
             .AskAsync(
                 new DrFlitChatRequest(
-                    tenantId, userId, body.Message!.Trim(), history, ResolveManualProfile(httpContext.User)),
+                    tenantId, userId, body.Message!.Trim(), history, ResolveManualProfile(httpContext.User),
+                    DrFlitCallerProduct.Current(httpContext)),
                 cancellationToken)
             .ConfigureAwait(false);
 

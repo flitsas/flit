@@ -55,7 +55,7 @@ public sealed class DrFlitEndpointsTests
         _model.CompleteAsync(default!, default!, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(new DrFlitModelCallResult(status, text));
 
-    private static DefaultHttpContext Context(bool superAdmin = false, Guid? tokenTenant = null)
+    private static DefaultHttpContext Context(bool superAdmin = false, Guid? tokenTenant = null, string product = "tramites")
     {
         var claims = new List<Claim> { new("sub", User.ToString()) };
         if (superAdmin)
@@ -75,6 +75,8 @@ public sealed class DrFlitEndpointsTests
             RequestServices = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider(),
         };
         ctx.Response.Body = new MemoryStream();
+        // Lo que deja DrFlitProductFilter en el pipeline real: el delegate se invoca aquí sin filtro.
+        ctx.Items[DrFlitCallerProduct.ItemKey] = product;
         return ctx;
     }
 
@@ -318,6 +320,48 @@ public sealed class DrFlitEndpointsTests
         usage.GetProperty("messagesUsedToday").GetInt32().Should().Be(usage.GetProperty("dailyLimit").GetInt32());
         body.GetProperty("reply").GetString().Should().Be(DrFlitAssistant.RateLimitedReply);
         await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    // ── Épica #14791 (HU #14926 AC4) — el manual de Trámites solo en Trámites ─────────────
+
+    [Fact]
+    public async Task Epica14791_EnComparendos_OrientacionGeneral_SinManualNiCitasNiModeloNiCupo()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok,
+            """{"intent":"duda","reply":"Abre el wizard.","citedSlugs":["1-gestor/2-crear-tramite"]}""");
+
+        var (status, body) = await Post(Ask(), ctx: Context(product: "comparendos"));
+
+        status.Should().Be(StatusCodes.Status200OK);
+        body.GetProperty("status").GetString().Should().Be("ok");
+        body.GetProperty("intent").GetString().Should().Be("no_claro");
+        body.GetProperty("reply").GetString().Should().Be(DrFlitAssistant.GeneralOrientationReply);
+        body.GetProperty("citations").GetArrayLength().Should().Be(0);
+        _catalog.DidNotReceive().GetCatalog();
+        await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+        await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Epica14791_EnTramites_SigueConElManualYSusCitas()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok,
+            """{"intent":"duda","reply":"Abre el wizard.","citedSlugs":["1-gestor/2-crear-tramite"]}""");
+
+        var (_, body) = await Post(Ask(), ctx: Context(product: "tramites"));
+
+        body.GetProperty("intent").GetString().Should().Be("duda");
+        body.GetProperty("citations").EnumerateArray().Select(c => c.GetProperty("href").GetString())
+            .Should().Equal("/manual/1-gestor/2-crear-tramite");
+    }
+
+    /// <summary>Revisión de REX — una ruta sin el filtro del producto no queda tratada como Trámites: falla.</summary>
+    [Fact]
+    public void Epica14791_SinFiltroDelProducto_ElProductoActualLanza()
+    {
+        var act = () => DrFlitCallerProduct.Current(new DefaultHttpContext());
+
+        act.Should().Throw<InvalidOperationException>();
     }
 
     // ── Tenant del cupo ─────────────────────────────────────────────────────────────────

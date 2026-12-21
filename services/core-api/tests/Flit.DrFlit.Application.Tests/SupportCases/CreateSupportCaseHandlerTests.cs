@@ -112,6 +112,20 @@ public sealed class CreateSupportCaseHandlerTests
         record.ProductCode.Should().Be("tramites");
     }
 
+    /// <summary>Revisión de REX — la razón social es solo informativa: si su lectura falla, el caso se radica igual.</summary>
+    [Fact]
+    public async Task Epica14791_SiFallaLaRazonSocial_ElCasoSeRadicaSinEseDato()
+    {
+        _repository.GetCompanyNameAsync(Tenant, TestContext.Current.CancellationToken)
+            .Returns<Task<string?>>(_ => throw new InvalidOperationException("BD no disponible"));
+
+        var result = await Handle(Command());
+
+        result.Outcome.Should().Be(CreateSupportCaseOutcome.Created);
+        _sentTicket!.AccountCompany.Should().BeNull();
+        await _repository.ReceivedWithAnyArgs(1).InsertPendingAsync(default!, TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Épica #14791 (HU #14923 AC6) — el caso lleva el producto del token y la compañía de la cuenta (servidor).</summary>
     [Fact]
     public async Task Epica14791_CasoDesdeComparendos_LlevaProductoYCompaniaDeLaCuenta()
