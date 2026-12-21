@@ -23,3 +23,14 @@ export async function accesoIntegracion(): Promise<AccesoIntegracion | null> {
   if (!esAdminIruc || !usuario.tenant.id) return null;
   return { superAdmin: false, companiaId: usuario.tenant.id, companiaNombre: usuario.tenant.name };
 }
+
+/**
+ * Quién ve precios, recargas y consumo por usuario en Reportes: el Super Admin y el administrador de la compañía
+ * (rol `admin_iruc`). El usuario común no. Decisión de la épica de «gasto, cupo y recargas».
+ */
+export async function accesoReportes(): Promise<{ superAdmin: boolean; verDinero: boolean }> {
+  const usuario = await getSession(IRUC_PRODUCT);
+  const superAdmin = Boolean(usuario?.isSuperAdmin);
+  const adminCompania = Boolean(usuario?.roles.some((r) => r.code === "admin_iruc"));
+  return { superAdmin, verDinero: superAdmin || adminCompania };
+}

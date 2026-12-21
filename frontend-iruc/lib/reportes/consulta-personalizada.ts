@@ -6,7 +6,7 @@ import { apiFetch } from "../api";
 import { rangoDePeriodoRapido } from "../exportar/descarga";
 
 /** Lista cerrada de campos, en el orden en que los devuelve el servidor. */
-export const CAMPOS = ["fecha", "servicio", "resultado", "quienConsulto", "placa", "compania"] as const;
+export const CAMPOS = ["fecha", "servicio", "resultado", "quienConsulto", "placa", "desde", "valorCobrado", "compania"] as const;
 export type Campo = (typeof CAMPOS)[number];
 
 export const TEXTO_CAMPO: Record<Campo, string> = {
@@ -15,8 +15,18 @@ export const TEXTO_CAMPO: Record<Campo, string> = {
   resultado: "Resultado",
   quienConsulto: "Quién consultó",
   placa: "Placa",
+  desde: "Desde",
+  valorCobrado: "Valor cobrado",
   compania: "Compañía",
 };
+
+/** Campos que solo se ofrecen (y se piden) a quien ve dinero: el servidor no los entrega a nadie más. */
+export const CAMPOS_DE_DINERO: readonly Campo[] = ["valorCobrado"];
+
+/** Campos que ofrece la pantalla según quién la usa: la compañía solo para el Super Admin, el dinero solo para quien lo ve. */
+export function camposDisponibles(superAdmin: boolean, verDinero: boolean): Campo[] {
+  return CAMPOS.filter((c) => (superAdmin || c !== "compania") && (verDinero || !CAMPOS_DE_DINERO.includes(c)));
+}
 
 export type Periodo = "hoy" | "7dias" | "30dias" | "todo" | "propio";
 export type Resultado = "Exitosa" | "Fallida";
@@ -41,6 +51,10 @@ export interface FilaPersonalizada {
   resultado?: Resultado | null;
   quienConsulto?: string | null;
   placa?: string | null;
+  /** Origen legible de la consulta («Portal web», «Integración API»). */
+  desde?: string | null;
+  /** Pesos cobrados (0 si falló). Ausente o null si quien consulta no ve dinero. */
+  valorCobrado?: number | null;
   compania?: string | null;
 }
 
@@ -56,6 +70,8 @@ export interface RespuestaPersonalizada {
   pagina: number;
   tamano: number;
   filas: FilaPersonalizada[];
+  /** Pesos cobrados sobre TODO el filtro (no solo la página). null o ausente si no se ve dinero. */
+  totalCobrado?: number | null;
 }
 
 export interface ConsultaPersonalizadaRepositorio {

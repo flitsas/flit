@@ -68,6 +68,7 @@ public static class Program
         builder.Services.AddScoped<PreciosPactadosHandler>();
         builder.Services.AddScoped<IHabilitacionesRepositorio, HabilitacionesRepositorio>();
         builder.Services.AddScoped<HabilitacionesHandler>();
+        builder.Services.AddScoped<MiCupoHandler>();
         builder.Services.AddScoped<ICredencialesClienteRepositorio, CredencialesClienteRepositorio>();
         builder.Services.AddScoped<CredencialesClienteHandler>();
         builder.Services.AddScoped<IAvisosRepositorio, AvisosRepositorio>();

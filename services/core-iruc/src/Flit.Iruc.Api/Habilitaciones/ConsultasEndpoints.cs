@@ -65,12 +65,23 @@ internal static class ConsultasEndpoints
             PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
             .WithName("ReporteConsumoIruc");
 
+        // Solo quien ve dinero (Super Admin o administrador de la compañía): 403 con el motivo en lenguaje normal para los demás.
+        grupo.MapGet("/reportes/por-usuario", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.PorUsuarioAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ReportePorUsuarioIruc");
+
         grupo.MapPost("/reportes/consulta-personalizada", async (SolicitudConsultaPersonalizada solicitud, HttpContext http, ConsultaPersonalizadaHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.EjecutarAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false)))
             .WithName("ConsultaPersonalizadaIruc");
 
         MapMisConsultas(grupo);
     }
+
+    /// <summary>Como <see cref="PreciosEndpoints.Resultado{T}"/>, pero el 403 lleva el mensaje del motivo (para mostrarlo tal cual).</summary>
+    internal static IResult ResultadoConMensaje<T>(ResultadoOperacion<T> r) =>
+        r.Estado == EstadoOperacion.Prohibido
+            ? Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Sin acceso a esos datos.", detail: r.Errores.Values.SelectMany(v => v).FirstOrDefault())
+            : PreciosEndpoints.Resultado(r);
 
     /// <summary>«Mis consultas» (HU #15165): las del sistema y las propias del usuario.</summary>
     private static void MapMisConsultas(RouteGroupBuilder grupo)

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { Button } from "@flit/ui/Button";
+import { InlineAlert } from "@flit/ui/InlineAlert";
+import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { sufijoFecha, type ColumnaCsv } from "@/lib/exportar/csv";
 import { descargarArchivo } from "@/lib/exportar/descarga";
@@ -16,7 +18,16 @@ import { sumarTotales, porcentaje } from "@/lib/reportes/calculos";
 import { reportes as reportesPorDefecto } from "@/lib/reportes/api";
 import type { ReportesRepositorio } from "@/lib/reportes/repositorio";
 import type { AlcanceReporte, FilaCompania, FilaServicio, ResumenReporte, TotalesFila } from "@/lib/reportes/tipos";
+import { habilitaciones as habilitacionesPorDefecto, type HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
+import type { MiCupoRepositorio } from "@/lib/habilitaciones/mi-cupo";
+import { ApiError } from "@/lib/api";
+import { OPCIONES_PERIODO_RESUMEN, errorDeRango, rangoDePeriodoResumen, textoDeRango, type PeriodoResumen } from "@/lib/reportes/periodo";
+import { visibilidadDe } from "@/lib/reportes/visibilidad";
+import type { RangoReporte } from "@/lib/reportes/tipos";
+import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { BarList } from "./BarList";
+import { MiCupo } from "./MiCupo";
+import { PorUsuario } from "./PorUsuario";
 import { ConsultaPersonalizada } from "./ConsultaPersonalizada";
 import { PanelEnVivo } from "./PanelEnVivo";
 import { ReporteDetallado } from "./ReporteDetallado";
@@ -29,6 +40,45 @@ const PESTANAS = [
   { id: "detallado", label: "Reporte detallado" },
   { id: "personalizada", label: "Consulta personalizada" },
 ];
+const PESTANA_MI_CUPO = { id: "cupo", label: "Mi cupo" };
+
+/** Selección del periodo tal como se edita; solo se aplica al pulsar «Buscar». */
+interface PeriodoElegido {
+  periodo: PeriodoResumen;
+  desde: string;
+  hasta: string;
+  tenantId: string;
+}
+const PERIODO_INICIAL: PeriodoElegido = { periodo: "30dias", ...rangoDePeriodoResumen("30dias"), tenantId: "" };
+/** El servidor entrega los últimos 30 días cuando no se le piden fechas: ese es el periodo «de fábrica». */
+const esPeriodoDeFabrica = (p: PeriodoElegido) => p.periodo === "30dias";
+
+const SLUG_PERIODO: Record<PeriodoResumen, string> = {
+  "7dias": "ultimos-7-dias",
+  "30dias": "ultimos-30-dias",
+  "90dias": "ultimos-90-dias",
+  esteMes: "este-mes",
+  mesPasado: "mes-pasado",
+  propio: "periodo-propio",
+};
+const slugDe = (p: PeriodoElegido) => (p.periodo === "propio" && p.desde && p.hasta ? `${p.desde}-a-${p.hasta}` : SLUG_PERIODO[p.periodo]);
+
+/** Rótulo del periodo aplicado: el de siempre, o el elegido con sus fechas. */
+function rotuloPeriodo(p: PeriodoElegido): string {
+  if (esPeriodoDeFabrica(p)) return PERIODO_REPORTE;
+  const nombre = OPCIONES_PERIODO_RESUMEN.find((o) => o.value === p.periodo)?.label ?? "";
+  const rango = textoDeRango(p.desde, p.hasta);
+  return p.periodo === "propio" ? rango || "Periodo personalizado" : `${nombre} · ${rango}`;
+}
+
+/** Mensaje del servidor para un filtro mal escrito (p. ej. rango de más de 366 días); si no hay, el genérico. */
+function mensajeDeError(e: unknown): string {
+  if (e instanceof ApiError && e.status === 400) {
+    const campo = Object.values(e.errores ?? {})[0]?.[0];
+    return campo ?? e.detalle ?? (e.message && !/^Error \d+$/.test(e.message) ? e.message : "No se pudo cargar el reporte.");
+  }
+  return "No se pudo cargar el reporte.";
+}
 
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 const TITULO = "text-base font-bold text-[color:var(--di-text-primary)]";
@@ -102,26 +152,73 @@ export function ReportesIruc({
   repo = reportesPorDefecto,
   intervaloVivoMs,
   alcance = "todas",
+  verDinero: verDineroProp,
+  cupoRepo,
+  empresas = habilitacionesPorDefecto,
 }: {
   repo?: ReportesRepositorio;
   intervaloVivoMs?: number;
   alcance?: AlcanceReporte;
+  /** Precios, recargas y consumo por usuario: Super Admin y administrador de la compañía. Por defecto, el Super Admin. */
+  verDinero?: boolean;
+  cupoRepo?: MiCupoRepositorio;
+  empresas?: Pick<HabilitacionesRepositorio, "clientes">;
 }) {
+  const { superAdmin, verDinero, verMiCupo } = visibilidadDe(alcance, verDineroProp);
   const [pestana, setPestana] = useState("resumen");
-  const [datos, setDatos] = useState<{ clave: string; resumen: ResumenReporte | null } | null>(null);
+  const [datos, setDatos] = useState<{ clave: string; resumen: ResumenReporte | null; error: string } | null>(null);
   const [intento, setIntento] = useState(0);
-  const clave = `${alcance}|${intento}`;
+  const [borrador, setBorrador] = useState<PeriodoElegido>(PERIODO_INICIAL);
+  const [aplicado, setAplicado] = useState<PeriodoElegido>(PERIODO_INICIAL);
+  const [companias, setCompanias] = useState<{ value: string; label: string }[]>([]);
+  const idPeriodo = useId();
+  const clave = `${alcance}|${JSON.stringify(aplicado)}|${intento}`;
+  // Sin fechas el servidor entrega los últimos 30 días; con otro periodo se piden las elegidas.
+  const rango = useMemo<RangoReporte>(
+    () => ({
+      ...(esPeriodoDeFabrica(aplicado) ? {} : { desde: aplicado.desde || undefined, hasta: aplicado.hasta || undefined }),
+      ...(superAdmin && aplicado.tenantId ? { tenantId: aplicado.tenantId } : {}),
+    }),
+    [aplicado, superAdmin],
+  );
+  const errorBorrador = borrador.periodo === "propio" ? errorDeRango(borrador.desde, borrador.hasta) : "";
 
   useEffect(() => {
     let vigente = true;
     repo
-      .resumen(alcance)
-      .then((r) => vigente && setDatos({ clave, resumen: r }))
-      .catch(() => vigente && setDatos({ clave, resumen: null }));
+      .resumen(alcance, rango)
+      .then((r) => vigente && setDatos({ clave, resumen: r, error: "" }))
+      .catch((e: unknown) => vigente && setDatos({ clave, resumen: null, error: mensajeDeError(e) }));
     return () => {
       vigente = false;
     };
-  }, [repo, alcance, clave]);
+  }, [repo, alcance, rango, clave]);
+
+  useEffect(() => {
+    if (!superAdmin) return;
+    let vigente = true;
+    empresas
+      .clientes()
+      .then((c) => vigente && setCompanias(c.map((x) => ({ value: x.id, label: x.nombre }))))
+      .catch(() => undefined);
+    return () => {
+      vigente = false;
+    };
+  }, [empresas, superAdmin]);
+
+  const elegirPeriodo = (periodo: PeriodoResumen) =>
+    setBorrador((b) => (periodo === "propio" ? { ...b, periodo } : { ...b, periodo, ...rangoDePeriodoResumen(periodo) }));
+  const buscar = () => {
+    if (!errorBorrador) {
+      setAplicado({ ...borrador });
+      setIntento((n) => n + 1);
+    }
+  };
+  const limpiar = () => {
+    setBorrador(PERIODO_INICIAL);
+    setAplicado(PERIODO_INICIAL);
+    setIntento((n) => n + 1);
+  };
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), []);
   // Al entrar a Resumen o Por compañía se piden los datos otra vez: pudo haber consultas desde la última lectura.
@@ -131,6 +228,7 @@ export function ReportesIruc({
   };
   const actual = datos?.clave === clave ? datos : null;
   const resumen = actual?.resumen ?? null;
+  const rotulo = rotuloPeriodo(aplicado);
   const status: UiStatus = !actual ? "loading" : resumen === null ? "error" : "ready";
   const vacio = resumen !== null && resumen.companias.length === 0 && resumen.servicios.length === 0;
 
@@ -147,16 +245,17 @@ export function ReportesIruc({
   const colCompanias = useColumnasVisibles("reportes-companias", clavesCompanias);
 
   const contenido = () => {
-    if (pestana === "detallado") return <ReporteDetallado superAdmin={alcance === "todas"} />;
-    if (pestana === "personalizada") return <ConsultaPersonalizada superAdmin={alcance === "todas"} />;
+    if (pestana === "detallado") return <ReporteDetallado superAdmin={superAdmin} verDinero={verDinero} />;
+    if (pestana === "personalizada") return <ConsultaPersonalizada superAdmin={superAdmin} verDinero={verDinero} />;
+    if (pestana === "cupo" && verMiCupo) return <MiCupo repo={cupoRepo} />;
     if (pestana === "vivo") return <PanelEnVivo repo={repo} alcance={alcance} intervaloMs={intervaloVivoMs} />;
-    return (
-      <UiStateBoundary status={status} errorMessage="No se pudo cargar el reporte." onRetry={reintentar}>
+    const cuerpo = (
+      <UiStateBoundary status={status} errorMessage={actual?.error || "No se pudo cargar el reporte."} onRetry={reintentar}>
         {vacio || resumen === null ? (
-          <EstadoVacio titulo="No hay consultas en los últimos 30 días" mensaje="Cuando las compañías hagan consultas, aquí verás cuántas se hicieron, cuánto se cobró y qué servicios se usan." />
+          <EstadoVacio titulo={esPeriodoDeFabrica(aplicado) ? "No hay consultas en los últimos 30 días" : "No hay consultas en el periodo elegido"} mensaje="Cuando las compañías hagan consultas, aquí verás cuántas se hicieron, cuánto se cobró y qué servicios se usan." />
         ) : pestana === "resumen" ? (
           <div className="flex flex-col gap-4">
-            <p className={PERIODO}>{PERIODO_REPORTE}</p>
+            <p className={PERIODO}>{rotulo}</p>
             <p className={AYUDA}>
               Cada consulta cuenta una vez, sea exitosa o fallida. El ingreso es lo que pagan las compañías
               {conMargen ? " y el margen es ese ingreso menos lo que cobra el proveedor." : "."}
@@ -192,18 +291,19 @@ export function ReportesIruc({
                 testId="barras-servicio"
               />
               <div className="flex justify-end">
-                <Button variant="secondary" onClick={() => descargarExcel("reporte-servicios-ultimos-30-dias", "Por servicio", columnasServicio(colServicios.visibles), resumen.servicios)}>
+                <Button variant="secondary" onClick={() => descargarExcel(`reporte-servicios-${slugDe(aplicado)}`, "Por servicio", columnasServicio(colServicios.visibles), resumen.servicios)}>
                   Descargar Excel
                 </Button>
               </div>
             </section>
+            {verDinero && (!superAdmin || aplicado.tenantId) ? <PorUsuario repo={repo} rango={rango} /> : null}
           </div>
         ) : (
           <section aria-labelledby="titulo-por-compania" className={PANEL}>
             <h2 id="titulo-por-compania" className={TITULO}>
               ¿Cuánto consume cada compañía?
             </h2>
-            <p className={PERIODO}>{PERIODO_REPORTE}</p>
+            <p className={PERIODO}>{rotulo}</p>
             <p className={AYUDA}>
               Cada barra es una compañía. El número muestra sus consultas y el porcentaje del total. Para ver el cupo que le queda, revisa Clientes habilitados.
             </p>
@@ -223,7 +323,7 @@ export function ReportesIruc({
             <div className="flex justify-end">
               <Button
                 variant="secondary"
-                onClick={() => descargarExcel("reporte-companias-ultimos-30-dias", "Por compañía", columnasCompania(colCompanias.visibles), resumen.companias)}
+                onClick={() => descargarExcel(`reporte-companias-${slugDe(aplicado)}`, "Por compañía", columnasCompania(colCompanias.visibles), resumen.companias)}
               >
                 Descargar Excel
               </Button>
@@ -231,6 +331,54 @@ export function ReportesIruc({
           </section>
         )}
       </UiStateBoundary>
+    );
+    if (pestana !== "resumen") return cuerpo;
+    return (
+      <div className="flex flex-col gap-4">
+        <form
+          aria-label="Periodo del resumen"
+          className="flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            buscar();
+          }}
+        >
+          <div className={`grid gap-3 sm:grid-cols-2 ${superAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+            {superAdmin ? (
+              <div className="flex flex-col gap-1">
+                <span className={WIZARD_LABEL}>Empresa</span>
+                <SearchableSelect label="Empresa" hideLabel options={companias} value={borrador.tenantId} defaultLabel="Todas las empresas" onChange={(v) => setBorrador((b) => ({ ...b, tenantId: v }))} />
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-1">
+              <span className={WIZARD_LABEL}>Periodo</span>
+              <SearchableSelect label="Periodo" hideLabel options={OPCIONES_PERIODO_RESUMEN} value={borrador.periodo} onChange={(v) => elegirPeriodo(v as PeriodoResumen)} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`${idPeriodo}-desde`} className={WIZARD_LABEL}>
+                Desde
+              </label>
+              <input id={`${idPeriodo}-desde`} type="date" className={WIZARD_INPUT} value={borrador.desde} max={borrador.hasta || undefined} onChange={(e) => setBorrador((b) => ({ ...b, periodo: "propio", desde: e.target.value }))} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`${idPeriodo}-hasta`} className={WIZARD_LABEL}>
+                Hasta
+              </label>
+              <input id={`${idPeriodo}-hasta`} type="date" className={WIZARD_INPUT} value={borrador.hasta} min={borrador.desde || undefined} onChange={(e) => setBorrador((b) => ({ ...b, periodo: "propio", hasta: e.target.value }))} />
+            </div>
+          </div>
+          {errorBorrador ? <InlineAlert tone="error">{errorBorrador}</InlineAlert> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={limpiar}>
+              Limpiar
+            </Button>
+            <Button type="submit" disabled={Boolean(errorBorrador)}>
+              Buscar
+            </Button>
+          </div>
+        </form>
+        {cuerpo}
+      </div>
     );
   };
 
@@ -245,7 +393,7 @@ export function ReportesIruc({
         icono="reportes"
       />
 
-      <ReportesTabBar tabs={PESTANAS} activeId={pestana} onChange={cambiarPestana} ariaLabel="Secciones del reporte" />
+      <ReportesTabBar tabs={verMiCupo ? [...PESTANAS, PESTANA_MI_CUPO] : PESTANAS} activeId={pestana} onChange={cambiarPestana} ariaLabel="Secciones del reporte" />
 
       {contenido()}
     </section>

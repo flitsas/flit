@@ -31,7 +31,8 @@ public sealed class HistorialHandler(IConsumosRepositorio consumos, ICifradorCre
 
         var codigo = string.IsNullOrWhiteSpace(servicio) ? null : ServicioCatalogo.NormalizarCodigo(servicio);
         var items = await consumos.HistorialAsync(tenant, new FiltroHistorial(desde?.ToUniversalTime(), hasta?.ToUniversalTime(), codigo, r, pagina, tamano), ct).ConfigureAwait(false);
-        return ResultadoOperacion<IReadOnlyList<ItemHistorial>>.Ok(items);
+        // Quien no ve dinero nunca recibe lo cobrado: el valor viaja nulo.
+        return ResultadoOperacion<IReadOnlyList<ItemHistorial>>.Ok(quien.VeDinero ? items : [.. items.Select(i => i with { PrecioCobrado = null })]);
     }
 
     /// <summary>Detalle de una consulta: el dato y la respuesta se descifran solo aquí. Cada usuario ve solo su compañía.</summary>
@@ -45,7 +46,7 @@ public sealed class HistorialHandler(IConsumosRepositorio consumos, ICifradorCre
         if (!permitido)
             return ResultadoOperacion<DetalleConsulta>.Falla(EstadoOperacion.Prohibido, "id", "No tiene acceso a esa consulta.");
         return ResultadoOperacion<DetalleConsulta>.Ok(new DetalleConsulta(
-            c.Id, c.OcurridoEn, c.ServicioCodigo, c.ServicioNombre, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, Descifrar(c)));
+            c.Id, c.OcurridoEn, c.ServicioCodigo, c.ServicioNombre, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, quien.VeDinero ? c.PrecioCobrado : null, Descifrar(c), c.Placa));
     }
 
     private ContenidoConsulta? Descifrar(ConsumoDetallado c)
@@ -65,9 +66,17 @@ public sealed class HistorialHandler(IConsumosRepositorio consumos, ICifradorCre
 
 public sealed record DetalleConsulta(
     Guid Id, DateTimeOffset OcurridoEn, string ServicioCodigo, string ServicioNombre, string Usuario, string NombreUsuario,
-    string Origen, string Resultado, decimal PrecioCobrado, ContenidoConsulta? Contenido);
+    string Origen, string Resultado, decimal? PrecioCobrado, ContenidoConsulta? Contenido, string? Placa = null)
+{
+    public string Desde => OrigenConsumo.Legible(Origen);
+}
 
-public sealed record TotalesReporte(int Consultas, int Exitosas, int Fallidas, decimal Ingreso, decimal? Costo, decimal? Margen);
+/// <summary><see cref="Ingreso"/> (el gasto del cliente) es nulo para quien no ve dinero.</summary>
+public sealed record TotalesReporte(int Consultas, int Exitosas, int Fallidas, decimal? Ingreso, decimal? Costo, decimal? Margen);
+
+public sealed record TotalesPorUsuario(int Consultas, int Exitosas, int Fallidas, decimal Gasto);
+
+public sealed record ReportePorUsuario(DateTimeOffset GeneradoEn, DateTimeOffset Desde, DateTimeOffset Hasta, IReadOnlyList<FilaPorUsuario> Filas, TotalesPorUsuario Totales);
 
 /// <summary>
 /// <c>GeneradoEn</c> permite a la pantalla decir "actualizado hace N segundos" (HU #14862). Costo y margen solo los ve el Super
@@ -92,18 +101,51 @@ public sealed class ReportesHandler(IConsumosRepositorio consumos, TimeProvider 
             return ResultadoOperacion<Reporte>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tiene acceso a esa compañía.");
 
         var ahora = reloj.GetUtcNow();
-        // Npgsql solo escribe instantes en UTC: el filtro llega con el desfase de Colombia (-05:00).
+        var (inicio, fin, error) = Rango(desde, hasta, ahora);
+        if (error is not null)
+            return ResultadoOperacion<Reporte>.Falla(EstadoOperacion.Invalido, "desde", error);
+
+        var filas = await consumos.ReporteAsync(tenant, inicio, fin, conMargen: quien.EsSuperAdmin, ct).ConfigureAwait(false);
+        // Sin rol de administrador no sale ningún valor en dinero, ni por fila ni en los totales.
+        var totales = new TotalesReporte(
+            filas.Sum(f => f.Consultas), filas.Sum(f => f.Exitosas), filas.Sum(f => f.Fallidas), quien.VeDinero ? filas.Sum(f => f.Ingreso ?? 0m) : null,
+            quien.EsSuperAdmin ? filas.Sum(f => f.Costo ?? 0m) : null, quien.EsSuperAdmin ? filas.Sum(f => f.Margen ?? 0m) : null);
+        IReadOnlyList<FilaReporte> visibles = quien.VeDinero ? filas : [.. filas.Select(f => f with { Ingreso = null, Costo = null, Margen = null })];
+        return ResultadoOperacion<Reporte>.Ok(new Reporte(ahora, inicio, fin, tenant is null, visibles, totales));
+    }
+
+    /// <summary>
+    /// Consumo por usuario en el rango (mismo alcance y mismo rango que el resumen). Solo para quien ve dinero: trae el gasto.
+    /// </summary>
+    public async Task<ResultadoOperacion<ReportePorUsuario>> PorUsuarioAsync(Alcance quien, Guid? tenantPedido, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(quien);
+        var (permitido, tenant) = quien.Resolver(tenantPedido);
+        if (!permitido)
+            return ResultadoOperacion<ReportePorUsuario>.Falla(EstadoOperacion.Prohibido, "tenantId", "No tienes acceso a esa compañía.");
+        if (!quien.VeDinero)
+            return ResultadoOperacion<ReportePorUsuario>.Falla(EstadoOperacion.Prohibido, "rol", "Solo el administrador de la compañía puede ver el consumo por usuario.");
+
+        var ahora = reloj.GetUtcNow();
+        var (inicio, fin, error) = Rango(desde, hasta, ahora);
+        if (error is not null)
+            return ResultadoOperacion<ReportePorUsuario>.Falla(EstadoOperacion.Invalido, "desde", error);
+
+        var filas = await consumos.PorUsuarioAsync(tenant, inicio, fin, ct).ConfigureAwait(false);
+        var totales = new TotalesPorUsuario(filas.Sum(f => f.Consultas), filas.Sum(f => f.Exitosas), filas.Sum(f => f.Fallidas), filas.Sum(f => f.Gasto));
+        return ResultadoOperacion<ReportePorUsuario>.Ok(new ReportePorUsuario(ahora, inicio, fin, filas, totales));
+    }
+
+    // Npgsql solo escribe instantes en UTC: el filtro llega con el desfase de Colombia (-05:00). Ambos extremos son inclusivos:
+    // para incluir el día final completo, quien llama envía su último instante (23:59:59.999-05:00).
+    private static (DateTimeOffset Inicio, DateTimeOffset Fin, string? Error) Rango(DateTimeOffset? desde, DateTimeOffset? hasta, DateTimeOffset ahora)
+    {
         var fin = (hasta ?? ahora).ToUniversalTime();
         var inicio = desde?.ToUniversalTime() ?? fin.AddDays(-DiasPorDefecto);
         if (inicio > fin)
-            return ResultadoOperacion<Reporte>.Falla(EstadoOperacion.Invalido, "desde", "La fecha inicial no puede ser posterior a la final.");
+            return (inicio, fin, "La fecha inicial no puede ser posterior a la final.");
         if ((fin - inicio).TotalDays > DiasMaximos)
-            return ResultadoOperacion<Reporte>.Falla(EstadoOperacion.Invalido, "desde", $"El rango máximo es de {DiasMaximos} días.");
-
-        var filas = await consumos.ReporteAsync(tenant, inicio, fin, conMargen: quien.EsSuperAdmin, ct).ConfigureAwait(false);
-        var totales = new TotalesReporte(
-            filas.Sum(f => f.Consultas), filas.Sum(f => f.Exitosas), filas.Sum(f => f.Fallidas), filas.Sum(f => f.Ingreso),
-            quien.EsSuperAdmin ? filas.Sum(f => f.Costo ?? 0m) : null, quien.EsSuperAdmin ? filas.Sum(f => f.Margen ?? 0m) : null);
-        return ResultadoOperacion<Reporte>.Ok(new Reporte(ahora, inicio, fin, tenant is null, filas, totales));
+            return (inicio, fin, $"El rango máximo es de {DiasMaximos} días.");
+        return (inicio, fin, null);
     }
 }

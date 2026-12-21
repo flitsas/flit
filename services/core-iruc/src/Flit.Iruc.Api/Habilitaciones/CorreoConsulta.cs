@@ -9,8 +9,10 @@ namespace Flit.Iruc.Api.Habilitaciones;
 /// <summary>
 /// Qué datos puede llevar el correo de una consulta: todas las compañías (solo si lo programó o envía un Super Admin sin elegir
 /// una) o exactamente una. Nunca se deduce de la consulta guardada, que no sabe quién es su dueño.
+/// <see cref="VeDinero"/>: si quien envía ve valores en dinero. Es nulo en el envío programado, que no guarda el rol de su dueño: ahí
+/// valen las columnas guardadas, y «Valor cobrado» solo se guarda para quien ve dinero.
 /// </summary>
-public sealed record AlcanceEnvio(bool Global, Guid? Empresa)
+public sealed record AlcanceEnvio(bool Global, Guid? Empresa, bool? VeDinero = null)
 {
     /// <summary>El alcance de quien está guardando o enviando, con la misma regla de la consulta personalizada.</summary>
     public static AlcanceEnvio De(Alcance quien, FiltrosConsulta filtros)
@@ -18,8 +20,8 @@ public sealed record AlcanceEnvio(bool Global, Guid? Empresa)
         ArgumentNullException.ThrowIfNull(quien);
         ArgumentNullException.ThrowIfNull(filtros);
         if (!quien.EsSuperAdmin)
-            return new AlcanceEnvio(false, quien.TenantId ?? throw new InvalidOperationException("El usuario no tiene compañía."));
-        return filtros.TenantId is { } t && t != Guid.Empty ? new AlcanceEnvio(false, t) : new AlcanceEnvio(true, null);
+            return new AlcanceEnvio(false, quien.TenantId ?? throw new InvalidOperationException("El usuario no tiene compañía."), quien.VeDinero);
+        return filtros.TenantId is { } t && t != Guid.Empty ? new AlcanceEnvio(false, t, true) : new AlcanceEnvio(true, null, true);
     }
 
     public static AlcanceEnvio De(ProgramacionConsulta p)
@@ -93,6 +95,8 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         [CamposConsulta.QuienConsulto] = "Quién consultó",
         [CamposConsulta.Placa] = "Placa",
         [CamposConsulta.Compania] = "Compañía",
+        [CamposConsulta.ValorCobrado] = "Valor cobrado",
+        [CamposConsulta.Desde] = "Desde",
     };
 
     public async Task<CorreoDeConsulta> ArmarAsync(
@@ -107,10 +111,15 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         var (criterio, _, _, _, error) = ReglasConsulta.Criterio(filtros, ahora);
         if (criterio is null || errorCampos is not null)
             throw new InvalidOperationException(error ?? errorCampos);
-        campos = CamposConsulta.Visibles(campos, alcance.EsDeSuperAdmin(consulta.TenantId, filtros));
+        campos = CamposConsulta.Visibles(campos, alcance.EsDeSuperAdmin(consulta.TenantId, filtros), alcance.VeDinero ?? true);
 
         var (total, filas) = await consumos
             .BuscarAsync(alcance.Resolver(filtros), criterio, 0, ProgramacionConsulta.TopeFilas, ct).ConfigureAwait(false);
+
+        // Suma de TODO el filtro (no solo las filas del correo), solo si el correo lleva la columna de dinero.
+        decimal? totalCobrado = campos.Contains(CamposConsulta.ValorCobrado)
+            ? await consumos.TotalCobradoAsync(alcance.Resolver(filtros), criterio, ct).ConfigureAwait(false)
+            : null;
 
         var valores = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -124,7 +133,7 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         var html = FlitEmailLayout.Documento(
             assets?.BaseUrl,
             FlitEmailLayout.Titulo(consulta.Nombre, antetituloHtml: "IRUC · Servicio de consultas"),
-            Cuerpo(cuerpo, valores, Tabla(campos, filas, total)) + FlitEmailLayout.Parrafo(
+            Cuerpo(cuerpo, valores, Tabla(campos, filas, total, totalCobrado)) + FlitEmailLayout.Parrafo(
                 "Este correo lo envía IRUC, el servicio de consultas de FLIT, porque un usuario pidió este envío. " +
                 "Si no esperabas este mensaje, escribe a soporte.",
                 centrado: false, margen: "16px 0 0"),
@@ -165,7 +174,7 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         return html.ToString();
     }
 
-    private static string Tabla(IReadOnlyList<string> campos, IReadOnlyList<FilaConsultaPersonalizada> filas, int total)
+    private static string Tabla(IReadOnlyList<string> campos, IReadOnlyList<FilaConsultaPersonalizada> filas, int total, decimal? totalCobrado)
     {
         if (filas.Count == 0)
             return FlitEmailLayout.Parrafo("La consulta no tiene filas.", centrado: false);
@@ -183,6 +192,8 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         }
 
         t.Append("</table>");
+        if (totalCobrado is { } cobrado)
+            t.Append(FlitEmailLayout.Parrafo(FlitEmailLayout.Enc($"Total cobrado: {Dinero(cobrado)}"), centrado: false));
         if (total > filas.Count)
         {
             t.Append(FlitEmailLayout.Parrafo(
@@ -199,8 +210,12 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         CamposConsulta.Resultado => f.Resultado.ToString(),
         CamposConsulta.QuienConsulto => f.NombreUsuario.Length > 0 ? f.NombreUsuario : f.Compania,
         CamposConsulta.Placa => f.Placa ?? string.Empty,
+        CamposConsulta.ValorCobrado => Dinero(f.ValorCobrado),
+        CamposConsulta.Desde => f.Desde,
         _ => f.Compania,
     };
+
+    private static string Dinero(decimal valor) => "$ " + valor.ToString("#,##0.##", CultureInfo.InvariantCulture).Replace(',', '\u0001').Replace('.', ',').Replace('\u0001', '.');
 
     private static string Fecha(DateTimeOffset instante) =>
         instante.ToOffset(ReglasConsulta.ZonaColombia).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);

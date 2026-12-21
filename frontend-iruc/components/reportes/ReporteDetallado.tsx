@@ -18,7 +18,7 @@ import { ACCESORES, COLUMNAS_FILTRO, etiquetaOrigen, quienConsulto } from "@/com
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { BuscadorTabla } from "./BuscadorTabla";
-import { formatearFechaHora, formatearNumero } from "@/lib/formato";
+import { formatearFechaHora, formatearNumero, formatearPesos } from "@/lib/formato";
 import { bogotaClock, buildXlsx, XLSX_MIME, type XlsxCell, type XlsxSheet } from "@/lib/exportar/xlsx";
 import { descargarArchivo, rangoDePeriodoRapido } from "@/lib/exportar/descarga";
 import { sufijoFecha } from "@/lib/exportar/csv";
@@ -50,14 +50,32 @@ const FILTROS_INICIALES: Filtros = { periodo: "todo", desde: "", hasta: "", serv
 const TONO: Record<ResultadoConsulta, StatusTone> = { Exitosa: "success", Fallida: "danger" };
 
 /** Una columna del Excel por cada columna de la tabla: lo que se ve es lo que se exporta. */
+const desdeDe = (r: RegistroHistorial) => r.desde || etiquetaOrigen(r.origen);
 const COLUMNAS_XLSX: Record<string, { header: string; width: number; valor: (r: RegistroHistorial) => XlsxCell }> = {
   fecha: { header: "Fecha", width: 18, valor: (r) => bogotaClock(r.fecha) },
   servicio: { header: "Servicio", width: 36, valor: (r) => r.servicio },
-  usuario: { header: "Quién consultó", width: 26, valor: (r) => quienConsulto(r) },
-  origen: { header: "Desde", width: 18, valor: (r) => etiquetaOrigen(r.origen) },
   resultado: { header: "Resultado", width: 12, valor: (r) => r.resultado },
+  usuario: { header: "Quién consultó", width: 26, valor: (r) => quienConsulto(r) },
+  placa: { header: "Placa", width: 12, valor: (r) => r.placa ?? "" },
+  origen: { header: "Desde", width: 18, valor: desdeDe },
+  valor: { header: "Valor cobrado", width: 16, valor: (r) => r.precioCobrado ?? "" },
   compania: { header: "Compañía", width: 30, valor: (r) => r.compania ?? "" },
 };
+
+/**
+ * Mismas columnas y mismo orden que «Consulta personalizada»: Fecha, Servicio, Resultado, Quién consultó, Placa, Desde,
+ * Valor cobrado (solo quien ve dinero) y Compañía (solo Super Admin).
+ */
+const POR_ID = new Map(COLUMNAS_FILTRO.map((c) => [c.id, c] as const));
+const COLUMNA_PLACA: ColumnaFiltro = { id: "placa", label: "Placa", tipo: "texto" };
+const COLUMNA_VALOR = { id: "valor", label: "Valor cobrado" };
+export function columnasDelReporte(superAdmin: boolean, verDinero: boolean): { filtrables: ColumnaFiltro[]; opciones: { clave: string; texto: string }[] } {
+  const f = (id: string) => POR_ID.get(id)!;
+  const filtrables = [f("fecha"), f("servicio"), f("resultado"), f("usuario"), COLUMNA_PLACA, f("origen"), ...(superAdmin ? [COLUMNA_COMPANIA] : [])];
+  const opciones = filtrables.map((c) => ({ clave: c.id, texto: c.label }));
+  if (verDinero) opciones.splice(opciones.findIndex((o) => o.clave === "origen") + 1, 0, { clave: COLUMNA_VALOR.id, texto: COLUMNA_VALOR.label });
+  return { filtrables, opciones };
+}
 
 /** Solo el Super Admin de FLIT ve consultas de todas las compañías; la compañía filtrada y mostrada es la suya. */
 const COLUMNA_COMPANIA: ColumnaFiltro = { id: "compania", label: "Compañía", tipo: "texto" };
@@ -66,7 +84,17 @@ const COLUMNA_COMPANIA: ColumnaFiltro = { id: "compania", label: "Compañía", t
  * Reporte detallado de consultas (mismo modelo que «Reportes Detallados» de Trámites): filtros con botón Buscar,
  * cifras del resultado, tabla con filtros por columna y «Descargar Excel» de lo que la tabla muestra.
  */
-export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false }: { repo?: ConsultaRepositorio; superAdmin?: boolean }) {
+export function ReporteDetallado({
+  repo = consultaPorDefecto,
+  superAdmin = false,
+  verDinero: verDineroProp,
+}: {
+  repo?: ConsultaRepositorio;
+  superAdmin?: boolean;
+  /** Valor cobrado y total: solo el administrador de la compañía y el Super Admin. Por defecto, igual que `superAdmin`. */
+  verDinero?: boolean;
+}) {
+  const verDinero = verDineroProp ?? superAdmin;
   const base = useId();
   const [borrador, setBorrador] = useState<Filtros>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<Filtros>(FILTROS_INICIALES);
@@ -74,19 +102,19 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
   const [datos, setDatos] = useState<{ clave: string; filas: Historial | null } | null>(null);
   const [intento, setIntento] = useState(0);
   const pg = usePaginacion("iruc.reporte-detallado");
-  const columnasFiltro = useMemo(() => (superAdmin ? [...COLUMNAS_FILTRO, COLUMNA_COMPANIA] : COLUMNAS_FILTRO), [superAdmin]);
+  const { filtrables: columnasFiltro, opciones: opcionesColumnas } = useMemo(() => columnasDelReporte(superAdmin, verDinero), [superAdmin, verDinero]);
   const accesores = useMemo(
-    () =>
-      superAdmin
-        ? {
-            columnas: { ...ACCESORES.columnas, compania: (r: RegistroHistorial) => r.compania ?? "" },
-            busqueda: (r: RegistroHistorial) => [r.servicio, quienConsulto(r), r.compania ?? ""],
-          }
-        : ACCESORES,
+    () => ({
+      columnas: {
+        ...ACCESORES.columnas,
+        placa: (r: RegistroHistorial) => r.placa ?? "",
+        ...(superAdmin ? { compania: (r: RegistroHistorial) => r.compania ?? "" } : {}),
+      },
+      busqueda: (r: RegistroHistorial) => [r.servicio, quienConsulto(r), r.placa ?? "", ...(superAdmin ? [r.compania ?? ""] : [])],
+    }),
     [superAdmin],
   );
   const filtros = useTablaFiltros({ columnas: columnasFiltro, onCambio: () => pg.setPage(1) });
-  const opcionesColumnas = useMemo(() => columnasFiltro.map((c) => ({ clave: c.id, texto: c.label })), [columnasFiltro]);
   const clavesColumnas = useMemo(() => opcionesColumnas.map((c) => c.clave), [opcionesColumnas]);
   const columnasVisibles = useColumnasVisibles("reporte-detallado", clavesColumnas, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
   const clave = `${JSON.stringify(aplicados)}|${intento}`;
@@ -120,6 +148,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
 
   const exitosas = visibles.filter((r) => r.resultado === "Exitosa").length;
   const fallidas = visibles.length - exitosas;
+  const totalCobrado = visibles.reduce((n, r) => n + (r.precioCobrado ?? 0), 0);
   // Sin datos listos no hay cifras: un cero se leería como «no hubo consultas».
   const cifra = (texto: string) => (status === "ready" ? texto : "—");
   const rangoInvalido = borrador.periodo === "propio" && borrador.desde !== "" && borrador.hasta !== "" && borrador.desde > borrador.hasta;
@@ -150,12 +179,16 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
   };
 
   const columnasTabla: DataTableColumn<RegistroHistorial>[] = [
-    { key: "fecha", header: encabezadoFiltrable(COLUMNAS_FILTRO, "fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
-    { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
-    { key: "usuario", header: encabezadoFiltrable(COLUMNAS_FILTRO, "usuario", filtros), render: (r) => quienConsulto(r) },
-    { key: "origen", header: encabezadoFiltrable(COLUMNAS_FILTRO, "origen", filtros), render: (r) => etiquetaOrigen(r.origen) },
-    { key: "resultado", header: encabezadoFiltrable(COLUMNAS_FILTRO, "resultado", filtros), render: (r) => <StatusBadge label={r.resultado} tone={TONO[r.resultado]} /> },
+    { key: "fecha", header: encabezadoFiltrable(columnasFiltro, "fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
+    { key: "servicio", header: encabezadoFiltrable(columnasFiltro, "servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
+    { key: "resultado", header: encabezadoFiltrable(columnasFiltro, "resultado", filtros), render: (r) => <StatusBadge label={r.resultado} tone={TONO[r.resultado]} /> },
+    { key: "usuario", header: encabezadoFiltrable(columnasFiltro, "usuario", filtros), render: (r) => quienConsulto(r) },
+    { key: "placa", header: encabezadoFiltrable(columnasFiltro, "placa", filtros), render: (r) => r.placa || "—" },
+    { key: "origen", header: encabezadoFiltrable(columnasFiltro, "origen", filtros), render: (r) => desdeDe(r) },
   ];
+  if (verDinero) {
+    columnasTabla.push({ key: "valor", header: COLUMNA_VALOR.label, render: (r) => (r.precioCobrado == null ? "—" : <span className="block text-right">{formatearPesos(r.precioCobrado)}</span>) });
+  }
   if (superAdmin) {
     columnasTabla.push({ key: "compania", header: encabezadoFiltrable(columnasFiltro, "compania", filtros), render: (r) => r.compania ?? "—" });
   }
@@ -234,6 +267,7 @@ export function ReporteDetallado({ repo = consultaPorDefecto, superAdmin = false
         <TarjetaMetrica etiqueta="Exitosas" cifra={cifra(formatearNumero(exitosas))} pie="Consultas que respondieron" icono="finalizados" />
         <TarjetaMetrica etiqueta="Fallidas" cifra={cifra(formatearNumero(fallidas))} pie="Consultas que no respondieron" icono="pago" />
         <TarjetaMetrica etiqueta="Tasa de éxito" cifra={cifra(`${porcentaje(exitosas, visibles.length)} %`)} pie="Sobre las consultas de la tabla" icono="productos" />
+        {verDinero ? <TarjetaMetrica etiqueta="Total cobrado" cifra={cifra(formatearPesos(totalCobrado))} pie="Las fallidas no se cobran" icono="pago" data-testid="total-cobrado" /> : null}
       </div>
 
       {status === "ready" && actual?.filas?.recortado ? (

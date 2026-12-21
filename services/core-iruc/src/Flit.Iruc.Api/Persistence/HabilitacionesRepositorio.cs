@@ -30,6 +30,26 @@ internal sealed class HabilitacionesRepositorio(IrucDb db) : IHabilitacionesRepo
 
     public void Agregar(AvisoRecarga aviso) => db.AvisosRecarga.Add(aviso);
 
+    public async Task<(int Total, IReadOnlyList<FilaRecarga> Filas)> RecargasAsync(
+        Guid tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, int saltar, int tomar, CancellationToken ct)
+    {
+        var q = db.Recargas.AsNoTracking().Where(r => r.TenantId == tenantId);
+        if (desde is { } d)
+            q = q.Where(r => r.RecargadoEn >= d);
+        if (hasta is { } h)
+            q = q.Where(r => r.RecargadoEn <= h);
+        var total = await q.CountAsync(ct).ConfigureAwait(false);
+        if (total <= saltar)
+            return (total, []);
+        var filas = await (
+            from r in q
+            join s in db.Servicios.AsNoTracking() on r.ServicioId equals s.Id
+            orderby r.RecargadoEn descending, r.Id descending
+            select new { r.Id, r.RecargadoEn, s.Codigo, s.Nombre, r.ValorPagado, r.Cupos, r.PrecioUnitario, r.SaldoAnterior, r.SaldoNuevo })
+            .Skip(saltar).Take(tomar).ToListAsync(ct).ConfigureAwait(false);
+        return (total, [.. filas.Select(x => new FilaRecarga(x.Id, x.RecargadoEn, x.Codigo, x.Nombre, x.ValorPagado, x.Cupos, x.PrecioUnitario, x.SaldoAnterior, x.SaldoNuevo))]);
+    }
+
     public async Task GuardarAsync(CancellationToken ct)
     {
         try
@@ -139,9 +159,9 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
             from c in db.Consumos.AsNoTracking()
             join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
             where c.Id == id
-            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.TenantId, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.ContenidoCifrado })
+            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.TenantId, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.ContenidoCifrado, c.Placa })
             .SingleOrDefaultAsync(ct).ConfigureAwait(false);
-        return fila is null ? null : new ConsumoDetallado(fila.Id, fila.OcurridoEn, fila.Codigo, fila.Nombre, fila.TenantId, fila.Usuario, fila.NombreUsuario, fila.Origen, fila.Resultado.ToString(), fila.PrecioCobrado, fila.ContenidoCifrado);
+        return fila is null ? null : new ConsumoDetallado(fila.Id, fila.OcurridoEn, fila.Codigo, fila.Nombre, fila.TenantId, fila.Usuario, fila.NombreUsuario, fila.Origen, fila.Resultado.ToString(), fila.PrecioCobrado, fila.ContenidoCifrado, fila.Placa);
     }
 
     public async Task<IReadOnlyList<ItemHistorial>> HistorialAsync(Guid? tenantId, FiltroHistorial f, CancellationToken ct)
@@ -158,14 +178,13 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
                 && (f.Servicio == null || s.Codigo == f.Servicio)
                 && (f.Resultado == null || c.Resultado == f.Resultado)
             orderby c.OcurridoEn descending, c.Id descending
-            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.TenantId, h.NombreCliente })
+            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.TenantId, h.NombreCliente, c.Placa })
             .Skip((pagina - 1) * tamano).Take(tamano)
             .ToListAsync(ct).ConfigureAwait(false);
-        return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado, x.NombreUsuario, x.TenantId, x.NombreCliente))];
+        return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado, x.NombreUsuario, x.TenantId, x.NombreCliente, x.Placa))];
     }
 
-    public async Task<(int Total, IReadOnlyList<FilaConsultaPersonalizada> Filas)> BuscarAsync(
-        Guid? tenantId, CriterioConsulta criterio, int saltar, int tomar, CancellationToken ct)
+    private IQueryable<Consumo> Filtrar(Guid? tenantId, CriterioConsulta criterio)
     {
         var q = db.Consumos.AsNoTracking();
         if (tenantId is { } tenant)
@@ -192,6 +211,16 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
             q = q.Where(c => c.Placa != null && placas.Contains(c.Placa));
         }
 
+        return q;
+    }
+
+    public async Task<decimal> TotalCobradoAsync(Guid? tenantId, CriterioConsulta criterio, CancellationToken ct) =>
+        await Filtrar(tenantId, criterio).SumAsync(c => (decimal?)c.PrecioCobrado, ct).ConfigureAwait(false) ?? 0m;
+
+    public async Task<(int Total, IReadOnlyList<FilaConsultaPersonalizada> Filas)> BuscarAsync(
+        Guid? tenantId, CriterioConsulta criterio, int saltar, int tomar, CancellationToken ct)
+    {
+        var q = Filtrar(tenantId, criterio);
         var total = await q.CountAsync(ct).ConfigureAwait(false);
         if (total <= saltar)
             return (total, []);
@@ -200,12 +229,12 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
             from c in q
             join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
             join h in db.Habilitaciones.AsNoTracking() on c.HabilitacionId equals h.Id
-            select new { c.Id, c.OcurridoEn, Servicio = s.Nombre, c.Resultado, c.NombreUsuario, c.Placa, h.NombreCliente };
+            select new { c.Id, c.OcurridoEn, Servicio = s.Nombre, c.Resultado, c.NombreUsuario, c.Placa, h.NombreCliente, c.PrecioCobrado, c.Origen };
         var ordenadas = criterio.PorServicio
             ? unidas.OrderBy(x => x.Servicio).ThenByDescending(x => x.OcurridoEn).ThenByDescending(x => x.Id)
             : unidas.OrderByDescending(x => x.OcurridoEn).ThenByDescending(x => x.Id);
         var filas = await ordenadas.Skip(saltar).Take(tomar).ToListAsync(ct).ConfigureAwait(false);
-        return (total, [.. filas.Select(x => new FilaConsultaPersonalizada(x.Id, x.OcurridoEn, x.Servicio, x.Resultado, x.NombreUsuario, x.Placa, x.NombreCliente))]);
+        return (total, [.. filas.Select(x => new FilaConsultaPersonalizada(x.Id, x.OcurridoEn, x.Servicio, x.Resultado, x.NombreUsuario, x.Placa, x.NombreCliente, x.PrecioCobrado, x.Origen))]);
     }
 
     public async Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct)
@@ -229,4 +258,30 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
             x.TenantId, x.NombreCliente, x.Nombre, x.Consultas, x.Exitosas, x.Consultas - x.Exitosas, x.Ingreso,
             conMargen ? x.Costo : null, conMargen ? x.Ingreso - x.Costo : null))];
     }
+
+    public async Task<IReadOnlyList<FilaPorUsuario>> PorUsuarioAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, CancellationToken ct)
+    {
+        var filas = await db.Consumos.AsNoTracking()
+            .Where(c => (tenantId == null || c.TenantId == tenantId) && c.OcurridoEn >= desde && c.OcurridoEn <= hasta)
+            .GroupBy(c => c.Usuario)
+            .Select(g => new
+            {
+                Usuario = g.Key,
+                Nombre = g.Max(x => x.NombreUsuario),
+                Consultas = g.Count(),
+                Exitosas = g.Count(x => x.Resultado == ResultadoConsumo.Exitosa),
+                Gasto = g.Sum(x => x.PrecioCobrado),
+            })
+            .OrderByDescending(x => x.Gasto).ThenByDescending(x => x.Consultas).ThenBy(x => x.Usuario)
+            .Take(1000).ToListAsync(ct).ConfigureAwait(false);
+        return [.. filas.Select(x => new FilaPorUsuario(
+            x.Usuario, string.IsNullOrWhiteSpace(x.Nombre) ? x.Usuario : x.Nombre, x.Consultas, x.Exitosas, x.Consultas - x.Exitosas, x.Gasto))];
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, decimal>> GastoPorHabilitacionAsync(Guid tenantId, DateTimeOffset desde, CancellationToken ct) =>
+        await db.Consumos.AsNoTracking()
+            .Where(c => c.TenantId == tenantId && c.OcurridoEn >= desde)
+            .GroupBy(c => c.HabilitacionId)
+            .Select(g => new { Id = g.Key, Gasto = g.Sum(x => x.PrecioCobrado) })
+            .ToDictionaryAsync(x => x.Id, x => x.Gasto, ct).ConfigureAwait(false);
 }

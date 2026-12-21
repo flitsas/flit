@@ -182,6 +182,14 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
         if (errorCampos is not null)
             return Mal("campos", errorCampos);
 
+        // «Valor cobrado» no se guarda para quien no ve dinero: el envío programado se apoya en las columnas guardadas.
+        if (!quien.VeDinero)
+        {
+            campos = [.. campos.Where(c => c != CamposConsulta.ValorCobrado)];
+            if (campos.Count == 0)
+                return Mal("campos", ReglasConsulta.SinColumnas);
+        }
+
         var filtros = s.Filtros ?? new FiltrosConsulta();
         var (criterio, _, _, campo, error) = ReglasConsulta.Criterio(filtros, reloj.GetUtcNow());
         if (criterio is null)

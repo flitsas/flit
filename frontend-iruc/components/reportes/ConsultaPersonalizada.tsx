@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { ChipFiltro } from "@flit/ui/ChipsFiltro";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
@@ -10,6 +10,7 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
+import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
 import { BuscadorTabla } from "./BuscadorTabla";
@@ -22,13 +23,13 @@ import type { ConsultaRepositorio } from "@/lib/consulta/repositorio";
 import { sufijoFecha } from "@/lib/exportar/csv";
 import { descargarArchivo, rangoDePeriodoRapido } from "@/lib/exportar/descarga";
 import { XLSX_MIME } from "@/lib/exportar/xlsx";
-import { formatearFechaHora, formatearNumero } from "@/lib/formato";
+import { formatearFechaHora, formatearNumero, formatearPesos } from "@/lib/formato";
 import { habilitaciones as habilitacionesPorDefecto } from "@/lib/habilitaciones/repositorio";
 import type { HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
 import {
-  CAMPOS,
   FILTROS_INICIALES,
   TEXTO_CAMPO,
+  camposDisponibles,
   consultaPersonalizada as consultaPersonalizadaPorDefecto,
   filtrosDesdeApi,
   filtrosParaApi,
@@ -56,16 +57,11 @@ const OPCIONES_PERIODO = [
 ];
 
 const TONO: Record<Resultado, StatusTone> = { Exitosa: "success", Fallida: "danger" };
-// Para un cliente la compañía siempre es la propia: no se ofrece (igual que en «Reporte detallado»).
-const CAMPOS_CLIENTE: readonly Campo[] = CAMPOS.filter((c) => c !== "compania");
+// Para un cliente la compañía siempre es la propia y el dinero solo lo ve su administrador: `camposDisponibles` lo decide.
 const GRUPOS_CAMPOS = [
   { titulo: "La consulta", claves: ["fecha", "servicio", "resultado"] },
-  { titulo: "Quién y qué", claves: ["quienConsulto", "placa", "compania"] },
-];
-const ATAJOS_CAMPOS = [
-  { texto: "Básica", claves: GRUPOS_CAMPOS[0].claves },
-  // El selector descarta los campos que no se ofrecen a quien lo usa.
-  { texto: "Completa", claves: CAMPOS },
+  { titulo: "Quién y qué", claves: ["quienConsulto", "placa", "desde", "compania"] },
+  { titulo: "Dinero", claves: ["valorCobrado"] },
 ];
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 
@@ -73,6 +69,7 @@ function celda(campo: Campo, fila: FilaPersonalizada) {
   if (campo === "fecha") return fila.fecha ? formatearFechaHora(fila.fecha) : "—";
   if (campo === "resultado") return fila.resultado ? <StatusBadge label={fila.resultado} tone={TONO[fila.resultado]} /> : "—";
   if (campo === "servicio") return <span className="font-semibold">{fila.servicio ?? "—"}</span>;
+  if (campo === "valorCobrado") return fila.valorCobrado == null ? "—" : <span className="block text-right">{formatearPesos(fila.valorCobrado)}</span>;
   return fila[campo] || "—";
 }
 
@@ -96,6 +93,8 @@ function leerError(error: unknown): { error: string; errorPlacas: string } {
 
 export interface ConsultaPersonalizadaProps {
   superAdmin?: boolean;
+  /** Precios y dinero: solo el administrador de la compañía y el Super Admin. Por defecto, igual que `superAdmin`. */
+  verDinero?: boolean;
   repo?: ConsultaPersonalizadaRepositorio;
   catalogo?: Pick<ConsultaRepositorio, "servicios">;
   empresas?: Pick<HabilitacionesRepositorio, "clientes">;
@@ -117,6 +116,7 @@ export function ConsultaPersonalizada(props: ConsultaPersonalizadaProps) {
 
 function Pantalla({
   superAdmin = false,
+  verDinero: verDineroProp,
   repo = consultaPersonalizadaPorDefecto,
   catalogo = consultaPorDefecto,
   empresas = habilitacionesPorDefecto,
@@ -127,7 +127,9 @@ function Pantalla({
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   // Los datos elegidos se recuerdan por usuario en este navegador (HU #15190).
-  const disponibles = superAdmin ? CAMPOS : CAMPOS_CLIENTE;
+  const verDinero = verDineroProp ?? superAdmin;
+  const disponibles = useMemo(() => camposDisponibles(superAdmin, verDinero), [superAdmin, verDinero]);
+  const atajos = useMemo(() => [{ texto: "Básica", claves: GRUPOS_CAMPOS[0].claves }, { texto: "Completa", claves: disponibles }], [disponibles]);
   const columnasElegidas = useColumnasVisibles("consulta-personalizada", disponibles);
   const campos = columnasElegidas.visibles as Campo[];
   const setCampos = columnasElegidas.setVisibles;
@@ -244,6 +246,8 @@ function Pantalla({
   }));
 
   const sinResultados = respuesta !== null && total === 0;
+  // Si el servidor no manda el total (no ve dinero), no se inventa uno con la página.
+  const totalCobrado = verDinero && respuesta && typeof respuesta.totalCobrado === "number" ? respuesta.totalCobrado : null;
 
   return (
     <section aria-label="Consultas" className="flex flex-col gap-4">
@@ -274,7 +278,7 @@ function Pantalla({
               visibles={campos}
               onCambio={setCampos}
               grupos={GRUPOS_CAMPOS}
-              atajos={ATAJOS_CAMPOS}
+              atajos={atajos}
               nota="Lo que marques es lo que verás en la tabla y en el Excel."
             />
             {/* Sin filas sigue visible: al pulsarlo avisa «No hay filas para exportar.» (HU #15169). */}
@@ -403,6 +407,12 @@ function Pantalla({
           {total === 0 ? (
             <EstadoVacio titulo="No hay consultas para mostrar" mensaje="Ninguna consulta coincide con los filtros elegidos." />
           ) : (
+            <>
+            {totalCobrado !== null ? (
+              <div className={METRICAS_GRID_CLS}>
+                <TarjetaMetrica etiqueta="Total cobrado" cifra={formatearPesos(totalCobrado)} pie="De todas las consultas del filtro" icono="pago" data-testid="total-cobrado" />
+              </div>
+            ) : null}
             <DataTable
               ariaLabel="Resultado de la consulta personalizada"
               columns={columnas}
@@ -411,6 +421,7 @@ function Pantalla({
               emptyContent={<p className="text-sm">Ninguna fila de esta página coincide con la búsqueda.</p>}
               pagination={{ page, pageSize, totalCount: total, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
             />
+            </>
           )}
         </UiStateBoundary>
       )}

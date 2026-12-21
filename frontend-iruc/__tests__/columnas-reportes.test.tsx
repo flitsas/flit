@@ -44,27 +44,27 @@ beforeEach(() => {
 describe("Reporte detallado: columnas visibles (HU #15193)", () => {
   it("Ocultar: la columna se quita de la tabla y del Excel", async () => {
     await irADetallado();
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Quién consultó", "Desde", "Resultado", "Compañía"]);
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde", "Valor cobrado", "Compañía"]);
     abrir();
     fireEvent.click(casilla("Desde"));
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Quién consultó", "Resultado", "Compañía"]);
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Valor cobrado", "Compañía"]);
     fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Quién consultó", "Resultado", "Compañía"]);
-    expect(hojas[0].rows.every((f) => f.length === 5)).toBe(true);
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Valor cobrado", "Compañía"]);
+    expect(hojas[0].rows.every((f) => f.length === 7)).toBe(true);
   });
 
   it("sin cambios el Excel trae todas las columnas de siempre", async () => {
     await irADetallado("mi-compania");
     fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Quién consultó", "Desde", "Resultado"]);
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde"]);
   });
 
   it("Última columna: sigue visible y avisa «Deje al menos una columna.»", async () => {
     await irADetallado("mi-compania");
     abrir();
-    for (const c of ["Fecha", "Servicio", "Quién consultó", "Desde"]) fireEvent.click(casilla(c));
-    fireEvent.click(casilla("Resultado"));
-    expect(encabezados()).toEqual(["Resultado"]);
+    for (const c of ["Fecha", "Servicio", "Resultado", "Quién consultó", "Desde"]) fireEvent.click(casilla(c));
+    fireEvent.click(casilla("Placa"));
+    expect(encabezados()).toEqual(["Placa"]);
     expect(within(panel()).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
   });
 });

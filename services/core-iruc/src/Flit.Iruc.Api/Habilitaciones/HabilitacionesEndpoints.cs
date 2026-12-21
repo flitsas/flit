@@ -59,6 +59,15 @@ internal static class HabilitacionesEndpoints
                 return r.Estado == EstadoOperacion.Ok ? Results.NoContent() : PreciosEndpoints.Resultado(r);
             }).RequireAuthorization(PoliticaSuperAdmin.Nombre).WithName("FijarCredencialClienteIruc");
 
+        // «Mi cupo»: precio, saldo, vencimiento y recargas de la compañía. Solo quien ve dinero (403 con mensaje para los demás).
+        app.MapGet(Prefijo + "/habilitaciones/mi-cupo", async (Guid? tenantId, HttpContext http, MiCupoHandler h, CancellationToken ct) =>
+            ConsultasEndpoints.ResultadoConMensaje(await h.ObtenerAsync(Alcance.De(http.User), tenantId, ct).ConfigureAwait(false)))
+            .RequireAuthorization(PoliticaUsuarioIruc.Nombre).WithName("MiCupoIruc");
+        app.MapGet(Prefijo + "/habilitaciones/mi-cupo/recargas",
+            async (Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, int? pagina, int? tamano, HttpContext http, MiCupoHandler h, CancellationToken ct) =>
+                ConsultasEndpoints.ResultadoConMensaje(await h.RecargasAsync(Alcance.De(http.User), tenantId, desde, hasta, pagina, tamano, ct).ConfigureAwait(false)))
+            .RequireAuthorization(PoliticaUsuarioIruc.Nombre).WithName("RecargasMiCupoIruc");
+
         app.MapGet(Prefijo + "/servicios", async (Guid? tenantId, HttpContext http, HabilitacionesHandler h, CancellationToken ct) =>
         {
             var (permitido, tenant) = Alcance.De(http.User).Resolver(tenantId);

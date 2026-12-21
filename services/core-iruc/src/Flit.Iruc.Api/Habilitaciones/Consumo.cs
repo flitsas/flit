@@ -71,6 +71,17 @@ public sealed class Consumo
     }
 }
 
+/// <summary>El origen guardado («web», «api») en lenguaje normal; es el «Desde» del historial y de los reportes.</summary>
+public static class OrigenConsumo
+{
+    public static string Legible(string? origen) => (origen ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "web" => "Portal web",
+        "api" => "Integración (API)",
+        _ => origen ?? string.Empty,
+    };
+}
+
 public enum EstadoAviso
 {
     Pendiente = 1,

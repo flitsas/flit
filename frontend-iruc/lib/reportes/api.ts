@@ -1,6 +1,7 @@
 import { apiFetch } from "../api";
 import type { ReportesRepositorio } from "./repositorio";
-import type { ActividadVivo, FilaCompania, FilaServicio, ResumenReporte } from "./tipos";
+import { finDelDia, inicioDelDia } from "./periodo";
+import type { ActividadVivo, FilaCompania, FilaServicio, RangoReporte, ReportePorUsuario, ResumenReporte } from "./tipos";
 
 /** Reporte de core-iruc (Reporte / FilaReporte / TotalesReporte). El alcance lo decide el backend por el rol. */
 interface FilaApi {
@@ -16,6 +17,8 @@ interface FilaApi {
 }
 interface ReporteApi {
   generadoEn: string;
+  desde?: string;
+  hasta?: string;
   filas: FilaApi[];
   totales: { consultas: number; exitosas: number; fallidas: number };
 }
@@ -43,14 +46,30 @@ function agrupar(filas: FilaApi[]): ResumenReporte {
   return { companias: [...porCompania.values()], servicios: [...porServicio.values()] };
 }
 
+/** Query de un rango: el día se envía como instante en la zona de Colombia (igual que el historial). */
+function consultaDeRango(rango: RangoReporte = {}): string {
+  const q = new URLSearchParams();
+  if (rango.desde) q.set("desde", inicioDelDia(rango.desde));
+  if (rango.hasta) q.set("hasta", finDelDia(rango.hasta));
+  if (rango.tenantId) q.set("tenantId", rango.tenantId);
+  const texto = q.toString();
+  return texto ? `?${texto}` : "";
+}
+
 /**
  * Reportes contra GET /api/v1/iruc/reportes. Sin endpoint propio de «en vivo»: la lectura viva usa el mismo reporte
  * acotado a la última hora (desde/hasta), así que la pantalla se alimenta de consultas reales.
  */
 export const reportes: ReportesRepositorio = {
-  async resumen(): Promise<ResumenReporte> {
-    const reporte = await apiFetch<ReporteApi>("/reportes");
-    return agrupar(reporte.filas);
+  async resumen(_alcance, rango): Promise<ResumenReporte> {
+    const reporte = await apiFetch<ReporteApi>(`/reportes${consultaDeRango(rango)}`);
+    return { ...agrupar(reporte.filas), desde: reporte.desde, hasta: reporte.hasta };
+  },
+
+  /** GET /reportes/por-usuario: 403 para quien no ve dinero (el llamador oculta la sección). */
+  async porUsuario(rango): Promise<ReportePorUsuario> {
+    const r = await apiFetch<ReportePorUsuario>(`/reportes/por-usuario${consultaDeRango(rango)}`);
+    return { ...r, filas: r.filas ?? [] };
   },
 
   async enVivo(): Promise<ActividadVivo> {

@@ -43,19 +43,25 @@ public static class CamposConsulta
     public const string Placa = "placa";
     public const string Compania = "compania";
 
-    public static readonly IReadOnlyList<string> Todos = [Fecha, Servicio, Resultado, QuienConsulto, Placa, Compania];
+    /// <summary>Lo cobrado por la consulta (cero si falló). Solo lo ve quien ve dinero.</summary>
+    public const string ValorCobrado = "valorCobrado";
+
+    /// <summary>De dónde se hizo la consulta: «Portal web» o «Integración (API)». Lo ven todos.</summary>
+    public const string Desde = "desde";
+
+    public static readonly IReadOnlyList<string> Todos = [Fecha, Servicio, Resultado, QuienConsulto, Placa, Compania, ValorCobrado, Desde];
 
     /// <summary>
-    /// «Compañía» es solo del Super Admin: a cualquier otro usuario se le quita, también de lo guardado antes o del sistema. Si
-    /// no le queda ningún campo, recibe todos los demás.
+    /// «Compañía» es solo del Super Admin y «Valor cobrado», de quien ve dinero (Super Admin o administrador de la compañía): a
+    /// cualquier otro usuario se le quitan, también de lo guardado antes o del sistema. Si no le queda ningún campo, recibe todos
+    /// los demás que sí puede ver.
     /// </summary>
-    public static IReadOnlyList<string> Visibles(IReadOnlyList<string> campos, bool veCompania)
+    public static IReadOnlyList<string> Visibles(IReadOnlyList<string> campos, bool veCompania, bool veDinero)
     {
         ArgumentNullException.ThrowIfNull(campos);
-        if (veCompania)
-            return campos;
-        List<string> sinCompania = [.. campos.Where(c => c != Compania)];
-        return sinCompania.Count > 0 ? sinCompania : [.. Todos.Where(c => c != Compania)];
+        bool Permitido(string c) => (veCompania || c != Compania) && (veDinero || c != ValorCobrado);
+        List<string> visibles = [.. campos.Where(Permitido)];
+        return visibles.Count > 0 ? visibles : [.. Todos.Where(Permitido)];
     }
 }
 
@@ -66,14 +72,19 @@ public sealed record CriterioConsulta(
 
 /// <summary>Una fila de la base, sin el contenido cifrado.</summary>
 public sealed record FilaConsultaPersonalizada(
-    Guid Id, DateTimeOffset OcurridoEn, string ServicioNombre, ResultadoConsumo Resultado, string NombreUsuario, string? Placa, string Compania);
+    Guid Id, DateTimeOffset OcurridoEn, string ServicioNombre, ResultadoConsumo Resultado, string NombreUsuario, string? Placa, string Compania,
+    decimal ValorCobrado = 0m, string Origen = "")
+{
+    public string Desde => OrigenConsumo.Legible(Origen);
+}
 
 /// <summary>
 /// Cada fila trae «id» y solo los campos pedidos. <c>Desde</c> y <c>Hasta</c> son las fechas que se aplicaron (nulas = sin acotar).
+/// <c>TotalCobrado</c> suma todas las filas del filtro (no solo la página) y es nulo para quien no ve dinero.
 /// </summary>
 public sealed record ResultadoConsultaPersonalizada(
     int Total, int Pagina, int Tamano, DateOnly? Desde, DateOnly? Hasta, IReadOnlyList<string> Campos,
-    IReadOnlyList<IReadOnlyDictionary<string, object?>> Filas);
+    IReadOnlyList<IReadOnlyDictionary<string, object?>> Filas, decimal? TotalCobrado = null);
 
 /// <summary>Validación y normalización de filtros y campos; la comparten la consulta y el guardado.</summary>
 public static class ReglasConsulta
@@ -199,7 +210,7 @@ public sealed class ConsultaPersonalizadaHandler(IConsumosRepositorio consumos, 
         if (errorCampos is not null)
             return Mal("campos", errorCampos);
 
-        campos = CamposConsulta.Visibles(campos, quien.EsSuperAdmin);
+        campos = CamposConsulta.Visibles(campos, quien.EsSuperAdmin, quien.VeDinero);
 
         var pagina = solicitud.Pagina ?? 1;
         var tamano = solicitud.Tamano ?? TamanoPorDefecto;
@@ -215,8 +226,9 @@ public sealed class ConsultaPersonalizadaHandler(IConsumosRepositorio consumos, 
 
         var tenant = quien.EsSuperAdmin ? (filtros.TenantId == Guid.Empty ? null : filtros.TenantId) : quien.TenantId;
         var (total, filas) = await consumos.BuscarAsync(tenant, criterio, (pagina - 1) * tamano, tamano, ct).ConfigureAwait(false);
+        decimal? totalCobrado = quien.VeDinero ? await consumos.TotalCobradoAsync(tenant, criterio, ct).ConfigureAwait(false) : null;
         return ResultadoOperacion<ResultadoConsultaPersonalizada>.Ok(new ResultadoConsultaPersonalizada(
-            total, pagina, tamano, desde, hasta, campos, [.. filas.Select(f => Proyectar(f, campos))]));
+            total, pagina, tamano, desde, hasta, campos, [.. filas.Select(f => Proyectar(f, campos))], totalCobrado));
     }
 
     private static Dictionary<string, object?> Proyectar(FilaConsultaPersonalizada f, IReadOnlyList<string> campos)
@@ -232,6 +244,8 @@ public sealed class ConsultaPersonalizadaHandler(IConsumosRepositorio consumos, 
                 // Sin nombre en el token, igual que el historial: se muestra la compañía.
                 CamposConsulta.QuienConsulto => f.NombreUsuario.Length > 0 ? f.NombreUsuario : f.Compania,
                 CamposConsulta.Placa => f.Placa,
+                CamposConsulta.ValorCobrado => f.ValorCobrado,
+                CamposConsulta.Desde => f.Desde,
                 _ => f.Compania,
             };
         }

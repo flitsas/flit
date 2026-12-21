@@ -130,8 +130,9 @@ public sealed class HistorialYReportesTests : BaseConsulta
         await SembrarConsumosAsync();
         await using var db = NuevoContexto();
 
-        var r = await Reportes(db).ResumenAsync(Cliente(Semilla.ClienteA), null, Semilla.T0, Semilla.T0.AddDays(10), Ct);
-        var tambienPropia = await Reportes(db).ResumenAsync(Cliente(Semilla.ClienteA), Semilla.ClienteA, Semilla.T0, Semilla.T0.AddDays(10), Ct);
+        var admin = new Alcance(false, Semilla.ClienteA, "admin-a") { EsAdminCompania = true };
+        var r = await Reportes(db).ResumenAsync(admin, null, Semilla.T0, Semilla.T0.AddDays(10), Ct);
+        var tambienPropia = await Reportes(db).ResumenAsync(admin, Semilla.ClienteA, Semilla.T0, Semilla.T0.AddDays(10), Ct);
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
         var fila = r.Valor!.Filas.Should().ContainSingle().Subject;

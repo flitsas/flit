@@ -25,6 +25,36 @@ export interface FilaServicio extends TotalesFila {
 export interface ResumenReporte {
   companias: FilaCompania[];
   servicios: FilaServicio[];
+  /** Rango que aplicó el servidor (ISO), si lo informa. */
+  desde?: string;
+  hasta?: string;
+}
+
+/** Filtro del resumen: días calendario (YYYY-MM-DD, hora de Colombia). Sin fechas el servidor entrega los últimos 30 días. */
+export interface RangoReporte {
+  desde?: string;
+  hasta?: string;
+  /** Solo Super Admin: limita a una compañía. */
+  tenantId?: string;
+}
+
+/** Consumo de una persona (o integración) de la compañía. */
+export interface FilaUsuario {
+  usuario: string;
+  nombreUsuario?: string | null;
+  consultas: number;
+  exitosas: number;
+  fallidas: number;
+  /** Pesos cobrados en el periodo. */
+  gasto: number;
+}
+
+export interface ReportePorUsuario {
+  generadoEn?: string;
+  desde?: string;
+  hasta?: string;
+  filas: FilaUsuario[];
+  totales?: { consultas: number; exitosas: number; fallidas: number; gasto: number };
 }
 
 export interface ActividadVivo {

@@ -34,6 +34,10 @@ interface ItemHistorialApi {
   resultado: string;
   tenantId?: string;
   cliente?: string | null;
+  placa?: string | null;
+  desde?: string | null;
+  /** Ausente o null si quien pide no ve dinero. */
+  precioCobrado?: number | null;
 }
 
 /** Detalle de una consulta (ConsultaDetalle). El contenido es nulo si la consulta se hizo antes de guardarlo. */
@@ -157,6 +161,9 @@ export const consulta: ConsultaRepositorio = {
       companiaId: f.tenantId,
       compania: f.cliente ?? undefined,
       origen: f.origen,
+      desde: f.desde ?? undefined,
+      placa: f.placa ?? undefined,
+      precioCobrado: f.precioCobrado ?? undefined,
       resultado: f.resultado as RegistroHistorial["resultado"],
     }));
     if (recortado) registros.recortado = true;

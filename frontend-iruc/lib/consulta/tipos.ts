@@ -26,6 +26,12 @@ export interface RegistroHistorial {
   /** Nombre visible de quien consultó; vacío si no se conoce. */
   nombreUsuario?: string;
   origen: string;
+  /** Origen ya legible que manda el servidor («Portal web»); si falta se traduce `origen`. */
+  desde?: string;
+  /** Placa consultada; vacía si el servicio no usa placa. */
+  placa?: string;
+  /** Pesos cobrados por la consulta. Ausente si quien mira no ve dinero. */
+  precioCobrado?: number;
   resultado: ResultadoConsulta;
   /** Compañía que hizo la consulta; el Super Admin la ve en todos los reportes. */
   companiaId?: string;
