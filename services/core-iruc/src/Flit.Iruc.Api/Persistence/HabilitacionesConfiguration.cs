@@ -15,6 +15,11 @@ internal sealed class HabilitacionConfiguration : IEntityTypeConfiguration<Habil
             t.HasCheckConstraint("ck_enablements_price", "unit_price > 0");
             t.HasCheckConstraint("ck_enablements_balance", "balance >= 0");
             t.HasCheckConstraint("ck_enablements_period", "period_end IS NULL OR period_end >= period_start");
+            t.HasCheckConstraint("ck_enablements_econtrato_complete",
+                "(econtrato_clave IS NULL AND econtrato_nombre IS NULL AND econtrato_tamano IS NULL AND econtrato_cargado_en IS NULL) " +
+                "OR (econtrato_clave IS NOT NULL AND econtrato_nombre IS NOT NULL AND econtrato_tamano IS NOT NULL AND econtrato_cargado_en IS NOT NULL)");
+            t.HasCheckConstraint("ck_enablements_econtrato_tamano", "econtrato_tamano IS NULL OR econtrato_tamano > 0");
+            t.HasCheckConstraint("ck_enablements_econtrato_nombre", "econtrato_nombre IS NULL OR econtrato_nombre !~ '[/\\\\]'");
         });
         b.HasKey(x => x.Id).HasName("pk_enablements");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -29,6 +34,10 @@ internal sealed class HabilitacionConfiguration : IEntityTypeConfiguration<Habil
         b.Property(x => x.PeriodoFin).HasColumnName("period_end");
         b.Property(x => x.Estado).HasColumnName("status").HasConversion<int>().IsRequired();
         b.Property(x => x.CorreoAvisos).HasColumnName("alert_email").HasMaxLength(320);
+        b.Property(x => x.EcontratoClave).HasColumnName("econtrato_clave").HasMaxLength(300);
+        b.Property(x => x.EcontratoNombre).HasColumnName("econtrato_nombre").HasMaxLength(255);
+        b.Property(x => x.EcontratoTamano).HasColumnName("econtrato_tamano");
+        b.Property(x => x.EcontratoCargadoEn).HasColumnName("econtrato_cargado_en");
         b.Property(x => x.CreadoEn).HasColumnName("created_at").IsRequired();
         b.Property(x => x.CreadoPor).HasColumnName("created_by").HasMaxLength(200).IsRequired();
         b.Property(x => x.ActualizadoEn).HasColumnName("updated_at");

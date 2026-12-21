@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@flit/auth/server";
 import { IrucShell } from "@/components/IrucShell";
+import { ToastProvider } from "@/components/Toast";
 import { IRUC_PRODUCT } from "@/lib/auth.server";
 import { ProveedorUrlsIruc } from "@/components/integracion/UrlsPublicasIruc";
 import { irucConfig, irucUrlsPublicas } from "@/lib/config.server";
@@ -30,7 +31,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         isSuperAdmin: user.isSuperAdmin,
       }}
     >
-      {children}
+      {/* Aquí para que un aviso («Habilitación guardada…») siga visible al pasar a otra pantalla. */}
+      <ToastProvider>{children}</ToastProvider>
     </IrucShell>
     </ProveedorUrlsIruc>
   );

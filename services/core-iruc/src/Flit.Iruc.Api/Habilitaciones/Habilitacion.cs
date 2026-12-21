@@ -72,6 +72,63 @@ public sealed class Habilitacion
     public DateTimeOffset? ActualizadoEn { get; private set; }
     public string? ActualizadoPor { get; private set; }
 
+    /// <summary>Referencia opaca del econtrato en el almacén de adjuntos (HU #15179). <c>null</c>: la habilitación no tiene econtrato.</summary>
+    public string? EcontratoClave { get; private set; }
+    /// <summary>Nombre del archivo, saneado: sin rutas ni caracteres de control.</summary>
+    public string? EcontratoNombre { get; private set; }
+    public long? EcontratoTamano { get; private set; }
+    public DateTimeOffset? EcontratoCargadoEn { get; private set; }
+
+    public bool TieneEcontrato => EcontratoClave is not null;
+
+    /// <summary>Deja solo el nombre del archivo: sin directorios, sin caracteres de control, máximo 255 caracteres.</summary>
+    public static string SanearNombreArchivo(string? nombre)
+    {
+        var texto = (nombre ?? string.Empty).Replace('\\', '/');
+        texto = texto[(texto.LastIndexOf('/') + 1)..];
+        texto = new string(texto.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (texto.Length > 255)
+        {
+            var extension = Path.GetExtension(texto);
+            texto = extension.Length is > 0 and < 20 ? texto[..(255 - extension.Length)] + extension : texto[..255];
+        }
+        return texto;
+    }
+
+    /// <summary>Guarda la referencia del econtrato; reemplaza la anterior si la había.</summary>
+    public void RegistrarEcontrato(string clave, string nombreArchivo, long tamano, DateTimeOffset ahora)
+    {
+        if (string.IsNullOrWhiteSpace(clave) || clave.Length > 300)
+            throw new ArgumentException("La referencia del econtrato es obligatoria (máximo 300 caracteres).", nameof(clave));
+        var nombre = SanearNombreArchivo(nombreArchivo);
+        if (nombre.Length == 0)
+            throw new ArgumentException("El nombre del archivo es obligatorio.", nameof(nombreArchivo));
+        if (tamano <= 0)
+            throw new ArgumentException("El tamaño del econtrato debe ser mayor que cero.", nameof(tamano));
+        EcontratoClave = clave.Trim();
+        EcontratoNombre = nombre;
+        EcontratoTamano = tamano;
+        EcontratoCargadoEn = ahora;
+    }
+
+    /// <summary>Quita la referencia: la habilitación vuelve a no tener econtrato.</summary>
+    public void QuitarEcontrato()
+    {
+        EcontratoClave = null;
+        EcontratoNombre = null;
+        EcontratoTamano = null;
+        EcontratoCargadoEn = null;
+    }
+
+    /// <summary>Deja quién y cuándo tocó la habilitación (auditoría de la carga del econtrato).</summary>
+    public void RegistrarActualizacion(string usuario, DateTimeOffset ahora)
+    {
+        if (string.IsNullOrWhiteSpace(usuario))
+            throw new ArgumentException("Falta quién actualiza la habilitación.", nameof(usuario));
+        ActualizadoEn = ahora;
+        ActualizadoPor = usuario.Trim();
+    }
+
     public bool Vigente(DateOnly hoy) => hoy >= PeriodoInicio && (PeriodoFin is null || hoy <= PeriodoFin);
 
     public static Habilitacion Crear(

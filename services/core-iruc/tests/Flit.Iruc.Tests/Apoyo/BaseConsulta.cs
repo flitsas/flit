@@ -41,7 +41,7 @@ public abstract class BaseConsulta : BaseEfimera
     protected Guid ServicioId { get; private set; }
 
     protected HabilitacionesHandler Habilitaciones(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), Contador, Reloj, Semilla.Log<HabilitacionesHandler>());
+        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), Contador, Semilla.AlmacenSinUso(), Reloj, Semilla.Log<HabilitacionesHandler>());
 
     protected ConsultaServicioHandler Consulta(IrucDb db, ILogger<ConsultaServicioHandler>? log = null) =>
         new(new CatalogoRepositorio(db), new PreciosRepositorio(db), new HabilitacionesRepositorio(db), new ConsumosRepositorio(db),

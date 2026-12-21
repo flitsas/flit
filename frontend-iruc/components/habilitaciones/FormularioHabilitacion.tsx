@@ -6,12 +6,24 @@ import { useRouter } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
+import { ZonaArrastre } from "@flit/ui/ZonaArrastre";
+import { ConAvisos, useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { WIZARD_INPUT, WIZARD_LABEL } from "@/components/catalogo/wizard-field-styles";
 import { formatearEntradaPesos, formatearNumero, formatearPesos, soloDigitos } from "@/lib/formato";
 import { habilitaciones as repoPorDefecto, type HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
+import {
+  ECONTRATO_AYUDA,
+  ECONTRATO_CARGADO,
+  ECONTRATO_EXTENSIONES,
+  ECONTRATO_MAX_BYTES,
+  ECONTRATO_VACIO,
+  errorDelArchivo,
+  mensajeGuardado,
+} from "@/lib/habilitaciones/econtrato";
 import { leyendaCupo } from "@/lib/habilitaciones/recarga";
 import type { ClienteOpcion, PreciosCliente, ServicioOpcion } from "@/lib/habilitaciones/tipos";
 
@@ -92,8 +104,19 @@ function Etiqueta({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-/** Habilitar un servicio a un cliente en cuatro pasos claros. Un resumen muestra cuánto cupo recibe el cliente. Solo Super Admin. */
+/** Habilitar un servicio a un cliente en cinco pasos claros. Un resumen muestra cuánto cupo recibe el cliente. Solo Super Admin. */
 export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: HabilitacionesRepositorio }) {
+  return (
+    <ConAvisos>
+      <Formulario repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Formulario({ repo }: { repo: HabilitacionesRepositorio }) {
+  const avisar = useToast().show;
+  const [econtrato, setEcontrato] = useState<File | null>(null);
+  const [errorEcontrato, setErrorEcontrato] = useState<string | undefined>(undefined);
   const id = useId();
   const router = useRouter();
   const [campos, setCampos] = useState<Campos>(CAMPOS_VACIOS);
@@ -166,6 +189,17 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
   }, [repo, tenantElegido, campos.servicio, claveDePrecios]);
   const preciosActuales = precios?.clave === claveDePrecios ? precios.valor : null;
 
+  const elegirEcontrato = (archivo: File | null) => {
+    setFalla(null);
+    if (archivo && archivo.size === 0) {
+      setErrorEcontrato(ECONTRATO_VACIO);
+      return;
+    }
+    setErrorEcontrato(undefined);
+    setEcontrato(archivo);
+    if (archivo) avisar(ECONTRATO_CARGADO);
+  };
+
   const cupo = Number(campos.cupo);
   const precio = Number(campos.precio);
   const valorCupo = cupo > 0 && precio > 0 ? cupo * precio : null;
@@ -183,7 +217,7 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
     setEnviando(true);
     setFalla(null);
     try {
-      await repo.crear({
+      const creada = await repo.crear({
         tenantId: manual ? (campos.codigoCompania ?? "").trim() : campos.cliente,
         nombreCliente: nombreElegido,
         servicio: campos.servicio,
@@ -192,7 +226,9 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
         inicio: campos.inicio || hoy,
         fin: campos.fin || null,
         correoAvisos: campos.correo.trim(),
+        ...(econtrato ? { econtrato } : {}),
       });
+      avisar(creada.mensaje ?? mensajeGuardado(econtrato?.name ?? null));
       router.push("/habilitaciones");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -200,6 +236,11 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
         setFalla("Tu sesión venció y no se guardó la habilitación. Vuelve a iniciar sesión y crea de nuevo. No se cobró ni se sumó nada.");
       } else if (err instanceof ApiError && err.status === 409) {
         setFalla(`${nombreElegido || "Esa compañía"} ya tiene habilitado este servicio. Edita o recarga la habilitación existente.`);
+      } else if (err instanceof ApiError && err.errores?.econtrato) {
+        setErrorEcontrato(err.errores.econtrato[0]);
+        setFalla("No se guardó la habilitación: revisa el econtrato. Puedes quitarlo y agregarlo después.");
+      } else if (err instanceof ApiError && [403, 404, 415, 503].includes(err.status)) {
+        setFalla(`No se guardó la habilitación. ${errorDelArchivo(err)}`);
       } else if (err instanceof ApiError && err.errores) {
         const mapa: Errores = {};
         if (err.errores.cliente || err.errores.nombreCliente) mapa.cliente = err.errores.cliente?.[0] ?? err.errores.nombreCliente?.[0];
@@ -394,6 +435,22 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
               </div>
             </Paso>
 
+            <Paso numero={5} pregunta="¿Tiene econtrato? (opcional)" ayuda="Puede agregarlo después desde la ficha del cliente.">
+              {enviando && econtrato ? (
+                <VehicleLoader label="Subiendo el econtrato…" />
+              ) : (
+                <ZonaArrastre
+                  etiqueta="Econtrato en PDF"
+                  aceptar={ECONTRATO_EXTENSIONES}
+                  maxBytes={ECONTRATO_MAX_BYTES}
+                  ayuda={ECONTRATO_AYUDA}
+                  archivo={econtrato}
+                  onArchivo={elegirEcontrato}
+                  error={errorEcontrato}
+                />
+              )}
+            </Paso>
+
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" variant="primary" cargando={enviando} disabled={enviando}>
                 Habilitar al cliente
@@ -411,6 +468,7 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
             precio={precio > 0 ? precio : null}
             valorCupo={valorCupo}
             vigencia={resumenVigencia}
+            econtrato={econtrato?.name ?? null}
           />
         </div>
       </UiStateBoundary>
@@ -431,6 +489,7 @@ function ResumenHabilitacion({
   precio,
   valorCupo,
   vigencia,
+  econtrato,
 }: {
   cliente: string;
   servicio: string;
@@ -438,6 +497,7 @@ function ResumenHabilitacion({
   precio: number | null;
   valorCupo: number | null;
   vigencia: string;
+  econtrato: string | null;
 }) {
   const frase = useMemo(() => {
     if (!cupo || !precio) return "Escribe cuántas consultas incluye y el precio para ver el resultado.";
@@ -461,6 +521,10 @@ function ResumenHabilitacion({
         <div className="flex justify-between gap-2">
           <dt className="text-[color:var(--di-text-secondary)]">Vigencia</dt>
           <dd className="text-right font-semibold">{vigencia}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-[color:var(--di-text-secondary)]">Econtrato</dt>
+          <dd className="min-w-0 break-all text-right font-semibold">{econtrato ?? "Sin econtrato"}</dd>
         </div>
       </dl>
       <p className={AYUDA_CLS}>Valor del cupo = consultas × precio por consulta.</p>

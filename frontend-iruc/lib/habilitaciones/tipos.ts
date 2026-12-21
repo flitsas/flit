@@ -37,6 +37,11 @@ export interface Habilitacion {
   camposRespuesta: string[];
   /** Contrato del servicio (HU #15199): solo estructura y valores de ejemplo o enmascarados. */
   contrato?: ContratoServicio;
+  /** Econtrato en PDF de la habilitación (HU #15180). Sin archivo, `tieneEcontrato` es falso. */
+  tieneEcontrato?: boolean;
+  econtratoNombre?: string | null;
+  /** Mensaje del servidor al guardar («Econtrato cargado.», etc.). Los listados no lo traen. */
+  mensaje?: string | null;
 }
 
 export interface ClienteOpcion {
@@ -66,6 +71,8 @@ export interface NuevaHabilitacion {
   inicio: string;
   fin: string | null;
   correoAvisos: string;
+  /** PDF opcional; con archivo la habilitación viaja como multipart. */
+  econtrato?: File | null;
 }
 
 export interface ResultadoRecarga {

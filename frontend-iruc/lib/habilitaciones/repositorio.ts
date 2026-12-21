@@ -1,4 +1,4 @@
-import { apiFetch } from "../api";
+import { apiArchivo, apiFetch } from "../api";
 import type { ContratoServicio } from "../catalogo/contrato";
 import type { ClienteOpcion, EstadoElegible, Habilitacion, NuevaHabilitacion, PreciosCliente, ResultadoRecarga, ServicioOpcion } from "./tipos";
 
@@ -12,6 +12,10 @@ export interface HabilitacionesRepositorio {
   crear(nueva: NuevaHabilitacion): Promise<Habilitacion>;
   recargar(id: string, valor: number): Promise<ResultadoRecarga>;
   cambiarEstado(id: string, estado: EstadoElegible): Promise<void>;
+  /** Agrega o reemplaza el econtrato de una habilitación (solo Super Admin). */
+  agregarEcontrato(id: string, archivo: File): Promise<Habilitacion>;
+  /** Bytes del econtrato (Super Admin o Admin de la compañía). */
+  descargarEcontrato(id: string): Promise<ArrayBuffer>;
   /** Precio pactado con el cliente (si existe) y costo base del servicio, para prellenar y advertir. */
   preciosDe(tenantId: string, servicio: string): Promise<PreciosCliente>;
 }
@@ -37,6 +41,9 @@ interface HabilitacionApi {
   claveConsulta?: string;
   camposRespuesta?: string[];
   contrato?: ContratoServicio;
+  tieneEcontrato?: boolean;
+  econtratoNombre?: string | null;
+  mensaje?: string | null;
 }
 
 interface RecargaApi {
@@ -68,6 +75,9 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
     claveConsulta: h.claveConsulta ?? "dato",
     camposRespuesta: h.camposRespuesta ?? [],
     contrato: h.contrato,
+    tieneEcontrato: h.tieneEcontrato ?? false,
+    econtratoNombre: h.econtratoNombre ?? null,
+    mensaje: h.mensaje ?? null,
   };
 }
 
@@ -75,6 +85,16 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
 interface CompaniaApi {
   id?: string;
   nombre?: string;
+}
+
+/** Los mismos nombres del JSON como campos de texto (punto decimal) más el archivo en `econtrato`. */
+function formulario(datos: Omit<NuevaHabilitacion, "econtrato">, archivo: File): FormData {
+  const cuerpo = new FormData();
+  for (const [campo, valor] of Object.entries(datos)) {
+    if (valor !== null) cuerpo.append(campo, String(valor));
+  }
+  cuerpo.append("econtrato", archivo);
+  return cuerpo;
 }
 
 export const habilitaciones: HabilitacionesRepositorio = {
@@ -103,8 +123,20 @@ export const habilitaciones: HabilitacionesRepositorio = {
   },
 
   async crear(nueva) {
-    const h = await apiFetch<HabilitacionApi>("/habilitaciones", { method: "POST", body: nueva });
+    const { econtrato, ...datos } = nueva;
+    const h = await apiFetch<HabilitacionApi>("/habilitaciones", { method: "POST", body: econtrato ? formulario(datos, econtrato) : datos });
     return aHabilitacion(h);
+  },
+
+  async agregarEcontrato(id, archivo) {
+    const cuerpo = new FormData();
+    cuerpo.append("econtrato", archivo);
+    const h = await apiFetch<HabilitacionApi>(`/habilitaciones/${encodeURIComponent(id)}/econtrato`, { method: "POST", body: cuerpo });
+    return aHabilitacion(h);
+  },
+
+  async descargarEcontrato(id) {
+    return apiArchivo(`/habilitaciones/${encodeURIComponent(id)}/econtrato`);
   },
 
   async recargar(id, valor) {
