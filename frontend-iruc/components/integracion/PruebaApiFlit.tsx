@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { usePaginacion } from "@flit/ui/usePaginacion";
 import { catalogo } from "@/lib/catalogo/api";
 import type { ServicioCatalogo } from "@/lib/catalogo/tipos";
@@ -132,7 +133,7 @@ Content-Type: application/json
         {error ? (
           <EstadoVacio titulo="No se pudo cargar el catálogo" mensaje="Intenta de nuevo en un momento." />
         ) : servicios === null ? (
-          <p className="text-[color:var(--di-text-secondary)]">Cargando servicios…</p>
+          <VehicleLoader label="Cargando servicios…" />
         ) : servicios.length === 0 ? (
           <EstadoVacio titulo="No hay servicios activos" mensaje="Activa un servicio en el catálogo para consultarlo por API." />
         ) : filtrados.length === 0 ? (
