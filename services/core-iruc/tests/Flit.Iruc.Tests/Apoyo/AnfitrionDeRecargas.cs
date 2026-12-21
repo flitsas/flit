@@ -63,6 +63,8 @@ internal sealed class AnfitrionDeRecargas : IAsyncDisposable
         return cliente;
     }
 
+    public HttpClient Anonimo() => _app.GetTestClient();
+
     public async Task DespacharAsync(CancellationToken ct)
     {
         await using var scope = _app.Services.CreateAsyncScope();
