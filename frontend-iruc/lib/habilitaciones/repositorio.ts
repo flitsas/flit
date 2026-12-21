@@ -35,6 +35,9 @@ interface HabilitacionApi {
   campoConsulta: string;
   claveConsulta?: string;
   camposRespuesta?: string[];
+  tieneEcontrato?: boolean;
+  econtratoNombre?: string | null;
+  mensaje?: string | null;
 }
 
 interface RecargaApi {
@@ -65,6 +68,9 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
     campoConsulta: h.campoConsulta,
     claveConsulta: h.claveConsulta ?? "dato",
     camposRespuesta: h.camposRespuesta ?? [],
+    tieneEcontrato: h.tieneEcontrato ?? false,
+    econtratoNombre: h.econtratoNombre ?? null,
+    mensaje: h.mensaje ?? null,
   };
 }
 
@@ -72,6 +78,16 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
 interface CompaniaApi {
   id?: string;
   nombre?: string;
+}
+
+/** Los mismos nombres del JSON como campos de texto (punto decimal) más el archivo en `econtrato`. */
+function formulario(datos: Omit<NuevaHabilitacion, "econtrato">, archivo: File): FormData {
+  const cuerpo = new FormData();
+  for (const [campo, valor] of Object.entries(datos)) {
+    if (valor !== null) cuerpo.append(campo, String(valor));
+  }
+  cuerpo.append("econtrato", archivo);
+  return cuerpo;
 }
 
 export const habilitaciones: HabilitacionesRepositorio = {
@@ -100,7 +116,8 @@ export const habilitaciones: HabilitacionesRepositorio = {
   },
 
   async crear(nueva) {
-    const h = await apiFetch<HabilitacionApi>("/habilitaciones", { method: "POST", body: nueva });
+    const { econtrato, ...datos } = nueva;
+    const h = await apiFetch<HabilitacionApi>("/habilitaciones", { method: "POST", body: econtrato ? formulario(datos, econtrato) : datos });
     return aHabilitacion(h);
   },
 

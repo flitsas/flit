@@ -71,6 +71,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Usa el proveedor que ya haya (el del layout, que sobrevive a la navegación) y, sin él, crea uno propio. */
+export function ConAvisos({ children }: { children: ReactNode }) {
+  return useContext(ToastContext) ? <>{children}</> : <ToastProvider>{children}</ToastProvider>;
+}
+
 export function useToast(): ToastContextValue {
   const ctx = useContext(ToastContext);
   if (!ctx) {

@@ -27,22 +27,27 @@ export const API_PREFIX = "/api/v1/iruc";
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, signal, base = API_PREFIX } = options;
+  // Un FormData (archivos) viaja tal cual: el navegador pone el Content-Type multipart con su separador.
+  const esFormulario = typeof FormData !== "undefined" && body instanceof FormData;
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined || esFormulario ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : esFormulario ? (body as FormData) : JSON.stringify(body),
     signal,
     cache: "no-store",
   });
   if (response.status === 204) return undefined as T;
 
-  const data = (await safeJson(response)) as
-    | ({ code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]> } & Record<string, unknown>)
-    | null;
+  const data = (await safeJson(response)) as CuerpoError | null;
   if (response.ok) return data as T;
+  throw errorDeApi(response.status, data);
+}
 
-  const mensaje = data?.title ?? data?.message ?? data?.detail ?? `Error ${response.status}`;
-  throw new ApiError(response.status, mensaje, data?.code, data?.errors);
+type CuerpoError = { code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]> } & Record<string, unknown>;
+
+function errorDeApi(status: number, data: CuerpoError | null): ApiError {
+  const mensaje = data?.title ?? data?.message ?? data?.detail ?? `Error ${status}`;
+  return new ApiError(status, mensaje, data?.code, data?.errors);
 }
 
 async function safeJson(response: Response): Promise<unknown> {
