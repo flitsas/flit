@@ -53,6 +53,37 @@ internal static class ConsultasEndpoints
         grupo.MapGet("/reportes", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
             .WithName("ReporteConsumoIruc");
+
+        grupo.MapPost("/reportes/consulta-personalizada", async (SolicitudConsultaPersonalizada solicitud, HttpContext http, ConsultaPersonalizadaHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.EjecutarAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false)))
+            .WithName("ConsultaPersonalizadaIruc");
+
+        MapMisConsultas(grupo);
+    }
+
+    /// <summary>«Mis consultas» (HU #15165): las del sistema y las propias del usuario.</summary>
+    private static void MapMisConsultas(RouteGroupBuilder grupo)
+    {
+        const string ruta = "/reportes/consultas-guardadas";
+        grupo.MapGet(ruta, async (HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ListarAsync(Alcance.De(http.User), ct).ConfigureAwait(false)))
+            .WithName("ListarConsultasGuardadasIruc");
+        grupo.MapGet(ruta + "/{id}", async (string id, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ObtenerAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
+            .WithName("ObtenerConsultaGuardadaIruc");
+        grupo.MapPost(ruta, async (SolicitudGuardarConsulta solicitud, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+        {
+            var r = await h.CrearAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false);
+            return r.Estado == EstadoOperacion.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status201Created) : PreciosEndpoints.Resultado(r);
+        }).WithName("GuardarConsultaIruc");
+        grupo.MapPut(ruta + "/{id}", async (string id, SolicitudGuardarConsulta solicitud, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ActualizarAsync(Alcance.De(http.User), id, solicitud, ct).ConfigureAwait(false)))
+            .WithName("ActualizarConsultaGuardadaIruc");
+        grupo.MapDelete(ruta + "/{id}", async (string id, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+        {
+            var r = await h.BorrarAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false);
+            return r.Estado == EstadoOperacion.Ok ? Results.NoContent() : PreciosEndpoints.Resultado(r);
+        }).WithName("BorrarConsultaGuardadaIruc");
     }
 
     /// <summary>Mismo contrato de respuesta para la consulta web y la de API.</summary>

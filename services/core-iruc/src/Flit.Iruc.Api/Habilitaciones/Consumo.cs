@@ -35,6 +35,15 @@ public sealed class Consumo
     /// <summary>Dato consultado, respuesta del proveedor y datos mostrados, cifrados con el contexto <c>consumo:{Id}</c>.</summary>
     public byte[]? ContenidoCifrado { get; private set; }
 
+    /// <summary>
+    /// Placa normalizada, solo cuando el dato consultado es una placa (HU #15163). Permite filtrar el historial sin descifrarlo.
+    /// Dato personal: nunca en logs.
+    /// </summary>
+    public string? Placa { get; private set; }
+
+    /// <summary>Guarda la placa normalizada del dato consultado; si no es una placa, la deja nula.</summary>
+    public void AsignarPlacaDe(string? dato) => Placa = PlacaConsulta.Normalizar(dato);
+
     public void AdjuntarContenido(byte[] cifrado)
     {
         ArgumentNullException.ThrowIfNull(cifrado);

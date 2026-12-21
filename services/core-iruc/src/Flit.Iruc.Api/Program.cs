@@ -85,6 +85,11 @@ public static class Program
         builder.Services.AddScoped<ConsultaServicioHandler>();
         builder.Services.AddScoped<HistorialHandler>();
         builder.Services.AddScoped<ReportesHandler>();
+        builder.Services.AddScoped<ConsultaPersonalizadaHandler>();
+        builder.Services.AddScoped<IConsultasGuardadasRepositorio, ConsultasGuardadasRepositorio>();
+        builder.Services.AddScoped<MisConsultasHandler>();
+        builder.Services.AddScoped<BackfillPlacas>();
+        builder.Services.AddHostedService<BackfillPlacasServicio>(); // HU #15163: apagado salvo Iruc:Backfill:Placas=true
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
         builder.Services.AddHostedService<DespachadorAvisosRecargaServicio>(); // HU #15185
         // Compañías con IRUC encendido, de Identidad (EmpresasService). Sin dirección no hay lista: el selector lo informa.

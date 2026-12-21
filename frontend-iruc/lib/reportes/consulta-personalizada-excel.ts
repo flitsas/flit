@@ -1,0 +1,29 @@
+/**
+ * Excel de la consulta personalizada (HU #15169): solo los campos marcados y todas las filas del filtro. Se arma en el
+ * navegador recorriendo las páginas del servidor (no hay ruta de exportación masiva); nada se guarda en el servidor.
+ */
+import { bogotaClock, buildXlsx, type XlsxCell } from "../exportar/xlsx";
+import { TEXTO_CAMPO, type Campo, type ConsultaPersonalizadaRepositorio, type FilaPersonalizada, type FiltrosApi } from "./consulta-personalizada";
+
+const TAMANO_EXPORTE = 50;
+
+const ANCHO: Record<Campo, number> = { fecha: 18, servicio: 36, resultado: 12, quienConsulto: 26, placa: 12, compania: 30 };
+
+export async function todasLasFilas(repo: ConsultaPersonalizadaRepositorio, filtros: FiltrosApi, campos: readonly Campo[]): Promise<FilaPersonalizada[]> {
+  // Por id: si entran consultas nuevas mientras se recorre, una fila puede correrse de página y llegar dos veces.
+  const filas = new Map<string, FilaPersonalizada>();
+  for (let pagina = 1; ; pagina++) {
+    const r = await repo.ejecutar({ filtros, campos, pagina, tamano: TAMANO_EXPORTE });
+    for (const f of r.filas) filas.set(f.id, f);
+    if (r.filas.length === 0 || pagina * TAMANO_EXPORTE >= r.total) return [...filas.values()];
+  }
+}
+
+export function excelDeConsulta(filas: readonly FilaPersonalizada[], campos: readonly Campo[]): Uint8Array<ArrayBuffer> {
+  const celda = (campo: Campo, f: FilaPersonalizada): XlsxCell => (campo === "fecha" ? bogotaClock(f.fecha ?? null) : (f[campo] ?? ""));
+  return buildXlsx({
+    name: "Consulta personalizada",
+    columns: campos.map((c) => ({ header: TEXTO_CAMPO[c], width: ANCHO[c] })),
+    rows: filas.map((f) => campos.map((c) => celda(c, f))),
+  });
+}

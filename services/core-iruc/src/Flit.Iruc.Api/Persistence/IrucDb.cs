@@ -29,6 +29,7 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
     public DbSet<AvisoCupo> AvisosCupo => Set<AvisoCupo>();
     public DbSet<Consumo> Consumos => Set<Consumo>();
     public DbSet<AvisoRecarga> AvisosRecarga => Set<AvisoRecarga>();
+    public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -49,6 +50,7 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
         modelBuilder.ApplyConfiguration(new AvisoCupoConfiguration());
         modelBuilder.ApplyConfiguration(new ConsumoConfiguration());
         modelBuilder.ApplyConfiguration(new AvisoRecargaConfiguration());
+        modelBuilder.ApplyConfiguration(new ConsultaGuardadaConfiguration());
         modelBuilder.AddFlitOutbox(Schema);
         modelBuilder.AddFlitInbox(Schema);
     }

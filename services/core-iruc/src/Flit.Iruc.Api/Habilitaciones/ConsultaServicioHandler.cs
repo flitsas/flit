@@ -226,6 +226,7 @@ public sealed class ConsultaServicioHandler(
         try
         {
             var consumo = Consumo.Registrar(h, usuario, origen, resultado, costo, reloj.GetUtcNow(), nombreUsuario);
+            consumo.AsignarPlacaDe(contenido.Dato);
             consumo.AdjuntarContenido(cifrador.Cifrar(JsonSerializer.Serialize(contenido), $"consumo:{consumo.Id:D}"));
             consumos.Agregar(consumo);
             await consumos.GuardarAsync(CancellationToken.None).ConfigureAwait(false);

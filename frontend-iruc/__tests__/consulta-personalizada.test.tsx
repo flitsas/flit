@@ -1,0 +1,389 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConsultaPersonalizada, type ConsultaPersonalizadaProps } from "@/components/reportes/ConsultaPersonalizada";
+import { ReportesIruc } from "@/components/reportes/ReportesIruc";
+import type { XlsxSheet } from "@/lib/exportar/xlsx";
+import { ApiError } from "@/lib/api";
+import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
+import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
+
+const hojas: XlsxSheet[] = [];
+const descargas: string[] = [];
+vi.mock("@/lib/exportar/xlsx", async (original) => ({
+  ...(await original<typeof import("@/lib/exportar/xlsx")>()),
+  buildXlsx: (hoja: XlsxSheet) => {
+    hojas.push(hoja);
+    return new Uint8Array(new ArrayBuffer(0));
+  },
+}));
+vi.mock("@/lib/exportar/descarga", async (original) => ({
+  ...(await original<typeof import("@/lib/exportar/descarga")>()),
+  descargarArchivo: (nombre: string) => {
+    descargas.push(nombre);
+  },
+}));
+
+const FILAS: FilaPersonalizada[] = [
+  { id: "c1", fecha: "2026-12-02T11:00:00+00:00", servicio: "Consulta de placa", resultado: "Exitosa", quienConsulto: "Cliente API", placa: "AAA123", compania: "Empresa Demo" },
+  { id: "c2", fecha: "2026-12-03T11:00:00+00:00", servicio: "Consulta de ficha", resultado: "Fallida", quienConsulto: "Operador Demo", placa: null, compania: "Empresa Demo" },
+];
+
+/** Igual que el servidor: entrega solo los campos pedidos y pagina. */
+function repoDe(filas: FilaPersonalizada[] = FILAS) {
+  return {
+    ejecutar: vi.fn(async ({ campos, pagina, tamano }: SolicitudConsulta) => ({
+      total: filas.length,
+      pagina,
+      tamano,
+      filas: filas.slice((pagina - 1) * tamano, pagina * tamano).map((f) => ({ id: f.id, ...Object.fromEntries(campos.map((c) => [c, f[c]])) })),
+    })),
+  };
+}
+
+const catalogo = { servicios: async () => [{ id: "PLACA", nombre: "Consulta de placa", campo: "placa" }] };
+const empresas = { clientes: async () => [{ id: "t1", nombre: "Empresa Demo" }] };
+
+const SISTEMA: ConsultaGuardada = {
+  id: "sistema-fallidas",
+  nombre: "Fallidas",
+  tipo: "Sistema",
+  soloLectura: true,
+  filtros: { periodo: "todo", resultados: ["Fallida"] },
+  campos: ["fecha", "servicio", "resultado"],
+};
+const PROPIA: ConsultaGuardada = {
+  id: "p1",
+  nombre: "Mis placas",
+  tipo: "Propia",
+  soloLectura: false,
+  filtros: { periodo: "30dias", placas: "AAA123", servicios: ["PLACA"] },
+  campos: ["fecha", "placa"],
+};
+
+function guardadasDe(lista: ConsultaGuardada[] = [SISTEMA, PROPIA]) {
+  return {
+    listar: vi.fn(async () => lista),
+    crear: vi.fn(async (g: GuardarConsulta): Promise<ConsultaGuardada> => ({ id: "n1", tipo: "Propia", soloLectura: false, ...g, campos: [...g.campos] })),
+    actualizar: vi.fn(async (id: string, g: GuardarConsulta): Promise<ConsultaGuardada> => ({ id, tipo: "Propia", soloLectura: false, ...g, campos: [...g.campos] })),
+    borrar: vi.fn(async () => undefined),
+  };
+}
+
+function montar(props: Partial<ConsultaPersonalizadaProps> = {}) {
+  const repo = (props.repo as ReturnType<typeof repoDe> | undefined) ?? repoDe();
+  render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} {...props} />);
+  return repo;
+}
+
+const encabezados = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+const elegir = (campo: string, opcion: string) => {
+  fireEvent.focus(screen.getByRole("combobox", { name: campo }));
+  fireEvent.click(screen.getByRole("combobox", { name: campo }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: opcion }));
+  const sigue = screen.queryByRole("option", { name: opcion });
+  if (sigue) fireEvent.click(sigue);
+};
+
+describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
+  it("Pestaña: va después de «Reporte detallado»", () => {
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Resumen",
+      "Por compañía",
+      "En vivo",
+      "Reporte detallado",
+      "Consulta personalizada",
+    ]);
+  });
+
+  it("Resultado: muestra el cargador de FLIT y luego la tabla con cuántas consultas salieron", async () => {
+    const repo = montar();
+    expect(screen.getByRole("status", { name: "Consultando…" })).toBeInTheDocument();
+    expect(await screen.findByText("Salieron 2 consultas.")).toBeInTheDocument();
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Compañía"]);
+
+    elegir("Servicio", "Consulta de placa");
+    elegir("Periodo", "Últimos 7 días");
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await screen.findByText("Salieron 2 consultas.");
+    expect(repo.ejecutar).toHaveBeenLastCalledWith(expect.objectContaining({ filtros: { periodo: "7dias", servicios: ["PLACA"] }, pagina: 1, tamano: 10 }));
+  });
+
+  it("Sin filas: la tabla lo dice con un estado vacío claro", async () => {
+    montar({ repo: repoDe([]) });
+    expect(await screen.findByText("No hay consultas para mostrar")).toBeInTheDocument();
+    expect(screen.getByText("Salieron 0 consultas.")).toBeInTheDocument();
+  });
+
+  it("Error: ofrece «Reintentar» y conserva los filtros", async () => {
+    const repo = repoDe();
+    repo.ejecutar.mockRejectedValueOnce(new Error("x"));
+    montar({ repo });
+    fireEvent.change(screen.getByLabelText("Placas"), { target: { value: "AAA123" } });
+    expect(await screen.findByText("No se pudo ejecutar la consulta.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
+    expect(await screen.findByText("Salieron 2 consultas.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
+  });
+
+  it("un filtro mal escrito muestra el mensaje del servidor", async () => {
+    const repo = repoDe();
+    repo.ejecutar.mockRejectedValueOnce(new ApiError(400, "x", undefined, { placas: ["Placa no válida: ZZ."] }));
+    montar({ repo });
+    expect(await screen.findByText("Placa no válida: ZZ.")).toBeInTheDocument();
+  });
+
+  it("Cliente: no ve el filtro de empresa", async () => {
+    montar();
+    await screen.findByText("Salieron 2 consultas.");
+    expect(screen.queryByRole("combobox", { name: "Empresa" })).not.toBeInTheDocument();
+  });
+
+  it("Super Admin: filtra por empresa", async () => {
+    const repo = montar({ superAdmin: true });
+    await screen.findByText("Salieron 2 consultas.");
+    elegir("Empresa", "Empresa Demo");
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await screen.findByText("Salieron 2 consultas.");
+    expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros.tenantId).toBe("t1");
+  });
+
+  it("pagina en el servidor y busca solo en la página", async () => {
+    const muchas = Array.from({ length: 14 }, (_, i) => ({ ...FILAS[0], id: `x${i}`, placa: `ABC${100 + i}` }));
+    montar({ repo: repoDe(muchas) });
+    await screen.findByText("Salieron 14 consultas.");
+    fireEvent.change(screen.getByLabelText("Buscar en esta página"), { target: { value: "abc103" } });
+    expect(within(screen.getByRole("table")).getByText("ABC103")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).queryByText("ABC104")).not.toBeInTheDocument();
+  });
+});
+
+describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
+  const COMPLETA = ["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Compañía"];
+  async function abrir() {
+    const repo = montar();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    return { repo, panel: screen.getByRole("dialog", { name: "Elegir columnas visibles" }) };
+  }
+
+  it("ofrece los campos en dos grupos y dice cuántos van", async () => {
+    const { panel } = await abrir();
+    expect(within(within(panel).getByRole("group", { name: "La consulta" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(within(panel).getByRole("group", { name: "Quién y qué" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 6)" })).toBeInTheDocument();
+  });
+
+  it("Desmarcar y marcar Placa: la tabla cambia al instante, sin volver a consultar", async () => {
+    const { repo, panel } = await abrir();
+    fireEvent.click(within(panel).getByLabelText("Placa"));
+    expect(encabezados()).not.toContain("Placa");
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByLabelText("Placa"));
+    expect(encabezados()).toEqual(COMPLETA);
+    expect(repo.ejecutar).toHaveBeenCalledTimes(1);
+  });
+
+  it("Último campo: sigue marcado y avisa", async () => {
+    const { panel } = await abrir();
+    for (const c of COMPLETA.slice(1)) fireEvent.click(within(panel).getByLabelText(c));
+    fireEvent.click(within(panel).getByLabelText("Fecha"));
+    expect(within(panel).getByLabelText("Fecha")).toBeChecked();
+    expect(within(panel).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
+    expect(encabezados()).toEqual(["Fecha"]);
+  });
+
+  it("Básica, Completa y ajuste suelto", async () => {
+    const { panel } = await abrir();
+    fireEvent.click(within(panel).getByRole("button", { name: "Básica" }));
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado"]);
+    fireEvent.click(within(panel).getByRole("button", { name: "Completa" }));
+    expect(encabezados()).toEqual(COMPLETA);
+    fireEvent.click(within(panel).getByLabelText("Quién consultó"));
+    expect(encabezados()).toEqual(COMPLETA.filter((c) => c !== "Quién consultó"));
+  });
+});
+
+describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
+  async function preparar() {
+    const guardadas = guardadasDe();
+    const repo = montar({ guardadas });
+    await screen.findByRole("table");
+    return { guardadas, repo };
+  }
+  const tipo = (t: string) => fireEvent.click(screen.getByRole("radio", { name: t }));
+  const abrirConsulta = (t: string, nombre: RegExp) => {
+    tipo(t);
+    fireEvent.focus(screen.getByRole("combobox", { name: "Consulta" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Consulta" }));
+    const opcion = screen.getByRole("option", { name: nombre });
+    fireEvent.mouseDown(opcion);
+    if (opcion.isConnected) fireEvent.click(opcion);
+  };
+  const guardar = () => fireEvent.click(screen.getByRole("button", { name: "Guardar consulta" }));
+  const dialogo = () => screen.getByRole("dialog");
+  const escribir = (nombre: string) => fireEvent.change(within(dialogo()).getByLabelText("Nombre"), { target: { value: nombre } });
+  const confirmar = (boton = "Guardar") => fireEvent.click(within(dialogo()).getByRole("button", { name: boton }));
+  const acciones = (accion: string) => {
+    fireEvent.click(screen.getByRole("button", { name: /^Acciones de la consulta/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: accion }));
+  };
+
+  it("Guardar con nombre: queda en Mis consultas con sus filtros y campos", async () => {
+    const { guardadas } = await preparar();
+    fireEvent.change(screen.getByLabelText("Placas"), { target: { value: "AAA123" } });
+    guardar();
+    escribir("Fallidas de Alba");
+    confirmar();
+    expect(await screen.findByText("Consulta guardada en Mis consultas.")).toBeInTheDocument();
+    expect(guardadas.crear).toHaveBeenCalledWith({
+      nombre: "Fallidas de Alba",
+      filtros: { periodo: "todo", placas: "AAA123" },
+      campos: ["fecha", "servicio", "resultado", "quienConsulto", "placa", "compania"],
+    });
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Fallidas de Alba");
+    expect(screen.getByRole("radio", { name: "Propia" })).toBeChecked();
+  });
+
+  it("Nombre vacío: informa y no guarda", async () => {
+    const { guardadas } = await preparar();
+    guardar();
+    escribir("   ");
+    confirmar();
+    expect(within(dialogo()).getByRole("alert")).toHaveTextContent("Escribe un nombre.");
+    expect(guardadas.crear).not.toHaveBeenCalled();
+  });
+
+  it("nombre repetido: muestra el mensaje del servidor", async () => {
+    const { guardadas } = await preparar();
+    guardadas.crear.mockRejectedValueOnce(new ApiError(409, "x", undefined, { nombre: ["Ya tiene una consulta con ese nombre."] }));
+    guardar();
+    escribir("Mis placas");
+    confirmar();
+    expect(await within(dialogo()).findByText("Ya tiene una consulta con ese nombre.")).toBeInTheDocument();
+  });
+
+  it("Abrir: carga filtros y campos marcados", async () => {
+    const { repo } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    expect(screen.getByLabelText("Placas")).toHaveValue("AAA123");
+    expect(screen.getByRole("combobox", { name: "Servicio" })).toHaveValue("Consulta de placa");
+    await screen.findByText("Salieron 2 consultas.");
+    expect(encabezados()).toEqual(["Fecha", "Placa"]);
+    expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros).toEqual({ periodo: "30dias", servicios: ["PLACA"], placas: "AAA123" });
+  });
+
+  it("Del sistema: se ofrece guardarla como propia, sin tocar la del sistema", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Sistema", /Fallidas/);
+    expect(screen.getByRole("button", { name: "Quitar filtro Resultado: Fallida" })).toBeInTheDocument();
+    guardar();
+    expect(dialogo()).toHaveAccessibleName("Guardar como propia");
+    escribir("Mis fallidas");
+    confirmar();
+    await screen.findByText("Consulta guardada en Mis consultas.");
+    expect(guardadas.actualizar).not.toHaveBeenCalled();
+    expect(guardadas.crear).toHaveBeenCalledWith(expect.objectContaining({ filtros: { periodo: "todo", resultados: ["Fallida"] } }));
+  });
+
+  it("una propia con el mismo nombre se actualiza y se puede renombrar", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    guardar();
+    confirmar();
+    await screen.findByText("Cambios guardados.");
+    expect(guardadas.actualizar).toHaveBeenCalledWith("p1", expect.objectContaining({ nombre: "Mis placas" }));
+    acciones("Renombrar");
+    escribir("Placas nuevas");
+    confirmar();
+    await screen.findByText("Consulta renombrada.");
+    // La lista quedó abierta (el foco volvió al campo al elegir): se cierra para leer la selección.
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
+    expect(screen.getByRole("combobox", { name: "Consulta" })).toHaveValue("Placas nuevas");
+  });
+
+  it("Borrar: pide confirmación y desaparece de Mis consultas", async () => {
+    const { guardadas } = await preparar();
+    abrirConsulta("Propia", /Mis placas/);
+    acciones("Borrar");
+    expect(guardadas.borrar).not.toHaveBeenCalled();
+    confirmar("Borrar");
+    await screen.findByText("Consulta borrada.");
+    expect(guardadas.borrar).toHaveBeenCalledWith("p1");
+    fireEvent.click(screen.getByRole("combobox", { name: "Consulta" }));
+    expect(screen.queryByRole("option", { name: /Mis placas/ })).not.toBeInTheDocument();
+  });
+
+  it("si no cargan las consultas guardadas, ofrece reintentar", async () => {
+    const guardadas = guardadasDe();
+    guardadas.listar.mockRejectedValueOnce(new Error("x"));
+    montar({ guardadas });
+    expect(await screen.findByText("No se pudieron cargar tus consultas guardadas.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByRole("table");
+    expect(guardadas.listar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Consulta personalizada: Excel (HU #15169)", () => {
+  beforeEach(() => {
+    hojas.length = 0;
+    descargas.length = 0;
+  });
+  const exportar = () => fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+  const marcar = (...campos: string[]) => {
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    for (const c of campos) fireEvent.click(within(screen.getByRole("dialog")).getByLabelText(c));
+  };
+  const titulos = () => hojas[0].columns.map((c) => c.header);
+
+  it("Excel con lo marcado: solo Fecha, Servicio y Resultado, también en la petición", async () => {
+    const repo = montar();
+    await screen.findByRole("table");
+    marcar("Quién consultó", "Placa", "Compañía");
+    exportar();
+    await waitFor(() => expect(descargas).toHaveLength(1));
+    expect(descargas[0]).toMatch(/^consulta-personalizada-.*\.xlsx$/);
+    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado"]);
+    expect(hojas[0].rows.every((f) => f.length === 3)).toBe(true);
+    expect(repo.ejecutar.mock.calls.at(-1)?.[0]).toMatchObject({ campos: ["fecha", "servicio", "resultado"], tamano: 50 });
+  });
+
+  it("Sin Placa: el Excel no la trae", async () => {
+    montar();
+    await screen.findByRole("table");
+    marcar("Placa");
+    exportar();
+    await waitFor(() => expect(hojas).toHaveLength(1));
+    expect(titulos()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Compañía"]);
+  });
+
+  it("Todas las filas: 120 aunque la página muestre 10", async () => {
+    const muchas = Array.from({ length: 120 }, (_, i) => ({ ...FILAS[0], id: `x${i}` }));
+    const repo = montar({ repo: repoDe(muchas) });
+    await screen.findByText("Salieron 120 consultas.");
+    exportar();
+    expect(screen.getByRole("status", { name: "Armando el Excel…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeDisabled();
+    await waitFor(() => expect(hojas).toHaveLength(1));
+    expect(hojas[0].rows).toHaveLength(120);
+    expect(repo.ejecutar.mock.calls.slice(1).map((c) => c[0].pagina)).toEqual([1, 2, 3]);
+  });
+
+  it("Sin filas: no baja archivo y lo informa", async () => {
+    montar({ repo: repoDe([]) });
+    await screen.findByText("Salieron 0 consultas.");
+    exportar();
+    expect(await screen.findByText("No hay filas para exportar.")).toBeInTheDocument();
+    expect(descargas).toHaveLength(0);
+  });
+
+  it("si falla, lo informa y el botón vuelve a quedar disponible", async () => {
+    const repo = montar();
+    await screen.findByRole("table");
+    repo.ejecutar.mockRejectedValueOnce(new Error("x"));
+    exportar();
+    expect(await screen.findByText("No se pudo armar el Excel. Intenta de nuevo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar Excel" })).toBeEnabled();
+  });
+});

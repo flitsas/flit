@@ -107,6 +107,13 @@ public interface IConsumosRepositorio
 
     Task<ConsumoDetallado?> ObtenerDetalleAsync(Guid id, CancellationToken ct);
 
+    /// <summary>
+    /// Consulta personalizada (HU #15164): total de coincidencias y el tramo pedido. <paramref name="tenantId"/> nulo = todas las
+    /// compañías (solo Super Admin). Nunca lee el contenido cifrado.
+    /// </summary>
+    Task<(int Total, IReadOnlyList<FilaConsultaPersonalizada> Filas)> BuscarAsync(
+        Guid? tenantId, CriterioConsulta criterio, int saltar, int tomar, CancellationToken ct);
+
     Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct);
 }
 
