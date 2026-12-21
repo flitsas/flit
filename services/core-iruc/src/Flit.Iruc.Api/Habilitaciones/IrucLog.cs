@@ -27,17 +27,17 @@ internal static partial class IrucLog
     [LoggerMessage(EventId = 8106, Level = LogLevel.Error, Message = "Falló un ciclo del despachador de avisos de cupo")]
     public static partial void CicloAvisosFallido(ILogger logger, Exception ex);
 
-    [LoggerMessage(EventId = 8107, Level = LogLevel.Information, Message = "Econtrato cargado en la habilitación {HabilitacionId} por {Usuario}")]
+    [LoggerMessage(EventId = 8109, Level = LogLevel.Information, Message = "Econtrato cargado en la habilitación {HabilitacionId} por {Usuario}")]
     public static partial void EcontratoCargado(ILogger logger, Guid habilitacionId, string usuario);
 
-    [LoggerMessage(EventId = 8108, Level = LogLevel.Information, Message = "Econtrato de la habilitación {HabilitacionId} descargado por {Usuario}")]
+    [LoggerMessage(EventId = 8110, Level = LogLevel.Information, Message = "Econtrato de la habilitación {HabilitacionId} descargado por {Usuario}")]
     public static partial void EcontratoDescargado(ILogger logger, Guid habilitacionId, string usuario);
-    [LoggerMessage(EventId = 8107, Level = LogLevel.Warning, Message = "El envío {EnvioId} no salió (intento {Intentos}, {Causa})")]
+    [LoggerMessage(EventId = 8111, Level = LogLevel.Warning, Message = "El envío {EnvioId} no salió (intento {Intentos}, {Causa})")]
     public static partial void EnvioNoEntregado(ILogger logger, Guid envioId, int intentos, string causa);
 
-    [LoggerMessage(EventId = 8108, Level = LogLevel.Information, Message = "Envío {EnvioId} omitido: sin filas o programación pausada")]
+    [LoggerMessage(EventId = 8112, Level = LogLevel.Information, Message = "Envío {EnvioId} omitido: sin filas o programación pausada")]
     public static partial void EnvioOmitido(ILogger logger, Guid envioId);
 
-    [LoggerMessage(EventId = 8109, Level = LogLevel.Error, Message = "Falló un ciclo del despachador de envíos programados ({Causa})")]
+    [LoggerMessage(EventId = 8113, Level = LogLevel.Error, Message = "Falló un ciclo del despachador de envíos programados ({Causa})")]
     public static partial void CicloEnviosFallido(ILogger logger, string causa);
 }
