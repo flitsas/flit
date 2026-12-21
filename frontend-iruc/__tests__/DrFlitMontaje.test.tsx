@@ -84,6 +84,16 @@ describe("IrucShell — DR. FLIT", () => {
     expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
   });
 
+  it("si la consulta de visibilidad falla, no aparece (apagado ante la duda)", async () => {
+    const f = api("falla");
+    vi.stubGlobal("fetch", f);
+    montar();
+
+    await waitFor(() => expect(pedidasUi(f)).toHaveLength(1));
+    await screen.findByText("pantalla base");
+    expect(screen.queryByTestId("dr-flit-montaje")).toBeNull();
+  });
+
   it("Salir de la plataforma borra la conversación y después cierra la sesión por /auth/logout", async () => {
     vi.stubGlobal("fetch", api(false));
     montar();
