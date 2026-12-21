@@ -1,0 +1,3 @@
+-- Épica #14791 · HU #14924 — RESERVADO por la integradora DR. FLIT (2026-12-21).
+-- Interruptor de DR. FLIT por producto: admin.dr_flit_settings_productos + dr_flit.support_cases.product_code.
+-- Lo completa la sesión drflit-s1-backend. No reutilizar este número.

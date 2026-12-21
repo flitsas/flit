@@ -1,0 +1,41 @@
+{
+  "name": "@flit/dr-flit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "DR. FLIT compartido de la FLIT Suite (Épica #14791, ADR-0103): botón, panel y chat con puertos de identidad, manual, cliente, capacidades y transporte.",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flit/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.20.0",
+    "next": "16.4.6",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.0.2",
+    "jsdom": "^29.1.1",
+    "lucide-react": "^1.20.0",
+    "next": "16.4.6",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "typescript": "^5",
+    "vitest": "^4.1.9",
+    "@types/node": "^20"
+  }
+}

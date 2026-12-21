@@ -130,6 +130,28 @@ jobs:
       - name: Type check
         run: pnpm -r --if-present typecheck
 
+  # Épica #14791 (ADR-0103) — pruebas de DR. FLIT: el paquete compartido y la red que protege su montaje en
+  # Trámites. Solo estas: el resto del frontend no corre vitest en CI (decisión 2026-12-09).
+  vitest-dr-flit:
+    name: vitest (DR. FLIT)
+    needs: alcance
+    if: needs.alcance.outputs.frontend == 'true'
+    runs-on: ${{ inputs.runner || vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Paquete @flit/dr-flit
+        run: pnpm --filter @flit/dr-flit test
+      - name: Montaje en Trámites
+        run: pnpm --filter @flit/frontend exec vitest run components/atom/__tests__/Shell.test.tsx
+
   build:
     name: build
     needs: alcance
@@ -162,7 +184,7 @@ jobs:
   # si se omite porque el PR no toca frontends, es verde.
   lint-and-build:
     name: Lint, type-check, build
-    needs: [alcance, lint, typecheck, build]
+    needs: [alcance, lint, typecheck, build, vitest-dr-flit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -181,4 +203,4 @@ jobs:
           fi
           ROTO=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"' | paste -sd' ' -)
           if [ -n "$ROTO" ]; then echo "::error::en rojo por: $ROTO"; exit 1; fi
-          echo "lint, typecheck y build en verde."
+          echo "lint, typecheck, build y vitest de DR. FLIT en verde."

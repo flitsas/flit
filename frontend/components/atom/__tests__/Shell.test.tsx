@@ -14,6 +14,16 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
+// Épica #14791 (F0) — red de Trámites antes de mover DR. FLIT al paquete: la visibilidad viene de la API.
+const drFlitUi = vi.hoisted(() => ({ enabled: false, calls: 0 }));
+vi.mock("@/lib/api/admin-plataforma-dr-flit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/admin-plataforma-dr-flit")>()),
+  getDrFlitUiVisibility: () => {
+    drFlitUi.calls += 1;
+    return Promise.resolve({ uiEnabled: drFlitUi.enabled });
+  },
+}));
+
 // Sin `historial-placa`: con él, Trámites es un grupo de dos entradas (se prueba aparte) y no un enlace directo.
 const ALL_SPA = ["tramites", "reportes", "validaciones", "usuarios"];
 const OT_OFFICE_KEY = "flit-ot-transit-office-id";
@@ -36,6 +46,8 @@ const dock = () => screen.getByRole("navigation", { name: "Navegación principal
 
 beforeEach(() => {
   nav.pathname = "/";
+  drFlitUi.enabled = false;
+  drFlitUi.calls = 0;
 });
 
 afterEach(() => {
@@ -302,6 +314,31 @@ describe("Shell — DR. FLIT UI (HU #14770)", () => {
     renderShell();
     expect(screen.queryByRole("button", { name: "Abrir DR. FLIT" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /DR\. FLIT/i })).not.toBeInTheDocument();
+  });
+
+  // Épica #14791 (F0) — red que protege Trámites durante el traslado al paquete compartido.
+  const GESTOR = { sub: "u1", role: "Gestor", email: "gestor@empresa.local", tenant_id: "11111111-1111-1111-1111-111111111111" };
+
+  it("con la plataforma encendida y sesión, monta el botón de DR. FLIT", async () => {
+    drFlitUi.enabled = true;
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, makeToken(GESTOR));
+    renderShell();
+    expect(await screen.findByRole("button", { name: "Abrir DR. FLIT" })).toBeInTheDocument();
+  });
+
+  it("con la plataforma apagada y sesión, consulta la visibilidad y no monta el botón", async () => {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, makeToken(GESTOR));
+    renderShell();
+    await vi.waitFor(() => expect(drFlitUi.calls).toBeGreaterThan(0));
+    await Promise.resolve();
+    expect(screen.queryByRole("button", { name: "Abrir DR. FLIT" })).not.toBeInTheDocument();
+  });
+
+  it("sin sesión no consulta la visibilidad", () => {
+    drFlitUi.enabled = true;
+    renderShell();
+    expect(drFlitUi.calls).toBe(0);
+    expect(screen.queryByRole("button", { name: "Abrir DR. FLIT" })).not.toBeInTheDocument();
   });
 });
 
