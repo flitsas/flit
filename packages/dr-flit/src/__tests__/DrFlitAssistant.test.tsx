@@ -128,6 +128,42 @@ describe("DrFlitAssistant (paquete)", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it("AC4 #14926 — sin manual, «no_claro» deja a la vista los canales y el caso, sin abrir el formulario solo", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "no_claro",
+      reply: "No tengo esa información. Si algo no funciona, registra un caso de soporte.",
+      citations: [],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant({ manual: null, capabilities: [] });
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "no me sale el reporte{Enter}");
+
+    expect(await screen.findByText(/registra un caso de soporte\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Generar un caso de soporte/ })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Formulario del caso de soporte" })).not.toBeInTheDocument();
+    // Se puede seguir escribiendo.
+    expect(screen.getByLabelText("Pregúntale a DR. FLIT")).toBeEnabled();
+  });
+
+  it("con manual, «no_claro» sigue siendo solo la pregunta de seguimiento (sin canales)", async () => {
+    vi.mocked(postDrFlitChat).mockResolvedValue({
+      status: "ok",
+      intent: "no_claro",
+      reply: "¿Quieres buscar un trámite o saber cómo crearlo?",
+      citations: [],
+      suggestGestionIntent: null,
+      usage: { messagesUsedToday: 1, dailyLimit: 30 },
+    });
+    renderAssistant();
+    const user = await openPanel();
+    await user.type(screen.getByLabelText("Pregúntale a DR. FLIT"), "lo del trámite{Enter}");
+    expect(await screen.findByText("¿Quieres buscar un trámite o saber cómo crearlo?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Generar un caso de soporte/ })).not.toBeInTheDocument();
+  });
+
   it("con manual, las citas al manual se muestran como siempre y no se fuerza el caso", async () => {
     vi.mocked(postDrFlitChat).mockResolvedValue({
       status: "ok",

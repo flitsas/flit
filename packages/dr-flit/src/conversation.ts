@@ -641,7 +641,9 @@ export function applyChatSuccess(
     session: "ayuda",
     queryValue: state.queryValue,
     showSessionMenu: false,
-    showSupportInfo: usable.length < citations.length,
+    // Sin manual, «no_claro» es la invitación del motor a registrar un caso: los canales quedan a la vista (sin
+    // abrir el formulario solo). Con manual, `no_claro` sigue siendo solo la pregunta de seguimiento.
+    showSupportInfo: usable.length < citations.length || (options.hasManual === false && response.intent === "no_claro"),
     showBackToSearch: true,
     helpResults: helpResults.length > 0 ? helpResults : null,
   };
