@@ -152,6 +152,9 @@ public static class DetalleEndpoints
                 dp.ComunicacionId,
                 dp.ValorAlRadicar,
                 puedeRegistrarRespuesta = DerechosPeticion.ServicioDp.PuedeRegistrarRespuesta(dp),
+                // HU #15207: solo el estado; el permiso comparendos.dp.anular lo mira la pantalla.
+                puedeAnularRespuesta = DerechosPeticion.ServicioDp.PuedeAnularRespuesta(dp),
+                puedeAnularConfirmacion = DerechosPeticion.ServicioDp.PuedeAnularConfirmacion(dp),
                 verificacionPagoAl,
                 confirmacion,
                 respuesta = dp.RespuestaSentido is null ? null : new
@@ -170,7 +173,11 @@ public static class DetalleEndpoints
     /// <summary>Lo que se muestra de la confirmación: la clave más adelantada y la agenda de su canal (sin proveedor).</summary>
     private static async Task<object> ConfirmacionAsync(ComparendosDb db, Comparendo c, DateTimeOffset desde, CancellationToken ct)
     {
-        var evidencia = await DerechosPeticion.ConfirmacionDp.ConsultasQueCuentanAsync(db, c.Id, c.TenantId, desde, ct).ConfigureAwait(false);
+        // HU #15206: si alguna fuente todavía lo trae, no se está acercando a confirmarse (el confirmador tampoco lo haría).
+        var sigueApareciendo = await db.ComparendoFuentes.AsNoTracking()
+            .AnyAsync(f => f.ComparendoId == c.Id && f.TenantId == c.TenantId && f.Presente, ct).ConfigureAwait(false);
+        var evidencia = sigueApareciendo ? []
+            : await DerechosPeticion.ConfirmacionDp.ConsultasQueCuentanAsync(db, c.Id, c.TenantId, desde, ct).ConfigureAwait(false);
         var mejor = evidencia.OrderByDescending(e => e.Cantidad).ThenBy(e => e.Canal).FirstOrDefault();
         var canal = mejor?.Canal ?? await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == c.Id && f.TenantId == c.TenantId)
             .OrderBy(f => f.PrimeraVezEn).Select(f => (CanalIngesta?)f.Canal).FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -184,6 +191,7 @@ public static class DetalleEndpoints
             necesarias = DerechosPeticion.ConfirmacionDp.ConsultasMinimas,
             // Las mismas guardas del confirmador: con esto puesto no se confirma por más consultas que sume.
             detenida = DerechosPeticion.RespuestaAutomaticaDp.EnCobroCoactivo(c) || DerechosPeticion.RespuestaAutomaticaDp.HayPagoEnCurso(c),
+            sigueApareciendo,
         };
     }
 
