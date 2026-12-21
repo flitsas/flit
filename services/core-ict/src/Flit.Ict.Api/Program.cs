@@ -68,7 +68,7 @@ var app = builder.Build();
 // Los errores no controlados responden sin el tipo de la excepción, su mensaje ni la pila; el detalle queda en el log.
 app.UseExceptionHandler(new ExceptionHandlerOptions
 {
-    StatusCodeSelector = ex => ex is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
+    StatusCodeSelector = ex => ex is Microsoft.AspNetCore.Http.BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
     ExceptionHandler = context => context.Response.WriteAsJsonAsync(
         new
         {
