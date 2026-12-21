@@ -21,7 +21,8 @@ namespace Flit.Api.Endpoints;
 internal static class DrFlitCallerProduct
 {
     public const string ProductClaim = "product";
-    private const string ItemKey = "dr-flit.product";
+    /// <summary>Clave en <c>HttpContext.Items</c>. Interna para que las pruebas unitarias de los delegates la fijen.</summary>
+    internal const string ItemKey = "dr-flit.product";
 
     /// <summary>Producto del token o <c>null</c> si el token no es de un usuario de un producto con DR. FLIT.</summary>
     public static string? Resolve(ClaimsPrincipal user, string? legacyIssuer)
@@ -65,11 +66,17 @@ internal static class DrFlitCallerProduct
     }
 
     /// <summary>
-    /// Producto ya resuelto por <see cref="DrFlitProductFilter"/>. Las rutas que lo usan llevan el filtro (lo fija
-    /// <c>DrFlitProductPerRouteTests</c>); invocado el delegate a mano en una prueba unitaria, vale Trámites.
+    /// Producto ya resuelto por <see cref="DrFlitProductFilter"/> (o por <see cref="ResolveFor"/>). Sin él lanza: una ruta
+    /// nueva que olvide el filtro falla a la vista en vez de quedar tratada como Trámites (revisión de REX).
     /// </summary>
-    public static string Current(HttpContext httpContext) =>
-        httpContext.Items.TryGetValue(ItemKey, out var cached) && cached is string product ? product : DrFlitProducts.Tramites;
+    public static string Current(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        return httpContext.Items.TryGetValue(ItemKey, out var cached) && cached is string product
+            ? product
+            : throw new InvalidOperationException(
+                "La ruta de DR. FLIT no resolvió el producto del token: falta DrFlitProductFilter en su mapeo.");
+    }
 
     /// <summary>
     /// <c>product</c> opcional del body (chat y casos; obligatorio en <c>/session</c>): si viene, debe ser un producto

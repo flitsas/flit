@@ -92,7 +92,17 @@ public sealed class CreateSupportCaseHandler(
 
         // Épica #14791 (HU #14923) — producto y compañía de la cuenta salen del servidor: quien triagea en ADO no
         // depende de lo que el usuario escribió en «compañía».
-        var accountCompany = await repository.GetCompanyNameAsync(command.TenantId, ct).ConfigureAwait(false);
+        // Es solo informativo: si la consulta falla, el caso se radica igual sin ese dato (revisión de REX).
+        string? accountCompany;
+        try
+        {
+            accountCompany = await repository.GetCompanyNameAsync(command.TenantId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SupportCaseLog.CompanyNameUnavailable(logger, command.TenantId, ex);
+            accountCompany = null;
+        }
 
         var ticket = new DrFlitSupportTicket(
             Title: command.Titulo!.Trim(),
@@ -200,4 +210,8 @@ internal static partial class SupportCaseLog
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "DR. FLIT soporte: caso {SupportCaseId} no radicado ({ErrorCode}) (tenant {TenantId}, user {UserId})")]
     public static partial void Failed(ILogger logger, Guid tenantId, Guid userId, Guid supportCaseId, string errorCode);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "DR. FLIT soporte: no se pudo leer la razón social del tenant {TenantId}; el caso sigue sin ese dato")]
+    public static partial void CompanyNameUnavailable(ILogger logger, Guid tenantId, Exception exception);
 }
