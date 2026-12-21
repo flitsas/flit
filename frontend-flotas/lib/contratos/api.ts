@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { API_PREFIX, apiFetch } from "@/lib/api";
 import type { Nivel } from "@/lib/activos/catalogos";
 import type { EstadoRecobro, FilaContrato } from "@/lib/flota/contratos";
 
@@ -41,6 +41,10 @@ export const cargarIndicadores = () => apiFetch<Indicadores>("/activos/indicador
 export const quitarContrato = (id: string) => apiFetch<{ ok: boolean }>(`${C}/${id}`, { method: "DELETE" });
 export const marcarRecobro = (numeros: string[], estado: EstadoRecobro, nota: string) =>
   apiFetch<{ cambiados: number }>(`${C}/recobro/marcar`, { method: "POST", body: { numeros, estado, nota } });
+export const marcarRecobroPorFiltro = (estadoActual: string, q: string, estadoDestino: EstadoRecobro, nota: string) =>
+  apiFetch<{ cambiados: number }>(`${C}/recobro/marcar-filtro`, { method: "POST", body: { estadoActual, q, estadoDestino, nota } });
+export const enlaceExportarRecobro = (estado: string, q?: string) =>
+  `${API_PREFIX}${C}/recobro/exportar?${qs({ estado, q })}`;
 
 export async function cargarContratos(filas: FilaContrato[], agregar: boolean): Promise<ResultadoCargaContratos> {
   const total: ResultadoCargaContratos = { nuevos: 0, actualizados: 0, agregados: 0, fueraDeFlota: [] };

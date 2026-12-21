@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { CAMPO, Campo, fecha, hoyISO } from "@/components/activos/utiles";
 import {
-  cerrarHallazgo, crearActividad, crearHallazgo, crearMeta, ejecutarActividad, marcarMeta, quitarPesv,
+  cerrarHallazgo, crearActividad, crearHallazgo, crearMeta, ejecutarActividad, enlaceReportePesvPdf, marcarMeta, quitarPesv,
   type ActividadPesv, type HallazgoPesv, type MetaPesv,
 } from "@/lib/pesv/api";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/lib/flota/pesv";
 import { FormModal, SeccionesPesv, SelectorAnio, useAccion, useTablero } from "./utiles";
 
+type TabPlan = "plan" | "metas" | "hallazgos";
 type Formulario = "meta" | "actividad" | "hallazgo" | null;
 
 function MetaModal({ anio, onClose, onHecho }: { anio: number; onClose: () => void; onHecho: () => void }) {
@@ -66,24 +68,43 @@ function HallazgoModal({ anio, onClose, onHecho }: { anio: number; onClose: () =
 }
 
 export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
+  const searchParams = useSearchParams();
+  const rawTab = searchParams?.get("tab");
+  const tab: TabPlan = rawTab === "metas" || rawTab === "hallazgos" ? rawTab : "plan";
+  const soloParam = searchParams?.get("solo");
+
   const { anio, setAnio, recargar, cargando, error, datos: t } = useTablero();
   const [formulario, setFormulario] = useState<Formulario>(null);
+  const [soloAtrasadas, setSoloAtrasadas] = useState(soloParam === "atrasadas");
+  const [soloAbiertos, setSoloAbiertos] = useState(soloParam === "abiertos");
   const hacer = useAccion(recargar);
   const hoy = hoyISO();
+
+  useEffect(() => {
+    setSoloAtrasadas(soloParam === "atrasadas");
+    setSoloAbiertos(soloParam === "abiertos");
+  }, [soloParam]);
 
   const metas: DataTableColumn<MetaPesv>[] = [
     { key: "d", header: "Meta", render: (m) => m.descripcion },
     { key: "i", header: "Indicador", render: (m) => m.indicador ?? "—" },
     { key: "r", header: "Resultado", render: (m) => <StatusBadge tone={m.alcanzada === null ? "neutral" : m.alcanzada ? "success" : "danger"} label={m.alcanzada === null ? "Sin evaluar" : m.alcanzada ? "Alcanzada" : "No alcanzada"} /> },
   ];
-  if (puedeGestionar) metas.push({ key: "a", header: "", align: "right", render: (m) => (
-    <span className="flex justify-end gap-1">
-      <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, true))}>Alcanzada</Button>
-      <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, false))}>No alcanzada</Button>
-      <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, null))}>Sin evaluar</Button>
-      <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar esta meta?")) void hacer(() => quitarPesv("meta", m.id)); }}>Quitar</Button>
-    </span>
-  ) });
+  if (puedeGestionar) {
+    metas.push({
+      key: "a",
+      header: "",
+      align: "right",
+      render: (m) => (
+        <span className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, true))}>Alcanzada</Button>
+          <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, false))}>No alcanzada</Button>
+          <Button size="sm" variant="ghost" onClick={() => void hacer(() => marcarMeta(m.id, null))}>Sin evaluar</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar esta meta?")) void hacer(() => quitarPesv("meta", m.id)); }}>Quitar</Button>
+        </span>
+      ),
+    });
+  }
 
   const actividades: DataTableColumn<ActividadPesv>[] = [
     { key: "f", header: "Programada", render: (a) => fecha(a.programada) },
@@ -92,12 +113,19 @@ export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
     { key: "r", header: "Responsable", render: (a) => a.responsable ?? "—" },
     { key: "e", header: "Estado", render: (a) => <StatusBadge tone={a.ejecutada ? "success" : a.programada < hoy ? "danger" : "neutral"} label={a.ejecutada ? `Ejecutada ${fecha(a.ejecutada)}` : a.programada < hoy ? "Atrasada" : "Programada"} /> },
   ];
-  if (puedeGestionar) actividades.push({ key: "a", header: "", align: "right", render: (a) => (
-    <span className="flex justify-end gap-1">
-      <Button size="sm" variant="ghost" onClick={() => void hacer(() => ejecutarActividad(a.id, a.ejecutada ? null : hoy))}>{a.ejecutada ? "Deshacer" : "Ejecutada hoy"}</Button>
-      <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar esta actividad?")) void hacer(() => quitarPesv("actividad", a.id)); }}>Quitar</Button>
-    </span>
-  ) });
+  if (puedeGestionar) {
+    actividades.push({
+      key: "a",
+      header: "",
+      align: "right",
+      render: (a) => (
+        <span className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => void hacer(() => ejecutarActividad(a.id, a.ejecutada ? null : hoy))}>{a.ejecutada ? "Deshacer" : "Ejecutada hoy"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar esta actividad?")) void hacer(() => quitarPesv("actividad", a.id)); }}>Quitar</Button>
+        </span>
+      ),
+    });
+  }
 
   const hallazgos: DataTableColumn<HallazgoPesv>[] = [
     { key: "o", header: "Origen", render: (h) => ORIGEN_HALLAZGO_TEXTO[h.origen] ?? h.origen },
@@ -106,34 +134,134 @@ export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
     { key: "v", header: "Fecha límite", render: (h) => fecha(h.vence) },
     { key: "e", header: "Estado", render: (h) => <StatusBadge tone={h.cerrado ? "success" : h.vence && h.vence < hoy ? "danger" : "warning"} label={h.cerrado ? `Cerrado ${fecha(h.cerrado)}` : h.vence && h.vence < hoy ? "Vencido" : "Abierto"} /> },
   ];
-  if (puedeGestionar) hallazgos.push({ key: "a", header: "", align: "right", render: (h) => (
-    <span className="flex justify-end gap-1">
-      <Button size="sm" variant="ghost" onClick={() => void hacer(() => cerrarHallazgo(h.id, h.cerrado ? null : hoy))}>{h.cerrado ? "Reabrir" : "Cerrar hoy"}</Button>
-      <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar este hallazgo?")) void hacer(() => quitarPesv("hallazgo", h.id)); }}>Quitar</Button>
-    </span>
-  ) });
+  if (puedeGestionar) {
+    hallazgos.push({
+      key: "a",
+      header: "",
+      align: "right",
+      render: (h) => (
+        <span className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => void hacer(() => cerrarHallazgo(h.id, h.cerrado ? null : hoy))}>{h.cerrado ? "Reabrir" : "Cerrar hoy"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm("¿Quitar este hallazgo?")) void hacer(() => quitarPesv("hallazgo", h.id)); }}>Quitar</Button>
+        </span>
+      ),
+    });
+  }
 
+  const filasActividades = (t?.actividades ?? []).filter((a) => !soloAtrasadas || (!a.ejecutada && a.programada < hoy));
+  const filasHallazgos = (t?.hallazgos ?? []).filter((h) => !soloAbiertos || !h.cerrado);
   const estado = cargando ? "loading" : error ? "error" : "ready";
+
+  const titulo = tab === "metas" ? "Metas del PESV" : tab === "hallazgos" ? "Hallazgos y mejora continua" : "Plan anual de trabajo";
+  const descripcion =
+    tab === "metas"
+      ? "Objetivos medibles del año vinculados a los 13 indicadores del PESV."
+      : tab === "hallazgos"
+        ? "No conformidades de auditorías, inspecciones o siniestros con su acción correctiva y fecha límite."
+        : "Cronograma anual de actividades de formación, mantenimiento preventivo y gestión vial.";
+
   return (
-    <>
-      <CabeceraModulo titulo="Metas, plan anual y hallazgos" descripcion="Los objetivos del año, las actividades programadas y las no conformidades con su acción. Alimentan los indicadores 4, 5, 10, 11 y 13."
-        acciones={<SelectorAnio anio={anio} onChange={setAnio} />} />
-      <SeccionesPesv actual="/pesv/plan" />
-      <section className="flex flex-col gap-2" aria-label="Metas">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Metas del año</h2>{puedeGestionar && <Button size="sm" onClick={() => setFormulario("meta")}>Nueva meta</Button>}</div>
-        <DataTable ariaLabel="Metas" columns={metas} rows={t?.metas ?? []} getRowKey={(m) => m.id} status={estado === "ready" && !t?.metas.length ? "empty" : estado} emptyMessage="Aún no hay metas para este año." errorMessage="No se pudo cargar." onRetry={recargar} />
-      </section>
-      <section className="flex flex-col gap-2" aria-label="Plan anual de trabajo">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Plan anual de trabajo</h2>{puedeGestionar && <Button size="sm" onClick={() => setFormulario("actividad")}>Nueva actividad</Button>}</div>
-        <DataTable ariaLabel="Actividades" columns={actividades} rows={t?.actividades ?? []} getRowKey={(a) => a.id} status={estado === "ready" && !t?.actividades.length ? "empty" : estado} emptyMessage="Aún no hay actividades programadas." errorMessage="No se pudo cargar." onRetry={recargar} />
-      </section>
-      <section className="flex flex-col gap-2" aria-label="Hallazgos">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Hallazgos y acciones</h2>{puedeGestionar && <Button size="sm" onClick={() => setFormulario("hallazgo")}>Nuevo hallazgo</Button>}</div>
-        <DataTable ariaLabel="Hallazgos" columns={hallazgos} rows={t?.hallazgos ?? []} getRowKey={(h) => h.id} status={estado === "ready" && !t?.hallazgos.length ? "empty" : estado} emptyMessage="Aún no hay hallazgos registrados." errorMessage="No se pudo cargar." onRetry={recargar} />
-      </section>
+    <div className="flex flex-col gap-4 pb-8">
+      <CabeceraModulo
+        titulo={titulo}
+        descripcion={descripcion}
+        acciones={
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectorAnio anio={anio} onChange={setAnio} />
+            <a
+              className="inline-flex items-center rounded-md border border-[color:var(--di-border)] px-3 py-2 text-xs font-medium hover:bg-[color:var(--di-accent-soft)]"
+              href={enlaceReportePesvPdf(anio)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Reporte anual PDF
+            </a>
+            {puedeGestionar && tab === "plan" && <Button size="sm" onClick={() => setFormulario("actividad")}>+ Nueva actividad</Button>}
+            {puedeGestionar && tab === "metas" && <Button size="sm" onClick={() => setFormulario("meta")}>+ Nueva meta</Button>}
+            {puedeGestionar && tab === "hallazgos" && <Button size="sm" onClick={() => setFormulario("hallazgo")}>+ Nuevo hallazgo</Button>}
+          </div>
+        }
+      />
+      <SeccionesPesv actual={tab} />
+
+      {tab === "plan" && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSoloAtrasadas(false)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAtrasadas ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)]"}`}
+            >
+              Todas ({t?.actividades.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSoloAtrasadas(true)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAtrasadas ? "border-red-600 bg-red-600 text-white" : "border-[color:var(--di-border)]"}`}
+            >
+              Solo atrasadas ({t?.atrasadas ?? 0})
+            </button>
+          </div>
+          <DataTable
+            ariaLabel="Actividades del plan anual"
+            columns={actividades}
+            rows={filasActividades}
+            getRowKey={(a) => a.id}
+            status={estado === "ready" && filasActividades.length === 0 ? "empty" : estado}
+            emptyMessage={soloAtrasadas ? "No hay actividades atrasadas." : "Aún no hay actividades programadas."}
+            errorMessage="No se pudo cargar el plan anual."
+            onRetry={recargar}
+          />
+        </>
+      )}
+
+      {tab === "metas" && (
+        <DataTable
+          ariaLabel="Metas del año"
+          columns={metas}
+          rows={t?.metas ?? []}
+          getRowKey={(m) => m.id}
+          status={estado === "ready" && !t?.metas.length ? "empty" : estado}
+          emptyMessage="Aún no hay metas registradas para este año."
+          errorMessage="No se pudieron cargar las metas."
+          onRetry={recargar}
+        />
+      )}
+
+      {tab === "hallazgos" && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSoloAbiertos(false)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAbiertos ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)]"}`}
+            >
+              Todos ({t?.hallazgos.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSoloAbiertos(true)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAbiertos ? "border-amber-600 bg-amber-600 text-white" : "border-[color:var(--di-border)]"}`}
+            >
+              Solo abiertos ({t?.hallazgosAbiertos ?? 0})
+            </button>
+          </div>
+          <DataTable
+            ariaLabel="Hallazgos y acciones"
+            columns={hallazgos}
+            rows={filasHallazgos}
+            getRowKey={(h) => h.id}
+            status={estado === "ready" && filasHallazgos.length === 0 ? "empty" : estado}
+            emptyMessage={soloAbiertos ? "No hay hallazgos abiertos." : "Aún no hay hallazgos registrados."}
+            errorMessage="No se pudieron cargar los hallazgos."
+            onRetry={recargar}
+          />
+        </>
+      )}
+
       {formulario === "meta" && <MetaModal anio={anio} onClose={() => setFormulario(null)} onHecho={recargar} />}
       {formulario === "actividad" && <ActividadModal anio={anio} onClose={() => setFormulario(null)} onHecho={recargar} />}
       {formulario === "hallazgo" && <HallazgoModal anio={anio} onClose={() => setFormulario(null)} onHecho={recargar} />}
-    </>
+    </div>
   );
 }

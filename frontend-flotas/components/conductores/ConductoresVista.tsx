@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
@@ -26,7 +27,10 @@ const LICENCIA: Record<EstadoLicencia, { tono: StatusTone; texto: string }> = {
   vencida: { tono: "danger", texto: "Vencida" }, por_vencer: { tono: "warning", texto: "Por vencer" }, vigente: { tono: "success", texto: "Vigente" }, sin_dato: { tono: "neutral", texto: "Sin dato" },
 };
 const VISTAS = [
-  { v: "todos", t: "Todos" }, { v: "con_pendientes", t: "Con comparendos pendientes" }, { v: "vencida", t: "Licencia vencida" }, { v: "por_vencer", t: "Licencia por vencer" },
+  { v: "todos", t: "Todos" },
+  { v: "con_pendientes", t: "Con comparendos pendientes" },
+  { v: "vencida", t: "Licencia vencida" },
+  { v: "por_vencer", t: "Licencia por vencer" },
 ];
 
 function ComparendosModal({ conductor, onClose }: { conductor: ConductorFila; onClose: () => void }) {
@@ -37,22 +41,66 @@ function ComparendosModal({ conductor, onClose }: { conductor: ConductorFila; on
     comparendosDe(conductor.codigo).then((x) => { if (vivo) setFilas(x); }).catch(() => { if (vivo) setError(true); });
     return () => { vivo = false; };
   }, [conductor.codigo]);
+
+  const totalValor = (filas ?? []).reduce((acc, k) => acc + k.valor, 0);
+  const pendientes = (filas ?? []).filter((k) => k.pendiente).length;
+
   return (
-    <Modal open onClose={onClose} title={`Comparendos de ${conductor.codigo}`} description="Los que tenía el vehículo que conducía el día de la infracción." size="lg"
-      footer={<div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Cerrar</Button></div>}>
+    <Modal
+      open onClose={onClose} title={`Comparendos de ${conductor.codigo}`}
+      description="Comparendos ocurridos sobre vehículos asignados a este conductor en su fecha."
+      size="lg"
+      footer={<div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Cerrar</Button></div>}
+    >
+      <div className="mb-4 grid grid-cols-3 gap-2 rounded-xl border border-[color:var(--di-border)] bg-[var(--di-surface)] p-3 text-xs">
+        <div>
+          <p className="text-[color:var(--di-text-tertiary)]">Pendientes / Histórico</p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums">{pendientes} / {filas?.length ?? conductor.total}</p>
+        </div>
+        <div>
+          <p className="text-[color:var(--di-text-tertiary)]">Total atribuido</p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums">{pesos(totalValor || conductor.valor)}</p>
+        </div>
+        <div>
+          <p className="text-[color:var(--di-text-tertiary)]">Infracción más frecuente</p>
+          <p className="mt-0.5 text-sm font-bold">{conductor.masFrecuente ?? "—"}</p>
+        </div>
+      </div>
+
       {error ? <p role="alert">No se pudieron cargar los comparendos.</p>
         : !filas ? <p>Cargando…</p>
         : filas.length === 0 ? <p>Este conductor no tiene comparendos atribuidos.</p>
         : (
-          <ul className="flex flex-col gap-2 text-sm">
-            {filas.map((k) => (
-              <li key={k.numero} className="flex flex-wrap items-center gap-3 border-b border-[color:var(--di-border)] pb-2">
-                <span className="font-medium">{k.numero}</span><Placa placa={k.placa} /><span>{fecha(k.fecha)}</span>
-                <span>{k.codigo ?? "Sin código"}</span><span>{pesos(k.valor)}</span>
-                <StatusBadge tone={k.pendiente ? "warning" : "neutral"} label={k.situacion} />
-              </li>
-            ))}
-          </ul>
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[color:var(--di-divider)] text-[color:var(--di-text-tertiary)]">
+                  <th className="py-2 pr-2">Comparendo</th>
+                  <th className="py-2 pr-2">Placa</th>
+                  <th className="py-2 pr-2">Fecha</th>
+                  <th className="py-2 pr-2">Código</th>
+                  <th className="py-2 pr-2">Estado</th>
+                  <th className="py-2 text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[color:var(--di-divider)]">
+                {filas.map((k) => (
+                  <tr key={k.numero}>
+                    <td className="py-2 pr-2 font-mono">{k.numero}</td>
+                    <td className="py-2 pr-2">
+                      <Link href={`/activos/vehiculo/${encodeURIComponent(k.placa)}`} onClick={onClose}>
+                        <Placa placa={k.placa} />
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-2 tabular-nums">{fecha(k.fecha)}</td>
+                    <td className="py-2 pr-2">{k.codigo ?? "Sin código"}</td>
+                    <td className="py-2 pr-2"><StatusBadge tone={k.pendiente ? "warning" : "neutral"} label={k.situacion} /></td>
+                    <td className="py-2 text-right font-semibold tabular-nums">{pesos(k.valor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
     </Modal>
   );
@@ -93,58 +141,125 @@ export function ConductoresVista({ puedeGestionar }: { puedeGestionar: boolean }
     if (!window.confirm(`¿Retirar al conductor ${c.codigo} y sus asignaciones? Los comparendos no se tocan.`)) return;
     try { await retirarConductor(c.codigo); recargar(); } catch (e) { toast.show(e instanceof ApiError ? e.message : "No se pudo retirar el conductor.", "error"); }
   };
+
   const columnas: DataTableColumn<ConductorFila>[] = [
-    { key: "codigo", header: "Código", render: (c) => <span className="font-medium">{c.codigo}</span> },
+    { key: "codigo", header: "Código", render: (c) => <span className="font-semibold">{c.codigo}</span> },
     { key: "lic", header: "Licencia", render: (c) => <span className="flex items-center gap-2">{c.categoria ?? "—"} <StatusBadge tone={LICENCIA[c.estado].tono} label={c.vence ? `${LICENCIA[c.estado].texto} · ${fecha(c.vence)}` : LICENCIA[c.estado].texto} /></span> },
-    { key: "placas", header: "Vehículos hoy", render: (c) => (c.placas.length ? <span className="flex flex-wrap gap-1">{c.placas.map((p) => <Placa key={p} placa={p} />)}</span> : "—") },
+    { key: "placas", header: "Vehículos hoy", render: (c) => (c.placas.length ? <span className="flex flex-wrap gap-1">{c.placas.map((p) => <Link key={p} href={`/activos/vehiculo/${encodeURIComponent(p)}`}><Placa placa={p} /></Link>)}</span> : "—") },
     { key: "pend", header: "Pendientes", align: "right", render: (c) => `${c.pendientes} · ${pesos(c.valor)}` },
     { key: "total", header: "Comparendos", align: "right", render: (c) => c.total },
     { key: "freq", header: "Más frecuente", render: (c) => c.masFrecuente ?? "—" },
-    { key: "acc", header: "", align: "right", render: (c) => (
-      <span className="flex justify-end gap-1">
-        <Button size="sm" variant="ghost" onClick={() => setAbierto(c)} disabled={c.total === 0}>Ver comparendos</Button>
-        {puedeGestionar && <Button size="sm" variant="ghost" onClick={() => void retirar(c)}>Retirar</Button>}
-      </span>
-    ) },
+    {
+      key: "acc",
+      header: "",
+      align: "right",
+      render: (c) => (
+        <span className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setAbierto(c)} disabled={c.total === 0}>Ver comparendos</Button>
+          {puedeGestionar && <Button size="sm" variant="ghost" onClick={() => void retirar(c)}>Retirar</Button>}
+        </span>
+      ),
+    },
   ];
 
   return (
-    <>
+    <div className="flex flex-col gap-4 pb-8">
       <CabeceraModulo
-        titulo="Conductores" descripcion="Cada conductor es un código interno de tu empresa: no se guardan nombres ni documentos. Con sus fechas de asignación, cada comparendo se atribuye a quien tenía el vehículo ese día."
-        acciones={puedeGestionar ? <Button onClick={() => setCarga(true)}>Cargar conductores</Button> : undefined}
+        titulo="Conductores"
+        descripcion="Cada conductor se identifica por su código interno (Ley 1581: sin nombres ni cédulas). Sus asignaciones atribuyen comparendos y controlan licencias."
+        acciones={puedeGestionar ? <Button onClick={() => setCarga(true)}>Cargar conductores (.csv/.xlsx)</Button> : undefined}
       />
+
+      {/* 4 KPIs interactivos que funcionan como filtros de 1 clic */}
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Conductores" cifra={resumen?.conductores ?? "—"} pie={resumen ? `${resumen.asignados} vehículos asignados hoy` : undefined} pendiente={!resumen} />
-        <TarjetaMetrica etiqueta="Licencias vencidas" cifra={resumen?.vencidas ?? "—"} pie={resumen ? `${resumen.porVencer} por vencer · ${resumen.sinLicencia} sin dato` : undefined} pendiente={!resumen} />
-        <TarjetaMetrica etiqueta="Comparendos atribuidos" cifra={resumen?.atribuidos ?? "—"} pie={resumen ? `${resumen.atribuidosPendientes} pendientes` : undefined} pendiente={!resumen} />
-        <TarjetaMetrica etiqueta="Sin conductor en la fecha" cifra={resumen?.sinConductor ?? "—"} pie="Pendientes de placas con asignaciones" pendiente={!resumen} />
+        <TarjetaMetrica
+          etiqueta="Conductores"
+          cifra={resumen?.conductores ?? "—"}
+          pie={resumen ? `${resumen.asignados} vehículos asignados hoy` : undefined}
+          activa={ver === "todos"}
+          onAlternar={() => { setVer("todos"); setPagina(1); }}
+          pendiente={!resumen}
+        />
+        <TarjetaMetrica
+          etiqueta="Comparendos atribuidos"
+          cifra={resumen?.atribuidos ?? "—"}
+          pie={resumen ? `${resumen.atribuidosPendientes} pendientes · ${resumen.sinConductor} sin conductor en su fecha` : undefined}
+          activa={ver === "con_pendientes"}
+          onAlternar={(a) => { setVer(a ? "con_pendientes" : "todos"); setPagina(1); }}
+          pendiente={!resumen}
+        />
+        <TarjetaMetrica
+          etiqueta="Licencias vencidas"
+          cifra={resumen?.vencidas ?? "—"}
+          colorCifra={resumen && resumen.vencidas > 0 ? "var(--kit-rojo)" : undefined}
+          pie="No deberían conducir"
+          activa={ver === "vencida"}
+          onAlternar={(a) => { setVer(a ? "vencida" : "todos"); setPagina(1); }}
+          pendiente={!resumen}
+        />
+        <TarjetaMetrica
+          etiqueta="Licencias por vencer"
+          cifra={resumen?.porVencer ?? "—"}
+          pie="En los próximos 30 días"
+          activa={ver === "por_vencer"}
+          onAlternar={(a) => { setVer(a ? "por_vencer" : "todos"); setPagina(1); }}
+          pendiente={!resumen}
+        />
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+
+      {/* Sub-pills rápidas + buscador */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {VISTAS.map((x) => (
+            <button
+              key={x.v}
+              type="button"
+              onClick={() => { setVer(x.v); setPagina(1); }}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                ver === x.v
+                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
+              }`}
+            >
+              {x.t}
+            </button>
+          ))}
+        </div>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar código o placa" aria-label="Buscar" className={`${CAMPO} !w-60`} />
-        <select value={ver} onChange={(e) => { setVer(e.target.value); setPagina(1); }} aria-label="Vista" className={`${CAMPO} !w-auto`}>
-          {VISTAS.map((x) => <option key={x.v} value={x.v}>{x.t}</option>)}
-        </select>
       </div>
+
       <DataTable
         ariaLabel="Conductores" columns={columnas} rows={datos?.filas ?? []} getRowKey={(c) => c.codigo} status={estado}
         emptyMessage={busqueda || ver !== "todos" ? "Ningún conductor coincide." : "Aún no hay conductores. Cárgalos desde un archivo."}
         errorMessage="No se pudieron cargar los conductores." onRetry={recargar}
         pagination={{ page: pagina, pageSize: TAMANO, totalCount: datos?.total ?? 0, onPageChange: setPagina }}
       />
+
       <CargaArchivoModal<FilaCarga>
         open={carga} onClose={() => setCarga(false)} onHecho={recargar} titulo="Cargar conductores"
-        descripcion="Sube un CSV con el código interno del conductor, la placa y las fechas de asignación; si trae la categoría y el vencimiento de la licencia, también se guardan. Las columnas se reconocen por su título."
-        mensaje="Un conductor cuyo código parece un nombre o un documento de identidad no se carga. Una celda vacía no borra lo que ya estaba."
+        descripcion="Sube un archivo Excel (.xlsx) o CSV con código interno, placa, fechas de asignación y licencia. Por Ley 1581 nunca se guardan nombres ni cédulas."
+        mensaje="Un código que parezca un nombre o documento de identidad se descarta automáticamente."
         leer={(t) => {
           const x = conductoresDeTabla(t);
           const avisos: string[] = [];
           if (!x.conTitulos || !x.columnas.conductor) avisos.push("No se encontró la columna con el código del conductor.");
-          if (x.descartadas) avisos.push(`${x.descartadas} filas con un conductor que no es un código interno (parece un nombre o un documento) se omiten.`);
+          if (x.descartadas) avisos.push(`${x.descartadas} filas descartadas porque el código parece nombre o documento (Ley 1581).`);
           if (x.incompletas) avisos.push(`${x.incompletas} filas sin placa válida o fecha de inicio se omiten.`);
           if (x.finAntes) avisos.push(`${x.finAntes} filas con la fecha de fin anterior al inicio se omiten.`);
+          avisos.push(`Detectadas ${x.asignaciones.length} asignaciones y ${x.licencias.length} licencias.`);
           const filas: FilaCarga[] = [...x.asignaciones.map((a) => ({ a })), ...x.licencias.map((l) => ({ l }))];
-          return { filas, avisos };
+          return {
+            filas,
+            avisos,
+            columnas: [
+              { etiqueta: "Código conductor", valor: x.columnas.conductor ?? null },
+              { etiqueta: "Placa", valor: x.columnas.placa ?? null },
+              { etiqueta: "Inicio", valor: x.columnas.desde ?? null },
+              { etiqueta: "Fin", valor: x.columnas.hasta ?? null },
+              { etiqueta: "Categoría licencia", valor: x.columnas.categoria ?? null },
+              { etiqueta: "Vencimiento licencia", valor: x.columnas.vence ?? null },
+            ],
+          };
         }}
         enviar={async (filas) => {
           const x = await cargarConductores(filas.flatMap((f) => (f.a ? [f.a] : [])), filas.flatMap((f) => (f.l ? [f.l] : [])));
@@ -152,6 +267,6 @@ export function ConductoresVista({ puedeGestionar }: { puedeGestionar: boolean }
         }}
       />
       {abierto && <ComparendosModal conductor={abierto} onClose={() => setAbierto(null)} />}
-    </>
+    </div>
   );
 }

@@ -14,12 +14,13 @@ import {
 } from "@/lib/activos/api";
 import { ORIGENES_SINIESTRO, ORIGEN_SINIESTRO_TEXTO, RECLAMO_TEXTO, TIPOS_MANTENIMIENTO, TIPOS_SINIESTRO, TIPO_SINIESTRO_TEXTO, type OrigenSiniestro } from "@/lib/activos/catalogos";
 import { mantenimientosDeTabla, siniestrosDeTabla } from "@/lib/activos/lectura";
+import { BarraActivos } from "./BarraActivos";
 import { CargaArchivoModal } from "./CargaArchivoModal";
+import { MantenimientoModal, SiniestroModal } from "./FormulariosFicha";
 import { CAMPO, fecha, numero, pesos } from "./utiles";
 
 const TAMANO = 50;
 
-/** Estado común de una lista paginada con búsqueda y filtro por tipo. */
 function useLista<T>(cargar: (p: { q: string; tipo: string; pagina: number }, s: AbortSignal) => Promise<T>) {
   const [q, setQ] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -38,7 +39,6 @@ function useLista<T>(cargar: (p: { q: string; tipo: string; pagina: number }, s:
       .then((datos) => setResultado({ clave, datos }))
       .catch(() => { if (!control.signal.aborted) setResultado({ clave, error: true }); });
     return () => control.abort();
-    // `cargar` es una función de módulo estable.
   }, [clave, busqueda, tipo, pagina, cargar]);
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
   return { q, setQ, tipo, setTipo, pagina, setPagina, recargar, resultado, clave, filtrado: Boolean(busqueda || tipo) };
@@ -53,6 +53,8 @@ export function SiniestrosVista({ puedeGestionar }: { puedeGestionar: boolean })
   const router = useRouter();
   const l = useLista<ListaSiniestros>(cargarS);
   const [carga, setCarga] = useState(false);
+  const [nuevo, setNuevo] = useState(false);
+  const [editando, setEditando] = useState<SiniestroFila | null>(null);
   const [origen, setOrigen] = useState<OrigenSiniestro>("aseguradora");
   const datos = l.resultado?.datos;
   const columnas: DataTableColumn<SiniestroFila>[] = [
@@ -61,21 +63,40 @@ export function SiniestrosVista({ puedeGestionar }: { puedeGestionar: boolean })
     { key: "tipo", header: "Tipo", render: (s) => TIPO_SINIESTRO_TEXTO[s.tipo] },
     { key: "personas", header: "Heridos / fallecidos", render: (s) => `${s.heridos} / ${s.fallecidos}` },
     { key: "costo", header: "Costo directo", align: "right", render: (s) => pesos(s.directo) },
+    { key: "indemnizado", header: "Indemnizado", align: "right", render: (s) => pesos(s.indemnizado) },
     { key: "reclamo", header: "Reclamación", render: (s) => RECLAMO_TEXTO[s.reclamo] },
   ];
+  if (puedeGestionar) {
+    columnas.push({
+      key: "acciones",
+      header: "",
+      align: "right",
+      render: (s) => (
+        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditando(s); }}>
+          Corregir
+        </Button>
+      ),
+    });
+  }
   const a = datos?.ultimoAnio;
   return (
-    <>
+    <div className="flex flex-col gap-4 pb-8">
       <CabeceraModulo
         titulo="Siniestros" miga={[{ etiqueta: "Activos", href: "/activos" }, { etiqueta: "Siniestros" }]}
         descripcion="Siniestros declarados por el locatario, la aseguradora o la empresa. Solo se cuentan heridos y fallecidos, nunca quiénes."
-        acciones={puedeGestionar ? <Button onClick={() => setCarga(true)}>Cargar siniestros</Button> : undefined}
+        acciones={puedeGestionar ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setCarga(true)}>Cargar archivo (.csv/.xlsx)</Button>
+            <Button onClick={() => setNuevo(true)}>+ Registrar siniestro</Button>
+          </div>
+        ) : undefined}
       />
+      <BarraActivos />
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Siniestros (12 meses)" cifra={a?.siniestros ?? "—"} pendiente={!a} />
-        <TarjetaMetrica etiqueta="Graves" cifra={a?.graves ?? "—"} colorCifra="var(--kit-rojo)" pendiente={!a} />
-        <TarjetaMetrica etiqueta="Heridos / fallecidos" cifra={a ? `${a.heridos} / ${a.fallecidos}` : "—"} pendiente={!a} />
-        <TarjetaMetrica etiqueta="Costo estimado" cifra={a ? pesos(a.costo) : "—"} pendiente={!a} />
+        <TarjetaMetrica etiqueta="Siniestros (12 meses)" cifra={a?.siniestros ?? "—"} pie={a ? `${a.vehiculos} vehículos afectados` : undefined} pendiente={!a} />
+        <TarjetaMetrica etiqueta="Graves" cifra={a?.graves ?? "—"} colorCifra="var(--kit-rojo)" pie={a ? `${a.heridos} heridos · ${a.fallecidos} fallecidos` : undefined} pendiente={!a} />
+        <TarjetaMetrica etiqueta="Costo vs. Indemnizado" cifra={a ? pesos(a.costo) : "—"} pie={a ? `Indemnizado: ${pesos(a.indemnizado)}` : undefined} pendiente={!a} />
+        <TarjetaMetrica etiqueta="Reclamaciones en trámite" cifra={a?.enTramite ?? "—"} pie="Pendientes con aseguradora" pendiente={!a} />
       </div>
       <div className="flex flex-wrap gap-3">
         <input type="search" value={l.q} onChange={(e) => l.setQ(e.target.value)} placeholder="Buscar placa o municipio" aria-label="Buscar" className={`${CAMPO} !w-60`} />
@@ -90,9 +111,11 @@ export function SiniestrosVista({ puedeGestionar }: { puedeGestionar: boolean })
         errorMessage="No se pudieron cargar los siniestros." onRetry={l.recargar}
         pagination={{ page: l.pagina, pageSize: TAMANO, totalCount: datos?.total ?? 0, onPageChange: l.setPagina }}
       />
+      {nuevo && <SiniestroModal onClose={() => setNuevo(false)} onHecho={l.recargar} />}
+      {editando && <SiniestroModal inicial={editando} onClose={() => setEditando(null)} onHecho={l.recargar} />}
       <CargaArchivoModal
         open={carga} onClose={() => setCarga(false)} onHecho={l.recargar} titulo="Cargar siniestros"
-        descripcion="Sube el CSV de la aseguradora con placa, fecha y tipo o gravedad. Nunca se leen nombres ni documentos de personas."
+        descripcion="Sube el CSV o Excel (.xlsx) de la aseguradora con placa, fecha y tipo o gravedad. Nunca se leen nombres ni documentos de personas."
         extra={
           <label className="flex flex-col gap-1 text-sm">Quién los reportó
             <select className={CAMPO} value={origen} onChange={(e) => setOrigen(e.target.value as OrigenSiniestro)}>{ORIGENES_SINIESTRO.map((v) => <option key={v} value={v}>{ORIGEN_SINIESTRO_TEXTO[v]}</option>)}</select>
@@ -111,7 +134,7 @@ export function SiniestrosVista({ puedeGestionar }: { puedeGestionar: boolean })
           return `${r.nuevos} siniestros nuevos${r.yaEstaban ? `, ${r.yaEstaban} ya estaban` : ""}${r.fueraDeFlota ? `, ${r.fueraDeFlota} placas fuera de la flota` : ""}.`;
         }}
       />
-    </>
+    </div>
   );
 }
 
@@ -119,6 +142,8 @@ export function MantenimientosVista({ puedeGestionar }: { puedeGestionar: boolea
   const router = useRouter();
   const l = useLista<ListaMantenimientos>(cargarM);
   const [carga, setCarga] = useState(false);
+  const [nuevo, setNuevo] = useState(false);
+  const [editando, setEditando] = useState<MantenimientoFila | null>(null);
   const datos = l.resultado?.datos;
   const columnas: DataTableColumn<MantenimientoFila>[] = [
     { key: "placa", header: "Placa", render: (m) => <Placa placa={m.placa} /> },
@@ -128,19 +153,37 @@ export function MantenimientosVista({ puedeGestionar }: { puedeGestionar: boolea
     { key: "km", header: "Kilometraje", align: "right", render: (m) => (m.kilometraje === null ? "—" : `${numero(m.kilometraje)} km`) },
     { key: "costo", header: "Costo", align: "right", render: (m) => pesos(m.costo) },
   ];
+  if (puedeGestionar) {
+    columnas.push({
+      key: "acciones",
+      header: "",
+      align: "right",
+      render: (m) => (
+        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditando(m); }}>
+          Corregir
+        </Button>
+      ),
+    });
+  }
   const a = datos?.ultimoAnio;
   return (
-    <>
+    <div className="flex flex-col gap-4 pb-8">
       <CabeceraModulo
         titulo="Mantenimientos" miga={[{ etiqueta: "Activos", href: "/activos" }, { etiqueta: "Mantenimientos" }]}
         descripcion="Lo que hacen el taller o el locatario: alimenta la hoja de vida y el odómetro de cada vehículo."
-        acciones={puedeGestionar ? <Button onClick={() => setCarga(true)}>Cargar mantenimientos</Button> : undefined}
+        acciones={puedeGestionar ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setCarga(true)}>Cargar archivo (.csv/.xlsx)</Button>
+            <Button onClick={() => setNuevo(true)}>+ Registrar mantenimiento</Button>
+          </div>
+        ) : undefined}
       />
+      <BarraActivos />
       <div className={METRICAS_GRID_CLS}>
         <TarjetaMetrica etiqueta="Preventivos (12 meses)" cifra={a?.preventivos ?? "—"} pendiente={!a} />
         <TarjetaMetrica etiqueta="Correctivos (12 meses)" cifra={a?.correctivos ?? "—"} pendiente={!a} />
         <TarjetaMetrica etiqueta="Vehículos atendidos" cifra={a ? `${a.vehiculos} de ${a.flota}` : "—"} pendiente={!a} />
-        <TarjetaMetrica etiqueta="Costo" cifra={a ? pesos(a.costo) : "—"} pendiente={!a} />
+        <TarjetaMetrica etiqueta="Costo 12 meses" cifra={a ? pesos(a.costo) : "—"} pendiente={!a} />
       </div>
       <div className="flex flex-wrap gap-3">
         <input type="search" value={l.q} onChange={(e) => l.setQ(e.target.value)} placeholder="Buscar placa, taller o trabajo" aria-label="Buscar" className={`${CAMPO} !w-60`} />
@@ -155,9 +198,11 @@ export function MantenimientosVista({ puedeGestionar }: { puedeGestionar: boolea
         errorMessage="No se pudieron cargar los mantenimientos." onRetry={l.recargar}
         pagination={{ page: l.pagina, pageSize: TAMANO, totalCount: datos?.total ?? 0, onPageChange: l.setPagina }}
       />
+      {nuevo && <MantenimientoModal onClose={() => setNuevo(false)} onHecho={l.recargar} />}
+      {editando && <MantenimientoModal inicial={editando} onClose={() => setEditando(null)} onHecho={l.recargar} />}
       <CargaArchivoModal
         open={carga} onClose={() => setCarga(false)} onHecho={l.recargar} titulo="Cargar mantenimientos"
-        descripcion="Sube el CSV del taller con placa, fecha, tipo o trabajo, kilometraje y costo. El kilometraje alimenta el odómetro."
+        descripcion="Sube el CSV o Excel (.xlsx) del taller con placa, fecha, tipo o trabajo, kilometraje y costo. El kilometraje alimenta el odómetro."
         leer={(t) => {
           const r = mantenimientosDeTabla(t);
           const avisos: string[] = [];
@@ -171,6 +216,6 @@ export function MantenimientosVista({ puedeGestionar }: { puedeGestionar: boolea
           return `${r.nuevos} mantenimientos nuevos${r.yaEstaban ? `, ${r.yaEstaban} ya estaban` : ""}${r.fueraDeFlota ? `, ${r.fueraDeFlota} placas fuera de la flota` : ""}.`;
         }}
       />
-    </>
+    </div>
   );
 }
