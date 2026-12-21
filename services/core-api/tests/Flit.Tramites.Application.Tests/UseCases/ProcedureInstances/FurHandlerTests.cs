@@ -1787,6 +1787,113 @@ public sealed class FurHandlerTests
         return capturing;
     }
 
+    // Vencimiento por TIEMPO: regenerar el FUR de un trámite que salió de borrador con la identidad vigente conserva
+    // sello y certificado, tanto si la validación es propia del trámite como si es referenciada de otro.
+
+    private async Task<(CapturingFurGenerator Fur, ProcedureInstance Instance)> FurConIdentidadVencidaPorTiempo(
+        bool propia, string estado, int diasDesdeSalida = 50, int? diasDesdeAprobacion = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var ahora = DateTimeOffset.UtcNow;
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
+        instance.Status = estado;
+        WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1"));
+        instance.Attachments.Add(new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(), TenantId = tenant, ProcedureInstanceId = id, Tipo = "certificado_identidad",
+            Filename = "cert.pdf", Mimetype = "application/pdf", StoragePath = "old/cert", Source = "system",
+            UploadedAt = ahora.AddDays(-55),
+        });
+
+        // Aprobada hace 60 días, venció hace 30.
+        var bio = Bio(propia ? "comprador" : null);
+        bio.ValidatedAt = ahora.AddDays(-60);
+        bio.ValidUntil = ahora.AddDays(-30);
+        if (propia)
+            instance.BiometricValidations.Add(bio);
+
+        var salida = ahora.AddDays(-diasDesdeSalida);
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+        _repo.FindVigenteApprovedByDocumentAsync(
+                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns((ProcedureInstanceBiometricValidation?)null);
+        _repo.GetSalidaDeBorradorAtAsync(id, tenant, Arg.Any<CancellationToken>()).Returns(salida);
+        if (diasDesdeAprobacion is { } dias)
+            _repo.GetAprobacionAtAsync(id, tenant, Arg.Any<CancellationToken>()).Returns(ahora.AddDays(-dias));
+        _repo.FindFirmaDeAprobadoAsync(
+                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(call => !propia && BiometricRules.EsAprobadaVigenteParaTramite(
+                bio, TramiteEstado.Aprobado, call.ArgAt<DateTimeOffset>(3), call.ArgAt<DateTimeOffset?>(4),
+                call.ArgAt<DateTimeOffset>(5))
+                ? bio
+                : null);
+        _repo.FindProtegidaPorVencimientoManualAsync(
+                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(call => !propia && BiometricRules.EsAprobadaVigenteParaTramite(
+                bio, TramiteEstado.Entregado, call.ArgAt<DateTimeOffset>(3), call.ArgAt<DateTimeOffset?>(4))
+                ? bio
+                : null);
+
+        var capturing = new CapturingFurGenerator();
+        var handler = new GenerarFurHandler(
+            _repo, capturing, _certClient, _ruesGenerator, _rnmcGenerator, _prendaRepo, _storage,
+            NullLogger<GenerarFurHandler>.Instance);
+
+        var (_, error) = await handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        return (capturing, instance);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fur_AprobadoConIdentidadVencidaPorTiempo_ConservaSelloYCertificado(bool propia)
+    {
+        var (fur, instance) = await FurConIdentidadVencidaPorTiempo(propia, TramiteEstado.Aprobado);
+
+        fur.Captured!.IdentidadValidada.Should().BeTrue();
+        fur.Captured.SellosIdentidad.Should().ContainKey("comprador");
+        instance.Attachments.Should().ContainSingle(a => a.Tipo == "certificado_identidad");
+        _certClient.RequestedIds.Should().Contain(propia ? "kyv-comprador" : "kyv-titular");
+    }
+
+    // Hueco: validada DESPUÉS de salir de borrador (70 días) y aprobado con ella; vigente al aprobar o ya vencida.
+    [Theory]
+    [InlineData(true, 45)]
+    [InlineData(false, 45)]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    public async Task Fur_Aprobado_ValidadaDespuesDeSalirDeBorrador_ConservaSelloYCertificado(bool propia, int diasDesdeAprobacion)
+    {
+        var (fur, instance) = await FurConIdentidadVencidaPorTiempo(
+            propia, TramiteEstado.Aprobado, diasDesdeSalida: 70, diasDesdeAprobacion);
+
+        fur.Captured!.IdentidadValidada.Should().BeTrue();
+        fur.Captured.SellosIdentidad.Should().ContainKey("comprador");
+        instance.Attachments.Should().ContainSingle(a => a.Tipo == "certificado_identidad");
+        _certClient.RequestedIds.Should().Contain(propia ? "kyv-comprador" : "kyv-titular");
+    }
+
+    [Theory]
+    [InlineData(true, TramiteEstado.Borrador, 50)]
+    [InlineData(false, TramiteEstado.Borrador, 50)]
+    [InlineData(true, TramiteEstado.Aprobado, 70)] // validada después de salir de borrador
+    [InlineData(false, TramiteEstado.Aprobado, 70)]
+    public async Task Fur_IdentidadVencidaPorTiempoSinProteccion_NoSella(bool propia, string estado, int diasDesdeSalida)
+    {
+        var (fur, instance) = await FurConIdentidadVencidaPorTiempo(propia, estado, diasDesdeSalida);
+
+        fur.Captured!.IdentidadValidada.Should().BeFalse();
+        fur.Captured.SellosIdentidad.Should().NotContainKey("comprador");
+        instance.Attachments.Should().NotContain(a => a.Tipo == "certificado_identidad");
+    }
+
     [Fact]
     public async Task Fur_TramiteQueSalioDeBorradorDespuesDelVencimientoManual_NoSellaLaIdentidad()
     {

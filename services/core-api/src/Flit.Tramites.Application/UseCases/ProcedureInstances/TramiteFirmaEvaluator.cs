@@ -42,6 +42,9 @@ public sealed record TramiteFirmaContexto(
     IReadOnlyDictionary<Guid, DateTimeOffset> SalidasDeBorrador,
     IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, bool>> BaulPorTramite)
 {
+    /// <summary>Fecha de aprobación de los trámites aprobados o revocados que pueden honrar una identidad ya vencida.</summary>
+    public IReadOnlyDictionary<Guid, DateTimeOffset> Aprobaciones { get; init; } = new Dictionary<Guid, DateTimeOffset>();
+
     /// <summary>Contexto sin ninguna acreditación previa (solo filas propias del trámite).</summary>
     public static TramiteFirmaContexto Vacio { get; } = new(
         new HashSet<string>(),
@@ -129,17 +132,23 @@ public sealed partial class TramiteFirmaEvaluator(
         var tenantIds = tramites.Select(t => t.TenantId).Distinct().ToList();
         var identidadKeys = await repo.ListVigenteApprovedIdentityKeysAsync(tenantIds, now, ct).ConfigureAwait(false)
             ?? new HashSet<string>();
-        var protegidas = await repo.ListProtegidasPorVencimientoManualKeysAsync(tenantIds, now, ct).ConfigureAwait(false)
-            ?? ListProcedureInstancesHandler.EmptyProtegidas;
+        var protegidas = await IdentityApprovalResolver
+            .ListarProtegidasAsync(repo, tramites, tenantIds, now, ct).ConfigureAwait(false);
         var salidas = await ListProcedureInstancesHandler
-            .ResolverSalidasDeBorradorAsync(repo, tramites, protegidas, ct).ConfigureAwait(false);
+            .ResolverSalidasDeBorradorAsync(repo, tramites, protegidas, now, ct).ConfigureAwait(false);
         var hoy = DateOnly.FromDateTime(now.ToOffset(ColombiaTime.Offset).DateTime);
         var firmaBaul = await repo.ListFirmaBaulVigenciaKeysAsync(tenantIds, hoy, ct).ConfigureAwait(false)
             ?? new Dictionary<string, bool>();
         var baulPorTramite = await ListProcedureInstancesHandler
             .ResolverBaulPorTramiteAsync(repo, tramites, ct).ConfigureAwait(false);
 
-        return new TramiteFirmaContexto(identidadKeys, firmaBaul, protegidas, salidas, baulPorTramite);
+        var aprobaciones = await ListProcedureInstancesHandler
+            .ResolverAprobacionesAsync(repo, tramites, now, protegidas, ct).ConfigureAwait(false);
+
+        return new TramiteFirmaContexto(identidadKeys, firmaBaul, protegidas, salidas, baulPorTramite)
+        {
+            Aprobaciones = aprobaciones,
+        };
     }
 
     public TramiteFirmaResultado Evaluar(ProcedureInstance tramite, TramiteFirmaContexto contexto, DateTimeOffset now)
@@ -157,11 +166,13 @@ public sealed partial class TramiteFirmaEvaluator(
         var baul = contexto.BaulPorTramite.TryGetValue(tramite.Id, out var copiado) ? copiado : contexto.FirmaBaul;
         DateTimeOffset? salida = contexto.SalidasDeBorrador.TryGetValue(tramite.Id, out var s) ? s : null;
 
+        DateTimeOffset? aprobado = contexto.Aprobaciones.TryGetValue(tramite.Id, out var a) ? a : null;
+
         IReadOnlySet<ProcedureInstanceActor>? cubiertos = null;
         try
         {
             cubiertos = IdentityApprovalResolver.ApprovedActorsFromKeys(
-                tramite, contexto.IdentidadKeys, now, baul, contexto.ProtegidasKeys, salida);
+                tramite, contexto.IdentidadKeys, now, baul, contexto.ProtegidasKeys, salida, aprobado);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -185,7 +196,7 @@ public sealed partial class TramiteFirmaEvaluator(
                     firmado = cubiertos is not null
                         ? cubiertos.Contains(actor)
                         : IdentityApprovalResolver.ActorCubierto(
-                            tramite, parte, actor, contexto.IdentidadKeys, now, baul, contexto.ProtegidasKeys, salida);
+                            tramite, parte, actor, contexto.IdentidadKeys, now, baul, contexto.ProtegidasKeys, salida, aprobado);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
