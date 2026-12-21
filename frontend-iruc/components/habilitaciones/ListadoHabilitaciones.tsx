@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ActionsMenuItem } from "@flit/ui/ActionsMenu";
 import { AccionesFila } from "@/components/AccionesFila";
+import { ConAvisos } from "@/components/Toast";
+import { ModalEcontrato } from "@/components/habilitaciones/ModalEcontrato";
+import { useDescargaEcontrato } from "@/lib/habilitaciones/useDescargaEcontrato";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
@@ -31,12 +35,20 @@ const COLUMNAS_FILTRO: ColumnaFiltro[] = [
     tipo: "seleccion",
     opciones: (Object.keys(ESTADO_TEXTO) as EstadoCalculado[]).map((e) => ({ value: e, label: ESTADO_TEXTO[e] })),
   },
+  {
+    id: "econtrato",
+    label: "Econtrato",
+    tipo: "seleccion",
+    opciones: ["Con econtrato", "Sin econtrato"].map((v) => ({ value: v, label: v })),
+  },
 ];
+const textoEcontrato = (h: Habilitacion) => (h.tieneEcontrato ? "Con econtrato" : "Sin econtrato");
 const ACCESORES = {
   columnas: {
     cliente: (h: Habilitacion) => h.cliente,
     servicio: (h: Habilitacion) => h.servicioNombre,
     estado: (h: Habilitacion) => h.estado,
+    econtrato: textoEcontrato,
   },
   busqueda: (h: Habilitacion) => [h.cliente, h.servicioNombre],
 };
@@ -100,6 +112,16 @@ function CeldaCupo({ h }: { h: Habilitacion }) {
 
 /** Lista de habilitaciones por cliente con su estado calculado, cupo y acciones (solo Super Admin). */
 export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: HabilitacionesRepositorio }) {
+  return (
+    <ConAvisos>
+      <Listado repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
+  const [conEcontrato, setConEcontrato] = useState<Habilitacion | null>(null);
+  const { descargando, descargar } = useDescargaEcontrato(repo);
   const router = useRouter();
   const [filas, setFilas] = useState<Habilitacion[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
@@ -196,10 +218,35 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
       ),
     },
     {
+      key: "econtrato",
+      header: encabezadoFiltrable(COLUMNAS_FILTRO, "econtrato", filtros),
+      render: (h) => (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <StatusBadge label={textoEcontrato(h)} tone={h.tieneEcontrato ? "success" : "neutral"} />
+          {h.tieneEcontrato && h.econtratoNombre ? <span className="break-all text-xs text-[color:var(--di-text-tertiary)]">{h.econtratoNombre}</span> : null}
+        </div>
+      ),
+    },
+    {
       key: "acciones",
       header: "Acciones",
       render: (h) => {
         const items: ActionsMenuItem[] = [{ key: "recargar", label: "Recargar cupo", icon: iconoComo("pesos"), onSelect: () => router.push(`/habilitaciones/${encodeURIComponent(h.id)}/recargar`) }];
+        items.push({
+          key: "econtrato",
+          label: h.tieneEcontrato ? "Reemplazar econtrato" : "Agregar econtrato",
+          icon: iconoComo("archivo-subir"),
+          onSelect: () => setConEcontrato(h),
+        });
+        if (h.tieneEcontrato) {
+          items.push({
+            key: "descargar",
+            label: "Descargar econtrato",
+            icon: iconoComo("nube-bajar"),
+            disabled: descargando === h.id,
+            onSelect: () => void descargar(h.id, h.econtratoNombre ?? "econtrato.pdf"),
+          });
+        }
         if (h.estado !== "Vencida" && h.estado !== "Agotada") {
           items.push({
             key: "pausa",
@@ -242,6 +289,8 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
         <InlineAlert tone={aviso.tono === "success" ? "success" : "error"}>{aviso.texto}</InlineAlert>
       ) : null}
 
+      {descargando ? <VehicleLoader label="Descargando el econtrato…" /> : null}
+
       <UiStateBoundary status={status} errorMessage="No se pudieron cargar los clientes habilitados." onRetry={reintentar}>
         {visibles.length === 0 ? (
           <EstadoVacio
@@ -263,6 +312,18 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
           />
         )}
       </UiStateBoundary>
+
+      {conEcontrato ? (
+        <ModalEcontrato
+          habilitacion={conEcontrato}
+          repo={repo}
+          onCerrar={() => setConEcontrato(null)}
+          onCargado={(actualizada) => {
+            setFilas((prev) => prev.map((f) => (f.id === actualizada.id ? actualizada : f)));
+            setConEcontrato(null);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

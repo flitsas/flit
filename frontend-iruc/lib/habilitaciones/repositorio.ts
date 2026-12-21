@@ -1,4 +1,4 @@
-import { apiFetch } from "../api";
+import { apiArchivo, apiFetch } from "../api";
 import type { ClienteOpcion, EstadoElegible, Habilitacion, NuevaHabilitacion, PreciosCliente, ResultadoRecarga, ServicioOpcion } from "./tipos";
 
 /** Acceso a datos de habilitaciones (solo Super Admin). Las pantallas dependen de esta interfaz. */
@@ -11,6 +11,10 @@ export interface HabilitacionesRepositorio {
   crear(nueva: NuevaHabilitacion): Promise<Habilitacion>;
   recargar(id: string, valor: number): Promise<ResultadoRecarga>;
   cambiarEstado(id: string, estado: EstadoElegible): Promise<void>;
+  /** Agrega o reemplaza el econtrato de una habilitación (solo Super Admin). */
+  agregarEcontrato(id: string, archivo: File): Promise<Habilitacion>;
+  /** Bytes del econtrato (Super Admin o Admin de la compañía). */
+  descargarEcontrato(id: string): Promise<ArrayBuffer>;
   /** Precio pactado con el cliente (si existe) y costo base del servicio, para prellenar y advertir. */
   preciosDe(tenantId: string, servicio: string): Promise<PreciosCliente>;
 }
@@ -119,6 +123,17 @@ export const habilitaciones: HabilitacionesRepositorio = {
     const { econtrato, ...datos } = nueva;
     const h = await apiFetch<HabilitacionApi>("/habilitaciones", { method: "POST", body: econtrato ? formulario(datos, econtrato) : datos });
     return aHabilitacion(h);
+  },
+
+  async agregarEcontrato(id, archivo) {
+    const cuerpo = new FormData();
+    cuerpo.append("econtrato", archivo);
+    const h = await apiFetch<HabilitacionApi>(`/habilitaciones/${encodeURIComponent(id)}/econtrato`, { method: "POST", body: cuerpo });
+    return aHabilitacion(h);
+  },
+
+  async descargarEcontrato(id) {
+    return apiArchivo(`/habilitaciones/${encodeURIComponent(id)}/econtrato`);
   },
 
   async recargar(id, valor) {

@@ -26,6 +26,10 @@ function repoCon(precios: PreciosCliente) {
       throw new Error("no aplica");
     },
     cambiarEstado: async () => undefined,
+    agregarEcontrato: async () => {
+      throw new Error("no aplica");
+    },
+    descargarEcontrato: async () => new ArrayBuffer(0),
     preciosDe: vi.fn(async () => precios),
   };
   return repo;

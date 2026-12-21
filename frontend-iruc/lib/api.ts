@@ -43,6 +43,16 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   throw errorDeApi(response.status, data);
 }
 
+/**
+ * Descarga un archivo de la API. Va por `fetch` (y no con un enlace directo) para que la petición lleve la sesión y los
+ * errores se puedan explicar en pantalla.
+ */
+export async function apiArchivo(path: string): Promise<ArrayBuffer> {
+  const response = await fetch(`${API_PREFIX}${path}`, { cache: "no-store" });
+  if (!response.ok) throw errorDeApi(response.status, (await safeJson(response)) as CuerpoError | null);
+  return response.arrayBuffer();
+}
+
 type CuerpoError = { code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]> } & Record<string, unknown>;
 
 function errorDeApi(status: number, data: CuerpoError | null): ApiError {
