@@ -241,8 +241,10 @@ public sealed class DrFlitPorProductoHttpTests(PostgresDatabaseFixture fixture, 
             "WHERE entity_name = 'dr_flit_settings_productos' AND result = 'success' ORDER BY changed_at", cn);
         await using var reader = await cmd.ExecuteReaderAsync(Ct);
         (await reader.ReadAsync(Ct)).Should().BeTrue("el cambio queda auditado");
-        var antes = JsonDocument.Parse(reader.GetString(0)).RootElement;
-        var despues = JsonDocument.Parse(reader.GetString(1)).RootElement;
+        using var antesDoc = JsonDocument.Parse(reader.GetString(0));
+        using var despuesDoc = JsonDocument.Parse(reader.GetString(1));
+        var antes = antesDoc.RootElement;
+        var despues = despuesDoc.RootElement;
         antes.GetProperty("producto").GetString().Should().Be("comparendos");
         antes.GetProperty("uiEnabled").GetBoolean().Should().BeFalse();
         despues.GetProperty("uiEnabled").GetBoolean().Should().BeTrue();
@@ -397,16 +399,19 @@ public sealed class DrFlitPorProductoHttpTests(PostgresDatabaseFixture fixture, 
 
     private static StringContent JsonBody(string json) => new(json, Encoding.UTF8, "application/json");
 
-    private static async Task<JsonElement> Json(HttpResponseMessage response) =>
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement.Clone();
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        return doc.RootElement.Clone();
+    }
 
     private static async Task<string?> Codigo(HttpResponseMessage response)
     {
         var text = await response.Content.ReadAsStringAsync(Ct);
         if (string.IsNullOrWhiteSpace(text))
             return null;
-        var root = JsonDocument.Parse(text).RootElement;
-        return root.TryGetProperty("code", out var code) ? code.GetString() : null;
+        using var doc = JsonDocument.Parse(text);
+        return doc.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
     }
 
     private async Task EncenderAsync(string producto, bool encendido)

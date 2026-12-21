@@ -75,8 +75,8 @@ public sealed class DrFlitConsentPerRouteTests : IClassFixture<DrFlitConsentPerR
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"la ruta {route} debe respetar el interruptor");
-        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
-        body.GetProperty("code").GetString().Should().Be("dr_flit_disabled");
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        doc.RootElement.GetProperty("code").GetString().Should().Be("dr_flit_disabled");
         await _factory.Assistant.DidNotReceiveWithAnyArgs().AskAsync(default!, TestContext.Current.CancellationToken);
         await _factory.SupportGateway.DidNotReceiveWithAnyArgs().CreateBugAsync(default!, default!, TestContext.Current.CancellationToken);
     }
