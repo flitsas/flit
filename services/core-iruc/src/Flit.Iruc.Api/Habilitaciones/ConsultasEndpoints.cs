@@ -103,16 +103,23 @@ internal static class ConsultasEndpoints
         };
     }
 
-    private static IResult ResponderConsulta(RespuestaConsulta r)
+    internal static IResult ResponderConsulta(RespuestaConsulta r)
     {
-        var cuerpo = new { r.Mensaje, r.CupoRestante };
+        // Los mismos códigos que anuncia el contrato del servicio (HU #15205). Sin código, el cuerpo queda como antes.
+        var codigo = r.Resultado switch
+        {
+            ResultadoConsulta.ServicioNoDisponible => CodigosErrorConsulta.NoHabilitado,
+            ResultadoConsulta.ProveedorFallo => CodigosErrorConsulta.ProveedorNoResponde,
+            _ => r.Codigo,
+        };
+        object cuerpo = codigo is null ? new { r.Mensaje, r.CupoRestante } : new { codigo, r.Mensaje, r.CupoRestante };
         return r.Resultado switch
         {
             ResultadoConsulta.Exitosa => Results.Ok(new { r.Mensaje, r.CupoRestante, datos = DatosComoObjeto(r.Datos) }),
             ResultadoConsulta.Invalida => Results.BadRequest(cuerpo),
             ResultadoConsulta.ServicioNoDisponible => Results.NotFound(cuerpo),
             ResultadoConsulta.SinCredencial => Results.Conflict(new { codigo = "sin_credencial", r.Mensaje }),
-            ResultadoConsulta.CupoAgotado => Results.Conflict(new { codigo = "cupo_agotado", r.Mensaje, r.CupoRestante }),
+            ResultadoConsulta.CupoAgotado => Results.Conflict(new { codigo = CodigosErrorConsulta.CupoAgotado, r.Mensaje, r.CupoRestante }),
             ResultadoConsulta.ContadorNoDisponible => Results.Json(cuerpo, statusCode: StatusCodes.Status503ServiceUnavailable),
             _ => Results.Json(cuerpo, statusCode: StatusCodes.Status502BadGateway),
         };

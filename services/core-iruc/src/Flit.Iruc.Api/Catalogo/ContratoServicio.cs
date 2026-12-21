@@ -3,6 +3,18 @@ using System.Text.Json.Nodes;
 namespace Flit.Iruc.Api.Catalogo;
 
 /// <summary>
+/// Códigos de error de la consulta. Los comparten el contrato anunciado y la respuesta real (HU #15205), para que no se separen.
+/// </summary>
+public static class CodigosErrorConsulta
+{
+    public const string DatoRequerido = "dato_requerido";
+    public const string PaseVencido = "pase_vencido";
+    public const string NoHabilitado = "no_habilitado";
+    public const string CupoAgotado = "cupo_agotado";
+    public const string ProveedorNoResponde = "proveedor_no_responde";
+}
+
+/// <summary>
 /// Contrato de un servicio tal como lo ve quien lo consume (HUs #15196 y #15197): la solicitud que debe enviar a FLIT, la
 /// respuesta correcta y los errores fijos. Nunca lleva la URL, la credencial ni datos del proveedor: los valores son de
 /// ejemplo (teórico) o están enmascarados (probado).
@@ -55,11 +67,11 @@ public static class GeneradorContrato
                 },
             },
             ["errores"] = new JsonArray(
-                Error(400, "dato_requerido", $"Falta el dato a consultar: envíe el campo «{clave}»."),
-                Error(401, "pase_vencido", "El pase venció o no es válido. Pida uno nuevo y reintente."),
-                Error(404, "no_habilitado", "El servicio no está habilitado para su compañía."),
-                Error(409, "cupo_agotado", "El cupo de este servicio se agotó."),
-                Error(502, "proveedor_no_responde", "El proveedor no respondió. No descuenta cupo.", "No descuenta cupo ni se cobra.")),
+                Error(400, CodigosErrorConsulta.DatoRequerido, $"Falta el dato a consultar: envíe el campo «{clave}»."),
+                Error(401, CodigosErrorConsulta.PaseVencido, "El pase venció o no es válido. Pida uno nuevo y reintente."),
+                Error(404, CodigosErrorConsulta.NoHabilitado, "El servicio no está habilitado para su compañía."),
+                Error(409, CodigosErrorConsulta.CupoAgotado, "El cupo de este servicio se agotó."),
+                Error(502, CodigosErrorConsulta.ProveedorNoResponde, "El proveedor no respondió. No descuenta cupo.", "No descuenta cupo ni se cobra.")),
         };
         return contrato.ToJsonString();
     }
