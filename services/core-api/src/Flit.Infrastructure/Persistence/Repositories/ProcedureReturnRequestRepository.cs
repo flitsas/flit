@@ -24,11 +24,14 @@ internal sealed class ProcedureReturnRequestRepository(FlitDbContext db)
 
     public void Update(ProcedureReturnRequest request) => db.ProcedureReturnRequests.Update(request);
 
-    public Task SaveChangesAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
-
-    public async Task AddAsync(ProcedureReturnRequest request, CancellationToken ct = default)
+    public Task AddAsync(ProcedureReturnRequest request, CancellationToken ct = default)
     {
         db.ProcedureReturnRequests.Add(request);
+        return SaveChangesAsync(ct);
+    }
+
+    public async Task SaveChangesAsync(CancellationToken ct = default)
+    {
         try
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);

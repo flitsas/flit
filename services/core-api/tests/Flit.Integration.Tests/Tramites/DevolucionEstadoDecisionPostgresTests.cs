@@ -13,6 +13,7 @@ using Flit.Tramites.Domain.Tramites.Estados;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 
@@ -144,6 +145,41 @@ public sealed class DevolucionEstadoDecisionPostgresTests(PostgresDatabaseFixtur
         (await TramiteAsync()).Should().Be($"{estado}|{Placa}|con-fecha");
         (await ReservaAsync()).Should().Be("preasignada|del-tramite");
         (await SolicitudAsync()).Should().Be(ProcedureReturnRequestStatus.Pendiente);
+        (await ContarAsync("tramites.procedure_instance_events")).Should().Be(0);
+    }
+
+    /// <summary>Doble envío: la otra petición guarda mientras esta consulta al RUNT. Responde «ya existe», no 500.</summary>
+    [PostgresFact]
+    public async Task Pedir_CuandoOtroGuardaPrimero_RespondeSolicitudExistente()
+    {
+        await SembrarAsync(TramiteEstado.Aprobado);
+        await EjecutarAsync("DELETE FROM tramites.procedure_return_requests");
+
+        await using var ctx = NewRetryingContext();
+        var checker = Substitute.For<IRuntReturnRequestChecker>();
+        checker.CheckAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await EjecutarAsync(
+                $"""
+                INSERT INTO tramites.procedure_return_requests
+                    (id, tenant_id, procedure_instance_id, origin_state, status, requester_observations, requested_by_name, requested_at)
+                VALUES ('{Guid.NewGuid()}', '{Tenant}', '{Instancia}', 'aprobado', 'pendiente', 'la primera', 'Funcionario OT', now());
+                """);
+            return new RuntCheckResult(RuntCheckOutcome.NotRegistered);
+        });
+        var handler = new SubmitReturnRequestHandler(
+            new ProcedureInstanceRepository(ctx),
+            new ProcedureReturnRequestRepository(ctx),
+            checker,
+            Substitute.For<IReturnRequestNotifier>(),
+            NullLogger<SubmitReturnRequestHandler>.Instance);
+
+        var (resultado, error, _) = await handler.HandleAsync(
+            new SubmitReturnRequestCommand(Instancia, Tenant, "la segunda", null, "Funcionario OT"), Ct);
+
+        resultado.Should().BeNull();
+        error.Should().Be(SubmitReturnRequestHandler.SolicitudYaExiste);
+        (await ContarAsync("tramites.procedure_return_requests")).Should().Be(1);
         (await ContarAsync("tramites.procedure_instance_events")).Should().Be(0);
     }
 

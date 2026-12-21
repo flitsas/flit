@@ -115,7 +115,8 @@ public sealed class DecideReturnRequestHandler(
                     $"El trámite ya no está en '{request.OriginState}'. El estado actual es '{instance.Status}'.");
 
             // El RUNT pudo confirmarlo entre la solicitud y la decisión. Va ANTES de cualquier cambio.
-            switch (await runtChecker.CheckAsync(instance, ct).ConfigureAwait(false))
+            var runt = await runtChecker.CheckAsync(instance, ct).ConfigureAwait(false);
+            switch (runt.Outcome)
             {
                 case RuntCheckOutcome.AlreadyRegistered:
                     return (null, RuntYaConfirmado,
@@ -123,6 +124,8 @@ public sealed class DecideReturnRequestHandler(
                 case RuntCheckOutcome.Error:
                     return (null, ConsultaRuntFallida,
                         "No pudimos consultar el RUNT. Inténtalo de nuevo.");
+                case RuntCheckOutcome.IncompleteData:
+                    return (null, SubmitReturnRequestHandler.RuntDatosIncompletos, runt.IncompleteDataDetail);
             }
         }
 
