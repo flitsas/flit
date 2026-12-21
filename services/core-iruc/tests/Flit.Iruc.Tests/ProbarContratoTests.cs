@@ -121,6 +121,7 @@ public sealed class ProbarContratoTests : BaseConsulta
         r.Valor.Campos.Should().Equal(
             new CampoRespuesta("persona", "objeto"), new CampoRespuesta("persona.nombre", "texto"),
             new CampoRespuesta("persona.cedula", "numero"), new CampoRespuesta("placa", "texto"));
+        r.Valor.RespuestaReal!.ToJsonString().Should().Contain("1023456789", "quien prueba ve la respuesta tal cual llegó");
         r.Valor.Contrato.Origen.Should().Be("probado");
         r.Valor.Contrato.ProbadoEn.Should().Be(Reloj.GetUtcNow());
         _registro.Todo.Should().NotContain(Personal).And.NotContain(Dato);

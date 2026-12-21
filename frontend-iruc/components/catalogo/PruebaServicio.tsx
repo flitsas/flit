@@ -62,7 +62,7 @@ export function PruebaServicio({ motivoSinPrueba, probando, probado, cantidadDat
               : `Respuesta recibida: ${cantidadDatos} ${cantidadDatos === 1 ? "dato" : "datos"}`
           }
         >
-          Los valores se ven enmascarados, sin datos personales.
+          Abajo ve la respuesta tal cual la devolvió el proveedor.
         </InlineAlert>
       ) : null}
 

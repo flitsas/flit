@@ -15,7 +15,7 @@ import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
 import { camposElegibles, datosElegidos } from "@/lib/catalogo/campos";
 import { categoriaCanonica } from "@/lib/catalogo/categorias";
 import { codigoDesdeNombre } from "@/lib/catalogo/codigo";
-import { claveConfiguracion, conexionDelBorrador, contratoTeorico, type ContratoServicio } from "@/lib/catalogo/contrato";
+import { claveConfiguracion, conexionDelBorrador, contratoTeorico, type ContratoServicio, type PruebaContrato } from "@/lib/catalogo/contrato";
 import type { CatalogoRepositorio } from "@/lib/catalogo/repositorio";
 import { BORRADOR_VACIO, PROVEEDOR_NUEVO, requiereLlave, type BorradorServicio, type MetodoHttp, type ServicioCatalogo, type TipoAutenticacion } from "@/lib/catalogo/tipos";
 import { PASOS, validarPaso, validarTodo, type ErroresPaso } from "@/lib/catalogo/validacion";
@@ -73,6 +73,13 @@ function motivoSinPrueba(borrador: BorradorServicio): string | undefined {
 }
 
 /** Contrato con la respuesta reducida a los datos elegidos, como la verá quien consulta. */
+function conRespuestaReal({ contrato, respuestaReal }: PruebaContrato): ContratoServicio {
+  if (respuestaReal === undefined) return contrato;
+  const { respuestaCorrecta } = contrato.contenido;
+  const cuerpo = { ...(respuestaCorrecta.cuerpo as Record<string, unknown>), datos: respuestaReal };
+  return { ...contrato, contenido: { ...contrato.contenido, respuestaCorrecta: { ...respuestaCorrecta, cuerpo } } };
+}
+
 function conDatosElegidos(contrato: ContratoServicio, borrador: BorradorServicio): ContratoServicio {
   if (borrador.vistaDatos !== "elegidos") return contrato;
   const { respuestaCorrecta } = contrato.contenido;
@@ -110,7 +117,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
   const codigoContrato = codigo ?? codigoDesdeNombre(borrador.nombre);
   const guardadoVigente = contratoGuardado && inicial && claveConfiguracion(inicial) === clave ? contratoGuardado : undefined;
   const contratoDeLaVista = (): ContratoServicio => {
-    if (prueba) return conDatosElegidos(prueba.contrato, borrador);
+    if (prueba) return conDatosElegidos(conRespuestaReal(prueba), borrador);
     const mapeo = conexionDelBorrador(borrador).mapeo;
     // Si cambian los datos mostrados sin volver a probar, core-iruc regenera el contrato como teórico: aquí igual.
     if (guardadoVigente && inicial && JSON.stringify(conexionDelBorrador(conVista(inicial)).mapeo) === JSON.stringify(mapeo))
@@ -358,7 +365,7 @@ export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codig
               error={errores.mapeo}
             />
             <div className="border-t border-[color:var(--di-border)] pt-4">
-              <VistaContrato contrato={contratoDeLaVista()} pestanaInicial="respuesta" />
+              <VistaContrato contrato={contratoDeLaVista()} pestanaInicial="respuesta" datosReales={prueba?.respuestaReal !== undefined} />
             </div>
             <TarjetaPlegable titulo="Resumen del servicio">
               <dl className="grid gap-3 sm:grid-cols-2">

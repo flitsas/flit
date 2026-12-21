@@ -230,6 +230,7 @@ internal static class CatalogoEndpoints
     private static async Task<IResult> ProbarContratoAsync(ProbarContratoSolicitud solicitud, ProbarContratoHandler handler, HttpContext http, CancellationToken ct)
     {
         var r = await handler.EjecutarAsync(solicitud, PoliticaSuperAdmin.Usuario(http.User), ct).ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
         return r.Tipo switch
         {
             ResultadoPruebaContrato.Probado => Results.Ok(r.Valor),

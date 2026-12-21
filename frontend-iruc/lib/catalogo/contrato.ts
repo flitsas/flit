@@ -32,6 +32,8 @@ export interface PruebaContrato {
   pruebaContrato: string;
   /** Datos que trae la respuesta, para elegirlos de una lista. */
   campos?: CampoDetectado[];
+  /** Lo que devolvió el proveedor, sin enmascarar. Solo para quien prueba: no se guarda ni lo ve el cliente. */
+  respuestaReal?: unknown;
 }
 
 export const ETIQUETA_ORIGEN: Record<OrigenContrato, string> = {

@@ -38,7 +38,9 @@ public sealed record CampoRespuesta(string Ruta, string Tipo);
 /// <summary>
 /// Contrato ya enmascarado, el comprobante que se envía al guardar para que quede como «probado» y los campos elegibles.
 /// </summary>
-public sealed record PruebaContratoRespuesta(ContratoVista Contrato, string PruebaContrato, IReadOnlyList<CampoRespuesta> Campos);
+/// <summary><see cref="RespuestaReal"/> es lo que devolvió el proveedor, sin enmascarar: solo viaja a quien prueba (Super Admin); no se guarda,
+/// no entra en el sello ni en los logs, y el contrato que ven los clientes sigue con valores de ejemplo.</summary>
+public sealed record PruebaContratoRespuesta(ContratoVista Contrato, string PruebaContrato, IReadOnlyList<CampoRespuesta> Campos, JsonNode? RespuestaReal);
 
 public sealed record ResultadoContrato(
     ResultadoPruebaContrato Tipo, string Mensaje, PruebaContratoRespuesta? Valor = null, IReadOnlyDictionary<string, string[]>? Errores = null);
@@ -236,11 +238,13 @@ public sealed class ProbarContratoHandler(
         var comprobante = sello.Sellar(servicio, usuario, datos.Datos?.ToJsonString() ?? "null", probadoEn, datos.EsJson,
             nuevo is null ? null : proveedor);
         return new ResultadoContrato(ResultadoPruebaContrato.Probado, "Contrato probado con el proveedor.",
-            new PruebaContratoRespuesta(ContratoVista.De(servicio), comprobante, datos.Campos));
+            new PruebaContratoRespuesta(ContratoVista.De(servicio), comprobante, datos.Campos, datos.Real));
     }
 
     private sealed record Consultado(JsonNode? Datos, IReadOnlyList<CampoRespuesta> Campos, bool EsJson, string? Error)
     {
+        public JsonNode? Real { get; init; }
+
         public static Consultado Fallo(string error) => new(null, [], false, error);
     }
 
@@ -259,12 +263,12 @@ public sealed class ProbarContratoHandler(
             try
             {
                 using var json = JsonDocument.Parse(respuesta.Cuerpo);
-                return new Consultado(EnmascaradorContrato.Enmascarar(json.RootElement), EnmascaradorContrato.Campos(json.RootElement), true, null);
+                return new Consultado(EnmascaradorContrato.Enmascarar(json.RootElement), EnmascaradorContrato.Campos(json.RootElement), true, null) { Real = JsonNode.Parse(respuesta.Cuerpo) };
             }
             catch (JsonException)
             {
                 // Respuesta que no es JSON: se sabe que es texto, nada más, y no hay campos para elegir.
-                return new Consultado(JsonValue.Create(GeneradorContrato.TextoEjemplo), [], false, null);
+                return new Consultado(JsonValue.Create(GeneradorContrato.TextoEjemplo), [], false, null) { Real = JsonValue.Create(respuesta.Cuerpo) };
             }
         }
 #pragma warning disable CA1031 // Cualquier falla del proveedor o del transporte es «no respondió»; se registra sin el dato ni el cuerpo.
