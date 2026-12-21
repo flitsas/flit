@@ -40,6 +40,7 @@ public sealed class CreateSupportCaseHandlerTests
         _gateway.DestinationName.Returns("FLIT - SOPORTE");
         _gateway.ResolveAffectedModule(Arg.Any<string?>()).Returns("Matricula");
         _repository.InsertPendingAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs(CaseRow);
+        _repository.GetCompanyNameAsync(Tenant, TestContext.Current.CancellationToken).Returns("Cuenta Demo S.A.S");
         _attachments.GetPendingAsync(default, default, default!, default, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(ci => (ci.ArgAt<IReadOnlyCollection<Guid>?>(2) ?? [])
                 .Select(id => new DrFlitPendingAttachment(id, $"{id:N}.png", "image/png", $"fm-{id:N}"))
@@ -107,7 +108,37 @@ public sealed class CreateSupportCaseHandlerTests
         _sentTicket!.Should().BeEquivalentTo(new DrFlitSupportTicket(
             "No puedo subir la factura", "Usuario Prueba", "usuario.prueba@example.test", "3000000000", "Empresa Demo S.A.S",
             "Al subir la factura sale error", "Que la factura quede cargada", DrFlitCaseFrequency.Siempre, DrFlitCasePriority.Alta,
-            DrFlitDeployEnvironment.QA, "/tramites/matricula", Now));
+            DrFlitDeployEnvironment.QA, "/tramites/matricula", Now) { ProductName = "Trámites", AccountCompany = "Cuenta Demo S.A.S" });
+        record.ProductCode.Should().Be("tramites");
+    }
+
+    /// <summary>Revisión de REX — la razón social es solo informativa: si su lectura falla, el caso se radica igual.</summary>
+    [Fact]
+    public async Task Epica14791_SiFallaLaRazonSocial_ElCasoSeRadicaSinEseDato()
+    {
+        _repository.GetCompanyNameAsync(Tenant, TestContext.Current.CancellationToken)
+            .Returns<Task<string?>>(_ => throw new InvalidOperationException("BD no disponible"));
+
+        var result = await Handle(Command());
+
+        result.Outcome.Should().Be(CreateSupportCaseOutcome.Created);
+        _sentTicket!.AccountCompany.Should().BeNull();
+        await _repository.ReceivedWithAnyArgs(1).InsertPendingAsync(default!, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Épica #14791 (HU #14923 AC6) — el caso lleva el producto del token y la compañía de la cuenta (servidor).</summary>
+    [Fact]
+    public async Task Epica14791_CasoDesdeComparendos_LlevaProductoYCompaniaDeLaCuenta()
+    {
+        DrFlitSupportCaseRecord? record = null;
+        _repository.InsertPendingAsync(Arg.Do<DrFlitSupportCaseRecord>(r => record = r), TestContext.Current.CancellationToken).Returns(CaseRow);
+
+        await Handle(Command() with { ProductCode = "comparendos" });
+
+        record!.ProductCode.Should().Be("comparendos");
+        _sentTicket!.ProductName.Should().Be("Comparendos");
+        _sentTicket.AccountCompany.Should().Be("Cuenta Demo S.A.S");
+        await _repository.Received(1).GetCompanyNameAsync(Tenant, TestContext.Current.CancellationToken);
     }
 
     [Fact]

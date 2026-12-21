@@ -55,13 +55,19 @@ public sealed class DrFlitEndpointsTests
         _model.CompleteAsync(default!, default!, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(new DrFlitModelCallResult(status, text));
 
-    private static DefaultHttpContext Context(bool superAdmin = false, Guid? tokenTenant = null)
+    private static DefaultHttpContext Context(bool superAdmin = false, Guid? tokenTenant = null, string product = "tramites")
     {
         var claims = new List<Claim> { new("sub", User.ToString()) };
         if (superAdmin)
+        {
             claims.Add(new Claim(AdminAuthorization.RoleClaimType, AdminAuthorization.SuperAdminRole));
+            if (tokenTenant is { } own)
+                claims.Add(new Claim(AdminAuthorization.TenantIdClaimType, own.ToString()));
+        }
         else
+        {
             claims.Add(new Claim(AdminAuthorization.TenantIdClaimType, (tokenTenant ?? Tenant).ToString()));
+        }
 
         var ctx = new DefaultHttpContext
         {
@@ -69,6 +75,8 @@ public sealed class DrFlitEndpointsTests
             RequestServices = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider(),
         };
         ctx.Response.Body = new MemoryStream();
+        // Lo que deja DrFlitProductFilter en el pipeline real: el delegate se invoca aquí sin filtro.
+        ctx.Items[DrFlitCallerProduct.ItemKey] = product;
         return ctx;
     }
 
@@ -188,15 +196,71 @@ public sealed class DrFlitEndpointsTests
         await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Épica #14791 — fuera de Trámites no hay <c>X-Tenant-Id</c>: el usuario de compañía usa el tenant del token (antes
+    /// era 400; el middleware de tenant ya fijaba el header desde el token, así que el resultado es el mismo).
+    /// </summary>
     [Fact]
-    public async Task AC3_SinXTenantId_400SinLlmNiContador()
+    public async Task Epica14791_UsuarioDeCompaniaSinXTenantId_UsaElTenantDelToken()
     {
-        var ctx = Context();
+        ModelReturns(DrFlitModelCallStatus.Ok, """{"intent":"soporte","reply":"ok"}""");
+        var ctx = Context(tokenTenant: Tenant);
+        var result = await DrFlitEndpoints.ChatAsync(ctx, null, Ask(), Assistant(), TestContext.Current.CancellationToken);
+
+        (await Execute(result, ctx)).Status.Should().Be(StatusCodes.Status200OK);
+        await _counter.Received(1).TryConsumeAsync(Tenant, User, 30, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Épica #14791 (HU #14923 AC5) — SuperAdmin sin compañía activa (fuera de Trámites): su compañía del token.</summary>
+    [Fact]
+    public async Task Epica14791_SuperAdminSinXTenantId_UsaSuCompaniaDelToken()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok, """{"intent":"soporte","reply":"ok"}""");
+        var ctx = Context(superAdmin: true, tokenTenant: OtherTenant);
+        var result = await DrFlitEndpoints.ChatAsync(ctx, null, Ask(), Assistant(), TestContext.Current.CancellationToken);
+
+        (await Execute(result, ctx)).Status.Should().Be(StatusCodes.Status200OK);
+        await _counter.Received(1).TryConsumeAsync(OtherTenant, User, 30, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Epica14791_SuperAdminSinXTenantIdNiCompaniaEnElToken_400SinLlmNiContador()
+    {
+        var ctx = Context(superAdmin: true);
         var result = await DrFlitEndpoints.ChatAsync(ctx, null, Ask(), Assistant(), TestContext.Current.CancellationToken);
 
         (await Execute(result, ctx)).Status.Should().Be(StatusCodes.Status400BadRequest);
         await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
         await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Épica #14791 (HU #14923 AC4) — el producto del body no manda: si no es el del token, 400 sin cupo ni modelo.</summary>
+    [Theory]
+    [InlineData("comparendos")]
+    [InlineData("caja")]
+    [InlineData("TRAMITES")]
+    public async Task Epica14791_ProductoDelBodyDistintoODesconocido_400SinLlmNiContador(string product)
+    {
+        var body = Ask();
+        body.Product = product;
+
+        var (status, _) = await Post(body);
+
+        status.Should().Be(StatusCodes.Status400BadRequest);
+        await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+        await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Epica14791_ProductoDelBodyIgualAlDelToken_200()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok, """{"intent":"soporte","reply":"ok"}""");
+        var body = Ask();
+        body.Product = "tramites"; // DefaultHttpContext sin filtro: el producto vigente es Trámites
+
+        var (status, _) = await Post(body);
+
+        status.Should().Be(StatusCodes.Status200OK);
     }
 
     [Fact]
@@ -256,6 +320,48 @@ public sealed class DrFlitEndpointsTests
         usage.GetProperty("messagesUsedToday").GetInt32().Should().Be(usage.GetProperty("dailyLimit").GetInt32());
         body.GetProperty("reply").GetString().Should().Be(DrFlitAssistant.RateLimitedReply);
         await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    // ── Épica #14791 (HU #14926 AC4) — el manual de Trámites solo en Trámites ─────────────
+
+    [Fact]
+    public async Task Epica14791_EnComparendos_OrientacionGeneral_SinManualNiCitasNiModeloNiCupo()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok,
+            """{"intent":"duda","reply":"Abre el wizard.","citedSlugs":["1-gestor/2-crear-tramite"]}""");
+
+        var (status, body) = await Post(Ask(), ctx: Context(product: "comparendos"));
+
+        status.Should().Be(StatusCodes.Status200OK);
+        body.GetProperty("status").GetString().Should().Be("ok");
+        body.GetProperty("intent").GetString().Should().Be("no_claro");
+        body.GetProperty("reply").GetString().Should().Be(DrFlitAssistant.GeneralOrientationReply);
+        body.GetProperty("citations").GetArrayLength().Should().Be(0);
+        _catalog.DidNotReceive().GetCatalog();
+        await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
+        await _counter.DidNotReceiveWithAnyArgs().TryConsumeAsync(default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Epica14791_EnTramites_SigueConElManualYSusCitas()
+    {
+        ModelReturns(DrFlitModelCallStatus.Ok,
+            """{"intent":"duda","reply":"Abre el wizard.","citedSlugs":["1-gestor/2-crear-tramite"]}""");
+
+        var (_, body) = await Post(Ask(), ctx: Context(product: "tramites"));
+
+        body.GetProperty("intent").GetString().Should().Be("duda");
+        body.GetProperty("citations").EnumerateArray().Select(c => c.GetProperty("href").GetString())
+            .Should().Equal("/manual/1-gestor/2-crear-tramite");
+    }
+
+    /// <summary>Revisión de REX — una ruta sin el filtro del producto no queda tratada como Trámites: falla.</summary>
+    [Fact]
+    public void Epica14791_SinFiltroDelProducto_ElProductoActualLanza()
+    {
+        var act = () => DrFlitCallerProduct.Current(new DefaultHttpContext());
+
+        act.Should().Throw<InvalidOperationException>();
     }
 
     // ── Tenant del cupo ─────────────────────────────────────────────────────────────────

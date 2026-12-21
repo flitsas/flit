@@ -285,6 +285,11 @@ internal sealed class AzureDevOpsSupportCaseClient(
         Li("Nombre", E(t.RequesterName));
         Li("email del usuario", E(t.RequesterEmail));
         Li("compañía", E(t.Company));
+        // Épica #14791 (HU #14923) — del servidor, no del formulario: producto del token y compañía de la cuenta.
+        if (!string.IsNullOrWhiteSpace(t.ProductName))
+            Li("Producto", E(t.ProductName));
+        if (!string.IsNullOrWhiteSpace(t.AccountCompany))
+            Li("Compañía de la cuenta", E(t.AccountCompany));
         Li("fecha", fecha);
         Li("Detalle del Error", Multiline(t.Detail));
         Li("Resultado Esperado", Multiline(t.ExpectedResult));

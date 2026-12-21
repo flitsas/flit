@@ -19,7 +19,11 @@ public sealed record CreateSupportCaseCommand(
     string? Titulo,
     string? Prioridad,
     string? AffectedModule,
-    IReadOnlyList<Guid>? AttachmentIds);
+    IReadOnlyList<Guid>? AttachmentIds)
+{
+    /// <summary>Épica #14791 — producto desde el que se radica (del token, nunca del body). Por omisión, Trámites.</summary>
+    public string ProductCode { get; init; } = DrFlitProductNames.Tramites;
+}
 
 public enum CreateSupportCaseOutcome
 {
@@ -86,6 +90,20 @@ public sealed class CreateSupportCaseHandler(
         if (pending.Count != ids.Count)
             return new(CreateSupportCaseOutcome.Invalid, Error: "Uno o más adjuntos ya no están disponibles. Vuelve a subirlos.");
 
+        // Épica #14791 (HU #14923) — producto y compañía de la cuenta salen del servidor: quien triagea en ADO no
+        // depende de lo que el usuario escribió en «compañía».
+        // Es solo informativo: si la consulta falla, el caso se radica igual sin ese dato (revisión de REX).
+        string? accountCompany;
+        try
+        {
+            accountCompany = await repository.GetCompanyNameAsync(command.TenantId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SupportCaseLog.CompanyNameUnavailable(logger, command.TenantId, ex);
+            accountCompany = null;
+        }
+
         var ticket = new DrFlitSupportTicket(
             Title: command.Titulo!.Trim(),
             RequesterName: command.Nombre!.Trim(),
@@ -98,11 +116,18 @@ public sealed class CreateSupportCaseHandler(
             Priority: priority,
             Environment: settings.DeployEnvironment,
             AffectedModule: command.AffectedModule,
-            ReportedAt: now);
+            ReportedAt: now)
+        {
+            ProductName = DrFlitProductNames.DisplayName(command.ProductCode),
+            AccountCompany = accountCompany,
+        };
 
         var caseId = await repository.InsertPendingAsync(
             new DrFlitSupportCaseRecord(
-                command.TenantId, command.UserId, gateway.DestinationName, ticket, gateway.ResolveAffectedModule(command.AffectedModule)),
+                command.TenantId, command.UserId, gateway.DestinationName, ticket, gateway.ResolveAffectedModule(command.AffectedModule))
+            {
+                ProductCode = command.ProductCode,
+            },
             ct).ConfigureAwait(false);
 
         var files = pending
@@ -185,4 +210,8 @@ internal static partial class SupportCaseLog
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "DR. FLIT soporte: caso {SupportCaseId} no radicado ({ErrorCode}) (tenant {TenantId}, user {UserId})")]
     public static partial void Failed(ILogger logger, Guid tenantId, Guid userId, Guid supportCaseId, string errorCode);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "DR. FLIT soporte: no se pudo leer la razón social del tenant {TenantId}; el caso sigue sin ese dato")]
+    public static partial void CompanyNameUnavailable(ILogger logger, Guid tenantId, Exception exception);
 }

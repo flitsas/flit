@@ -2,12 +2,15 @@
 
 import type { ReactNode } from "react";
 import { SuiteShell, type NavCatalog, type ShellUser } from "@flit/shell/SuiteShell";
+import { DrFlitMount, cerrarSesionConDrFlit } from "@/components/DrFlitMount";
 import { iconoComo } from "@flit/ui/iconoComo";
 
 export interface UsuarioShell extends ShellUser {
   permissions: string[];
   roles: string[];
   isSuperAdmin: boolean;
+  tenantId?: string | null;
+  entityType?: string | null;
 }
 
 /**
@@ -39,7 +42,17 @@ export const NAV: NavCatalog = {
 /** Barra y dock de la suite para IRUC. */
 export function IrucShell({ user, tramitesUrl, children }: { user: UsuarioShell; tramitesUrl: string; children: ReactNode }) {
   return (
-    <SuiteShell productCode="iruc" productName="IRUC" nav={NAV} user={user} accountUrl={tramitesUrl} layout="app" dockDistribucion="equilibrada">
+    <SuiteShell
+      productCode="iruc"
+      productName="IRUC"
+      nav={NAV}
+      user={user}
+      accountUrl={tramitesUrl}
+      layout="app"
+      dockDistribucion="equilibrada"
+      onLogout={cerrarSesionConDrFlit}
+      overlay={<DrFlitMount user={user} />}
+    >
       <div className="flex min-h-full flex-col gap-4 px-4 pt-6 text-flit-primary md:px-6">{children}</div>
     </SuiteShell>
   );

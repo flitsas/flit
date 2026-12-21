@@ -232,9 +232,9 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Application.Plataforma.Notificaciones.INotificationTestMailboxAdminService,
             Flit.Infrastructure.Notifications.Admin.NotificationTestMailboxAdminService>();
 
-        // HU #14771 (Feature #14769) — visibilidad UI de DR. FLIT (admin.dr_flit_settings).
-        services.AddScoped<Flit.Admin.Application.Plataforma.DrFlit.IDrFlitPlatformSettingsAdminService,
-            Flit.Infrastructure.DrFlit.DrFlitPlatformSettingsAdminService>();
+        // HU #14771 → Épica #14791 — visibilidad de DR. FLIT por producto (admin.dr_flit_settings_productos).
+        services.AddScoped<Flit.Admin.Application.Plataforma.DrFlit.IDrFlitProductSettingsService,
+            Flit.Infrastructure.DrFlit.DrFlitProductSettingsService>();
 
         // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva (admin.carga_documentos_ocr_settings).
         services.AddScoped<Flit.Admin.Application.Plataforma.CargaDocumentosOcr.ICargaDocumentosOcrSettingsStore,

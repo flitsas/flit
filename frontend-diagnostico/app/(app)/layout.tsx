@@ -17,7 +17,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       tramitesUrl={tramitesUrl}
       user={{
         email: user.email,
+        tenantId: user.tenant.id,
         tenantName: user.tenant.name,
+        entityType: user.tenant.entityType,
         permissions: user.permissions.map((p) => p.toLowerCase()),
         roles: user.roles.map((r) => r.code),
         isSuperAdmin: user.isSuperAdmin,

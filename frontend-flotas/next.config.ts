@@ -8,7 +8,7 @@ const monorepoRoot = path.resolve(__dirname, "..");
 // servidor al atender cada petición (lib/config.server.ts) y el navegador habla con core-flotas por el proxy /api/v1/*
 // de este mismo host (app/api/v1/[...path]).
 const nextConfig: NextConfig = {
-  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell"],
+  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell", "@flit/dr-flit"],
   outputFileTracingRoot: monorepoRoot,
   turbopack: {
     root: monorepoRoot,

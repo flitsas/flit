@@ -17,6 +17,8 @@
 @source "../../packages/ui/src";
 @source "../../packages/brand/src";
 @source "../../packages/shell/src";
+/* Épica #14791 — DR. FLIT vive en su paquete: sin esto, las clases del panel no se generan. */
+@source "../../packages/dr-flit/src";
 
 /* Tokens propios de Trámites (no van a @flit/ui). */
 :root {

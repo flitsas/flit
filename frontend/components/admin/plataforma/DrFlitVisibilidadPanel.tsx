@@ -5,73 +5,92 @@ import { Icono } from "@flit/ui/Icono";
 import { CarLoader } from "@/components/atom/CarLoader";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import {
-  getDrFlitPlatformSettings,
+  DR_FLIT_PRODUCTOS,
+  getDrFlitProductos,
   interpretarErrorDrFlitSettings,
-  putDrFlitPlatformSettings,
-  type DrFlitPlatformSettings,
+  putDrFlitProducto,
+  type DrFlitProductoSettings,
 } from "@/lib/api/admin-plataforma-dr-flit";
 import { ApiError } from "@/lib/api/types";
 
-type Estado = "loading" | "error" | "ready" | "saving";
+type Estado = "loading" | "error" | "ready";
+
+function nombreDe(producto: string): string {
+  return DR_FLIT_PRODUCTOS.find((p) => p.codigo === producto)?.nombre ?? producto;
+}
+
+/** Orden fijo de la suite; un código desconocido va al final, tal cual llega. */
+function ordenar(items: DrFlitProductoSettings[]): DrFlitProductoSettings[] {
+  const pos = (c: string) => {
+    const i = DR_FLIT_PRODUCTOS.findIndex((p) => p.codigo === c);
+    return i === -1 ? DR_FLIT_PRODUCTOS.length : i;
+  };
+  return [...items].sort((a, b) => pos(a.producto) - pos(b.producto));
+}
 
 /**
- * HU #14772 — SuperAdmin: interruptor de visibilidad de FAB/panel DR. FLIT.
- * Cuatro estados: loading / error / ready / saving.
+ * HU #14772 y #14925 (Épica #14791) — SuperAdmin: un interruptor de DR. FLIT por producto de la suite. Cada fila guarda
+ * sola (`PUT …/productos/{producto}` con su `rowVersion`; null si el producto aún no tiene fila y el PUT la crea): mientras una guarda, las demás siguen usables, y un 409
+ * refresca solo esa fila con el valor actual del servidor.
  */
 export function DrFlitVisibilidadPanel() {
   const [estado, setEstado] = useState<Estado>("loading");
-  const [settings, setSettings] = useState<DrFlitPlatformSettings | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [items, setItems] = useState<DrFlitProductoSettings[]>([]);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState<Record<string, boolean>>({});
+  const [errores, setErrores] = useState<Record<string, string | null>>({});
   const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    void getDrFlitPlatformSettings(controller.signal)
+    void getDrFlitProductos(controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
-        setSettings(data);
+        setItems(ordenar(data));
+        setErrores({});
         setEstado("ready");
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
-        setErrorMsg(interpretarErrorDrFlitSettings(err));
+        setErrorCarga(interpretarErrorDrFlitSettings(err));
         setEstado("error");
       });
     return () => controller.abort();
   }, [recarga]);
 
   const reintentar = useCallback(() => {
-    setErrorMsg(null);
+    setErrorCarga(null);
     setEstado("loading");
     setRecarga((n) => n + 1);
   }, []);
 
+  const reemplazar = useCallback((item: DrFlitProductoSettings) => {
+    setItems((prev) => prev.map((i) => (i.producto === item.producto ? item : i)));
+  }, []);
+
   const guardar = useCallback(
-    async (uiEnabled: boolean) => {
-      if (!settings) return;
-      setEstado("saving");
-      setErrorMsg(null);
+    async (item: DrFlitProductoSettings, uiEnabled: boolean) => {
+      const { producto } = item;
+      setGuardando((g) => ({ ...g, [producto]: true }));
+      setErrores((e) => ({ ...e, [producto]: null }));
       try {
-        const next = await putDrFlitPlatformSettings({
-          uiEnabled,
-          rowVersion: settings.rowVersion,
-        });
-        setSettings(next);
-        setEstado("ready");
+        reemplazar(await putDrFlitProducto(producto, { uiEnabled, rowVersion: item.rowVersion }));
       } catch (err) {
-        setErrorMsg(interpretarErrorDrFlitSettings(err));
-        setEstado("error");
+        setErrores((e) => ({ ...e, [producto]: interpretarErrorDrFlitSettings(err) }));
         if (err instanceof ApiError && err.status === 409) {
-          // Estado viejo: se refresca para poder reintentar sin recargar la página.
+          // Valor viejo: se trae el actual de esa fila para poder reintentar sin recargar la página.
           try {
-            setSettings(await getDrFlitPlatformSettings());
+            const actual = (await getDrFlitProductos()).find((i) => i.producto === producto);
+            if (actual) reemplazar(actual);
           } catch {
             /* se conserva el mensaje del 409 */
           }
         }
+      } finally {
+        setGuardando((g) => ({ ...g, [producto]: false }));
       }
     },
-    [settings],
+    [reemplazar],
   );
 
   if (estado === "loading") {
@@ -82,7 +101,7 @@ export function DrFlitVisibilidadPanel() {
     );
   }
 
-  if (estado === "error" && !settings) {
+  if (estado === "error") {
     return (
       <InlineAlert
         tone="error"
@@ -93,69 +112,76 @@ export function DrFlitVisibilidadPanel() {
           </button>
         }
       >
-        {errorMsg ?? "Inténtalo de nuevo."}
+        {errorCarga ?? "Inténtalo de nuevo."}
       </InlineAlert>
     );
   }
 
-  if (!settings) {
+  if (items.length === 0) {
     return (
       <InlineAlert tone="info" title="Sin configuración">
-        Aún no hay fila de settings de DR. FLIT en este ambiente. Tras migrar el backend aparecerá aquí.
+        Aún no hay productos configurados para DR. FLIT en este ambiente.
       </InlineAlert>
     );
   }
-
-  const checked = settings.uiEnabled;
-  const busy = estado === "saving";
 
   return (
     <div className="space-y-4" data-testid="dr-flit-settings-ready">
-      {errorMsg ? (
-        <InlineAlert tone="error" title="No se pudo guardar">
-          {errorMsg}
-        </InlineAlert>
-      ) : null}
-
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-background/60 p-4">
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-semibold text-foreground">Mostrar asistente DR. FLIT</p>
-          <p className="text-xs text-muted-foreground">
-            Cuando está activo, los usuarios autenticados ven el botón flotante y el panel del asistente.
-            Cuando está apagado, no se monta la UI (el chat LLM y el resto de APIs no cambian).
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          aria-label="Mostrar asistente DR. FLIT"
-          disabled={busy}
-          onClick={() => void guardar(!checked)}
-          className={[
-            "relative h-8 w-14 shrink-0 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand",
-            checked ? "bg-flit-brand" : "bg-muted",
-            busy ? "opacity-60" : "",
-          ].join(" ")}
-        >
-          <span
-            className={[
-              "absolute top-1 h-6 w-6 rounded-full bg-white shadow transition",
-              checked ? "left-7" : "left-1",
-            ].join(" ")}
-          />
-        </button>
-      </div>
-
-      <p className="text-[11px] text-muted-foreground">
-        Versión de fila: {settings.rowVersion}
-        {settings.updatedAt ? ` · Último cambio: ${new Date(settings.updatedAt).toLocaleString("es-CO")}` : ""}
+      <p className="text-xs text-muted-foreground">
+        Cuando un producto está activo, sus usuarios ven el botón flotante y el panel del asistente. Apagado, no se
+        muestra y el servidor rechaza el uso del asistente en ese producto.
       </p>
+
+      <ul className="divide-y divide-border rounded-xl border border-border bg-background/60">
+        {items.map((item) => {
+          const nombre = nombreDe(item.producto);
+          const busy = guardando[item.producto] === true;
+          const error = errores[item.producto];
+          return (
+            <li key={item.producto} className="space-y-2 p-4" data-testid={`dr-flit-producto-${item.producto}`}>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground">{nombre}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {item.uiEnabled ? "Activo" : "Apagado"}
+                    {item.rowVersion === null ? " · Sin configurar" : ""}
+                    {item.updatedAt ? ` · Último cambio: ${new Date(item.updatedAt).toLocaleString("es-CO")}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={item.uiEnabled}
+                  aria-label={`Mostrar DR. FLIT en ${nombre}`}
+                  disabled={busy}
+                  onClick={() => void guardar(item, !item.uiEnabled)}
+                  className={[
+                    "relative h-8 w-14 shrink-0 rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand",
+                    item.uiEnabled ? "bg-flit-brand" : "bg-muted",
+                    busy ? "opacity-60" : "",
+                  ].join(" ")}
+                >
+                  <span
+                    className={[
+                      "absolute top-1 h-6 w-6 rounded-full bg-white shadow transition",
+                      item.uiEnabled ? "left-7" : "left-1",
+                    ].join(" ")}
+                  />
+                </button>
+              </div>
+              {error ? (
+                <InlineAlert tone="error" title={`No se pudo guardar ${nombre}`}>
+                  {error}
+                </InlineAlert>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
 
       <button
         type="button"
         onClick={reintentar}
-        disabled={busy}
         className="inline-flex items-center gap-1.5 rounded-md text-xs font-semibold text-flit-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
       >
         <Icono nombre="reintento" className="h-3.5 w-3.5" />
