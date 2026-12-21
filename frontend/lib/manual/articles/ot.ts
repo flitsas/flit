@@ -226,7 +226,7 @@ export const OT_ARTICLES: ManualArticle[] = [
           {
             variant: "info",
             title: "Devolución de estado aprobada",
-            text: "Si el super admin aprueba una devolución de Aprobado, el trámite vuelve a Entregado y el Formulario Único de esa aprobación queda como documento histórico — no es el vigente, pero el archivo se conserva. Si la devolución es de Asignado, el trámite vuelve a Preasignación y la placa queda disponible.",
+            text: "Si el super admin aprueba una devolución de Aprobado, el trámite vuelve a Entregado y el Formulario Único de esa aprobación queda como documento histórico — no es el vigente, pero el archivo se conserva. Si la devolución es de Asignado, el trámite vuelve a Preasignación y la placa queda disponible. Al aprobar se consulta de nuevo el RUNT: si el trámite ya está confirmado, no se puede aprobar la devolución y solo queda rechazarla; si la consulta falla, puedes reintentar.",
           },
         ],
         media: [

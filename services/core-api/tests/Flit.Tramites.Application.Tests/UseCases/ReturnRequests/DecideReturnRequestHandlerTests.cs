@@ -21,6 +21,8 @@ public sealed class DecideReturnRequestHandlerTests
     private readonly ITramiteTransitionRecorder _transitionRecorder = Substitute.For<ITramiteTransitionRecorder>();
     private readonly ITramiteLifecycleService _lifecycleService = Substitute.For<ITramiteLifecycleService>();
 
+    private readonly IRuntReturnRequestChecker _runtChecker = Substitute.For<IRuntReturnRequestChecker>();
+
     private static ProcedureInstance MakeInstance(Guid id, Guid tenantId, string status) => new()
     {
         Id = id,
@@ -47,7 +49,7 @@ public sealed class DecideReturnRequestHandlerTests
         new(instanceId, tenantId, decision, observaciones, Guid.NewGuid(), "Super Admin Test");
 
     private DecideReturnRequestHandler Handler() =>
-        new(_instanceRepo, _returnRepo, _transitionRecorder, _lifecycleService);
+        new(_instanceRepo, _returnRepo, _transitionRecorder, _lifecycleService, _runtChecker);
 
     // ── AC1 — Aprobar un trámite Aprobado → Entregado ─────────────────────────────
 
@@ -162,6 +164,59 @@ public sealed class DecideReturnRequestHandlerTests
             Arg.Any<TramiteTransitionRecord>(), Arg.Any<CancellationToken>());
         await _lifecycleService.DidNotReceive().TransitionAsync(
             Arg.Any<TramiteTransitionCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    // ── RUNT al aprobar ───────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(TramiteEstado.Aprobado, RuntCheckOutcome.AlreadyRegistered, DecideReturnRequestHandler.RuntYaConfirmado)]
+    [InlineData(TramiteEstado.Asignado, RuntCheckOutcome.AlreadyRegistered, DecideReturnRequestHandler.RuntYaConfirmado)]
+    [InlineData(TramiteEstado.Aprobado, RuntCheckOutcome.Error, DecideReturnRequestHandler.ConsultaRuntFallida)]
+    [InlineData(TramiteEstado.Asignado, RuntCheckOutcome.Error, DecideReturnRequestHandler.ConsultaRuntFallida)]
+    public async Task Aprobar_ConRuntConfirmadoOConsultaFallida_NoCambiaNada(
+        string estado, RuntCheckOutcome runt, string codigo)
+    {
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = MakeInstance(instanceId, tenantId, estado);
+        var request = PendingRequest(instanceId, estado);
+
+        _instanceRepo.GetByIdAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _returnRepo.FindByProcedureInstanceIdAsync(instanceId, Arg.Any<CancellationToken>()).Returns(request);
+        _runtChecker.CheckAsync(instance, Arg.Any<CancellationToken>()).Returns(runt);
+
+        var (result, error, _) = await Handler().HandleAsync(
+            Command(instanceId, tenantId, ReturnRequestDecision.Aprobar), CancellationToken.None);
+
+        result.Should().BeNull();
+        error.Should().Be(codigo);
+        instance.Status.Should().Be(estado);
+        instance.Plate.Should().Be("DEF456");
+        request.Status.Should().Be(ProcedureReturnRequestStatus.Pendiente);
+        await _returnRepo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _lifecycleService.DidNotReceive().TransitionAsync(
+            Arg.Any<TramiteTransitionCommand>(), Arg.Any<CancellationToken>());
+        await _instanceRepo.DidNotReceive().ReleasePlateReservationAsync(
+            Arg.Any<Guid>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await _instanceRepo.DidNotReceive().AddEventAsync(
+            Arg.Any<ProcedureInstanceEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Rechazar_NoConsultaElRunt()
+    {
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = MakeInstance(instanceId, tenantId, TramiteEstado.Aprobado);
+
+        _instanceRepo.GetByIdAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _returnRepo.FindByProcedureInstanceIdAsync(instanceId, Arg.Any<CancellationToken>())
+            .Returns(PendingRequest(instanceId, TramiteEstado.Aprobado));
+
+        await Handler().HandleAsync(
+            Command(instanceId, tenantId, ReturnRequestDecision.Rechazar, "No procede."), CancellationToken.None);
+
+        await _runtChecker.DidNotReceive().CheckAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>());
     }
 
     // ── AC4 — Sin observaciones ───────────────────────────────────────────────────

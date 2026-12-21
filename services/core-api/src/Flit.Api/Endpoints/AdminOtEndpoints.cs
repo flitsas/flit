@@ -24,6 +24,7 @@ using Flit.Admin.Application.OtRules.UpdateOtRule;
 using Flit.Admin.Application.OtProfile.GetOtProfile;
 using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Api.UseCases.RevocationRequests;
+using Flit.Tramites.Application.UseCases.ReturnRequests;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Enums;
 using Flit.Tramites.Application.UseCases.ProcedureInstances.Estados;
@@ -284,6 +285,20 @@ public static partial class AdminOtEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
+
+        // Épica #15118 (HU #15121) — solicitud de devolución de estado: la radica SOLO el organismo de
+        // tránsito sobre un trámite de un cliente (el tenant sale del trámite, no de X-Tenant-Id).
+        group.MapPost("/client-procedures/{id:guid}/devolucion-estado", SubmitClientProcedureReturnRequestAsync)
+            .WithName("AdminOtSubmitReturnRequest")
+            .WithSummary("Solicita la devolución del estado de un trámite Aprobado o Asignado de un cliente OT")
+            .Produces(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
 
         // HU #12576 (Feature #12565) — decisión del OT sobre la solicitud de revocatoria ACTIVA del
         // trámite (sub-flujo ORTOGONAL de HU #12570/#12571/#12572, ADR-0022: no toca TramiteStateMachine).
@@ -2171,6 +2186,64 @@ public static partial class AdminOtEndpoints
         return access is null
             ? (null, tenantId, Results.NotFound(new { error = "Trámite no encontrado" }))
             : (access, tenantId, null);
+    }
+
+    private static async Task<IResult> SubmitClientProcedureReturnRequestAsync(
+        Guid id,
+        Flit.Api.Endpoints.Tramites.ReturnRequestBody? body,
+        HttpContext httpContext,
+        Flit.Admin.Domain.OtClientProcedures.IOtClientProcedureRepository repository,
+        ITransitOfficeCatalog transitOfficeCatalog,
+        SubmitReturnRequestHandler handler,
+        [FromQuery] Guid? transitOfficeId,
+        CancellationToken cancellationToken)
+    {
+        var (access, _, accessError) = await ResolveClientProcedureAccessAsync(
+            id, httpContext, repository, transitOfficeCatalog, transitOfficeId, cancellationToken)
+            .ConfigureAwait(false);
+        if (accessError is not null)
+        {
+            return accessError is IStatusCodeHttpResult { StatusCode: StatusCodes.Status404NotFound }
+                ? ReturnRequestNotFound()
+                : accessError;
+        }
+
+        var user = httpContext.User;
+        var command = new SubmitReturnRequestCommand(
+            id,
+            access!.ClientTenantId,
+            body?.Observaciones,
+            ResolveUserId(user),
+            user.FindFirst("name")?.Value
+                ?? user.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+                ?? user.FindFirst("email")?.Value
+                ?? "usuario");
+
+        var (result, error, errorDetail) = await handler.HandleAsync(
+            command,
+            (work, ct) => repository.ExecuteInClientTenantScopeAsync(
+                access.ClientTenantId,
+                async () =>
+                {
+                    await work().ConfigureAwait(false);
+                    return true;
+                },
+                ct),
+            cancellationToken).ConfigureAwait(false);
+
+        return error switch
+        {
+            null => Results.Created($"/api/v1/tramites/instances/{id}/devolucion-estado", result),
+            Flit.Tramites.Domain.Tramites.Estados.TramiteEstadoErrores.NoEncontrado => ReturnRequestNotFound(),
+            SubmitReturnRequestHandler.RuntYaConfirmado or SubmitReturnRequestHandler.SolicitudYaExiste =>
+                Results.Problem(statusCode: StatusCodes.Status409Conflict, title: error, detail: errorDetail),
+            SubmitReturnRequestHandler.ConsultaRuntFallida =>
+                Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: error, detail: errorDetail),
+            _ => Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: error, detail: errorDetail),
+        };
+
+        static IResult ReturnRequestNotFound() => Results.Problem(
+            statusCode: StatusCodes.Status404NotFound, title: "Not Found", detail: "Trámite no encontrado.");
     }
 
     private static async Task<IResult> GenerateClientProcedureConsolidadoAsync(
