@@ -8,6 +8,7 @@ import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
@@ -43,6 +44,15 @@ const OPCIONES_PERIODO = [
 ];
 
 const TONO: Record<Resultado, StatusTone> = { Exitosa: "success", Fallida: "danger" };
+const OPCIONES_CAMPOS = CAMPOS.map((c) => ({ clave: c, texto: TEXTO_CAMPO[c] }));
+const GRUPOS_CAMPOS = [
+  { titulo: "La consulta", claves: ["fecha", "servicio", "resultado"] },
+  { titulo: "Quién y qué", claves: ["quienConsulto", "placa", "compania"] },
+];
+const ATAJOS_CAMPOS = [
+  { texto: "Básica", claves: GRUPOS_CAMPOS[0].claves },
+  { texto: "Completa", claves: CAMPOS },
+];
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 
 function celda(campo: Campo, fila: FilaPersonalizada) {
@@ -85,7 +95,7 @@ export function ConsultaPersonalizada({
   const base = useId();
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
   const [aplicados, setAplicados] = useState<FiltrosPantalla>(FILTROS_INICIALES);
-  const [campos] = useState<readonly Campo[]>(CAMPOS);
+  const [campos, setCampos] = useState<readonly Campo[]>(CAMPOS);
   const [busqueda, setBusqueda] = useState("");
   const [servicios, setServicios] = useState<{ value: string; label: string }[]>([]);
   const [companias, setCompanias] = useState<{ value: string; label: string }[]>([]);
@@ -272,7 +282,18 @@ export function ConsultaPersonalizada({
       </form>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3" />
+        <div className="flex flex-wrap items-end gap-3">
+          <SelectorColumnas
+            etiqueta="Datos a incluir"
+            contador
+            columnas={OPCIONES_CAMPOS}
+            visibles={campos}
+            onCambio={(v) => setCampos(v as Campo[])}
+            grupos={GRUPOS_CAMPOS}
+            atajos={ATAJOS_CAMPOS}
+            nota="Lo que marques es lo que verás en la tabla y en el Excel."
+          />
+        </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-[16rem] flex-col gap-1">
             <label htmlFor={`${base}-buscar`} className={WIZARD_LABEL}>
