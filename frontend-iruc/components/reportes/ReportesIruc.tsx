@@ -13,6 +13,7 @@ import { reportes as reportesPorDefecto } from "@/lib/reportes/api";
 import type { ReportesRepositorio } from "@/lib/reportes/repositorio";
 import type { AlcanceReporte, FilaCompania, FilaServicio, ResumenReporte, TotalesFila } from "@/lib/reportes/tipos";
 import { BarList } from "./BarList";
+import { ConsultaPersonalizada } from "./ConsultaPersonalizada";
 import { PanelEnVivo } from "./PanelEnVivo";
 import { ReporteDetallado } from "./ReporteDetallado";
 import { ReportesTabBar } from "./ReportesTabBar";
@@ -22,6 +23,7 @@ const PESTANAS = [
   { id: "companias", label: "Por compañía" },
   { id: "vivo", label: "En vivo" },
   { id: "detallado", label: "Reporte detallado" },
+  { id: "personalizada", label: "Consulta personalizada" },
 ];
 
 const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
@@ -95,6 +97,7 @@ export function ReportesIruc({
 
   const contenido = () => {
     if (pestana === "detallado") return <ReporteDetallado superAdmin={alcance === "todas"} />;
+    if (pestana === "personalizada") return <ConsultaPersonalizada superAdmin={alcance === "todas"} />;
     if (pestana === "vivo") return <PanelEnVivo repo={repo} alcance={alcance} intervaloMs={intervaloVivoMs} />;
     return (
       <UiStateBoundary status={status} errorMessage="No se pudo cargar el reporte." onRetry={reintentar}>
