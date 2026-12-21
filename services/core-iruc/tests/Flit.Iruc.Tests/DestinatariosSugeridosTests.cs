@@ -35,43 +35,30 @@ public sealed class DestinatariosSugeridosTests : BaseEfimera
     }
 
     [Fact]
-    public async Task ConContactos_VuelvenSinRepetir_YTodosMarcados()
+    public async Task ConCorreoDelCliente_VuelveSoloEse_Marcado_SinLosDeLasPlantillas()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         var id = await HabilitacionAsync("Contacto@cliente.test");
-        await PlantillaAsync(80, "operaciones@flit.test", "contacto@cliente.test");
-        await PlantillaAsync(100, "operaciones@flit.test", "cartera@flit.test");
+        await PlantillaAsync(80, "operaciones@flit.test");
+        await PlantillaAsync(100, "cartera@flit.test");
 
         var r = await SugeridosAsync(id);
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
-        r.Valor!.Destinatarios.Select(d => d.Correo).Should().Equal("contacto@cliente.test", "operaciones@flit.test", "cartera@flit.test");
-        r.Valor.Destinatarios.Should().OnlyContain(d => d.Marcado);
+        r.Valor!.Destinatarios.Should().Equal(new DestinatarioSugerido("contacto@cliente.test", true));
     }
 
     [Fact]
-    public async Task SinContactos_VuelveListaVacia()
+    public async Task SinCorreoDelCliente_VuelveListaVacia_AunqueHayaPlantillas()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         var id = await HabilitacionAsync(null);
+        await PlantillaAsync(80, "operaciones@flit.test");
 
         var r = await SugeridosAsync(id);
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
         r.Valor!.Destinatarios.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ConMasDeDiez_SeRecortaAlTopeDeLaRecarga()
-    {
-        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
-        var id = await HabilitacionAsync("contacto@cliente.test");
-        await PlantillaAsync(80, [.. Enumerable.Range(1, 10).Select(i => $"p{i}@flit.test")]);
-
-        var r = await SugeridosAsync(id);
-
-        r.Valor!.Destinatarios.Should().HaveCount(10);
-        r.Valor.Destinatarios[0].Correo.Should().Be("contacto@cliente.test");
     }
 
     [Fact]
