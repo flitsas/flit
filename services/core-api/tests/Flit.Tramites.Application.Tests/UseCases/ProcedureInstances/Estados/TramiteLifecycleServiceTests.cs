@@ -390,10 +390,11 @@ public sealed class TramiteLifecycleServiceTests
     /// HU #10970 — mismo servicio pero con el modo de CF-03 configurado por ambiente, para verificar
     /// que fuera de <c>block</c> el gate de radicación deja pasar la transición.
     /// </summary>
-    private TramiteLifecycleService SutConModoRegistral(TramiteValidationMode modo) =>
+    private TramiteLifecycleService SutConModoRegistral(
+        TramiteValidationMode modo, TramiteValidationMode duplicado = TramiteValidationMode.Block) =>
         new(_repo, _typeRepo, _grantGate, _operabilityGate, NullOtRuleGate.Instance, _recorder, _publisher,
             prendaDocumentRequirementPolicy: _prendaPolicy,
-            validationPolicy: new TramiteValidationPolicy(TramiteValidationMode.Block, modo));
+            validationPolicy: new TramiteValidationPolicy(duplicado, modo));
 
     [Theory]
     [InlineData(TramiteValidationMode.Warn)]
@@ -426,13 +427,49 @@ public sealed class TramiteLifecycleServiceTests
         var i = Wire(TramiteEstado.Borrador, conGates: true);
         ConVin(i, "1HGCM82633A004352");
 
-        var outcome = await SutConModoRegistral(TramiteValidationMode.Off).TransitionAsync(
+        var outcome = await SutConModoRegistral(TramiteValidationMode.Off, duplicado: TramiteValidationMode.Off).TransitionAsync(
             new TramiteTransitionCommand(i.Id, i.TenantId, TramiteEstado.Preparado, null, null),
             TestContext.Current.CancellationToken);
 
         outcome.Success.Should().BeTrue();
         await _repo.DidNotReceive().FindTramitesByVinAsync(
             Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(TramiteEstado.Preparado, true)]
+    [InlineData(TramiteEstado.Entregado, true)]
+    [InlineData(TramiteEstado.Borrador, false)] // dos borradores no se bloquean entre sí: avanza el primero
+    [InlineData(TramiteEstado.Rechazado, false)]
+    [InlineData(TramiteEstado.Anulado, false)]
+    public async Task Preparar_ConOtroTramiteDelMismoVin_SoloBloqueaSiElOtroYaAvanzo(string estadoDelOtro, bool bloquea)
+    {
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "1HGCM82633A004352");
+        _repo.FindTramitesByVinAsync(i.TenantId, "1HGCM82633A004352", i.Id, Arg.Any<CancellationToken>())
+            .Returns([new VinTramiteExistente(Guid.NewGuid(), estadoDelOtro, Paso: 2, Placa: null, Vin: "1HGCM82633A004352")]);
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.Success.Should().Be(!bloquea);
+        if (bloquea)
+            outcome.ErrorCode.Should().Be("DUPLICATE_ACTIVE_PROCEDURE");
+    }
+
+    [Fact]
+    public async Task Preparar_SiOtroTomaElVehiculoAlGuardar_SeBloquea()
+    {
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "9BWZZZ377VT004251");
+        _repo.SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+                i.TenantId, Arg.Any<VehiculoLlave>(), i.Id, false, Arg.Any<CancellationToken>())
+            .Returns(((Guid?)Guid.NewGuid(), false));
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.Success.Should().BeFalse();
+        outcome.ErrorCode.Should().Be("DUPLICATE_ACTIVE_PROCEDURE");
+        await _repo.DidNotReceive().SaveChangesWithConcurrencyGuardAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -84,8 +84,8 @@ public sealed class CanalAlCrearTramiteTests
     public async Task AC1_PorConsulta_ElTramiteNaceConCanalTramitesYSinOt()
     {
         _repo.FindTramitesByPlacaAsync(Arg.Any<Guid>(), "ABC123", Arg.Is(Guid.Empty), Arg.Any<CancellationToken>()).Returns([]);
-        _repo.AddWithUniqueReferenceAsync(Arg.Any<ProcedureInstance>(), Arg.Any<CancellationToken>())
-            .Returns<Task<AddProcedureInstanceOutcome>>(call =>
+        _repo.AddIfVehicleFreeAsync(Arg.Any<ProcedureInstance>(), Arg.Any<VehiculoLlave>(), Arg.Any<CancellationToken>())
+            .Returns<Task<(AddProcedureInstanceOutcome, Guid?)>>(call =>
             {
                 _insertadas.Add(call.Arg<ProcedureInstance>());
                 throw new CorteDePruebaException();

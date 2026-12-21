@@ -315,8 +315,9 @@ public sealed class TransitOfficeEnPasoUnoTests
                 CreatedAt = DateTimeOffset.UtcNow,
             });
 
-        _repo.AddWithUniqueReferenceAsync(
+        _repo.AddIfVehicleFreeAsync(
                 Arg.Any<Flit.Tramites.Domain.Entities.ProcedureInstance>(),
+                Arg.Any<VehiculoLlave>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -325,7 +326,7 @@ public sealed class TransitOfficeEnPasoUnoTests
                 _creada = instancia;
                 _repo.GetByIdWithDetailsAsync(instancia.Id, tenant, Arg.Any<CancellationToken>()).Returns(instancia);
                 _repo.GetByIdWithWizardGraphAsync(instancia.Id, tenant, Arg.Any<CancellationToken>()).Returns(instancia);
-                return Task.FromResult(AddProcedureInstanceOutcome.Created);
+                return Task.FromResult((AddProcedureInstanceOutcome.Created, (Guid?)null));
             });
     }
 }

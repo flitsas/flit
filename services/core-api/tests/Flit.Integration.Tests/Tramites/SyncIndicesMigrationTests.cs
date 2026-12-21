@@ -68,6 +68,7 @@ public sealed class SyncIndicesMigrationTests(PostgresDatabaseFixture fixture) :
     public async Task AC2_LasConsultasDeApoyoUsanSuIndice(string consulta, string indice)
     {
         await SembrarAsync();
+        await SembrarHijasAsync();
 
         // Postgres 16, con la tabla casi vacía, puede elegir
         // ix_procedure_instance_status_history_tenant_id_instance en vez del índice parcial.
@@ -167,6 +168,22 @@ public sealed class SyncIndicesMigrationTests(PostgresDatabaseFixture fixture) :
         await SembrarTramiteAsync(Tramite, "IT13075-1");
 
         await EjecutarAsync("ANALYZE tramites.procedure_instances, tramites.procedure_instance_status_history, tramites.procedure_instance_attachments");
+    }
+
+    /// <summary>
+    /// Filas de otro estado y otro tipo para que solo el índice parcial sea selectivo. Con la tabla vacía
+    /// <c>ANALYZE</c> conserva las estadísticas que dejó otra prueba y el plan depende de ellas.
+    /// </summary>
+    private async Task SembrarHijasAsync()
+    {
+        await EjecutarAsync(
+            """
+            INSERT INTO tramites.procedure_instance_status_history (id, tenant_id, procedure_instance_id, to_status, changed_at)
+            SELECT gen_random_uuid(), tenant_id, id, 'borrador', now() FROM tramites.procedure_instances, generate_series(1, 500) WHERE id = @id;
+            INSERT INTO tramites.procedure_instance_attachments (id, tenant_id, procedure_instance_id, tipo, filename, mimetype, size_bytes, sha256, storage_path, uploaded_at)
+            SELECT gen_random_uuid(), tenant_id, id, 'soporte-' || n, 'it.pdf', 'application/pdf', 1, repeat('0', 64), 'it/' || n, now() FROM tramites.procedure_instances, generate_series(1, 500) n WHERE id = @id;
+            ANALYZE tramites.procedure_instance_status_history, tramites.procedure_instance_attachments;
+            """);
     }
 
     private async Task SembrarTramiteAsync(Guid id, string referencia)
