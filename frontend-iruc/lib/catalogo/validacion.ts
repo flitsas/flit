@@ -1,3 +1,4 @@
+import { MAXIMO_CAMPOS, RUTA_CAMPO } from "./campos";
 import { PROVEEDOR_NUEVO, PROVEEDOR_NUEVO_VACIO, etiquetaLlave, type BorradorServicio, type CampoRespuesta, type ParametroConsulta, type ProveedorNuevoBorrador, type TipoAutenticacion } from "./tipos";
 
 /** Alta en 3 pasos: Servicio (datos y proveedor), Conexión (endpoint, método y parámetros) y Mapeo (campos de la respuesta). */
@@ -9,7 +10,6 @@ const vacio = (v: string) => v.trim() === "";
 const OBLIGATORIO = "Este campo es obligatorio.";
 const URL_HTTP = /^https?:\/\/[^\s/@]+(\/\S*)?$/i;
 const URL_HTTPS = /^https:\/\/[^\s/@]+(\/\S*)?$/i;
-const RUTA_CAMPO = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
 /** Cada parámetro necesita un nombre único y su dato: la etiqueta si lo escribe el usuario, o el valor si es fijo. */
 export function validarParametros(parametros: ParametroConsulta[]): string | undefined {
@@ -27,6 +27,7 @@ export function validarMapeo(mapeo: CampoRespuesta[]): string | undefined {
   const filas = mapeo.filter((c) => !vacio(c.campoProveedor) || !vacio(c.campoIruc));
   if (filas.some((c) => vacio(c.campoProveedor) || vacio(c.campoIruc)))
     return "Cada dato necesita su nombre en la respuesta y cómo se muestra al usuario.";
+  if (filas.length > MAXIMO_CAMPOS) return `Elija como máximo ${MAXIMO_CAMPOS} datos.`;
   if (filas.some((c) => !RUTA_CAMPO.test(c.campoProveedor.trim())))
     return "El dato del proveedor solo puede tener letras, números, guion bajo, guion y puntos entre niveles (p. ej. vehiculo.placa).";
   const nombres = filas.map((c) => c.campoIruc.trim().toLowerCase());
@@ -80,7 +81,14 @@ export function validarPaso(paso: number, b: BorradorServicio, tipoProveedorActu
     const parametros = validarParametros(b.parametros);
     if (parametros) e.parametros = parametros;
   } else if (paso === 2) {
-    const mapeo = validarMapeo(b.mapeo);
+    const sinDatos = b.mapeo.every((c) => vacio(c.campoProveedor) && vacio(c.campoIruc));
+    const mapeo = !b.vistaDatos
+      ? "Elija qué ve el usuario: solo algunos datos o toda la respuesta."
+      : b.vistaDatos === "todo"
+        ? undefined
+        : sinDatos
+          ? "Elija al menos un dato."
+          : validarMapeo(b.mapeo);
     if (mapeo) e.mapeo = mapeo;
   }
   return e;

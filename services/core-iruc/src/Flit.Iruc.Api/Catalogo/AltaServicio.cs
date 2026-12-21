@@ -175,9 +175,14 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
             Agregar(errores, Campo(ex.ParamName), SinParametro(ex));
         }
 
-        if (servicio is not null && !string.IsNullOrWhiteSpace(solicitud.PruebaContrato)
-            && sello?.Aplicar(servicio, solicitud.PruebaContrato, usuario) != true)
-            Agregar(errores, SelloPruebaContrato.Campo, SelloPruebaContrato.MensajeNoVale);
+        if (servicio is not null && proveedor is not null && !string.IsNullOrWhiteSpace(solicitud.PruebaContrato))
+        {
+            var motivoPrueba = sello is null
+                ? SelloPruebaContrato.MensajeNoVale
+                : sello.Aplicar(servicio, solicitud.PruebaContrato, usuario, nuevo ? proveedor : null);
+            if (motivoPrueba is not null)
+                Agregar(errores, SelloPruebaContrato.Campo, motivoPrueba);
+        }
 
         if (errores.Count > 0 || servicio is null || proveedor is null)
             return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);

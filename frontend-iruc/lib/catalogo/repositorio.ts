@@ -20,7 +20,7 @@ export interface CatalogoRepositorio {
   categorias(): Promise<string[]>;
   proveedores(): Promise<string[]>;
   obtener(codigo: string): Promise<DetalleServicio>;
-  publicar(borrador: BorradorServicio): Promise<ServicioCatalogo>;
+  publicar(borrador: BorradorServicio, pruebaContrato?: string): Promise<ServicioCatalogo>;
   /** `pruebaContrato` es el comprobante de una prueba de esta misma configuración: el contrato queda «probado». */
   actualizar(codigo: string, borrador: BorradorServicio, estado: EstadoServicio, pruebaContrato?: string): Promise<ServicioCatalogo>;
   /** Llama al proveedor con el dato de ejemplo del servidor y devuelve el contrato enmascarado. No guarda nada. */

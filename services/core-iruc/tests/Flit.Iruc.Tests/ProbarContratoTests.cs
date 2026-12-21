@@ -117,7 +117,10 @@ public sealed class ProbarContratoTests : BaseConsulta
         var json = JsonSerializer.Serialize(r.Valor!.Contrato);
         json.Should().NotContain(Personal).And.NotContain("1023456789").And.NotContain("ZZZ999").And.NotContain(Dato);
         var datos = r.Valor.Contrato.Contenido!["respuestaCorrecta"]!["cuerpo"]!["datos"]!;
-        datos.ToJsonString().Should().Be("""{"Persona":{"nombre":"texto de ejemplo","cedula":0}}""");
+        datos.ToJsonString().Should().Be("""{"persona":{"nombre":"texto de ejemplo","cedula":0},"placa":"texto de ejemplo"}""", "la prueba ignora el mapeo");
+        r.Valor.Campos.Should().Equal(
+            new CampoRespuesta("persona", "objeto"), new CampoRespuesta("persona.nombre", "texto"),
+            new CampoRespuesta("persona.cedula", "numero"), new CampoRespuesta("placa", "texto"));
         r.Valor.Contrato.Origen.Should().Be("probado");
         r.Valor.Contrato.ProbadoEn.Should().Be(Reloj.GetUtcNow());
         _registro.Todo.Should().NotContain(Personal).And.NotContain(Dato);
@@ -146,7 +149,6 @@ public sealed class ProbarContratoTests : BaseConsulta
     [InlineData("fallo")]
     [InlineData("excepcion")]
     [InlineData("sin-cuerpo")]
-    [InlineData("no-json")]
     public async Task ProveedorCaido_Da502_SinFiltrarNada_YElContratoNoCambia(string caso)
     {
         await PrepararAsync();
@@ -155,8 +157,7 @@ public sealed class ProbarContratoTests : BaseConsulta
         {
             case "fallo": Proveedor.Respuesta = new RespuestaProveedor(false, null, 500, Personal); break;
             case "excepcion": Proveedor.Lanza = new HttpRequestException($"error {Personal} {Dato}"); break;
-            case "sin-cuerpo": Proveedor.Respuesta = new RespuestaProveedor(true, "", 200); break;
-            default: Proveedor.Respuesta = new RespuestaProveedor(true, $"<html>{Personal}</html>", 200); break;
+            default: Proveedor.Respuesta = new RespuestaProveedor(true, "", 200); break;
         }
         await using var db = NuevoContexto();
         var antes = (await db.Servicios.AsNoTracking().SingleAsync(ct)).Contrato;
@@ -169,6 +170,26 @@ public sealed class ProbarContratoTests : BaseConsulta
         _registro.Todo.Should().NotContain(Personal).And.NotContain(Dato);
         await using var lectura = NuevoContexto();
         (await lectura.Servicios.AsNoTracking().SingleAsync(ct)).Contrato.Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task RespuestaQueNoEsJson_NoOfreceCampos_NiAdmiteMapeoAlGuardar()
+    {
+        await PrepararAsync();
+        var ct = TestContext.Current.CancellationToken;
+        Proveedor.Respuesta = new RespuestaProveedor(true, $"<html>{Personal}</html>", 200);
+        await using var db = NuevoContexto();
+
+        var r = await Handler(db).EjecutarAsync(Solicitud(), Admin, ct);
+
+        r.Tipo.Should().Be(ResultadoPruebaContrato.Probado);
+        r.Valor!.Campos.Should().BeEmpty();
+        JsonSerializer.Serialize(r.Valor).Should().NotContain(Personal);
+        var servicio = ServicioCatalogo.Crear("NUEVO-CONTRATO", "A", "C", ProveedorId, Admin, Reloj.GetUtcNow(),
+            AltaServicioHandler.LeerParametros(Solicitud().Parametros), "https://api.proveedor.test/v1", "POST",
+            AltaServicioHandler.LeerMapeo(Solicitud().Mapeo));
+        Sello.Aplicar(servicio, r.Valor.PruebaContrato, Admin).Should().Be(SelloPruebaContrato.MensajeSinCampos);
+        servicio.ContratoOrigen.Should().Be(OrigenContrato.Teorico);
     }
 
     private sealed class ProveedorLento : IProveedorConsulta
@@ -247,9 +268,14 @@ public sealed class ProbarContratoTests : BaseConsulta
         }
 
         // Otra configuración, otro usuario o un comprobante inventado: no se guarda.
+        var otraConsulta = Alta("NUEVO-CONTRATO", "persona", comprobante);
         foreach (var (solicitud, usuario) in new[]
         {
-            (Alta("NUEVO-CONTRATO", "persona.nombre", comprobante), Admin),
+            (new AltaServicioSolicitud
+            {
+                Codigo = otraConsulta.Codigo, Nombre = otraConsulta.Nombre, Categoria = otraConsulta.Categoria, ProveedorId = ProveedorId,
+                Url = "https://api.proveedor.test/v2", Metodo = "POST", Parametros = otraConsulta.Parametros, PruebaContrato = comprobante,
+            }, Admin),
             (Alta("NUEVO-CONTRATO", "persona", comprobante), "otro-admin"),
             (Alta("NUEVO-CONTRATO", "persona", Convert.ToBase64String("{\"Contrato\":\"x\"}"u8.ToArray())), Admin),
         })
@@ -259,11 +285,15 @@ public sealed class ProbarContratoTests : BaseConsulta
             rechazado.Errores.Should().ContainKey("pruebaContrato");
         }
 
-        var r = await GuardarAsync(Alta("NUEVO-CONTRATO", "persona", comprobante), Admin);
+        // El código definitivo y el mapeo se eligen después de probar: el contrato sale de los datos sellados.
+        var r = await GuardarAsync(Alta("DEFINITIVO", "persona.nombre", comprobante), Admin);
 
         r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
         await using var lectura = NuevoContexto();
-        var guardado = await lectura.Servicios.AsNoTracking().SingleAsync(s => s.Codigo == "NUEVO-CONTRATO", ct);
+        var guardado = await lectura.Servicios.AsNoTracking().SingleAsync(s => s.Codigo == "DEFINITIVO", ct);
+        var contrato = JsonNode.Parse(guardado.Contrato!)!;
+        contrato["solicitud"]!["ruta"]!.GetValue<string>().Should().EndWith("/DEFINITIVO");
+        contrato["respuestaCorrecta"]!["cuerpo"]!["datos"]!.ToJsonString().Should().Be("""{"Persona":"texto de ejemplo"}""");
         guardado.ContratoOrigen.Should().Be(OrigenContrato.Probado);
         guardado.ContratoProbadoEn.Should().Be(probadoEn);
         guardado.Contrato.Should().NotContain(Personal).And.NotContain("1023456789");
@@ -279,15 +309,167 @@ public sealed class ProbarContratoTests : BaseConsulta
         var servicio = ServicioCatalogo.Crear("EDIT-P", "A", "C", proveedor.Id, Admin, Reloj.GetUtcNow(), parametros, "https://p.test/v1", "POST");
         var comprobante = Sello.Sellar(servicio, Admin, """{"x":1}""", Reloj.GetUtcNow());
 
-        Sello.Aplicar(servicio, comprobante, Admin).Should().BeTrue();
+        Sello.Aplicar(servicio, comprobante, Admin).Should().BeNull();
         servicio.Editar("Otro nombre", "C", EstadoServicio.Inactivo, proveedor, "https://p.test/v1", "POST", parametros, [], Admin, Reloj.GetUtcNow());
         servicio.ContratoOrigen.Should().Be(OrigenContrato.Probado);
         servicio.Editar("Otro nombre", "C", EstadoServicio.Activo, proveedor, "https://p.test/v2", "POST", parametros, [], Admin, Reloj.GetUtcNow());
         servicio.ContratoOrigen.Should().Be(OrigenContrato.Teorico);
 
         Reloj.Avanzar(TimeSpan.FromMinutes(61));
-        Sello.Aplicar(servicio, comprobante, Admin).Should().BeFalse();
+        Sello.Aplicar(servicio, comprobante, Admin).Should().Be(SelloPruebaContrato.MensajeNoVale);
         ct.ThrowIfCancellationRequested();
+    }
+}
+
+/// <summary>Épica #15134 — probar un servicio antes del alta, con un proveedor que todavía no existe.</summary>
+public sealed class ProbarContratoProveedorNuevoTests : BaseConsulta
+{
+    private const string Admin = "super-1";
+    private const string Llave = "llave-de-prueba-secreta-123";
+    private const string UrlBase = "https://api.nuevo.test";
+
+    private readonly RegistroCapturado _registro = new();
+
+    private SelloPruebaContrato Sello => new(() => Cifrador, Reloj);
+
+    private async Task<ResultadoContrato> ProbarAsync(IrucDb db, ProbarContratoSolicitud solicitud)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [ProbarContratoHandler.ClaveTenant] = "99999999-9999-4999-8999-999999999999",
+            [ProbarContratoHandler.ClaveDato] = "DATO-EJEMPLO-000",
+        }).Build();
+        var log = Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<ProbarContratoHandler>(_registro.ComoFabrica());
+        return await new ProbarContratoHandler(new CatalogoRepositorio(db), Proveedor, new LimiteDePruebas(Reloj), Sello, config, Reloj, log)
+            .EjecutarAsync(solicitud, Admin, TestContext.Current.CancellationToken);
+    }
+
+    private static ProveedorNuevoSolicitud Nuevo(string tipo = "ApiKey", string urlBase = UrlBase, string? llave = Llave) =>
+        new() { Nombre = "Proveedor Nuevo", UrlBase = urlBase, TipoAutenticacion = tipo, Credencial = llave };
+
+    private static ProbarContratoSolicitud Solicitud(ProveedorNuevoSolicitud nuevo, Guid? proveedorId = null) => new()
+    {
+        ProveedorNuevo = nuevo, ProveedorId = proveedorId, Url = UrlBase + "/v1", Metodo = "GET",
+        Parametros = [new ParametroSolicitud { Nombre = "placa", Origen = "usuario", Etiqueta = "Placa", Ubicacion = "url" }],
+    };
+
+    private static AltaServicioSolicitud Alta(ProveedorNuevoSolicitud nuevo, string prueba) => new()
+    {
+        Codigo = "CON-NUEVO", Nombre = "Nuevo", Categoria = "Consultas", ProveedorNuevo = nuevo, Url = UrlBase + "/v1", Metodo = "GET",
+        Parametros = Solicitud(nuevo).Parametros, PruebaContrato = prueba,
+        Mapeo = [new CampoMapeoSolicitud { CampoProveedor = "data.plate", CampoIruc = "Placa" }],
+    };
+
+    private sealed class GuardadorEspia : IGuardaCredencialProveedor
+    {
+        public List<string> Guardadas { get; } = [];
+
+        public Task<(bool Guardada, string Mensaje)> GuardarAsync(Guid tenantId, Guid proveedorId, string credencial, CancellationToken ct)
+        {
+            Guardadas.Add(credencial);
+            return Task.FromResult((true, "ok"));
+        }
+    }
+
+    [Fact]
+    public async Task LaCredencialDePrueba_SoloViajaAlProveedor_NoSeGuardaNiAparece()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        Proveedor.Respuesta = new RespuestaProveedor(true, """{"data":{"plate":"ZZZ999"}}""", 200);
+        await using var db = NuevoContexto();
+
+        var r = await ProbarAsync(db, Solicitud(Nuevo()));
+
+        r.Tipo.Should().Be(ResultadoPruebaContrato.Probado);
+        Proveedor.Pruebas.Should().ContainSingle().Which.Credencial.Should().Be(Llave);
+        r.Valor!.Campos.Should().Equal(new CampoRespuesta("data", "objeto"), new CampoRespuesta("data.plate", "texto"));
+        var respuesta = JsonSerializer.Serialize(r.Valor);
+        respuesta.Should().NotContain(Llave);
+        Cifrador.Descifrar(Convert.FromBase64String(r.Valor.PruebaContrato), "iruc.catalog_services.contrato-probado")
+            .Should().NotContain(Llave, "el comprobante no lleva la credencial");
+        _registro.Todo.Should().NotContain(Llave);
+        Solicitud(Nuevo()).ToString().Should().NotContain(Llave);
+
+        await using var lectura = NuevoContexto();
+        (await lectura.Proveedores.CountAsync(ct)).Should().Be(0, "probar no crea el proveedor");
+        (await lectura.Servicios.CountAsync(ct)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("fallo")]
+    [InlineData("excepcion")]
+    public async Task SiElProveedorFalla_LaCredencialDePruebaNoSaleEnMensajesNiLogs(string caso)
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        if (caso == "fallo")
+            Proveedor.Respuesta = new RespuestaProveedor(false, null, 401, Llave);
+        else
+            Proveedor.Lanza = new HttpRequestException("error " + Llave);
+        await using var db = NuevoContexto();
+
+        var r = await ProbarAsync(db, Solicitud(Nuevo()));
+
+        r.Tipo.Should().Be(ResultadoPruebaContrato.ProveedorNoResponde);
+        r.Mensaje.Should().NotContain(Llave);
+        _registro.Todo.Should().NotContain(Llave);
+    }
+
+    [Fact]
+    public async Task SinAutenticacion_NoViajaCredencial_YAmbosProveedoresSeRechazan()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await using var db = NuevoContexto();
+
+        (await ProbarAsync(db, Solicitud(Nuevo("Ninguna", llave: null)))).Tipo.Should().Be(ResultadoPruebaContrato.Probado);
+        Proveedor.Pruebas.Should().ContainSingle().Which.Credencial.Should().BeNull();
+
+        var ambos = await ProbarAsync(db, Solicitud(Nuevo(), Guid.NewGuid()));
+        ambos.Errores!.Keys.Should().Contain("proveedor");
+        var sinLlave = await ProbarAsync(db, Solicitud(Nuevo(llave: null)));
+        sinLlave.Errores!.Keys.Should().Contain("proveedorNuevo.credencial");
+        Proveedor.Llamadas.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task ElComprobanteSirveAlPublicarConElProveedorNuevo_YNoSiCambiaSuUrlOAutenticacion()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        Proveedor.Respuesta = new RespuestaProveedor(true, """{"data":{"plate":"ZZZ999"}}""", 200);
+        await using var db = NuevoContexto();
+        var prueba = (await ProbarAsync(db, Solicitud(Nuevo()))).Valor!.PruebaContrato;
+        var guardador = new GuardadorEspia();
+
+        async Task<ResultadoAlta> GuardarAsync(ProveedorNuevoSolicitud nuevo)
+        {
+            await using var contexto = NuevoContexto();
+            return await new AltaServicioHandler(new CatalogoRepositorio(contexto), guardador, Reloj, Semilla.Log<AltaServicioHandler>(), Sello)
+                .EjecutarAsync(Alta(nuevo, prueba), Admin, ct);
+        }
+
+        foreach (var cambiado in new[] { Nuevo("Bearer"), Nuevo(urlBase: "https://otro.nuevo.test") })
+            (await GuardarAsync(cambiado)).Errores.Should().ContainKey("pruebaContrato");
+        guardador.Guardadas.Should().BeEmpty();
+
+        var r = await GuardarAsync(Nuevo());
+
+        r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
+        r.Servicio!.ContratoOrigen.Should().Be(OrigenContrato.Probado);
+        JsonNode.Parse(r.Servicio.Contrato!)!["respuestaCorrecta"]!["cuerpo"]!["datos"]!.ToJsonString()
+            .Should().Be("""{"Placa":"texto de ejemplo"}""");
+    }
+
+    [Fact]
+    public void Campos_NoEntraEnListas_NiOfreceNombresQueSonDatos()
+    {
+        using var json = JsonDocument.Parse("""
+            {"data":{"items":[{"a":1}],"ok":true,"nada":null},"1023456789":{"x":1},"persona@correo.test":1,"con espacio":2,"año":3}
+            """);
+
+        EnmascaradorContrato.Campos(json.RootElement).Should().Equal(
+            new CampoRespuesta("data", "objeto"), new CampoRespuesta("data.items", "lista"),
+            new CampoRespuesta("data.ok", "sino"), new CampoRespuesta("data.nada", "nulo"));
     }
 }
 

@@ -13,6 +13,7 @@ interface Props {
   contrato: Contrato;
   /** Nombre de la primera pestaña: «Solicitud» en el asistente, «Cómo pedirlo» en la guía del cliente. */
   etiquetaSolicitud?: string;
+  pestanaInicial?: PestanaContrato;
   /** Dirección del ambiente; se antepone a la ruta del contrato. */
   baseUrl?: string;
   /** Contenido propio de quien lo usa, antes de la solicitud y después de la respuesta. */
@@ -23,9 +24,9 @@ interface Props {
 const json = (valor: unknown) => JSON.stringify(valor, null, 2);
 
 /** Contrato de un servicio en tres pestañas: cómo pedirlo, la respuesta correcta y los errores. */
-export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", baseUrl = "", antesDeSolicitud, despuesDeRespuesta }: Props) {
+export function ContratoServicio({ contrato, etiquetaSolicitud = "Solicitud", pestanaInicial = "solicitud", baseUrl = "", antesDeSolicitud, despuesDeRespuesta }: Props) {
   const tituloId = useId();
-  const [activa, setActiva] = useState<PestanaContrato>("solicitud");
+  const [activa, setActiva] = useState<PestanaContrato>(pestanaInicial);
   const { solicitud, respuestaCorrecta, errores } = contrato.contenido;
   const probado = contrato.origen === "probado";
 

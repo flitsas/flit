@@ -25,6 +25,44 @@ public static partial class EnmascaradorContrato
     public static JsonNode? Enmascarar(JsonElement valor, IReadOnlyCollection<string>? nombresConfiables = null) =>
         Nodo(valor, nombresConfiables, 0);
 
+    private const int CamposElegiblesMaximos = 500;
+
+    /// <summary>
+    /// Campos que se pueden elegir en el mapeo, en el orden de la respuesta. Solo nombres y tipos, nunca valores. Se entra en
+    /// objetos, no en listas (una lista es un solo campo). Un nombre que parece un dato no se ofrece, ni lo que cuelga de él:
+    /// reemplazado por <c>campo_N</c> no existiría en la respuesta real.
+    /// </summary>
+    public static IReadOnlyList<CampoRespuesta> Campos(JsonElement valor)
+    {
+        var campos = new List<CampoRespuesta>();
+        Recorrer(valor, string.Empty, 0, campos);
+        return campos.DistinctBy(c => c.Ruta).ToList();
+    }
+
+    private static void Recorrer(JsonElement valor, string prefijo, int nivel, List<CampoRespuesta> campos)
+    {
+        if (valor.ValueKind != JsonValueKind.Object || nivel >= ProfundidadMaxima - 1)
+            return;
+        foreach (var p in valor.EnumerateObject().Take(CamposMaximos))
+        {
+            var ruta = prefijo + p.Name;
+            if (campos.Count >= CamposElegiblesMaximos)
+                return;
+            if (!NombreDeCampo().IsMatch(p.Name) || CampoMapeo.Validar([new CampoMapeo(ruta, "campo")]) is not null)
+                continue;
+            campos.Add(new CampoRespuesta(ruta, p.Value.ValueKind switch
+            {
+                JsonValueKind.String => "texto",
+                JsonValueKind.Number => "numero",
+                JsonValueKind.True or JsonValueKind.False => "sino",
+                JsonValueKind.Array => "lista",
+                JsonValueKind.Object => "objeto",
+                _ => "nulo",
+            }));
+            Recorrer(p.Value, ruta + ".", nivel + 1, campos);
+        }
+    }
+
     private static JsonNode? Nodo(JsonElement valor, IReadOnlyCollection<string>? confiables, int nivel)
     {
         if (nivel >= ProfundidadMaxima)

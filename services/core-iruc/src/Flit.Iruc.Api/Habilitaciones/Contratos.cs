@@ -35,6 +35,13 @@ public sealed record RespuestaProveedor(bool Exitosa, string? Cuerpo, int? Estad
 public interface IProveedorConsulta
 {
     Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct);
+
+    /// <summary>
+    /// La misma consulta al probar un servicio: con <paramref name="credencialPrueba"/> (proveedor aún sin guardar) se usa esa
+    /// credencial solo en esta llamada.
+    /// </summary>
+    Task<RespuestaProveedor> ProbarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, string? credencialPrueba, CancellationToken ct) =>
+        ConsultarAsync(proveedor, servicio, tenantId, usuario, dato, ct);
 }
 
 /// <summary>Guarda la credencial de una empresa ante un proveedor en core-consultas (cifrada allá; nunca vuelve a IRUC).</summary>

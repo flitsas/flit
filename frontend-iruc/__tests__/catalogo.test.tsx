@@ -76,11 +76,13 @@ describe("dirección del endpoint", () => {
 
 describe("mapeo de la respuesta", () => {
   it("una fila a medias no se guarda y el dato del proveedor tiene formato de ruta", () => {
-    expect(validarPaso(2, { ...BORRADOR_VACIO, mapeo: [{ campoProveedor: "placa", campoIruc: "" }] }).mapeo).toBeTruthy();
-    expect(validarPaso(2, { ...BORRADOR_VACIO, mapeo: [{ campoProveedor: "placa;x", campoIruc: "Placa" }] }).mapeo).toBeTruthy();
+    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "elegidos", mapeo: [{ campoProveedor: "placa", campoIruc: "" }] }).mapeo).toBeTruthy();
+    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "elegidos", mapeo: [{ campoProveedor: "placa;x", campoIruc: "Placa" }] }).mapeo).toBeTruthy();
   });
-  it("sin campos es válido: se muestra la respuesta completa", () => {
-    expect(validarPaso(2, { ...BORRADOR_VACIO, mapeo: [] }).mapeo).toBeUndefined();
+  it("hay que elegir qué se muestra; toda la respuesta es válida sin campos", () => {
+    expect(validarPaso(2, { ...BORRADOR_VACIO, mapeo: [] }).mapeo).toBeTruthy();
+    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "elegidos" }).mapeo).toBe("Elija al menos un dato.");
+    expect(validarPaso(2, { ...BORRADOR_VACIO, vistaDatos: "todo" }).mapeo).toBeUndefined();
   });
 });
 
@@ -152,6 +154,7 @@ describe("WizardServicio", () => {
     expect(screen.getByText(/Quien consulta escribe «Placa»/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
+    fireEvent.click(screen.getByRole("radio", { name: "Solo los datos que elija" }));
     fireEvent.click(screen.getByRole("button", { name: "Agregar dato" }));
     fireEvent.change(screen.getByLabelText("Nombre del dato en la respuesta"), { target: { value: "vehiculo.placa" } });
     fireEvent.change(screen.getByLabelText("Cómo se muestra al usuario"), { target: { value: "Placa" } });
@@ -166,6 +169,7 @@ describe("WizardServicio", () => {
         metodo: "GET",
         mapeo: [{ campoProveedor: "vehiculo.placa", campoIruc: "Placa" }],
       }),
+      undefined,
     );
   });
 });

@@ -16,6 +16,15 @@ public sealed class ProveedorFalso : IProveedorConsulta
 
     public List<(Guid Tenant, string Dato)> Llamadas { get; } = [];
 
+    /// <summary>Credenciales de prueba recibidas (proveedor aún sin guardar), con el proveedor usado.</summary>
+    public List<(string? Credencial, Proveedor Proveedor)> Pruebas { get; } = [];
+
+    public Task<RespuestaProveedor> ProbarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, string? credencialPrueba, CancellationToken ct)
+    {
+        Pruebas.Add((credencialPrueba, proveedor));
+        return ConsultarAsync(proveedor, servicio, tenantId, usuario, dato, ct);
+    }
+
     public Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct)
     {
         Llamadas.Add((tenantId, dato));

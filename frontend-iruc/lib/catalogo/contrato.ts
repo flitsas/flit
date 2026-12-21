@@ -3,7 +3,8 @@
  * guardado o probado llega en `contrato`. `contratoTeorico` solo sirve para la vista previa de lo que aún no se ha
  * guardado y replica a `GeneradorContrato.Teorico` de core-iruc (una prueba vigila que los errores no se separen).
  */
-import type { BorradorServicio, CampoRespuesta, ParametroConsulta } from "./tipos";
+import type { CampoDetectado } from "./campos";
+import { PROVEEDOR_NUEVO, type BorradorServicio, type CampoRespuesta, type ParametroConsulta } from "./tipos";
 
 export type OrigenContrato = "teorico" | "probado";
 
@@ -29,6 +30,8 @@ export interface ContratoServicio {
 export interface PruebaContrato {
   contrato: ContratoServicio;
   pruebaContrato: string;
+  /** Datos que trae la respuesta, para elegirlos de una lista. */
+  campos?: CampoDetectado[];
 }
 
 export const ETIQUETA_ORIGEN: Record<OrigenContrato, string> = {
@@ -44,7 +47,7 @@ export function conexionDelBorrador(borrador: BorradorServicio) {
   return {
     url: borrador.url.trim(),
     metodo: borrador.metodo,
-    mapeo: borrador.mapeo
+    mapeo: (borrador.vistaDatos === "todo" ? [] : borrador.mapeo)
       .filter((c: CampoRespuesta) => c.campoProveedor.trim() && c.campoIruc.trim())
       .map((c) => ({ campoProveedor: c.campoProveedor.trim(), campoIruc: c.campoIruc.trim() })),
     parametros: borrador.parametros.map((p: ParametroConsulta) => ({
@@ -57,9 +60,19 @@ export function conexionDelBorrador(borrador: BorradorServicio) {
   };
 }
 
-/** Huella local de lo que define el contrato: si cambia, un contrato guardado o probado deja de corresponder. */
+/**
+ * Huella local de lo que se prueba: proveedor, credencial nueva, URL, método y parámetros. Si cambia, un contrato guardado
+ * o probado deja de corresponder. Los datos que se muestran no cuentan: elegirlos no exige volver a probar.
+ */
 export function claveConfiguracion(borrador: BorradorServicio): string {
-  return JSON.stringify([borrador.proveedor, conexionDelBorrador(borrador)]);
+  const { url, metodo, parametros } = conexionDelBorrador(borrador);
+  // El nombre de un proveedor nuevo no cambia la consulta.
+  const nuevo = borrador.proveedorNuevo;
+  const credencial =
+    borrador.proveedor === PROVEEDOR_NUEVO
+      ? [nuevo?.urlBase.trim(), nuevo?.tipoAutenticacion, nuevo?.credencial.trim()]
+      : (borrador.claveProveedor?.trim() ?? "");
+  return JSON.stringify([borrador.proveedor, credencial, url, metodo, parametros]);
 }
 
 export function contratoTeorico(

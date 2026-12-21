@@ -161,8 +161,8 @@ internal static class CatalogoEndpoints
                 servicio.Editar(solicitud.Nombre ?? string.Empty, categoria, estado, proveedor!, solicitud.Url, solicitud.Metodo,
                     parametros, mapeo, PoliticaSuperAdmin.Usuario(http.User), DateTimeOffset.UtcNow);
                 if (!string.IsNullOrWhiteSpace(solicitud.PruebaContrato)
-                    && !sello.Aplicar(servicio, solicitud.PruebaContrato, PoliticaSuperAdmin.Usuario(http.User)))
-                    Agregar(SelloPruebaContrato.Campo, SelloPruebaContrato.MensajeNoVale);
+                    && sello.Aplicar(servicio, solicitud.PruebaContrato, PoliticaSuperAdmin.Usuario(http.User), proveedorNuevo) is { } motivoPrueba)
+                    Agregar(SelloPruebaContrato.Campo, motivoPrueba);
             }
             catch (ArgumentException ex)
             {

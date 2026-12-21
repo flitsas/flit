@@ -126,7 +126,7 @@ export const catalogo: CatalogoRepositorio = {
    * Alta en POST /catalogo/servicios (HU #14839): código, nombre, categoría, proveedor existente, endpoint, método,
    * parámetros y campos de la respuesta. La credencial de cada empresa se configura aparte, por empresa.
    */
-  async publicar(borrador: BorradorServicio): Promise<ServicioCatalogo> {
+  async publicar(borrador: BorradorServicio, pruebaContrato?: string): Promise<ServicioCatalogo> {
     // Proveedor existente por id; proveedor nuevo con su tipo de autenticación y, si lo pide, su llave (va a FLIT Consultas).
     const proveedor =
       borrador.proveedor === PROVEEDOR_NUEVO
@@ -135,7 +135,7 @@ export const catalogo: CatalogoRepositorio = {
     try {
       const creado = await apiFetch<ServicioApi>("/catalogo/servicios", {
         method: "POST",
-        body: { codigo: codigoDesdeNombre(borrador.nombre), ...cuerpoServicio(borrador), ...proveedor },
+        body: { codigo: codigoDesdeNombre(borrador.nombre), ...cuerpoServicio(borrador), ...proveedor, pruebaContrato },
       });
       return aFront(creado);
     } catch (error) {
@@ -160,12 +160,19 @@ export const catalogo: CatalogoRepositorio = {
     return aFront(editado);
   },
 
-  /** Prueba con un proveedor ya guardado (POST /catalogo/servicios/probar-contrato). El dato de ejemplo lo pone el servidor. */
+  /**
+   * Prueba con el proveedor, guardado o nuevo (POST /catalogo/servicios/probar-contrato). El dato de ejemplo lo pone el
+   * servidor. No viaja el mapeo: la respuesta trae todos los datos y se eligen después.
+   */
   async probarContrato(codigo: string, borrador: BorradorServicio): Promise<PruebaContrato> {
-    const proveedorId = await proveedorIdDe(borrador.proveedor);
+    const proveedor =
+      borrador.proveedor === PROVEEDOR_NUEVO
+        ? { proveedorNuevo: aProveedorNuevo(borrador) }
+        : { proveedorId: await proveedorIdDe(borrador.proveedor) };
+    const { url, metodo, parametros } = conexionDelBorrador(borrador);
     return apiFetch<PruebaContrato>("/catalogo/servicios/probar-contrato", {
       method: "POST",
-      body: { codigo, proveedorId, ...conexionDelBorrador(borrador) },
+      body: { codigo, ...proveedor, url, metodo, parametros },
     });
   },
 

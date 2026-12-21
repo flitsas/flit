@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WizardServicio } from "@/components/catalogo/WizardServicio";
 import { ApiError } from "@/lib/api";
 import { catalogo } from "@/lib/catalogo/api";
-import { contratoTeorico, type ContratoServicio, type PruebaContrato } from "@/lib/catalogo/contrato";
+import { claveConfiguracion, conexionDelBorrador, contratoTeorico, type ContratoServicio, type PruebaContrato } from "@/lib/catalogo/contrato";
 import type { CatalogoRepositorio } from "@/lib/catalogo/repositorio";
 import type { BorradorServicio } from "@/lib/catalogo/tipos";
 
@@ -54,6 +54,8 @@ const pulsar = async (nombre: string | RegExp) => {
     fireEvent.click(screen.getByRole("button", { name: nombre }));
   });
 };
+const verSolicitud = () => fireEvent.click(screen.getByRole("tab", { name: "Solicitud" }));
+const respuesta200 = () => JSON.parse(screen.getByLabelText("Respuesta 200", { selector: "pre" }).textContent ?? "{}");
 const etiqueta = (texto: string) => screen.queryByRole("status", { name: `Estado: ${texto}` });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -64,6 +66,7 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     const pestanas = within(screen.getByRole("tablist", { name: "Contrato del servicio" }));
     expect(pestanas.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Solicitud", "Respuesta correcta (200)", "Si algo falla"]);
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
+    verSolicitud();
     expect(screen.getByLabelText("Solicitud", { selector: "pre" })).toHaveTextContent("POST /api/v1/external/iruc/consultas/CONSULTA-FICHA");
   });
 
@@ -83,7 +86,8 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     expect(etiqueta("Ejemplo teórico")).toBeNull();
     expect(screen.getByText("Probado el 21/12/2026 10:00")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Consultando al proveedor…" })).toBeNull();
-    expect(screen.getByText(/Prueba lista/)).toBeInTheDocument();
+    expect(screen.getByText("Respuesta recibida")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a probar" })).toBeInTheDocument();
   });
 
   it("Si algo falla: los cinco errores; el 502 no descuenta cupo", async () => {
@@ -138,7 +142,9 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
   it("si la consulta cambia después de probar, vuelve a teórico y no envía el comprobante", async () => {
     const repo = await enMapeo({ contratoGuardado: probado() });
     await pulsar("Probar con un dato de ejemplo");
-    fireEvent.change(screen.getByLabelText("Cómo se muestra al usuario"), { target: { value: "Fabricante" } });
+    fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    fireEvent.change(screen.getByLabelText("Dirección del servicio"), { target: { value: "https://api.ejemplo.test/otra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
     await pulsar("Guardar cambios");
     expect(repo.actualizar).toHaveBeenCalledWith("CONSULTA-FICHA", expect.anything(), "Activo", undefined);
@@ -163,19 +169,9 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     expect(etiqueta("Probado con el proveedor")).toBeInTheDocument();
   });
 
-  it("un servicio nuevo no se puede probar: lo explica y no pinta botón", async () => {
-    await enMapeo({ modo: "alta", codigo: undefined });
-    expect(screen.getByText(/Primero publica el servicio/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Probar con un dato de ejemplo" })).toBeNull();
-    expect(etiqueta("Ejemplo teórico")).toBeInTheDocument();
-  });
-
-  it.each([
-    [{ proveedor: "__nuevo__", proveedorNuevo: { nombre: "Beta", urlBase: "https://b.test", tipoAutenticacion: "Ninguna" as const, credencial: "" } }, /proveedor nuevo todavía no está guardado/],
-    [{ url: "http://api.ejemplo.test/consulta" }, /empiecen por https/],
-  ])("tampoco cuando la configuración no se puede probar (%#)", async (cambios, motivo) => {
-    await enMapeo({ inicial: { ...BORRADOR, ...cambios } });
-    expect(screen.getByText(motivo)).toBeInTheDocument();
+  it("una dirección sin https no se puede probar: lo explica y no pinta botón", async () => {
+    await enMapeo({ inicial: { ...BORRADOR, url: "http://api.ejemplo.test/consulta" } });
+    expect(screen.getByText(/empiecen por https/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Probar con un dato de ejemplo" })).toBeNull();
   });
 
@@ -183,9 +179,125 @@ describe("HU15198 · contrato en el paso Mapeo", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await enMapeo();
+    verSolicitud();
     await pulsar("Copiar Solicitud");
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"placa": "<Placa>"'));
     expect(screen.getByText("Copiado.")).toBeInTheDocument();
+  });
+});
+
+const CAMPOS = [
+  { ruta: "data", tipo: "objeto" },
+  { ruta: "data.plate", tipo: "texto" },
+  { ruta: "data.documentNumber", tipo: "texto" },
+  { ruta: "data.owner", tipo: "objeto" },
+  { ruta: "data.owner.plate", tipo: "texto" },
+  { ruta: "items", tipo: "lista" },
+] satisfies PruebaContrato["campos"];
+
+const DATOS = { data: { plate: "xxx", documentNumber: "000", owner: { plate: "yyy" } }, items: ["z"] };
+
+function conCampos(cambios: Partial<CatalogoRepositorio> = {}) {
+  const contrato = probado();
+  contrato.contenido.respuestaCorrecta.cuerpo = { mensaje: "Consulta realizada.", datos: DATOS };
+  return repoFalso({ probarContrato: vi.fn().mockResolvedValue({ contrato, pruebaContrato: "comprobante-1", campos: CAMPOS }), ...cambios });
+}
+
+const casilla = (nombre: string) => screen.getByRole("checkbox", { name: nombre });
+const opcion = (nombre: string) => screen.getByRole("radio", { name: nombre });
+/** Alta desde cero hasta el paso Mapeo, con un proveedor ya guardado. */
+async function altaEnMapeo(repo: CatalogoRepositorio) {
+  render(<WizardServicio repo={repo} />);
+  await act(async () => {});
+  fireEvent.change(screen.getByLabelText("Nombre del servicio"), { target: { value: "Consulta nueva" } });
+  fireEvent.change(screen.getByLabelText("Categoría"), { target: { value: "Consulta vehicular" } });
+  fireEvent.focus(screen.getByRole("combobox", { name: "Proveedor" }));
+  fireEvent.click(screen.getByRole("option", { name: "Proveedor Alfa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  fireEvent.change(screen.getByLabelText("Dirección del servicio"), { target: { value: "https://api.ejemplo.test/placa" } });
+  fireEvent.focus(screen.getByRole("combobox", { name: "Tipo de consulta" }));
+  fireEvent.click(screen.getByRole("option", { name: "GET" }));
+  fireEvent.click(screen.getByRole("button", { name: "Agregar dato" }));
+  fireEvent.change(screen.getByLabelText("Nombre del campo en el proveedor"), { target: { value: "placa" } });
+  fireEvent.change(screen.getByLabelText("Cómo se lo pedimos a quien consulta"), { target: { value: "Placa" } });
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+}
+
+describe("IRUC · elegir los datos que ve el usuario", () => {
+  it("alta: se puede probar, nada viene marcado y no publica sin elegir", async () => {
+    const repo = conCampos();
+    await altaEnMapeo(repo);
+    expect(opcion("Solo los datos que elija")).not.toBeChecked();
+    expect(opcion("Mostrar toda la respuesta")).not.toBeChecked();
+
+    await pulsar("Confirmar y publicar");
+    expect(screen.getByText(/Elija qué ve el usuario: solo algunos datos/)).toBeInTheDocument();
+    fireEvent.click(opcion("Solo los datos que elija"));
+    await pulsar("Confirmar y publicar");
+    expect(screen.getByText("Elija al menos un dato.")).toBeInTheDocument();
+    expect(repo.publicar).not.toHaveBeenCalled();
+
+    await pulsar("Probar con un dato de ejemplo");
+    expect(screen.getByText("Respuesta recibida: 4 datos")).toBeInTheDocument();
+    fireEvent.click(casilla("data.plate"));
+    await pulsar("Confirmar y publicar");
+    expect(repo.publicar).toHaveBeenCalledWith(
+      expect.objectContaining({ vistaDatos: "elegidos", mapeo: [{ campoProveedor: "data.plate", campoIruc: "Plate" }] }),
+      "comprobante-1",
+    );
+  });
+
+  it("grupo, nombres únicos, vista previa en vivo y la prueba sigue valiendo", async () => {
+    const repo = await enMapeo({ repo: conCampos(), inicial: { ...BORRADOR, mapeo: [] } });
+    expect(opcion("Mostrar toda la respuesta")).toBeChecked();
+    expect(screen.getByText("Puede incluir datos personales")).toBeInTheDocument();
+    await pulsar("Probar con un dato de ejemplo");
+    expect(respuesta200().datos).toEqual(DATOS);
+
+    fireEvent.click(opcion("Solo los datos que elija"));
+    fireEvent.click(casilla("Elegir todo el grupo data"));
+    fireEvent.click(casilla("data.owner.plate"));
+    expect(screen.getByText("3 de 30 elegidos")).toBeInTheDocument();
+    expect(respuesta200().datos).toEqual({ Plate: "xxx", "Document number": "000", "Data owner plate": "yyy" });
+
+    fireEvent.change(screen.getByLabelText("Nombre que verá el usuario para data.plate"), { target: { value: "Placa" } });
+    expect(respuesta200().datos).toHaveProperty("Placa", "xxx");
+    expect(etiqueta("Probado con el proveedor")).toBeInTheDocument();
+
+    await pulsar("Guardar cambios");
+    expect(repo.actualizar).toHaveBeenCalledWith("CONSULTA-FICHA", expect.anything(), "Activo", "comprobante-1");
+
+    await pulsar("Quitar selección");
+    expect(screen.getByText("0 de 30 elegidos")).toBeInTheDocument();
+  });
+
+  it("buscador y datos guardados que la prueba no trae", async () => {
+    await enMapeo({ repo: conCampos() });
+    await pulsar("Probar con un dato de ejemplo");
+    expect(screen.getByText("Elegidos que la prueba no trajo")).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre que verá el usuario para vehiculo.marca")).toHaveValue("Marca");
+    fireEvent.change(screen.getByLabelText("Buscar dato"), { target: { value: "document" } });
+    expect(casilla("data.documentNumber")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "data.plate" })).toBeNull();
+    await pulsar("Quitar vehiculo.marca");
+    expect(screen.queryByText("Elegidos que la prueba no trajo")).toBeNull();
+  });
+
+  it("con «toda la respuesta» no se envía el mapeo", async () => {
+    expect(conexionDelBorrador({ ...BORRADOR, vistaDatos: "todo" }).mapeo).toEqual([]);
+    expect(claveConfiguracion({ ...BORRADOR, mapeo: [] })).toBe(claveConfiguracion(BORRADOR));
+  });
+
+  it("no deja pasar de 30 datos", async () => {
+    const muchos = Array.from({ length: 31 }, (_, i) => ({ ruta: `campo${i}`, tipo: "texto" as const }));
+    const repo = conCampos({ probarContrato: vi.fn().mockResolvedValue({ contrato: probado(), pruebaContrato: "c", campos: muchos }) });
+    await enMapeo({ repo, inicial: { ...BORRADOR, mapeo: [] } });
+    await pulsar("Probar con un dato de ejemplo");
+    fireEvent.click(opcion("Solo los datos que elija"));
+    expect(casilla("Elegir todo el grupo Datos generales")).toBeDisabled();
+    for (let i = 0; i < 30; i += 1) fireEvent.click(casilla(`campo${i}`));
+    expect(casilla("campo30")).toBeDisabled();
+    expect(screen.getByText("30 de 30 elegidos. Llegó al máximo.")).toBeInTheDocument();
   });
 });
 
@@ -202,8 +314,20 @@ describe("HU15198 · llamadas a core-iruc", () => {
     await expect(catalogo.probarContrato("CONSULTA-FICHA", BORRADOR)).rejects.toMatchObject({ status: 502, detalle: "Sin respuesta." });
     expect(fetch.mock.calls[1][0]).toBe("/api/v1/iruc/catalogo/servicios/probar-contrato");
     const cuerpo = JSON.parse(fetch.mock.calls[1][1].body);
-    expect(Object.keys(cuerpo).sort()).toEqual(["codigo", "mapeo", "metodo", "parametros", "proveedorId", "url"]);
+    expect(Object.keys(cuerpo).sort()).toEqual(["codigo", "metodo", "parametros", "proveedorId", "url"]);
     expect(cuerpo.proveedorId).toBe("prov-1");
+  });
+
+  it("un proveedor nuevo se prueba con sus datos y sin proveedorId", async () => {
+    const fetch = vi.fn().mockResolvedValue(respuesta(200, {}));
+    vi.stubGlobal("fetch", fetch);
+    const proveedorNuevo = { nombre: "Beta", urlBase: "https://b.test", tipoAutenticacion: "Bearer" as const, credencial: "token-de-prueba" };
+    await catalogo.probarContrato("CONSULTA-FICHA", { ...BORRADOR, proveedor: "__nuevo__", proveedorNuevo });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const cuerpo = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(cuerpo.proveedorNuevo).toEqual(proveedorNuevo);
+    expect(cuerpo).not.toHaveProperty("proveedorId");
+    expect(cuerpo).not.toHaveProperty("mapeo");
   });
 
   it("al editar, el comprobante viaja como pruebaContrato", async () => {
