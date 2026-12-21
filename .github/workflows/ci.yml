@@ -137,7 +137,7 @@ jobs:
     needs: alcance
     if: needs.alcance.outputs.frontend == 'true'
     runs-on: ${{ inputs.runner || vars.RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -149,8 +149,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Paquete @flit/dr-flit
         run: pnpm --filter @flit/dr-flit test
-      - name: Montaje en Trámites
-        run: pnpm --filter @flit/frontend exec vitest run components/atom/__tests__/Shell.test.tsx
+      - name: Montaje y capacidades en Trámites
+        run: pnpm --filter @flit/frontend exec vitest run components/atom/__tests__/Shell.test.tsx lib/dr-flit-tramites components/admin/plataforma
+      - name: Overlay del Shell compartido
+        run: pnpm --filter @flit/shell exec vitest run src/__tests__/SuiteShell.overlay.test.tsx
+      - name: Montaje en las seis apps de la suite
+        run: |
+          pnpm --filter @flit/frontend-comparendos exec vitest run components/__tests__/DrFlitMontaje.test.tsx
+          pnpm --filter @flit/frontend-diagnostico exec vitest run __tests__/DiagnosticoShell.test.tsx components/backoffice/__tests__/AccesoBackoffice.test.tsx
+          pnpm --filter @flit/frontend-flotas exec vitest run __tests__/DrFlitMontaje.test.tsx
+          pnpm --filter @flit/frontend-hub exec vitest run components/__tests__/DrFlitMontaje.test.tsx lib/__tests__/hub-user.test.ts
+          pnpm --filter @flit/frontend-impuestos exec vitest run __tests__/ImpuestosShell.test.tsx
+          pnpm --filter @flit/frontend-iruc exec vitest run __tests__/DrFlitMontaje.test.tsx
 
   build:
     name: build
