@@ -76,6 +76,8 @@ public sealed class DrFlitSupportCaseEndpointTests
             RequestServices = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider(),
         };
         ctx.Response.Body = new MemoryStream();
+        // Lo que deja DrFlitProductFilter en el pipeline real: el delegate se invoca aquí sin filtro.
+        ctx.Items[DrFlitCallerProduct.ItemKey] = "tramites";
         return ctx;
     }
 

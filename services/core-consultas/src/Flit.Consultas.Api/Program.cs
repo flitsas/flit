@@ -320,6 +320,7 @@ public static class Program
         reemplazos?.Invoke(builder.Services);
         var app = builder.Build();
         app.UseFlitCorrelationId();
+        app.UseFlitErrores(); // los errores no controlados responden sin detalle interno
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter(); // HU #14711: solo lo usa el receptor de avisos del impuesto

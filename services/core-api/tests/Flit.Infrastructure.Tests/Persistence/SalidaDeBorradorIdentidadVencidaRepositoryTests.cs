@@ -136,6 +136,103 @@ public sealed class SalidaDeBorradorIdentidadVencidaRepositoryTests
             [new IdentidadVencidaManual(otraPersona.ValidatedAt, otraPersona.ExpiredManuallyAt!.Value)]);
     }
 
+    private static ProcedureInstanceBiometricValidation VencidaPorTiempo(
+        string numero = "9000000916", string provider = BiometricProviders.Kyverum, bool sinValidUntil = false) => new()
+    {
+        Id = Guid.NewGuid(), TenantId = Tenant, ProcedureInstanceId = null, PartyRole = null,
+        Status = BiometricEstados.Aprobado, Provider = provider, DocumentType = "CC", DocumentNumber = numero,
+        TokenHash = Guid.NewGuid().ToString("N"), ExpiresAt = Now.AddDays(-59), CreatedAt = Now.AddDays(-61),
+        ValidatedAt = Now.AddDays(-60), ValidUntil = sinValidUntil ? null : Now.AddDays(-30),
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindProtegida_VencidaPorTiempo_ExigeSalidaConLaIdentidadVigente(bool sinValidUntil)
+    {
+        var db = await SembrarAsync([], [], [VencidaPorTiempo(sinValidUntil: sinValidUntil)]);
+        await using var ctx = NewContext(db);
+        var repo = new ProcedureInstanceRepository(ctx);
+        Task<ProcedureInstanceBiometricValidation?> Buscar(DateTimeOffset? salida) =>
+            repo.FindProtegidaPorVencimientoManualAsync(Tenant, "CC", "9000000916", Now, salida, Ct);
+
+        (await Buscar(Now.AddDays(-50))).Should().NotBeNull("salió con la identidad vigente");
+        (await Buscar(Now.AddDays(-10))).Should().BeNull("salió con la identidad ya vencida");
+        (await Buscar(Now.AddDays(-70))).Should().BeNull("salió antes de aprobarse");
+        (await Buscar(null)).Should().BeNull("sin historial el vencimiento por tiempo no protege");
+    }
+
+    [Fact]
+    public async Task FindProtegida_VencidaPorTiempo_NoReferenciaIdentidadMigradaDeV1()
+    {
+        var db = await SembrarAsync([], [], [VencidaPorTiempo(provider: BiometricProviders.MigracionV1)]);
+        await using var ctx = NewContext(db);
+
+        (await new ProcedureInstanceRepository(ctx)
+                .FindProtegidaPorVencimientoManualAsync(Tenant, "CC", "9000000916", Now, Now.AddDays(-50), Ct))
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Aprobacion_EsLaPrimeraEntradaAAprobado_UnaYEnLote()
+    {
+        var aprobado = Tramite(TramiteEstado.Aprobado);
+        var enCurso = Tramite();
+        var fecha = Now.AddDays(-4);
+        var db = await SembrarAsync(
+            [aprobado, enCurso],
+            [
+                Historial(aprobado, TramiteEstado.Entregado, TramiteEstado.Aprobado, fecha),
+                Historial(aprobado, TramiteEstado.Aprobado, TramiteEstado.Aprobado, Now.AddDays(-1)),
+                Historial(enCurso, TramiteEstado.Borrador, TramiteEstado.Preparado, Now.AddDays(-2)),
+            ]);
+        await using var ctx = NewContext(db);
+        var repo = new ProcedureInstanceRepository(ctx);
+
+        (await repo.GetAprobacionAtAsync(aprobado.Id, Tenant, Ct)).Should().Be(fecha);
+        (await repo.GetAprobacionAtAsync(enCurso.Id, Tenant, Ct)).Should().BeNull();
+        (await repo.ListAprobacionesAsync([Tenant], [aprobado.Id, enCurso.Id], Ct))
+            .Should().ContainSingle().Which.Value.Should().Be(fecha);
+    }
+
+    [Fact]
+    public async Task FindFirmaDeAprobadoAsync_ExigeValidadaAntesDeAprobarYVigenteEnCurso()
+    {
+        var db = await SembrarAsync([], [], [VencidaPorTiempo()]); // validada hace 60 días, venció hace 30
+        await using var ctx = NewContext(db);
+        var repo = new ProcedureInstanceRepository(ctx);
+        Task<ProcedureInstanceBiometricValidation?> Buscar(int salio, int aprobado) =>
+            repo.FindFirmaDeAprobadoAsync(
+                Tenant, "CC", "9000000916", Now, Now.AddDays(-salio), Now.AddDays(-aprobado), Ct);
+
+        (await Buscar(70, 45)).Should().NotBeNull("se validó después de salir y antes de aprobar");
+        (await Buscar(70, 5)).Should().NotBeNull("venció antes de que el OT aprobara");
+        (await Buscar(70, 65)).Should().BeNull("se validó después de aprobar");
+        (await Buscar(20, 5)).Should().BeNull("ya estaba vencida cuando salió de borrador");
+    }
+
+    [Fact]
+    public async Task ListVencidasPorTiempoKeysAsync_SoloLasVencidasDeLosDocumentosPedidos()
+    {
+        var pedida = VencidaPorTiempo();
+        var otra = VencidaPorTiempo(numero: "9000000999");
+        var vigente = VencidaPorTiempo();
+        vigente.ValidatedAt = Now.AddDays(-1);
+        vigente.ValidUntil = Now.AddDays(29);
+        var manual = Vencida(Now.AddDays(-5), numero: "9000000916");
+        var db = await SembrarAsync([], [], [pedida, otra, vigente, manual]);
+        await using var ctx = NewContext(db);
+        var repo = new ProcedureInstanceRepository(ctx);
+
+        var keys = await repo.ListVencidasPorTiempoKeysAsync([Tenant], [" 9000000916 "], Now, Ct);
+
+        keys.Should().ContainSingle("la vencida a mano con fin previo futuro la da la otra consulta");
+        keys[BiometricRules.IdentidadKey(Tenant, "CC", "9000000916")].Should().BeEquivalentTo(
+            [new IdentidadVencidaManual(pedida.ValidatedAt, pedida.ValidUntil!.Value, PorTiempo: true)]);
+        (await repo.ListVencidasPorTiempoKeysAsync([Tenant], [], Now, Ct)).Should().BeEmpty();
+        (await repo.ListVencidasPorTiempoKeysAsync([Guid.NewGuid()], ["9000000916"], Now, Ct)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task FindProtegidaPorVencimientoManualAsync_ExigeQueElTramiteHayaSalidoAntesDelVencimiento()
     {

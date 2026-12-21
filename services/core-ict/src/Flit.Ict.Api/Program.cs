@@ -65,6 +65,24 @@ if (ictGrpcPort is { } grpcPort && !hasExplicitGrpcEndpoint)
 
 var app = builder.Build();
 
+// Los errores no controlados responden sin el tipo de la excepción, su mensaje ni la pila; el detalle queda en el log.
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    StatusCodeSelector = ex => ex is Microsoft.AspNetCore.Http.BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
+    ExceptionHandler = context => context.Response.WriteAsJsonAsync(
+        new
+        {
+            title = context.Response.StatusCode < 500 ? "Bad Request" : "Internal Server Error",
+            status = context.Response.StatusCode,
+            detail = context.Response.StatusCode < 500
+                ? "La solicitud está incompleta o no tiene el formato esperado."
+                : "No se pudo completar la operación. Intente de nuevo en unos minutos.",
+        },
+        options: null,
+        contentType: "application/problem+json",
+        context.RequestAborted),
+});
+
 // HU #12895 (FLIT Suite A-02): Swagger:Enabled lo decide, por defecto solo en Development (igual que core-api).
 if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment()))
 {

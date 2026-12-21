@@ -65,7 +65,7 @@ internal static class DetallePilaresEndpoints
         if (!existe)
             throw new ReglaException("NO_EN_FLOTA", $"{p} no está en la flota de la empresa.", StatusCodes.Status404NotFound);
         var filas = await impuestos.ParaPlacasAsync([p], ct).ConfigureAwait(false);
-        var imp = filas.FirstOrDefault();
+        var imp = filas.Count > 0 ? filas[0] : null;
         return Results.Ok(new
         {
             placa = p,

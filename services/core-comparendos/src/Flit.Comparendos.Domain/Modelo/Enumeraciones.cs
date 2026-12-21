@@ -459,6 +459,12 @@ public enum TipoEventoTimeline
     /// <summary>Frente 2: el organismo aceptó el cambio de contraventor; el DP vuelve a esperar respuesta y no cuenta como ahorro.</summary>
     DpRevertidoTraslado,
 
+    /// <summary>HU #15207: el administrador anuló la respuesta del OT registrada; el DP vuelve a Enviado (o a por confirmar).</summary>
+    DpRespuestaAnulada,
+
+    /// <summary>HU #15207: el administrador anuló la confirmación del favorable; vuelve a por confirmar con el contador en 0.</summary>
+    DpConfirmacionAnulada,
+
     /// <summary>Épica #14915: un correo del organismo quedó asociado al DP del comparendo.</summary>
     CorreoOrganismoAsociado,
 

@@ -438,4 +438,22 @@ describe('Paridad FLIT 1 — forzar matrícula en el paso 1 (sin trámite creado
     expect(segunda).toMatchObject({ forzarMatricula: true });
     expect(segunda).not.toHaveProperty('previewToken');
   });
+
+  it('el error de la creación se borra al escribir otro vehículo', async () => {
+    const aviso = 'Ya existe un trámite en proceso para este VIN/placa.';
+    mocks.createInstanceFromConsulta.mockRejectedValue(new Error(aviso));
+    const user = userEvent.setup();
+    renderNuevaMatricula();
+
+    await user.type(await screen.findByLabelText('Número VIN'), VIN_VALIDO);
+    await user.click(screen.getByRole('button', { name: 'Consultar RUNT' }));
+    await elegirSecretaria(user);
+    await user.selectOptions(document.getElementById('consulta-digito-placa') as HTMLSelectElement, 'none');
+    await user.click(screen.getByRole('button', { name: /Continuar/ }));
+    expect(await screen.findByText(aviso)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Número VIN'), '{Backspace}');
+
+    await waitFor(() => expect(screen.queryByText(aviso)).not.toBeInTheDocument());
+  });
 });

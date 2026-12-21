@@ -14,7 +14,7 @@ import {
 /** Top 12 Secretarías de Tránsito + modal de detalle por placa con modalidad, saldo $0 y consulta PII en vivo (Oleada 3). */
 export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaDetalle: string | null; onCerrarDetalle: () => void }) {
   const [secretarias, setSecretarias] = useState<SecretariaAgregado[]>([]);
-  const [multas, setMultas] = useState<MultaDetallada[] | null>(null);
+  const [detalle, setDetalle] = useState<{ placa: string; filas: MultaDetallada[] } | null>(null);
   const [vivo, setVivo] = useState<DetalleComparendoVivoResponse | null>(null);
   const [cargandoVivo, setCargandoVivo] = useState<string | null>(null);
 
@@ -27,16 +27,18 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
   }, []);
 
   useEffect(() => {
-    if (!placaDetalle) {
-      setMultas(null);
-      return;
-    }
+    if (!placaDetalle) return;
     const control = new AbortController();
-    cargarMultasPlaca(placaDetalle, control.signal)
-      .then((d) => setMultas(d.filas))
-      .catch(() => setMultas([]));
+    const placa = placaDetalle;
+    cargarMultasPlaca(placa, control.signal)
+      .then((d) => setDetalle({ placa, filas: d.filas }))
+      .catch(() => {
+        if (!control.signal.aborted) setDetalle({ placa, filas: [] });
+      });
     return () => control.abort();
   }, [placaDetalle]);
+
+  const multas = placaDetalle && detalle?.placa === placaDetalle ? detalle.filas : null;
 
   const consultarVivo = async (numero: string, placa: string) => {
     setCargandoVivo(numero);

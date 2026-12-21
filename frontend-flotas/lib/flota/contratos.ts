@@ -33,7 +33,7 @@ export function referenciaDeCelda(raw: string): string | null {
  * posición podría tomar la cédula o el nombre del cliente como número de contrato. Las demás columnas no se leen.
  */
 export type ContratosLeidos = {
-  filas: FilaContrato[]; columnas: { referencia: string | null; desde: string | null; hasta: string | null }; conTitulos: boolean;
+  filas: FilaContrato[]; columnas: { placa: string | null; referencia: string | null; desde: string | null; hasta: string | null }; conTitulos: boolean;
   /** Sin número de contrato o sin fecha de inicio. */
   incompletas: number;
   /** Con la fecha de fin anterior a la de inicio. */
@@ -69,7 +69,7 @@ export function contratosDeTabla(tabla: string[][]): ContratosLeidos {
   const titulo = (index: number) => (index >= 0 && titulos >= 0 ? tabla[titulos][index].trim() : null);
   return {
     filas: [...porClave.values()], incompletas, finAntes, repetidas,
-    columnas: { referencia: titulo(cRef), desde: titulo(cDesde), hasta: titulo(cHasta) }, conTitulos: titulos >= 0,
+    columnas: { placa: titulo(cPlaca), referencia: titulo(cRef), desde: titulo(cDesde), hasta: titulo(cHasta) }, conTitulos: titulos >= 0,
   };
 }
 

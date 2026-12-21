@@ -35,13 +35,25 @@ internal static class OidcTokenAcceptance
     private static readonly PathString[] CommonPlatformRoutes = [new("/api/v1/platform/me/apps")];
 
     /// <summary>
-    /// Un token cuyos destinatarios son todos productos de otro servicio solo entra a las rutas comunes; los demás
-    /// tokens (plataforma, Trámites, el JWT de siempre, los de servicio) no cambian.
+    /// Épica #14791 (HU #14923, ADR-0103) — DR. FLIT atiende a todos los productos de la suite desde core-api. Prefijo
+    /// (incluye <c>/chat</c>, <c>/support-cases</c>, …); la administración vive fuera, en <c>/api/v1/admin/...</c>.
+    /// </summary>
+    private static readonly PathString DrFlitPrefix = new("/api/v1/dr-flit");
+
+    /// <summary>Productos de otro servicio que usan DR. FLIT: todos menos Caja (portal de cobro, sin asistente).</summary>
+    private static readonly string[] DrFlitAudiences = [.. OtherProductAudiences.Where(a => a != ProductCodes.Caja)];
+
+    /// <summary>
+    /// Un token cuyos destinatarios son todos productos de otro servicio solo entra a las rutas comunes y, si es de un
+    /// producto con DR. FLIT, a <c>/api/v1/dr-flit</c>; los demás tokens (plataforma, Trámites, el JWT de siempre, los
+    /// de servicio) no cambian. El interruptor y el producto exacto los decide el filtro de DR. FLIT.
     /// </summary>
     internal static bool AllowsRoute(IReadOnlyCollection<string> audiences, PathString path) =>
         audiences.Count == 0
         || !audiences.All(a => OtherProductAudiences.Contains(a, StringComparer.Ordinal))
-        || CommonPlatformRoutes.Any(r => path.Equals(r, StringComparison.OrdinalIgnoreCase));
+        || CommonPlatformRoutes.Any(r => path.Equals(r, StringComparison.OrdinalIgnoreCase))
+        || (path.StartsWithSegments(DrFlitPrefix, StringComparison.OrdinalIgnoreCase)
+            && audiences.All(a => DrFlitAudiences.Contains(a, StringComparer.Ordinal)));
 
     public static void Register(IServiceCollection services)
     {

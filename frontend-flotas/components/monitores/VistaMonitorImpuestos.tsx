@@ -86,7 +86,9 @@ export function VistaMonitorImpuestos({
   if (!imp || imp.estado !== "ok") {
     const motivo = !monitores.pilares
       ? "El monitor tributario no está activo todavía para tu compañía."
-      : MOTIVO_SIN_CIFRAS[imp?.estado ?? "no_disponible"] ?? "No disponible";
+      : !imp || imp.estado === "ok"
+        ? "No disponible"
+        : MOTIVO_SIN_CIFRAS[imp.estado];
     return (
       <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-6">
         <p className="text-sm font-medium" role="status">{motivo}</p>

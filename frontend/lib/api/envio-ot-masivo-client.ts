@@ -1,10 +1,13 @@
-import { TramitesApiError, apiUrl, tenantHeader } from './tramites-client';
-import { getToken } from './client';
+import { ALL_TENANTS, TramitesApiError, apiUrl, tenantHeader } from './tramites-client';
 
 /**
  * HU #14910 — cliente del «Cambio masivo a entregado» (asignado → entregado con la lógica de «Enviar al OT»).
  * Contrato: `/api/v1/tramites/envio-ot-masivo/**`. El POST de lotes distingue 202 (nuevo) de 200 (la clave ya
  * existía), por eso no usa el `request` genérico: ese descarta el status.
+ *
+ * Sin `X-Tenant-Id` (modo {@link ALL_TENANTS}): el SuperAdmin puede pegar lotes multi-compañía de FLITO
+ * (AC9). Si se mandara el tenant activo o el del JWT, el middleware lo acotaría y los ítems ajenos
+ * saldrían `no_encontrado`. Al no-SuperAdmin el middleware le impone la compañía del JWT igual.
  */
 export type VeredictoItem =
   | 'listo'
@@ -94,13 +97,11 @@ export type ErrorLoteApi = 'cabecera_invalida' | 'destino_invalido' | 'conteo_no
 const BASE = '/api/v1/tramites/envio-ot-masivo';
 
 async function llamar<T>(path: string, init?: RequestInit): Promise<{ status: number; data: T }> {
-  const token = getToken();
   const res = await fetch(apiUrl(`${BASE}${path}`), {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...tenantHeader(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...tenantHeader(ALL_TENANTS),
     },
   });
   const cuerpo = await res.text().catch(() => '');

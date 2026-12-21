@@ -18,6 +18,7 @@ COPY packages/ui/package.json ./packages/ui/
 COPY packages/brand/package.json ./packages/brand/
 COPY packages/auth/package.json ./packages/auth/
 COPY packages/shell/package.json ./packages/shell/
+COPY packages/dr-flit/package.json ./packages/dr-flit/
 
 # Solo las dependencias de la app y de sus paquetes del workspace (incluidas las dev: next build las necesita).
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --filter "@flit/frontend-flotas..."
@@ -27,6 +28,7 @@ COPY packages/ui ./packages/ui
 COPY packages/brand ./packages/brand
 COPY packages/auth ./packages/auth
 COPY packages/shell ./packages/shell
+COPY packages/dr-flit ./packages/dr-flit
 RUN pnpm --filter @flit/frontend-flotas build
 
 ENV NODE_ENV=production

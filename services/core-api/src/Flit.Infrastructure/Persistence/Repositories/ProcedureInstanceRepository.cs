@@ -739,12 +739,22 @@ internal sealed partial class ProcedureInstanceRepository(
     {
         // HU #13824 — identidad vencida a mano que los trámites fuera de borrador siguen honrando hasta su fin previo,
         // siempre que el trámite haya salido de borrador antes del vencimiento (ConservaFirmaTrasVencimientoManual).
+        // Vencida por TIEMPO: solo con salida conocida, aprobada antes de salir y aún vigente en ese instante
+        // (ConservaFirmaTrasVencimientoNatural). La identidad migrada de V1 vale solo para su trámite: no se referencia.
+        var porTiempo = salidaDeBorradorAt is not null;
+        var salida = salidaDeBorradorAt ?? now;
+        var corteAlSalir = salida.AddDays(-(BiometricRules.VigenciaDias + 1));
         var candidates = await db.ProcedureInstanceBiometricValidations
             .AsNoTracking()
             .Where(v => v.TenantId == tenantId
                 && v.Status == BiometricEstados.Aprobado
-                && v.ExpiredManuallyAt != null
-                && (v.ValidUntilPrevious == null || v.ValidUntilPrevious > now))
+                && ((v.ExpiredManuallyAt != null && (v.ValidUntilPrevious == null || v.ValidUntilPrevious > now))
+                    || (porTiempo
+                        && v.ExpiredManuallyAt == null
+                        && v.Provider != BiometricProviders.MigracionV1
+                        && (v.ValidatedAt == null || v.ValidatedAt <= salida)
+                        && ((v.ValidUntil != null && v.ValidUntil > salida)
+                            || (v.ValidUntil == null && v.ValidatedAt != null && v.ValidatedAt >= corteAlSalir)))))
             .WhereDocumentoVigenteCandidato(tipoDoc, documento)
             .WhereInstanciaVigente()
             .OrderByDescending(v => v.ValidatedAt)
@@ -786,6 +796,55 @@ internal sealed partial class ProcedureInstanceRepository(
         return filas.ToDictionary(f => f.Id, f => f.Salida);
     }
 
+    public async Task<DateTimeOffset?> GetAprobacionAtAsync(Guid instanceId, Guid tenantId, CancellationToken ct) =>
+        await db.ProcedureInstanceStatusHistories
+            .AsNoTracking()
+            .Where(h => h.ProcedureInstanceId == instanceId
+                && h.TenantId == tenantId
+                && h.ToStatus == TramiteEstado.Aprobado
+                && h.FromStatus != TramiteEstado.Aprobado)
+            .OrderBy(h => h.ChangedAt)
+            .Select(h => (DateTimeOffset?)h.ChangedAt)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ListAprobacionesAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<Guid> instanceIds, CancellationToken ct)
+    {
+        if (instanceIds.Count == 0 || tenantIds.Count == 0)
+            return new Dictionary<Guid, DateTimeOffset>();
+
+        var filas = await db.ProcedureInstanceStatusHistories
+            .AsNoTracking()
+            .Where(h => tenantIds.Contains(h.TenantId)
+                && instanceIds.Contains(h.ProcedureInstanceId)
+                && h.ToStatus == TramiteEstado.Aprobado
+                && h.FromStatus != TramiteEstado.Aprobado)
+            .GroupBy(h => h.ProcedureInstanceId)
+            .Select(g => new { Id = g.Key, Aprobado = g.Min(h => h.ChangedAt) })
+            .ToListAsync(ct);
+        return filas.ToDictionary(f => f.Id, f => f.Aprobado);
+    }
+
+    public async Task<ProcedureInstanceBiometricValidation?> FindFirmaDeAprobadoAsync(
+        Guid tenantId, string tipoDoc, string documento, DateTimeOffset now, DateTimeOffset? salidaDeBorradorAt,
+        DateTimeOffset aprobadoAt, CancellationToken ct)
+    {
+        var candidates = await db.ProcedureInstanceBiometricValidations
+            .AsNoTracking()
+            .Where(v => v.TenantId == tenantId
+                && v.Status == BiometricEstados.Aprobado
+                && v.Provider != BiometricProviders.MigracionV1
+                && (v.ValidatedAt == null || v.ValidatedAt <= aprobadoAt))
+            .WhereDocumentoVigenteCandidato(tipoDoc, documento)
+            .WhereInstanciaVigente()
+            .OrderByDescending(v => v.ValidatedAt)
+            .Take(20)
+            .ToListAsync(ct);
+
+        return candidates.FirstOrDefault(v => BiometricRules.EsAprobadaVigenteParaTramite(
+            v, TramiteEstado.Aprobado, now, salidaDeBorradorAt, aprobadoAt));
+    }
+
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>> ListProtegidasPorVencimientoManualKeysAsync(
         IReadOnlyCollection<Guid> tenantIds, DateTimeOffset now, CancellationToken ct)
     {
@@ -818,6 +877,51 @@ internal sealed partial class ProcedureInstanceRepository(
             if (!keys.TryGetValue(key, out var lista))
                 keys[key] = lista = new List<IdentidadVencidaManual>();
             ((List<IdentidadVencidaManual>)lista).Add(new IdentidadVencidaManual(v.ValidatedAt, vencidaA));
+        }
+
+        return keys;
+    }
+
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>>> ListVencidasPorTiempoKeysAsync(
+        IReadOnlyCollection<Guid> tenantIds, IReadOnlyCollection<string> numerosDocumento, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var keys = new Dictionary<string, IReadOnlyList<IdentidadVencidaManual>>(StringComparer.Ordinal);
+        if (tenantIds.Count == 0 || numerosDocumento.Count == 0)
+            return keys;
+
+        // Acotada a los documentos pedidos: sin ese filtro traería todo el histórico de aprobadas vencidas del tenant.
+        var numeros = numerosDocumento.Select(n => n.Trim().ToUpperInvariant()).Distinct().ToList();
+        var candidates = await db.ProcedureInstanceBiometricValidations
+            .AsNoTracking()
+            .Where(v => tenantIds.Contains(v.TenantId)
+                && v.MandateSignerId == null
+                && v.PortalSolicitudRef == null
+                && v.Status == BiometricEstados.Aprobado
+                // Migrada de V1: vale solo para su trámite (la fila propia la resuelve el llamador).
+                && v.Provider != BiometricProviders.MigracionV1
+                && v.DocumentType != null
+                && v.DocumentNumber != null
+                && numeros.Contains(v.DocumentNumber.Trim().ToUpper())
+                && ((v.ExpiredManuallyAt == null
+                        && ((v.ValidUntil != null && v.ValidUntil <= now) || (v.ValidUntil == null && v.ValidatedAt != null)))
+                    // Vencidas a mano cuyo fin previo ya pasó: solo las siguen honrando los trámites aprobados.
+                    || (v.ExpiredManuallyAt != null && v.ValidUntilPrevious != null && v.ValidUntilPrevious <= now))
+                && (v.ProcedureInstanceId == null
+                    || (v.ProcedureInstance != null && v.ProcedureInstance.DeletedAt == null)))
+            .ToListAsync(ct);
+
+        foreach (var v in candidates)
+        {
+            if (BiometricRules.EsAprobadaVigente(v, now)
+                || (v.ExpiredManuallyAt ?? BiometricRules.FinVigenciaEfectiva(v)) is not { } fin)
+                continue;
+            var key = BiometricRules.IdentidadKey(v.TenantId, v.DocumentType, v.DocumentNumber);
+            if (!keys.TryGetValue(key, out var lista))
+                keys[key] = lista = new List<IdentidadVencidaManual>();
+            ((List<IdentidadVencidaManual>)lista).Add(v.ExpiredManuallyAt is null
+                ? new IdentidadVencidaManual(v.ValidatedAt, fin, PorTiempo: true)
+                : new IdentidadVencidaManual(v.ValidatedAt, fin, SoloAprobados: true));
         }
 
         return keys;
@@ -2224,6 +2328,89 @@ internal sealed partial class ProcedureInstanceRepository(
     }
 
 
+    public async Task<(AddProcedureInstanceOutcome Outcome, Guid? DuplicateId)> AddIfVehicleFreeAsync(
+        ProcedureInstance instance, VehiculoLlave llave, CancellationToken ct = default)
+    {
+        instance.ParentTenantIdAtCreation = await ParentTenantIdOfAsync(db, instance.TenantId, ct);
+
+        try
+        {
+            var duplicado = await ConVehiculoLibreAsync(
+                instance.TenantId, llave, instance.Id, () => db.ProcedureInstances.Add(instance), ct);
+            return (AddProcedureInstanceOutcome.Created, duplicado);
+        }
+        catch (DbUpdateException ex) when (IsReferenceUniqueViolation(ex))
+        {
+            return (AddProcedureInstanceOutcome.ReferenceConflict, null);
+        }
+        catch (DbUpdateException ex) when (IsForeignKeyViolation(ex))
+        {
+            return (AddProcedureInstanceOutcome.ReferencedEntityMissing, null);
+        }
+    }
+
+    public async Task<Guid?> SaveChangesIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default)
+    {
+        var ocupado = await ConVehiculoLibreAsync(tenantId, llave, instanceId, preparar: null, ct);
+        // Los cambios rechazados no pueden quedar pendientes: otro guardado de la misma petición los escribiría.
+        if (ocupado is not null)
+            db.ChangeTracker.Clear();
+        return ocupado;
+    }
+
+    /// <summary>
+    /// Candado por (compañía, familia, vehículo) hasta el fin de la transacción → comprobación → guardado. Sin el
+    /// candado, dos peticiones simultáneas leen «libre» y guardan las dos.
+    /// </summary>
+    private async Task<Guid?> ConVehiculoLibreAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, Action? preparar, CancellationToken ct,
+        bool cuentanBorradores = true)
+    {
+        // Dentro de una transacción ambiente el candado dura lo que dure ella: no se abre otra.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, cuentanBorradores, ct);
+            if (ocupado is not null)
+                return ocupado;
+            preparar?.Invoke();
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var ocupado = await BloquearYBuscarAsync(tenantId, llave, instanceId, cuentanBorradores, ct);
+            if (ocupado is not null)
+                return ocupado;
+
+            preparar?.Invoke();
+            // Los cambios se dan por aceptados después del COMMIT: si la conexión cae antes, el reintento los reenvía.
+            await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+            await tx.CommitAsync(ct);
+            db.ChangeTracker.AcceptAllChanges();
+            return (Guid?)null;
+        });
+    }
+
+    private async Task<Guid?> BloquearYBuscarAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct)
+    {
+        var candado = $"tramite_en_proceso|{tenantId}|{llave.Familia}|{llave.Valor}";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({candado}, 0))", ct);
+
+        var otros = llave.Familia == ProcedureFamily.Matriculas
+            ? (await FindTramitesByVinAsync(tenantId, llave.Valor, instanceId, ct))
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva))
+            : (await FindTramitesByPlacaAsync(tenantId, llave.Valor, instanceId, ct))
+                .Select(e => (e.Id, e.Estado, e.SubsanacionActiva));
+        return DuplicateActiveProcedurePolicy.FindActiveDuplicate(
+            [.. otros.Where(o => cuentanBorradores || !string.Equals(o.Estado, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase))]);
+    }
+
     /// <summary>
     /// HU #12406 — padre actual de la compañía radicadora (<c>null</c> si no tiene o no existe; la
     /// FK de <c>tenant_id</c> se encarga del tenant inexistente). Compartido con
@@ -2367,17 +2554,38 @@ internal sealed partial class ProcedureInstanceRepository(
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            // Bug #13194 — antes se tragaba sin rastro y un 409 «conflicto_concurrencia» persistente no
-            // era diagnosticable. Solo tipo de entidad e id (sin valores: pueden llevar PII).
-            foreach (var entry in ex.Entries)
-            {
-                var id = entry.Metadata.FindPrimaryKey()?.Properties
-                    .Select(p => entry.Property(p.Name).CurrentValue?.ToString())
-                    .FirstOrDefault() ?? "?";
-                LogConflictoConcurrencia(_logger, entry.Metadata.ClrType.Name, id);
-            }
-
+            RegistrarConflicto(ex);
             return false;
+        }
+    }
+
+    public async Task<(Guid? Ocupado, bool Conflicto)> SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct = default)
+    {
+        try
+        {
+            var ocupado = await ConVehiculoLibreAsync(tenantId, llave, instanceId, preparar: null, ct, cuentanBorradores);
+            if (ocupado is not null)
+                db.ChangeTracker.Clear();
+            return (ocupado, false);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            RegistrarConflicto(ex);
+            return (null, true);
+        }
+    }
+
+    // Bug #13194 — antes se tragaba sin rastro y un 409 «conflicto_concurrencia» persistente no era
+    // diagnosticable. Solo tipo de entidad e id (sin valores: pueden llevar PII).
+    private void RegistrarConflicto(DbUpdateConcurrencyException ex)
+    {
+        foreach (var entry in ex.Entries)
+        {
+            var id = entry.Metadata.FindPrimaryKey()?.Properties
+                .Select(p => entry.Property(p.Name).CurrentValue?.ToString())
+                .FirstOrDefault() ?? "?";
+            LogConflictoConcurrencia(_logger, entry.Metadata.ClrType.Name, id);
         }
     }
 
@@ -2514,6 +2722,26 @@ internal sealed partial class ProcedureInstanceRepository(
     }
 
     /// <summary>
+    /// Las solicitudes guardadas antes de llevar las observaciones en el evento las leen de la fila.
+    /// </summary>
+    private static async Task CompletarNotasDeLaSolicitudAsync(
+        FlitDbContext db,
+        Guid procedureInstanceId,
+        List<StatusHistoryModificacionLectura.Fila> projected,
+        CancellationToken ct)
+    {
+        if (!projected.Exists(p => p.Tipo == "solicitud_operaciones_creada" && string.IsNullOrWhiteSpace(p.Nuevo)))
+            return;
+
+        var notas = await db.ProcedureReturnRequests.AsNoTracking()
+            .Where(r => r.ProcedureInstanceId == procedureInstanceId)
+            .Select(r => r.RequesterObservations)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        StatusHistoryModificacionLectura.CompletarObservacionesSolicitud(projected, notas);
+    }
+
+    /// <summary>
     /// HU #14173 — eventos dato_modificado de la instancia, más reciente primero, con nombre y
     /// compañía del actor resueltos igual que GetStatusHistoryPageAsync. Incluye filas de borrador.
     /// HU #14180 — proyecta además, una sola vez, los actos ya guardados (reasignación, reenvío,
@@ -2548,6 +2776,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila))
                 projected.Add(fila);
         }
+
+        await CompletarNotasDeLaSolicitudAsync(db, id, projected, ct).ConfigureAwait(false);
 
         var deduped = StatusHistoryModificacionLectura.Dedup(projected);
         var total = deduped.Count;

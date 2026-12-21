@@ -15,6 +15,9 @@ public interface IDrFlitSupportCaseRepository
 
     /// <param name="errorCode">Código del fallo sin PII (p. ej. <c>http_502</c>).</param>
     Task MarkFailedAsync(Guid id, string errorCode, int attachmentCount, int attachmentFailures, CancellationToken ct);
+
+    /// <summary>Épica #14791 — razón social de la compañía de la cuenta (o <c>null</c> si no existe).</summary>
+    Task<string?> GetCompanyNameAsync(Guid tenantId, CancellationToken ct);
 }
 
 /// <summary>Lo que se persiste del caso: exactamente lo que se envía al proveedor.</summary>
@@ -23,4 +26,8 @@ public sealed record DrFlitSupportCaseRecord(
     Guid UserId,
     string AdoProject,
     DrFlitSupportTicket Ticket,
-    string AffectedModule);
+    string AffectedModule)
+{
+    /// <summary>Épica #14791 — producto del token (<c>dr_flit.support_cases.product_code</c>).</summary>
+    public string ProductCode { get; init; } = SupportCases.DrFlitProductNames.Tramites;
+}

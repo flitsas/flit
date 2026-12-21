@@ -1,13 +1,18 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { cabecerasDeSeguridad } from "../packages/ui/src/cabeceras";
 
 // Raíz del workspace pnpm. `outputFileTracingRoot` y `turbopack.root` DEBEN ser iguales (Next.js 16).
 const monorepoRoot = path.resolve(__dirname, "..");
 
 const nextConfig: NextConfig = {
   // Paquetes del workspace publicados como TypeScript (FLIT Suite, B-02 y B-09).
-  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell"],
+  transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell", "@flit/dr-flit"],
   outputFileTracingRoot: monorepoRoot,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: cabecerasDeSeguridad() }];
+  },
   // Dev local: sin esto, el HMR (/_next/hmr) se bloquea cuando la página se abre desde 127.0.0.1 o localhost.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   turbopack: {

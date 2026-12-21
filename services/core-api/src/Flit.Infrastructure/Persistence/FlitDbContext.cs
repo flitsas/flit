@@ -11,6 +11,7 @@ using Flit.Modules.Quipux.Domain.Envios;
 using Flit.Modules.Quipux.Domain.Trazabilidad;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.RevocationRequests;
+using Flit.Tramites.Domain.ReturnRequests;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Flit.Platform.Sdk.IaConsumo;
 using Flit.Platform.Sdk.Messaging;
@@ -369,6 +370,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // una fila por intento (attempt_number), ortogonal a TramiteEstado/TramiteStateMachine (ADR-0022).
     public DbSet<ProcedureRevocationRequest> ProcedureRevocationRequests => Set<ProcedureRevocationRequest>();
 
+    // Trámites — solicitud de devolución del estado (HU #15120–#15123): una fila por trámite.
+    public DbSet<ProcedureReturnRequest> ProcedureReturnRequests => Set<ProcedureReturnRequest>();
+
     // Trámites — cola de despachos de correo por hito del sub-flujo de revocatoria (HU #12579,
     // Feature #12565, ADR-0046 Opción B extendido).
     public DbSet<RevocationRequestEmailDispatch> RevocationRequestEmailDispatches =>
@@ -450,6 +454,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // HU #14771 (Feature #14769) — visibilidad UI de DR. FLIT; fila única global (sin tenant_id / RLS).
     internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
         Set<Entities.Admin.DrFlitSettingsRow>();
+
+    // Épica #14791 (HU #14924) — interruptor de DR. FLIT por producto; global (sin tenant_id / RLS).
+    internal DbSet<Entities.Admin.DrFlitProductSettingsRow> DrFlitProductSettings =>
+        Set<Entities.Admin.DrFlitProductSettingsRow>();
 
     // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva; fila única global (sin tenant_id / RLS).
     internal DbSet<Entities.Admin.CargaDocumentosOcrSettingsRow> CargaDocumentosOcrSettings =>

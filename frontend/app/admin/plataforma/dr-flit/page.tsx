@@ -6,7 +6,7 @@ import { ModuleTitle } from "@/components/atom/modules/ModuleTitle";
 import { DrFlitVisibilidadPanel } from "@/components/admin/plataforma/DrFlitVisibilidadPanel";
 
 /**
- * SuperAdmin — Plataforma → Asistente DR. FLIT (HU #14772, Feature #14769).
+ * SuperAdmin — Plataforma → Asistente DR. FLIT (HU #14772, Feature #14769; por producto desde la HU #14925).
  */
 export default function AdminDrFlitPage() {
   const router = useRouter();
@@ -24,7 +24,7 @@ export default function AdminDrFlitPage() {
 
       <ModuleTitle
         title="Asistente DR. FLIT"
-        subtitle="Activa o desactiva el botón flotante y el panel del asistente para toda la plataforma. Solo SuperAdmin."
+        subtitle="Activa o desactiva el botón flotante y el panel del asistente en cada producto de la suite. Solo SuperAdmin."
       />
 
       <div className="flex flex-1 flex-col rounded-2xl border border-border bg-card/60 p-4">
