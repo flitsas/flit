@@ -202,9 +202,9 @@ public static class ImprontaManualStampContextBuilder
             || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
             return null;
 
-        return await repo
-            .FindVigenteApprovedByDocumentAsync(
-                instance.TenantId, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now, ct)
+        return await IdentityApprovalResolver
+            .ReferenciadaParaTramiteAsync(
+                repo, instance, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now, ct)
             .ConfigureAwait(false);
     }
 
