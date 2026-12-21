@@ -1,0 +1,88 @@
+using System.Text.Json.Nodes;
+
+namespace Flit.Iruc.Api.Catalogo;
+
+/// <summary>
+/// Contrato de un servicio tal como lo ve quien lo consume (HUs #15196 y #15197): la solicitud que debe enviar a FLIT, la
+/// respuesta correcta y los errores fijos. Nunca lleva la URL, la credencial ni datos del proveedor: los valores son de
+/// ejemplo (teórico) o están enmascarados (probado).
+/// </summary>
+public static class GeneradorContrato
+{
+    public const string RutaConsulta = "/api/v1/external/iruc/consultas/";
+    public const string CampoDatoRespaldo = "dato";
+    public const string TextoEjemplo = "texto de ejemplo";
+
+    /// <summary>Contrato derivado del mapeo, sin llamar al proveedor. Puro: la misma entrada da el mismo resultado.</summary>
+    public static string Teorico(string codigo, IReadOnlyList<ParametroServicio> parametros, IReadOnlyList<CampoMapeo> mapeo)
+    {
+        ArgumentNullException.ThrowIfNull(mapeo);
+        var datos = new JsonObject();
+        foreach (var c in mapeo)
+            datos[c.CampoIruc.Trim()] = TextoEjemplo;
+        return Construir(codigo, parametros, datos);
+    }
+
+    /// <summary>Arma el contrato con el contenido de <c>datos</c> de la respuesta correcta (de ejemplo o ya enmascarado).</summary>
+    public static string Construir(string codigo, IReadOnlyList<ParametroServicio> parametros, JsonNode? datos)
+    {
+        ArgumentNullException.ThrowIfNull(parametros);
+        var clave = parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre.Trim() is { Length: > 0 } n ? n : CampoDatoRespaldo;
+        var etiqueta = parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Etiqueta;
+        var cod = (codigo ?? string.Empty).Trim().ToUpperInvariant();
+
+        var contrato = new JsonObject
+        {
+            ["solicitud"] = new JsonObject
+            {
+                ["metodo"] = "POST",
+                ["ruta"] = RutaConsulta + cod,
+                ["cabeceras"] = new JsonObject
+                {
+                    ["Authorization"] = "Bearer <pase>",
+                    ["Content-Type"] = "application/json",
+                },
+                ["cuerpo"] = new JsonObject { [clave] = string.IsNullOrWhiteSpace(etiqueta) ? "<dato a consultar>" : $"<{etiqueta.Trim()}>" },
+            },
+            ["respuestaCorrecta"] = new JsonObject
+            {
+                ["estado"] = 200,
+                ["cuerpo"] = new JsonObject
+                {
+                    ["mensaje"] = "Consulta realizada.",
+                    ["cupoRestante"] = 0,
+                    ["datos"] = datos?.DeepClone() ?? new JsonObject(),
+                },
+            },
+            ["errores"] = new JsonArray(
+                Error(400, "dato_requerido", $"Falta el dato a consultar: envíe el campo «{clave}»."),
+                Error(401, "pase_vencido", "El pase venció o no es válido. Pida uno nuevo y reintente."),
+                Error(404, "no_habilitado", "El servicio no está habilitado para su compañía."),
+                Error(409, "cupo_agotado", "El cupo de este servicio se agotó."),
+                Error(502, "proveedor_no_responde", "El proveedor no respondió. No descuenta cupo.", "No descuenta cupo ni se cobra.")),
+        };
+        return contrato.ToJsonString();
+    }
+
+    private static JsonObject Error(int estado, string codigo, string mensaje, string? nota = null)
+    {
+        var e = new JsonObject { ["estado"] = estado, ["codigo"] = codigo, ["mensaje"] = mensaje };
+        if (nota is not null)
+            e["nota"] = nota;
+        return e;
+    }
+}
+
+/// <summary>Contrato listo para responder: su contenido, de dónde sale y, si se probó, cuándo.</summary>
+public sealed record ContratoVista(string Origen, DateTimeOffset? ProbadoEn, JsonNode? Contenido)
+{
+    public static ContratoVista De(ServicioCatalogo s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        // Servicios anteriores a la columna: se arma como teórico al leer.
+        var json = s.Contrato ?? GeneradorContrato.Teorico(s.Codigo, s.Parametros, s.Mapeo);
+        var origen = s.Contrato is null ? OrigenContrato.Teorico : s.ContratoOrigen ?? OrigenContrato.Teorico;
+        return new ContratoVista(origen == OrigenContrato.Probado ? "probado" : "teorico",
+            origen == OrigenContrato.Probado ? s.ContratoProbadoEn : null, JsonNode.Parse(json));
+    }
+}

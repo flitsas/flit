@@ -104,6 +104,8 @@ public sealed partial class ServicioCatalogo
         Mapeo = conexion.Mapeo;
         ActualizadoEn = ahora;
         ActualizadoPor = editadoPor.Trim();
+        // El mapeo o los parámetros pueden haber cambiado: el contrato se regenera como teórico (HU #15196).
+        RegistrarContrato(GeneradorContrato.Teorico(Codigo, Parametros, Mapeo), OrigenContrato.Teorico, ahora);
     }
 
     /// <summary>
@@ -148,7 +150,7 @@ public sealed partial class ServicioCatalogo
         var lista = parametros ?? [];
         var conexion = NormalizarConexion(url, metodo, lista, mapeo ?? []);
 
-        return new ServicioCatalogo
+        var servicio = new ServicioCatalogo
         {
             Id = Guid.CreateVersion7(),
             Codigo = cod,
@@ -163,5 +165,7 @@ public sealed partial class ServicioCatalogo
             CreadoEn = ahora,
             CreadoPor = creadoPor.Trim(),
         };
+        servicio.RegistrarContrato(GeneradorContrato.Teorico(servicio.Codigo, servicio.Parametros, servicio.Mapeo), OrigenContrato.Teorico, ahora);
+        return servicio;
     }
 }

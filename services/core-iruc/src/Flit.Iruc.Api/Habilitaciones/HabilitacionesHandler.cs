@@ -27,7 +27,7 @@ public sealed class CambiarEstadoSolicitud
 public sealed record HabilitacionVista(
     Guid Id, Guid TenantId, string Cliente, string Servicio, string ServicioNombre, decimal Precio, string Moneda, long CupoTotal,
     long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado,
-    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta);
+    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta, ContratoVista Contrato);
 
 public sealed record RecargaVista(Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado);
 
@@ -224,6 +224,6 @@ public sealed class HabilitacionesHandler(
             h.PeriodoInicio, h.PeriodoFin, estado is not null && estado.Total >= h.CupoTotal,
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Etiqueta is { Length: > 0 } campo ? campo : "Dato a consultar",
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre ?? "dato",
-            s.Mapeo.Select(m => m.CampoIruc).ToList());
+            s.Mapeo.Select(m => m.CampoIruc).ToList(), ContratoVista.De(s));
     }
 }

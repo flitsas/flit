@@ -17,7 +17,7 @@ public sealed record EdicionServicioSolicitud(
 
 public sealed record ServicioRespuesta(
     Guid Id, string Codigo, string Nombre, string Categoria, string Estado, ProveedorRespuesta Proveedor,
-    string? Url, string Metodo, IReadOnlyList<ParametroServicio> Parametros, IReadOnlyList<CampoMapeo> Mapeo);
+    string? Url, string Metodo, IReadOnlyList<ParametroServicio> Parametros, IReadOnlyList<CampoMapeo> Mapeo, ContratoVista Contrato);
 
 /// <summary>
 /// Administración del catálogo, solo Super Admin (<see cref="PoliticaSuperAdmin"/>). <c>POST /api/v1/iruc/catalogo/servicios</c>
@@ -231,5 +231,5 @@ internal static class CatalogoEndpoints
     internal static ServicioRespuesta Respuesta(ServicioCatalogo s, Proveedor p) =>
         new(s.Id, s.Codigo, s.Nombre, s.Categoria, s.Estado.ToString(),
             new ProveedorRespuesta(p.Id, p.Nombre, p.UrlBase, p.TipoAutenticacion.ToString(), p.CredencialCifrada is { Length: > 0 }),
-            s.Url, s.Metodo ?? "GET", s.Parametros, s.Mapeo);
+            s.Url, s.Metodo ?? "GET", s.Parametros, s.Mapeo, ContratoVista.De(s));
 }
