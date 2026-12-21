@@ -143,6 +143,50 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
         return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado, x.NombreUsuario, x.TenantId, x.NombreCliente))];
     }
 
+    public async Task<(int Total, IReadOnlyList<FilaConsultaPersonalizada> Filas)> BuscarAsync(
+        Guid? tenantId, CriterioConsulta criterio, int saltar, int tomar, CancellationToken ct)
+    {
+        var q = db.Consumos.AsNoTracking();
+        if (tenantId is { } tenant)
+            q = q.Where(c => c.TenantId == tenant);
+        if (criterio.Desde is { } desde)
+            q = q.Where(c => c.OcurridoEn >= desde);
+        if (criterio.HastaExclusivo is { } hasta)
+            q = q.Where(c => c.OcurridoEn < hasta);
+        if (criterio.Servicios.Count > 0)
+        {
+            var codigos = criterio.Servicios.ToArray();
+            q = q.Where(c => db.Servicios.Any(s => s.Id == c.ServicioId && codigos.Contains(s.Codigo)));
+        }
+
+        if (criterio.Resultados.Count > 0)
+        {
+            var resultados = criterio.Resultados.ToArray();
+            q = q.Where(c => resultados.Contains(c.Resultado));
+        }
+
+        if (criterio.Placas.Count > 0)
+        {
+            var placas = criterio.Placas.ToArray();
+            q = q.Where(c => c.Placa != null && placas.Contains(c.Placa));
+        }
+
+        var total = await q.CountAsync(ct).ConfigureAwait(false);
+        if (total <= saltar)
+            return (total, []);
+
+        var unidas =
+            from c in q
+            join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
+            join h in db.Habilitaciones.AsNoTracking() on c.HabilitacionId equals h.Id
+            select new { c.Id, c.OcurridoEn, Servicio = s.Nombre, c.Resultado, c.NombreUsuario, c.Placa, h.NombreCliente };
+        var ordenadas = criterio.PorServicio
+            ? unidas.OrderBy(x => x.Servicio).ThenByDescending(x => x.OcurridoEn).ThenByDescending(x => x.Id)
+            : unidas.OrderByDescending(x => x.OcurridoEn).ThenByDescending(x => x.Id);
+        var filas = await ordenadas.Skip(saltar).Take(tomar).ToListAsync(ct).ConfigureAwait(false);
+        return (total, [.. filas.Select(x => new FilaConsultaPersonalizada(x.Id, x.OcurridoEn, x.Servicio, x.Resultado, x.NombreUsuario, x.Placa, x.NombreCliente))]);
+    }
+
     public async Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct)
     {
         var filas = await (
