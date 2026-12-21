@@ -55,10 +55,10 @@ public sealed class DrFlitAssistantTests
     // ── Épica #14791 (HU #14926 AC4) — fuera de Trámites no hay manual ──────────────────
 
     [Theory]
-    [InlineData("comparendos", "Comparendos")]
-    [InlineData("iruc", "IRUC")]
-    [InlineData("plataforma", "Hub")]
-    public async Task Epica14791_OtroProducto_OrientacionGeneral_SinCatalogoNiCitasNiLlmNiCupo(string product, string name)
+    [InlineData("comparendos")]
+    [InlineData("iruc")]
+    [InlineData("plataforma")]
+    public async Task Epica14791_OtroProducto_OrientacionGeneral_SinCatalogoNiCitasNiLlmNiCupo(string product)
     {
         _counter.GetUsedTodayAsync(TenantA, User, TestContext.Current.CancellationToken).Returns(4);
 
@@ -66,7 +66,8 @@ public sealed class DrFlitAssistantTests
 
         result.Status.Should().Be(DrFlitChatStatus.Ok);
         result.Intent.Should().Be(DrFlitIntent.NoClaro);
-        result.Reply.Should().Be(DrFlitAssistant.GeneralOrientationReply(name));
+        result.Reply.Should().Be(DrFlitAssistant.GeneralOrientationReply);
+        result.Reply.Should().NotContain("Hub").And.NotContain("menú", "el texto es fijo: sin nombre de producto ni menú");
         result.Citations.Should().BeEmpty();
         result.GestionTarget.Should().BeNull();
         result.MessagesUsedToday.Should().Be(4);

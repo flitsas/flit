@@ -35,12 +35,13 @@ public sealed class DrFlitAssistant(
     public const string DegradedReply = "";
 
     /// <summary>
-    /// Épica #14791 (HU #14926 AC4) — respuesta en un producto sin manual: orienta y sugiere registrar un caso desde
-    /// «Soporte» del menú. Sin citas: el manual del motor es el de Trámites y sus rutas no existen en otras apps.
+    /// Épica #14791 (HU #14926 AC4) — respuesta en un producto sin manual: orienta y ofrece registrar un caso (el panel
+    /// muestra el botón del caso con <c>no_claro</c>). Fija y sin nombre de producto: el Hub se ve como «Inicio». Sin
+    /// citas: el manual del motor es el de Trámites y sus rutas no existen en otras apps.
     /// </summary>
-    public static string GeneralOrientationReply(string productName) =>
-        $"Todavía no tengo la guía de {productName} para responderte paso a paso. Si algo no funciona como esperas " +
-        "o necesitas ayuda de una persona, elige «Soporte» en el menú y registra un caso: el equipo te contactará.";
+    public const string GeneralOrientationReply =
+        "Todavía no tengo la guía de esta sección para responderte paso a paso. Si algo no funciona como esperas o " +
+        "necesitas ayuda de una persona, registra un caso de soporte y el equipo te contactará.";
 
     public async Task<DrFlitChatResult> AskAsync(DrFlitChatRequest request, CancellationToken ct)
     {
@@ -53,8 +54,7 @@ public sealed class DrFlitAssistant(
             var usedToday = await counter.GetUsedTodayAsync(request.TenantId, request.UserId, ct).ConfigureAwait(false);
             DrFlitAssistantLog.GeneralOrientation(logger, request.TenantId, request.UserId, request.Product);
             return new DrFlitChatResult(
-                DrFlitChatStatus.Ok, DrFlitIntent.NoClaro,
-                GeneralOrientationReply(SupportCases.DrFlitProductNames.DisplayName(request.Product)), [], usedToday, limit);
+                DrFlitChatStatus.Ok, DrFlitIntent.NoClaro, GeneralOrientationReply, [], usedToday, limit);
         }
 
         var catalog = settings.Enabled ? catalogProvider.GetCatalog() : null;

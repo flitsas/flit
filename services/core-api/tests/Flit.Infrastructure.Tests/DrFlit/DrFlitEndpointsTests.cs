@@ -335,7 +335,7 @@ public sealed class DrFlitEndpointsTests
         status.Should().Be(StatusCodes.Status200OK);
         body.GetProperty("status").GetString().Should().Be("ok");
         body.GetProperty("intent").GetString().Should().Be("no_claro");
-        body.GetProperty("reply").GetString().Should().Contain("Comparendos").And.Contain("Soporte");
+        body.GetProperty("reply").GetString().Should().Be(DrFlitAssistant.GeneralOrientationReply);
         body.GetProperty("citations").GetArrayLength().Should().Be(0);
         _catalog.DidNotReceive().GetCatalog();
         await _model.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default!, TestContext.Current.CancellationToken);
