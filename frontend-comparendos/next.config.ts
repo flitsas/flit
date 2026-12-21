@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { cabecerasDeSeguridad } from "../packages/ui/src/cabeceras";
 
 // Raíz del workspace pnpm. `outputFileTracingRoot` y `turbopack.root` DEBEN ser iguales (Next.js 16).
 const monorepoRoot = path.resolve(__dirname, "..");
@@ -10,6 +11,10 @@ const monorepoRoot = path.resolve(__dirname, "..");
 const nextConfig: NextConfig = {
   transpilePackages: ["@flit/ui", "@flit/brand", "@flit/auth", "@flit/shell"],
   outputFileTracingRoot: monorepoRoot,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: cabecerasDeSeguridad() }];
+  },
   turbopack: {
     root: monorepoRoot,
   },

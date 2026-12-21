@@ -678,6 +678,21 @@ public interface IProcedureInstanceRepository
     Task<AddProcedureInstanceOutcome> AddWithUniqueReferenceAsync(ProcedureInstance instance, CancellationToken ct = default);
 
     /// <summary>
+    /// Igual que <see cref="AddWithUniqueReferenceAsync"/>, pero solo inserta si ningún otro trámite EN PROCESO de la
+    /// compañía tiene el mismo vehículo. La comprobación y el INSERT van en una transacción con un candado por
+    /// vehículo: de dos altas simultáneas, una crea y la otra recibe el id de la que ganó.
+    /// </summary>
+    Task<(AddProcedureInstanceOutcome Outcome, Guid? DuplicateId)> AddIfVehicleFreeAsync(
+        ProcedureInstance instance, VehiculoLlave llave, CancellationToken ct = default);
+
+    /// <summary>
+    /// Guarda los cambios pendientes solo si el vehículo está libre (mismo candado que
+    /// <see cref="AddIfVehicleFreeAsync"/>). Devuelve el id del trámite que lo ocupa, sin guardar nada, o <c>null</c>.
+    /// </summary>
+    Task<Guid?> SaveChangesIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default);
+
+    /// <summary>
     /// Resuelve el <c>FormField.Id</c> de un <paramref name="fieldKey"/> dentro del grafo
     /// steps→sections→fields del <paramref name="procedureTypeId"/>. Null si no existe.
     /// </summary>
@@ -734,6 +749,15 @@ public interface IProcedureInstanceRepository
     /// <c>DbUpdateConcurrencyException</c> vive en el repositorio). <c>true</c> = commit OK.
     /// </summary>
     Task<bool> SaveChangesWithConcurrencyGuardAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="SaveChangesWithConcurrencyGuardAsync"/> con el candado por vehículo de
+    /// <see cref="AddIfVehicleFreeAsync"/>: <c>Ocupado</c> es el trámite que tiene el vehículo y <c>Conflicto</c> indica que
+    /// otro proceso cambió la instancia. En ambos casos no se guarda nada. Con <paramref name="cuentanBorradores"/> en
+    /// <c>false</c> un borrador no ocupa el vehículo.
+    /// </summary>
+    Task<(Guid? Ocupado, bool Conflicto)> SaveChangesWithConcurrencyGuardIfVehicleFreeAsync(
+        Guid tenantId, VehiculoLlave llave, Guid instanceId, bool cuentanBorradores, CancellationToken ct = default);
 
     /// <summary>
     /// HU #12797 (Épica #12760) — ¿<paramref name="ex"/> es un conflicto de concurrencia optimista del

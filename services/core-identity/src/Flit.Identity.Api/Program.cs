@@ -50,6 +50,7 @@ public static class Program
 
         var app = builder.Build();
         app.UseFlitCorrelationId(); // HU #13332: primero, para que todo el pipeline quede dentro de su alcance
+        app.UseFlitErrores(); // los errores no controlados responden sin detalle interno
         UseIdentityPipeline(app);
         return app;
     }

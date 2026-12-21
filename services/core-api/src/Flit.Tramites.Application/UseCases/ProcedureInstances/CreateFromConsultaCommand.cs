@@ -239,8 +239,15 @@ public sealed class CreateProcedureInstanceFromConsultaHandler(
                 Modalidad: request.Modalidad,
                 ProcedureTypeCode: procedureType?.Code,
                 // HU #14318 — alta del gestor (asistente, consulta y carga masiva): canal Trámites, sin OT del canal.
-                Channel: TramiteCanal.Tramites),
+                Channel: TramiteCanal.Tramites,
+                // Mismo identificador con el que entra el tipo: el trámite nace con su vehículo y, si otro usuario lo
+                // ocupó después de la comprobación de arriba, no se crea.
+                Vin: entraPorVin ? vin : null,
+                Plate: entraPorVin ? null : plate),
             ct);
+
+        if (TramiteActivoDuplicado.TryParse(createError, out var ocupadoPor))
+            return (null, InitialProcedureValidationGate.DuplicateActiveProcedure, ocupadoPor, null);
 
         if (createError is not null || summary is null)
             return (null, createError ?? "invalid_request", null, null);
