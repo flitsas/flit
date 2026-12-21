@@ -1,0 +1,196 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Flit.Modules.Security.Domain.Auth;
+
+namespace Flit.Iruc.Api.Habilitaciones;
+
+/// <summary>
+/// Qué datos puede llevar el correo de una consulta: todas las compañías (solo si lo programó o envía un Super Admin sin elegir
+/// una) o exactamente una. Nunca se deduce de la consulta guardada, que no sabe quién es su dueño.
+/// </summary>
+public sealed record AlcanceEnvio(bool Global, Guid? Empresa)
+{
+    /// <summary>El alcance de quien está guardando o enviando, con la misma regla de la consulta personalizada.</summary>
+    public static AlcanceEnvio De(Alcance quien, FiltrosConsulta filtros)
+    {
+        ArgumentNullException.ThrowIfNull(quien);
+        ArgumentNullException.ThrowIfNull(filtros);
+        if (!quien.EsSuperAdmin)
+            return new AlcanceEnvio(false, quien.TenantId ?? throw new InvalidOperationException("El usuario no tiene compañía."));
+        return filtros.TenantId is { } t && t != Guid.Empty ? new AlcanceEnvio(false, t) : new AlcanceEnvio(true, null);
+    }
+
+    public static AlcanceEnvio De(ProgramacionConsulta p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        return new AlcanceEnvio(p.AlcanceGlobal, p.AlcanceTenantId);
+    }
+
+    /// <summary>
+    /// La compañía que se consulta (nula = todas). Un alcance de una compañía ignora lo que diga hoy la consulta guardada; uno
+    /// global sí puede estrecharse si la consulta ahora elige una. Sin compañía y sin ser global no se consulta nada.
+    /// </summary>
+    public Guid? Resolver(FiltrosConsulta filtros)
+    {
+        ArgumentNullException.ThrowIfNull(filtros);
+        if (Global)
+            return filtros.TenantId is { } t && t != Guid.Empty ? t : null;
+        return Empresa is { } e && e != Guid.Empty ? e : throw new InvalidOperationException("El envío no tiene compañía.");
+    }
+}
+
+/// <summary>Variables del correo de una consulta: <c>{{tabla}}</c> (solo en el cuerpo), <c>{{consulta}}</c>, <c>{{fecha}}</c>, <c>{{total}}</c>.</summary>
+public static partial class VariablesConsulta
+{
+    public const string Tabla = "tabla";
+
+    private static readonly string[] Conocidas = [Tabla, "consulta", "fecha", "total"];
+
+    [GeneratedRegex(@"\{\{\s*([^{}]*?)\s*\}\}")]
+    internal static partial Regex Marca();
+
+    public static IReadOnlyList<string> Desconocidas(string? texto) =>
+        [.. Marca().Matches(texto ?? string.Empty).Select(m => m.Groups[1].Value).Where(v => !Conocidas.Contains(v)).Distinct()];
+
+    public static bool UsaTabla(string? texto) => Marca().Matches(texto ?? string.Empty).Any(m => m.Groups[1].Value == Tabla);
+}
+
+/// <summary>El «Texto sugerido»: fijo, por reglas, sin IA.</summary>
+public static class TextoSugerido
+{
+    public const string Asunto = "Reporte IRUC: {{consulta}}";
+    public const string Cuerpo =
+        "Hola,\n\nEste es el resultado de la consulta «{{consulta}}» con corte al {{fecha}} (filas: {{total}}).\n\n{{tabla}}\n\nSaludos.";
+}
+
+public sealed record CorreoDeConsulta(string Asunto, string Html, int Total, int Incluidas);
+
+/// <summary>
+/// Arma el correo de una consulta guardada (HUs #15172 a #15174): la corre con el alcance dado y pone en el cuerpo una tabla con
+/// solo los campos marcados, hasta <see cref="ProgramacionConsulta.TopeFilas"/> filas. Todo valor va codificado para HTML.
+/// </summary>
+public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimeProvider reloj, EmailAssetsConfig? assets = null)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static readonly Dictionary<string, string> Encabezados = new(StringComparer.Ordinal)
+    {
+        [CamposConsulta.Fecha] = "Fecha",
+        [CamposConsulta.Servicio] = "Servicio",
+        [CamposConsulta.Resultado] = "Resultado",
+        [CamposConsulta.QuienConsulto] = "Quién consultó",
+        [CamposConsulta.Placa] = "Placa",
+        [CamposConsulta.Compania] = "Compañía",
+    };
+
+    public async Task<CorreoDeConsulta> ArmarAsync(
+        ConsultaGuardada consulta, AlcanceEnvio alcance, string asunto, string? cuerpo, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(consulta);
+        ArgumentNullException.ThrowIfNull(alcance);
+        ArgumentNullException.ThrowIfNull(asunto);
+        var filtros = JsonSerializer.Deserialize<FiltrosConsulta>(consulta.Filtros, Json) ?? new FiltrosConsulta();
+        var (campos, errorCampos) = ReglasConsulta.Campos(JsonSerializer.Deserialize<List<string>>(consulta.Columnas, Json));
+        var ahora = reloj.GetUtcNow();
+        var (criterio, _, _, _, error) = ReglasConsulta.Criterio(filtros, ahora);
+        if (criterio is null || errorCampos is not null)
+            throw new InvalidOperationException(error ?? errorCampos);
+
+        var (total, filas) = await consumos
+            .BuscarAsync(alcance.Resolver(filtros), criterio, 0, ProgramacionConsulta.TopeFilas, ct).ConfigureAwait(false);
+
+        var valores = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["consulta"] = consulta.Nombre,
+            ["fecha"] = Fecha(ahora),
+            ["total"] = total.ToString(CultureInfo.InvariantCulture),
+        };
+        var asuntoFinal = VariablesConsulta.Marca()
+            .Replace(asunto, m => valores.GetValueOrDefault(m.Groups[1].Value, string.Empty))
+            .Replace('\r', ' ').Replace('\n', ' ').Trim();
+        var html = FlitEmailLayout.Documento(
+            assets?.BaseUrl,
+            FlitEmailLayout.Titulo(consulta.Nombre, antetituloHtml: "IRUC · Servicio de consultas"),
+            Cuerpo(cuerpo, valores, Tabla(campos, filas, total)) + FlitEmailLayout.Parrafo(
+                "Este correo lo envía IRUC, el servicio de consultas de FLIT, porque un usuario pidió este envío. " +
+                "Si no esperabas este mensaje, escribe a soporte.",
+                centrado: false, margen: "16px 0 0"),
+            FlitEmailLayout.PieFlit(assets?.BaseUrl, FlitEmailLayout.SoporteEstandarHtml, politicaPrivacidad: true),
+            asuntoFinal);
+        return new CorreoDeConsulta(asuntoFinal, html, total, filas.Count);
+    }
+
+    /// <summary>El mensaje es texto plano: se codifica por tramos y la tabla entra en la primera marca o, sin marca, al final.</summary>
+    private static string Cuerpo(string? texto, Dictionary<string, string> valores, string tabla)
+    {
+        var html = new StringBuilder();
+        var puesta = false;
+        // Split con grupo de captura: en las posiciones impares queda el nombre de cada variable.
+        var partes = VariablesConsulta.Marca().Split(texto ?? string.Empty);
+        for (var i = 0; i < partes.Length; i++)
+        {
+            if (i % 2 == 0)
+            {
+                html.Append(FlitEmailLayout.Enc(partes[i]).Replace("&#13;", string.Empty, StringComparison.Ordinal)
+                    .Replace("\r", string.Empty, StringComparison.Ordinal).Replace("&#10;", "<br/>", StringComparison.Ordinal)
+                    .Replace("\n", "<br/>", StringComparison.Ordinal));
+            }
+            else if (partes[i] == VariablesConsulta.Tabla)
+            {
+                if (!puesta)
+                    html.Append(tabla);
+                puesta = true;
+            }
+            else
+            {
+                html.Append(FlitEmailLayout.Enc(valores.GetValueOrDefault(partes[i], string.Empty)));
+            }
+        }
+
+        if (!puesta)
+            html.Append(tabla);
+        return html.ToString();
+    }
+
+    private static string Tabla(IReadOnlyList<string> campos, IReadOnlyList<FilaConsultaPersonalizada> filas, int total)
+    {
+        if (filas.Count == 0)
+            return FlitEmailLayout.Parrafo("La consulta no tiene filas.", centrado: false);
+
+        var t = new StringBuilder("<table width=\"100%\" cellpadding=\"4\" cellspacing=\"0\" border=\"0\" style=\"margin:12px 0;font-size:12px;text-align:left\"><tr>");
+        foreach (var campo in campos)
+            t.Append("<th style=\"border-bottom:2px solid #162744;text-align:left\">").Append(FlitEmailLayout.Enc(Encabezados[campo])).Append("</th>");
+        t.Append("</tr>");
+        foreach (var fila in filas)
+        {
+            t.Append("<tr>");
+            foreach (var campo in campos)
+                t.Append("<td style=\"border-bottom:1px solid #e5e7eb\">").Append(FlitEmailLayout.Enc(Valor(fila, campo))).Append("</td>");
+            t.Append("</tr>");
+        }
+
+        t.Append("</table>");
+        if (total > filas.Count)
+        {
+            t.Append(FlitEmailLayout.Parrafo(
+                FlitEmailLayout.Enc($"Se muestran {filas.Count} de {total} filas. Entre a FLIT para ver el resto en Excel."), centrado: false));
+        }
+
+        return t.ToString();
+    }
+
+    private static string Valor(FilaConsultaPersonalizada f, string campo) => campo switch
+    {
+        CamposConsulta.Fecha => Fecha(f.OcurridoEn),
+        CamposConsulta.Servicio => f.ServicioNombre,
+        CamposConsulta.Resultado => f.Resultado.ToString(),
+        CamposConsulta.QuienConsulto => f.NombreUsuario.Length > 0 ? f.NombreUsuario : f.Compania,
+        CamposConsulta.Placa => f.Placa ?? string.Empty,
+        _ => f.Compania,
+    };
+
+    private static string Fecha(DateTimeOffset instante) =>
+        instante.ToOffset(ReglasConsulta.ZonaColombia).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+}

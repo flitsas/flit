@@ -825,6 +825,63 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.EnvioConsulta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClaimHasta")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claim_hasta");
+
+                    b.Property<DateTimeOffset?>("EnviadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enviado_en");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer")
+                        .HasColumnName("estado");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("intentos");
+
+                    b.Property<Guid>("ProgramacionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("programacion_id");
+
+                    b.Property<DateTimeOffset>("ProgramadaPara")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("programada_para");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_envios_consulta");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_envios_consulta_tenant_id");
+
+                    b.HasIndex("Estado", "ClaimHasta")
+                        .HasDatabaseName("ix_envios_consulta_estado_claim_hasta");
+
+                    b.HasIndex("ProgramacionId", "ProgramadaPara")
+                        .IsUnique()
+                        .HasDatabaseName("uq_envios_consulta_programacion_id_programada_para");
+
+                    b.ToTable("envios_consulta", "iruc", t =>
+                        {
+                            t.HasComment("Cola de envíos de una programación: una fila por ejecución, para reintentar sin duplicar correos.");
+
+                            t.HasCheckConstraint("ck_envios_consulta_estado", "estado IN (1, 2, 3, 4)");
+
+                            t.HasCheckConstraint("ck_envios_consulta_intentos", "intentos >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Habilitacion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -973,6 +1030,112 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                     b.ToTable("alert_templates", "iruc", t =>
                         {
                             t.HasCheckConstraint("ck_alert_templates_threshold", "threshold IN (80, 100)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.ProgramacionConsulta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<bool>("AlcanceGlobal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("alcance_global");
+
+                    b.Property<Guid?>("AlcanceTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alcance_tenant_id");
+
+                    b.Property<string>("Asunto")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("asunto");
+
+                    b.Property<string[]>("Cc")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("cc");
+
+                    b.Property<Guid>("ConsultaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consulta_id");
+
+                    b.Property<string>("Cuerpo")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("cuerpo");
+
+                    b.Property<int?>("DiaMes")
+                        .HasColumnType("integer")
+                        .HasColumnName("dia_mes");
+
+                    b.Property<int[]>("DiasSemana")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("dias_semana");
+
+                    b.Property<TimeOnly>("Hora")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("hora");
+
+                    b.Property<string[]>("Para")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("para");
+
+                    b.Property<string>("Periodicidad")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("periodicidad");
+
+                    b.Property<DateTimeOffset?>("ProximaEjecucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proxima_ejecucion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UltimoEnvio")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_envio");
+
+                    b.HasKey("Id")
+                        .HasName("pk_programaciones_consulta");
+
+                    b.HasIndex("ConsultaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_programaciones_consulta_consulta_id");
+
+                    b.HasIndex("ProximaEjecucion")
+                        .HasDatabaseName("ix_programaciones_consulta_proxima_ejecucion")
+                        .HasFilter("activa");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_programaciones_consulta_tenant_id");
+
+                    b.ToTable("programaciones_consulta", "iruc", t =>
+                        {
+                            t.HasComment("Programación del envío por correo de una consulta guardada. Los correos van en columnas propias; no se guarda el cuerpo armado ni las filas.");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_alcance", "alcance_global = (alcance_tenant_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_dia_mes", "dia_mes IS NULL OR dia_mes BETWEEN 1 AND 31");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_mensual", "(periodicidad = 'mensual' AND dia_mes IS NOT NULL) OR (periodicidad <> 'mensual' AND dia_mes IS NULL)");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_para", "cardinality(para) BETWEEN 1 AND 20 AND cardinality(cc) <= 20");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_periodicidad", "periodicidad IN ('diaria','semanal','mensual')");
+
+                            t.HasCheckConstraint("ck_programaciones_consulta_semanal", "(periodicidad = 'semanal' AND cardinality(dias_semana) > 0) OR (periodicidad <> 'semanal' AND cardinality(dias_semana) = 0)");
                         });
                 });
 
@@ -1249,6 +1412,16 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasConstraintName("fk_customer_credentials_providers");
                 });
 
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.EnvioConsulta", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.ProgramacionConsulta", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramacionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_envios_consulta_programaciones_consulta");
+                });
+
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Habilitacion", b =>
                 {
                     b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
@@ -1257,6 +1430,16 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_enablements_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.ProgramacionConsulta", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.ConsultaGuardada", null)
+                        .WithMany()
+                        .HasForeignKey("ConsultaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_programaciones_consulta_consultas_guardadas");
                 });
 
             modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Recarga", b =>

@@ -32,4 +32,12 @@ internal static partial class IrucLog
 
     [LoggerMessage(EventId = 8108, Level = LogLevel.Information, Message = "Econtrato de la habilitación {HabilitacionId} descargado por {Usuario}")]
     public static partial void EcontratoDescargado(ILogger logger, Guid habilitacionId, string usuario);
+    [LoggerMessage(EventId = 8107, Level = LogLevel.Warning, Message = "El envío {EnvioId} no salió (intento {Intentos}, {Causa})")]
+    public static partial void EnvioNoEntregado(ILogger logger, Guid envioId, int intentos, string causa);
+
+    [LoggerMessage(EventId = 8108, Level = LogLevel.Information, Message = "Envío {EnvioId} omitido: sin filas o programación pausada")]
+    public static partial void EnvioOmitido(ILogger logger, Guid envioId);
+
+    [LoggerMessage(EventId = 8109, Level = LogLevel.Error, Message = "Falló un ciclo del despachador de envíos programados ({Causa})")]
+    public static partial void CicloEnviosFallido(ILogger logger, string causa);
 }

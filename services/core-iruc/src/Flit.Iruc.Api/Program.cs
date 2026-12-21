@@ -88,6 +88,15 @@ public static class Program
         builder.Services.AddScoped<ConsultaPersonalizadaHandler>();
         builder.Services.AddScoped<IConsultasGuardadasRepositorio, ConsultasGuardadasRepositorio>();
         builder.Services.AddScoped<MisConsultasHandler>();
+        builder.Services.AddScoped<IProgramacionesRepositorio, ProgramacionesRepositorio>();
+        builder.Services.AddScoped<ArmadorCorreoConsulta>();
+        builder.Services.AddScoped<ProgramacionEnvioHandler>();
+        builder.Services.AddScoped<IColaEnvios, ColaEnvios>();
+        builder.Services.AddScoped<IEmisorConsultas, EmisorConsultasOutbox>();
+        builder.Services.AddScoped<DespachadorEnviosHandler>();
+        builder.Services.AddHostedService<DespachadorEnviosServicio>(); // HU #15173: envíos programados
+        builder.Services.AddSingleton<LimiteEnviarAhora>(); // HU #15174: tope de «Enviar ahora»
+        builder.Services.AddScoped<EnviarAhoraHandler>();
         builder.Services.AddScoped<BackfillPlacas>();
         builder.Services.AddHostedService<BackfillPlacasServicio>(); // HU #15163: apagado salvo Iruc:Backfill:Placas=true
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
@@ -176,6 +185,7 @@ public static class Program
         HabilitacionesEndpoints.Map(app);
         AvisosEndpoints.Map(app);
         ConsultasEndpoints.Map(app);
+        ProgramacionEndpoints.Map(app);
         IntegracionesIrucEndpoints.Map(app);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).

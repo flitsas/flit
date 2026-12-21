@@ -42,6 +42,7 @@ import {
   type RespuestaPersonalizada,
   type Resultado,
 } from "@/lib/reportes/consulta-personalizada";
+import type { ProgramacionRepositorio } from "@/lib/reportes/programacion";
 import { excelDeConsulta, todasLasFilas } from "@/lib/reportes/consulta-personalizada-excel";
 
 const OPCIONES_PERIODO = [
@@ -90,6 +91,7 @@ export interface ConsultaPersonalizadaProps {
   catalogo?: Pick<ConsultaRepositorio, "servicios">;
   empresas?: Pick<HabilitacionesRepositorio, "clientes">;
   guardadas?: MisConsultasRepositorio;
+  envios?: ProgramacionRepositorio;
 }
 
 /**
@@ -110,6 +112,7 @@ function Pantalla({
   catalogo = consultaPorDefecto,
   empresas = habilitacionesPorDefecto,
   guardadas = misConsultasPorDefecto,
+  envios,
 }: ConsultaPersonalizadaProps) {
   const base = useId();
   const [borrador, setBorrador] = useState<FiltrosPantalla>(FILTROS_INICIALES);
@@ -331,6 +334,8 @@ function Pantalla({
           onElegir={setConsultaId}
           onAbrir={abrirGuardada}
           puedeGuardar={!rangoInvalido}
+          superAdmin={superAdmin}
+          envios={envios}
         >
           <SelectorColumnas
             etiqueta="Datos a incluir"
