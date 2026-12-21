@@ -8,7 +8,14 @@
     "*.css"
   ],
   "exports": {
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./assistant": "./src/DrFlitAssistant.tsx",
+    "./visibility": "./src/visibility.ts",
+    "./session-store": "./src/session-store.ts",
+    "./config": "./src/config.ts",
+    "./ports": "./src/ports.ts",
+    "./identity": "./src/identity.ts",
+    "./dr-flit.css": "./src/dr-flit.css"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",
@@ -36,6 +43,7 @@
     "react-dom": "19.2.4",
     "typescript": "^5",
     "vitest": "^4.1.9",
-    "@types/node": "^20"
+    "@types/node": "^20",
+    "@testing-library/user-event": "^14.6.1"
   }
 }
