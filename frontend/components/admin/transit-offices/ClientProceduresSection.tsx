@@ -144,6 +144,8 @@ import { PlacaOtField } from "./PlacaOtField";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+import { PedirDevolverEstadoModal } from "./PedirDevolverEstadoModal";
+import { DecidirDevolucionEstadoModal } from "./DecidirDevolucionEstadoModal";
 
 // Bug #13055 — tamaño inicial; el usuario lo cambia con «Filas por página».
 
@@ -489,6 +491,11 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [decideRevocationDetail, setDecideRevocationDetail] =
     useState<OtActiveRevocationRequestDetail | null>(null);
   const [decideRevocationDetailLoading, setDecideRevocationDetailLoading] = useState(false);
+  // HU #15124 — pedir devolver estado (organismo).
+  const [pedirDevolucionTarget, setPedirDevolucionTarget] = useState<OtClientProcedure | null>(null);
+  // HU #15125 — decidir devolución de estado (super admin).
+  const [decidirDevolucionTarget, setDecidirDevolucionTarget] = useState<OtClientProcedure | null>(null);
+
   // HU #12167 — corregir la placa dentro de la ventana de 1 hora.
   const [updatePlateTarget, setUpdatePlateTarget] = useState<OtClientProcedure | null>(null);
   const [updatePlateInput, setUpdatePlateInput] = useState("");
@@ -2068,6 +2075,12 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           onDecideRevocation={
             !isReadOnly && !superAdmin ? (row) => openDecideRevocation(row) : undefined
           }
+          onPedirDevolucionEstado={
+            !isReadOnly && !superAdmin ? (row) => setPedirDevolucionTarget(row) : undefined
+          }
+          onDecidirDevolucionEstado={
+            superAdmin ? (row) => setDecidirDevolucionTarget(row) : undefined
+          }
           onUpdatePlate={
             !isReadOnly && !superAdmin
               ? (row) => { setUpdatePlateInput(""); setUpdatePlateTarget(row); }
@@ -2686,7 +2699,68 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         onReject={(row) => void openReject(row)}
         onAssignPlate={!isReadOnly && !superAdmin ? openAssignPlate : undefined}
         showApprovalActions={!isReadOnly && !superAdmin}
+        onPedirDevolucionEstado={
+          !isReadOnly && !superAdmin ? (row) => setPedirDevolucionTarget(row) : undefined
+        }
       />
+
+      {/* HU #15124 — pedir devolver estado (organismo de tránsito). */}
+      {pedirDevolucionTarget ? (
+        <PedirDevolverEstadoModal
+          open
+          procedure={pedirDevolucionTarget}
+          scope={scope}
+          onClose={() => setPedirDevolucionTarget(null)}
+          onSuccess={(gestorNombre) => {
+            const targetId = pedirDevolucionTarget.id;
+            show(
+              `La solicitud fue registrada y se notificará al buzón de soporte. La asignación no cambió: sigue ${gestorNombre ?? "el gestor asignado"}.`,
+              "success",
+            );
+            setPedirDevolucionTarget(null);
+            fetchOtClientProcedure(targetId, undefined, scope)
+              .then((fresh) => {
+                if (fresh) {
+                  setRows((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
+                  setDetailProcedure((prev) => (prev?.id === fresh.id ? fresh : prev));
+                }
+              })
+              .catch(() => { /* La acción ya se persistió; la bandeja se sincroniza en el próximo ciclo */ });
+          }}
+        />
+      ) : null}
+
+      {/* HU #15125 — decidir devolución de estado (super admin). */}
+      {decidirDevolucionTarget ? (
+        <DecidirDevolucionEstadoModal
+          open
+          procedure={decidirDevolucionTarget}
+          scope={scope}
+          onClose={() => setDecidirDevolucionTarget(null)}
+          onSuccess={(decision) => {
+            const targetId = decidirDevolucionTarget.id;
+            const estadoActual = decidirDevolucionTarget.status;
+            if (decision === "aprobar") {
+              const fraseFur =
+                estadoActual === "aprobado"
+                  ? " El Formulario Único de esta aprobación ya no es el documento vigente."
+                  : "";
+              show(`Devolución aprobada.${fraseFur}`, "success");
+            } else {
+              show("Solicitud de devolución rechazada.", "success");
+            }
+            setDecidirDevolucionTarget(null);
+            fetchOtClientProcedure(targetId, undefined, scope)
+              .then((fresh) => {
+                if (fresh) {
+                  setRows((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
+                  setDetailProcedure((prev) => (prev?.id === fresh.id ? fresh : prev));
+                }
+              })
+              .catch(() => { /* La acción ya se persistió; la bandeja se sincroniza en el próximo ciclo */ });
+          }}
+        />
+      ) : null}
 
       {/* Previsualización inline del consolidado (botón "Ver consolidado" de la tabla) */}
       <DocumentPreviewModal

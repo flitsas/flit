@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
@@ -77,13 +77,16 @@ export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [formulario, setFormulario] = useState<Formulario>(null);
   const [soloAtrasadas, setSoloAtrasadas] = useState(soloParam === "atrasadas");
   const [soloAbiertos, setSoloAbiertos] = useState(soloParam === "abiertos");
+  const [soloParamVisto, setSoloParamVisto] = useState(soloParam);
   const hacer = useAccion(recargar);
   const hoy = hoyISO();
 
-  useEffect(() => {
+  // Ajuste al cambiar `?solo=` sin setState en effect (react-hooks/set-state-in-effect).
+  if (soloParam !== soloParamVisto) {
+    setSoloParamVisto(soloParam);
     setSoloAtrasadas(soloParam === "atrasadas");
     setSoloAbiertos(soloParam === "abiertos");
-  }, [soloParam]);
+  }
 
   const metas: DataTableColumn<MetaPesv>[] = [
     { key: "d", header: "Meta", render: (m) => m.descripcion },

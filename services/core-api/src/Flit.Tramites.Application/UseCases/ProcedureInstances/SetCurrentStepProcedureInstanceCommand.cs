@@ -32,7 +32,8 @@ public sealed class SetCurrentStepProcedureInstanceHandler(IProcedureInstanceRep
         if (string.IsNullOrWhiteSpace(step))
             return (null, StepInvalid);
 
-        var instance = await repo.GetByIdWithDetailsAsync(id, tenantId, ct);
+        // Con el grafo del wizard: las llaves válidas salen de los pasos del tipo y el detalle no los carga.
+        var instance = await repo.GetByIdWithWizardGraphAsync(id, tenantId, ct);
         if (instance is null)
             return (null, NotFound);
 

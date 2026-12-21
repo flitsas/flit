@@ -23,7 +23,7 @@ public static partial class OtPermissionMap
     /// <summary>Firma normalizada (<c>VERBO /ruta</c>, ver <see cref="Signature"/>) → slug.</summary>
     public static IReadOnlyDictionary<string, string> BySignature { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // ot.tramites.manage (46)
+        // ot.tramites.manage (47)
         ["GET /api/v1/admin/ot/client-procedures"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/fields"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/search"] = Tramites,
@@ -40,6 +40,8 @@ public static partial class OtPermissionMap
         ["PATCH /api/v1/admin/ot/client-procedures/{id}/messages/{messageId}"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/approve"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/reject"] = Tramites,
+        // HU #15121: pedir la devolución del estado. Actúa sobre el trámite, igual que aprobar y rechazar.
+        ["POST /api/v1/admin/ot/client-procedures/{id}/devolucion-estado"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/revocation-requests/approve"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/revocation-requests/reject"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/{id}/revocation-requests/active"] = Tramites,

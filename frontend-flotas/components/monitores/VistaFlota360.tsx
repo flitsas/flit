@@ -82,16 +82,6 @@ export function VistaFlota360({
   const [verificando, setVerificando] = useState(false);
 
   useEffect(() => {
-    setDoc(filtroInicial);
-    setPagina(1);
-  }, [filtroInicial]);
-
-  useEffect(() => {
-    setMes(mesInicial);
-    setPagina(1);
-  }, [mesInicial]);
-
-  useEffect(() => {
     const t = setTimeout(() => {
       setBusqueda(q);
       setPagina(1);

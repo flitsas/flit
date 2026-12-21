@@ -17,17 +17,12 @@ import { VistaMonitorMultas } from "./VistaMonitorMultas";
 export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const vistaUrl = normalizarVista(searchParams?.get("vista"));
-  const [vista, setVista] = useState<VistaMonitor>(vistaUrl);
+  const vista = normalizarVista(searchParams?.get("vista"));
   const [filtroDoc, setFiltroDoc] = useState<FiltroDocumentos>("");
   const [filtroMes, setFiltroMes] = useState<string>("");
   const [datos, setDatos] = useState<Monitores | null>(null);
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
-
-  useEffect(() => {
-    setVista(vistaUrl);
-  }, [vistaUrl]);
 
   useEffect(() => {
     const control = new AbortController();
@@ -46,7 +41,6 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
 
   const cambiarVista = useCallback(
     (nueva: VistaMonitor, doc?: string) => {
-      setVista(nueva);
       if (doc !== undefined) setFiltroDoc(doc as FiltroDocumentos);
       if (nueva !== "flota360") setFiltroMes("");
       const qs = new URLSearchParams(searchParams?.toString() ?? "");
@@ -111,6 +105,7 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
           )}
           {vista === "flota360" && (
             <VistaFlota360
+              key={`${filtroDoc}|${filtroMes}`}
               puedeGestionar={puedeGestionar}
               monitores={datos}
               filtroInicial={filtroDoc}

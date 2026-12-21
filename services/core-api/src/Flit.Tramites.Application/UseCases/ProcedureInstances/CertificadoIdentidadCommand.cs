@@ -126,11 +126,12 @@ public sealed class DescargarCertificadoIdentidadHandler(
         if (instance is null)
             return false;
 
-        // HU #13824 — un trámite fuera de borrador conserva su certificado aunque la identidad se haya vencido a mano.
-        var salidaDeBorrador = bio.ExpiredManuallyAt is null
-            ? null
-            : await IdentityApprovalResolver.SalidaDeBorradorAsync(repo, instance, ct);
-        if (!BiometricRules.EsAprobadaVigenteParaTramite(bio, instance.Status, DateTimeOffset.UtcNow, salidaDeBorrador))
+        // Un trámite fuera de borrador conserva su certificado aunque la identidad haya vencido (por tiempo o a mano).
+        var now = DateTimeOffset.UtcNow;
+        var hitos = BiometricRules.EsAprobadaVigente(bio, now)
+            ? default
+            : await IdentityApprovalResolver.HitosAsync(repo, instance, ct);
+        if (!BiometricRules.EsAprobadaVigenteParaTramite(bio, instance.Status, now, hitos.Salida, hitos.Aprobacion))
             return false;
 
         return instance.Actors.Any(a =>

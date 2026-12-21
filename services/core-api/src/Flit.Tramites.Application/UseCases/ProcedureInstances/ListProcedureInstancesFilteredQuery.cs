@@ -304,15 +304,17 @@ public sealed class ListProcedureInstancesFilteredHandler(
         IReadOnlySet<string> identidadKeys = await repo.ListVigenteApprovedIdentityKeysAsync(
             instances.Select(i => i.TenantId).Distinct().ToList(), now, ct) ?? new HashSet<string>();
 
-        // HU #13824 — identidades vencidas a mano por un Super Admin que los trámites fuera de borrador siguen honrando
-        // (una consulta en lote sobre el índice parcial de las filas vencidas a mano).
-        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys = await repo.ListProtegidasPorVencimientoManualKeysAsync(
-            instances.Select(i => i.TenantId).Distinct().ToList(), now, ct) ?? ListProcedureInstancesHandler.EmptyProtegidas;
+        // Identidades ya vencidas (a mano, HU #13824, o por tiempo) que los trámites fuera de borrador siguen honrando
+        // (consultas en lote; la de vencidas por tiempo se acota a las personas de esta página).
+        IReadOnlyDictionary<string, IReadOnlyList<IdentidadVencidaManual>> protegidasKeys = await IdentityApprovalResolver.ListarProtegidasAsync(
+            repo, instances, instances.Select(i => i.TenantId).Distinct().ToList(), now, ct);
 
-        // Salida de borrador (en lote, sin N+1) de los tramites a los que importa: una identidad vencida a mano solo
-        // vale para quien salio de borrador ANTES del vencimiento (BiometricRules.ConservaFirmaTrasVencimientoManual).
+        // Salida de borrador (en lote, sin N+1) de los tramites a los que importa: una identidad ya vencida solo
+        // vale para quien salio de borrador ANTES del vencimiento (BiometricRules.EsAprobadaVigenteParaTramite).
         var salidas = await ListProcedureInstancesHandler
-            .ResolverSalidasDeBorradorAsync(repo, instances, protegidasKeys, ct).ConfigureAwait(false);
+            .ResolverSalidasDeBorradorAsync(repo, instances, protegidasKeys, now, ct).ConfigureAwait(false);
+        var aprobaciones = await ListProcedureInstancesHandler.ResolverAprobacionesAsync(repo, instances, now, protegidasKeys, ct)
+            .ConfigureAwait(false);
 
         var hoy = DateOnly.FromDateTime(now.ToOffset(ColombiaTime.Offset).DateTime);
         IReadOnlyDictionary<string, bool> firmaBaul = await repo.ListFirmaBaulVigenciaKeysAsync(
@@ -348,7 +350,8 @@ public sealed class ListProcedureInstancesFilteredHandler(
                 return ListProcedureInstancesHandler.ToSummary(
                     e,
                     IdentityApprovalResolver.ApprovedPartiesFromKeys(
-                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null),
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null,
+                        aprobaciones.TryGetValue(e.Id, out var salidaAprobacion) ? salidaAprobacion : null),
                     nombres.GetValueOrDefault(e.TenantId),
                     gestores.GetValueOrDefault(e.GestorEfectivoUserId),
                     baulDeE,
@@ -358,7 +361,8 @@ public sealed class ListProcedureInstancesFilteredHandler(
                     // ADR-0053 — igual que el listado sin filtros: sin este set el desplegable de copropietarios
                     // pintaba «Sin firma» aunque la identidad estuviera aprobada (Bug #14603).
                     IdentityApprovalResolver.ApprovedActorsFromKeys(
-                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null),
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null,
+                        aprobaciones.TryGetValue(e.Id, out var salidaActoresAprobacion) ? salidaActoresAprobacion : null),
                     quipuxEstados.GetValueOrDefault(e.Id));
             })
             .ToList();

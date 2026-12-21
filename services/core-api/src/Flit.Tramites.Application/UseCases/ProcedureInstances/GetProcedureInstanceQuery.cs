@@ -247,7 +247,10 @@ public sealed class GetProcedureInstanceHandler(
     IProcedureRevocationRequestRepository? revocationRepo = null,
     IBusinessDayCalculator? businessDayCalculator = null,
     // HU #13664 — Ver por familia: sin el «.read» de la familia del trámite el detalle responde 403.
-    Flit.Tramites.Domain.Integration.IProcedureFamilyPermissionGate? familyPermissions = null)
+    Flit.Tramites.Domain.Integration.IProcedureFamilyPermissionGate? familyPermissions = null,
+    // HU #15125 — las solicitudes ya guardadas no llevaban las observaciones en el evento.
+    // Se leen de la fila para que el historial las muestre. Null en tests que construyen el handler a mano.
+    IProcedureReturnRequestRepository? returnRequests = null)
 {
     /// <summary>Tipos de <see cref="ProcedureInstanceEvent"/> que el dashboard muestra en el tracking
     /// (ver XML doc de <see cref="ProcedureInstanceEventDto"/> sobre por qué solo estos tres).</summary>
@@ -276,6 +279,11 @@ public sealed class GetProcedureInstanceHandler(
         // la validación de identidad de un actor (IdentidadSolicitadaEvento.EventoTipo).
         "identidad_ayuda_solicitada",
         "identidad_solicitada",
+        // HU #15124 / #15125 — pedido del organismo y decisión del super admin. Sin esto el historial
+        // solo muestra el paso de estado y se pierde quién pidió y qué se decidió.
+        "solicitud_operaciones_creada",
+        "solicitud_superadmin_aprobada",
+        "solicitud_superadmin_rechazada",
     };
 
     public async Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleAsync(
@@ -292,8 +300,16 @@ public sealed class GetProcedureInstanceHandler(
         var revocationEligibility = await BuildRevocationEligibilityAsync(instance, tenantId, ct).ConfigureAwait(false);
         var activeRevocationRequest = await BuildActiveRevocationRequestAsync(instance, tenantId, ct).ConfigureAwait(false);
         var lastRevocationDecision = await BuildLastRevocationDecisionAsync(instance, tenantId, ct).ConfigureAwait(false);
+        string? notasDevolucion = null;
+        if (returnRequests is not null
+            && instance.Events.Any(e => e.Tipo == "solicitud_operaciones_creada"))
+        {
+            var pedido = await returnRequests.FindByProcedureInstanceIdAsync(instance.Id, ct).ConfigureAwait(false);
+            notasDevolucion = pedido?.RequesterObservations;
+        }
         return (await BuildDetailAsync(
-            repo, instance, ct, revocationEligibility, activeRevocationRequest, lastRevocationDecision).ConfigureAwait(false), null);
+            repo, instance, ct, revocationEligibility, activeRevocationRequest, lastRevocationDecision,
+            notasDevolucion).ConfigureAwait(false), null);
     }
 
     /// <summary>
@@ -402,9 +418,11 @@ public sealed class GetProcedureInstanceHandler(
         // solo HandleAsync la calcula; la vista de red la recibe null.
         ProcedureInstanceActiveRevocationRequestDto? activeRevocationRequest = null,
         // Feature #12565 — misma excepción deliberada que los dos campos de arriba.
-        ProcedureInstanceRevocationDecisionDto? lastRevocationDecision = null)
+        ProcedureInstanceRevocationDecisionDto? lastRevocationDecision = null,
+        // HU #15125 — observaciones del organismo cuando el evento de la solicitud no las trae.
+        string? notasSolicitudDevolucion = null)
     {
-        var events = await BuildEventsAsync(repo, instance.Events, ct).ConfigureAwait(false);
+        var events = await BuildEventsAsync(repo, instance.Events, ct, notasSolicitudDevolucion).ConfigureAwait(false);
         var actorInfo = await BuildStatusHistoryActorInfoAsync(repo, instance.StatusHistory, ct).ConfigureAwait(false);
         // HU #12791 — el grafo del detalle no carga adjuntos: UNA lectura lean de los consolidados.
         var sources = await repo.GetConsolidadoSourcesAsync(instance.Id, instance.TenantId, ct).ConfigureAwait(false);
@@ -467,7 +485,10 @@ public sealed class GetProcedureInstanceHandler(
     /// .GetUserDisplayNamesAsync"/>) en vez de una consulta por evento.
     /// </summary>
     internal static async Task<IReadOnlyList<ProcedureInstanceEventDto>> BuildEventsAsync(
-        IProcedureInstanceRepository repo, IEnumerable<ProcedureInstanceEvent> events, CancellationToken ct)
+        IProcedureInstanceRepository repo,
+        IEnumerable<ProcedureInstanceEvent> events,
+        CancellationToken ct,
+        string? notasSolicitudDevolucion = null)
     {
         var relevant = events
             .Where(e => RelevantEventTypes.Contains(e.Tipo))
@@ -652,6 +673,21 @@ public sealed class GetProcedureInstanceHandler(
                     PartyRole: Str(payload, "party_role"),
                     RequestedByRole: Str(payload, "user_role"),
                     RequestedByCompany: Str(payload, "user_company") ?? createdByCompania);
+            }
+
+            if (e.Tipo is "solicitud_operaciones_creada" or "solicitud_superadmin_aprobada" or "solicitud_superadmin_rechazada")
+            {
+                static string? Str(JsonElement o, string name) =>
+                    o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var nombre = createdByName ?? Str(payload, "decided_by_name") ?? Str(payload, "requested_by_name");
+                var notas = Str(payload, "observaciones") ?? Str(payload, "observations");
+                if (e.Tipo == "solicitud_operaciones_creada" && string.IsNullOrWhiteSpace(notas))
+                    notas = string.IsNullOrWhiteSpace(notasSolicitudDevolucion) ? null : notasSolicitudDevolucion.Trim();
+                return new ProcedureInstanceEventDto(
+                    e.Tipo, e.CreatedAt, nombre,
+                    CreatedByCompania: createdByCompania,
+                    EstadoAlMomento: Str(payload, "origin_state"),
+                    Observacion: notas);
             }
 
             // reenvio_validacion_admin

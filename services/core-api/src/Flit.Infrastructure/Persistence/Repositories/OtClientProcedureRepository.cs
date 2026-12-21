@@ -192,6 +192,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                     .OrderByDescending(r => r.AttemptNumber)
                                     .Select(r => r.Status)
                                     .FirstOrDefault(),
+                                DevolucionEstadoStatus = _context.ProcedureReturnRequests
+                                    .Where(r => r.ProcedureInstanceId == p.Id)
+                                    .Select(r => r.Status)
+                                    .FirstOrDefault(),
                                 // HU #14945 — motivo del rechazo en la MISMA consulta (subconsulta correlacionada,
                                 // sin N+1): última fila del historial a 'rechazado', solo si el estado actual lo es.
                                 MotivoRechazo = p.Status == TramiteEstado.Rechazado
@@ -1692,6 +1696,13 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 // Feature #12565 — intento de revocatoria MÁS RECIENTE (cualquier estado): a lo sumo uno
                 // puede estar activo (índice único parcial), así que el más reciente por intento es
                 // siempre o el activo o el último decidido — nunca uno viejo que ya no importa.
+                var devolucionEstadoStatus = await _context.ProcedureReturnRequests
+                    .AsNoTracking()
+                    .Where(r => r.ProcedureInstanceId == mapped.Id)
+                    .Select(r => r.Status)
+                    .FirstOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
                 var revocation = await _context.ProcedureRevocationRequests
                     .AsNoTracking()
                     .Where(r => r.ProcedureInstanceId == mapped.Id)
@@ -1769,6 +1780,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     Comercial = comercial,
                     Prenda = prenda,
                     RevocationRequestStatus = revocationActive ? revocation!.Status : null,
+                    DevolucionEstadoStatus = devolucionEstadoStatus,
                     RevocationDecisionStatus = revocationDecided ? revocation!.Status : null,
                     RevocationDecisionAt = revocationDecided ? revocation!.DecidedAt : null,
                     RevocationRequestReason = revocationDecided ? revocation!.Reason : null,
@@ -1853,6 +1865,26 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     }
 
     /// <summary>
+    /// Las solicitudes guardadas antes de llevar las observaciones en el evento las leen de la fila.
+    /// </summary>
+    private static async Task CompletarNotasDeLaSolicitudAsync(
+        FlitDbContext db,
+        Guid procedureInstanceId,
+        List<StatusHistoryModificacionLectura.Fila> projected,
+        CancellationToken ct)
+    {
+        if (!projected.Exists(p => p.Tipo == "solicitud_operaciones_creada" && string.IsNullOrWhiteSpace(p.Nuevo)))
+            return;
+
+        var notas = await db.ProcedureReturnRequests.AsNoTracking()
+            .Where(r => r.ProcedureInstanceId == procedureInstanceId)
+            .Select(r => r.RequesterObservations)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        StatusHistoryModificacionLectura.CompletarObservacionesSolicitud(projected, notas);
+    }
+
+    /// <summary>
     /// HU #14173 — lee los eventos <c>dato_modificado</c> del trámite y resuelve nombre y
     /// compañía del actor en batch. No filtra por estado: incluye filas escritas en borrador.
     /// Llama a <see cref="LoadUserDisplayNamesAsync"/> y <see cref="LoadUserCompaniasAsync"/>
@@ -1894,6 +1926,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila))
                 projected.Add(fila);
         }
+
+        await CompletarNotasDeLaSolicitudAsync(_context, procedureInstanceId, projected, ct).ConfigureAwait(false);
 
         var deduped = StatusHistoryModificacionLectura.Dedup(projected);
 
