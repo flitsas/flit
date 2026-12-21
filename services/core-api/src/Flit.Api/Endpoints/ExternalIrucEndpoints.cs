@@ -30,7 +30,9 @@ public static class ExternalIrucEndpoints
         app.MapPost($"{ExternalClientAuthorization.RoutePrefix}/iruc/consultas/{{servicio}}", ConsultarAsync)
             .RequireAuthorization(ExternalClientAuthorization.IrucConsultasPolicy)
             .WithTags("External")
-            .WithName(EndpointName);
+            .WithName(EndpointName)
+            // El contrato del servicio anuncia «pase_vencido» para el 401 (HU #15205).
+            .WithMetadata(new ExternalUnauthorizedCode("pase_vencido"));
 
         return app;
     }
