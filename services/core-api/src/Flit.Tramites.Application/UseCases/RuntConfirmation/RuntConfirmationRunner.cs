@@ -268,7 +268,7 @@ public sealed class RuntConfirmationRunner(
     /// ambas devolvieron algo (un «no encontrado» sintetizado por FLIT es igual para las dos por
     /// construcción y no dice nada del proveedor).
     /// </summary>
-    internal static bool ProviderCollapsed(QueryPlan plan, RuntRawQueryResult primary, RuntRawQueryResult seller) =>
+    public static bool ProviderCollapsed(QueryPlan plan, RuntRawQueryResult primary, RuntRawQueryResult seller) =>
         plan.Primary?.Document is { } a && plan.Seller?.Document is { } b
         && !string.Equals(a.Number, b.Number, StringComparison.Ordinal)
         && primary.Outcome == RuntRawOutcome.Found && seller.Outcome == RuntRawOutcome.Found
@@ -343,7 +343,7 @@ public sealed class RuntConfirmationRunner(
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 
     /// <summary>Cómo se consulta cada familia (AC3). Sin los datos necesarios, el trámite es No verificable y sale del universo.</summary>
-    internal sealed record QueryPlan(string Kind, RuntRawQuery? Primary, RuntRawQuery? Seller, string? Unverifiable)
+    public sealed record QueryPlan(string Kind, RuntRawQuery? Primary, RuntRawQuery? Seller, string? Unverifiable)
     {
         public static QueryPlan For(RuntConfirmationCandidate c)
         {

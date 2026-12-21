@@ -7,6 +7,10 @@
  * Carga el detalle de la solicitud (observaciones del organismo, quién la pidió),
  * muestra una advertencia contextual según el estado del trámite y permite
  * aprobar o rechazar con observaciones obligatorias.
+ *
+ * Al aprobar, el backend vuelve a consultar el RUNT:
+ *  - Ya confirmado (409) → no se puede aprobar; solo queda rechazar.
+ *  - Fallo de la consulta (503) → se puede reintentar.
  */
 import { useEffect, useId, useState } from "react";
 import { Modal } from "@/components/atom/Modal";
@@ -18,6 +22,7 @@ import {
 } from "@/lib/api/admin-ot";
 import type { DevolucionEstadoDetalle } from "@/lib/api/types-ot";
 import type { OtClientProcedure } from "@/lib/api/types-ot";
+import { ApiError } from "@/lib/api/types";
 import { formatFechaHora } from "@/lib/format/date";
 
 const FIELD_LABEL_CLS = "block text-xs font-semibold text-foreground";
@@ -35,6 +40,30 @@ export interface DecidirDevolucionEstadoModalProps {
   onSuccess: (decision: "aprobar" | "rechazar", nuevoEstado: string | null) => void;
 }
 
+const MENSAJE_DECISION_FALLIDA = "No se pudo registrar la decisión. Inténtalo de nuevo.";
+
+/**
+ * Clasifica el error de la decisión. Los errores de negocio (404/409/422) y el fallo de la consulta
+ * RUNT (503) muestran el `detail` del servidor; el resto, un texto genérico.
+ */
+function leerErrorDecision(err: unknown): {
+  mensaje: string;
+  runtConfirmado: boolean;
+  reintentable: boolean;
+} {
+  const api = err instanceof ApiError ? err : null;
+  const body = (api?.body ?? null) as { title?: unknown; detail?: unknown } | null;
+  const runtConfirmado = api?.status === 409 && body?.title === "runt_ya_confirmado_en_decision";
+  const reintentable = api?.status === 503 && body?.title === "consulta_runt_fallida_en_decision";
+  const conDetalle = reintentable || [404, 409, 422].includes(api?.status ?? 0);
+  const detail = typeof body?.detail === "string" ? body.detail.trim() : "";
+  return {
+    mensaje: conDetalle && detail ? detail : MENSAJE_DECISION_FALLIDA,
+    runtConfirmado,
+    reintentable,
+  };
+}
+
 export function DecidirDevolucionEstadoModal({
   open,
   onClose,
@@ -49,6 +78,9 @@ export function DecidirDevolucionEstadoModal({
   const [observaciones, setObservaciones] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [errorReintentable, setErrorReintentable] = useState(false);
+  /** true = el RUNT ya confirmó el trámite: aprobar no tiene reintento. */
+  const [runtConfirmado, setRuntConfirmado] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const textareaId = useId();
@@ -67,6 +99,8 @@ export function DecidirDevolucionEstadoModal({
     setDetalle(null);
     setObservaciones("");
     setSubmitError(null);
+    setErrorReintentable(false);
+    setRuntConfirmado(false);
 
     fetchDevolucionEstadoDetalle(procedure.id, scope, procedure.clientTenantId)
       .then((d) => {
@@ -94,6 +128,7 @@ export function DecidirDevolucionEstadoModal({
     }
     setBusy(true);
     setSubmitError(null);
+    setErrorReintentable(false);
     try {
       const res = await decidirDevolucionEstado(
         procedure.id,
@@ -105,11 +140,10 @@ export function DecidirDevolucionEstadoModal({
       onSuccess(decision, res.nuevoEstado ?? null);
       onClose();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "No se pudo registrar la decisión. Inténtalo de nuevo.";
-      setSubmitError(msg);
+      const { mensaje, runtConfirmado: confirmado, reintentable } = leerErrorDecision(err);
+      setSubmitError(mensaje);
+      setErrorReintentable(reintentable);
+      if (confirmado) setRuntConfirmado(true);
     } finally {
       setBusy(false);
     }
@@ -216,7 +250,9 @@ export function DecidirDevolucionEstadoModal({
               style={FIELD_BORDER}
             />
 
-            {submitError ? <InlineAlert tone="error">{submitError}</InlineAlert> : null}
+            {submitError ? (
+              <InlineAlert tone={errorReintentable ? "warning" : "error"}>{submitError}</InlineAlert>
+            ) : null}
 
             <div className="flex gap-3 pt-1">
               <button
@@ -237,15 +273,17 @@ export function DecidirDevolucionEstadoModal({
               >
                 {busy ? "Registrando…" : "Rechazar devolución"}
               </button>
-              <button
-                type="button"
-                onClick={() => void decidir("aprobar")}
-                disabled={busy}
-                className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
-                style={{ background: "var(--color-flit-brand)" }}
-              >
-                {busy ? "Registrando…" : "Aprobar devolución"}
-              </button>
+              {!runtConfirmado ? (
+                <button
+                  type="button"
+                  onClick={() => void decidir("aprobar")}
+                  disabled={busy}
+                  className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+                  style={{ background: "var(--color-flit-brand)" }}
+                >
+                  {busy ? "Registrando…" : "Aprobar devolución"}
+                </button>
+              ) : null}
             </div>
           </>
         ) : null}

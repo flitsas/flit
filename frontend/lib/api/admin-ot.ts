@@ -402,7 +402,8 @@ export function fetchOtRevocationRequests(
 
 /**
  * HU #15124 — el organismo (ot_admin) solicita devolver el estado del trámite.
- * El backend comprueba el RUNT en el momento del envío.
+ * El backend comprueba el RUNT en el momento del envío y resuelve el tenant del trámite a partir del
+ * grant del organismo (por eso no viaja `X-Tenant-Id`, igual que aprobar/rechazar).
  * Errores esperados:
  *  - 409 `RUNT_ALREADY_REGISTERED` → trámite ya confirmado en el RUNT (bloqueante, no reintentar).
  *  - 503 / red → fallo técnico del RUNT (no es un rechazo; se puede reintentar).
@@ -411,15 +412,13 @@ export function pedirDevolucionEstado(
   procedureId: string,
   observaciones: string,
   scope?: OtApiScope,
-  tenantId?: string,
 ): Promise<DevolucionEstadoResponse> {
   return apiFetch<DevolucionEstadoResponse>(
-    `/api/v1/tramites/instances/${procedureId}/devolucion-estado`,
+    `${base}/client-procedures/${procedureId}/devolucion-estado`,
     {
       method: "POST",
       body: { observaciones },
       query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
-      headers: tenantId ? { "X-Tenant-Id": tenantId } : undefined,
     },
   );
 }

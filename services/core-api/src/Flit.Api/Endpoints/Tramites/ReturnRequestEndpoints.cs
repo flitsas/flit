@@ -12,8 +12,9 @@ namespace Flit.Api.Endpoints.Tramites;
 /// <summary>
 /// Flujo «devolver estado» de un trámite (HU #15121–#15123, Feature "devolver estado"):
 /// <list type="bullet">
-/// <item>POST organismo: solicita la devolución (ruta tenant-scoped).</item>
-/// <item>GET organismo: consulta el estado de la solicitud.</item>
+/// <item>El organismo solicita la devolución en <c>POST /api/v1/admin/ot/client-procedures/{id}/devolucion-estado</c>
+/// (<see cref="AdminOtEndpoints"/>): la empresa dueña del trámite no puede radicarla.</item>
+/// <item>GET: consulta el estado de la solicitud (ruta tenant-scoped).</item>
 /// <item>POST super-admin: decide (aprueba o rechaza).</item>
 /// </list>
 /// </summary>
@@ -25,61 +26,12 @@ internal static class ReturnRequestEndpoints
 
     internal static IEndpointRouteBuilder MapReturnRequestEndpoints(this IEndpointRouteBuilder app)
     {
-        // ── Endpoints del organismo (tenant-scoped) ───────────────────────────────────
+        // ── Consulta tenant-scoped ───────────────────────────────────
         // Bajo /instances para que TenantEnforcementMiddleware (Prefix) cubra la ruta (HU #12320 AC3).
         var orgGroup = app
             .MapGroup("/api/v1/tramites/instances")
             .WithTags("Trámites · Devolución de estado")
             .RequireAuthorization();
-
-        // POST /api/v1/tramites/instances/{id}/devolucion-estado
-        // El parámetro debe llamarse «id» (convención FamilyRead / Tenant middleware).
-        orgGroup.MapPost("/{id:guid}/devolucion-estado", async (
-            Guid id,
-            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
-            ReturnRequestBody? body,
-            HttpContext http,
-            SubmitReturnRequestHandler handler,
-            CancellationToken ct) =>
-        {
-            if (tenantId is null || tenantId == Guid.Empty)
-                return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id.");
-
-            var userId = ResolveUserId(http.User);
-            var userName = ResolveName(http.User);
-
-            var (result, error, errorDetail) = await handler.HandleAsync(new SubmitReturnRequestCommand(
-                id,
-                tenantId.Value,
-                body?.Observaciones,
-                userId,
-                userName), ct);
-
-            return error switch
-            {
-                null => Results.Created(
-                    $"/api/v1/tramites/instances/{id}/devolucion-estado",
-                    result),
-                TramiteEstadoErrores.NoEncontrado => Results.Problem(
-                    statusCode: 404, title: "Not Found", detail: "Trámite no encontrado."),
-                SubmitReturnRequestHandler.RuntYaConfirmado => Results.Problem(
-                    statusCode: 409, title: error, detail: errorDetail),
-                SubmitReturnRequestHandler.SolicitudYaExiste => Results.Problem(
-                    statusCode: 409, title: error, detail: errorDetail),
-                SubmitReturnRequestHandler.ConsultaRuntFallida => Results.Problem(
-                    statusCode: 503, title: error, detail: errorDetail),
-                _ => Results.Problem(statusCode: 422, title: error, detail: errorDetail),
-            };
-        })
-        .WithName("TramiteSubmitReturnRequest")
-        .WithSummary("Solicita la devolución del estado de un trámite Aprobado o Asignado")
-        .Produces(StatusCodes.Status201Created)
-        .Produces(StatusCodes.Status400BadRequest)
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status404NotFound)
-        .Produces(StatusCodes.Status409Conflict)
-        .Produces(StatusCodes.Status422UnprocessableEntity)
-        .Produces(StatusCodes.Status503ServiceUnavailable);
 
         // GET /api/v1/tramites/instances/{id}/devolucion-estado
         orgGroup.MapGet("/{id:guid}/devolucion-estado", async (
@@ -151,6 +103,10 @@ internal static class ReturnRequestEndpoints
                     statusCode: 404, title: error, detail: errorDetail),
                 DecideReturnRequestHandler.SolicitudNoEsPendiente => Results.Problem(
                     statusCode: 409, title: error, detail: errorDetail),
+                DecideReturnRequestHandler.RuntYaConfirmado => Results.Problem(
+                    statusCode: 409, title: error, detail: errorDetail),
+                DecideReturnRequestHandler.ConsultaRuntFallida => Results.Problem(
+                    statusCode: 503, title: error, detail: errorDetail),
                 _ => Results.Problem(statusCode: 422, title: error, detail: errorDetail),
             };
         })
@@ -163,7 +119,8 @@ internal static class ReturnRequestEndpoints
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status409Conflict)
-        .Produces(StatusCodes.Status422UnprocessableEntity);
+        .Produces(StatusCodes.Status422UnprocessableEntity)
+        .Produces(StatusCodes.Status503ServiceUnavailable);
 
         return app;
     }
@@ -181,7 +138,7 @@ internal static class ReturnRequestEndpoints
         ?? "usuario";
 }
 
-/// <summary>Body del POST organismo: observaciones de la solicitud.</summary>
+/// <summary>Body del POST del organismo (grupo OT): observaciones de la solicitud.</summary>
 internal sealed record ReturnRequestBody(string? Observaciones);
 
 /// <summary>Body del POST super admin: decisión y observaciones.</summary>

@@ -48,6 +48,12 @@ public interface IRuntReturnRequestChecker
 }
 
 /// <summary>
+/// Envuelve el trabajo de base de datos en el ámbito (transacción + RLS) del tenant dueño del trámite.
+/// Puede ejecutar <paramref name="work"/> más de una vez (reintentos de la estrategia de ejecución).
+/// </summary>
+public delegate Task ReturnRequestDbScope(Func<Task> work, CancellationToken ct);
+
+/// <summary>
 /// «Pedir la devolución del estado» (HU #15121): el organismo de tránsito envía una solicitud
 /// de devolución del estado de un trámite <c>Aprobado</c> o <c>Asignado</c>.
 ///
@@ -85,20 +91,39 @@ public sealed class SubmitReturnRequestHandler(
             TramiteEstado.Asignado,
         };
 
+    public Task<(SubmitReturnRequestResult? Result, string? Error, string? ErrorDetail)> HandleAsync(
+        SubmitReturnRequestCommand command,
+        CancellationToken ct = default) =>
+        HandleAsync(command, static (work, _) => work(), ct);
+
+    /// <summary>
+    /// Variante con ámbito de base de datos: las lecturas y la escritura van dentro de
+    /// <paramref name="dbScope"/>; la consulta al RUNT (externa y lenta) queda FUERA, para no sostener
+    /// una transacción abierta ni repetirla en un reintento.
+    /// </summary>
     public async Task<(SubmitReturnRequestResult? Result, string? Error, string? ErrorDetail)> HandleAsync(
         SubmitReturnRequestCommand command,
+        ReturnRequestDbScope dbScope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(dbScope);
 
         // AC4 — observaciones obligatorias (fail-fast, sin IO)
         if (string.IsNullOrWhiteSpace(command.RequesterObservations))
             return (null, ObservacionesRequeridas,
                 "Las observaciones son obligatorias. Sin ellas no se envía la solicitud.");
 
-        // Leer el trámite
-        var instance = await instanceRepo.GetByIdAsync(command.ProcedureInstanceId, command.TenantId, ct)
-            .ConfigureAwait(false);
+        // Leer el trámite y la solicitud previa
+        ProcedureInstance? instance = null;
+        ProcedureReturnRequest? existing = null;
+        await dbScope(async () =>
+        {
+            instance = await instanceRepo.GetByIdAsync(command.ProcedureInstanceId, command.TenantId, ct)
+                .ConfigureAwait(false);
+            existing = await returnRepo.FindByProcedureInstanceIdAsync(command.ProcedureInstanceId, ct)
+                .ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
         if (instance is null)
             return (null, TramiteEstadoErrores.NoEncontrado, null);
 
@@ -108,8 +133,6 @@ public sealed class SubmitReturnRequestHandler(
                 $"El botón de devolución solo aplica a trámites en Aprobado o Asignado. El trámite está en '{instance.Status}'.");
 
         // Unicidad — una sola fila por trámite, para siempre (incluye rechazadas)
-        var existing = await returnRepo.FindByProcedureInstanceIdAsync(command.ProcedureInstanceId, ct)
-            .ConfigureAwait(false);
         if (existing is not null)
             return (null, SolicitudYaExiste,
                 "Ya existe una solicitud de devolución para este trámite. No se puede crear otra.");
@@ -179,7 +202,8 @@ public sealed class SubmitReturnRequestHandler(
             SubmitReturnRequestLog.NotifyFailed(logger, request.Id, ex);
         }
 
-        await returnRepo.SaveChangesAsync(ct).ConfigureAwait(false);
+        // Lo anterior solo registra cambios en memoria: un reintento repite el guardado, no las altas.
+        await dbScope(() => returnRepo.SaveChangesAsync(ct), ct).ConfigureAwait(false);
 
         return (new SubmitReturnRequestResult(
             request.Id,
