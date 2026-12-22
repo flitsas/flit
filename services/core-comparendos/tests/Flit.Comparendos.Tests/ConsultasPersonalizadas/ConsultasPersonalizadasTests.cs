@@ -522,13 +522,15 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
 
             // Un ambiente sembrado con una versión anterior (otro nombre y otro rango) queda como dice el código.
             var vieja = await db.ConsultasGuardadas.SingleAsync(q => q.Id == ConsultasFabrica.CaducanPronto, Ct);
-            (vieja.Nombre, vieja.Definicion) = ("Caducan o prescriben en 30 días", "{}");
+            (vieja.Nombre, vieja.Definicion) = ("Caducan o prescriben en 30 días", """{"columnas":["numero","estadoLegal"]}""");
             await db.SaveChangesAsync(Ct);
             db.ChangeTracker.Clear();
             await SiembraConsultasFabrica.SembrarAsync(db, DateTimeOffset.UtcNow, Ct);
             var actual = await db.ConsultasGuardadas.AsNoTracking().SingleAsync(q => q.Id == ConsultasFabrica.CaducanPronto, Ct);
             actual.Nombre.Should().Be("Vence el plazo de gestión en los próximos 30 días");
             actual.Definicion.Should().Contain("proximos_30").And.Contain("limite_gestion");
+            JsonSerializer.Deserialize<JsonElement>(actual.Definicion).GetProperty("columnas").EnumerateArray().Select(c => c.GetString())
+                .Should().Equal(ConsultasFabrica.Todas.Single(q => q.Id == ConsultasFabrica.CaducanPronto).Definicion.Columnas, "las columnas también llegan a lo ya sembrado");
         });
     }
 }

@@ -316,7 +316,11 @@ public sealed class ProgramacionesTests(ApiConAlmacenQueSeVence api) : IClassFix
                     c.FechaImposicion = new DateOnly(2025, 9, 1);
                     (c.FechaLimiteGestion, c.FechaFinDescuento50, c.FechaFinDescuento25) = (new DateOnly(2025, 9, 20), new DateOnly(2025, 9, 20), new DateOnly(2025, 10, 5));
                     (c.FechaCaducidad, c.FechaPrescripcion) = (new DateOnly(2026, 9, 5), new DateOnly(2028, 9, 5));
-                }));
+                }),
+                // El primer día del 25 %: «Fin del descuento» ya no es el del 50 %.
+                Comparendo(empresa, "77001000000000000013", c => (c.TipoIngreso, c.ArchivoEvidenciaId, c.FechaImposicion, c.FechaFinDescuento50) =
+                    (TipoIngreso.Ocr, Guid.NewGuid(), new DateOnly(2025, 8, 2), Hoy.AddDays(-1))),
+                Comparendo(empresa, "77001000000000000014", c => (c.TipoIngreso, c.FechaImposicion) = (TipoIngreso.ManualV1, new DateOnly(2025, 8, 1))));
             await db.SaveChangesAsync(Ct);
         });
         await ProgramadaVencidaAsync(cliente, consulta, "samuel.cardenas@flitsas.com");
@@ -326,9 +330,13 @@ public sealed class ProgramacionesTests(ApiConAlmacenQueSeVence api) : IClassFix
         var filas = await HojaAsync(empresa, "Comparendos");
         filas[0].Should().Equal("No. comparendo", "Placa", "Código de infracción", "Organismo de tránsito", "Fecha de imposición", "Valor total", "Fuente",
             "Ventana de descuento", "Fin del descuento", "Plazo legal", "Etapa en SIMIT", "Estado de gestión", "Estado DP");
-        filas.Skip(1).Select(f => f[0]).Should().Equal(["77001000000000000011", "77001000000000000012"], "sin la condición «activo» el envío trae también los inactivos");
-        filas[1].Should().Contain(["Municipal", "Descuento del 50 % vigente"]).And.NotContain(t => t.Contains("Caducado", StringComparison.Ordinal));
-        filas[2].Should().Contain(["SIMIT", "Sin descuento", "Caducado el 05/09/2026"]);
+        filas.Skip(1).Select(f => f[0]).Should().Equal(["77001000000000000011", "77001000000000000012", "77001000000000000013", "77001000000000000014"], "sin la condición «activo» el envío trae también los inactivos");
+        // Por posición (Fuente, Ventana de descuento, Fin del descuento, Plazo legal): un valor en la columna de al lado no pasa.
+        static string Dia(int anio, int mes, int dia) => new DateTime(anio, mes, dia).ToOADate().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        filas[1].Skip(6).Take(4).Should().Equal("Municipal", "Descuento del 50 % vigente", Dia(2026, 10, 16), "");
+        filas[2].Skip(6).Take(4).Should().Equal("SIMIT", "Sin descuento", "", "Caducado el 05/09/2026");
+        filas[3].Skip(6).Take(4).Should().Equal("OCR", "Descuento del 25 % vigente", Dia(2026, 11, 6), "");
+        filas[4][6].Should().Be("V1");
     }
 
     [Fact]
