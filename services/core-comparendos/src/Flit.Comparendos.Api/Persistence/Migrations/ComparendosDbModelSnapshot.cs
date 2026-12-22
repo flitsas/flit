@@ -1257,6 +1257,12 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<short>("AusenciasConsecutivas")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("ausencias_consecutivas");
+
                     b.Property<DateTimeOffset?>("AusenteDesde")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ausente_desde");
