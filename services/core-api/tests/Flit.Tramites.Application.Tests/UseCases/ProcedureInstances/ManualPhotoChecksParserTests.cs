@@ -54,6 +54,60 @@ public sealed class ManualPhotoChecksParserTests
         r.Face.Should().Be(ManualPhotoCheck.Unknown);
     }
 
+    [Theory]
+    [InlineData("giro_no_detectado")]
+    [InlineData("sin_soporte")]
+    [InlineData("sin_resultado")]
+    public void Epica14777_Vida_acepta_cada_motivo_de_su_lista_cerrada(string motivo)
+    {
+        var r = ManualPhotoChecksParser.Parse($$$"""{"vida":{"estado":"no_verificada","motivo":"{{{motivo}}}"}}""");
+
+        r.Life.State.Should().Be("no_verificada");
+        r.Life.Reason.Should().Be(motivo);
+        r.Face.Should().Be(ManualPhotoCheck.Unknown);
+    }
+
+    [Fact]
+    public void Epica14777_Vida_verificada_se_mapea_y_ignora_el_motivo()
+    {
+        var r = ManualPhotoChecksParser.Parse(
+            """{"rostro":{"estado":"verificada"},"vida":{"estado":"verificada","motivo":"texto libre"}}""");
+
+        r.Life.Should().Be(ManualPhotoCheck.Verified);
+        r.Face.Should().Be(ManualPhotoCheck.Verified);
+    }
+
+    [Theory]
+    [InlineData("""{"vida":{"estado":"no_verificada","motivo":"sin_rostro"}}""")]
+    [InlineData("""{"vida":{"estado":"no_verificada","motivo":"<script>"}}""")]
+    [InlineData("""{"vida":{"estado":"aprobada"}}""")]
+    [InlineData("""{"vida":"verificada"}""")]
+    [InlineData("""{"vida":{"estado":"no_verificada"}}""")]
+    public void Epica14777_Vida_desconocida_o_con_motivo_ajeno_queda_sin_resultado(string raw)
+    {
+        ManualPhotoChecksParser.Parse(raw).Life.Should().Be(ManualPhotoCheck.Unknown);
+    }
+
+    [Theory]
+    [InlineData("""{"rostro":{"estado":"verificada"}}""")]
+    [InlineData(null)]
+    [InlineData("{ no es json")]
+    public void Epica14777_Vida_ausente_queda_no_verificada_sin_resultado(string? raw)
+    {
+        var life = ManualPhotoChecksParser.Parse(raw).Life;
+
+        life.State.Should().Be("no_verificada");
+        life.Reason.Should().Be("sin_resultado");
+    }
+
+    [Fact]
+    public void Epica14777_El_motivo_giro_no_detectado_no_es_valido_en_las_otras_fotos()
+    {
+        var r = ManualPhotoChecksParser.Parse("""{"rostro":{"estado":"no_verificada","motivo":"giro_no_detectado"}}""");
+
+        r.Face.Should().Be(ManualPhotoCheck.Unknown, "el CHECK de face_check_reason no admite ese motivo");
+    }
+
     [Fact]
     public void Verificada_ignora_un_motivo_enviado_por_el_cliente()
     {

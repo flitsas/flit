@@ -1,5 +1,7 @@
 using Flit.Queries.Domain.Tenancy;
+using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
+using Flit.Tramites.Domain.Identity;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.ReadModels;
 using Flit.Tramites.Domain.Repositories;
@@ -201,8 +203,59 @@ public sealed class ListTenantBiometricPersonsHandlerTests
         var (result, error) = await Handler().HandleAsync(tenantId, ct: TestContext.Current.CancellationToken);
 
         error.Should().BeNull();
-        result!.Persons[0].Intentos.Should().Be(2, "1 ronda inicial + 1 reenvío");
-        result.Persons[0].MaxIntentos.Should().Be(3, "máximo global de rondas por defecto");
+        result!.Persons[0].Intentos.Should().Be(2, "intentos del enlace, los mismos de la proyección");
+        result.Persons[0].MaxIntentos.Should().Be(5);
+        result.Persons[0].Rondas.Should().Be(2, "sin el almacén de rondas, 1 ronda inicial + 1 reenvío de esta fila");
+        result.Persons[0].RondasMaximas.Should().Be(3, "tope de fábrica cuando la validación no trae otro");
+    }
+
+    [Fact]
+    public async Task Rondas_son_el_cupo_de_la_persona_aunque_la_fila_lleve_menos_reenvios()
+    {
+        var tenantId = Guid.NewGuid();
+        var store = Substitute.For<IIdentityRoundsStore>();
+        store.GetConfigAsync(Arg.Any<CancellationToken>())
+            .Returns(IdentityRoundsConfig.Default);
+        store.CountRoundsForPersonAsync(tenantId, "CC", "444", Arg.Any<CancellationToken>())
+            .Returns(4);
+
+        _repo.ListBiometricValidationsGroupedByPersonAsync(
+                OnlyTenant(tenantId), 0, 20, Arg.Any<BiometricPersonGroupFilter?>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns((
+                (IReadOnlyList<BiometricPersonGroupProjection>)
+                [
+                    new BiometricPersonGroupProjection
+                    {
+                        TenantId = tenantId,
+                        LatestValidationId = Guid.NewGuid(),
+                        DocumentType = "CC",
+                        DocumentNumber = "444",
+                        DocumentTypeNorm = "CC",
+                        DocumentNumberNorm = "444",
+                        Name = "Carla",
+                        Status = BiometricEstados.Rechazado,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+                        Email = "c@b.co",
+                        Provider = BiometricProviders.Kyverum,
+                        ValidationCount = 6,
+                        ResendCount = 1,
+                        Attempts = 3,
+                        MaxAttempts = 3,
+                        RondasMaximasAplicables = 5,
+                    },
+                ],
+                1));
+        _repo.ListBiometricValidationsForPersonAlertScanAsync(
+                tenantId, Arg.Any<IReadOnlyCollection<(string, string)>>(), 30, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+
+        var (result, error) = await new ListTenantBiometricPersonsHandler(_repo, _outbox, store)
+            .HandleAsync(tenantId, ct: TestContext.Current.CancellationToken);
+
+        error.Should().BeNull();
+        result!.Persons[0].Rondas.Should().Be(4, "el cupo junta las validaciones no aprobadas de la persona");
+        result.Persons[0].RondasMaximas.Should().Be(5, "se muestra el tope congelado en la validación, no el configurador de hoy");
     }
 
     /// <summary>
@@ -270,11 +323,11 @@ public sealed class ListTenantBiometricPersonsHandlerTests
         var (result, error) = await Handler().HandleAsync(tenantId, ct: TestContext.Current.CancellationToken);
 
         error.Should().BeNull();
-        // La lista cuenta RONDAS (1 + reenvíos); el detalle sigue mostrando los intentos del enlace.
-        result!.Persons[0].Intentos.Should().Be(1 + validation.ResendCount);
-        result.Persons[0].MaxIntentos.Should().Be(3);
-        detalleIntentos.Should().Be(3);
-        detalleMaxIntentos.Should().Be(5);
+        // Bug #14720 — la lista y el detalle leen los mismos intentos del enlace. Las rondas van aparte.
+        result!.Persons[0].Intentos.Should().Be(detalleIntentos);
+        result.Persons[0].MaxIntentos.Should().Be(detalleMaxIntentos);
+        result.Persons[0].Rondas.Should().Be(1 + validation.ResendCount);
+        result.Persons[0].RondasMaximas.Should().Be(3);
     }
     /// <summary>
     /// Búsqueda por número de radicado en la grilla agrupada: el término llega al repositorio recortado y en

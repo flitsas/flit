@@ -45,6 +45,7 @@ import {
 import { ColumnSelector } from '@/components/atom/ColumnSelector';
 import { SearchableSelect } from '@/components/atom/SearchableSelect';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
+import { ColumnResizeHandle, useColumnWidths, type ColumnWidthsState } from '@/components/atom/ColumnResizeHandle';
 import { useNetworkScope } from '@/hooks/useNetworkScope';
 import { NetworkScopeSelector } from '@/components/operacion/NetworkScopeSelector';
 import { NetworkScopeBadge } from '@/components/operacion/NetworkScopeBadge';
@@ -83,9 +84,18 @@ import { useToast } from '@/components/admin/Toast';
 import { ADMIN_TRAMITE_PERMISSIONS } from '@/lib/tramites/admin-tramite-permissions';
 import { VencerIdentidadModal } from '@/components/operacion/VencerIdentidadModal';
 import { ReenviarValidacionIdentidadModal } from '@/components/operacion/ReenviarValidacionIdentidadModal';
+import {
+  MAX_REENVIOS,
+  estadoAdmiteReenvio,
+  esTerminalRecuperable,
+  modoReenvio,
+  motivoReenvioBloqueado,
+  rondasDeFila,
+} from '@/lib/identity/reenvio-validacion';
 import type {
   BiometricEstado,
   BiometricParte,
+  BiometricValidation,
   BiometricValidationStats,
   EditarPrevalidacionResult,
   IniciarPrevalidacionResult,
@@ -139,8 +149,8 @@ const ESTADO_META: Record<BiometricEstado, { label: string; shortLabel?: string;
   aprobado: { label: 'Aprobado', tone: 'success' },
   rechazado: { label: 'Rechazado', tone: 'danger' },
   expirado: { label: 'Expirado', tone: 'neutral' },
-  pendiente_envio: { label: 'Pendiente de envío', tone: 'info' },
-  error_envio: { label: 'Error de envío', tone: 'danger' },
+  pendiente_envio: { label: 'Pendiente de envío', shortLabel: 'Por enviar', tone: 'info' },
+  error_envio: { label: 'Error de envío', shortLabel: 'Falló el envío', tone: 'danger' },
   ...MANUAL_ESTADO_META,
 };
 
@@ -215,7 +225,9 @@ const IDENTIDAD_COLUMNS = [
   { key: 'persona', label: 'Persona', width: 'minmax(0,1.25fr)' },
   { key: 'documento', label: 'Documento', width: 'minmax(0,1.1fr)' },
   { key: 'correo', label: 'Correo', width: 'minmax(0,1.2fr)' },
-  { key: 'estado', label: 'Estado', width: 'minmax(0,1.6fr)' },
+  // Peso 1.7 + chip compacto (text-xs): con `table-fixed` los estados largos van en una sola línea y caben sin montarse sobre Score.
+  { key: 'estado', label: 'Estado', width: 'minmax(0,1.7fr)' },
+  { key: 'rondas', label: 'Rondas', width: 'minmax(0,0.7fr)' },
   { key: 'score', label: 'Score', width: 'minmax(0,0.6fr)' },
   { key: 'registro', label: 'Registro', width: 'minmax(0,1.1fr)' },
   { key: 'aprobacion', label: 'Aprobación', width: 'minmax(0,1fr)' },
@@ -226,9 +238,12 @@ type IdentidadColumnKey = (typeof IDENTIDAD_COLUMNS)[number]['key'] | 'compania'
 const IDENTIDAD_COLUMN_KEYS = IDENTIDAD_COLUMNS.map((c) => c.key);
 const COMPANIA_COLUMN = { key: 'compania', label: 'Compañía', width: 'minmax(0,1.4fr)' } as const;
 const ACCIONES_WIDTH = 'minmax(0,0.9fr)';
-
-/** HU #10944 (D10) — tope y cooldown de reenvíos, seguidos client-side (el contrato no los expone). */
-const MAX_REENVIOS = 3;
+/** HU #14741 — claves cuyo ancho puede guardarse: las del catálogo y la columna de compañía. */
+const IDENTIDAD_WIDTH_KEYS: readonly string[] = [...IDENTIDAD_COLUMN_KEYS, 'compania'];
+/** HU #14741 — piso (px) al ajustar el ancho de una columna con el tirador. */
+const IDENTIDAD_COL_MIN_PX = 80;
+/** HU #14741 — ancho de referencia (px) de una columna sin ajustar, solo para `aria-valuenow`. */
+const IDENTIDAD_COL_DEFAULT_PX = 140;
 
 /**
  * Estados en los que la validación sigue EN VUELO: la persona todavía no terminó el proceso, así que
@@ -250,32 +265,8 @@ function tieneEnlaceUtilizable(r: TenantBiometricValidation, now: number): boole
   return Number.isNaN(vence) || vence > now;
 }
 
-/**
- * ¿El ESTADO admite reenvío? No cuando la identidad ya está aprobada (no hay nada que capturar) ni
- * mientras la persona está EN PROCESO: el enlace vigente ya le sirve y reenviar invalidaría el que
- * está usando. Sí en el resto (enviado sin abrir, rechazado, expirado, error de envío).
- *
- * Ojo: que el estado lo admita no significa que la acción esté habilitada — el tope/cooldown de
- * reenvíos también la deshabilita. Esos casos se muestran como opción deshabilitada CON motivo, no
- * ocultándola: el gestor necesita saber por qué no puede.
- */
-function estadoAdmiteReenvio(r: TenantBiometricValidation): boolean {
-  return r.status !== 'aprobado' && r.status !== 'en_proceso';
-}
-
-/**
- * La validación terminó MAL y la persona se quedó sin forma de validarse: rechazada, expirada o con
- * el envío al proveedor agotado. Es el caso en el que un trámite se queda atascado si nadie vuelve a
- * lanzar la identidad, y por eso desde aquí se ofrece reintentarla (ver `onRetryClick`).
- */
-function esTerminalRecuperable(r: TenantBiometricValidation): boolean {
-  return (
-    r.status === 'rechazado' ||
-    r.status === 'expirado' ||
-    r.status === 'error_envio' ||
-    r.expired
-  );
-}
+// La regla de «Reenviar» (estado admitido, terminal recuperable, tope/cooldown) vive en
+// `lib/identity/reenvio-validacion.ts`: la comparten este menú de Acciones y el botón del detalle.
 
 /** Estado de cooldown/tope de una fila, rastreado en memoria por la sesión de esta pantalla. */
 interface ResendMeta {
@@ -294,7 +285,9 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  resendCount: number;
+  /** Rondas tras el reenvío y su máximo (las mismas de la columna Rondas). */
+  usados: number;
+  max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
   notice?: string;
 }
@@ -572,9 +565,22 @@ function ValidacionesLista({
     visible: visibleColumns,
     saving: savingColumns,
     setVisible: setVisibleColumns,
-  } = useUiPreferences('identidad.columns', IDENTIDAD_COLUMN_KEYS, { catalog: IDENTIDAD_COLUMN_KEYS });
+    order: columnOrder,
+    setOrder: setColumnOrder,
+    reset: resetColumns,
+    widths: savedWidths,
+    setWidth: setSavedWidth,
+    resetWidth: resetSavedWidth,
+  } = useUiPreferences('identidad.columns', IDENTIDAD_COLUMN_KEYS, {
+    catalog: IDENTIDAD_COLUMN_KEYS,
+    addedSinceLegacy: ['rondas'],
+  });
+  // HU #14741 — anchos que el usuario fijó arrastrando el borde de la cabecera (compañía incluida).
+  const columnWidths = useColumnWidths(savedWidths, IDENTIDAD_WIDTH_KEYS, setSavedWidth, resetSavedWidth);
   const tableColumns = useMemo<IdentidadColumnKey[]>(() => {
-    const elegidas = IDENTIDAD_COLUMN_KEYS.filter((k) => visibleColumns.includes(k));
+    const elegidas = visibleColumns.filter((k): k is IdentidadColumnKey =>
+      (IDENTIDAD_COLUMN_KEYS as readonly string[]).includes(k),
+    );
     return showCompanyColumn ? ['compania', ...elegidas] : elegidas;
   }, [visibleColumns, showCompanyColumn]);
 
@@ -916,10 +922,26 @@ function ValidacionesLista({
    * El documento ya tenía validación en vuelo: no se creó fila nueva. El formulario ya actualizó el
    * correo (si venía distinto) y reenvió el enlace; aquí solo se refleja el resultado y se refresca.
    */
+  /** Rondas de envío (según el servidor) de una validación: las de la fila si las trae, o las de su persona en la lista. */
+  const rondasDe = (validationId: string, row?: TenantBiometricValidation) =>
+    (row ? rondasDeFila(row) : null) ??
+    rondasDeFila(persons?.find((p) => p.latestValidationId === validationId) ?? {});
+
+  /**
+   * Rondas tras un reenvío: UNA más que las de la columna Rondas. Solo si el servidor no las informa se cae al
+   * conteo de esta sesión (que empieza en 0 al recargar).
+   */
+  const intentosTrasReenvio = (validationId: string, row?: TenantBiometricValidation) => {
+    const r = rondasDe(validationId, row);
+    return r
+      ? { usados: Math.min(r.usadas + 1, r.max), max: r.max }
+      : { usados: (resendMeta[validationId]?.count ?? 0) + 1, max: MAX_REENVIOS };
+  };
+
   const handleReused = (info: PrevalidacionReuseInfo) => {
     closeForm();
     bumpResendMeta(info.validationId);
-    const nextCount = (resendMeta[info.validationId]?.count ?? 0) + 1;
+    const intentos = intentosTrasReenvio(info.validationId);
     const notice =
       info.kind === 'email_actualizado'
         ? `Ya existía una validación para este documento en este tenant: no se creó una nueva. Se actualizó el correo a ${info.email} y se reenvió el enlace.`
@@ -927,7 +949,7 @@ function ValidacionesLista({
     setResendResult({
       email: info.email,
       queued: info.queued,
-      resendCount: nextCount,
+      ...intentos,
       notice,
     });
     setLiveMessage(notice);
@@ -967,10 +989,9 @@ function ValidacionesLista({
     closeTenantScope();
     if (result.resent) {
       bumpResendMeta(row.id);
-      const nextCount = (resendMeta[row.id]?.count ?? 0) + 1;
       setResendResult({
         email: result.validation.email,
-        resendCount: nextCount,
+        ...intentosTrasReenvio(row.id, row),
       });
       setLiveMessage(`Datos actualizados. Validación reenviada a ${result.validation.email}.`);
     } else {
@@ -986,12 +1007,12 @@ function ValidacionesLista({
   /** Reenvío de una prevalidación standalone: mismo registro, enlace nuevo. */
   const confirmarReenvio = async (row: TenantBiometricValidation) => {
     const result = await tramitesClient.resendPrevalidacion(row.id, rowTenant(row));
-    const nextCount = (resendMeta[row.id]?.count ?? 0) + 1;
+    const intentos = intentosTrasReenvio(row.id, row);
     bumpResendMeta(row.id);
     setResendResult({
       email: result.validation.email,
       queued: result.queued,
-      resendCount: nextCount,
+      ...intentos,
     });
     setLiveMessage(
       result.queued
@@ -1058,6 +1079,46 @@ function ValidacionesLista({
   };
   const handleAdminReenviarError = (message: string) => {
     showToast(message, 'error');
+  };
+
+  /**
+   * «Reenviar» desde el detalle de la persona: hace EXACTAMENTE lo mismo que «Reenviar» del menú de Acciones de la
+   * lista (mismo modal, mismo endpoint, mismas reglas — `modoReenvio`). El detalle trae `BiometricValidation`; se
+   * arma la fila equivalente de la lista para reutilizar esos mismos manejadores.
+   */
+  const filaDesdeDetalle = (v: BiometricValidation): TenantBiometricValidation => ({
+    id: v.id,
+    tenantId: personDetail?.tenantId,
+    instanceId: v.procedureInstanceId ?? null,
+    referenceNumber: v.referenceNumber ?? null,
+    modalidad: v.modalidad ?? null,
+    partyRole: v.partyRole,
+    name: v.name,
+    documentType: v.documentType,
+    documentNumber: v.documentNumber,
+    status: v.status,
+    score: v.score,
+    provider: v.provider,
+    expired: v.expired,
+    createdAt: v.createdAt ?? '',
+    validatedAt: v.validatedAt,
+    validUntil: null,
+    daysRemaining: null,
+    captureUrl: v.captureUrl,
+    linkExpiresAt: v.expiresAt,
+    email: v.email,
+  });
+  const reenviarDesdeDetalle = (v: BiometricValidation) => {
+    const row = filaDesdeDetalle(v);
+    const modo = modoReenvio(
+      { status: row.status, expired: row.expired, esTramite: row.instanceId !== null },
+      puedeReenviarValidacionAdmin,
+    );
+    if (modo === 'admin') setAdminReenviarRow(row);
+    else if (modo) {
+      setResendConfirmError(null);
+      setConfirmAction({ row, mode: modo === 'retry' ? 'retry' : 'resend' });
+    }
   };
 
   // AC8 — estados de UI. La carga inicial (skeleton) solo aplica antes de la primera respuesta.
@@ -1206,6 +1267,9 @@ function ValidacionesLista({
               columns={IDENTIDAD_COLUMNS.map(({ key, label }) => ({ key, label }))}
               visible={visibleColumns}
               onChange={setVisibleColumns}
+              order={columnOrder}
+              onReorder={setColumnOrder}
+              onReset={resetColumns}
               disabled={savingColumns}
               buttonClassName={controlCls(visibleColumns.length < IDENTIDAD_COLUMN_KEYS.length)}
             />
@@ -1316,6 +1380,7 @@ function ValidacionesLista({
           <PersonasTable
             rows={persons}
             columns={tableColumns}
+            columnWidths={columnWidths}
             esSoloConsulta={esSoloConsulta}
             companyLabel={companyLabel}
             now={nowTick}
@@ -1374,6 +1439,15 @@ function ValidacionesLista({
           networkTenantId={personDetail.soloConsulta ? personDetail.tenantId : undefined}
           mandatario={personDetail.mandatario}
           canManage={puedeGestionarModulo}
+          reenvio={
+            puedeGestionarModulo
+              ? {
+                  canAdminReenviar: puedeReenviarValidacionAdmin,
+                  motivoBloqueo: (v) => motivoReenvioBloqueado(resendMeta[v.id], nowTick, rondasDe(v.id)),
+                  onReenviar: reenviarDesdeDetalle,
+                }
+              : undefined
+          }
           tenantId={personDetail.tenantId}
           onClose={() => {
             setPersonDetail(null);
@@ -1507,8 +1581,8 @@ function ValidacionesLista({
         <PrevalidacionResendResultPanel
           email={resendResult.email}
           queued={resendResult.queued}
-          usados={resendResult.resendCount}
-          max={MAX_REENVIOS}
+          usados={resendResult.usados}
+          max={resendResult.max}
           notice={resendResult.notice}
           onClose={() => setResendResult(null)}
         />
@@ -1566,7 +1640,9 @@ function CompanyPickerDialog({
       aria-modal="true"
       aria-labelledby="val-pick-company-title"
     >
-      <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
+      {/* El buscador pinta la lista por fuera del cuadro. El recorte del panel la dejaba en una
+          franja ilegible; este diálogo deja salir el menú. */}
+      <div className={`${DIALOGO_PANEL} w-full max-w-md !overflow-visible`}>
         <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
           <Icono nombre="empresas" disco size={52} />
@@ -2129,7 +2205,10 @@ function FranjaIdentidad({
  * Bug #13055 — antes eran `fr` de una grilla de div; con `table-fixed` se conservan las proporciones y
  * el contenido puede truncarse dentro de cada celda.
  */
-function anchosColumnas(columns: readonly IdentidadColumnKey[]): string[] {
+function anchosColumnas(
+  columns: readonly IdentidadColumnKey[],
+  widths: Readonly<Record<string, number>> = {},
+): string[] {
   const fr = (w: string) => Number(/([\d.]+)fr/.exec(w)?.[1] ?? 1);
   const pesos = [
     ...columns.map((key) =>
@@ -2137,8 +2216,17 @@ function anchosColumnas(columns: readonly IdentidadColumnKey[]): string[] {
     ),
     fr(ACCIONES_WIDTH),
   ];
-  const total = pesos.reduce((a, b) => a + b, 0);
-  return pesos.map((w) => `${((w / total) * 100).toFixed(2)}%`);
+  // HU #14741 — una columna con ancho propio es de ancho exacto; el resto se reparte lo que queda.
+  const propios = columns.map((key) => widths[key]);
+  const pxFijos = propios.reduce<number>((sum, w) => sum + (w ?? 0), 0);
+  const totalFlex = pesos.reduce((sum, w, i) => sum + (propios[i] ? 0 : w), 0);
+  return pesos.map((w, i) => {
+    if (propios[i]) return `${propios[i]}px`;
+    const percent = (w / totalFlex) * 100;
+    return pxFijos > 0
+      ? `calc(${percent.toFixed(4)}% - ${((percent / 100) * pxFijos).toFixed(2)}px)`
+      : `${percent.toFixed(2)}%`;
+  });
 }
 
 function columnLabel(key: IdentidadColumnKey): string {
@@ -2158,6 +2246,7 @@ type CompanyLabelFn = (
 function PersonasTable({
   rows,
   columns,
+  columnWidths,
   esSoloConsulta,
   companyLabel,
   now,
@@ -2174,6 +2263,8 @@ function PersonasTable({
 }: {
   rows: TenantBiometricPerson[];
   columns: readonly IdentidadColumnKey[];
+  /** HU #14741 — anchos ajustables por columna. */
+  columnWidths: ColumnWidthsState;
   /** HU #12709 — ¿la fila de esta compañía es de solo consulta (hija vista por la cabeza)? */
   esSoloConsulta: (tenantId: string | undefined) => boolean;
   companyLabel: CompanyLabelFn;
@@ -2224,6 +2315,9 @@ function PersonasTable({
     // HU #11505 — opcionales: el backend de esta vista aún no los envía (AC4, ver tipo en procedure-runtime.ts).
     intentos: p.intentos,
     maxIntentos: p.maxIntentos,
+    rondas: p.rondas,
+    rondasMaximas: p.rondasMaximas,
+    limiteRondasActivo: p.limiteRondasActivo,
     esMandatario: p.esMandatario,
   }));
 
@@ -2233,6 +2327,7 @@ function PersonasTable({
     <ValidacionesTable
       rows={mapped}
       columns={columns}
+      columnWidths={columnWidths}
       esSoloConsulta={esSoloConsulta}
       companyLabel={companyLabel}
       now={now}
@@ -2260,6 +2355,7 @@ function PersonasTable({
 function ValidacionesTable({
   rows,
   columns,
+  columnWidths,
   esSoloConsulta,
   companyLabel,
   now,
@@ -2277,6 +2373,7 @@ function ValidacionesTable({
 }: {
   rows: TenantBiometricValidation[];
   columns: readonly IdentidadColumnKey[];
+  columnWidths: ColumnWidthsState;
   esSoloConsulta: (tenantId: string | undefined) => boolean;
   companyLabel: CompanyLabelFn;
   now: number;
@@ -2293,9 +2390,11 @@ function ValidacionesTable({
   canVencer: boolean;
   onVencerClick: (row: TenantBiometricValidation) => void;
 }) {
-  const anchos = anchosColumnas(columns);
+  const anchos = anchosColumnas(columns, columnWidths.widths);
   // Ancho mínimo proporcional a las columnas visibles: con pocas no fuerza scroll horizontal.
-  const minWidth = Math.max(640, 100 * (columns.length + 1));
+  const propiosPx = columns.reduce((sum, key) => sum + (columnWidths.widths[key] ?? 0), 0);
+  const sinAjustar = columns.filter((key) => !columnWidths.widths[key]).length + 1;
+  const minWidth = Math.max(640, propiosPx + 100 * sinAjustar);
   return (
     <div className="overflow-x-auto shrink-0">
       {/* Bug #13055 — tabla homologada con el modelo de trámites: `<table>` semántica (antes grilla de
@@ -2318,16 +2417,29 @@ function ValidacionesTable({
         </colgroup>
         <thead>
           <tr>
-            {[...columns.map((key) => columnLabel(key)), 'Acciones'].map((label, i, arr) => (
-              <th
-                key={label}
-                scope="col"
-                className={`${TABLA_HEADER_CELL_CLS} ${i === 0 ? 'rounded-l-xl' : ''} ${i === arr.length - 1 ? 'rounded-r-xl' : ''}`}
-                style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
-              >
-                {label}
-              </th>
-            ))}
+            {[...columns.map((key) => columnLabel(key)), 'Acciones'].map((label, i, arr) => {
+              const key = columns[i];
+              return (
+                <th
+                  key={label}
+                  scope="col"
+                  className={`${TABLA_HEADER_CELL_CLS} ${i === 0 ? 'rounded-l-xl' : ''} ${i === arr.length - 1 ? 'rounded-r-xl' : ''}`}
+                  style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
+                >
+                  {label}
+                  {key ? (
+                    <ColumnResizeHandle
+                      label={label}
+                      width={columnWidths.widths[key] ?? IDENTIDAD_COL_DEFAULT_PX}
+                      min={IDENTIDAD_COL_MIN_PX}
+                      onPreview={(px) => columnWidths.preview(key, px)}
+                      onCommit={(px) => columnWidths.commit(key, px)}
+                      onReset={() => columnWidths.reset(key)}
+                    />
+                  ) : null}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -2400,9 +2512,8 @@ function ValidacionRow({
   // por este mismo criterio: si la fila y el contador usaran estados distintos, no cuadrarían.
   const estado: BiometricEstado = r.expired && r.status !== 'aprobado' ? 'expirado' : r.status;
   const meta = ESTADO_META[estado] ?? ESTADO_META.enviado;
-  // HU #11505 (AC1/AC2/AC4) — intentos consumidos, con el mismo criterio de lectura que el drawer
-  // (PersonIdentityDetailDrawer: `${v.intentos} / ${v.maxIntentos}`). Ambos campos son opcionales: si
-  // falta cualquiera de los dos, se omite el contador entero (nunca se pinta NaN/undefined/"0 / 0").
+  // Bug #14720 — intentos de captura del enlace vigente (los mismos del detalle). Ambos campos son
+  // opcionales: si falta cualquiera, se omite el contador (nunca se pinta NaN/undefined/"0 / 0").
   const intentosInfo =
     typeof r.intentos === 'number' &&
     Number.isFinite(r.intentos) &&
@@ -2415,10 +2526,11 @@ function ValidacionRow({
   // distinción tiene que leerse por TEXTO (WCAG 2.1 AA), no solo por color: cambia label + tone.
   let badgeLabel: string = meta.label;
   // Etiqueta de la CELDA: corta para los estados largos (el texto completo queda en title/aria-label y en
-  // el detalle «Ver proceso»). El badge además se parte en líneas si aun así no cupiera en la columna.
+  // el detalle «Ver proceso»). El chip va siempre en una sola línea: un texto partido lo empujaba hacia abajo.
   let badgeCelda: string = meta.shortLabel ?? meta.label;
   let badgeTone: StatusTone = meta.tone;
-  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado». Las columnas muestran rondas, no intentos del enlace.
+  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado».
+  // Bajo el estado van los intentos del enlace; la columna Rondas cuenta los enlaces enviados.
   if (estado === 'rechazado' && intentosInfo != null) {
     badgeLabel = meta.label;
     badgeCelda = meta.shortLabel ?? meta.label;
@@ -2443,6 +2555,9 @@ function ValidacionRow({
     `Validación de ${r.name}${parte}, trámite ${refLabel} (${modalidad}), ` +
     `proveedor ${provider}, correo ${emailLabel}, estado ${badgeLabel}` +
     (intentosInfo ? `, intentos ${intentosInfo.intentos} de ${intentosInfo.maxIntentos}` : '') +
+    (typeof r.rondas === 'number' && typeof r.rondasMaximas === 'number'
+      ? `, rondas ${r.rondas} de ${r.rondasMaximas}`
+      : '') +
     (r.score != null ? `, score ${r.score}` : '') +
     (r.status === 'rechazado' && r.rejectionReason ? `, motivo: ${r.rejectionReason}` : '') +
     `, registrada ${formatFecha(r.createdAt)}` +
@@ -2466,13 +2581,7 @@ function ValidacionRow({
   const isApproved = r.status === 'aprobado';
   const admiteReenvio = estadoAdmiteReenvio(r);
 
-  let resendDisabledReason: string | null = null;
-  if (resendMeta.count >= MAX_REENVIOS) {
-    resendDisabledReason = 'Se agotó el tope de 3 reenvíos.';
-  } else if (resendMeta.cooldownUntil && resendMeta.cooldownUntil > now) {
-    const minsLeft = Math.max(1, Math.ceil((resendMeta.cooldownUntil - now) / 60_000));
-    resendDisabledReason = `Disponible en ${minsLeft} min.`;
-  }
+  const resendDisabledReason = motivoReenvioBloqueado(resendMeta, now, rondasDeFila(r));
 
   const actionItems: ActionsMenuItem[] = [
     {
@@ -2610,7 +2719,7 @@ function ValidacionRow({
     ),
     estado: (
       <div className="min-w-0">
-        <StatusBadge label={badgeCelda} tone={badgeTone} ariaLabel={`Estado: ${badgeLabel}`} title={badgeLabel} wrap />
+        <StatusBadge label={badgeCelda} tone={badgeTone} ariaLabel={`Estado: ${badgeLabel}`} title={badgeLabel} className="gap-[5px] pl-2 pr-[18px] text-xs" />
         {/* HU #11505 (AC1) — contador de intentos, mismo criterio que el drawer. AC4: si falta
             `intentos` o `maxIntentos`, no se pinta nada (nunca NaN/undefined/"0 / 0"). */}
         {intentosInfo && (
@@ -2623,6 +2732,13 @@ function ValidacionRow({
             {r.rejectionReason}
           </span>
         )}
+      </div>
+    ),
+    rondas: (
+      <div className="text-[11px] tabular-nums opacity-80">
+        {typeof r.rondas === 'number' && typeof r.rondasMaximas === 'number'
+          ? `${r.rondas} / ${r.rondasMaximas}`
+          : '—'}
       </div>
     ),
     score: <div className="font-semibold">{r.score ?? '—'}</div>,
@@ -2686,9 +2802,6 @@ function ValidacionRow({
             items={menuItems}
             className="bg-card"
           />
-          {!isTramite && !esMandatario && admiteReenvio && resendDisabledReason && (
-            <span className="text-[10px] opacity-60">{resendDisabledReason}</span>
-          )}
         </div>
       </td>
     </tr>

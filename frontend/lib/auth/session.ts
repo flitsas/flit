@@ -2,6 +2,7 @@
 // localStorage y señal de sesión expirada para el modal global.
 import { clearDrFlitSession } from "@/components/dr-flit/dr-flit-session-store";
 import { limpiarTamanosDePagina } from "@flit/ui/usePaginacion";
+import { borrarVisorDocumento } from "@/lib/documents/open-document-tab";
 import { TOKEN_COOKIE, TOKEN_STORAGE_KEY } from "./jwt";
 
 /** Evento que dispara el modal de "sesión expirada" cuando la API devuelve SESSION_EXPIRED. */
@@ -33,6 +34,8 @@ export function clearToken(): void {
     clearDrFlitSession();
     // Los tamaños de tabla son de la sesión de un usuario: no pasan al siguiente (Bug #14593).
     limpiarTamanosDePagina();
+    // Los PDF del visor con nombre (Bug #14912) son del expediente: no quedan para la siguiente sesión.
+    borrarVisorDocumento();
   }
 }
 

@@ -582,6 +582,21 @@ public sealed class KyverumWebhookHandlerTests
     }
 
     [Fact]
+    public async Task Bug14720_AvisoApprovedSinData_AplicaAprobado_SinConsultarAKyverum()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Seed();
+        var body = Encoding.UTF8.GetBytes("{\"evento\":\"validation.approved\"}");
+
+        var (result, error) = await _handler.HandleVerifiedAsync(v.Id, body, ct);
+
+        error.Should().BeNull();
+        result.Should().Be("ok");
+        v.Status.Should().Be(BiometricEstados.Aprobado);
+        await _kyverum.DidNotReceiveWithAnyArgs().GetStatusAsync(default!, default, ct);
+    }
+
+    [Fact]
     public async Task HU13351_AvisoVerificadoDeUnaValidacionDesconocida_NotFound()
     {
         var (_, error) = await _handler.HandleVerifiedAsync(Guid.NewGuid(), Body(aprobado: true), TestContext.Current.CancellationToken);

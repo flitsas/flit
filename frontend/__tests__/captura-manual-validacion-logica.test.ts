@@ -156,6 +156,7 @@ describe("tipos de documento y contrato", () => {
       rostro: { estado: "verificada", motivo: null },
       anverso: { estado: "no_verificada", motivo: "lado_incorrecto" },
       reverso: { estado: "no_verificada", motivo: "sin_resultado" },
+      vida: { estado: "no_verificada", motivo: "sin_resultado" },
     });
   });
 

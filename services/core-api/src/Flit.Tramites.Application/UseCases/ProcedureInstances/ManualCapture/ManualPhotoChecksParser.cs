@@ -28,7 +28,8 @@ public static class ManualPhotoChecksParser
             return new ManualPhotoChecks(
                 ParsePhoto(doc.RootElement, "rostro"),
                 ParsePhoto(doc.RootElement, "anverso"),
-                ParsePhoto(doc.RootElement, "reverso"));
+                ParsePhoto(doc.RootElement, "reverso"),
+                ParsePhoto(doc.RootElement, "vida", ManualPhotoCheckReasons.Vida));
         }
         catch (JsonException)
         {
@@ -36,8 +37,9 @@ public static class ManualPhotoChecksParser
         }
     }
 
-    private static ManualPhotoCheck ParsePhoto(JsonElement root, string name)
+    private static ManualPhotoCheck ParsePhoto(JsonElement root, string name, IReadOnlyList<string>? allowed = null)
     {
+        allowed ??= ManualPhotoCheckReasons.Todos;
         if (!root.TryGetProperty(name, out var photo) || photo.ValueKind != JsonValueKind.Object)
             return ManualPhotoCheck.Unknown;
 
@@ -48,7 +50,7 @@ public static class ManualPhotoChecksParser
             return ManualPhotoCheck.Unknown;
 
         var reason = ReadString(photo, "motivo");
-        return ManualPhotoCheckReasons.IsValid(reason) ? ManualPhotoCheck.NotVerified(reason!) : ManualPhotoCheck.Unknown;
+        return reason is not null && allowed.Contains(reason) ? ManualPhotoCheck.NotVerified(reason, allowed) : ManualPhotoCheck.Unknown;
     }
 
     private static string? ReadString(JsonElement obj, string name) =>

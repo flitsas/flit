@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Flit.Tramites.Application.Biometrics;
 using Flit.Tramites.Application.Identity;
+using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.Storage;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Identity;
@@ -221,14 +222,27 @@ public static class BiometricToken
 /// </summary>
 public sealed class IniciarBiometriaHandler(
     IProcedureInstanceRepository repo,
-    ISignatureVaultPolicy? vaultPolicy = null)
+    ISignatureVaultPolicy? vaultPolicy = null,
+    IIdentityRoundsPolicy? rondas = null)
 {
     private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
 
+    public Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
+        Guid id,
+        Guid tenantId,
+        IniciarBiometriaInput input,
+        CancellationToken ct = default) =>
+        HandleAsync(id, tenantId, input, requestedBy: null, ct);
+
+    /// <summary>
+    /// Épica #14777 — igual que el anterior, pero deja en el tracking del trámite quién (usuario, rol y compañía) pidió la validación
+    /// (<c>identidad_solicitada</c>).
+    /// </summary>
     public async Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
         Guid id,
         Guid tenantId,
         IniciarBiometriaInput input,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(input.Nombre)
@@ -309,11 +323,14 @@ public sealed class IniciarBiometriaHandler(
             MaxAttempts = BiometricRules.MaxIntentos,
             CreatedAt = now,
         };
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         instance.BiometricValidations.Add(validation);
         // PK store-generated con Id ya seteado: marcar Added explícito para forzar INSERT
         // (mismo bug/convención que UploadAttachmentHandler).
         repo.Add(validation);
+        // Épica #14777 — quién pidió la validación, en el mismo guardado.
+        await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, now, ct);
         try
         {
             await repo.SaveChangesAsync(ct);
@@ -929,7 +946,8 @@ public sealed class CompletarBiometriaHandler(
 /// </summary>
 public sealed class SimularBiometriaHandler(
     IProcedureInstanceRepository repo,
-    IdentityValidationResultApplier? bitacora = null)
+    IdentityValidationResultApplier? bitacora = null,
+    IIdentityRoundsPolicy? rondas = null)
 {
     private const int MockScore = 95;
 
@@ -1037,6 +1055,7 @@ public sealed class SimularBiometriaHandler(
                 ValidUntil = BiometricRules.FechaFinVigencia(now), // estampa el fin de vigencia
                 CreatedAt = now,
             };
+            await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
             instance.BiometricValidations.Add(validation);
             // PK store-generated (uuidv7) con Id ya seteado: marcar Added explícito para forzar INSERT.
             repo.Add(validation);

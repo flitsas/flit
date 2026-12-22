@@ -208,6 +208,16 @@ public static class InfrastructureExtensions
         services.AddScoped<ProcedureMessages.ITenantContactEmailReader, ProcedureMessages.TenantProfileContactEmailReader>();
         services.AddScoped<Flit.Tramites.Domain.ProcedureMessages.IProcedureMessageRecipientResolver,
             ProcedureMessages.ProcedureMessageRecipientResolver>();
+        // Épica #14777 — solicitud de ayuda del cliente en la captura manual de identidad: registro (petición pública) y despacho en
+        // segundo plano (correo a soporte + ticket en el proyecto de soporte; reutiliza el PAT y la organización de DR. FLIT).
+        services.Configure<IdentityHelp.IdentityHelpOptions>(configuration.GetSection(IdentityHelp.IdentityHelpOptions.SectionName));
+        // Épica #14777 — remitente configurable de los 3 correos FLIT de identidad (vacío = remitente del canal; sin valor por defecto, H-2).
+        services.Configure<Notifications.Identity.IdentitySenderOptions>(
+            configuration.GetSection(Notifications.Identity.IdentitySenderOptions.SectionName));
+        services.AddScoped<Flit.Tramites.Domain.Repositories.IIdentityHelpRequestStore, IdentityHelp.IdentityHelpRequestStore>();
+        services.AddScoped<IdentityHelp.IIdentityHelpDispatchStore, IdentityHelp.IdentityHelpDispatchStore>();
+        services.AddScoped<IdentityHelp.IdentityHelpDispatcher>();
+        services.AddHostedService<IdentityHelp.IdentityHelpDispatchProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
@@ -466,6 +476,8 @@ public static class InfrastructureExtensions
         services.AddFlitDataProtection<FlitDbContext>();
         services.AddSingleton<IWebhookSecretProtector, DataProtectionWebhookSecretProtector>();
         services.AddSingleton<IConsolidadoLoteCipher, ConsolidadoLoteCipher>(); // Épica #13216 — HU13372
+        services.AddSingleton<Flit.Tramites.Application.UseCases.ProcedureInstances.IVisorDocumentoTicketProtector,
+            Flit.Infrastructure.Security.DataProtectionVisorDocumentoTicketProtector>(); // Bug #14912
         // Bitácora ÚNICA del ciclo de identidad (envío/webhook/descifrado/errores). Escribe en su propio
         // scope, así queda registrada aunque el webhook termine en 500/401.
         services.AddScoped<IIdentityValidationAuditLog, IdentityValidationAuditLog>();
@@ -524,6 +536,9 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.Identity.Rounds.IIdentityRoundsConfigAuditor, Flit.Infrastructure.IdentityRounds.IdentityRoundsConfigAuditor>();
         services.AddScoped<Flit.Tramites.Application.Identity.IManualCaptureLinkNotifier,
             Flit.Infrastructure.Notifications.Identity.EmailManualCaptureLinkNotifier>();
+        // Bug #14720 — correo de FLIT al titular cuando Kyverum rechaza o la persona reabre el enlace.
+        services.AddScoped<Flit.Tramites.Application.Identity.IIdentityActorNotifier,
+            Flit.Infrastructure.Notifications.Identity.EmailIdentityActorNotifier>();
         services.AddSingleton<Flit.Tramites.Application.Identity.IManualCaptureTokenProtector,
             Flit.Infrastructure.Notifications.Identity.DataProtectionManualCaptureTokenProtector>();
         services.AddSingleton<Flit.Tramites.Application.Identity.IManualCaptureLinkUrlBuilder,

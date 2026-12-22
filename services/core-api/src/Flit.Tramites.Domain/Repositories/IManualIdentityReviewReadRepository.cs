@@ -40,7 +40,12 @@ public static class ManualImageKinds
     public const string Reverso = "reverso";
     public const string Firma = "firma";
 
-    public static readonly IReadOnlyList<string> Todos = [Rostro, Anverso, Reverso, Firma];
+    /// <summary>Épica #14777 — fotos de la prueba de vida (giro de cabeza a la derecha / a la izquierda).</summary>
+    public const string VidaDerecha = "vida-derecha";
+
+    public const string VidaIzquierda = "vida-izquierda";
+
+    public static readonly IReadOnlyList<string> Todos = [Rostro, Anverso, Reverso, Firma, VidaDerecha, VidaIzquierda];
 
     public static bool IsValid(string? kind) => kind is not null && Todos.Contains(kind, StringComparer.Ordinal);
 }
@@ -76,7 +81,10 @@ public sealed record ManualIdentityReviewDetailRow(
     Flit.Tramites.Domain.Entities.ManualPhotoChecks? PhotoChecks = null,
     bool CartaDisponible = false,
     ReviewerInfo? Reviewer = null,
-    ReviewerInfo? Activator = null);
+    ReviewerInfo? Activator = null,
+    // Épica #14777 — fotos de la prueba de vida disponibles en el ciclo actual.
+    bool HasVidaDerecha = false,
+    bool HasVidaIzquierda = false);
 
 /// <summary>Referencia (interna, nunca sale por HTTP) a la imagen de una validación manual en el storage.</summary>
 public sealed record ManualIdentityImageRef(

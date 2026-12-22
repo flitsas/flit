@@ -276,7 +276,7 @@ export function PersonIdentityDetailDrawer({
         onClick={onClose}
       />
       <div
-        className={`${DIALOGO_PANEL} z-10 flex max-h-[90vh] w-full max-w-5xl flex-col`}
+        className={`${DIALOGO_PANEL} z-10 flex max-h-[90dvh] w-full max-w-5xl flex-col`}
       >
         <header className={`${MODAL_CABECERA_CLS} mb-4`}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />

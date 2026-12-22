@@ -1836,7 +1836,7 @@ export const tramitesClient = {
     attachmentId: string,
     tenantId?: string,
   ) =>
-    request<{ url: string; expiresAt: string }>(
+    request<{ url: string; expiresAt: string; filename?: string | null; visorUrl?: string | null }>(
       `/api/v1/tramites/instances/${instanceId}/attachments/${attachmentId}/preview-url`,
       { headers: tenantHeader(tenantId) },
     ),

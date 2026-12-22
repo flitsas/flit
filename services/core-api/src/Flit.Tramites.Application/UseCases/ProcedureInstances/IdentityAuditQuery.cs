@@ -110,6 +110,13 @@ internal static class IdentityAuditEventMapper
     private static readonly Regex MotivoEnDetalle = new("motivo=([^;\"]+)", RegexOptions.Compiled);
     private static readonly Regex ConteoEnDetalle = new(@"conteo=(\d+)/(\d+)", RegexOptions.Compiled);
 
+    /// <summary>
+    /// Kyverum a veces avisa el intento que ya cerró la ronda después de que FLIT abrió la siguiente.
+    /// Ese aviso no es un intento del enlace nuevo: llega en el mismo cierre. Un intento de verdad,
+    /// con otro motivo, queda fuera de esta ventana.
+    /// </summary>
+    private static readonly TimeSpan AvisoTardioDelCierre = TimeSpan.FromMinutes(3);
+
     /// <summary>Estado del proveedor del aviso de reapertura (Kyverum <c>validation.reopened</c>).</summary>
     internal const string EventoReabierta = "validation.reopened";
 
@@ -143,6 +150,54 @@ internal static class IdentityAuditEventMapper
             resultados[i] = yaNarrado ? null : IdentityAuditResultado.Rechazado;
         }
 
+        // El cierre terminal se anota en dos pasos: ApplyAsync reemite (ronda_rechazada, ronda_reemitida, resend)
+        // y después se escribe webhook_applied. Esa fila es el mismo cierre, no un rechazo del enlace nuevo.
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Stage != IdentityValidationAuditStages.WebhookApplied
+                || resultados[i] != IdentityAuditResultado.Rechazado)
+                continue;
+            var cierre = -1;
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (events[j].Stage == IdentityValidationAuditStages.RoundRejected)
+                {
+                    cierre = j;
+                    break;
+                }
+            }
+            if (cierre < 0)
+                continue;
+            var intentoNuevo = false;
+            for (var j = cierre + 1; j < i; j++)
+            {
+                if (events[j].Stage == IdentityValidationAuditStages.WebhookReceived)
+                {
+                    intentoNuevo = true;
+                    break;
+                }
+            }
+            if (!intentoNuevo)
+                resultados[i] = null;
+        }
+
+        // El mismo cierre, avisado tarde: un webhook_received de intento que llega después de abrir
+        // la ronda siguiente repite el rechazo que ya se narró. No es un intento del enlace nuevo.
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Stage != IdentityValidationAuditStages.WebhookReceived
+                || resultados[i] != IdentityAuditResultado.IntentoRechazado)
+                continue;
+            if (!EsAvisoTardioDelCierre(events, i, out var cierre))
+                continue;
+            var motivoCierre = MotivoPropioDelCierre(events, cierre);
+            var motivoAviso = MotivoDe(events[i].Detail);
+            if (motivoCierre is not null && motivoAviso is not null
+                && !string.Equals(motivoCierre, motivoAviso, StringComparison.Ordinal))
+                continue;
+            resultados[i] = null;
+        }
+
         var vistos = new HashSet<(int Ronda, string Resultado)>();
         var salida = new List<IdentityAuditEventDto>(events.Count);
         for (var i = 0; i < events.Count; i++)
@@ -160,6 +215,29 @@ internal static class IdentityAuditEventMapper
             var motivo = Motivo(events, i, resultado);
             salida.Add(ToDto(e, resultado, motivo));
         }
+
+        for (var i = 0; i < salida.Count; i++)
+        {
+            if (salida[i].Resultado != IdentityAuditResultado.Rechazado)
+                continue;
+            var cuando = salida[i].OccurredAt;
+            DateTimeOffset? reemite = null;
+            DateTimeOffset? agota = null;
+            foreach (var e in events)
+            {
+                if (e.OccurredAt < cuando)
+                    continue;
+                if (e.Stage == IdentityValidationAuditStages.RoundReissued && reemite is null)
+                    reemite = e.OccurredAt;
+                if (e.Stage == IdentityValidationAuditStages.RoundExhausted && agota is null)
+                    agota = e.OccurredAt;
+            }
+            if (agota is not null && (reemite is null || agota < reemite))
+                salida[i] = salida[i] with { AccionSugerida = ManualRejectionReasons.AccionSinRondas };
+            else if (reemite is not null)
+                salida[i] = salida[i] with { AccionSugerida = ManualRejectionReasons.AccionEnlaceYaEnviado };
+        }
+
         return salida;
     }
 
@@ -189,6 +267,7 @@ internal static class IdentityAuditEventMapper
         switch (e.Stage)
         {
             case IdentityValidationAuditStages.ManualAprobado:
+            case IdentityValidationAuditStages.KyverumRecuperado: // Bug #15020 — la aprobación recuperada de Kyverum
                 return IdentityAuditResultado.Aprobado;
             case IdentityValidationAuditStages.ManualRechazado:
             case IdentityValidationAuditStages.RoundRejected:
@@ -266,6 +345,8 @@ internal static class IdentityAuditEventMapper
                     break;
             }
         }
+        if (texto is null && e.Stage == IdentityValidationAuditStages.RoundRejected)
+            texto = MotivoDelAvisoTardio(events, i);
         if (texto is null && resultado == IdentityAuditResultado.IntentoRechazado)
         {
             for (var j = i + 1; j < events.Count; j++)
@@ -278,6 +359,76 @@ internal static class IdentityAuditEventMapper
             }
         }
         return (texto, null);
+    }
+
+    /// <summary>
+    /// El aviso de intento cae después de <c>ronda_reemitida</c> y dentro de la ventana del mismo cierre,
+    /// y antes hubo un <c>ronda_rechazada</c>. Si el motivo es otro, es un intento del enlace nuevo.
+    /// </summary>
+    private static bool EsAvisoTardioDelCierre(
+        IReadOnlyList<IdentityValidationAuditEvent> events, int webhook, out int cierre)
+    {
+        cierre = -1;
+        var reemite = -1;
+        for (var j = webhook - 1; j >= 0; j--)
+        {
+            if (events[j].Stage == IdentityValidationAuditStages.RoundReissued)
+            {
+                reemite = j;
+                break;
+            }
+        }
+        if (reemite < 0 || events[webhook].OccurredAt - events[reemite].OccurredAt > AvisoTardioDelCierre)
+            return false;
+        for (var j = reemite - 1; j >= 0; j--)
+        {
+            if (events[j].Stage == IdentityValidationAuditStages.RoundRejected)
+            {
+                cierre = j;
+                return true;
+            }
+            if (events[j].Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
+                or IdentityValidationAuditStages.RoundReissued)
+                break;
+        }
+        return false;
+    }
+
+    /// <summary>Motivo que ya trae el cierre, sin mirar el aviso que llegó después de reabrir la ronda.</summary>
+    private static string? MotivoPropioDelCierre(IReadOnlyList<IdentityValidationAuditEvent> events, int cierre)
+    {
+        var texto = MotivoDe(events[cierre].Detail);
+        if (texto is not null)
+            return texto;
+        for (var j = cierre - 1; j >= 0; j--)
+        {
+            if (events[j].Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
+                or IdentityValidationAuditStages.RoundReissued)
+                break;
+            texto = MotivoDe(events[j].Detail);
+            if (texto is not null)
+                return texto;
+        }
+        return null;
+    }
+
+    /// <summary>Motivo del primer aviso tardío del mismo cierre. No toma el de un intento posterior con otro texto.</summary>
+    private static string? MotivoDelAvisoTardio(IReadOnlyList<IdentityValidationAuditEvent> events, int cierre)
+    {
+        DateTimeOffset? reemite = null;
+        for (var j = cierre + 1; j < events.Count; j++)
+        {
+            if (events[j].Stage == IdentityValidationAuditStages.RoundReissued && reemite is null)
+                reemite = events[j].OccurredAt;
+            if (reemite is null)
+                continue;
+            if (events[j].OccurredAt - reemite.Value > AvisoTardioDelCierre)
+                break;
+            var texto = MotivoDe(events[j].Detail);
+            if (texto is not null)
+                return texto;
+        }
+        return null;
     }
 
     private static string? MotivoDe(string? detail)

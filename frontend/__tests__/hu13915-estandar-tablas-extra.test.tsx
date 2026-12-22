@@ -5,7 +5,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { DataTable } from "@/components/atom/DataTable";
 import { RowActions } from "@/components/atom/RowActions";
 import { usePaginacion } from "@/components/atom/usePaginacion";
-import { TABLA_HEADER_BG } from "@/components/atom/table-styles";
 import { PasoDatos } from "@/app/verificacion/[token]/_components/PasoDatos";
 import { RENDERED_CONSENT_TEXT_VERSION } from "@/lib/captura-manual/consent";
 import type { ManualCaptureClient, ManualCaptureView } from "@/lib/captura-manual/types";
@@ -83,7 +82,7 @@ describe("Feature #13915 — tablas migradas", () => {
     expect(screen.getByRole("button", { name: "Página 2" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("#13919 AC5 — la ficha «Tus datos» del portal usa la cabecera del modelo y no se pagina", () => {
+  it("#13919 AC5 — la ficha «Tus datos» del portal es una ficha de pares y no se pagina", () => {
     const view: ManualCaptureView = {
       fullName: "Persona de Prueba",
       documentType: "CC",
@@ -92,14 +91,14 @@ describe("Feature #13915 — tablas migradas", () => {
       expiresAt: "2030-01-01T00:00:00Z",
       consentTextVersion: RENDERED_CONSENT_TEXT_VERSION,
     };
-    const client: ManualCaptureClient = { getManualCapture: vi.fn(), postConsent: vi.fn(), submit: vi.fn() };
+    const client: ManualCaptureClient = { getManualCapture: vi.fn(), postConsent: vi.fn(), submit: vi.fn(), postHelp: vi.fn() };
     render(<PasoDatos token="tok" view={view} client={client} onDone={vi.fn()} />);
 
-    const ficha = screen.getByRole("table", { name: "Tus datos" });
-    const cabecera = within(ficha).getByRole("columnheader", { name: "Tus datos" });
-    expect(cabecera).toHaveStyle({ background: TABLA_HEADER_BG });
-    expect(ficha.className).toContain("border-separate");
-    expect(within(ficha).getByRole("rowheader", { name: "Nombre" })).toBeInTheDocument();
+    // HU14777: la ficha es una lista de pares (réplica de Kyverum), ya no una tabla.
+    const ficha = screen.getByLabelText("Tus datos");
+    expect(ficha.tagName).toBe("DL");
+    expect(within(ficha).getByText("Nombre")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Filas por página" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: /paginación/i })).not.toBeInTheDocument();
   });

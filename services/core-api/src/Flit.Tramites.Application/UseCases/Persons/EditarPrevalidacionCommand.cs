@@ -140,10 +140,10 @@ internal sealed class PrevalidacionResendService(
                     await events.PublishAsync(new IdentityValidationRequested
                     {
                         TenantId = tenantId,
-                        ProcedureInstanceId = null,
+                        ProcedureInstanceId = validation.ProcedureInstanceId,
                         ValidationId = validation.Id,
                         Provider = BiometricProviders.Kyverum,
-                        Parte = null,
+                        Parte = ParteDe(validation),
                         ProviderVerificationId = validation.KyverumVerificationId,
                     }, ct);
 
@@ -163,9 +163,9 @@ internal sealed class PrevalidacionResendService(
         {
             provider = await kyverum.StartVerificationAsync(
                 new KyverumVerifyStartRequest(
-                    ProcedureInstanceId: null,
+                    ProcedureInstanceId: validation.ProcedureInstanceId,
                     CorrelationId: validation.Id, // MISMO registro (D8): la webhookUrl no cambia.
-                    Parte: null,
+                    Parte: ParteDe(validation),
                     Nombre: subject.Nombre,
                     TipoDoc: subject.TipoDocumento,
                     Documento: subject.NumeroDocumento,
@@ -204,15 +204,22 @@ internal sealed class PrevalidacionResendService(
         await events.PublishAsync(new IdentityValidationRequested
         {
             TenantId = tenantId,
-            ProcedureInstanceId = null,
+            ProcedureInstanceId = validation.ProcedureInstanceId,
             ValidationId = validation.Id,
             Provider = BiometricProviders.Kyverum,
-            Parte = null,
+            Parte = ParteDe(validation),
             ProviderVerificationId = provider.VerificationId,
         }, ct);
 
         return (null, false, null, provider.CaptureUrl);
     }
+
+    /// <summary>
+    /// Bug #14720 — la parte (rol) solo viaja en validaciones ligadas a un trámite: el webhook y el proveedor la usan para
+    /// ubicar al actor. La prevalidación standalone (sin trámite) sigue sin parte, como siempre.
+    /// </summary>
+    private static string? ParteDe(ProcedureInstanceBiometricValidation validation)
+        => validation.ProcedureInstanceId is null ? null : validation.PartyRole;
 
     /// <summary>Mismo código que <c>AdminReenviarValidacionIdentidadHandler.IdentidadAprobada</c> (responde 409).</summary>
     private const string IdentidadAprobadaEnProveedor = "identidad_aprobada";
@@ -237,10 +244,10 @@ internal sealed class PrevalidacionResendService(
         await events.PublishAsync(new IdentityValidationRequested
         {
             TenantId = tenantId,
-            ProcedureInstanceId = null,
+            ProcedureInstanceId = validation.ProcedureInstanceId,
             ValidationId = validation.Id,
             Provider = BiometricProviders.Kyverum,
-            Parte = null,
+            Parte = ParteDe(validation),
         }, ct);
 
         return (null, true, null, string.Empty);
@@ -267,10 +274,10 @@ internal sealed class PrevalidacionResendService(
         events.PublishAsync(new IdentityValidationRequested
         {
             TenantId = tenantId,
-            ProcedureInstanceId = null,
+            ProcedureInstanceId = validation.ProcedureInstanceId,
             ValidationId = validation.Id,
             Provider = BiometricProviders.Mock,
-            Parte = null,
+            Parte = ParteDe(validation),
         }).GetAwaiter().GetResult();
 
         var captureUrl = $"/api/v1/public/biometric/{token}";

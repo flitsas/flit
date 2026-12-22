@@ -64,6 +64,11 @@ internal sealed class ProcedureInstanceBiometricValidationConfiguration
         // HU #10943 (CF-03) — tope + cooldown de reenvíos de la prevalidación standalone.
         builder.Property(x => x.ResendCount).HasColumnName("resend_count").IsRequired().HasDefaultValue(0);
         builder.Property(x => x.LastResentAt).HasColumnName("last_resent_at");
+        // Épica #14777 — cupo de rondas congelado al crear la validación (DDL 222).
+        builder.Property(x => x.RondasMaximasAplicables).HasColumnName("rondas_maximas_aplicables")
+            .IsRequired().HasDefaultValue(3);
+        builder.Property(x => x.LimiteRondasActivo).HasColumnName("limite_rondas_activo")
+            .IsRequired().HasDefaultValue(true);
 
         // HU #13283 — identidad manual (DDL 130). Todas NULL; CHECKs de status/provider/approval_origin viven en el DDL.
         builder.Property(x => x.ApprovalOrigin).HasColumnName("approval_origin");
@@ -83,6 +88,13 @@ internal sealed class ProcedureInstanceBiometricValidationConfiguration
         builder.Property(x => x.IdBackCheckStatus).HasColumnName("id_back_check_status").HasMaxLength(20);
         builder.Property(x => x.IdBackCheckReason).HasColumnName("id_back_check_reason").HasMaxLength(30);
         builder.Ignore(x => x.PhotoChecks);
+
+        // Épica #14777 (DDL 215) — prueba de vida: una foto por giro de cabeza + resultado informativo; NULL si no hubo.
+        builder.Property(x => x.LifeRightPhotoPath).HasColumnName("life_right_photo_path").HasMaxLength(1000);
+        builder.Property(x => x.LifeLeftPhotoPath).HasColumnName("life_left_photo_path").HasMaxLength(1000);
+        builder.Property(x => x.LifeCheckStatus).HasColumnName("life_check_status").HasMaxLength(20);
+        builder.Property(x => x.LifeCheckReason).HasColumnName("life_check_reason").HasMaxLength(30);
+        builder.Ignore(x => x.LifeCheck);
 
         // HU #14301 — carta de identidad que FLIT emite al aprobar una validación manual (DDL 169). Propias de FLIT: no usan
         // certificate_hash (la serie de Kyverum que lee el sello del FUR).

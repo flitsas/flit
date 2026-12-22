@@ -16,6 +16,7 @@ const client: ManualCaptureClient = {
   }),
   postConsent: vi.fn().mockResolvedValue(undefined),
   submit: vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" }),
+  postHelp: vi.fn().mockResolvedValue({ solicitudId: "s", ticketId: null, reenvio: false }),
 };
 
 describe("botones azules de la captura manual (texto blanco, como Kyverum)", () => {
@@ -37,12 +38,12 @@ describe("botones azules de la captura manual (texto blanco, como Kyverum)", () 
 
   it("la barra de pasos usa el avance del UI Kit 2026: hecho, actual y pendiente", () => {
     render(<StepBar state={{ current: 2, completed: [0, 1], finished: false }} />);
-    // UI Kit 2026 (S3): el color sale de `.kit-paso[data-estado]` y la línea entre pasos del `::before` del kit.
+    // Épica #14777: íconos con anillo (activo), insignia ✓ (hecho) y atenuado (pendiente); el color sale de `.kyv-paso[data-estado]`.
     const pasos = screen.getAllByRole("listitem");
     expect(pasos.map((li) => li.getAttribute("data-estado"))).toEqual(["hecho", "hecho", "actual", "pendiente", "pendiente"]);
-    for (const li of pasos) expect(li).toHaveClass("kit-paso");
-    expect(pasos[0].querySelector(".kit-paso__num")).not.toBeNull();
-    expect(screen.getAllByTestId("step-line")).toHaveLength(4);
-    expect(screen.getByText("Anverso")).toHaveClass("kit-paso__etiqueta");
+    for (const li of pasos) expect(li).toHaveClass("kyv-paso");
+    expect(pasos[0].querySelector(".kyv-paso__icono svg")).not.toBeNull();
+    expect(screen.getAllByTestId("insignia-completado")).toHaveLength(2);
+    expect(screen.getByText("Frente")).toHaveClass("kyv-paso__etiqueta");
   });
 });

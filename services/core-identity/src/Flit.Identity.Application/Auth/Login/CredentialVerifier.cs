@@ -115,6 +115,16 @@ public sealed class CredentialVerifier(
             throw new AccountSuspendedException();
         }
 
+        // Bug #15093: una compañía inactiva no abre sesión. El SuperAdmin no queda atrapado por el
+        // flag de su tenant de plataforma. Roles y configuración no se tocan: al reactivar, el mismo
+        // usuario entra otra vez.
+        if (!isSuperAdmin && !snapshot.TenantIsActive)
+        {
+            await AuditLoginFailedAsync(snapshot.TenantId, snapshot.UserId, "company_inactive", cancellationToken)
+                .ConfigureAwait(false);
+            throw new CompanyInactiveException();
+        }
+
         // HU #10507 AC2: el usuario tuvo roles asignados alguna vez, pero todos están inactivos
         // hoy. Si nunca tuvo ningún rol asignado (TotalAssignedRolesCount == 0), el login procede
         // con normalidad (AC3) — no se bloquea.

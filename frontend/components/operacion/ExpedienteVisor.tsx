@@ -8,6 +8,7 @@ import {
   openObjectUrlInWindow,
   showDocumentTabError,
 } from '@/lib/documents/open-document-tab';
+import { resolverVisorUrl } from '@/lib/documents/visor-url';
 import { documentLabel, catalogDocumentTitle } from '@/lib/tramites/document-labels';
 import { DocumentCatalogCaption } from '@/components/shared/DocumentCatalogCaption';
 import { StatusBadge } from '@/components/atom/StatusBadge';
@@ -95,6 +96,20 @@ export function findConsolidadoAttachment(
 }
 
 /**
+ * Bug #14912 — qué consolidado ofrece «Descargar todo»: el del wizard si existe y, si no, el maestro
+ * (también lo bajan Admin Company y Radicador). `null` si no hay ninguno vigente.
+ */
+export function findConsolidadoDescargable(
+  attachments: ProcedureAttachment[],
+): 'consolidado' | 'consolidado_maestro' | null {
+  const vigentes = soloVigentes(attachments);
+  const tiene = (t: string) => vigentes.some((a) => (a.tipo ?? '').toLowerCase() === t);
+  if (tiene('consolidado')) return 'consolidado';
+  if (tiene('consolidado_maestro')) return 'consolidado_maestro';
+  return null;
+}
+
+/**
  * Tarjeta de sección siempre abierta (rediseño): mismo tratamiento que `ResumenCard` de
  * `MatriculaResumen` (radio, borde, franja azul junto al título), sin acordeón. «Documentos
  * cargados» y «Expediente consolidado» son ahora dos de estas, no un único desplegable.
@@ -155,6 +170,14 @@ export async function openAttachmentInNewTab(
         attachment.id,
       );
       if (!preview?.url) throw new Error('preview_url_empty');
+      // Bug #14912 — consolidado/maestro: el core-api entrega el PDF en una URL propia con su nombre
+      // (`visorUrl`, vida corta). La pestaña va directo ahí: sin bajar el blob, y «Descargar» del visor
+      // del navegador vuelve a esa misma URL y guarda con el nombre real.
+      const visorUrl = resolverVisorUrl(preview.visorUrl);
+      if (visorUrl) {
+        openObjectUrlInWindow(visorUrl, win);
+        return;
+      }
       const raw = await fetch(preview.url).then((r) => {
         if (!r.ok) throw new Error(`storage_${r.status}`);
         return r.blob();

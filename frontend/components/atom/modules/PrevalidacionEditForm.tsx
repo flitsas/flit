@@ -291,7 +291,7 @@ export function PrevalidacionEditForm({
 export interface PrevalidacionResendResultPanelProps {
   email: string;
   queued?: boolean;
-  /** Envíos usados tras este reenvío, y el máximo: los mismos números de la columna «envíos». */
+  /** Rondas tras este reenvío, y el máximo: los mismos números de la columna Rondas. */
   usados: number;
   max: number;
   onClose: () => void;
@@ -342,7 +342,7 @@ export function PrevalidacionResendResultPanel({
         </p>
 
         <p className="mt-4 text-xs opacity-60">
-          Envíos usados: {usados} de {max}.
+          Rondas: {usados} de {max}.
         </p>
 
         <div className="mt-6 flex justify-center">

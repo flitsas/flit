@@ -56,7 +56,19 @@ public sealed class IniciarKyverumVerifyHandler(
         Guid tenantId,
         IniciarBiometriaInput input,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, ct);
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, requestedBy: null, ct);
+
+    /// <summary>
+    /// Épica #14777 — igual que <see cref="HandleAsync(Guid, Guid, IniciarBiometriaInput, CancellationToken)"/>, pero deja en el tracking del
+    /// trámite quién (usuario, rol y compañía) pidió la validación (<c>identidad_solicitada</c>).
+    /// </summary>
+    public Task<(IniciarKyverumVerifyResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
+        Guid id,
+        Guid tenantId,
+        IniciarBiometriaInput input,
+        IdentityRequestedBy? requestedBy,
+        CancellationToken ct = default) =>
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, requestedBy, ct);
 
     /// <summary>
     /// Bug #13194 (punto 4) — variante del disparo automático (<see cref="EnsureIdentityAndNotifyHandler"/>):
@@ -69,13 +81,14 @@ public sealed class IniciarKyverumVerifyHandler(
         Guid tenantId,
         IniciarBiometriaInput input,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: true, ct);
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: true, requestedBy: null, ct);
 
     private async Task<(IniciarKyverumVerifyResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleCoreAsync(
         Guid id,
         Guid tenantId,
         IniciarBiometriaInput input,
         bool permitirRadicadoPendiente,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct)
     {
         var parte = NormalizeParte(input.Parte);
@@ -168,7 +181,7 @@ public sealed class IniciarKyverumVerifyHandler(
         if (bloqueo is not null)
             return (null, "biometria_activa", IdentityInFlightRelease.Conflicto(bloqueo));
 
-        return await EnviarYCrearValidacionAsync(instance, tenantId, parte!, nombre, tipoDoc, documento, email, ct);
+        return await EnviarYCrearValidacionAsync(instance, tenantId, parte!, nombre, tipoDoc, documento, email, requestedBy, ct);
     }
 
     /// <summary>
@@ -189,6 +202,7 @@ public sealed class IniciarKyverumVerifyHandler(
         string tipoDoc,
         string documento,
         string email,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct)
     {
         var id = instance.Id;
@@ -249,8 +263,11 @@ public sealed class IniciarKyverumVerifyHandler(
                 CreatedAt = queuedAt,
                 Provider = BiometricProviders.Kyverum,
             };
+            await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, queued, ct);
             instance.BiometricValidations.Add(queued);
             repo.Add(queued);
+            // Épica #14777 — quién pidió la validación (también cuando queda encolada para reintento).
+            await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, queuedAt, ct);
             try
             {
                 await repo.SaveChangesAsync(ct);
@@ -298,9 +315,12 @@ public sealed class IniciarKyverumVerifyHandler(
             ProviderStatus = provider.ProviderStatus,
             ProviderPayload = provider.RawPayloadSanitized,
         };
+        await IdentityRoundsCupo.AplicarAlCrearAsync(rondas, validation, ct);
 
         instance.BiometricValidations.Add(validation);
         repo.Add(validation);
+        // Épica #14777 — quién pidió la validación, en el mismo guardado.
+        await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, now, ct);
 
         await events.PublishAsync(new IdentityValidationRequested
         {
@@ -372,7 +392,8 @@ public sealed class KyverumWebhookHandler(
     IIdentityValidationAuditLog audit,
     ILogger<KyverumWebhookHandler> logger,
     IIdentityRoundsPolicy? rondas = null,
-    RecuperarAprobacionKyverumHandler? recuperacion = null)
+    RecuperarAprobacionKyverumHandler? recuperacion = null,
+    IIdentityActorNotifier? actorMail = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -622,6 +643,9 @@ public sealed class KyverumWebhookHandler(
             KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
             SecretPresent: true, DecryptOk: true, ProviderStatus: EventoReabierta, HttpStatus: 200,
             Message: "La persona pidió reintentar el registro: intentos en cero y vigencia renovada."), ct);
+        // Bug #14720 — el botón de Kyverum reabre el mismo enlace y no manda correo. FLIT sí se lo envía al titular.
+        if (actorMail is not null && !string.IsNullOrWhiteSpace(v.CaptureUrl))
+            await actorMail.NotifyAsync(new IdentityActorNotice(v.Id, v.TenantId, v.Email, v.Name, v.CaptureUrl), ct);
         return true;
     }
 
@@ -683,7 +707,15 @@ public sealed class KyverumWebhookHandler(
             return (null, "cuerpo_invalido");
         }
 
-        if (payload?.Data is null)
+        if (payload is null)
+            return (null, "cuerpo_invalido");
+
+        // Bug #14720 — un aviso de aprobado se aplica en esta entrega, sin GET de respaldo.
+        // Cubre `data.aprobado` y el evento `validation.approved` aunque el cuerpo no traiga `data`.
+        if (EsAvisoAprobado(payload))
+            return await AplicarAprobadoDesdeAvisoAsync(v, payload, ct);
+
+        if (payload.Data is null)
             return (null, "cuerpo_invalido");
 
         // Kyverum emite `validation.rejected` en CADA intento fallido aunque queden reintentos: un rechazo del
@@ -756,7 +788,14 @@ public sealed class KyverumWebhookHandler(
             return await ReconcileFromKyverumAsync(v, ct);
         }
 
-        var subject = SelectSubject(payload.Data.Subjects, v.PartyRole);
+        return (null, "cuerpo_invalido");
+    }
+
+    /// <summary>Aprobado en el cuerpo del aviso: se aplica ya, aunque un GET de respaldo fuera a fallar.</summary>
+    private async Task<(string? Result, string? Error)> AplicarAprobadoDesdeAvisoAsync(
+        ProcedureInstanceBiometricValidation v, KyverumWebhookPayload payload, CancellationToken ct)
+    {
+        var subject = SelectSubject(payload.Data?.Subjects, v.PartyRole);
         await applier.ApplyAsync(
             v,
             new IdentityValidationTerminalResult(
@@ -771,9 +810,14 @@ public sealed class KyverumWebhookHandler(
             TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
             KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
             SecretPresent: true, DecryptOk: true, ProviderStatus: payload.Evento, HttpStatus: 200,
-            Message: "Resultado aplicado desde el webhook (firma válida, aprobado)."), ct);
+            Message: "Resultado aplicado desde el aviso (aprobado), sin consulta de respaldo."), ct);
         return ("ok", null);
     }
+
+    /// <summary><c>data.aprobado</c> o el evento <c>validation.approved</c> (aunque falte <c>data</c>).</summary>
+    private static bool EsAvisoAprobado(KyverumWebhookPayload payload) =>
+        payload.Data?.Aprobado == true
+        || string.Equals(payload.Evento, "validation.approved", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Si el conteo de intentos ya agotó <see cref="ProcedureInstanceBiometricValidation.MaxAttempts"/>,

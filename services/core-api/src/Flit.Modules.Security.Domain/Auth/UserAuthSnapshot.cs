@@ -78,4 +78,10 @@ public sealed class UserAuthSnapshot
     public bool IsGroupParent { get; init; }
 
     public bool IsTemporarilySuspended { get; init; }
+
+    /// <summary>
+    /// Bug #15093: <c>false</c> cuando <c>identity.tenants.is_active</c> de la compañía del token está apagado.
+    /// El valor por defecto <c>true</c> conserva el login de quienes aún no informan el flag.
+    /// </summary>
+    public bool TenantIsActive { get; init; } = true;
 }

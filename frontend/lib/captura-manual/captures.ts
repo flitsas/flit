@@ -2,7 +2,7 @@
 import type { ManualCaptureError, ManualSubmitFiles } from "./types";
 import type { FotoKind, ResultadoFoto } from "./validacionFotos";
 
-export type CaptureKey = keyof ManualSubmitFiles;
+export type CaptureKey = "rostro" | "anverso" | "reverso" | "firma";
 export type Captures = Partial<ManualSubmitFiles>;
 
 /** Índice del paso (STEPS) de cada captura. */
@@ -10,7 +10,7 @@ export const CAPTURE_STEP_INDEX: Record<CaptureKey, number> = { rostro: 1, anver
 
 export const STEP_INDEX_DATOS = 0;
 
-export function isComplete(c: Captures): c is ManualSubmitFiles {
+export function isComplete(c: Captures): c is Captures & Pick<ManualSubmitFiles, CaptureKey> {
   return !!(c.rostro && c.anverso && c.reverso && c.firma);
 }
 
@@ -20,6 +20,8 @@ export function isComplete(c: Captures): c is ManualSubmitFiles {
  */
 export function offendingCapture(error: ManualCaptureError): CaptureKey | null {
   const text = `${error.code} ${error.message}`.toLowerCase();
+  // Las fotos de la prueba de vida se toman en el paso Rostro: se repite ese paso.
+  if (text.includes("vida")) return "rostro";
   const keys: CaptureKey[] = ["rostro", "anverso", "reverso", "firma"];
   return keys.find((k) => text.includes(k)) ?? null;
 }

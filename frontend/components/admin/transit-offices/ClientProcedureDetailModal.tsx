@@ -484,6 +484,8 @@ export function ClientProcedureDetailModal({
         quipuxRadicadoEn={row.quipuxRadicadoEn ?? null}
         quipuxMaestroAttachmentId={row.quipuxMaestroAttachmentId ?? null}
         consolidadoMaestro={row.consolidadoMaestro ?? null}
+        referenceNumber={row.referenceNumber}
+        placa={row.placa ?? null}
       />
     );
   };

@@ -330,6 +330,8 @@ public static class DependencyInjection
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.GetManualCaptureHandler>();
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.RegistrarConsentimientoManualHandler>();
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.EnviarCapturaManualHandler>();
+        // Épica #14777 — solicitud de ayuda del cliente desde el enlace de captura (despacho en segundo plano en Infraestructura).
+        services.AddScoped<UseCases.ProcedureInstances.ManualCapture.SolicitarAyudaCapturaManualHandler>();
         // HU #12162 — reasignar el gestor responsable del trámite (AssignedToUserId), sin tocar
         // CreatedByUserId (quién radicó).
         services.AddScoped<AdminReasignarGestorHandler>();
@@ -341,6 +343,7 @@ public static class DependencyInjection
         services.AddScoped<GeneracionDocumentalGestorGuard>();
         // Feature #10701 — presigned view URL inline (HU #10702) y consolidado maestro (HU #10706).
         services.AddScoped<GetAttachmentPreviewUrlHandler>();
+        services.AddScoped<VisorDocumentoHandler>(); // Bug #14912 — entrega del PDF por ticket de corta vida
         services.AddScoped<GenerarConsolidadoMaestroHandler>();
         // HU #12785 — ruta única de entrega de ambos consolidados (reconstruye solo si está desactualizado).
         services.AddScoped<EntregarConsolidadoHandler>();

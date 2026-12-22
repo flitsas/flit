@@ -218,6 +218,8 @@ function toPerson(v: TenantBiometricValidation, validationCount = 1): TenantBiom
     // HU #11505 — opcionales; solo se propagan si el fixture de validación los trae.
     intentos: v.intentos,
     maxIntentos: v.maxIntentos,
+    rondas: v.rondas,
+    rondasMaximas: v.rondasMaximas,
   };
 }
 
@@ -472,6 +474,19 @@ describe('Validaciones — datos y accesibilidad', () => {
  * (`${v.intentos} / ${v.maxIntentos}`).
  */
 describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
+  it('Bug 14720: la columna Rondas no usa el contador de intentos del enlace', async () => {
+    mocks.listTenantBiometricPersons.mockResolvedValue(
+      personsResponse([{ ...ROW_APROBADA, intentos: 2, maxIntentos: 3, rondas: 1, rondasMaximas: 3 }]),
+    );
+
+    renderValidaciones();
+
+    const row = await screen.findByLabelText(/^validación de ana compradora/i);
+    expect(within(row).getByText('2 / 3 intentos')).toBeInTheDocument();
+    expect(within(row).getByText('1 / 3')).toBeInTheDocument();
+    expect(row.getAttribute('aria-label')).toMatch(/rondas 1 de 3/i);
+  });
+
   it('AC1: muestra el contador "intentos / maxIntentos" cuando el backend los envía', async () => {
     mocks.listTenantBiometricPersons.mockResolvedValue(
       personsResponse([{ ...ROW_APROBADA, intentos: 1, maxIntentos: 3 }]),
@@ -1444,8 +1459,8 @@ describe('Validaciones — paginación', () => {
   });
 
   /**
-   * Reenviar invalida el enlace anterior: no tiene sentido cuando la identidad ya está aprobada
-   * (no hay nada que capturar) ni mientras la persona está EN PROCESO (le rompería la sesión abierta).
+   * Reenviar invalida el enlace anterior y genera uno nuevo: no tiene sentido cuando la identidad ya está
+   * aprobada (no hay nada que capturar). En proceso SÍ se ofrece (correo equivocado o enlace perdido).
    */
   describe('cuándo se ofrece Reenviar', () => {
     /** Prevalidación standalone (sin trámite): es la única gestionable desde esta pantalla. */
@@ -1467,10 +1482,10 @@ describe('Validaciones — paginación', () => {
       await user.click(screen.getByRole('button', { name: /acciones de validación/i }));
     }
 
-    it('en proceso: NO ofrece Reenviar (el enlace vigente ya le sirve a la persona)', async () => {
+    it('en proceso: SÍ ofrece Reenviar (invalida el enlace anterior y genera uno nuevo)', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'en_proceso' });
 
-      expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
       // Bug #14674: el enlace nunca se ofrece en la UI.
       expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });

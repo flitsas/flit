@@ -135,11 +135,10 @@ public sealed class ProcedureInstanceBiometricValidation
 
     /// <summary>
     /// Cuántas veces el worker de reconciliación (<c>IdentityValidationReconcileProcessor</c>) ya sondeó a
-    /// Kyverum en la ventana de espera ACTUAL. El worker solo reclama validaciones con
-    /// <c>ReconcilePollCount &lt; <see cref="BiometricRules.KyverumMaxReconcilePolls"/></c> (10): así, si el
-    /// cliente hace un intento y se queda quieto, el worker sondea a lo sumo 10 veces (~10 min) y luego CALLA en
-    /// vez de pegarle a Kyverum cada 2 min durante horas. Se REINICIA a 0 cuando hay señal de actividad nueva:
-    /// un intento nuevo por webhook, el (re)envío de la validación, o un reconcile manual del gestor.
+    /// Kyverum en la ventana de espera ACTUAL. Bug #14720: el conteo ya no corta la consulta. Mientras el
+    /// enlace no vence, el worker vuelve a preguntar cada ventana de frescura (60 s). Se REINICIA a 0 cuando
+    /// hay señal de actividad nueva: un intento nuevo por webhook, el (re)envío de la validación, o un
+    /// reconcile manual del gestor.
     /// </summary>
     public int ReconcilePollCount { get; set; }
 
@@ -207,6 +206,30 @@ public sealed class ProcedureInstanceBiometricValidation
     public int ResendCount { get; set; }
 
     /// <summary>
+    /// Épica #14777 — tope de rondas que regía cuando se creó esta validación. Un cambio posterior del
+    /// configurador global no reescribe las validaciones ya creadas: solo entra en las que nazcan después.
+    /// </summary>
+    public int RondasMaximasAplicables { get; set; } = IdentityRoundsConfig.DefaultRondas;
+
+    /// <summary>
+    /// Épica #14777 — si el límite de rondas estaba activo al crear la validación. Se congela con
+    /// <see cref="RondasMaximasAplicables"/>.
+    /// </summary>
+    public bool LimiteRondasActivo { get; set; } = true;
+
+    /// <summary>Copia el cupo vigente del configurador. Se llama una vez, al crear la fila.</summary>
+    public void FijarCupoDeRondas(IdentityRoundsConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        RondasMaximasAplicables = config.RondasMaximas;
+        LimiteRondasActivo = config.LimiteActivo;
+    }
+
+    /// <summary>¿Cabe otra ronda con el cupo que tenía esta validación al nacer, no con el configurador de hoy?</summary>
+    public bool PermiteOtraRonda(int rondasUsadas) =>
+        !LimiteRondasActivo || rondasUsadas < RondasMaximasAplicables;
+
+    /// <summary>
     /// HU #10943 (CF-03) — momento del ÚLTIMO reenvío (manual o por cambio de correo). Solo bitácora:
     /// ya no alimenta ningún cooldown (el cooldown D10 se eliminó a pedido del producto). Null si nunca
     /// se ha reenviado.
@@ -266,7 +289,20 @@ public sealed class ProcedureInstanceBiometricValidation
             : new ManualPhotoChecks(
                 ManualPhotoCheck.FromColumns(FaceCheckStatus, FaceCheckReason) ?? ManualPhotoCheck.Unknown,
                 ManualPhotoCheck.FromColumns(IdFrontCheckStatus, IdFrontCheckReason) ?? ManualPhotoCheck.Unknown,
-                ManualPhotoCheck.FromColumns(IdBackCheckStatus, IdBackCheckReason) ?? ManualPhotoCheck.Unknown);
+                ManualPhotoCheck.FromColumns(IdBackCheckStatus, IdBackCheckReason) ?? ManualPhotoCheck.Unknown,
+                LifeCheck ?? ManualPhotoCheck.Unknown);
+
+    // Épica #14777 — prueba de vida (dos giros de cabeza): una foto por giro y el resultado informativo. NULL sin prueba de vida.
+    public string? LifeRightPhotoPath { get; set; }
+
+    public string? LifeLeftPhotoPath { get; set; }
+
+    public string? LifeCheckStatus { get; set; }
+
+    public string? LifeCheckReason { get; set; }
+
+    /// <summary>Épica #14777 — resultado de la prueba de vida, o <c>null</c> si la captura es anterior a este cambio.</summary>
+    public ManualPhotoCheck? LifeCheck => ManualPhotoCheck.FromColumns(LifeCheckStatus, LifeCheckReason, ManualPhotoCheckReasons.Vida);
 
     /// <summary>
     /// HU #14301 (Feature #14300, Épica #14271) — serie del código de integridad de la carta de identidad que FLIT emite al
@@ -489,7 +525,8 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <exception cref="ArgumentException">Falta alguna ruta o el hash de la firma no es SHA-256.</exception>
     public void RegistrarCapturaManual(
         string facePath, string idFrontPath, string idBackPath, string signaturePath, string signatureSha256, DateTimeOffset now,
-        ManualPhotoChecks? photoChecks = null)
+        ManualPhotoChecks? photoChecks = null,
+        string? lifeRightPath = null, string? lifeLeftPath = null)
     {
         AsegurarSesionManualVigente(now);
         if (!TieneConsentimientoManualVigente)
@@ -513,6 +550,11 @@ public sealed class ProcedureInstanceBiometricValidation
         IdFrontCheckReason = checks.IdFront.Reason;
         IdBackCheckStatus = checks.IdBack.State;
         IdBackCheckReason = checks.IdBack.Reason;
+        // Épica #14777 — la prueba de vida también se sobrescribe: sin fotos (opcionales) las rutas quedan en NULL.
+        LifeRightPhotoPath = string.IsNullOrWhiteSpace(lifeRightPath) ? null : lifeRightPath;
+        LifeLeftPhotoPath = string.IsNullOrWhiteSpace(lifeLeftPath) ? null : lifeLeftPath;
+        LifeCheckStatus = checks.Life.State;
+        LifeCheckReason = checks.Life.Reason;
         Status = BiometricEstados.PendienteRevisionManual;
         // HU #14305 — el enlace se consumió: el token cifrado se borra (el hash queda para que el público lo reconozca).
         ManualCaptureTokenEncrypted = null;
