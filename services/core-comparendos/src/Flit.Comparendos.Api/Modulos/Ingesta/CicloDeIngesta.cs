@@ -172,11 +172,9 @@ public sealed partial class CicloDeIngesta(
         ciclo.ClavesTotal = unicas.Count;
 
         // 1. Una sola llamada por clave única y proveedor, con paralelismo acotado.
-        var documentos = monitoreadas.Select(m => m.Documento).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var cache = new ConcurrentDictionary<(ClaveConsulta Clave, string Proveedor), IReadOnlyList<ConsultaHecha>>();
         await Parallel.ForEachAsync(unicas, new ParallelOptions { MaxDegreeOfParallelism = Paralelismo, CancellationToken = ct }, async (u, token) =>
-            cache[(u.Clave, u.Proveedor)] = await ConsultarAsync(ciclo, u.Clave, u.Proveedor, u.Empresa, ciclo.Canal is CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca ? municipiosActivos : [],
-                conDigito: porNit && !documentos.Contains(u.Clave.Clave), token).ConfigureAwait(false))
+            cache[(u.Clave, u.Proveedor)] = await ConsultarAsync(ciclo, u.Clave, u.Proveedor, u.Empresa, ciclo.Canal is CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca ? municipiosActivos : [], token).ConfigureAwait(false))
             .ConfigureAwait(false);
 
         var errores = cache.Values.SelectMany(v => v).Where(h => h.Parcial.Resultado == ResultadoConsulta.Error).ToList();
@@ -281,7 +279,7 @@ public sealed partial class CicloDeIngesta(
         return resultado;
     }
 
-    /// <summary>Cuánto se recuerda que un NIT con dígito traía comparendos, para no leer como vacío que la fuente lo pierda.</summary>
+    /// <summary>Cuánto se recuerda que un documento traía comparendos, para no leer como vacío que la fuente lo pierda.</summary>
     private const int DiasConDatosPrevios = 30;
 
     private async Task<bool> TrajoDatosAsync(ClaveConsulta clave, CancellationToken ct)
@@ -293,7 +291,7 @@ public sealed partial class CicloDeIngesta(
             && c.Resultado == ResultadoConsulta.ExitosaConDatos && c.ConsultadoEn >= desde, ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, bool conDigito, CancellationToken ct)
+    private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, CancellationToken ct)
     {
         RespuestaFuente respuesta;
         var inicio = reloj.Ahora;
@@ -307,10 +305,9 @@ public sealed partial class CicloDeIngesta(
                 ex.Message, duracionMs: (int)(reloj.Ahora - inicio).TotalMilliseconds);
         }
 
-        // HU #15219: que la fuente no tenga registrado el NIT con dígito de verificación no es una falla, es «sin comparendos» en
-        // cada municipio. Con el NIT base sí lo es: la empresa no está en la fuente y alguien tiene que saberlo. También si hace
-        // poco traía comparendos: leerlo como vacío los inactivaría.
-        if (conDigito && respuesta.DocumentoNoRegistrado && !await TrajoDatosAsync(clave, ct).ConfigureAwait(false))
+        // HU #15219: que la fuente no tenga registrado un documento no es una falla, es «sin comparendos» en cada municipio, con o
+        // sin dígito de verificación. Salvo si hace poco traía comparendos: leerlo como vacío los inactivaría.
+        if (respuesta.DocumentoNoRegistrado && !await TrajoDatosAsync(clave, ct).ConfigureAwait(false))
         {
             respuesta = respuesta with
             {
