@@ -55,6 +55,7 @@ builder.Services.AddIdentityAuthApplication();
 
 // Runtime de trámites (rework #10128): casos de uso de instancias/wizard/consultas.
 builder.Services.AddTramitesApplication();
+builder.Services.AddEnvioOtMasivoRlsDecorator();
 
 // Dashboard analítico (Feature #10139, HU #10243): handlers de lectura de agregados.
 builder.Services.AddAnalyticsApplication();
