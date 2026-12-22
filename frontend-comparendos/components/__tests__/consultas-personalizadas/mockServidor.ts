@@ -21,7 +21,7 @@ export function fila(parcial: Partial<ComparendoQueryRow> & { id: string; numero
     gestionado: null, pagado: null, tieneDp: null, dpEstado: null, dpRadicado: null, dpTipologia: null, dpEnvioAutomatico: null,
     dpFechaRadicacion: null, dpSentido: null, dpFechaRespuesta: null, estadoNotificacionConductor: null,
     notificadoFisicamente: null, estadoCambioContraventor: null, estadoConsultaContraventor: null, pagoTipo: null,
-    pagoValor: null, pagoFecha: null,
+    pagoValor: null, pagoFecha: null, etapaSimit: null, numeroResolucion: null, fuente: null, finDescuentoVigente: null, plazoLegal: null,
     ...parcial,
   };
 }
@@ -29,6 +29,11 @@ export function fila(parcial: Partial<ComparendoQueryRow> & { id: string; numero
 export const CAMPOS: QueryField[] = [
   { id: "numero", label: "No. comparendo", kind: "texto", group: "Identificación", operators: ["es_alguno", "no_es_ninguno"], options: [], hint: null, admiteLista: true },
   { id: "placa", label: "Placa", kind: "texto", group: "Identificación", operators: ["es_alguno"], options: [], hint: null, admiteLista: true },
+  {
+    // Igual que en el servidor (`ComparendoQueryFieldCatalog.Activo`): es la condición con la que abre la consola.
+    id: "activo", label: "Activo", kind: "booleano", group: "Estado", operators: ["es_alguno"], hint: null, admiteLista: false,
+    options: [{ value: "true", label: "Sí" }, { value: "false", label: "No" }],
+  },
   {
     id: "estado_legal", label: "Estado legal", kind: "opcion", group: "Estado", operators: ["es_alguno"], hint: null, admiteLista: true,
     // Etiquetas distintas de las de respaldo de `lib/etiquetas`: así las pruebas demuestran que salen de `/fields`.
@@ -41,8 +46,8 @@ export const CAMPOS: QueryField[] = [
 ];
 
 export const FILAS: ComparendoQueryRow[] = [
-  fila({ id: "c1", numero: "11001000000041234567", placa: "ABC123", codigoInfraccion: "C02", organismoNombre: "Bogotá D.C.", fechaImposicion: "2026-10-09", valorTotal: 604100, estadoLegal: "EnTiempo", estadoGestion: "SinGestion", dpEstado: null }),
-  fila({ id: "c2", numero: "05001000000012345678", placa: "XYZ987", codigoInfraccion: "D02", organismoNombre: "Medellín", fechaImposicion: "2026-10-20", valorTotal: 1208200, estadoLegal: "Vencido", estadoGestion: "DpEnviado", dpEstado: "Enviado" }),
+  fila({ id: "c1", numero: "11001000000041234567", placa: "ABC123", codigoInfraccion: "C02", organismoNombre: "Bogotá D.C.", fechaImposicion: "2026-10-09", valorTotal: 604100, activo: true, estadoLegal: "EnTiempo", fuente: "Municipal", ventanaDescuento: "Descuento50", finDescuentoVigente: "2026-11-05", etapaSimit: "Comparendo", estadoGestion: "SinGestion", dpEstado: null }),
+  fila({ id: "c2", numero: "05001000000012345678", placa: "XYZ987", codigoInfraccion: "D02", organismoNombre: "Medellín", fechaImposicion: "2026-10-20", valorTotal: 1208200, activo: true, estadoLegal: "Caducado", fechaCaducidad: "2026-10-28", plazoLegal: "Caducado el 28/10/2026", fuente: "Simit", ventanaDescuento: "SinDescuento", etapaSimit: "CobroCoactivo", estadoGestion: "DpEnviado", dpEstado: "Enviado" }),
 ];
 
 const AHORA = "2026-11-01T15:00:00Z";

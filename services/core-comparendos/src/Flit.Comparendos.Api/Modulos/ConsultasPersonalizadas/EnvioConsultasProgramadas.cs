@@ -361,7 +361,10 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             ["valorTotal"] = ("Valor total", 14, f => Pesos(f.ValorTotal)),
             ["activo"] = ("Activo", 8, f => SiNo(f.Activo)),
             ["estadoLegal"] = ("Estado legal", 22, f => Etiqueta(F.EstadoLegal, f.EstadoLegal)),
-            ["ventanaDescuento"] = ("Descuento vigente", 24, f => Etiqueta(F.VentanaDescuento, f.VentanaDescuento)),
+            ["ventanaDescuento"] = ("Ventana de descuento", 28, f => Etiqueta(F.VentanaDescuento, f.VentanaDescuento)),
+            ["finDescuentoVigente"] = ("Fin del descuento", 14, f => Fecha(f.FinDescuentoVigente)),
+            ["plazoLegal"] = ("Plazo legal", 26, f => Cell.Of(f.PlazoLegal)),
+            ["fuente"] = ("Fuente", 11, f => Cell.Of(ExportacionBandeja.Texto(f.Fuente))),
             ["enCobroCoactivo"] = ("Cobro coactivo", 10, f => SiNo(f.EnCobroCoactivo)),
             ["estadoGestion"] = ("Estado de gestión", 26, f => Etiqueta(F.EstadoGestion, f.EstadoGestion)),
             ["gestionado"] = ("Gestionado", 10, f => SiNo(f.Gestionado)),
@@ -394,7 +397,12 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         return ids.Count == 0 ? [.. PorDefecto] : ids;
     }
 
-    private static readonly string[] PorDefecto = ["numero", "placa", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "estadoLegal", "estadoGestion"];
+    /// <summary>Las mismas y en el mismo orden con que abre la pantalla (<c>COMPARENDO_DEFAULT_COLUMNS</c> del frontend).</summary>
+    private static readonly string[] PorDefecto =
+    [
+        "numero", "placa", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "fuente", "ventanaDescuento",
+        "finDescuentoVigente", "plazoLegal", "etapaSimit", "estadoGestion", "dpEstado",
+    ];
 
     /// <summary>
     /// Dos hojas: los comparendos (con autofiltro) y las notas: qué se consultó y qué pasó con cada valor pedido. La nota
