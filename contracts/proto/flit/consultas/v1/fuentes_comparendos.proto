@@ -81,7 +81,7 @@ enum TipoErrorFuente {
   // reintenta con su política (diagnóstico: espera mínima 60 s).
   TIPO_ERROR_FUENTE_LIMITE_PROVEEDOR = 9;
   // La fuente respondió bien, pero no tiene registrado el documento consultado (API municipal: «base» y «detalle» vacíos).
-  // El consumidor decide si es una falla: no lo es para el NIT con dígito de verificación, sí para el NIT base.
+  // El consumidor decide cómo leerlo: Comparendos lo toma como «sin comparendos», salvo que hace poco los trajera.
   TIPO_ERROR_FUENTE_DOCUMENTO_NO_REGISTRADO = 10;
 }
 
