@@ -106,6 +106,11 @@ public static class InfrastructureExtensions
         // Validación del SOAT contra el RUNT al procesar, activable por compañía.
         services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.ISoatRuntValidationPolicy,
             OtRules.SoatRuntValidationPolicy>();
+        // Worker HU #14910: el envío masivo no trae GUC de petición; cada ítem usa el tenant del trámite.
+        services.Replace(ServiceDescriptor.Scoped<Flit.Tramites.Application.EnvioOtMasivo.IEnvioOtMasivoEnviador>(sp =>
+            new Messaging.EnvioOtMasivoEnviadorConRls(
+                sp.GetRequiredService<Flit.Tramites.Application.EnvioOtMasivo.EnvioOtMasivoEnviador>(),
+                sp.GetRequiredService<FlitDbContext>())));
         services.AddScoped<IProcedureInstanceRepository, ProcedureInstanceRepository>();
         // Bug #15020 — bloqueo de fila de la validación (activar flujo manual vs. recuperar aprobación de Kyverum).
         services.AddScoped<Flit.Tramites.Application.Identity.IBiometricRowLock, Flit.Infrastructure.Persistence.BiometricRowLock>();
