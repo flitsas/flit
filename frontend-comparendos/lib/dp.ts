@@ -179,6 +179,8 @@ export interface DetalleParaDp {
     estado: string;
     respuesta: { sentido: string; origen: string | null; respuestaFecha: string | null; confirmadaEn?: string | null; confirmacionMotivo?: string | null; confirmadaPorSistema?: boolean } | null;
     puedeRegistrarRespuesta?: boolean;
+    puedeAnularRespuesta?: boolean;
+    puedeAnularConfirmacion?: boolean;
     verificacionPagoAl?: string | null;
   } | null;
   pago: { fechaPago: string } | null;

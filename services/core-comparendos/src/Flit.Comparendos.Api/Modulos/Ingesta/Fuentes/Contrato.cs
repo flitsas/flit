@@ -107,6 +107,9 @@ public sealed record RespuestaFuente(
     string? CuerpoCrudo,
     string? ContentType = "application/json")
 {
+    /// <summary>La fuente respondió bien, pero no tiene registrado el documento consultado (hoy solo lo informa la municipal).</summary>
+    public bool DocumentoNoRegistrado { get; init; }
+
     public static RespuestaFuente Error(TipoErrorFuente tipo, string mensaje, int? http = null, int duracionMs = 0, string? cuerpo = null) =>
         new([new ResultadoParcial(null, ResultadoConsulta.Error, [], tipo, mensaje)], http, duracionMs, cuerpo);
 

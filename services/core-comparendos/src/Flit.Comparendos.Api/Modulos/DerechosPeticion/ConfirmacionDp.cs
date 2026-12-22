@@ -54,6 +54,9 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
                                 && db.ComparendoFuentes.Any(f => f.ComparendoId == comparendoId && f.TenantId == tenantId
                                     && f.Canal == l.Canal && f.IdentificacionMonitoreadaId == l.IdentificacionMonitoreadaId
                                     && f.PlacaMonitoreadaId == l.PlacaMonitoreadaId && f.MunicipioCodigo == l.MunicipioCodigo
+                                    // HU #15206: solo consultas en que la clave NO lo trajo, desde que dejó de aparecer
+                                    // (incluida la que lo detectó: misma marca de tiempo, por eso >=).
+                                    && !f.Presente && f.AusenteDesde != null && l.FinEn >= f.AusenteDesde
                                     && (l.CoberturaProveedor != CoberturaCambioProveedor.SoloRevisionActual
                                         || l.RevisionProveedor == null || l.RevisionProveedor == f.RevisionProveedor))
                             group l by new { l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo } into g

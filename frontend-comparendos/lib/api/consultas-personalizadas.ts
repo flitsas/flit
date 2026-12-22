@@ -148,6 +148,8 @@ export interface QuerySource<TRow> {
   testIdPrefix: string;
   dateFields: { value: string; label: string }[];
   defaultDateField: string;
+  /** Condiciones con las que abre la consola (y a las que vuelve «Empezar de cero»). Son fichas normales: se quitan. */
+  condicionesIniciales?: QueryCondition[];
   /** Fechas que miran hacia adelante: las únicas con las que se ofrecen los presets «Próximos …». */
   camposFuturos?: string[];
   columnsStorageKey: string;
@@ -205,6 +207,10 @@ export interface ComparendoQueryRow {
   /** Frente 7: etapa en SIMIT y número de resolución (ausentes hasta que el servidor los mande). */
   etapaSimit?: string | null;
   numeroResolucion?: string | null;
+  /** HU #15220: lo mismo que la bandeja. `fuente` es el valor (`Simit`, `Municipal`…); `plazoLegal`, el texto del Excel del servidor. */
+  fuente?: string | null;
+  finDescuentoVigente?: string | null;
+  plazoLegal?: string | null;
   enCobroCoactivo: boolean | null;
   estadoGestion: string | null;
   gestionado: boolean | null;
@@ -280,6 +286,9 @@ export function fuenteComparendos(empresa: string | null, todas = false): QueryS
     testIdPrefix: "cmp-query",
     dateFields: COMPARENDO_DATE_FIELDS,
     defaultDateField: "imposicion",
+    // HU #15220: solo la pantalla abre con los activos. El servidor sigue devolviendo todos si la condición no llega, así
+    // que las consultas guardadas, los enlaces y los envíos que no la traen no cambian.
+    condicionesIniciales: [{ fieldId: "activo", operator: "es_alguno", values: ["true"] }],
     camposFuturos: COMPARENDO_CAMPOS_FUTUROS,
     // Aparte para «todas las empresas» del SuperAdmin: la columna Empresa no debería quedarse puesta al mirar una sola.
     columnsStorageKey: todas ? "flit-cmp-consultas-columnas-todas" : "flit-cmp-consultas-columnas",

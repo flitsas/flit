@@ -54,16 +54,7 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
             // La empresa va explícita: el interceptor del SDK solo la toma de la petición web, y el ciclo corre sin ella.
             var r = await cliente.ConsultarComparendosAsync(pedido, new Metadata { { "x-flit-tenant-id", empresa.ToString() } }, cancellationToken: ct)
                 .ConfigureAwait(false);
-            var parciales = r.Parciales.Select(p => new ResultadoParcial(p.HasMunicipio ? p.Municipio : null, p.Resultado switch
-            {
-                ResultadoFuente.ExitosaConDatos => ResultadoConsulta.ExitosaConDatos,
-                ResultadoFuente.ExitosaVacia => ResultadoConsulta.ExitosaVacia,
-                _ => ResultadoConsulta.Error,
-            }, p.Comparendos.Select(Item).ToList(), p.Resultado == ResultadoFuente.Error ? Tipo(p.TipoError) : null, p.HasMensajeError ? p.MensajeError : null)).ToList();
-            if (parciales.Count == 0)
-                return RespuestaFuente.Error(TipoErrorFuente.RespuestaInvalida, "core-consultas no devolvió resultados.");
-            return new RespuestaFuente(parciales, r.HasHttpStatus ? r.HttpStatus : null, r.DuracionMs, r.HasRespuestaCruda ? r.RespuestaCruda : null,
-                r.HasContentType ? r.ContentType : "application/json");
+            return Respuesta(r);
         }
         catch (RpcException ex) when (ex.StatusCode != StatusCode.Cancelled || !ct.IsCancellationRequested)
         {
@@ -78,12 +69,30 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         }
     }
 
+    internal static RespuestaFuente Respuesta(ConsultarComparendosResponse r)
+    {
+        var parciales = r.Parciales.Select(p => new ResultadoParcial(p.HasMunicipio ? p.Municipio : null, p.Resultado switch
+        {
+            ResultadoFuente.ExitosaConDatos => ResultadoConsulta.ExitosaConDatos,
+            ResultadoFuente.ExitosaVacia => ResultadoConsulta.ExitosaVacia,
+            _ => ResultadoConsulta.Error,
+        }, p.Comparendos.Select(Item).ToList(), p.Resultado == ResultadoFuente.Error ? Tipo(p.TipoError) : null, p.HasMensajeError ? p.MensajeError : null)).ToList();
+        if (parciales.Count == 0)
+            return RespuestaFuente.Error(TipoErrorFuente.RespuestaInvalida, "core-consultas no devolvió resultados.");
+        return new RespuestaFuente(parciales, r.HasHttpStatus ? r.HttpStatus : null, r.DuracionMs, r.HasRespuestaCruda ? r.RespuestaCruda : null,
+            r.HasContentType ? r.ContentType : "application/json")
+        {
+            DocumentoNoRegistrado = r.Parciales.All(p => p.Resultado == ResultadoFuente.Error
+                && p.TipoError == Flit.Consultas.Grpc.V1.TipoErrorFuente.DocumentoNoRegistrado),
+        };
+    }
+
     private static TipoErrorFuente Tipo(Flit.Consultas.Grpc.V1.TipoErrorFuente t) => t switch
     {
         Flit.Consultas.Grpc.V1.TipoErrorFuente.Timeout => TipoErrorFuente.Timeout,
         Flit.Consultas.Grpc.V1.TipoErrorFuente.HttpNoExitoso => TipoErrorFuente.HttpNoExitoso,
         Flit.Consultas.Grpc.V1.TipoErrorFuente.SoapFault => TipoErrorFuente.SoapFault,
-        Flit.Consultas.Grpc.V1.TipoErrorFuente.RespuestaInvalida => TipoErrorFuente.RespuestaInvalida,
+        Flit.Consultas.Grpc.V1.TipoErrorFuente.RespuestaInvalida or Flit.Consultas.Grpc.V1.TipoErrorFuente.DocumentoNoRegistrado => TipoErrorFuente.RespuestaInvalida,
         Flit.Consultas.Grpc.V1.TipoErrorFuente.Red => TipoErrorFuente.Red,
         Flit.Consultas.Grpc.V1.TipoErrorFuente.Autenticacion => TipoErrorFuente.Autenticacion,
         Flit.Consultas.Grpc.V1.TipoErrorFuente.EstadoNoOk => TipoErrorFuente.EstadoNoOk,

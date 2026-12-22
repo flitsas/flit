@@ -7,12 +7,13 @@ describe("columnas de la consulta: etapa en SIMIT", () => {
   const cols = comparendoColumns([], { conEmpresa: false });
   const fila = { etapaSimit: "CobroCoactivo", numeroResolucion: "R-2026-77" } as ComparendoQueryRow;
 
-  it("existen, con su nombre de negocio, y fuera de las que abren por defecto", () => {
+  it("existen, con su nombre de negocio; la etapa abre por defecto (HU #15220) y la resolución no", () => {
     const etapa = cols.find((c) => c.id === "etapaSimit")!;
     const resolucion = cols.find((c) => c.id === "numeroResolucion")!;
     expect(etapa.label).toBe("Etapa en SIMIT");
     expect(resolucion.label).toBe("Número de resolución");
-    expect(etapa.defaultVisible).toBe(false);
+    expect(etapa.defaultVisible).toBe(true);
+    expect(resolucion.defaultVisible).toBe(false);
     expect(etapa.value(fila)).toBe("Cobro coactivo");
     expect(resolucion.value(fila)).toBe("R-2026-77");
   });
