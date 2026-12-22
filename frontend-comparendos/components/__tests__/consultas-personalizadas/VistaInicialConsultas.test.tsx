@@ -103,11 +103,24 @@ describe("cmp-query · columnas al abrir", () => {
     }
   });
 
+  it("cmp-query: al Excel van con su valor: etiqueta de la fuente, fecha como fecha y plazo legal", () => {
+    const celda = (id: string, f: Parameters<typeof fila>[0]) => comparendoColumns([], { conEmpresa: false }).find((c) => c.id === id)!.raw!(fila(f));
+    expect(celda("fuente", { id: "x", numero: "1", fuente: "MigracionV1" })).toBe("V1");
+    expect(celda("finDescuentoVigente", { id: "x", numero: "1", finDescuentoVigente: "2026-11-05" })).toEqual({ year: 2026, month: 11, day: 5 });
+    const plazo = celda("plazoLegal", { id: "x", numero: "1", estadoLegal: "Prescrito", fechaPrescripcion: "2026-10-28" }) as string;
+    expect(plazo).toMatch(/^Prescrito el 28/);
+    // Con «Etapa en SIMIT» al lado, un texto más largo que la columna saldría cortado.
+    expect(comparendoColumns([], { conEmpresa: false }).find((c) => c.id === "plazoLegal")!.width).toBeGreaterThanOrEqual(plazo.length);
+  });
+
   it("cmp-query: el preset «Plazos» lleva «Plazo legal» en lugar de «Estado legal»", async () => {
     await abrir();
     fireEvent.click(screen.getByRole("button", { name: "Plazos" }));
-    expect(encabezados()).toContain("Plazo legal");
-    expect(encabezados()).not.toContain("Estado legal");
+    // Escrita a mano, en el orden en que se pinta: si el preset perdiera otra columna, también se nota.
+    expect(encabezados()).toEqual([
+      "No. comparendo", "Placa", "Imposición", "Notificación", "Límite de gestión", "Fin del descuento 50 %", "Fin del descuento 25 %",
+      "Caducidad", "Prescripción", "Valor total", "Plazo legal",
+    ]);
     expect(screen.getByRole("button", { name: "Plazos" })).toHaveAttribute("aria-pressed", "true");
   });
 });
@@ -138,9 +151,14 @@ describe("cmp-query · selección de columnas guardada en el navegador", () => {
       expect(encabezados()).toContain("Plazo legal");
     });
 
-    it(`cmp-query: ${quien} · una selección propia con «Estado legal» se conserva`, async () => {
-      // La «Básica» anterior con una columna más: ya es una selección de la persona.
-      const propia = [...empresa, ...BASICA_VIEJA, "titular"];
+    // Todas llevan «Estado legal» y se parecen a un preset anterior; con una columna de diferencia ya las eligió la persona.
+    it.each([
+      ["una columna más", [...BASICA_VIEJA, "titular"]],
+      ["una columna menos", BASICA_VIEJA.filter((id) => id !== "placa")],
+      ["una columna cambiada por otra", [...BASICA_VIEJA.filter((id) => id !== "placa"), "titular"]],
+      ["«Plazos» con una columna cambiada", [...PLAZOS_VIEJO.filter((id) => id !== "placa"), "titular"]],
+    ])(`cmp-query: ${quien} · una selección propia se conserva (%s)`, async (_caso, ids) => {
+      const propia = [...empresa, ...ids];
       await conGuardadas(propia);
       expect(encabezados()).toEqual(rotulos(propia));
       expect(encabezados()).toContain("Estado legal");
@@ -206,6 +224,13 @@ describe("cmp-query · abre con «Activo es Sí»", () => {
     await waitFor(() => expect(corridas(peticiones).at(-1)!.condiciones).toEqual([{ fieldId: "placa", operator: "es_alguno", values: ["ABC123"] }]));
     expect(screen.queryByTestId("cmp-query-chip-activo")).not.toBeInTheDocument();
   });
+
+  it("cmp-query: una consulta guardada sin ninguna condición también muestra todos", async () => {
+    const { peticiones } = await abrir();
+    fireEvent.click(await screen.findByTestId("cmp-query-guardada-c0000000-0000-4000-8000-000000000001"));
+    await waitFor(() => expect(corridas(peticiones).at(-1)).toMatchObject({ fechas: { campo: "limite_gestion", preset: "proximos_30" }, condiciones: [] }));
+    expect(screen.queryByTestId("cmp-query-chip-activo")).not.toBeInTheDocument();
+  });
 });
 
 describe("cmp-query · «Empezar de cero»", () => {
@@ -242,15 +267,23 @@ describe("cmp-query · «Empezar de cero»", () => {
 });
 
 describe("cmp-query · la etiqueta antes de que llegue el catálogo", () => {
-  it("cmp-query: dice «Activo es Sí», no el identificador, y tocarla no rompe la pantalla", async () => {
+  it("cmp-query: dice «Activo es Sí», no el identificador, y tocarla no rompe la pantalla ni abre el editor después", async () => {
     const { fetchMock } = instalarServidor();
     const original = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((entrada, init) => (String(entrada).includes("/fields") ? new Promise<Response>(() => {}) : original(entrada, init)));
+    let llegaElCatalogo = () => {};
+    const catalogo = new Promise<void>((resolver) => (llegaElCatalogo = resolver));
+    fetchMock.mockImplementation((entrada, init) => (String(entrada).includes("/fields") ? catalogo.then(() => original(entrada, init)) : original(entrada, init)));
     render(<Page />);
     const ficha = screen.getByTestId("cmp-query-chip-activo");
     expect(ficha).toHaveTextContent("Activo es Sí");
     fireEvent.click(ficha);
     expect(screen.queryByTestId("cmp-query-editor-activo")).not.toBeInTheDocument();
+    llegaElCatalogo();
+    // El catálogo ya está: «Estado de gestión» usa sus etiquetas. El editor no salió solo, y ahora sí se abre.
+    expect(await screen.findByText("Todavía sin gestión")).toBeInTheDocument();
+    expect(screen.queryByTestId("cmp-query-editor-activo")).not.toBeInTheDocument();
+    fireEvent.click(ficha);
+    expect(screen.getByTestId("cmp-query-editor-activo")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Quitar filtro activo" }));
     expect(screen.queryByTestId("cmp-query-chip-activo")).not.toBeInTheDocument();
   });

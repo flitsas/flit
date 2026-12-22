@@ -128,7 +128,8 @@ export function QueryFilterBar({
 
   const disponibles = fields.filter((f) => !conditions.some((c) => c.fieldId === f.id));
 
-  // Sin su campo en el catálogo (aún no llega, o falló) la ficha se puede quitar, pero no hay editor que abrir.
+  // Sin su campo en el catálogo (aún no llega, o falló) la ficha se puede quitar, pero no hay editor que abrir. Tampoco se
+  // recuerda el toque: si no, el editor saldría solo cuando el catálogo llegue.
   const campoEditado = editing ? fields.find((f) => f.id === editing) : undefined;
 
   return (
@@ -140,7 +141,7 @@ export function QueryFilterBar({
         >
           <button
             type="button"
-            onClick={() => setEditing(editing === condition.fieldId ? null : condition.fieldId)}
+            onClick={() => fields.some((f) => f.id === condition.fieldId) && setEditing(editing === condition.fieldId ? null : condition.fieldId)}
             className="max-w-[min(22rem,70vw)] truncate"
             data-testid={`${testIdPrefix}-chip-${condition.fieldId}`}
           >
