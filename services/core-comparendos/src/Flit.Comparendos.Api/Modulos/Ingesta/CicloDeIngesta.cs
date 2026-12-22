@@ -140,8 +140,9 @@ public sealed partial class CicloDeIngesta(
             {
                 var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.Activo)
                     .Where(n => ciclo.TenantIdManual == null || n.TenantId == ciclo.TenantIdManual).ToListAsync(ct).ConfigureAwait(false);
+                // HU #15219: la fuente municipal se consulta solo con el NIT base; SIMIT, con y sin dígito de verificación.
                 monitoreadas = nits.Select(n => new ClaveMonitoreada(n.TenantId, n.Id, null,
-                    (n.TipoDocumento == TipoDocumento.NIT ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
+                    (n.TipoDocumento == TipoDocumento.NIT && ciclo.Canal == CanalIngesta.SimitNit ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
                         .Select(v => new ClaveConsulta(ciclo.Canal, n.TipoDocumento, v)).ToList(),
                     n.DigitoVerificacion is { } dv ? $"{n.TipoDocumento} {n.NumeroBase}-{dv}" : $"{n.TipoDocumento} {n.NumeroBase}",
                     n.TipoDocumento == TipoDocumento.NIT ? $"NIT {n.NumeroBase}" : $"{n.TipoDocumento} {HtmlCorreo.Enmascarar(n.NumeroBase)}",
@@ -378,7 +379,7 @@ public sealed partial class CicloDeIngesta(
                         && l.RevisionProveedor == revision && l.TenantId == m.TenantId && l.Canal == ciclo.Canal
                         && l.IdentificacionMonitoreadaId == m.IdentificacionId && l.PlacaMonitoreadaId == m.PlacaId && l.MunicipioCodigo == municipio, ct).ConfigureAwait(false);
                 var c = await reconciliador.AplicarAsync(clave, ciclo.Id, exitosas.SelectMany(h => h.Parcial.Items).ToList(),
-                    completa, motor, ct, resoluciones, coberturaAcreditada).ConfigureAwait(false);
+                    completa, ciclo.Disparo, motor, ct, resoluciones, coberturaAcreditada).ConfigureAwait(false);
                 log.DesaparicionMasivaPendiente = c.DesaparicionMasivaPendiente;
                 log.ComparendosEnRevisionPorAusencia = c.ComparendosEnRevisionPorAusencia;
                 log.CoberturaProveedor = c.CoberturaProveedor;

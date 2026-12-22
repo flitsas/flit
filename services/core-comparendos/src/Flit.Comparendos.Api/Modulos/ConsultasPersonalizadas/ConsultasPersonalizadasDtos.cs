@@ -5,7 +5,8 @@ namespace Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 /// <summary>
 /// Una fila de la consulta (CONTRATO §4). Los estados viajan como el VALOR de la opción del catálogo
 /// (<c>/fields</c>); la UI los muestra con la etiqueta de esa opción. <see cref="EmpresaId"/> y
-/// <see cref="EmpresaNombre"/> solo vienen para el SuperAdmin con «todas las empresas».
+/// <see cref="EmpresaNombre"/> solo vienen para el SuperAdmin con «todas las empresas». <see cref="Fuente"/>,
+/// <see cref="FinDescuentoVigente"/> y <see cref="PlazoLegal"/> valen lo mismo que en la bandeja (HU #15220).
 /// </summary>
 public sealed record ComparendoQueryRow(
     Guid Id,
@@ -60,7 +61,10 @@ public sealed record ComparendoQueryRow(
     string? EtapaSimit = null,
     string? NumeroResolucion = null,
     DateOnly? FechaCambioEstado = null,
-    string? UltimoCambio = null);
+    string? UltimoCambio = null,
+    string? Fuente = null,
+    DateOnly? FinDescuentoVigente = null,
+    string? PlazoLegal = null);
 
 /// <summary>
 /// El resultado, con la misma forma que el de Trámites (<c>frontend/lib/api/queries.ts</c>, <c>QueryResult</c>).
