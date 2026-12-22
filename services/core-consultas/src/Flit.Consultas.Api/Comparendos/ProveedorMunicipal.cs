@@ -63,7 +63,7 @@ internal sealed class ProveedorMunicipal(IHttpClientFactory http, MunicipalOpcio
             if (JsonNode.Parse(cuerpo) is not JsonObject raiz || Propiedad(raiz, "base") is not JsonArray bases)
                 return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "La respuesta de la API municipal no trae la lista «base».", codigo, reloj.ElapsedMilliseconds, cuerpo);
             var detalle = (Propiedad(raiz, "detalle") as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-            if (bases.Count == 0 && detalle.Count == 0)
+            if (bases.Count == 0 && Propiedad(raiz, "detalle") is JsonArray { Count: 0 })
                 return Fuente.Error(Clave, TipoErrorFuente.DocumentoNoRegistrado, "La API municipal no tiene registrado ese documento.", codigo, reloj.ElapsedMilliseconds, cuerpo);
             var pedidos = pedido.Municipios.Count == 0 ? null : pedido.Municipios.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
