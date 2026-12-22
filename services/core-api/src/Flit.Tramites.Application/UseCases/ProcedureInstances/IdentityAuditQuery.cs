@@ -189,6 +189,7 @@ internal static class IdentityAuditEventMapper
         switch (e.Stage)
         {
             case IdentityValidationAuditStages.ManualAprobado:
+            case IdentityValidationAuditStages.KyverumRecuperado: // Bug #15020 — la aprobación recuperada de Kyverum
                 return IdentityAuditResultado.Aprobado;
             case IdentityValidationAuditStages.ManualRechazado:
             case IdentityValidationAuditStages.RoundRejected:
