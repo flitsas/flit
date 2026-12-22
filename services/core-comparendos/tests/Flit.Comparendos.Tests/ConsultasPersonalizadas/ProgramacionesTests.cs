@@ -285,7 +285,7 @@ public sealed class ProgramacionesTests(ApiConAlmacenQueSeVence api) : IClassFix
 
         // El Excel de A solo trae lo de A, con etiquetas de negocio y no valores.
         var filas = await HojaAsync(a, "Comparendos");
-        filas[0].Should().Equal("No. comparendo", "Estado legal", "Descuento vigente", "Pagado", "Valor total");
+        filas[0].Should().Equal("No. comparendo", "Estado legal", "Ventana de descuento", "Pagado", "Valor total");
         filas.Skip(1).Select(f => f[0]).Should().Equal("77001000000000000001");
         filas[1].Skip(1).Take(3).Should().Equal("En tiempo para gestionar", "Descuento del 50 % vigente", "No");
         (await HojaAsync(a, "Notas")).Should().Contain(f => f[0] == "Comparendos" && f[1] == "1");
@@ -293,6 +293,42 @@ public sealed class ProgramacionesTests(ApiConAlmacenQueSeVence api) : IClassFix
         var estado = await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == pa, Ct));
         (estado.UltimoResultado, estado.ProximaEjecucion > api.Reloj.Ahora, estado.UltimaEjecucion).Should().Be(("Enviado a 1 destinatario", true, api.Reloj.Ahora));
         (await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == pb, Ct))).UltimoResultado.Should().Be("Enviado a 1 destinatario");
+    }
+
+    [Fact]
+    public async Task Trabajo_SinColumnasElegidasNiCondicionActivo_UsaLasColumnasNuevas_YSigueTrayendoInactivos()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        // Una guardada de antes de la HU #15220: sin columnas y sin condición «activo».
+        var (empresa, cliente, consulta) = await EmpresaConConsultaAsync("Sin columnas", new
+        {
+            fechas = new { campo = F.FechaImposicion, preset = QueryRangePreset.Personalizado, from = new DateOnly(2020, 1, 1), to = Hoy },
+            condiciones = Array.Empty<object>(),
+            columnas = Array.Empty<string>(),
+        });
+        await api.EnDbAsync(async db =>
+        {
+            db.Comparendos.AddRange(
+                Comparendo(empresa, "77001000000000000011", c => (c.CodigoInfraccion, c.TipoIngreso, c.EtapaSimit) = ("C29", TipoIngreso.MunicipalNit, EtapaSimit.Comparendo)),
+                Comparendo(empresa, "77001000000000000012", c =>
+                {
+                    (c.Activo, c.MotivoInactivacion, c.CodigoInfraccion) = (false, MotivoInactivacion.InactivadoOperador, "D02");
+                    c.FechaImposicion = new DateOnly(2025, 9, 1);
+                    (c.FechaLimiteGestion, c.FechaFinDescuento50, c.FechaFinDescuento25) = (new DateOnly(2025, 9, 20), new DateOnly(2025, 9, 20), new DateOnly(2025, 10, 5));
+                    (c.FechaCaducidad, c.FechaPrescripcion) = (new DateOnly(2026, 9, 5), new DateOnly(2028, 9, 5));
+                }));
+            await db.SaveChangesAsync(Ct);
+        });
+        await ProgramadaVencidaAsync(cliente, consulta, "samuel.cardenas@flitsas.com");
+
+        await CorrerTrabajoAsync();
+
+        var filas = await HojaAsync(empresa, "Comparendos");
+        filas[0].Should().Equal("No. comparendo", "Placa", "Código de infracción", "Organismo de tránsito", "Fecha de imposición", "Valor total", "Fuente",
+            "Ventana de descuento", "Fin del descuento", "Plazo legal", "Etapa en SIMIT", "Estado de gestión", "Estado DP");
+        filas.Skip(1).Select(f => f[0]).Should().Equal(["77001000000000000011", "77001000000000000012"], "sin la condición «activo» el envío trae también los inactivos");
+        filas[1].Should().Contain(["Municipal", "Descuento del 50 % vigente"]).And.NotContain(t => t.Contains("Caducado", StringComparison.Ordinal));
+        filas[2].Should().Contain(["SIMIT", "Sin descuento", "Caducado el 05/09/2026"]);
     }
 
     [Fact]

@@ -86,10 +86,13 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
     };
 
     /// <summary>«Caducado el dd/mm/aaaa» o «Prescrito el dd/mm/aaaa»; vacío en los demás estados (solo hechos con fecha).</summary>
-    internal static string? PlazoLegal(FilaBandeja f) => f.EstadoLegal switch
+    internal static string? PlazoLegal(FilaBandeja f) => PlazoLegal(f.EstadoLegal, f.FechaCaducidad, f.FechaPrescripcion);
+
+    /// <summary>La misma regla sin la fila de la bandeja: la usa la fila de Consultas (HU #15220).</summary>
+    internal static string? PlazoLegal(string estadoLegal, DateOnly? caducidad, DateOnly? prescripcion) => estadoLegal switch
     {
-        "Caducado" when f.FechaCaducidad is { } d => $"Caducado el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
-        "Prescrito" when f.FechaPrescripcion is { } d => $"Prescrito el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        "Caducado" when caducidad is { } d => $"Caducado el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        "Prescrito" when prescripcion is { } d => $"Prescrito el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
         _ => null,
     };
 

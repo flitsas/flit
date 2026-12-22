@@ -44,7 +44,7 @@ public static class ConsultasFabrica
     private static readonly string[] Basicas = ["numero", "placa", "nitMonitoreado", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal"];
 
     private static readonly string[] Plazos =
-        ["numero", "placa", "codigoInfraccion", "organismoNombre", "fechaNotificacion", "estadoLegal", "fechaLimiteGestion", "fechaCaducidad", "fechaPrescripcion", "valorTotal"];
+        ["numero", "placa", "codigoInfraccion", "organismoNombre", "fechaNotificacion", "plazoLegal", "fechaLimiteGestion", "fechaCaducidad", "fechaPrescripcion", "valorTotal"];
 
     private static readonly string[] ColumnasDp =
         ["numero", "placa", "organismoNombre", "valorTotal", "dpRadicado", "dpTipologia", "dpEstado", "dpFechaRadicacion", "dpSentido", "dpFechaRespuesta", "dpEnvioAutomatico"];
@@ -55,7 +55,7 @@ public static class ConsultasFabrica
         "numero", "placa", "nitMonitoreado", "titular", "codigoInfraccion", "descripcionInfraccion", "esFotomulta", "tipoVehiculo",
         "servicioVehiculo", "organismoNombre", "departamento", "municipio", "fechaImposicion", "fechaNotificacion", "fechaIngreso",
         "fechaLimiteGestion", "fechaFinDescuento50", "fechaFinDescuento25", "fechaCaducidad", "fechaPrescripcion", "valorTotal",
-        "estadoLegal", "ventanaDescuento", "estadoGestion", "dpRadicado", "dpEstado", "dpSentido", "estadoNotificacionConductor",
+        "plazoLegal", "ventanaDescuento", "estadoGestion", "dpRadicado", "dpEstado", "dpSentido", "estadoNotificacionConductor",
         "estadoCambioContraventor", "pagoTipo",
     ];
 
@@ -71,7 +71,7 @@ public static class ConsultasFabrica
             new(Historia(C.FechaImposicion), [Es(C.VentanaDescuento, "Descuento50"), Es(C.Pagado, "false")], [.. Basicas, "fechaFinDescuento50"], C.OrdenFecha)),
         (SinGestion, "Sin gestión", "Activos, sin pagar y sin ninguna gestión, impuestos en el último año.",
             new(new QueryDateFilter(C.FechaImposicion, QueryRangePreset.Ultimos365), [Es(C.EstadoGestion, "SinGestion"), Es(C.Activo, "true"), Es(C.Pagado, "false")],
-                [.. Basicas, "estadoLegal"], C.OrdenFecha)),
+                [.. Basicas, "plazoLegal"], C.OrdenFecha)),
         (DpSinRespuesta, "DP sin respuesta", "Derechos de petición enviados que el organismo no ha respondido.",
             new(Historia(C.FechaDpRadicacion), [Es(C.DpEstado, "Enviado")], ColumnasDp, C.OrdenFecha)),
         (SeguimientoRadicados, "Seguimiento de radicados", "Todos los comparendos con derecho de petición y su estado.",
