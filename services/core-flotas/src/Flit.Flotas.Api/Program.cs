@@ -71,7 +71,8 @@ public static class Program
         builder.Services.AddPilares(); // Fase 1 de los monitores: comparendos e impuesto por placa, solo lectura y apagado por defecto
         builder.Services.AddFuenteRunt(builder.Configuration);
         builder.Services.AddSingleton<ColaVerificacionInicial>();
-        builder.Services.AddHostedService<TrabajadorVerificacionInicial>();
+        if (builder.Configuration.GetValue(TrabajadorVerificacionInicial.ClaveTrabajador, true))
+            builder.Services.AddHostedService<TrabajadorVerificacionInicial>();
         builder.Services.AddWebhooks(builder.Configuration); // Fase 6: entrega firmada de avisos a la URL de la empresa, apagado por defecto
         builder.Services.AddSoloFlotas(builder.Configuration); // Fase 5: comparendos por placa vía core-consultas, apagado por defecto
         builder.Services.AddAlertasVencimientos(builder.Configuration); // F5: resumen diario por correo, apagado por empresa hasta configurarlo

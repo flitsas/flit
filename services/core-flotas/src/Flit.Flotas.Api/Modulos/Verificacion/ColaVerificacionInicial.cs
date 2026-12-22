@@ -31,6 +31,8 @@ internal sealed partial class TrabajadorVerificacionInicial(
     TimeProvider reloj,
     ILogger<TrabajadorVerificacionInicial> log) : BackgroundService
 {
+    public const string ClaveTrabajador = "Flotas:Verificacion:Inicial";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var item in cola.LeerAsync(stoppingToken).ConfigureAwait(false))
