@@ -245,7 +245,9 @@ internal sealed partial class ProveedorRuntIntempo(
     {
         if (raiz.ValueKind == JsonValueKind.Array)
             return ErroresDeIntempo(raiz, codigo, reloj);
-        if (raiz.ValueKind != JsonValueKind.Object || !(Presente(raiz, "noPlaca") || Presente(raiz, "noVin")))
+        if (raiz.ValueKind == JsonValueKind.Object && !(Presente(raiz, "noPlaca") || Presente(raiz, "noVin")))
+            return Resultado(ResultadoRuntIntempo.NoEncontrado, codigo, reloj);
+        if (raiz.ValueKind != JsonValueKind.Object)
             return Error(TipoErrorFuente.RespuestaInvalida, "La respuesta de Intempo no trae un vehículo.", codigo, reloj);
 
         var r = Resultado(ResultadoRuntIntempo.Encontrado, codigo, reloj);

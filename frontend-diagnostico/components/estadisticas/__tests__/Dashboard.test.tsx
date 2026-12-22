@@ -129,7 +129,7 @@ describe("Dashboard — AC filtros de fecha", () => {
     render(<Dashboard vistaGlobal={false} puedeCrear={false} />);
     await screen.findByText("1.702 únicos");
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2025-01-01" } });
-    expect(screen.getByText("El rango no puede superar un año")).toBeInTheDocument();
+    expect(screen.getByText("El rango no puede superar 366 días")).toBeInTheDocument();
     expect(llamadas(fetchMock, "GET", "/estadisticas")).toHaveLength(1);
   });
 
@@ -137,7 +137,7 @@ describe("Dashboard — AC filtros de fecha", () => {
     simularApi({ "GET /estadisticas": () => Response.json({ code: "RANGO_INVALIDO", error: "x" }, { status: 400 }) });
     render(<Dashboard vistaGlobal={false} puedeCrear={false} />);
     expect(await screen.findByText(MENSAJE_RANGO_GENERICO)).toBeInTheDocument();
-    expect(screen.queryByText("El rango no puede superar un año")).not.toBeInTheDocument();
+    expect(screen.queryByText("El rango no puede superar 366 días")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Hasta")).toHaveAttribute("aria-invalid", "true");
   });
 });

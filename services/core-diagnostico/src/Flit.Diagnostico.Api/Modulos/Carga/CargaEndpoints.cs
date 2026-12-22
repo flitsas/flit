@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Diagnostico.Api.Modulos.Configuracion;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Api.Plataforma;
@@ -22,7 +23,12 @@ internal static partial class CargaEndpoints
 {
     public const string RutaPlantilla = "/plantilla";
     public const string RutaCarga = DiagnosticosEndpoints.Ruta + "/{id:guid}/carga";
+    /// <summary>Analiza el archivo sin cabecera persistida (HU #14872 H-07a).</summary>
+    public const string RutaPrevisualizar = "/carga/previsualizar";
+    public const string RutaPrevisualizarValidarFilas = "/carga/previsualizar/validar-filas";
     public const string CampoArchivo = "archivo";
+    public const string CampoCabecera = "cabecera";
+    public const string CodigoCabeceraRequerida = "CABECERA_REQUERIDA";
     public const string ClaveTamanoMaximo = "Diagnostico:Carga:TamanoMaximoBytes";
     public const long TamanoMaximoPorDefecto = 5L * 1024 * 1024;
     public const string CodigoArchivoRequerido = "ARCHIVO_REQUERIDO";
@@ -33,6 +39,10 @@ internal static partial class CargaEndpoints
         api.MapGet(RutaPlantilla, () => Results.File(PlantillaCarga.Generar(), PlantillaCarga.ContentType, PlantillaCarga.NombreArchivo))
             .RequirePermiso(Permisos.DiagnosticosCrear).WithName("DescargarPlantillaDiagnostico");
         api.MapPost(RutaCarga, Analizar).RequirePermiso(Permisos.DiagnosticosCrear).DisableAntiforgery().WithName("AnalizarCargaDiagnostico");
+        api.MapPost(RutaPrevisualizar, Previsualizar).RequirePermiso(Permisos.DiagnosticosCrear).DisableAntiforgery()
+            .WithName("PrevisualizarCargaDiagnostico");
+        api.MapPost(RutaPrevisualizarValidarFilas, PrevisualizarValidarFilas).RequirePermiso(Permisos.DiagnosticosCrear)
+            .WithName("PrevisualizarValidarFilasCargaDiagnostico");
     }
 
     private static async Task<IResult> Analizar(
@@ -98,6 +108,71 @@ internal static partial class CargaEndpoints
             && estimado == EstimadoConsultas.AntesDeLanzar;
         return new ParametrosAnalisis(cabecera.Alcance, limite, mostrar);
     }
+
+    private static async Task<IResult> Previsualizar(
+        HttpRequest peticion, ServicioConfiguracion configuracion, UsuarioActual usuario, IConfiguration opciones, ILoggerFactory logs, CancellationToken ct)
+    {
+        usuario.EmpresaPropia();
+        var (tabla, formulario) = await LeerArchivoAsync(peticion, opciones, ct).ConfigureAwait(false);
+        var parametros = await ParametrosPendientesAsync(formulario, configuracion, ct).ConfigureAwait(false);
+        var resumen = AnalizadorCarga.Analizar(tabla, parametros);
+        var registro = logs.CreateLogger(typeof(CargaEndpoints).FullName!);
+        CargaPrevisualizada(registro, resumen.TotalFilas, resumen.Validos, resumen.Erroneos, resumen.Duplicados);
+        return Results.Ok(resumen);
+    }
+
+    private static async Task<IResult> PrevisualizarValidarFilas(
+        PrevisualizarValidarFilasDto cuerpo, ServicioConfiguracion configuracion, UsuarioActual usuario, ILoggerFactory logs, CancellationToken ct)
+    {
+        usuario.EmpresaPropia();
+        var filas = cuerpo?.Filas ?? [];
+        var parametros = await ParametrosPendientesAsync(cuerpo?.Cabecera, configuracion, ct).ConfigureAwait(false);
+        var tabla = new TablaCarga(
+            [PlantillaCarga.ColumnaIdentificador, PlantillaCarga.ColumnaTipoDocumento, PlantillaCarga.ColumnaDocumento],
+            [.. filas.Select((f, i) => VehiculosEndpoints.FilaLeida(f, i))]);
+        var resumen = AnalizadorCarga.Analizar(tabla, parametros);
+        var registro = logs.CreateLogger(typeof(CargaEndpoints).FullName!);
+        FilasPrevisualizadasRevalidadas(registro, resumen.TotalFilas, resumen.Validos, resumen.Erroneos);
+        return Results.Ok(resumen);
+    }
+
+    internal static Task<ParametrosAnalisis> ParametrosPendientesAsync(
+        IFormCollection formulario, ServicioConfiguracion configuracion, CancellationToken ct) =>
+        ParametrosPendientesAsync(LeerCabeceraPendiente(formulario[CampoCabecera].FirstOrDefault()), configuracion, ct);
+
+    internal static async Task<ParametrosAnalisis> ParametrosPendientesAsync(
+        CabeceraEntradaDto? entrada, ServicioConfiguracion configuracion, CancellationToken ct)
+    {
+        var alcance = ServicioCabecera.LeerAlcance((entrada ?? throw CabeceraPendienteInvalida()).Alcance);
+        var vigente = await configuracion.VigenteAsync(ct).ConfigureAwait(false);
+        var mostrar = vigente.EstimadoConsultas == EstimadoConsultas.AntesDeLanzar;
+        return new ParametrosAnalisis([.. alcance.Fuentes], vigente.LimiteVehiculosLote, mostrar);
+    }
+
+    internal static CabeceraEntradaDto LeerCabeceraPendiente(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new ReglaException(CodigoCabeceraRequerida, $"Envíe los parámetros del diagnóstico en el campo «{CampoCabecera}» (JSON).") { Campo = CampoCabecera };
+        try
+        {
+            return JsonSerializer.Deserialize<CabeceraEntradaDto>(json, JsonSerializerOptions.Web) ?? throw CabeceraPendienteInvalida();
+        }
+        catch (JsonException)
+        {
+            throw CabeceraPendienteInvalida();
+        }
+    }
+
+    private static ReglaException CabeceraPendienteInvalida() =>
+        new(CodigoCabeceraRequerida, $"El campo «{CampoCabecera}» no es un JSON válido de cabecera.") { Campo = CampoCabecera };
+
+    [LoggerMessage(EventId = 148723, Level = LogLevel.Information,
+        Message = "Carga previsualizada: {Filas} filas, {Validas} válidas, {Erroneas} erróneas, {Duplicadas} duplicadas")]
+    private static partial void CargaPrevisualizada(ILogger logger, int filas, int validas, int erroneas, int duplicadas);
+
+    [LoggerMessage(EventId = 148724, Level = LogLevel.Information,
+        Message = "Filas previsualizadas revalidadas: {Filas} filas, {Validas} válidas, {Erroneas} erróneas")]
+    private static partial void FilasPrevisualizadasRevalidadas(ILogger logger, int filas, int validas, int erroneas);
 
     [LoggerMessage(EventId = 13749, Level = LogLevel.Information,
         Message = "Carga analizada del diagnóstico {DiagnosticoId}: {Filas} filas, {Validas} válidas, {Erroneas} erróneas, {Duplicadas} duplicadas")]

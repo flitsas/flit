@@ -50,7 +50,44 @@ public sealed class RotulosDiagnosticoTests
         RotulosDiagnostico.DeMotivoNa(MotivoNa.DepartamentoNoSoportado)
             .Should().Be("La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.");
         RotulosDiagnostico.DeTipoError("FUENTE_INACTIVA")
-            .Should().Be("La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.");
+            .Should().Be("El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.");
+    }
+
+    /// <summary>
+    /// Ajuste 2026-12-09 (impuesto de 120 s con reintento de transitorios): los rótulos del tiempo agotado y de los rechazos del
+    /// scraper dicen lo mismo que el frontend de Diagnóstico (<c>frontend-diagnostico/lib/tablero/detalle.ts</c>).
+    /// </summary>
+    [Fact]
+    public void Impuesto_tiempo_agotado_y_rechazos_del_scraper_tienen_literales_exactos()
+    {
+        RotulosDiagnostico.DeTipoError("NO_CONFIRMADO_TIEMPO")
+            .Should().Be("El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.");
+        RotulosDiagnostico.DeTipoError("PROPIETARIO_NO_COINCIDE")
+            .Should().Be("Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.");
+        RotulosDiagnostico.DeTipoError("PORTAL_RECHAZO").Should().Be("El portal del departamento rechazó la consulta de esta placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_FALLO").Should().Be("El portal del departamento falló al responder. Puedes relanzar la placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_CAMBIO")
+            .Should().Be("El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.");
+        RotulosDiagnostico.DeTipoError("PORTAL_TIEMPO")
+            .Should().Be("El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.");
+        RotulosDiagnostico.DeTipoError("PORTAL_ACCESO").Should().Be("No se pudo ingresar al portal. Lo resuelve operación.");
+        RotulosDiagnostico.DeTipoError("PLACA_NO_INSCRITA")
+            .Should().Be("La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.");
+        RotulosDiagnostico.DeTipoError("CAPTCHA_BLOQUEADO")
+            .Should().Be("El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.");
+    }
+
+    /// <summary>
+    /// Revisión 2026-12-09 (I3): <c>impuesto_solicitud_invalida</c> tiene tipo propio, <c>SOLICITUD_INVALIDA</c>, y ya no se ve como
+    /// «La fuente rechazó la consulta.». El frontend de Diagnóstico usa el mismo literal. El texto pide revisar el contacto del
+    /// departamento (correo, teléfono o dirección) sin nombrar el campo interno que rechazó el portal.
+    /// </summary>
+    [Fact]
+    public void Solicitud_invalida_del_impuesto_tiene_literal_exacto_y_no_el_de_ESTADO_NO_OK()
+    {
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().Be(
+            "Los datos enviados para esta placa no son válidos. Revisa el contacto de impuesto del departamento: el portal exige correo, teléfono o dirección y alguno no llegó.");
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().NotBe(RotulosDiagnostico.DeTipoError("ESTADO_NO_OK"));
     }
 
     // ---- AC5: cobertura de todos los códigos ----

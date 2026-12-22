@@ -295,14 +295,15 @@ public sealed class ExcelLoteTests
         var libro = await ExcelDePrueba.LibroOkAsync(api, ExcelDePrueba.Token(api, empresa.Id), lote.Lote.Id, ct);
 
         var encabezados = libro.Hojas["Vehículos"][0];
-        encabezados.Should().Contain(["RUNT propietarios — Estado", "RUNT locatarios — Documentos", "SIMIT propietarios — Valor total", "Avalúo — Fuente principal"]);
+        encabezados.Should().Contain(["RUNT propietarios — Estado", "RUNT locatarios — Documentos", "SIMIT propietarios — Valor total", "Avalúo — Valor sugerido"]);
+        encabezados.Should().NotContain("Avalúo — Fuente principal");
         var fila = libro.Fila("Vehículos", "TST441");
         libro.Valor("Vehículos", fila, "RUNT propietarios — Personas consultadas").Should().Be("1");
         libro.Valor("Vehículos", fila, "RUNT propietarios — Personas con error").Should().Be("0");
         libro.Valor("Vehículos", fila, "SIMIT propietarios — Comparendos").Should().Be("2");
         libro.Valor("Vehículos", fila, "SIMIT propietarios — Valor total").Should().Be("300000");
         libro.Valor("Vehículos", fila, "SIMIT locatarios — Estado").Should().StartWith("No aplica");
-        libro.Valor("Vehículos", fila, "Avalúo — Fuente principal").Should().Be("Fasecolda");
+        libro.Valor("Vehículos", fila, "Avalúo — Valor sugerido").Should().Be("48500000");
         libro.Valor("Vehículos", fila, "Avalúo — Sin valor comercial").Should().Be("No");
         libro.Texto.Should().NotContainAny(["INTEMPO", "TX-", "servicio_que_resolvio", "NOMBRE FICTICIO", "PROVEEDOR"]);
         libro.Texto.Should().NotContainAny([lote.UsuarioManual.ToString(), lote.Propietario.ToString(), lote.Locatario.ToString()]);
@@ -576,12 +577,12 @@ public sealed class ExcelLoteTests
         ColumnasExcel.DatosDe("SIMIT_PROPIETARIO").Should().Equal(["Personas consultadas", "Personas con error", "Documentos", "Comparendos", "Valor total"]);
         ColumnasExcel.DatosDe("IMPUESTO_DEPARTAMENTAL").Should().Equal(["Total adeudado", "Vigencias pendientes", "Estado del impuesto"]);
         ColumnasExcel.DatosDe("RUNT_LOCATARIO").Should().Equal(["Personas consultadas", "Personas con error", "Documentos"]);
-        ColumnasExcel.DatosDe("AVALUO").Should().Equal(["Valor sugerido", "Fuente principal", "Sin valor comercial"]);
+        ColumnasExcel.DatosDe("AVALUO").Should().Equal(["Valor sugerido", "Sin valor comercial"]);
         ColumnasExcel.SinFuente.Should().Equal(SinFuente);
         var nuevas = NuevasRunt.Concat(NuevasSimitVehiculo).Concat(NuevasSimitLocatario).Append("Estado del impuesto").Concat(SinFuente).Append("ID del vehículo").ToList();
         nuevas.Should().HaveCount(42, "42 columnas nuevas (1 fija + 25 + 6 + 2 + 1 + 7)").And.OnlyHaveUniqueItems();
         ColumnasExcel.EnClaro.Should().BeEquivalentTo(
-            ["Número de documento del propietario", "Número de documento del locatario", "Nombre del locatario", "Garantías a favor de",
+            ["Número de documento del locatario", "Nombre del locatario", "Garantías a favor de",
                 "Garantías mobiliarias", "Detalle de comparendos del locatario"],
             "SP-11: solo los datos de D3 salen en claro");
         ColumnasExcel.Encabezados(["RUNT", "SIMIT_VEHICULO", "IMPUESTO_DEPARTAMENTAL"]).Should().Equal([.. Fijas, .. DeRunt, .. DeSimitVehiculo, .. DeImpuesto, .. SinFuente]);
@@ -624,7 +625,7 @@ public sealed class ExcelLoteTests
         {
             ["ID del vehículo"] = completo.ToString("D"),
             ["RUNT — Tipo de documento del propietario"] = "CC",
-            ["RUNT — Número de documento del propietario"] = PropietarioPrueba,
+            ["RUNT — Número de documento del propietario"] = "****6677",
             ["RUNT — Tipo de documento del locatario"] = "CC",
             ["RUNT — Número de documento del locatario"] = LocatarioPrueba,
             ["RUNT — Nombre del locatario"] = NombreLocatarioPrueba,
@@ -677,7 +678,7 @@ public sealed class ExcelLoteTests
 
         var viejo = libro.Fila("Vehículos", "TST4A3");
         libro.Valor("Vehículos", viejo, "RUNT — Tipo de documento del propietario").Should().Be("NIT", "1-4 salen del vehículo aunque falte la respuesta");
-        libro.Valor("Vehículos", viejo, "RUNT — Número de documento del propietario").Should().Be("900111222");
+        libro.Valor("Vehículos", viejo, "RUNT — Número de documento del propietario").Should().Be("****1222");
         foreach (var columna in NuevasRunt.Skip(4).Select(r => "RUNT — " + r))
             libro.Valor("Vehículos", viejo, columna).Should().BeEmpty($"sin la respuesta del RUNT, {columna} va vacía");
         libro.Valor("Vehículos", viejo, "Impuesto departamental — Estado del impuesto").Should().Be("VIGENTE");
@@ -761,7 +762,7 @@ public sealed class ExcelLoteTests
         var libro = await ExcelDePrueba.LibroOkAsync(api, ExcelDePrueba.Token(api, empresa.Id), lote.Id, ct);
 
         var conRespuesta = libro.Fila("Vehículos", "TST4B1");
-        libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del propietario").Should().Be(PropietarioPrueba, "SP-1: el número sembrado completo");
+        libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del propietario").Should().Be("****6677", "el número del propietario sale enmascarado");
         libro.Valor("Vehículos", conRespuesta, "RUNT — Tipo de documento del locatario").Should().Be("CC");
         libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del locatario").Should().Be(LocatarioPrueba);
         libro.Valor("Vehículos", conRespuesta, "RUNT — Nombre del locatario").Should().Be(NombreLocatarioPrueba, "sale de la respuesta RUNT cifrada");
@@ -770,7 +771,7 @@ public sealed class ExcelLoteTests
         libro.Valor("Vehículos", conRespuesta, "ID del vehículo").Should().Be(lote.Vehiculos.Single(v => v.Placa == "TST4B1").Id.ToString("D"));
         var sinRespuesta = libro.Fila("Vehículos", "TST4B2");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Tipo de documento del propietario").Should().Be("NIT");
-        libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del propietario").Should().Be("900111222");
+        libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del propietario").Should().Be("****1222");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Tipo de documento del locatario").Should().BeEmpty("el declarado por el cliente no sale");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del locatario").Should().BeEmpty();
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Estado SOAT").Should().BeEmpty("sin respuesta guardada");
@@ -778,12 +779,47 @@ public sealed class ExcelLoteTests
         libro.Hojas["Diagnóstico"].Should().ContainSingle(f => f[0] == "Aviso").Which[1].Should().Be(AvisoD4);
     }
 
-    // HU #14752 AC4 / SP-4 (integración) — VersionPlantilla = 4; una evidencia anterior (huella de v3 sembrada) se reemplaza en la próxima
+    // «Sin valor comercial» mira solo Fasecolda: No si esa fuente trae avalúo, Sí si no (aunque otra fuente sí tenga valor).
+    [Fact]
+    public void Sin_valor_comercial_es_no_solo_cuando_fasecolda_trae_avaluo()
+    {
+        var conFasecolda = Guid.Parse("0199f000-0000-7000-8000-00000000a101");
+        var sinFasecolda = Guid.Parse("0199f000-0000-7000-8000-00000000a102");
+        var sinNinguna = Guid.Parse("0199f000-0000-7000-8000-00000000a103");
+        var lote = new ContenidoReporteLote(
+            new EncabezadoLoteReporte(conFasecolda, "Lote avalúo", "Empresa", "Ana", Dato, "Diagnóstico Simple"),
+            [
+                VehiculoAvaluo(conFasecolda, 1, "TST4F1", new ResultadoAvaluoDetalle(false, 97_500_000, "fasecolda",
+                    [new FuenteAvaluoDetalle("fasecolda", "OK", 97_500_000, 2, "2026-10-22")])),
+                VehiculoAvaluo(sinFasecolda, 2, "TST4F2", new ResultadoAvaluoDetalle(false, 45_000_000, "mercado_libre",
+                    [new FuenteAvaluoDetalle("fasecolda", "SIN_DATOS", null, null, "2026-10-22"), new FuenteAvaluoDetalle("mercado_libre", "OK", 45_000_000, 8, "2026-10-22")])),
+                VehiculoAvaluo(sinNinguna, 3, "TST4F3", new ResultadoAvaluoDetalle(true, null, null,
+                    [new FuenteAvaluoDetalle("fasecolda", "SIN_DATOS", null, null, "2026-10-22")])),
+            ]);
+
+        var libro = ExcelDePrueba.Leer(TabularWorkbookWriter.Write(ExcelLote.Hojas(lote, new Dictionary<Guid, DatosTecnicosVehiculo>(), null)));
+
+        var con = libro.Fila("Vehículos", "TST4F1");
+        libro.Valor("Vehículos", con, "Avalúo — Valor sugerido").Should().Be("97500000");
+        libro.Valor("Vehículos", con, "Avalúo — Sin valor comercial").Should().Be("No");
+        libro.Valor("Vehículos", con, "Tipo de locatario").Should().BeEmpty();
+        var sin = libro.Fila("Vehículos", "TST4F2");
+        libro.Valor("Vehículos", sin, "Avalúo — Valor sugerido").Should().Be("45000000");
+        libro.Valor("Vehículos", sin, "Avalúo — Sin valor comercial").Should().Be("Sí");
+        libro.Valor("Vehículos", libro.Fila("Vehículos", "TST4F3"), "Avalúo — Sin valor comercial").Should().Be("Sí");
+        libro.Valor("Vehículos", libro.Fila("Vehículos", "TST4F3"), "Avalúo — Valor sugerido").Should().BeEmpty();
+    }
+
+    private static VehiculoReporte VehiculoAvaluo(Guid id, int orden, string placa, ResultadoAvaluoDetalle avaluo) =>
+        new(id, orden, placa, "PLACA_CARRO", placa, null,
+            [new SeccionReporte("AVALUO", "POR_VEHICULO", EstadoSeccion.Completado, null, null, Dato, avaluo, null)]);
+
+    // HU #14752 AC4 / SP-4 (integración) — la plantilla vigente invalida una evidencia anterior (huella de v3 sembrada) en la próxima
     // descarga: queda una sola vigente, la anterior se conserva no vigente.
     [Fact]
     public async Task HU14752_SP4_version_4_y_una_evidencia_anterior_deja_una_sola_vigente()
     {
-        ExcelLote.VersionPlantilla.Should().Be(4);
+        ExcelLote.VersionPlantilla.Should().Be(5);
         var ct = TestContext.Current.CancellationToken;
         await using var api = await ListadoDePrueba.ArrancarAsync(new UsuariosIdentidadDePrueba());
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);

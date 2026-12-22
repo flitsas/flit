@@ -51,9 +51,9 @@ internal static partial class ExcelLote
     /// <summary>
     /// Versión del diseño: entra en la huella (súbela al cambiar hojas, columnas o cómo se pinta una celda). 2 = monto de impuesto null no
     /// es cero. 3 = columnas del propietario actual declarado y del cambio de propietario (HU #14582). 4 = hoja v1 ampliada con PII de
-    /// D3 (ola Excel lote, HU #14752).
+    /// D3 (ola Excel lote, HU #14752). 5 = «Sin valor comercial» mira solo Fasecolda: Sí si no trae avalúo, No si lo trae.
     /// </summary>
-    public const int VersionPlantilla = 4;
+    public const int VersionPlantilla = 5;
 
     public const string ContentType = TabularWorkbookWriter.ContentType;
 
@@ -117,7 +117,7 @@ internal static partial class ExcelLote
     /// <summary>
     /// HU #14813 (ADR-0096, D1): el nombre del lote como nombre del archivo. NFC; controles C0/C1, U+007F, marcas bidi, invisibles de
     /// ancho cero (U+200B–U+200D, U+2060, U+FEFF), la marca árabe U+061C, los separadores U+2028/U+2029 y
-    /// <c>\ / : * ? " &lt; &gt; |</c> a espacio; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; si el
+    /// <c>\ : * ? " &lt; &gt; |</c> a espacio y <c>/</c> a guion; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; si el
     /// segmento antes del primer punto es un nombre reservado de Windows (también COM¹–³ y LPT¹–³, sin distinguir mayúsculas) lleva el
     /// prefijo <c>diagnostico-</c>; máximo <see cref="MaximoNombre"/> caracteres sin partir un par sustituto; luego <c>.xlsx</c>. Vacío
     /// tras normalizar → <see cref="NombreArchivo(Guid)"/>.
@@ -127,10 +127,13 @@ internal static partial class ExcelLote
         var limpio = Limpiar(nombre);
         if (limpio.Length > MaximoNombre)
             limpio = Limpiar(limpio[..(char.IsHighSurrogate(limpio[MaximoNombre - 1]) ? MaximoNombre - 1 : MaximoNombre)]);
-        if (limpio.Length == 0)
+        if (limpio.Length == 0 || !limpio.Any(char.IsLetterOrDigit))
             return NombreArchivo(diagnosticoId);
         return (Reservados.Contains(limpio.Split('.')[0].TrimEnd()) ? "diagnostico-" + limpio : limpio) + ".xlsx";
     }
+
+    private static string? EnmascararSiHay(string? documento) =>
+        string.IsNullOrWhiteSpace(documento) ? documento : EnmascaradorDocumento.Enmascarar(documento);
 
     private static string Limpiar(string? nombre)
     {
@@ -138,7 +141,7 @@ internal static partial class ExcelLote
             return string.Empty;
         var texto = new StringBuilder(nombre.Length);
         foreach (var c in nombre.Normalize(NormalizationForm.FormC))
-            texto.Append(Prohibido(c) ? ' ' : c);
+            texto.Append(c == '/' ? '-' : Prohibido(c) ? ' ' : c);
         var colapsado = Espacios().Replace(texto.ToString(), " ").Trim();
         return colapsado.TrimEnd('.', ' ').TrimStart('.', ' ');
     }
@@ -371,9 +374,9 @@ internal static partial class ExcelLote
             ],
             { Resultado: ResultadoAvaluoDetalle a } =>
             [
+                // Sin «Fuente principal»: ColumnasExcel no la tiene y una celda de más corre las columnas siguientes.
                 !a.SinValorComercial && a.ValorSugerido is { } valor ? Celda.Of((double)valor) : Celda.Empty,
-                a.SinValorComercial || a.FuentePrincipal is null ? Celda.Empty : Celda.Of(RotulosDiagnostico.DeFuenteAvaluo(a.FuentePrincipal)),
-                Celda.Of(a.SinValorComercial ? "Sí" : "No"),
+                Celda.Of(HayAvaluoFasecolda(a) ? "No" : "Sí"),
             ],
             { Resultado: ResultadoImpuestoDetalle i } =>
                 [MontoImpuesto(i), Celda.Of((i.Vigencias ?? []).Count(v => !v.Pagada)), Celda.Of(i.TieneDeuda ? ImpuestoConDeuda : ImpuestoVigente)],
@@ -382,6 +385,17 @@ internal static partial class ExcelLote
         };
         return datos.Count == cantidad ? datos : [.. datos, .. Enumerable.Repeat(Celda.Empty, Math.Max(0, cantidad - datos.Count))];
     }
+
+    /// <summary>
+    /// Sí hay avalúo de Fasecolda cuando esa fuente viene OK con valor, o cuando el valor sugerido sale de Fasecolda.
+    /// Otra fuente con valor no cuenta: la columna «Sin valor comercial» queda en Sí.
+    /// </summary>
+    private static bool HayAvaluoFasecolda(ResultadoAvaluoDetalle avaluo) =>
+        avaluo.Fuentes?.Any(f =>
+            string.Equals(f.Fuente, "fasecolda", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(f.Estado, "OK", StringComparison.OrdinalIgnoreCase)
+            && f.Valor is > 0) == true
+        || (string.Equals(avaluo.FuentePrincipal, "fasecolda", StringComparison.OrdinalIgnoreCase) && avaluo.ValorSugerido is > 0);
 
     /// <summary>El monto null o la deuda sin valor no se escriben como 0. Sin deuda tampoco.</summary>
     private static Celda MontoImpuesto(ResultadoImpuestoDetalle impuesto)
@@ -448,7 +462,7 @@ internal static partial class ExcelLote
     {
         var celdas = new List<Celda>
         {
-            Celda.Of(excel?.PropietarioTipo), Celda.Of(excel?.PropietarioNumero), Celda.Of(excel?.LocatarioTipo), Celda.Of(excel?.LocatarioNumero),
+            Celda.Of(excel?.PropietarioTipo), Celda.Of(EnmascararSiHay(excel?.PropietarioNumero)), Celda.Of(excel?.LocatarioTipo), Celda.Of(excel?.LocatarioNumero),
         };
         if (excel?.Runt is not { } runt)
         {

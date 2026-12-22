@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Flit.Diagnostico.Domain.Consultas;
 
 namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 
@@ -24,13 +25,17 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 /// if (pulso.UltimoAtendido(esExpress: false) is { } marca &amp;&amp; marca &gt; celda.DisponibleDesde + tolerancia) { /* perdida */ }
 /// </code>
 /// </example>
-/// <summary>Cola cuya marca de agua usa el reconciliador. El impuesto no comparte la del lote general.</summary>
+/// <summary>
+/// Cola cuya marca de agua usa el reconciliador. El impuesto y el RUNT de vehículo de los lotes (enmienda Q-RUNT) no comparten la
+/// del lote general.
+/// </summary>
 public enum ColaPulso
 {
     Lote,
     Express,
     Impuesto,
     ImpuestoExpress,
+    Runt,
 }
 
 public sealed class PulsoConsultas
@@ -49,6 +54,9 @@ public sealed class PulsoConsultas
 
     /// <summary>Lo mismo para la cola propia del impuesto en Express.</summary>
     private long _atendidoImpuestoExpress;
+
+    /// <summary>Lo mismo para la cola propia del RUNT de vehículo de los lotes (enmienda Q-RUNT).</summary>
+    private long _atendidoRunt;
 
     /// <summary>Cuándo llegó el último resultado; null si no llegó ninguno desde que arrancó el proceso.</summary>
     public DateTimeOffset? UltimoResultado => Leer(ref _ultimo);
@@ -80,6 +88,20 @@ public sealed class PulsoConsultas
     public DateTimeOffset? UltimoAtendido(ColaPulso cola) => Leer(ref Marca(cola));
 
     /// <summary>
+    /// La cola del trabajo de una celda de <paramref name="fuente"/>, la misma que fija <see cref="TrabajoConsultaDiagnostico.Clave"/>:
+    /// el impuesto y el RUNT de vehículo de los lotes tienen la suya; el Express no separa el RUNT. Única tabla para
+    /// <see cref="ConsumidorResultados"/> (marca) y el reconciliador (umbral).
+    /// </summary>
+    public static ColaPulso ColaDe(Fuente fuente, bool esExpress) => (fuente, esExpress) switch
+    {
+        (Fuente.ImpuestoDepartamental, true) => ColaPulso.ImpuestoExpress,
+        (Fuente.ImpuestoDepartamental, false) => ColaPulso.Impuesto,
+        (_, true) => ColaPulso.Express,
+        (Fuente.Runt, false) => ColaPulso.Runt,
+        _ => ColaPulso.Lote,
+    };
+
+    /// <summary>
     /// El instante de publicación que lleva un <c>trabajo_id</c> UUIDv7 (los 48 bits altos: milisegundos Unix, RFC 9562); null si no
     /// es v7. <see cref="PublicadorCeldas"/> lo crea con el reloj inyectado, el mismo de <c>disponible_desde</c>.
     /// </summary>
@@ -103,6 +125,8 @@ public sealed class PulsoConsultas
                 return ref _atendidoImpuesto;
             case ColaPulso.ImpuestoExpress:
                 return ref _atendidoImpuestoExpress;
+            case ColaPulso.Runt:
+                return ref _atendidoRunt;
             default:
                 return ref _atendidoLote;
         }

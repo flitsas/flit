@@ -61,7 +61,21 @@ public sealed record DetalleCeldaDto(
     /// </summary>
     [property: JsonPropertyName("advertencias")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<AdvertenciaImpuestoDetalleDto>? Advertencias = null);
+    IReadOnlyList<AdvertenciaImpuestoDetalleDto>? Advertencias = null,
+    /// <summary>
+    /// Solo IMPUESTO_DEPARTAMENTAL: organismo de tránsito del RUNT (<c>vehiculos.organismo_nombre</c>). Null en las demás
+    /// fuentes y cuando el RUNT aún no cerró.
+    /// </summary>
+    [property: JsonPropertyName("secretaria")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Secretaria = null,
+    /// <summary>
+    /// Solo IMPUESTO_DEPARTAMENTAL: nombre del departamento del organismo en el catálogo. Null si no hay match o en las demás
+    /// fuentes. No es el <c>departamento_codigo</c> del payload.
+    /// </summary>
+    [property: JsonPropertyName("departamento")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Departamento = null);
 
 /// <summary>Advertencia del impuesto en el detalle: tipo, campo, año y texto ya rotulado por el servidor.</summary>
 public sealed record AdvertenciaImpuestoDetalleDto(
@@ -70,7 +84,11 @@ public sealed record AdvertenciaImpuestoDetalleDto(
     [property: JsonPropertyName("anio")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? Anio,
-    [property: JsonPropertyName("texto")] string Texto);
+    [property: JsonPropertyName("texto")] string Texto,
+    /// <summary><c>warnings[].code</c> del aviso (<c>clearance_unavailable</c>, <c>payload_mismatch</c>…). Vacío en una validación.</summary>
+    [property: JsonPropertyName("codigo")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Codigo = null);
 
 /// <summary>
 /// Una persona de una celda de persona: su posición y rol, el tipo de documento, el documento enmascarado (<c>****</c> más
@@ -347,7 +365,9 @@ public sealed record ResultadoImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool DatoParcial = false,
     [property: JsonPropertyName("tiene_liquidacion_consolidada")]
-    bool TieneLiquidacionConsolidada = false) : ResultadoDetalleDto
+    bool TieneLiquidacionConsolidada = false,
+    [property: JsonPropertyName("tiene_paz_y_salvo")]
+    bool TienePazYSalvo = false) : ResultadoDetalleDto
 {
     private static readonly JsonSerializerOptions Json = new();
 
@@ -373,6 +393,7 @@ public sealed record ResultadoImpuestoDetalle(
                 monto = null;
             var consolidada = Texto(leido.LiquidacionConsolidadaId);
             var datoParcial = e.TryGetProperty("dato_parcial", out var parcial) && parcial.ValueKind == JsonValueKind.True;
+            var pazYSalvo = Texto(LeerTexto(e, "paz_y_salvo_archivo_id"));
             return new ResultadoImpuestoDetalle(
                 monto,
                 [.. (leido.Vigencias ?? []).Select(Vigencia).OrderBy(v => v.Anio)],
@@ -385,7 +406,8 @@ public sealed record ResultadoImpuestoDetalle(
                 Texto(leido.PeriodoCertificacion),
                 Texto(Fecha(e)),
                 datoParcial,
-                consolidada is not null);
+                consolidada is not null,
+                pazYSalvo is not null);
         }
         catch (JsonException)
         {

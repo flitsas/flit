@@ -32,7 +32,7 @@ public sealed class ContratoBusTests
         trabajo.PersonaId.Should().BeNull();
         (trabajo.Fuente, trabajo.Rpc).Should().Be((FuentesBus.Runt, RpcConsultas.PorPlaca));
         JsonParser.Default.Parse<ConsultarPorPlacaRequest>(trabajo.Solicitud.GetRawText()).Placa.Should().Be("TST001");
-        sobre.Type.Should().StartWith(TrabajoConsultaDiagnostico.Prefijo + ".");
+        sobre.Type.Should().Be(TrabajoConsultaDiagnostico.PrefijoRunt + ".runt", "Q-RUNT: el RUNT de vehículo del lote va por su cola propia");
         sobre.Version.Should().Be(TrabajoConsultaDiagnostico.VersionContrato);
     }
 
@@ -101,6 +101,15 @@ public sealed class ContratoBusTests
     {
         TrabajoConsultaDiagnostico.PatronImpuesto(esExpress).Should().Be(patron);
         patron.Should().NotBe(TrabajoConsultaDiagnostico.Patron(esExpress));
+    }
+
+    // Enmienda Q-RUNT (ADR-0075): la cola propia del RUNT de vehículo de los lotes; consultas.diagnostico.* no la alcanza.
+    [Fact]
+    public void La_cola_del_RUNT_tiene_su_comodin_y_no_el_del_lote()
+    {
+        (TrabajoConsultaDiagnostico.ColaRunt, TrabajoConsultaDiagnostico.PrefijoRunt).Should().Be(("consultas.diagnostico-runt", "consultas.diagnostico-runt"));
+        TrabajoConsultaDiagnostico.PatronRunt().Should().Be("consultas.diagnostico-runt.*");
+        TrabajoConsultaDiagnostico.PatronRunt().Should().NotBe(TrabajoConsultaDiagnostico.Patron(esExpress: false));
     }
 
     private static List<string> Claves(JsonElement objeto) => [.. objeto.EnumerateObject().Select(p => p.Name)];

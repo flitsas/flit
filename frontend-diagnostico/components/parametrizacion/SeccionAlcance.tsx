@@ -105,7 +105,9 @@ export function SeccionAlcance({ habilitadas, disponibles, seleccionadas, obliga
                 </legend>
                 <ul className={REJILLA_FUENTES_CLS}>
                     {fuentes.map((fuente) => {
-                      const motivo = fuente === FUENTE_SIEMPRE ? MOTIVO_RUNT : obligatorias.includes(fuente) ? MOTIVO_OBLIGATORIA : null;
+                      const candadoPropietario =
+                        (fuente === "RUNT_PROPIETARIO" || fuente === "SIMIT_PROPIETARIO") && obligatorias.includes("SIMIT_PROPIETARIO");
+                      const motivo = fuente === FUENTE_SIEMPRE ? MOTIVO_RUNT : obligatorias.includes(fuente) || candadoPropietario ? MOTIVO_OBLIGATORIA : null;
                       return (
                         <CasillaFuente
                           key={fuente}

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.8.0"
+  version: "1.9.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,19 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.9.0 en release (1.14.0 en staging; épica 15107, impuesto dentro de Diagnóstico): cambio aditivo. El cierre fallido del portal distingue
+    el status HTTP del contrato del scraper (`result.error.httpStatus`) y el texto del portal (`result.error.detail`).
+    tipo_error del impuesto suma PORTAL_FALLO (el portal falló; 5xx o http_status sin número), PORTAL_CAMBIO (el portal
+    cambió; 400 o parse_error), PORTAL_TIEMPO (el portal no respondió a tiempo), PORTAL_ACCESO (no se pudo ingresar; auth_failed
+    u otro 4xx) y PLACA_NO_INSCRITA (la placa no está inscrita). Los cinco son definitivos: no se reintentan solos. La frase
+    que ve la compañía es la misma de Impuestos. El código de status, la URL y el texto crudo del portal no viajan en la celda.
+    Un portal_rejected sin ese status sigue en PORTAL_RECHAZO. Ningún campo existente cambia de forma.
+
+    Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
+    (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
+    del detalle suma SOLICITUD_INVALIDA (los datos enviados para la placa no son válidos; definitivo), que antes se veía como
+    ESTADO_NO_OK. Ningún campo existente cambia de forma.
 
     Versión 1.8.0 (épica #14776). Feature #14804 (HUs #14812 y #14813, ADR-0096): cambio aditivo. Rutas nuevas GET y PUT
     /preferencias/excel-columnas (permiso diagnostico.reportes.descargar) con la preferencia de columnas del Excel del lote del
@@ -220,8 +233,9 @@ paths:
       summary: Configuración de la compañía del token (dos niveles)
       description: >
         Permiso diagnostico.configuracion.ver. Devuelve el nivel contractual marcado de solo lectura y el
-        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida ni el autor de los
-        cambios contractuales. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
+        operativo de la compañía del token (HU #13741). Nunca trae redaccion_ia_suspendida. contrato.cambios
+        trae el historial reciente solo si quien lee es SuperAdmin; para cualquier otro rol el arreglo va vacío
+        y no incluye autor ni valores. Sin fila guardada devuelve los valores por defecto (RUNT, 500, EMPRESA, RUNT,
         NO_MOSTRAR) sin escribir.
       responses:
         "200":
@@ -568,6 +582,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorRegla"
+    delete:
+      tags: [Diagnosticos]
+      operationId: descartarDiagnostico
+      summary: Quita un lote que sigue sin lanzar y no tiene vehículos
+      description: >
+        Permiso diagnostico.diagnosticos.crear. Solo en CREADO y sin vehículos: borra la cabecera y el historial de su
+        creación, para que una validación que no se puede lanzar no deje el lote en el listado. Si ya se lanzó o ya tiene
+        vehículos, 409 DIAGNOSTICO_NO_DESCARTABLE y no borra nada. Una cabecera de otra compañía, o que no existe, responde 404.
+      responses:
+        "204":
+          description: El lote se quitó.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.diagnosticos.crear; sin compañía (`code` = SIN_EMPRESA); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: no existe o es de otra compañía."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: "`code` = DIAGNOSTICO_NO_DESCARTABLE: ya no está en CREADO o ya tiene vehículos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
 
   /api/v1/diagnostico/plantilla:
     get:
@@ -603,6 +648,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/carga/previsualizar:
+    post:
+      tags: [Carga]
+      operationId: previsualizarCargaDiagnostico
+      summary: Analiza el archivo sin cabecera persistida
+      description: >
+        Permiso diagnostico.diagnosticos.crear (HU #14872 H-07a). Multipart con campo «archivo» y «cabecera» (JSON de
+        CabeceraEntrada con al menos alcance). Mismas reglas que POST /diagnosticos/{id}/carga; no crea fila en
+        diagnosticos.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo, cabecera]
+              properties:
+                archivo:
+                  type: string
+                  format: binary
+                cabecera:
+                  type: string
+                  description: JSON de CabeceraEntrada.
+      responses:
+        "200":
+          description: Mismo ResumenValidacion que la carga con id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumenValidacion"
+        "422":
+          description: Cabecera inválida (`code` = CABECERA_REQUERIDA) o reglas de archivo.
+
+  /api/v1/diagnostico/carga/previsualizar/validar-filas:
+    post:
+      tags: [Carga]
+      operationId: previsualizarValidarFilasCargaDiagnostico
+      summary: Revalida filas sin cabecera persistida
+      description: >
+        Permiso diagnostico.diagnosticos.crear (HU #14872 H-07a). Cuerpo con cabecera y filas; mismo resumen que
+        POST /diagnosticos/{id}/carga/validar-filas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cabecera, filas]
+              properties:
+                cabecera:
+                  $ref: "#/components/schemas/CabeceraEntrada"
+                filas:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/FilaCapturada"
+      responses:
+        "200":
+          description: ResumenValidacion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumenValidacion"
 
   /api/v1/diagnostico/diagnosticos/{id}/carga:
     parameters:
@@ -1461,10 +1569,10 @@ paths:
       - name: vigencia
         in: path
         required: true
-        description: Año AAAA o `consolidada`.
+        description: Año AAAA, `consolidada` o `paz-y-salvo`.
         schema:
           type: string
-          pattern: '^(\d{4}|consolidada)$'
+          pattern: '^(\d{4}|consolidada|paz-y-salvo)$'
     get:
       tags: [Reportes]
       operationId: descargarLiquidacionImpuesto
@@ -1558,8 +1666,8 @@ paths:
         consultadas, Personas con error, Documentos («TIPO ****1234» separados por «; »; los locatarios son solo los del RUNT: las
         personas históricas declaradas por el cliente no se pintan, HU #14582); SIMIT propietarios / SIMIT locatarios → las mismas más Comparendos y Valor total sumados de las
         personas, y en SIMIT locatarios además Detalle de comparendos del locatario («[TIPO-DOCUMENTO EN CLARO] Número: … | Fecha:
-        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido, Fuente principal, Sin
-        valor comercial (Sí/No); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
+        … | Valor: $ …» separados por «; ») y Total de comparendos del locatario; Avalúo → Valor sugerido y Sin
+        valor comercial (Sí si Fasecolda no trae avalúo de ese vehículo, No si lo trae); Impuesto departamental → Total adeudado (número, pesos enteros), Vigencias pendientes (cantidad
         de vigencias no pagadas), HU #13864, y Estado del impuesto (VIGENTE, CON DEUDA, NO DISPONIBLE o vacío). Al final, siempre
         y vacías (sin fuente): Tipo de locatario, Normalización / saneamiento, N.º de serie, Licencia de tránsito de importación,
         Empresa transportadora, Tomador póliza RC y Análisis de saneamiento.
@@ -2609,7 +2717,8 @@ paths:
       description: >
         Política diagnostico.backoffice de configuración (SuperAdmin de cualquier compañía, o diagnostico.backoffice.ver + tenant_type=FLIT) y además
         diagnostico.configuracion.contrato.editar (HU #13741). La lectura queda en diagnostico.lecturas_backoffice
-        antes de leer. Sin fila guardada devuelve los valores por defecto.
+        antes de leer. Sin fila guardada devuelve los valores por defecto. cambios solo trae filas si quien lee
+        es SuperAdmin; un operador FLIT que no lo es recibe el arreglo vacío.
       responses:
         "200":
           description: Contrato de la compañía indicada.
@@ -2642,8 +2751,9 @@ paths:
         interruptor de emergencia redaccion_ia_suspendida (R-2) de la compañía de la ruta, por la vía de
         escritura entre compañías del módulo Backoffice (ADR-0073). Se guardan los campos que llegan. Reducir
         las habilitadas recorta fuentes_por_defecto en el mismo comando. Cada campo que cambia (también el
-        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo;
-        el PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
+        recorte) queda en diagnostico.cambios_contrato con el usuario, la compañía, el valor anterior y el nuevo.
+        Esa lista solo vuelve en la respuesta si quien edita es SuperAdmin; el resto recibe cambios vacío.
+        El PUT no se registra en lecturas_backoffice. Orden de validación: un campo que no es del contrato da
         403 CAMPO_NO_EDITABLE; un valor fuera de conjunto, 422 VALOR_FUERA_DE_CONJUNTO; un límite que no es un
         entero positivo, 422 LIMITE_INVALIDO; habilitar una fuente sin adaptador registrado (en D2 solo RUNT lo
         tiene, HU #13733) o IMPUESTO_DEPARTAMENTAL mientras no esté disponible (C3, R-9; HU #13863: bandera
@@ -5237,7 +5347,7 @@ components:
           description: La compañía del token.
         contrato:
           type: object
-          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en]
+          required: [solo_lectura, fuentes_habilitadas, limite_vehiculos_lote, actualizado_en, cambios]
           properties:
             solo_lectura:
               type: boolean
@@ -5254,6 +5364,13 @@ components:
               type: string
               format: date-time
               nullable: true
+            cambios:
+              type: array
+              description: >
+                Historial reciente del contrato, del más reciente al más antiguo. Solo el SuperAdmin recibe filas;
+                cualquier otro rol recibe un arreglo vacío.
+              items:
+                $ref: "#/components/schemas/CambioContrato"
         operacion:
           type: object
           required: [visibilidad_usuario, fuentes_por_defecto, estimado_consultas, actualizado_por, actualizado_en]
@@ -5284,6 +5401,7 @@ components:
           fuentes_habilitadas: [RUNT, AVALUO, IMPUESTO_DEPARTAMENTAL]
           limite_vehiculos_lote: 500
           actualizado_en: "2026-10-22T14:00:00Z"
+          cambios: []
         operacion:
           visibilidad_usuario: EMPRESA
           fuentes_por_defecto: [RUNT]
@@ -5330,7 +5448,7 @@ components:
 
     ContratoBackoffice:
       type: object
-      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles]
+      required: [empresa, fuentes_habilitadas, limite_vehiculos_lote, redaccion_ia_suspendida, fuentes_por_defecto, actualizado_por, actualizado_en, fuentes_disponibles, cambios]
       properties:
         empresa:
           type: string
@@ -5363,6 +5481,13 @@ components:
           nullable: true
         fuentes_disponibles:
           $ref: "#/components/schemas/FuentesDisponibles"
+        cambios:
+          type: array
+          description: >
+            Historial reciente del contrato de la compañía de la ruta. Solo el SuperAdmin recibe filas; un operador
+            FLIT que no lo es recibe un arreglo vacío.
+          items:
+            $ref: "#/components/schemas/CambioContrato"
       example:
         empresa: 3f1c2b9e-0d4a-4c1e-9a77-2b5d8e6f1a10
         fuentes_habilitadas: [RUNT, AVALUO]
@@ -5372,6 +5497,27 @@ components:
         actualizado_por: 7a0e5d3c-1b2f-4e8a-9c6d-5f4e3d2c1b0a
         actualizado_en: "2026-10-22T14:00:00Z"
         fuentes_disponibles: [RUNT, RUNT_PROPIETARIO, RUNT_LOCATARIO, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, AVALUO]
+        cambios: []
+
+    CambioContrato:
+      type: object
+      description: Una fila de diagnostico.cambios_contrato. Solo la recibe el SuperAdmin.
+      required: [campo, valor_anterior, valor_nuevo, fecha, usuario]
+      properties:
+        campo:
+          type: string
+          description: Columna contractual que cambió (p. ej. limite_vehiculos_lote).
+        valor_anterior:
+          type: string
+          nullable: true
+        valor_nuevo:
+          type: string
+        fecha:
+          type: string
+          format: date-time
+        usuario:
+          type: string
+          description: Nombre del autor, o «No disponible» si Identidad no responde.
 
     EdicionContrato:
       type: object
@@ -7025,8 +7171,13 @@ components:
             Solo con estado ERROR; mismos códigos que CeldaGrilla.tipo_error. El impuesto añade NO_CONFIRMADO,
             NO_CONFIRMADO_TIEMPO, CREDENCIAL_NO_CONFIGURADA, MODELO_NO_ACEPTADO, DOCUMENTO_NO_COINCIDE,
             DOCUMENTO_NO_HOMOLOGADO, VEHICULO_NO_ENCONTRADO, VEHICULO_NO_CONSULTABLE, REQUIERE_ACTUALIZACION,
-            SIN_DOCUMENTO, SIN_MODELO, ORGANISMO_INCOMPLETO, SIN_NOMBRE_PROPIETARIO y FUENTE_INACTIVA (la fuente del
-            departamento está inactiva; definitivo y reprocesable).
+            SIN_DOCUMENTO, SIN_MODELO, ORGANISMO_INCOMPLETO, SIN_NOMBRE_PROPIETARIO, PROPIETARIO_NO_COINCIDE (los datos
+            del propietario no coinciden con el portal; definitivo), PORTAL_RECHAZO (el portal rechazó la consulta;
+            definitivo), CAPTCHA_BLOQUEADO (el portal bloqueó el ingreso; transitorio) y FUENTE_INACTIVA (el proveedor
+            deshabilitó el departamento; transitorio). NO_CONFIRMADO_TIEMPO también es transitorio: se reintenta solo.
+            SOLICITUD_INVALIDA (1.8.1): los datos enviados para la placa no son válidos; definitivo.
+            1.9.0 (1.14.0 en staging): PORTAL_FALLO, PORTAL_CAMBIO, PORTAL_TIEMPO, PORTAL_ACCESO y PLACA_NO_INSCRITA, definitivos, con la
+            misma frase clara de Impuestos. El status HTTP y el texto del portal no salen en este contrato.
         dato_parcial:
           type: boolean
           description: >
@@ -7046,6 +7197,7 @@ components:
               campo: { type: string }
               anio: { type: integer, nullable: true }
               texto: { type: string }
+              codigo: { type: string, nullable: true }
         auditoria:
           nullable: true
           description: >
@@ -7325,7 +7477,7 @@ components:
         Impuesto vehicular departamental. `tiene_deuda` confirma la deuda. `monto_total` es null y se omite cuando el
         servicio no informó valor: la pantalla, el PDF y el Excel dicen «Deuda sin valor informado», nunca `$ 0`.
         Sin deuda no trae fechas ni valores que no vinieron. Sin proveedor, transacción, origen ni departamento (R-20).
-      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada]
+      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo]
       properties:
         tiene_deuda: { type: boolean, description: "true si la fuente confirmó deuda, también sin monto." }
         monto_total:
@@ -7346,7 +7498,10 @@ components:
         tiene_liquidacion_consolidada: { type: boolean }
         dato_parcial:
           type: boolean
-          description: "Ausente cuando es false. true si la fuente respondió partial con deuda confirmada."
+          description: "Ausente cuando es false. true si la fuente respondió partial y el resultado igual se confirmó."
+        tiene_paz_y_salvo:
+          type: boolean
+          description: "Hay PDF de paz y salvo en el payload. El id no viaja al navegador: la descarga usa la vigencia paz-y-salvo."
         periodo_certificacion: { type: string, nullable: true }
         fecha_consulta: { type: string, nullable: true }
         vigencias:
@@ -7358,6 +7513,7 @@ components:
         tiene_deuda: true
         monto_total: 350000
         tiene_liquidacion_consolidada: false
+        tiene_paz_y_salvo: false
         vigencias:
           - { anio: 2025, valor: 180000, pagada: true, tiene_liquidacion: false }
           - { anio: 2026, valor: 350000, pagada: false, tiene_liquidacion: true }

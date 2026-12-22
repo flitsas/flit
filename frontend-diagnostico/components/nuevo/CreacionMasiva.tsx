@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { ApiError } from "@/lib/api";
-import { ERRORES_CARGA, accesoNegado, analizarCarga, confirmarVehiculos, type FilaCapturada, type FilaResumen, type ResumenValidacion as Resumen } from "@/lib/carga/api";
-import { ERRORES_CABECERA, crearDiagnostico, editarDiagnostico, type Diagnostico } from "@/lib/diagnosticos/api";
+import { ERRORES_CARGA, accesoNegado, confirmarVehiculos, previsualizarCarga, type FilaCapturada, type FilaResumen, type ResumenValidacion as Resumen } from "@/lib/carga/api";
+import { ERRORES_CABECERA, crearDiagnostico, descartarDiagnostico } from "@/lib/diagnosticos/api";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { correccionesAConfirmar, resumenVigente, type Analisis } from "@/components/carga/CargaMasiva";
 import { EstimadoConsultas } from "@/components/carga/EstimadoConsultas";
@@ -21,7 +21,7 @@ import type { BorradorMasivo } from "./borradores";
 import { ZonasCreacion } from "./ZonasCreacion";
 import { ResultadoCreacion } from "./ResultadoCreacion";
 
-type Fase = "editando" | "guardando" | "analizando";
+type Fase = "editando" | "analizando";
 type Confirmacion = { tipo: "inactivo" } | { tipo: "confirmando" } | { tipo: "error"; mensaje: string; reintentable: boolean };
 type ErrorArchivo = { mensaje: string; reintentable: boolean };
 
@@ -40,8 +40,8 @@ export interface CreacionMasivaProps {
 
 /**
  * Masivo en un solo paso (HU #14085; reglas de las HU #13752 y #13754): parámetros y archivo en la misma pantalla.
- * «Validar archivo» valida los parámetros y el archivo, crea la cabecera con POST /diagnosticos (o, si ya existe, la
- * actualiza con PUT /diagnosticos/{id}, sin crear otra) y luego analiza el archivo con POST /diagnosticos/{id}/carga. El
+ * «Validar archivo» valida los parámetros y el archivo y los analiza con POST /carga/previsualizar, sin crear cabecera.
+ * «Continuar solo con los válidos» crea la cabecera (POST /diagnosticos) y confirma el lote. El
  * Resumen de Validación, la corrección de filas y «Continuar solo con los válidos» siguen en la misma pantalla; confirmar
  * reenvía el MISMO archivo con las correcciones y navega al tablero. Con el análisis a la vista los parámetros quedan
  * bloqueados: «Subir otro archivo» los libera. Un 403 de sesión lleva a la página 403.
@@ -60,8 +60,23 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   const [enfocar, setEnfocar] = useState(0);
   const [iniciado, setIniciado] = useState<{ id: string; vehiculos: number } | null>(null);
   const ocupado = fase !== "editando" || confirmacion.tipo === "confirmando";
+  // HU #14872 H-07a: al salir sin lanzar, descartar la cabecera CREADO (también si puede_continuar). El ref se lee en el
+  // cleanup (deps vacías) para que el doble montaje de desarrollo no lo borre al entrar.
+  const alSalir = useRef({ id: null as string | null, descartar: false });
 
   useEffect(() => onOcupado(ocupado), [ocupado, onOcupado]);
+
+  useEffect(() => {
+    alSalir.current = {
+      id: iniciado ? null : cabeceraId,
+      descartar: !iniciado && cabeceraId !== null,
+    };
+  });
+
+  useEffect(() => () => {
+    const { id, descartar } = alSalir.current;
+    if (descartar && id) void descartarDiagnostico(id).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (enfocar === 0) return;
@@ -91,23 +106,9 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
     }
     setErrorCabecera(null);
     setErrorArchivo(null);
-    setFase("guardando");
-    let guardado: Diagnostico;
-    try {
-      const cabecera = p.cabecera(borrador.nombre);
-      guardado = cabeceraId ? await editarDiagnostico(cabeceraId, cabecera) : await crearDiagnostico(cabecera);
-    } catch (e) {
-      setFase("editando");
-      if (p.aplicarErrorApi(e)) setEnfocar((n) => n + 1);
-      // AP-9 (SF-6): texto fijo por code; nunca el mensaje del servidor.
-      else setErrorCabecera(mensajeErrorFijo(e, "No se pudo guardar el diagnóstico.", ERRORES_CABECERA));
-      return;
-    }
-    setCabeceraId(guardado.id);
-    onCabecera(guardado.id);
     setFase("analizando");
     try {
-      const resumen = await analizarCarga(guardado.id, archivo);
+      const resumen = await previsualizarCarga(p.cabecera(borrador.nombre), archivo);
       alResumen(resumen, archivo);
     } catch (e) {
       const code = accesoNegado(e);
@@ -149,18 +150,38 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   }
 
   async function continuar() {
-    if (!analisis || !cabeceraId) return;
+    if (!analisis) return;
     setConfirmacion({ tipo: "confirmando" });
+    setErrorCabecera(null);
     try {
-      const confirmado = await confirmarVehiculos(cabeceraId, analisis.archivo, correccionesAConfirmar(analisis));
+      let id = cabeceraId;
+      if (!id) {
+        const cabecera = p.cabecera(borrador.nombre);
+        try {
+          const guardado = await crearDiagnostico(cabecera);
+          id = guardado.id;
+          setCabeceraId(id);
+          onCabecera(id);
+        } catch (e) {
+          if (p.aplicarErrorApi(e)) setEnfocar((n) => n + 1);
+          setErrorCabecera(mensajeErrorFijo(e, "No se pudo guardar el diagnóstico.", ERRORES_CABECERA));
+          setConfirmacion({ tipo: "inactivo" });
+          return;
+        }
+      }
+      const confirmado = await confirmarVehiculos(id, analisis.archivo, correccionesAConfirmar(analisis));
       setConfirmacion({ tipo: "inactivo" });
-      setIniciado({ id: cabeceraId, vehiculos: confirmado.confirmados });
+      setIniciado({ id, vehiculos: confirmado.confirmados });
       onResultado?.(true);
     } catch (e) {
       const code = accesoNegado(e);
       if (code) return irA403(code);
       const reintentable = !(e instanceof ApiError) || e.status >= 500;
-      setConfirmacion({ tipo: "error", mensaje: mensajeErrorFijo(e, "No se pudieron confirmar los vehículos.", ERRORES_CARGA), reintentable });
+      setConfirmacion({
+        tipo: "error",
+        mensaje: mensajeErrorFijo(e, "No se pudieron confirmar los vehículos.", ERRORES_CARGA),
+        reintentable,
+      });
     }
   }
 
@@ -176,7 +197,7 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   }
 
   const vigente = analisis ? resumenVigente(analisis) : null;
-  const cargando = fase === "guardando" ? "Guardando el diagnóstico…" : fase === "analizando" ? "Analizando el archivo…" : null;
+  const cargando = fase === "analizando" ? "Analizando el archivo…" : null;
 
   const vehiculos =
     analisis && vigente ? (
@@ -211,7 +232,7 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
     );
 
   const despuesVehiculos =
-    analisis && vigente && cabeceraId ? (
+    analisis && vigente ? (
       <>
         <ResumenValidacion
           resumen={{ ...vigente, estimado_consultas: undefined }}
@@ -236,8 +257,10 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
         )}
         <TablaFilasCorregibles
           key={analisis.version}
-          diagnosticoId={cabeceraId}
+          diagnosticoId={cabeceraId ?? undefined}
+          cabeceraPreview={cabeceraId ? undefined : p.cabecera(borrador.nombre)}
           filas={analisis.erroneas}
+          puedeContinuar={vigente.puede_continuar}
           onFilaRevalidada={alRevalidar}
           onAccesoNegado={irA403}
         />
@@ -281,7 +304,7 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
                   Cancelar
                 </Link>
                 <button type="submit" form={`${id}-form`} disabled={ocupado} aria-busy={fase !== "editando" || undefined} className={BOTON_PRIMARIO_CLS}>
-                  {fase === "guardando" ? "Guardando…" : fase === "analizando" ? "Analizando…" : "Validar archivo"}
+                  {fase === "analizando" ? "Analizando…" : "Validar archivo"}
                   <Icono nombre="derecha" className="h-4 w-4" />
                 </button>
               </div>

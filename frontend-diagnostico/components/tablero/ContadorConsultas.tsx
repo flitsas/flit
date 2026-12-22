@@ -13,6 +13,8 @@ interface ContadorConsultasProps {
   /** El sondeo del avance falló de forma repetida: se conserva el último conteo. */
   errorLectura: boolean;
   onReintentar: () => void;
+  /** En la columna de 22 rem del tablero el estimado queda debajo, no al lado. */
+  compacto?: boolean;
 }
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
@@ -41,7 +43,7 @@ function tramo(celdas: ConteoCeldas): number {
  * no hay contador; si hay estimado, solo el estimado. Si las lecturas fallan antes del primer conteo, alerta de error con
  * «Reintentar».
  */
-export function ContadorConsultas({ avance, errorLectura, onReintentar }: ContadorConsultasProps) {
+export function ContadorConsultas({ avance, errorLectura, onReintentar, compacto = false }: ContadorConsultasProps) {
   const tituloId = useId();
   const celdas = avance?.celdas ?? null;
   const terminado = avance?.terminado ?? false;
@@ -62,7 +64,7 @@ export function ContadorConsultas({ avance, errorLectura, onReintentar }: Contad
   const chip = terminado ? (conError ? "Completado con errores" : "Completado") : null;
 
   return (
-    <div className={`grid gap-4${celdas && hayEstimado ? " sm:grid-cols-2" : ""}`}>
+    <div className={`grid gap-4${celdas && hayEstimado && !compacto ? " sm:grid-cols-2" : ""}`}>
       {celdas && (
         <section aria-labelledby={tituloId} className="flex flex-col gap-2">
           <h3 id={tituloId} className="text-sm font-semibold text-flit-primary">

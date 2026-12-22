@@ -26,8 +26,7 @@ public sealed class PdfVehiculoAjustesPdfTests
 
     private static readonly Guid Id = Guid.Parse("01a1d04b-3a74-74ad-a6c4-4a8fbb008981");
 
-    private static readonly string[] FilasQuitadas =
-        ["Nombre del lote", "Express TST319", "Tipo de análisis", "Diagnóstico Simple", "Fecha y hora de creación", "Creado por"];
+    private static readonly string[] FilasQuitadas = ["Fecha y hora de creación", "Creado por"];
 
     private static readonly string[] ColumnasLicencias =
         ["Número", "Categoría", "Estado", "Vencimiento", "Expedición", "Organismo", "Restricciones", "Suspensión"];
@@ -58,8 +57,9 @@ public sealed class PdfVehiculoAjustesPdfTests
         var texto = PdfDePrueba.Texto(PdfVehiculo.Generar(Contenido(), GeneradoEn));
 
         PdfDePrueba.Tiene(texto, "Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
-            .Should().BeTrue($"la cabecera termina en la fecha de generación: {texto}");
+            .Should().BeTrue($"la cabecera lleva solo placa y fecha de generación: {texto}");
         texto.Should().NotContainAny([.. FilasQuitadas.Select(PdfDePrueba.Plano)]);
+        texto.Should().NotContainAny(["Nombre del lote:", "Tipo de análisis:", "Empresa:", "Usuario:"]);
     }
 
     // 1b — la nota es un pie compacto «NOTA: …» en cada página (sin el recuadro de antes, donde «NOTA» iba en su propia línea).
@@ -187,14 +187,15 @@ public sealed class PdfVehiculoAjustesPdfTests
     }
 
     [Fact]
-    public void Version_de_plantilla_sube_por_los_ajustes() => PdfVehiculo.VersionPlantilla.Should().Be(9);
+    public void Version_de_plantilla_sube_por_los_ajustes() => PdfVehiculo.VersionPlantilla.Should().Be(11);
 
     // Ampliación del usuario — la Fecha de la grilla de fuentes del avalúo sale dd/MM/yyyy.
     [Fact]
     public void Fecha_de_la_fuente_del_avaluo_sale_dd_MM_yyyy()
     {
         var avaluo = PdfDePrueba.Seccion(PdfDePrueba.SinPies(PdfDePrueba.Texto(PdfVehiculo.Generar(Contenido(), GeneradoEn))), "AVALÚO COMERCIAL");
-        PdfDePrueba.Tiene(avaluo, "Fasecolda OK $ 55.100.000 No hay datos 12/11/2026").Should().BeTrue(avaluo);
+        PdfDePrueba.Tiene(avaluo, "OK $ 55.100.000 No hay datos 12/11/2026").Should().BeTrue(avaluo);
+        avaluo.Should().NotContain("Fasecolda");
         avaluo.Should().NotContain("2026-11-12");
     }
 
@@ -231,7 +232,7 @@ public sealed class PdfVehiculoAjustesPdfTests
         var paginas = PdfTextExtractor.ExtractPages(PdfVehiculo.Generar(Contenido(), GeneradoEn)).Select(PdfTextExtractor.Flatten).ToList();
 
         var avaluo = paginas.Single(p => p.Contains(PdfDePrueba.Plano("AVALÚO COMERCIAL"), StringComparison.Ordinal));
-        avaluo.Should().Contain(PdfDePrueba.Plano("Valor sugerido")).And.Contain(PdfDePrueba.Plano("Fuente Estado Valor Muestras Fecha"));
+        avaluo.Should().Contain(PdfDePrueba.Plano("Valor sugerido")).And.Contain(PdfDePrueba.Plano("Estado Valor Muestras Fecha"), "HU #14872: la grilla del avalúo ya no lleva la columna Fuente");
         var propietario = paginas.Single(p => p.Contains(PdfDePrueba.Plano("Propietario 1"), StringComparison.Ordinal));
         propietario.Should().Contain(PdfDePrueba.Plano("PROPIETARIOS")).And.Contain(PdfDePrueba.Plano("Inscrito en el RUNT"))
             .And.Contain(PdfDePrueba.Plano("Número Categoría Estado Vencimiento"));

@@ -21,6 +21,8 @@ export interface NivelContrato {
   fuentes_habilitadas: Fuente[];
   limite_vehiculos_lote: number;
   actualizado_en: string | null;
+  /** Historial reciente del contrato. La API solo lo llena para el SuperAdmin; el resto llega vacío. */
+  cambios?: CambioContratoVista[];
   // HU #14562 AC42, decisión b: la compañía no ve `redaccion_ia_suspendida` (R-2). El interruptor vive solo en el contrato
   // del backoffice (ContratoBackoffice).
 }
@@ -54,6 +56,16 @@ export interface ContratoBackoffice {
   actualizado_en: string | null;
   /** Igual que en Configuracion (HU #13863): disponibilidad global en el orden del enum. */
   fuentes_disponibles: Fuente[];
+  /** Cambios del contrato ya guardados. La API solo los llena para el SuperAdmin. */
+  cambios?: CambioContratoVista[];
+}
+
+export interface CambioContratoVista {
+  campo: string;
+  valor_anterior: string | null;
+  valor_nuevo: string;
+  fecha: string;
+  usuario: string;
 }
 
 export type EdicionOperativa = Partial<Pick<NivelOperacion, "visibilidad_usuario" | "fuentes_por_defecto" | "estimado_consultas">>;

@@ -87,13 +87,13 @@ internal static class ColumnasExcel
     /// </summary>
     public static readonly IReadOnlySet<string> EnClaro = new HashSet<string>(StringComparer.Ordinal)
     {
-        PropietarioNumeroDocumento, LocatarioNumeroDocumento, LocatarioNombre, GarantiasAFavor, GarantiasMobiliarias, DetalleComparendosLocatario,
+        LocatarioNumeroDocumento, LocatarioNombre, GarantiasAFavor, GarantiasMobiliarias, DetalleComparendosLocatario,
     };
 
     /// <summary>De <see cref="EnClaro"/>, las que son un número de documento: en la huella van enmascaradas («****» + 4).</summary>
     public static readonly IReadOnlySet<string> DocumentosEnClaro = new HashSet<string>(StringComparer.Ordinal)
     {
-        PropietarioNumeroDocumento, LocatarioNumeroDocumento,
+        LocatarioNumeroDocumento,
     };
 
     /// <summary>Título de cada fuente (código de la base) en los encabezados y en la hoja «Consultas».</summary>
@@ -126,7 +126,7 @@ internal static class ColumnasExcel
         ["RUNT_LOCATARIO"] = DePersonaRunt,
         ["SIMIT_PROPIETARIO"] = DePersonaSimit,
         ["SIMIT_LOCATARIO"] = DeLocatarioSimit,
-        ["AVALUO"] = ["Valor sugerido", "Fuente principal", "Sin valor comercial"],
+        ["AVALUO"] = ["Valor sugerido", "Sin valor comercial"],
         ["IMPUESTO_DEPARTAMENTAL"] = [TotalAdeudado, VigenciasPendientes, EstadoImpuesto],
     };
 
@@ -176,7 +176,7 @@ internal static class ColumnasExcel
         ["RUNT_LOCATARIO"] = CodigosPersonaRunt,
         ["SIMIT_PROPIETARIO"] = CodigosPersonaSimit,
         ["SIMIT_LOCATARIO"] = [.. CodigosPersonaSimit, "detalle_comparendos_locatario", "total_comparendos_locatario"],
-        ["AVALUO"] = ["valor_sugerido", "fuente_principal", "sin_valor_comercial"],
+        ["AVALUO"] = ["valor_sugerido", "sin_valor_comercial"],
         ["IMPUESTO_DEPARTAMENTAL"] = ["total_adeudado", "vigencias_pendientes", "estado_impuesto"],
     };
 
@@ -184,7 +184,7 @@ internal static class ColumnasExcel
 
     /// <summary>
     /// Catálogo de códigos de la hoja «Vehículos» (F#14804, ADR-0096): grupos <see cref="GrupoFijas"/>, cada fuente de
-    /// <see cref="FuentesDelCatalogo"/> y <see cref="GrupoSinFuente"/>, con exactamente los encabezados de <see cref="Encabezados"/> (90).
+    /// <see cref="FuentesDelCatalogo"/> y <see cref="GrupoSinFuente"/>, con exactamente los encabezados de <see cref="Encabezados"/> (89).
     /// </summary>
     public static IReadOnlyList<GrupoColumnas> Catalogo => CatalogoConstruido.Value.Grupos;
 

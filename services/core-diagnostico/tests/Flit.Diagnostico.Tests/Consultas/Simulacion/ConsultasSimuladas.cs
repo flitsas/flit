@@ -161,7 +161,9 @@ internal static class ConsultasSimuladas
         {
             case TipoErrorFuente.NoConectado:
                 return RespuestaSimulada.Fallo(StatusCode.FailedPrecondition);
+            // HU #14872 H-08: el «no encontrado» de Intempo se mapea a VehiculoNoRegistrado; EstadoNoOk se deja por compatibilidad.
             case TipoErrorFuente.EstadoNoOk:
+            case TipoErrorFuente.VehiculoNoRegistrado:
                 respuesta.Resultado = ResultadoRuntIntempo.NoEncontrado;
                 break;
             case TipoErrorFuente.Timeout:

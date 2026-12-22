@@ -58,7 +58,7 @@ internal sealed partial class SolicitudSaneamiento(
             var escritas = await EscritorSaneamiento.SolicitarAsync(db, [new(cabecera.TenantId, id, vid)], usuario.Id, reloj.GetUtcNow(), ct).ConfigureAwait(false);
             if (escritas.Creados.Count == 0)
                 throw YaSolicitado();
-            // HU #14810: la reconsulta de las fuentes con novedad sale en el mismo INSERT (y sus trabajos en la misma outbox).
+            // HU #14810: la reconsulta de las fuentes aplicables sale en el mismo INSERT (y sus trabajos en la misma outbox).
             await lanzador.LanzarAsync(escritas.Creados[0], ct).ConfigureAwait(false);
             return escritas;
         }, ct).ConfigureAwait(false);

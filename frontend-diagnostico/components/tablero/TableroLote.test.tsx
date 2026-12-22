@@ -20,6 +20,26 @@ const USUARIO: Partial<CapacidadesDiagnostico> = { verDiagnosticos: true };
 const ADMIN: Partial<CapacidadesDiagnostico> = { verDiagnosticos: true, reprocesarConsultas: true, editarConfiguracion: true };
 const GRILLA = `GET /diagnosticos/${ID}/grilla`;
 const CERRAR = `POST /diagnosticos/${ID}/cerrar-panel`;
+const AVANCE = `GET /diagnosticos/${ID}/avance`;
+
+function avanceConteo(faltantes: number, error = faltantes === 0 ? 3 : 0) {
+  return () =>
+    Response.json({
+      estado: "EN_PROCESO",
+      en_vivo: true,
+      terminado: false,
+      celdas: {
+        total: 8,
+        realizadas: 8 - faltantes,
+        faltantes,
+        pendientes: faltantes,
+        en_curso: 0,
+        completadas: Math.max(0, 8 - faltantes - error),
+        error,
+        na: 0,
+      },
+    });
+}
 
 const avanzar = (ms = 0) => act(async () => {
   await vi.advanceTimersByTimeAsync(ms);
@@ -87,9 +107,11 @@ describe("/diagnosticos/{id} — los cuatro estados", () => {
     expect(screen.getByRole("table", { name: /semáforo de consultas/i })).toBeInTheDocument();
   });
 
-  it("HU #14562 AC49/AC57 error 404 (no existe o es de otro usuario con visibilidad PROPIOS): la página 404 de la app", async () => {
+  it("HU #14562 AC49/AC57 error 404 (no existe o es de otra compañía): «No disponible», sin la página 404", async () => {
     await montar({ [GRILLA]: () => Response.json({ error: "No existe" }, { status: 404 }) });
-    expect(navegacion.notFound).toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "No disponible" })).toBeInTheDocument();
+    expect(screen.getByText("Este diagnóstico no está disponible.")).toBeInTheDocument();
+    expect(navegacion.notFound).not.toHaveBeenCalled();
     expect(navegacion.replace).not.toHaveBeenCalled();
   });
 
@@ -161,6 +183,10 @@ describe("/diagnosticos/{id} — HU #14806: contador de consultas debajo del est
   it("AC1/AC2: pinta realizadas, total, faltantes, la barra y el estimado dentro del avance del lote", async () => {
     const api = await montar({ [GRILLA]: () => Response.json(grilla()), [AVANCE]: () => Response.json(enCurso) });
     const avance = screen.getByRole("region", { name: "Avance del lote" });
+    const grillaRegion = screen.getByRole("region", { name: "Grilla del lote" });
+    expect(grillaRegion).not.toContainElement(avance);
+    expect(avance.parentElement).toHaveClass("z-50");
+    expect(avance.parentElement?.parentElement).toBe(document.body);
     const contador = within(avance).getByRole("region", { name: "Consultas del diagnóstico" });
     expect(within(contador).getByRole("progressbar", { name: "Consultas realizadas" })).toHaveAttribute("aria-valuenow", "4");
     expect(within(contador).getAllByText("4 de 12 consultas realizadas · faltan 8").length).toBeGreaterThan(0);
@@ -251,6 +277,7 @@ describe("/diagnosticos/{id} — HU #14562 AC24: «Cerrar lote» con confirmaci�
   it("abre un modal que explica el efecto; al cancelar no llama al API y el lote sigue igual", async () => {
     const api = await montar({
       [GRILLA]: () => Response.json(loteTerminadoConErrores()),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     fireEvent.click(screen.getByRole("button", { name: "Cerrar lote" }));
@@ -268,6 +295,7 @@ describe("/diagnosticos/{id} — HU #14562 AC24: «Cerrar lote» con confirmaci�
     const cerrado = loteTerminadoConErrores({ estado: "INCOMPLETO", vehiculos: [], avance: { vehiculos: 2, terminados: 1 } });
     const api = await montar({
       [GRILLA]: enOrden(loteTerminadoConErrores(), cerrado),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     await confirmarCierre();
@@ -293,6 +321,7 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
     });
     const api = await montar({
       [GRILLA]: enOrden(loteTerminadoConErrores(), cerrado),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ id: ID, estado: "INCOMPLETO", cerrado_en: "2026-10-21T16:00:00Z" }),
     });
     expect(estadoGlobal()).toHaveTextContent("En proceso");
@@ -315,7 +344,12 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
   });
 
   it("no ofrece Cerrar lote mientras quedan celdas pendientes o si el lote no tiene errores", async () => {
-    await montar({ [GRILLA]: () => Response.json(grilla()) });
+    await montar({ [GRILLA]: () => Response.json(grilla()), [AVANCE]: avanceConteo(0) });
+    expect(screen.queryByRole("button", { name: "Cerrar lote" })).not.toBeInTheDocument();
+  });
+
+  it("no ofrece Cerrar lote si el conteo del lote todavía tiene consultas abiertas", async () => {
+    await montar({ [GRILLA]: () => Response.json(loteTerminadoConErrores()), [AVANCE]: avanceConteo(2, 3) });
     expect(screen.queryByRole("button", { name: "Cerrar lote" })).not.toBeInTheDocument();
   });
 
@@ -327,6 +361,7 @@ describe("/diagnosticos/{id} — AC7: cerrar panel", () => {
   ])("un 409 %s se explica con un mensaje claro y vuelve a leer el lote", async (code, mensaje) => {
     const api = await montar({
       [GRILLA]: () => Response.json(loteTerminadoConErrores()),
+      [AVANCE]: avanceConteo(0),
       [CERRAR]: () => Response.json({ code, error: "detalle técnico" }, { status: 409 }),
     });
     await confirmarCierre();
@@ -639,7 +674,11 @@ describe("/diagnosticos/{id} — HU #14577 PS-1: saneamiento en el tablero", () 
 
   const fila = (placa: string) => within(tablaLote()).getByRole("rowheader", { name: new RegExp(placa) }).closest("tr")!;
   const placasVisibles = () => filas().map((tr) => within(tr).getByRole("rowheader").textContent!.match(/TST\d{3}/)![0]);
-  const chip = (nombre: string) => within(screen.getByRole("group", { name: "Filtrar por saneamiento" })).getByRole("button", { name: nombre });
+  const chip = (nombre: string) => {
+    const boton = screen.getByRole("button", { name: "Trámite y saneamiento" });
+    if (boton.getAttribute("aria-expanded") !== "true") fireEvent.click(boton);
+    return screen.getByRole("option", { name: nombre });
+  };
   const consulta = () => new URLSearchParams(window.location.search).get("saneamiento");
   // FE-2: la bandera es el ítem «Solicitar / Quitar solicitud de saneamiento» del menú «Acciones» de la fila.
   const bandera = (placa: string) => accionFila(placa, `Solicitar saneamiento de la placa ${placa}`);
@@ -719,13 +758,13 @@ describe("/diagnosticos/{id} — HU #14577 PS-1: saneamiento en el tablero", () 
   it("AC9: «Con» y «Sin saneamiento» filtran en el cliente, son excluyentes, se apagan con otro clic y quedan en la URL", async () => {
     const api = await montarSan({ [GRILLA]: () => Response.json(loteSan()) });
     const pedidas = desdesPedidos(api).length;
-    expect(chip("Con saneamiento")).toHaveAttribute("aria-pressed", "false");
+    expect(chip("Con saneamiento")).toHaveAttribute("aria-selected", "false");
     fireEvent.click(chip("Con saneamiento"));
     expect(placasVisibles()).toEqual(["TST002", "TST003"]);
     expect(consulta()).toBe("con");
     fireEvent.click(chip("Sin saneamiento"));
-    expect(chip("Sin saneamiento")).toHaveAttribute("aria-pressed", "true");
-    expect(chip("Con saneamiento")).toHaveAttribute("aria-pressed", "false");
+    expect(chip("Sin saneamiento")).toHaveAttribute("aria-selected", "true");
+    expect(chip("Con saneamiento")).toHaveAttribute("aria-selected", "false");
     expect(placasVisibles()).toEqual(["TST001", "TST004", "TST005"]);
     expect(consulta()).toBe("sin");
     fireEvent.click(chip("Sin saneamiento"));
@@ -737,7 +776,7 @@ describe("/diagnosticos/{id} — HU #14577 PS-1: saneamiento en el tablero", () 
 
   it("AC9: con ?saneamiento=con el chip nace activo y la grilla ya viene filtrada; se combina con la búsqueda", async () => {
     await montarSan({ [GRILLA]: () => Response.json(loteSan()) }, SANEA, "con");
-    expect(chip("Con saneamiento")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("Con saneamiento")).toHaveAttribute("aria-selected", "true");
     expect(placasVisibles()).toEqual(["TST002", "TST003"]);
     fireEvent.change(screen.getByRole("searchbox", { name: /buscar por placa o vin/i }), { target: { value: "tst003" } });
     expect(placasVisibles()).toEqual(["TST003"]);
@@ -753,14 +792,15 @@ describe("/diagnosticos/{id} — HU #14577 PS-1: saneamiento en el tablero", () 
     // HU #14584 §6.6: «Limpiar filtros» está en la barra y en el vacío; se usa el del vacío.
     fireEvent.click(screen.getAllByRole("button", { name: "Limpiar filtros" }).at(-1)!);
     expect(placasVisibles()).toHaveLength(5);
-    expect(chip("Con saneamiento")).toHaveAttribute("aria-pressed", "false");
+    expect(chip("Con saneamiento")).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("searchbox", { name: /buscar por placa o vin/i })).toHaveValue("");
     expect(consulta()).toBeNull();
   });
 
   it("§2.6: filas sin la clave saneamiento (backend previo): sin chips, sin bandera y sin etiqueta", async () => {
     await montarSan({ [GRILLA]: () => Response.json(grilla({ estado: "COMPLETADO" })) });
-    expect(screen.queryByRole("group", { name: "Filtrar por saneamiento" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trámite y saneamiento" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Saneamiento" })).toBeNull();
     expect(screen.queryAllByRole("button", { name: /saneamiento/i })).toHaveLength(0);
     expect(accionesEnTodas(/saneamiento/i)).toHaveLength(0);
   });

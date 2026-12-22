@@ -93,6 +93,11 @@ export interface FilaVehiculo {
    */
   saneamiento?: SaneamientoFila | null;
   celdas: CeldaGrilla[];
+  /**
+   * Organismo de tránsito que dejó el RUNT (`transit_office_name`). Ausente hasta que esa consulta cierra.
+   * La columna «Secretaría» lo muestra tal cual.
+   */
+  secretaria?: string | null;
 }
 
 /** Trámite creado desde el diagnóstico (Punto 4): id del borrador en Trámites y su número visible. */

@@ -15,7 +15,8 @@ namespace Flit.Diagnostico.Api.Modulos.Backoffice;
 /// <c>diagnostico.configuracion.contrato.editar</c>. La escritura sobre la fila de la otra compañía va por
 /// <see cref="EscrituraEntreEmpresas"/> (solo <c>configuracion_empresa</c> y <c>cambios_contrato</c> de esa empresa) y deja
 /// cada cambio en <c>cambios_contrato</c> y en el evento <see cref="AuditoriaConfiguracionBackoffice"/> (con la compañía del actor). Las reglas las pone <see cref="ServicioConfiguracion.AplicarContrato"/>. El GET y el PUT
-/// traen <c>fuentes_disponibles</c> (HU #13863) con la misma regla del 422 <c>FUENTE_NO_DISPONIBLE</c>.
+/// traen <c>fuentes_disponibles</c> (HU #13863) con la misma regla del 422 <c>FUENTE_NO_DISPONIBLE</c>. El arreglo
+/// <c>cambios</c> solo trae filas cuando quien llama es SuperAdmin; un operador FLIT que no lo es recibe el arreglo vacío.
 /// </summary>
 internal static class ContratoBackofficeEndpoints
 {
@@ -30,17 +31,19 @@ internal static class ContratoBackofficeEndpoints
         backoffice.MapPut(Ruta, Editar).RequirePermiso(Permisos.ConfiguracionContratoEditar).WithName("EditarContratoEmpresaBackoffice");
     }
 
-    private static async Task<IResult> Obtener(HttpContext http, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, CancellationToken ct)
+    private static async Task<IResult> Obtener(
+        HttpContext http, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, IResolutorNombresUsuario nombres,
+        UsuarioActual usuario, CancellationToken ct)
     {
         var empresa = EmpresaExplicita.De(http);
         var configuracion = await db.DeLaEmpresa<ConfiguracionEmpresa>(empresa).SingleOrDefaultAsync(ct).ConfigureAwait(false)
             ?? new ConfiguracionEmpresa { TenantId = empresa };
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas()));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(usuario.EsSuperAdmin, db, empresa, nombres, ct).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> Editar(
         HttpContext http, JsonElement cuerpo, DiagnosticoDb db, ServicioConfiguracion servicio, Consultas.FuentesDisponibles fuentes,
-        UsuarioActual usuario, ILoggerFactory logs, CancellationToken ct)
+        UsuarioActual usuario, IResolutorNombresUsuario nombres, ILoggerFactory logs, CancellationToken ct)
     {
         var empresa = EmpresaExplicita.De(http);
         var configuracion = await db.ParaEditarDeLaEmpresa<ConfiguracionEmpresa>(empresa).SingleOrDefaultAsync(ct).ConfigureAwait(false);
@@ -58,6 +61,10 @@ internal static class ContratoBackofficeEndpoints
                 AuditoriaConfiguracionBackoffice.SeccionContrato, empresa, cambios.Select(c => c.Campo));
         }
 
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas()));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(usuario.EsSuperAdmin, db, empresa, nombres, ct).ConfigureAwait(false)));
     }
+
+    private static Task<IReadOnlyList<CambioContratoDto>> CambiosAsync(
+        bool esSuperAdmin, DiagnosticoDb db, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
+        CambiosContratoLista.VisiblesAsync(esSuperAdmin, db, empresa, nombres, ct);
 }

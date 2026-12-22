@@ -55,6 +55,19 @@ public sealed class TrabajoConsultaDiagnosticoContratoTests
         fixture["producer"]!.GetValue<string>().Should().Be("diagnostico");
     }
 
+    // Enmienda Q-RUNT (ADR-0075): solo el RUNT de vehículo de los lotes sale a su cola propia; el de persona y el Express no cambian.
+    [Fact]
+    public void Q_RUNT_el_RUNT_de_vehiculo_del_lote_va_a_su_cola_propia_y_el_de_persona_sigue_en_el_lote()
+    {
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.Runt, esExpress: false).Should().Be("consultas.diagnostico-runt.runt");
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.Runt, esExpress: false)
+            .StartsWith(TrabajoConsultaDiagnostico.Prefijo + ".", StringComparison.Ordinal).Should().BeFalse("consultas.diagnostico.* no alcanza la cola del RUNT");
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.Runt, esExpress: true).Should().Be("consultas.diagnostico-express.runt", "el Express no cambia");
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.RuntPropietario, esExpress: false).Should().Be("consultas.diagnostico.runt_propietario");
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.RuntLocatario, esExpress: false).Should().Be("consultas.diagnostico.runt_locatario");
+        TrabajoConsultaDiagnostico.Clave(FuentesBus.Avaluo, esExpress: false).Should().Be("consultas.diagnostico.avaluo");
+    }
+
     [Fact]
     public async Task Ningun_trabajo_lleva_nombres_ni_direcciones()
     {

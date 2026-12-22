@@ -10,7 +10,7 @@ internal sealed record EnvioImpuesto(string? IdExterno, FalloProveedor? Fallo, s
 /// <summary>GET /consultas/{id}. <see cref="Cuerpo"/> = JSON completo solo con Exitoso/Parcial/Fallido.</summary>
 internal sealed record EstadoImpuesto(EstadoTrabajoExterno Estado, string? Cuerpo, FalloProveedor? Fallo, string? CodigoError);
 
-/// <summary>GET /files/{fileId}/download.</summary>
+/// <summary>GET /api/v1/files/{fileId}/download, junto a la ruta de consultas.</summary>
 internal sealed record ArchivoImpuesto(byte[]? Contenido, string? ContentType, FalloProveedor? Fallo, bool NoEncontrado);
 
 internal interface ITransporteImpuesto

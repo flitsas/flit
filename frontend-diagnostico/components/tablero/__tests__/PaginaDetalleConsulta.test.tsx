@@ -197,6 +197,32 @@ describe("PaginaDetalleConsulta — los otros estados de carga", () => {
   });
 });
 
+describe("PaginaDetalleConsulta — departamento y secretaría del impuesto", () => {
+  it("en error muestra el departamento y la secretaría del vehículo", async () => {
+    const { pagina } = await pintarDetalle(detalle("IMPUESTO_DEPARTAMENTAL", {
+      estado: "ERROR",
+      tipo_error: "TIMEOUT",
+      resultado: null,
+      departamento: "Antioquia",
+      secretaria: "Secretaría de Tránsito de Prueba",
+    }));
+    const a = auditoria(pagina);
+    expect(within(a).getByText("Departamento").nextElementSibling).toHaveTextContent("Antioquia");
+    expect(within(a).getByText("Secretaría").nextElementSibling).toHaveTextContent("Secretaría de Tránsito de Prueba");
+  });
+
+  it("sin dato muestra raya, y las demás fuentes no muestran esos campos", async () => {
+    const { pagina } = await pintarDetalle(detalle("IMPUESTO_DEPARTAMENTAL", { estado: "ERROR", tipo_error: "TIMEOUT", resultado: null }));
+    const a = auditoria(pagina);
+    expect(within(a).getByText("Departamento").nextElementSibling).toHaveTextContent("—");
+    expect(within(a).getByText("Secretaría").nextElementSibling).toHaveTextContent("—");
+
+    const runt = await pintarDetalle(runtVehiculo());
+    expect(within(auditoria(runt.pagina)).queryByText("Departamento")).not.toBeInTheDocument();
+    expect(within(auditoria(runt.pagina)).queryByText("Secretaría")).not.toBeInTheDocument();
+  });
+});
+
 describe("PaginaDetalleConsulta — HU #14087 AC7: auditoría de consulta (se queda)", () => {
   it("fecha y hora de la consulta en hora de Colombia y el estado con el mismo chip de la tabla", async () => {
     const { pagina } = await abrir("SIMIT_VEHICULO", simitVehiculo());
@@ -266,7 +292,7 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     const comparendos = within(r).getByRole("table", { name: "Comparendos" });
     expect(within(comparendos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Número", "Fecha", "Valor", "Estado", "Organismo"]);
     const filas = within(comparendos).getAllByRole("row").slice(1);
-    expect(within(filas[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C-0002", "2026-01-02", "1250000", "PAGADO", "ORGANISMO PRUEBA"]);
+    expect(within(filas[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C-0002", "2026-01-02", "$ 1.250.000", "PAGADO", "ORGANISMO PRUEBA"]);
     expect(r).not.toHaveTextContent(/ROJO|semaforo|Semáforo/);
   });
 
@@ -308,14 +334,15 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     expect(within(propietarios).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C", "PROPIA"]);
   });
 
-  it("avalúo: números sin formato, null como «—» y las fuentes de avalúo", async () => {
+  it("avalúo: montos en COP, null como «—» y las fuentes de avalúo", async () => {
     const { pagina } = await pintarDetalle(avaluoConValor());
     const tabla = within(respuesta(pagina)).getByRole("group", { name: "Respuesta de la fuente" });
     expect(valorDe(tabla, "Sin valor comercial")).toBe("No");
-    expect(valorDe(tabla, "Valor sugerido")).toBe("45000000");
-    expect(valorDe(tabla, "Fuente principal")).toBe("fasecolda");
+    expect(valorDe(tabla, "Valor sugerido")).toBe("$ 45.000.000");
+    expect(within(tabla).queryByText("Fuente principal")).not.toBeInTheDocument();
     const filas = within(within(respuesta(pagina)).getByRole("table", { name: "Fuentes" })).getAllByRole("row").slice(1);
-    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "OK", "45000000", "—", "2026-10-22"]);
+    // HU #14872: la columna «Fuente» del avalúo no se muestra (camposVisibles oculta `fuente`).
+    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["OK", "$ 45.000.000", "—", "2026-10-22"]);
   });
 
   it("avalúo sin valor comercial: «Sí» y «—»", async () => {
@@ -327,12 +354,12 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
 
   it("impuesto: monto total y vigencias con año, valor y pagada", async () => {
     const { pagina } = await pintarDetalle(impuestoConVigencias());
-    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("350000");
+    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("$ 350.000");
     const vigencias = within(pagina).getByRole("table", { name: "Vigencias" });
     expect(within(vigencias).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Año", "Valor", "Pagada"]);
     expect(within(vigencias).getAllByRole("row").slice(1).map((f) => within(f).getAllByRole("cell").map((c) => c.textContent))).toEqual([
-      ["2025", "180000", "Sí"],
-      ["2026", "350000", "No"],
+      ["2025", "$ 180.000", "Sí"],
+      ["2026", "$ 350.000", "No"],
     ]);
   });
 
@@ -359,6 +386,20 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
   it("impuesto sin vigencias: «Sin registros»", async () => {
     const { pagina } = await pintarDetalle(impuestoSinVigencias());
     expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Vigencias")).toBe("Sin registros");
+  });
+
+  it("sin deuda: la respuesta ya dice vigencias y paz y salvo, sin el aviso de resultado resumido", async () => {
+    const { pagina } = await pintarDetalle(
+      detalle("IMPUESTO_DEPARTAMENTAL", {
+        resultado: { tiene_deuda: false, monto_total: 0, vigencias: [], tiene_paz_y_salvo: false, tiene_liquidacion_consolidada: false },
+      }),
+    );
+    const respuestaFuente = within(pagina).getByRole("group", { name: "Respuesta de la fuente" });
+    expect(within(pagina).getByText("Sin deuda")).toBeInTheDocument();
+    expect(valorDe(respuestaFuente, "Vigencias")).toBe("Sin registros");
+    expect(valorDe(respuestaFuente, "Tiene paz y salvo")).toBe("No");
+    expect(valorDe(respuestaFuente, "Tiene liquidación consolidada")).toBe("No");
+    expect(pagina).not.toHaveTextContent("no tiene guardada la respuesta completa");
   });
 
   it("fuentes de persona: una subsección por persona con su resultado traducido", async () => {
@@ -520,7 +561,7 @@ describe("PaginaDetalleConsulta — HU #13866: impuesto departamental", () => {
     const { api, pagina } = await abrir("IMPUESTO_DEPARTAMENTAL", impuestoConVigencias());
     expect(await screen.findByRole("heading", { level: 1, name: `${NOMBRES.IMPUESTO_DEPARTAMENTAL} · TST001` })).toBeInTheDocument();
     expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/consultas/IMPUESTO_DEPARTAMENTAL`)).toHaveLength(1);
-    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("350000");
+    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("$ 350.000");
   });
 
   it("la «Novedad» por departamento sin cobertura muestra el motivo, sin error ni reintento", async () => {
@@ -530,30 +571,8 @@ describe("PaginaDetalleConsulta — HU #13866: impuesto departamental", () => {
     expect(within(pagina).queryByRole("button", { name: /reprocesar|reintentar/i })).not.toBeInTheDocument();
   });
 });
-/**
- * D19 = b (2026-11-13): la respuesta cruda del proveedor se muestra íntegra dentro de una TarjetaPlegable «Respuesta del
- * proveedor», cerrada por defecto, en la celda y en cada persona. La vista curada («Respuesta de la fuente») sigue filtrada.
- * jsdom no sintetiza el clic de Enter/Espacio sobre un <button>: se verifica que el control es un botón nativo enfocable
- * (el navegador lo activa con el teclado) y que, enfocado, al activarlo se expande.
- */
-const crudoCerrado = (boton: HTMLElement) => {
-  expect(boton.tagName).toBe("BUTTON");
-  expect(boton).toHaveAttribute("type", "button");
-  expect(boton).toHaveAttribute("aria-expanded", "false");
-  const panel = document.getElementById(boton.getAttribute("aria-controls") ?? "");
-  expect(panel).not.toBeNull();
-  expect(panel).not.toBeVisible();
-  return panel as HTMLElement;
-};
-const expandirConTeclado = (boton: HTMLElement) => {
-  boton.focus();
-  expect(boton).toHaveFocus();
-  fireEvent.click(boton);
-  expect(boton).toHaveAttribute("aria-expanded", "true");
-};
-
-describe("respuesta cruda del proveedor en tarjeta plegable (D19)", () => {
-  it("cada persona trae su respuesta cruda plegada; la vista curada sigue sin el cuerpo del integrador", async () => {
+describe("el detalle no muestra la respuesta cruda del proveedor", () => {
+  it("el documento va enmascarado y no aparece la tarjeta del proveedor", async () => {
     const { pagina } = await pintarDetalle(
       detalle("RUNT_PROPIETARIO", {
         personas: [
@@ -569,46 +588,23 @@ describe("respuesta cruda del proveedor en tarjeta plegable (D19)", () => {
         ],
       } as Partial<Detalle>),
     );
-    expect(pagina).toHaveTextContent("9999901222");
-    expect(pagina).not.toHaveTextContent("****1222");
-    const licencias = within(respuesta(pagina)).getByRole("table", { name: "Licencias" });
-    expect(licencias).toHaveTextContent("LIC-FICT-0001");
-    expect(licencias).toHaveTextContent("VENCIDA");
-    expect(respuesta(pagina)).toHaveTextContent("PERSONA FILTRADA");
-    // El cuerpo del integrador solo aparece dentro de las tarjetas plegables, nunca en la vista curada.
-    const paneles = within(respuesta(pagina))
-      .getAllByRole("button", { name: /^Respuesta del proveedor/ })
-      .map((b) => document.getElementById(b.getAttribute("aria-controls") ?? ""));
-    const crudos = within(respuesta(pagina)).queryAllByText(/certified by|CONS-FICT-0001|REPRESENTANTE FICTICIO/i);
-    expect(crudos.length).toBeGreaterThan(0);
-    for (const texto of crudos) expect(paneles.some((p) => p?.contains(texto))).toBe(true);
-
-    const boton1 = within(respuesta(pagina)).getByRole("button", { name: "Respuesta del proveedor · Propietario 1" });
-    const panel1 = crudoCerrado(boton1);
-    expect(panel1).toHaveTextContent("CONS-FICT-0001");
-    expandirConTeclado(boton1);
-    expect(panel1).toBeVisible();
-    expect(within(panel1).getByRole("table", { name: "Respuesta del proveedor · Propietario 1" })).toBeInTheDocument();
-    expect(panel1).toHaveTextContent(/Certified by PROVEEDOR-FICTICIO/);
-
-    const panel2 = crudoCerrado(within(respuesta(pagina)).getByRole("button", { name: "Respuesta del proveedor · Propietario 2" }));
-    expect(panel2).toHaveTextContent("EMPRESA FICTICIA S.A.S.");
+    expect(pagina).not.toHaveTextContent("9999901222");
+    expect(pagina).toHaveTextContent("****1222");
+    expect(screen.queryByRole("button", { name: /^Respuesta del proveedor/ })).not.toBeInTheDocument();
+    expect(pagina).not.toHaveTextContent(/Certified by/);
   });
 
-  it("SIMIT vehículo: la celda trae su respuesta cruda plegada, con las claves nuevas del proveedor", async () => {
+  it("SIMIT vehículo no muestra la respuesta cruda del proveedor", async () => {
     const simit = simitVehiculo([comparendo(7)]).resultado as ResultadoSimitDetalle;
     const { pagina } = await pintarDetalle(
       detalle("SIMIT_VEHICULO", { resultado: simit, respuesta_proveedor: { ...simitProveedorVehiculo, claveNuevaProveedor: "se-ve" } } as Partial<Detalle>),
     );
     expect(within(respuesta(pagina)).getByRole("table", { name: "Comparendos" })).toHaveTextContent("C-0007");
-    const boton = screen.getByRole("button", { name: "Respuesta del proveedor" });
-    const panel = crudoCerrado(boton);
-    expandirConTeclado(boton);
-    expect(panel).toHaveTextContent("se-ve");
-    expect(panel).toHaveTextContent(/Certified by Verifik/);
+    expect(screen.queryByRole("button", { name: "Respuesta del proveedor" })).not.toBeInTheDocument();
+    expect(pagina).not.toHaveTextContent(/Certified by Verifik/);
   });
 
-  it.each(["SIMIT_PROPIETARIO", "SIMIT_LOCATARIO"] as const)("%s: la persona trae su respuesta cruda plegada", async (fuente) => {
+  it.each(["SIMIT_PROPIETARIO", "SIMIT_LOCATARIO"] as const)("%s: no muestra la respuesta cruda de la persona", async (fuente) => {
     const simit = simitVehiculo([comparendo(7)]).resultado as ResultadoSimitDetalle;
     const rol = fuente === "SIMIT_PROPIETARIO" ? "PROPIETARIO" : "LOCATARIO";
     const nombre = fuente === "SIMIT_PROPIETARIO" ? "Propietario 1" : "Locatario 1";
@@ -618,10 +614,7 @@ describe("respuesta cruda del proveedor en tarjeta plegable (D19)", () => {
       } as Partial<Detalle>),
     );
     expect(within(respuesta(pagina)).getByRole("table", { name: "Comparendos" })).toHaveTextContent("C-0007");
-    const boton = within(respuesta(pagina)).getByRole("button", { name: `Respuesta del proveedor · ${nombre}` });
-    const panel = crudoCerrado(boton);
-    expandirConTeclado(boton);
-    expect(panel).toHaveTextContent("9999900016");
+    expect(screen.queryByRole("button", { name: `Respuesta del proveedor · ${nombre}` })).not.toBeInTheDocument();
   });
 
   it("sin respuesta del proveedor no aparece la tarjeta", async () => {
@@ -647,7 +640,7 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
   const ADVERTENCIAS: Detalle["advertencias"] = [
     { tipo: "VALIDACION", campo: "vehicleType", anio: null, texto: "La clase del vehículo no coincide con el del portal del impuesto." },
     { tipo: "VALIDACION", campo: "campoRaro", anio: null, texto: "Un dato enviado no coincide con el del portal del impuesto." },
-    { tipo: "AVISO", campo: "", anio: 2025, texto: "La fuente del impuesto dejó un aviso sobre la vigencia 2025." },
+    { tipo: "AVISO", campo: "", anio: 2025, codigo: "clearance_unavailable", texto: "mensaje crudo del portal" },
   ];
   const advertencias = (pagina: HTMLElement) => within(pagina).getByRole("list", { name: "Advertencias de la fuente" });
 
@@ -684,9 +677,9 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
   it("COMPLETADO con advertencias: el campo legible y los avisos, nunca los valores enviados ni los del portal", async () => {
     const { pagina } = await pintarDetalle(conLiquidaciones({ advertencias: ADVERTENCIAS }));
     expect(within(advertencias(pagina)).getAllByRole("listitem").map((i) => i.textContent)).toEqual([
-      "Dato que no coincide con el portal: Clase del vehículo",
-      "Dato que no coincide con el portal: Otro dato",
-      "La fuente del impuesto dejó un aviso sobre la vigencia 2025.",
+      "La clase del vehículo no coincide con la del portal del impuesto.",
+      "Un dato enviado no coincide con el del portal del impuesto.",
+      "El portal no entregó el documento de paz y salvo.",
     ]);
   });
 
@@ -702,7 +695,7 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
       }),
     );
     expect(within(pagina).getByText("Credencial de impuesto no configurada para la compañía.")).toBeInTheDocument();
-    expect(within(advertencias(pagina)).getByText("Dato que no coincide con el portal: Clase del vehículo")).toBeInTheDocument();
+    expect(within(advertencias(pagina)).getByText("La clase del vehículo no coincide con la del portal del impuesto.")).toBeInTheDocument();
     expect(within(pagina).queryByRole("button", { name: /Descargar liquidación/ })).not.toBeInTheDocument();
   });
 

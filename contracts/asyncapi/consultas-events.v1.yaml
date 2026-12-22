@@ -1,7 +1,7 @@
 asyncapi: '2.6.0'
 info:
   title: FLIT — eventos de Consultas
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Eventos que publica Consultas (core-consultas) en el exchange `flit.consultas` (ADR-0065, ADR-0064).
     Mensajes en JSON con el sobre común (comun/sobre.v1.yaml). Sin datos del consultado: solo la medición, salvo
@@ -12,6 +12,8 @@ info:
     ADR-0075 en Propuesto) el resultado lleva la respuesta COMPLETA del proveedor, incluidos datos personales (nombres,
     direcciones, contacto, histórico, terceros); Diagnóstico la guarda cifrada. Sus colas de mensajes muertos se purgan a
     los 7 días (política `dlq-7d` del broker).
+    Desde 1.2.0 (enmienda Q-RUNT de ADR-0075, Propuesto) el RUNT de vehículo de los lotes tiene su canal y su cola propios
+    (`consultas.diagnostico-runt.runt`). El sobre y el `data` no cambian.
 defaultContentType: application/json
 
 channels:
@@ -49,6 +51,9 @@ channels:
       `consultas.diagnostico` de Consultas (FIFO del broker, sin cupo por empresa). La fuente va en la llave de ruteo para
       poder aislar una fuente lenta en su propia cola sin cambiar el contrato. La empresa es el `tenantId` del sobre.
       Consultas consulta una sola vez y publica `consultas.resultado.diagnostico`; los reintentos los decide Diagnóstico.
+      El impuesto no usa este canal (va a `consultas.diagnostico-impuesto.impuesto`) y, desde 1.2.0, tampoco el RUNT de
+      vehículo (`runt`), que va a `consultas.diagnostico-runt.runt`. `runt_propietario` y `runt_locatario` siguen aquí.
+      Los `consultas.diagnostico.runt` publicados antes del cambio los sigue atendiendo esta cola.
     parameters:
       fuente:
         $ref: '#/components/parameters/FuenteDiagnostico'
@@ -71,6 +76,20 @@ channels:
         exchange: { name: flit.consultas, type: topic, durable: true, autoDelete: false, vhost: flit }
     publish:
       operationId: trabajoConsultaImpuesto
+      message:
+        $ref: '#/components/messages/TrabajoConsultaDiagnostico'
+
+  consultas.diagnostico-runt.runt:
+    description: |
+      Trabajo de RUNT de vehículo de un lote (enmienda Q-RUNT de ADR-0075). Va a la cola `consultas.diagnostico-runt`
+      (concurrencia 2), no a `consultas.diagnostico.*`, para que la espera del limitador de Intempo no retenga los espacios
+      de las demás fuentes del lote. El mismo sobre que el resto de las fuentes. El Express no usa este canal.
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: flit.consultas, type: topic, durable: true, autoDelete: false, vhost: flit }
+    publish:
+      operationId: trabajoConsultaRunt
       message:
         $ref: '#/components/messages/TrabajoConsultaDiagnostico'
 

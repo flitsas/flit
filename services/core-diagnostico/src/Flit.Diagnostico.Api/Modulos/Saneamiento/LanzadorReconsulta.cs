@@ -31,10 +31,12 @@ internal sealed record DatosReconsulta(string? TipoTramite, bool EsExpress, IRea
 
 /// <summary>
 /// Lanza la reconsulta al marcar el saneamiento (HU #14810, ADR-0095), en la transacción del PUT o del masivo y ANTES del INSERT del
-/// saneamiento: lee los hallazgos actuales del vehículo (los mismos de la toma del backoffice), arma por cada celda con novedad sus
-/// solicitudes sobre una copia desconectada y las encola con un <c>trabajo_id</c> propio, y deja el jsonb en
-/// <see cref="Saneamiento.Reconsulta"/>. No inyecta <c>PublicadorCeldas</c> ni <c>ReutilizacionMismoDia</c>: la reutilización del mismo
-/// día (D-10) no se aplica por construcción, y la celda, su semáforo, el dictamen y el estado del lote no cambian. Sin límites (Seg D1).
+/// saneamiento: toma cada celda aplicable del vehículo (COMPLETADO o ERROR; las NA y las que siguen PENDIENTE o EN_CURSO no salen),
+/// arma sus solicitudes sobre una copia desconectada y las encola con un <c>trabajo_id</c> propio, y deja el jsonb en
+/// <see cref="Saneamiento.Reconsulta"/>. SOAT y RTM salen de la celda RUNT. No depende de que la celda tuviera novedad: el estado
+/// puede cambiar el mismo día. No inyecta <c>PublicadorCeldas</c> ni <c>ReutilizacionMismoDia</c>: la reutilización del mismo
+/// día (D-10) no se aplica por construcción, y la celda, su semáforo, el dictamen y el estado del lote no cambian. Sin límites (Seg D1),
+/// tampoco el cupo del impuesto de lote (<see cref="CupoImpuesto"/>): la reconsulta es una placa por acción del usuario.
 /// Logs sin PII con <c>origen=SANEAMIENTO</c>.
 /// </summary>
 /// <example>
@@ -44,11 +46,11 @@ internal sealed record DatosReconsulta(string? TipoTramite, bool EsExpress, IRea
 /// </example>
 internal sealed partial class LanzadorReconsulta(
     DiagnosticoDb db, IPlatformOutbox outbox, IEnumerable<IConstructorSolicitud> constructores, IEnumerable<IEjecutorCelda> ejecutores,
-    LecturasVehiculo lecturas, TimeProvider reloj, IOptions<OpcionesReconsulta> opciones, ILogger<LanzadorReconsulta> log)
+    TimeProvider reloj, IOptions<OpcionesReconsulta> opciones, ILogger<LanzadorReconsulta> log)
 {
     /// <summary>
     /// Deja la reconsulta en <paramref name="saneamiento"/> (aún no guardado) y sus trabajos en la outbox; devuelve true si encoló al
-    /// menos un trabajo. Sin fuentes con novedad, <c>reconsulta</c> queda null. Lee la cabecera y las celdas del vehículo.
+    /// menos un trabajo. Sin celdas aplicables, <c>reconsulta</c> queda null. Lee la cabecera y las celdas del vehículo.
     /// </summary>
     public async Task<bool> LanzarAsync(Saneamiento saneamiento, CancellationToken ct)
     {
@@ -91,7 +93,7 @@ internal sealed partial class LanzadorReconsulta(
 
     /// <summary>
     /// Lanza la reconsulta de un saneamiento con los <paramref name="datos"/> ya leídos de su vehículo (<see cref="PrecargarAsync"/>).
-    /// Una falla al leer los hallazgos o al armar las consultas NO revierte el PUT ni el masivo: ese saneamiento queda con
+    /// Una falla al armar las consultas NO revierte el PUT ni el masivo: ese saneamiento queda con
     /// <c>reconsulta</c> null, sin trabajos en la outbox (se encolan solo al final), y queda un log sin PII. La cancelación y las fallas
     /// de la base sí se propagan: con la transacción abortada no hay nada que guardar.
     /// </summary>
@@ -102,8 +104,7 @@ internal sealed partial class LanzadorReconsulta(
         try
         {
             var ahora = reloj.GetUtcNow();
-            var (_, hallazgos) = VeredictoReconsulta.Leer(lecturas, datos.Celdas, datos.TipoTramite, ahora);
-            return await LanzarConHallazgosAsync(saneamiento, datos, hallazgos, ahora, ct).ConfigureAwait(false);
+            return await LanzarCeldasAsync(saneamiento, datos, ahora, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -119,14 +120,20 @@ internal sealed partial class LanzadorReconsulta(
         }
     }
 
-    /// <summary>La reconsulta de las fuentes de <paramref name="hallazgos"/> (separado para probar las ramas sin armar hechos).</summary>
-    internal async Task<bool> LanzarConHallazgosAsync(
-        Saneamiento saneamiento, DatosReconsulta datos, IReadOnlyList<HallazgoFuente> hallazgos, DateTimeOffset ahora, CancellationToken ct)
+    /// <summary>
+    /// La reconsulta de las celdas aplicables de <paramref name="datos"/> (separado para probar la rama sin celdas). NA no aplica;
+    /// PENDIENTE y EN_CURSO siguen siendo la consulta del lote.
+    /// </summary>
+    internal async Task<bool> LanzarCeldasAsync(Saneamiento saneamiento, DatosReconsulta datos, DateTimeOffset ahora, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(saneamiento);
         ArgumentNullException.ThrowIfNull(datos);
-        ArgumentNullException.ThrowIfNull(hallazgos);
-        if (hallazgos.Count == 0)
+        var aplicables = datos.Celdas
+            .Where(c => MapaReconsulta.EsCelda(c.Fuente) && c.Estado is EstadoCelda.Completado or EstadoCelda.Error)
+            .GroupBy(c => c.Fuente)
+            .Select(g => g.OrderBy(c => c.Id).First())
+            .ToList();
+        if (aplicables.Count == 0)
         {
             saneamiento.Reconsulta = null;
             return false;
@@ -135,21 +142,17 @@ internal sealed partial class LanzadorReconsulta(
         var publicacion = new PublicacionReconsulta(db, outbox, constructores, ejecutores, log);
         var consultas = new Dictionary<string, NodoReconsulta>(StringComparer.Ordinal);
         var preparadas = new List<PublicacionReconsulta.Preparada>();
-        foreach (var grupo in hallazgos.Select(h => h.Fuente).Where(f => f != FuenteSaneamiento.Otro).Distinct().GroupBy(MapaReconsulta.CeldaDe))
+        foreach (var celda in aplicables)
         {
-            var clave = MapaReconsulta.Clave(grupo.Key);
-            var celda = datos.Celdas.FirstOrDefault(c => c.Fuente == grupo.Key);
-            var preparada = celda is null ? null : await publicacion.PrepararAsync(celda, datos.EsExpress, ahora, parcial: null, ct).ConfigureAwait(false);
-            consultas[clave] = preparada is { } p ? NodoReconsulta.EnCurso(grupo, p.Trabajo, ahora, p.Parcial) : NodoReconsulta.SinConsulta(grupo, ahora);
+            var fuentes = MapaReconsulta.FuentesDe(celda.Fuente);
+            var clave = MapaReconsulta.Clave(celda.Fuente);
+            // Revisión 2026-12-09 (B2): la reconsulta puntual NO pasa por CupoImpuesto. Sin cupo, el nodo quedaba SinConsulta
+            // (NO_CONFIRMADO / ERROR_DEFINITIVO) por un límite interno; y el cupo no puede admitirla después sin un camino propio sobre el
+            // jsonb (ni cuenta sus trabajos en vuelo, que no ponen la celda EN_CURSO). Es una placa por acción del usuario (Seg D1).
+            var preparada = await publicacion.PrepararAsync(celda, datos.EsExpress, ahora, parcial: null, ct).ConfigureAwait(false);
+            consultas[clave] = preparada is { } p ? NodoReconsulta.EnCurso(fuentes, p.Trabajo, ahora, p.Parcial) : NodoReconsulta.SinConsulta(fuentes, ahora);
             if (preparada is not null)
                 preparadas.Add(preparada);
-        }
-
-        // Solo hallazgos OTRO: ninguna consulta, así que tampoco reconsulta (igual que sin hallazgos).
-        if (consultas.Count == 0)
-        {
-            saneamiento.Reconsulta = null;
-            return false;
         }
 
         saneamiento.Reconsulta = new ReconsultaGuardada(ReconsultaGuardada.Version, ahora, ahora + opciones.Value.Vigencia, consultas).Serializar();

@@ -3,7 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { TablaEditable, type ColumnaEditable, type EstadoFilaControlado } from "@flit/ui/TablaEditable";
-import { ERRORES_CARGA, ERRORES_DE_DOCUMENTO, accesoNegado, validarFilas, type ErrorFila, type FilaCapturada, type FilaResumen } from "@/lib/carga/api";
+import {
+  ERRORES_CARGA,
+  ERRORES_DE_DOCUMENTO,
+  accesoNegado,
+  previsualizarValidarFilas,
+  validarFilas,
+  type ErrorFila,
+  type FilaCapturada,
+  type FilaResumen,
+} from "@/lib/carga/api";
+import type { CabeceraEntrada } from "@/lib/diagnosticos/api";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { validarIdentificador, validarLongitudIdentificador } from "@/lib/validation/fieldRules";
 import { AYUDA_CLS, BOTON_SECUNDARIO_CLS, CAMPO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
@@ -12,12 +22,27 @@ import { DocumentoDeclarado } from "@/components/comun/DocumentoDeclarado";
 import { CONTENEDOR_TABLA_CLS } from "@/components/tablero/vistasDetalle/comun";
 
 export interface TablaFilasCorregiblesProps {
-  diagnosticoId: string;
+  /** Con cabecera ya creada (flujo clásico). */
+  diagnosticoId?: string;
+  /** Sin cabecera persistida: revalida con POST /carga/previsualizar/validar-filas (HU #14872 H-07a). */
+  cabeceraPreview?: CabeceraEntrada;
   /** Filas erróneas del análisis: siguen en la tabla aunque pasen a válidas, para ver el cambio. */
   filas: FilaResumen[];
+  /**
+   * False cuando el resumen no deja continuar (más válidos que el límite). Sin filas con error, el vacío no puede
+   * decir que sí se puede continuar.
+   */
+  puedeContinuar?: boolean;
   /** Cada revalidación del servidor: la fila nueva y lo que se envió (el documento escrito solo vive en memoria). */
   onFilaRevalidada: (fila: FilaResumen, capturada: FilaCapturada) => void;
   onAccesoNegado?: (code: string) => void;
+}
+
+/** Vacío de la tabla: solo invita a continuar cuando el resumen lo permite. */
+export function mensajeSinFilasErroneas(puedeContinuar: boolean): string {
+  return puedeContinuar
+    ? "No hay filas con errores. Puedes continuar con los válidos."
+    : "No hay filas con errores. No puedes continuar: hay más vehículos válidos que el límite del lote.";
 }
 
 export const TABLA_FILAS_ID = "filas-corregibles";
@@ -109,7 +134,14 @@ const mensajes = (errores: ErrorFila[], campos: readonly ErrorFila["campo"][]) =
  * «Reintentar» aparece solo si falló la revalidación y lleva el motivo como descripción. La región viva de la tabla
  * anuncia «3: Revalidando», «3: Corregida» o «3: Inválido».
  */
-export function TablaFilasCorregibles({ diagnosticoId, filas, onFilaRevalidada, onAccesoNegado }: TablaFilasCorregiblesProps) {
+export function TablaFilasCorregibles({
+  diagnosticoId,
+  cabeceraPreview,
+  filas,
+  puedeContinuar = true,
+  onFilaRevalidada,
+  onAccesoNegado,
+}: TablaFilasCorregiblesProps) {
   const [ediciones, setEdiciones] = useState<Map<number, Edicion>>(() => new Map(filas.map((f) => [f.fila, edicionDe(f)])));
   const temporizadores = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const controladores = useRef(new Map<number, AbortController>());
@@ -156,7 +188,10 @@ export function TablaFilasCorregibles({ diagnosticoId, filas, onFilaRevalidada, 
     const capturada = capturadaDe(edicion);
     actualizar(n, (e) => ({ ...e, revalidando: true, errorServidor: null }));
     try {
-      const resumen = await validarFilas(diagnosticoId, [capturada], controller.signal);
+      const resumen =
+        cabeceraPreview !== undefined
+          ? await previsualizarValidarFilas(cabeceraPreview, [capturada], controller.signal)
+          : await validarFilas(diagnosticoId!, [capturada], controller.signal);
       if (controller.signal.aborted) return;
       const nueva = resumen.filas.find((f) => f.fila === n) ?? resumen.filas[0];
       if (!nueva) return;
@@ -190,7 +225,7 @@ export function TablaFilasCorregibles({ diagnosticoId, filas, onFilaRevalidada, 
   if (filas.length === 0) {
     return (
       <section id={TABLA_FILAS_ID} tabIndex={-1} aria-label="Filas con errores" className={`${TARJETA_CLS} text-center`}>
-        <p className={AYUDA_CLS}>No hay filas con errores. Puedes continuar con los válidos.</p>
+        <p className={AYUDA_CLS}>{mensajeSinFilasErroneas(puedeContinuar)}</p>
       </section>
     );
   }

@@ -72,7 +72,7 @@ describe("RespuestaFuente — valores internos traducidos; los de la fuente, tal
     expect(valorDe(tabla, "Estado del conductor").textContent).toBe("—");
     expect(valorDe(tabla, "Color").textContent).toBe("—");
     expect(valorDe(tabla, "Licencias").textContent).toBe("Sin registros");
-    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("45000000");
+    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("$ 45.000.000");
     expect(valorDe(tabla, "Línea").textContent).toBe("LINEA  PRUEBA");
     expect(tabla.textContent).not.toMatch(/true|false|null|\[\]/);
   });
@@ -96,8 +96,9 @@ describe("RespuestaFuente — valores internos traducidos; los de la fuente, tal
     const chequeos = screen.getByRole("table", { name: "Chequeos" });
     expect(within(chequeos).getAllByRole("row").slice(1).map((f) => within(f).getAllByRole("cell")[1].textContent)).toEqual(["OK", "Advertencia", "Falla", "Desconocido", "Error"]);
     const avaluos = screen.getByRole("table", { name: "Avalúos" });
-    expect(within(avaluos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Fuente", "Estado", "Valor"]);
-    expect(within(avaluos).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "Sin datos", "0"]);
+    // HU #14872: la columna «Fuente» del avalúo no se muestra.
+    expect(within(avaluos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Estado", "Valor"]);
+    expect(within(avaluos).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Sin datos", "0"]);
     expect(document.body.textContent).not.toMatch(/ESTADO_/);
   });
 });

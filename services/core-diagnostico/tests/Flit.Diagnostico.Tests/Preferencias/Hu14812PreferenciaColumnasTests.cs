@@ -17,7 +17,7 @@ namespace Flit.Diagnostico.Tests.Preferencias;
 /// <summary>
 /// HU #14812 (F#14804, ADR-0096) — <c>GET/PUT /preferencias/excel-columnas</c>: la preferencia de columnas del Excel del lote por usuario y
 /// empresa. AC1 recuerda la selección; AC2 otro usuario de la misma empresa no la hereda (ve todas); AC3 sin preferencia, todas
-/// marcadas. El catálogo es exactamente el de los encabezados actuales de la hoja «Vehículos» (90 códigos estables). 400
+/// marcadas. El catálogo es exactamente el de los encabezados actuales de la hoja «Vehículos» (89 códigos estables; HU #14872 quitó «Fuente principal»). 400
 /// <c>EXCEL_SIN_COLUMNAS</c> / <c>COLUMNA_EXCEL_DESCONOCIDA</c> con <c>campo: "columnas"</c>; 403 sin <c>diagnostico.reportes.descargar</c>.
 /// Postgres real (base efímera de <see cref="ApiDePrueba"/>).
 /// </summary>
@@ -37,7 +37,7 @@ public sealed class Hu14812PreferenciaColumnasTests
         api.Token(empresa: empresa, permisos: [Permisos.DiagnosticosVer, Permisos.ReportesDescargar], roles: ["usuario_diagnostico"],
             sujeto: (usuario ?? Guid.NewGuid()).ToString());
 
-    // AC3 — sin preferencia guardada: guardada=false, todas las columnas marcadas (las 90 del catálogo), actualizada_en null. El catálogo
+    // AC3 — sin preferencia guardada: guardada=false, todas las columnas marcadas (las 89 del catálogo), actualizada_en null. El catálogo
     // trae los grupos FIJAS, las 8 fuentes y SIN_FUENTE, y reconstruye EXACTAMENTE los encabezados actuales de «Vehículos».
     [Fact]
     public async Task AC3_sin_preferencia_todas_las_columnas_marcadas_y_catalogo_igual_a_los_encabezados_de_hoy()
@@ -52,7 +52,7 @@ public sealed class Hu14812PreferenciaColumnasTests
         preferencia.GetProperty("guardada").GetBoolean().Should().BeFalse();
         preferencia.GetProperty("actualizada_en").ValueKind.Should().Be(JsonValueKind.Null);
         var catalogo = Catalogo(preferencia);
-        catalogo.Should().HaveCount(90, "el catálogo es exactamente el de los encabezados actuales (decisión PO P1)");
+        catalogo.Should().HaveCount(89, "el catálogo es exactamente el de los encabezados actuales (decisión PO P1)");
         Columnas(preferencia).Should().Equal(catalogo.Select(c => c.Codigo), "sin preferencia, todas marcadas en el orden del catálogo");
         catalogo.Select(c => c.Codigo).Should().OnlyHaveUniqueItems();
         catalogo.Should().OnlyContain(c => Regex.IsMatch(c.Codigo, "^[a-z0-9_]+(\\.[a-z0-9_]+)?$") && c.Codigo.Length <= 64);
@@ -99,7 +99,7 @@ public sealed class Hu14812PreferenciaColumnasTests
             using var valor = JsonDocument.Parse(fila.Valor);
             valor.RootElement.GetProperty("version").GetInt32().Should().Be(1);
             var excluidas = valor.RootElement.GetProperty("excluidas").EnumerateArray().Select(e => e.GetString()).ToList();
-            excluidas.Should().HaveCount(87).And.NotContain(Elegidas).And.Contain("orden");
+            excluidas.Should().HaveCount(86).And.NotContain(Elegidas).And.Contain("orden");
         }
 
         var otra = await cliente.PutAsJsonAsync(Ruta, Cuerpo("vin"), ct);
@@ -123,11 +123,11 @@ public sealed class Hu14812PreferenciaColumnasTests
 
         var otro = await LeerOkAsync(api.Cliente(Token(api, empresas.A.Id)), ct);
         otro.GetProperty("guardada").GetBoolean().Should().BeFalse("la preferencia es del usuario, no de la empresa");
-        Columnas(otro).Should().HaveCount(90);
+        Columnas(otro).Should().HaveCount(89);
 
         var mismoEnOtraEmpresa = await LeerOkAsync(api.Cliente(Token(api, empresas.B.Id, usuario)), ct);
         mismoEnOtraEmpresa.GetProperty("guardada").GetBoolean().Should().BeFalse("la preferencia es de la empresa del token");
-        Columnas(mismoEnOtraEmpresa).Should().HaveCount(90);
+        Columnas(mismoEnOtraEmpresa).Should().HaveCount(89);
     }
 
     // Contrato §4 — PUT vacío: 400 EXCEL_SIN_COLUMNAS; código fuera del catálogo o más de 200: 400 COLUMNA_EXCEL_DESCONOCIDA; ambos con

@@ -38,9 +38,30 @@ internal sealed partial class ProveedorImpuesto(
         "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.";
 
     private const string MensajeFuenteInactiva =
-        "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.";
+        "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.";
 
     private const string MensajeNoConfirmado = "El impuesto no quedó confirmado.";
+
+    /// <summary>
+    /// Mensaje propio de cada rechazo del scraper (ajuste 2026-12-09 y épica 15107). La frase es la de Impuestos.
+    /// La clave que no esté aquí ni en las de arriba conserva <see cref="MensajeNoConfirmado"/>.
+    /// </summary>
+    private static readonly Dictionary<string, string> MensajesPorClave = new(StringComparer.Ordinal)
+    {
+        ["impuesto_propietario_no_coincide"] =
+            "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
+        ["impuesto_portal_rechazo"] = "El portal del departamento rechazó la consulta de esta placa.",
+        ["impuesto_captcha_bloqueado"] = "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
+        ["impuesto_no_confirmado_tiempo"] =
+            "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+        ["impuesto_solicitud_invalida"] = "Los datos enviados para esta placa no son válidos.",
+        ["impuesto_portal_fallo"] = "El portal del departamento falló al responder. Puedes relanzar la placa.",
+        ["impuesto_portal_cambio"] = "El portal del departamento cambió y no se pudo completar la consulta. Lo revisa soporte técnico.",
+        ["impuesto_portal_tiempo"] = "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
+        ["impuesto_portal_acceso"] = "No se pudo ingresar al portal. Lo resuelve operación.",
+        ["impuesto_placa_no_inscrita"] =
+            "La placa no se encuentra inscrita en el portal del departamento o no tiene vigencias pendientes.",
+    };
 
     private static readonly Regex ArchivoId = ArchivoIdRegex();
     private const int MaxPdfBytes = 3 * 1024 * 1024;
@@ -378,7 +399,7 @@ internal sealed partial class ProveedorImpuesto(
         {
             ClaveDepartamentoNoSoportado => MensajeDepartamentoNoSoportado,
             ClaveFuenteInactiva => MensajeFuenteInactiva,
-            _ => MensajeNoConfirmado,
+            _ => MensajesPorClave.GetValueOrDefault(clave, MensajeNoConfirmado),
         }),
     };
 
@@ -424,6 +445,8 @@ internal sealed partial class ProveedorImpuesto(
             confirmada.AvaluoComercial = avaluo;
         if (veredicto.LiquidacionConsolidadaId is { } liquidacion)
             confirmada.LiquidacionConsolidadaId = liquidacion;
+        if (veredicto.PazYSalvoArchivoId is { } pazYSalvo)
+            confirmada.PazYSalvoArchivoId = pazYSalvo;
         if (veredicto.PeriodoCertificacion is { } periodo)
             confirmada.PeriodoCertificacion = periodo;
         if (veredicto.FechaConsulta is { } fecha)

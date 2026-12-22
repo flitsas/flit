@@ -1,6 +1,7 @@
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Modulos.Dictamen;
 using Flit.Diagnostico.Api.Modulos.Tablero;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Personas;
@@ -42,7 +43,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 internal sealed partial class PublicadorCeldas(
     DiagnosticoDb db, IPlatformOutbox outbox, IEnumerable<IConstructorSolicitud> constructores, IEnumerable<IEjecutorCelda> ejecutores,
     IProtectorRespuestaFuente protector, TimeProvider reloj, EmisorDictamen emisor, ILogger<PublicadorCeldas> log,
-    IProtectorDocumentoPersona documentos)
+    IProtectorDocumentoPersona documentos, CupoImpuesto cupo)
 {
     private readonly Dictionary<Guid, bool> _express = [];
 
@@ -57,6 +58,13 @@ internal sealed partial class PublicadorCeldas(
         ArgumentNullException.ThrowIfNull(celda);
         if (db.Entry(celda).State == EntityState.Detached)
             throw new InvalidOperationException("La celda que se publica debe venir del contexto del scope, el mismo de la outbox.");
+
+        if (celda.Fuente != Fuente.Runt
+            && await db.Set<CeldaConsulta>().AsNoTracking()
+                .Where(c => c.VehiculoId == celda.VehiculoId && c.Fuente == Fuente.Runt)
+                .Select(c => (EstadoCelda?)c.Estado)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false) is not EstadoCelda.Completado)
+            return 0;
 
         var ahora = reloj.GetUtcNow();
         var contexto = new ContextoCelda(CeldaEnCurso.De(celda), db);
@@ -104,6 +112,19 @@ internal sealed partial class PublicadorCeldas(
         }
 
         var esExpress = await EsExpressAsync(celda.DiagnosticoId, ct).ConfigureAwait(false);
+        if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress && celda.Estado == EstadoCelda.Pendiente)
+        {
+            var departamento = await db.Set<VehiculoDiagnostico>().AsNoTracking()
+                .Where(v => v.Id == celda.VehiculoId).Select(v => v.DepartamentoCodigo).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (!await cupo.CabeAsync(departamento, celda.Id, ct).ConfigureAwait(false))
+            {
+                celda.TrabajoId = null;
+                celda.Estado = EstadoCelda.Pendiente;
+                EnEspera(log, celda.Id, departamento);
+                return 0;
+            }
+        }
+
         // Dec. 6: el UUIDv7 lleva el instante de publicación con el reloj inyectado (= disponible_desde): la marca de agua del reconciliador.
         var trabajo = Guid.CreateVersion7(ahora);
         celda.TrabajoId = trabajo;
@@ -207,6 +228,10 @@ internal sealed partial class PublicadorCeldas(
     [LoggerMessage(EventId = 137276, Level = LogLevel.Warning,
         Message = "La celda {CeldaId} de {Fuente} no pudo armar su solicitud ({TipoError}); queda en ERROR sin publicar")]
     private static partial void SinSolicitud(ILogger logger, Guid celdaId, Fuente fuente, string tipoError);
+
+    [LoggerMessage(EventId = 137391, Level = LogLevel.Information,
+        Message = "La celda {CeldaId} de impuesto espera cupo: el departamento {Departamento} llegó a su tope de placas en el scraper o el cupo total está lleno")]
+    private static partial void EnEspera(ILogger logger, Guid celdaId, string? departamento);
 
     [LoggerMessage(EventId = 137390, Level = LogLevel.Information, Message = "La celda {CeldaId} de {Fuente} reutilizó sin consumo el dato del mismo día de la celda {Original}")]
     private static partial void Reutilizada(ILogger logger, Guid celdaId, Fuente fuente, Guid original);

@@ -146,7 +146,7 @@ public sealed class BloqueoPorRuntTests
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api, maxReintentos: 0), ct);
 
         var trabajos = await OutboxDePrueba.TrabajosAsync(api, ct);
-        trabajos.Should().ContainSingle("solo el de la RUNT, del encolado").Which.RoutingKey.Should().Be("consultas.diagnostico.runt");
+        trabajos.Should().ContainSingle("solo el de la RUNT, del encolado").Which.RoutingKey.Should().Be("consultas.diagnostico-runt.runt");
         (await Motor.CeldasAsync(api, empresa.Id, id, ct)).Where(c => c.Fuente != Fuente.Runt)
             .Should().OnlyContain(c => c.TipoError == "BLOQUEADA_POR_RUNT" && c.TrabajoId == null);
     }

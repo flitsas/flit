@@ -29,7 +29,11 @@ public sealed class PdfVehiculoMembreteTests
     {
         var filas = PdfVehiculo.FilasCabecera(PdfVehiculoAjustesPdfTests.Contenido().Encabezado, GeneradoEn);
 
-        filas.Should().Equal(("Placa", "TST319"), ("Fecha y hora de generación", "12/11/2026 12:09:49"));
+        filas.Should().Equal(
+            ("Placa", "TST319"),
+            ("Fecha y hora de generación", "12/11/2026 12:09:49"));
+        foreach (var quitada in new[] { "Nombre del lote", "Tipo de análisis", "Empresa", "Usuario" })
+            filas.Should().NotContain(f => f.Etiqueta == quitada);
         filas.Should().NotContain(f => f.Etiqueta == "Diagnóstico ID");
     }
 
@@ -48,6 +52,7 @@ public sealed class PdfVehiculoMembreteTests
 
         PdfDePrueba.Tiene(texto, "DIAGNÓSTICO VEHICULAR Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
             .Should().BeTrue(texto);
+        texto.Should().NotContainAny(["Nombre del lote:", "Tipo de análisis:", "Empresa:", "Usuario:"]);
         PdfDePrueba.Tiene(texto, "Diagnóstico ID").Should().BeFalse(texto);
     }
 
@@ -140,5 +145,5 @@ public sealed class PdfVehiculoMembreteTests
     }
 
     [Fact]
-    public void Version_de_plantilla_es_9() => PdfVehiculo.VersionPlantilla.Should().Be(9);
+    public void Version_de_plantilla_es_11() => PdfVehiculo.VersionPlantilla.Should().Be(11);
 }

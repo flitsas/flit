@@ -141,6 +141,8 @@ public static class Program
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();
+        // HU #14872 H-01b: corte por suspensión de producto antes del guard de suscripción.
+        app.UseGuardSesionProducto(Prefijo);
         // HU #13726: toda ruta de negocio verifica la suscripción de la compañía del token (fail-closed); /health* queda fuera.
         app.UseGuardSuscripcion(Prefijo);
 

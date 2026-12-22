@@ -179,11 +179,13 @@ public sealed class AnfitrionBrokerDiagnostico : AnfitrionBus
     /// <summary>Los consumidores de lotes y Express del SDK (servicios hospedados), para apagar y volver a encender core-consultas.</summary>
     public IReadOnlyList<IHostedService> Consumidores() =>
         [.. App.Services.GetServices<IHostedService>().Where(s => s.GetType().Name.StartsWith("PlatformConsumer", StringComparison.Ordinal)
-            && s.GetType().GetGenericArguments()[1] is var efecto && (efecto == typeof(ConsumidorTrabajosLote) || efecto == typeof(ConsumidorTrabajosExpress)))];
+            && s.GetType().GetGenericArguments()[1] is var efecto
+            && (efecto == typeof(ConsumidorTrabajosLote) || efecto == typeof(ConsumidorTrabajosExpress) || efecto == typeof(ConsumidorTrabajosRunt)))];
 
     public async Task EsperarConsumidoresAsync(uint cuantos) =>
         await EsperarAsync(async () => (await ColaAsync(TrabajoConsultaDiagnostico.ColaLote)).Consumidores == cuantos
-            && (await ColaAsync(TrabajoConsultaDiagnostico.ColaExpress)).Consumidores == cuantos, $"{cuantos} consumidor(es) en cada cola de trabajos");
+            && (await ColaAsync(TrabajoConsultaDiagnostico.ColaExpress)).Consumidores == cuantos
+            && (await ColaAsync(TrabajoConsultaDiagnostico.ColaRunt)).Consumidores == cuantos, $"{cuantos} consumidor(es) en cada cola de trabajos");
 
     public static async Task EsperarAsync(Func<Task<bool>> condicion, string que, int segundos = 30)
     {
@@ -210,6 +212,7 @@ public sealed class AnfitrionBrokerDiagnostico : AnfitrionBus
         {
             (TrabajoConsultaDiagnostico.ColaLote, "consultas.diagnostico.*"),
             (TrabajoConsultaDiagnostico.ColaExpress, "consultas.diagnostico-express.*"),
+            (TrabajoConsultaDiagnostico.ColaRunt, "consultas.diagnostico-runt.*"),
             (ColaResultados, ResultadoConsultaDiagnostico.Tipo),
         })
         {

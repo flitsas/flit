@@ -69,11 +69,17 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
     /// <summary>Prefijo de la llave de los trabajos del Express (cola aparte <c>consultas.diagnostico-express</c>).</summary>
     public const string PrefijoExpress = "consultas.diagnostico-express";
 
-    /// <summary>Prefijo de la cola propia del impuesto en lote (concurrencia 4).</summary>
+    /// <summary>Prefijo de la cola propia del impuesto en lote (concurrencia 8).</summary>
     public const string PrefijoImpuesto = "consultas.diagnostico-impuesto";
 
     /// <summary>Prefijo de la cola propia del impuesto en Express (concurrencia 1).</summary>
     public const string PrefijoImpuestoExpress = "consultas.diagnostico-impuesto-express";
+
+    /// <summary>
+    /// Prefijo de la cola propia del RUNT de vehículo de los lotes (enmienda Q-RUNT de ADR-0075): el limitador de Intempo no ocupa
+    /// los espacios del lote general. <c>runt_propietario</c> y <c>runt_locatario</c> siguen en <see cref="Prefijo"/>.
+    /// </summary>
+    public const string PrefijoRunt = "consultas.diagnostico-runt";
 
     /// <summary>Versión del sobre de este trabajo.</summary>
     public const int VersionContrato = 1;
@@ -83,11 +89,13 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fuente);
         var impuesto = string.Equals(fuente, FuentesBus.Impuesto, StringComparison.Ordinal);
-        var prefijo = (esExpress, impuesto) switch
+        var runt = string.Equals(fuente, FuentesBus.Runt, StringComparison.Ordinal);
+        var prefijo = (esExpress, impuesto, runt) switch
         {
-            (true, true) => PrefijoImpuestoExpress,
-            (false, true) => PrefijoImpuesto,
-            (true, false) => PrefijoExpress,
+            (true, true, _) => PrefijoImpuestoExpress,
+            (false, true, _) => PrefijoImpuesto,
+            (true, false, _) => PrefijoExpress,
+            (false, false, true) => PrefijoRunt,
             _ => Prefijo,
         };
         return $"{prefijo}.{fuente}";

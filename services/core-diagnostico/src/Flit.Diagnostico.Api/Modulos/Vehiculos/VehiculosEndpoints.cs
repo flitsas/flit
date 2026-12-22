@@ -97,7 +97,7 @@ internal static partial class VehiculosEndpoints
     }
 
     /// <summary>La fila como la de la plantilla: sin número, su posición en la hoja; el documento del nombre nuevo o del alias (C1).</summary>
-    private static FilaLeida FilaLeida(FilaCapturadaDto? fila, int indice)
+    internal static FilaLeida FilaLeida(FilaCapturadaDto? fila, int indice)
     {
         var (tipo, numero) = fila?.Declarado() ?? (null, null);
         return new FilaLeida(fila?.Fila ?? indice + 2, [fila?.Identificador, tipo, numero]);

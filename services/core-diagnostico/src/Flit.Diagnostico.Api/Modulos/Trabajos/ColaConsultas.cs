@@ -1,3 +1,4 @@
+using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Domain.Consultas;
@@ -27,16 +28,19 @@ public sealed record UmbralesHuerfanas(
     DateTimeOffset? PerdidasLote,
     DateTimeOffset? PerdidasExpress,
     DateTimeOffset? PerdidasImpuesto = null,
-    DateTimeOffset? PerdidasImpuestoExpress = null)
+    DateTimeOffset? PerdidasImpuestoExpress = null,
+    DateTimeOffset? PerdidasRunt = null)
 {
     /// <summary>
-    /// Marca de la cola de la celda. El avance del lote general no declara perdido un impuesto, ni al revés.
+    /// Marca de <paramref name="cola"/> (<see cref="PulsoConsultas.ColaDe"/> de la celda). El avance del lote general no declara
+    /// perdido un impuesto ni un RUNT de vehículo de lote, ni al revés.
     /// </summary>
-    public DateTimeOffset? De(bool esExpress, bool esImpuesto) => (esImpuesto, esExpress) switch
+    public DateTimeOffset? De(ColaPulso cola) => cola switch
     {
-        (true, true) => PerdidasImpuestoExpress,
-        (true, false) => PerdidasImpuesto,
-        (false, true) => PerdidasExpress,
+        ColaPulso.ImpuestoExpress => PerdidasImpuestoExpress,
+        ColaPulso.Impuesto => PerdidasImpuesto,
+        ColaPulso.Express => PerdidasExpress,
+        ColaPulso.Runt => PerdidasRunt,
         _ => PerdidasLote,
     };
 }
@@ -67,6 +71,7 @@ internal sealed class ColaConsultas(DiagnosticoDb db)
     private static readonly string Pendiente = CodigosDeEnum.Codigo(EstadoCelda.Pendiente);
     private static readonly string EnCurso = CodigosDeEnum.Codigo(EstadoCelda.EnCurso);
     private static readonly string Impuesto = CodigosDeEnum.Codigo(Fuente.ImpuestoDepartamental);
+    private static readonly string Runt = CodigosDeEnum.Codigo(Fuente.Runt);
 
     // Los códigos de estado van como literales (constantes del enum, no entrada de usuario) para que el planificador pueda
     // usar el índice parcial ix_cola, cuyo predicado es estado IN ('PENDIENTE', 'EN_CURSO').
@@ -76,15 +81,18 @@ internal sealed class ColaConsultas(DiagnosticoDb db)
         JOIN diagnostico.diagnosticos d ON d.tenant_id = c.tenant_id AND d.id = c.diagnostico_id
         WHERE c.estado IN ('{Pendiente}', '{EnCurso}')
           AND c.disponible_desde <= @ahora
-          AND (c.trabajo_id IS NULL
-               OR (c.disponible_desde < @limite
-                   AND (c.disponible_desde < @vencido
-                        OR c.disponible_desde < (CASE
-                             WHEN c.fuente = '{Impuesto}' AND d.es_express THEN @perdidas_impuesto_express
-                             WHEN c.fuente = '{Impuesto}' THEN @perdidas_impuesto
-                             WHEN d.es_express THEN @perdidas_express
-                             ELSE @perdidas_lote
-                           END))))
+        AND (
+             (c.trabajo_id IS NULL AND NOT (c.fuente = '{Impuesto}' AND d.es_express = false))
+             OR (c.trabajo_id IS NOT NULL
+                 AND c.disponible_desde < @limite
+                 AND (c.disponible_desde < @vencido
+                      OR c.disponible_desde < (CASE
+                           WHEN c.fuente = '{Impuesto}' AND d.es_express THEN @perdidas_impuesto_express
+                           WHEN c.fuente = '{Impuesto}' THEN @perdidas_impuesto
+                           WHEN c.fuente = '{Runt}' AND NOT d.es_express THEN @perdidas_runt
+                           WHEN d.es_express THEN @perdidas_express
+                           ELSE @perdidas_lote
+                         END))))
         ORDER BY c.disponible_desde, c.id
         LIMIT @maximo
         """;
@@ -112,6 +120,7 @@ internal sealed class ColaConsultas(DiagnosticoDb db)
             consulta.Parameters.Add(new NpgsqlParameter("perdidas_express", NpgsqlDbType.TimestampTz) { Value = (object?)umbrales.PerdidasExpress?.ToUniversalTime() ?? DBNull.Value });
             consulta.Parameters.Add(new NpgsqlParameter("perdidas_impuesto", NpgsqlDbType.TimestampTz) { Value = (object?)umbrales.PerdidasImpuesto?.ToUniversalTime() ?? DBNull.Value });
             consulta.Parameters.Add(new NpgsqlParameter("perdidas_impuesto_express", NpgsqlDbType.TimestampTz) { Value = (object?)umbrales.PerdidasImpuestoExpress?.ToUniversalTime() ?? DBNull.Value });
+            consulta.Parameters.Add(new NpgsqlParameter("perdidas_runt", NpgsqlDbType.TimestampTz) { Value = (object?)umbrales.PerdidasRunt?.ToUniversalTime() ?? DBNull.Value });
             consulta.Parameters.AddWithValue("ahora", ahora.ToUniversalTime());
             consulta.Parameters.AddWithValue("maximo", maximo);
             var huerfanas = new List<CeldaHuerfana>();

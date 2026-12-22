@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState , type ComponentType } from "react";
 import Link from "next/link";
-import { notFound, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { INLINE_ALERT_TONES, InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
@@ -16,6 +16,7 @@ import {
   mensajeCierre,
   mensajeReenviadas,
   reintentarVehiculo,
+  type AvanceCeldas,
   type CeldaGrilla,
   type FilaVehiculo,
   type Grilla,
@@ -24,7 +25,7 @@ import {
 import { hayCeldasPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
 import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
 import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
-import { ContadorConsultas } from "./ContadorConsultas";
+import { AvanceLoteFlotante } from "./AvanceLoteFlotante";
 import { PanelDictamen } from "./PanelDictamen";
 import { PanelModal } from "@flit/ui/PanelModal";
 import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
@@ -51,7 +52,7 @@ import {
   type ProgresoOperacion,
 } from "@/lib/tablero/derivacion";
 import { DescargasLote } from "./DescargasLote";
-import { EstadoGlobal, EstimadoVsConsumido } from "./EstadoGlobal";
+import { EstimadoVsConsumido } from "./EstadoGlobal";
 import { AccionesBloqueLote } from "./AccionesBloqueLote";
 import { CabeceraLote } from "./CabeceraLote";
 import { GrillaLote } from "./GrillaLote";
@@ -84,15 +85,18 @@ function AvisoReenviadas({ ref, children }: { ref: React.Ref<HTMLDivElement>; ch
   );
 }
 
-/** «Cerrar panel» procede con el lote EN_PROCESO, sin celdas abiertas y con alguna en error (si no, la API responde 409). */
 /** Operación masiva a la vista: la recién encolada (se lee de inmediato) o la recuperada al volver (ya leída). */
 type OperacionVisible = { inicial: ProgresoOperacion; leerAlInicio: boolean; noEncoladas: PlacaNoEncolada[] };
 
 const placaDe = (v: FilaVehiculo) => v.placa || v.vin || v.identificador;
 
 // HU #14811: una reconsulta del saneamiento en curso no es una consulta del lote: no impide cerrarlo.
-const puedeCerrarPanel = (g: Grilla) =>
-  g.estado === "EN_PROCESO" && !hayCeldasPendientes(g) && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
+// El conteo del lote (GET /avance) y la grilla tienen que coincidir: la grilla es incremental y puede no traer una consulta abierta.
+const puedeCerrarPanel = (g: Grilla, avance: AvanceCeldas | null) =>
+  g.estado === "EN_PROCESO"
+  && avance?.celdas?.faltantes === 0
+  && !hayCeldasPendientes(g)
+  && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
 
 /** Ícono del estado vacío: del kit (`iconoComo`) o de lucide cuando el kit no trae el glifo (iconoComo("buscar")). */
 type IconoVacio = ComponentType<{ className?: string; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -412,9 +416,14 @@ export function TableroLote({
     }
   }
 
-  // HU #14562 AC49/AC57: el 404 (no existe o es de otro usuario con visibilidad PROPIOS) es la página 404 de la app, que no
-  // revela si el lote existe.
-  if (puedeVer && error instanceof ApiError && error.status === 404) notFound();
+  // El 404 (no existe o es de otra compañía) se queda en la pantalla: el mismo texto, sin decir si el lote existe.
+  if (puedeVer && error instanceof ApiError && error.status === 404) {
+    return (
+      <Vacio titulo="No disponible">
+        <p className="max-w-md text-sm text-muted-foreground">Este diagnóstico no está disponible.</p>
+      </Vacio>
+    );
+  }
 
   // HU #14577 AC12: cuántos de los que se van a crear tienen un saneamiento en curso (aviso de la confirmación masiva).
   const enCursoMasivo = (grilla?.vehiculos ?? []).filter((v) => seleccionadasDerivar.includes(v.id) && saneamientoEnCurso(v)).length;
@@ -457,12 +466,13 @@ export function TableroLote({
   } else {
     contenido = (
       <>
-        <section aria-label="Avance del lote" className={TARJETA_CLS}>
-          <div className="flex flex-col gap-4">
-            <EstadoGlobal grilla={grilla} sondeando={sondeando} />
-            <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
-          </div>
-        </section>
+        <AvanceLoteFlotante
+          grilla={grilla}
+          sondeando={sondeando}
+          avance={avance}
+          errorLectura={errorAvance}
+          onReintentar={releerAvance}
+        />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
@@ -561,7 +571,7 @@ export function TableroLote({
         grilla={grilla}
         empresa={sesion?.empresa.nombre ?? undefined}
         volver={volver}
-        puedeCerrar={!!grilla && puedeCerrarPanel(grilla)}
+        puedeCerrar={!!grilla && puedeCerrarPanel(grilla, avance)}
         cerrando={cerrando}
         confirmando={confirmandoCierre}
         onPedirCierre={() => setConfirmandoCierre(true)}

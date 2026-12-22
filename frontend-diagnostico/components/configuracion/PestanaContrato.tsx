@@ -18,6 +18,7 @@ import {
   nombreFuente,
   obtenerContratoEmpresa,
   ordenarFuentes,
+  type CambioContratoVista,
   type ContratoBackoffice,
   type EmpresaBackoffice,
   type Fuente,
@@ -51,12 +52,22 @@ const CODIGO_FUENTE_NO_DISPONIBLE = "FUENTE_NO_DISPONIBLE";
  * La disponibilidad de cada fuente sale solo de `fuentes_disponibles` del contrato (HU #13865, gate Q7 = a): una no
  * disponible y no habilitada queda bloqueada con su ayuda; una habilitada que dejó de estar disponible se conserva
  * marcada, con aviso, y se puede quitar.
+ * El historial «Cambios del contrato» solo se pinta con verCambios (rol SuperAdmin). La API ya manda el arreglo vacío
+ * a quien no lo es; la pantalla tampoco lo muestra si un cliente anterior lo trajera.
  */
-export function PestanaContrato({ contrato, puedeEditar }: { contrato: NivelContrato | null; puedeEditar: boolean }) {
+export function PestanaContrato({
+  contrato,
+  puedeEditar,
+  verCambios = false,
+}: {
+  contrato: NivelContrato | null;
+  puedeEditar: boolean;
+  verCambios?: boolean;
+}) {
   return (
     <>
-      {contrato && <ContratoSoloLectura contrato={contrato} />}
-      {puedeEditar && <EditorContratoBackoffice />}
+      {contrato && <ContratoSoloLectura contrato={contrato} verCambios={verCambios} />}
+      {puedeEditar && <EditorContratoBackoffice verCambios={verCambios} />}
     </>
   );
 }
@@ -74,7 +85,7 @@ function ListaFuentes({ fuentes }: { fuentes: Fuente[] }) {
   );
 }
 
-function ContratoSoloLectura({ contrato }: { contrato: NivelContrato }) {
+function ContratoSoloLectura({ contrato, verCambios }: { contrato: NivelContrato; verCambios: boolean }) {
   return (
     <section aria-labelledby="contrato-titulo" className={`${TARJETA_CLS} flex flex-col gap-4`}>
       <div className="flex items-start gap-3">
@@ -97,6 +108,7 @@ function ContratoSoloLectura({ contrato }: { contrato: NivelContrato }) {
         <dt className={ETIQUETA_CLS}>Límite de vehículos por lote</dt>
         <dd className="text-sm font-semibold text-flit-primary">{contrato.limite_vehiculos_lote}</dd>
       </dl>
+      {verCambios && <ListaCambiosContrato cambios={contrato.cambios ?? []} />}
     </section>
   );
 }
@@ -119,7 +131,7 @@ function borradorDe(c: ContratoBackoffice): Borrador {
   return { fuentes: ordenarFuentes(c.fuentes_habilitadas), limite: String(c.limite_vehiculos_lote), suspendida: c.redaccion_ia_suspendida };
 }
 
-function EditorContratoBackoffice() {
+function EditorContratoBackoffice({ verCambios }: { verCambios: boolean }) {
   const [elegida, setElegida] = useState<EmpresaBackoffice | null>(null);
   const [carga, setCarga] = useState<Carga>({ tipo: "vacio" });
   const [borrador, setBorrador] = useState<Borrador | null>(null);
@@ -240,6 +252,7 @@ function EditorContratoBackoffice() {
       )}
 
       {carga.tipo === "listo" && borrador && (
+        <>
         <form onSubmit={alGuardar} className="flex flex-col gap-5" noValidate aria-label="Editar contrato">
           <fieldset className="flex flex-col gap-2" aria-describedby={errorFuentes ? "contrato-fuentes-error" : undefined}>
             <legend className={ETIQUETA_CLS}>Fuentes habilitadas</legend>
@@ -342,6 +355,34 @@ function EditorContratoBackoffice() {
             </button>
           </div>
         </form>
+        {verCambios && <ListaCambiosContrato cambios={carga.contrato.cambios ?? []} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ListaCambiosContrato({ cambios }: { cambios: CambioContratoVista[] }) {
+  return (
+    <section aria-labelledby="contrato-cambios" className="flex flex-col gap-2">
+      <h3 id="contrato-cambios" className="text-sm font-semibold text-flit-primary">
+        Cambios del contrato
+      </h3>
+      {cambios.length === 0 ? (
+        <p className={AYUDA_CLS}>Todavía no hay cambios registrados.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {cambios.map((c) => (
+            <li key={`${c.campo}-${c.fecha}`} className="text-sm text-flit-primary">
+              <span className="font-semibold">{c.campo}</span>
+              {": "}
+              {c.valor_anterior ?? "—"}
+              {" → "}
+              {c.valor_nuevo}
+              <span className={AYUDA_CLS}>{` · ${c.usuario} · ${c.fecha}`}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

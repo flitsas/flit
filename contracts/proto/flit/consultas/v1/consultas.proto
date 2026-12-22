@@ -294,11 +294,14 @@ message ConsultarImpuestoVehicularResponse {
   optional string periodo_certificacion = 11;
   // AAAA-MM-DD.
   optional string fecha_consulta_proveedor = 12;
-  // La fuente respondió partial. Con chequeo FAIL (deuda leída) la deuda se confirma como dato parcial; con chequeo ERROR
-  // no confirma (D6).
+  // La fuente respondió partial. Con deuda leída se confirma como dato parcial. Con result.status paz_y_salvo y sin
+  // vigencias con valor se confirma sin deuda, también como dato parcial. El resto no confirma.
   bool dato_parcial = 13;
   // Avisos no bloqueantes y validaciones que no coincidieron (D6). También con chequeo en ERROR.
   repeated AdvertenciaImpuesto advertencias = 14;
+  // fileId de result.clearance cuando el portal entregó el PDF. 1..64 [A-Za-z0-9_-]. Ausente si hay deuda o el portal
+  // no entregó documento. No depende del código del departamento.
+  optional string paz_y_salvo_archivo_id = 15;
 }
 
 // Una vigencia (año gravable) del impuesto.
@@ -332,7 +335,7 @@ enum TipoAdvertenciaImpuesto {
 }
 
 message DescargarLiquidacionImpuestoRequest {
-  // fileId de la fuente (VigenciaImpuesto.liquidacion_id o liquidacion_consolidada_id). 1..64 [A-Za-z0-9_-].
+  // fileId de la fuente (VigenciaImpuesto.liquidacion_id, liquidacion_consolidada_id o paz_y_salvo_archivo_id). 1..64 [A-Za-z0-9_-].
   string archivo_id = 1;
 }
 

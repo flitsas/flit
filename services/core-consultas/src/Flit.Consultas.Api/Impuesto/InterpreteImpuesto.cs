@@ -10,9 +10,15 @@ namespace Flit.Consultas.Api.Impuesto;
 /// veredicto solo si pasan <c>^[a-z0-9_]{1,64}$</c> (si no, <c>no_reconocido</c>), para el log de quien tiene el logger.
 /// Una validación <c>mismatch</c> (de cualquier campo, incluidos <c>OwnerName</c> y <c>vehicleModel</c>) nunca bloquea el
 /// resultado: viaja aparte como advertencia y el veredicto sale de <c>status</c>/<c>result.status</c> y las vigencias.
-/// En <c>failed</c>/<c>error</c>, el <c>error_code</c> decide el código: <c>invalid_params</c> → <c>SOLICITUD_INVALIDA</c>,
-/// <c>source_inactive</c> (la fuente se desactivó entre el POST y el worker) → <c>FUENTE_INACTIVA</c>,
-/// <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>; cualquier otro → <c>NO_CONFIRMADO</c>.
+/// En <c>failed</c>/<c>error</c>, el código sale de <c>result.error.code</c> y, si no viene, de <c>error_code</c>.
+/// <c>result.error.httpStatus</c> (entero o ausente) y <c>result.error.detail</c> distinguen la frase, igual que Impuestos
+/// (épica 15107): no se copia <c>message</c> ni el texto del portal. <c>invalid_params</c> → <c>SOLICITUD_INVALIDA</c>,
+/// <c>source_inactive</c> → <c>FUENTE_INACTIVA</c>, <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>,
+/// <c>owner_validation_failed</c> → <c>PROPIETARIO_NO_COINCIDE</c>, <c>captcha_blocked</c> → <c>CAPTCHA_BLOQUEADO</c>.
+/// Una placa no inscrita (<c>portal_rejected</c> y «no se encuentra inscrita» en el detalle o en el mensaje legado) →
+/// <c>PLACA_NO_INSCRITA</c>. <c>parse_error</c> o status 400 → <c>PORTAL_CAMBIO</c>; status 5xx o <c>http_status</c> sin
+/// número → <c>PORTAL_FALLO</c>; <c>timeout</c> → <c>PORTAL_TIEMPO</c>; <c>auth_failed</c> u otro 4xx → <c>PORTAL_ACCESO</c>;
+/// <c>portal_rejected</c> sin eso → <c>PORTAL_RECHAZO</c>. Cualquier otro → <c>NO_CONFIRMADO</c>.
 /// </summary>
 internal static class InterpreteImpuesto
 {
@@ -20,7 +26,7 @@ internal static class InterpreteImpuesto
     {
         "secretaryDepartmentCode", "secretaryDepartmentDescription", "secretaryName", "secretaryCity",
         "vehicleModel", "vehicleServiceType", "vehicleFuelType", "vehicleType", "vehicleBrand",
-        "OwnerName", "OwnerCellPhone", "OwnerPhone", "OwnerEmail",
+        "OwnerName", "DocumentNumber", "OwnerCellPhone", "OwnerPhone", "OwnerEmail",
         "OwnerAddressDepartment", "OwnerAddressCity", "OwnerAddressComplete",
         "OwnerAddressTypeRoad", "OwnerAddressNumber1", "OwnerAddressLetter1", "OwnerAddressBis1",
         "OwnerAddressSuffixletter1", "OwnerAddressCardinality1", "OwnerAddressNumber2", "OwnerAddressLetter2",
@@ -77,15 +83,7 @@ internal static class InterpreteImpuesto
 
         if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
             || string.Equals(resultStatus, "error", StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.Equals(errorCode, "invalid_params", StringComparison.OrdinalIgnoreCase))
-                return Error("SOLICITUD_INVALIDA", advertencias);
-            if (string.Equals(errorCode, "source_inactive", StringComparison.OrdinalIgnoreCase))
-                return Error("FUENTE_INACTIVA", advertencias);
-            if (string.Equals(errorCode, "department_unsupported", StringComparison.OrdinalIgnoreCase))
-                return Error("DEPARTAMENTO_NO_SOPORTADO", advertencias);
-            return Error("NO_CONFIRMADO", advertencias);
-        }
+            return Error(CodigoDeFallo(raiz, result, errorCode), advertencias);
 
         var (vigencias, parcialPeriodos) = Vigencias(result);
         var deudaLeida = string.Equals(resultStatus, "con_deuda", StringComparison.OrdinalIgnoreCase)
@@ -93,6 +91,13 @@ internal static class InterpreteImpuesto
 
         if (string.Equals(status, "partial", StringComparison.OrdinalIgnoreCase))
         {
+            if (string.Equals(resultStatus, "paz_y_salvo", StringComparison.OrdinalIgnoreCase))
+            {
+                if (vigencias.Any(v => v.Valor > 0))
+                    return Error("NO_CONFIRMADO", advertencias);
+                return Confirmado(result, false, null, vigencias, datoParcial: true, advertencias);
+            }
+
             if (deudaLeida)
                 return Confirmado(result, true, MontoTotal(result), vigencias, datoParcial: true, advertencias);
             return new VeredictoImpuesto(false, "NO_CONFIRMADO", false, null, false, true, vigencias,
@@ -141,7 +146,79 @@ internal static class InterpreteImpuesto
             Anio(ultimo, "period"),
             Monto(ultimo, "amount"),
             LectorFechaImpuesto.Leer(Texto(ultimo, "date")),
-            advertencias);
+            advertencias)
+        {
+            PazYSalvoArchivoId = deuda ? null : IdPazYSalvo(result),
+        };
+    }
+
+    /// <summary><c>result.clearance.fileId</c> si pasa la forma de archivo. <c>clearance.number</c> no se copia.</summary>
+    private static string? IdPazYSalvo(JsonElement result)
+    {
+        var clearance = Objeto(result, "clearance");
+        return clearance.ValueKind == JsonValueKind.Object ? IdSeguro(Texto(clearance, "fileId")) : null;
+    }
+
+    /// <summary>Fragmento con el que el portal dice que la placa no está inscrita. No distingue mayúsculas.</summary>
+    private const string FragmentoPlacaNoInscrita = "no se encuentra inscrita";
+
+    /// <summary>
+    /// Código de Diagnóstico para un cierre fallido. El status y el detalle solo eligen el código: ni la URL ni la frase
+    /// del portal salen del intérprete.
+    /// </summary>
+    private static string CodigoDeFallo(JsonElement raiz, JsonElement result, string errorCode)
+    {
+        var error = Objeto(result, "error");
+        var anidado = error.ValueKind == JsonValueKind.Object ? Texto(error, "code") : "";
+        var codigo = string.IsNullOrEmpty(errorCode) ? anidado : errorCode;
+        var http = HttpStatus(error);
+        var detalle = error.ValueKind == JsonValueKind.Object ? Vacio(Texto(error, "detail")) : null;
+        var mensaje = error.ValueKind == JsonValueKind.Object ? Vacio(Texto(error, "message")) : null;
+        var legado = Vacio(Texto(raiz, "error_message"));
+
+        if (PlacaNoInscrita(codigo, detalle, mensaje, legado))
+            return "PLACA_NO_INSCRITA";
+        if (Igual(codigo, "invalid_params"))
+            return "SOLICITUD_INVALIDA";
+        if (Igual(codigo, "source_inactive"))
+            return "FUENTE_INACTIVA";
+        if (Igual(codigo, "department_unsupported"))
+            return "DEPARTAMENTO_NO_SOPORTADO";
+        if (Igual(codigo, "owner_validation_failed"))
+            return "PROPIETARIO_NO_COINCIDE";
+        if (Igual(codigo, "captcha_blocked"))
+            return "CAPTCHA_BLOQUEADO";
+        if (Igual(codigo, "parse_error") || http == 400)
+            return "PORTAL_CAMBIO";
+        if (http is >= 500 and <= 599 || (Igual(codigo, "http_status") && http is null))
+            return "PORTAL_FALLO";
+        if (Igual(codigo, "timeout"))
+            return "PORTAL_TIEMPO";
+        if (Igual(codigo, "auth_failed") || http is >= 401 and <= 499)
+            return "PORTAL_ACCESO";
+        if (Igual(codigo, "portal_rejected"))
+            return "PORTAL_RECHAZO";
+        return "NO_CONFIRMADO";
+    }
+
+    private static bool PlacaNoInscrita(string codigo, string? detalle, string? mensaje, string? legado) =>
+        Igual(codigo, "portal_rejected") && (Contiene(detalle) || Contiene(mensaje) || Contiene(legado));
+
+    private static bool Contiene(string? texto) =>
+        texto is not null && texto.Contains(FragmentoPlacaNoInscrita, StringComparison.OrdinalIgnoreCase);
+
+    private static bool Igual(string codigo, string esperado) =>
+        string.Equals(codigo, esperado, StringComparison.OrdinalIgnoreCase);
+
+    private static string? Vacio(string texto) => string.IsNullOrWhiteSpace(texto) ? null : texto;
+
+    /// <summary><c>result.error.httpStatus</c>. Null si no vino, no es entero o no es un status.</summary>
+    private static int? HttpStatus(JsonElement error)
+    {
+        if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("httpStatus", out var nodo)
+            || nodo.ValueKind != JsonValueKind.Number || !nodo.TryGetInt32(out var status) || status <= 0)
+            return null;
+        return status;
     }
 
     private static VeredictoImpuesto Error(string codigo, IReadOnlyList<AdvertenciaLeida>? advertencias = null) =>
@@ -179,13 +256,26 @@ internal static class InterpreteImpuesto
                 if (item.ValueKind != JsonValueKind.Object)
                     continue;
                 var codigo = Texto(item, "code");
+                var codigoLimpio = CodigoAviso.IsMatch(codigo) ? codigo : "otro";
+                var campo = string.Empty;
+                if (codigoLimpio == "payload_mismatch")
+                {
+                    var field = Texto(item, "field");
+                    campo = CamposDetail.Contains(field) ? field : "otro";
+                }
+
                 lista.Add(new AdvertenciaLeida(
                     TipoAdvertenciaLeida.Aviso,
-                    "",
-                    CodigoAviso.IsMatch(codigo) ? codigo : "otro",
+                    campo,
+                    codigoLimpio,
                     Anio(item, "period")));
             }
         }
+
+        // El portal repite el mismo desajuste en validations[].mismatch y en warnings[].payload_mismatch. Los campos de validación se
+        // calculan antes: RemoveAll compacta la lista mientras recorre, así que no se consulta la misma lista dentro del predicado.
+        var camposValidados = lista.Where(v => v.Tipo == TipoAdvertenciaLeida.Validacion).Select(v => v.Campo).ToHashSet(StringComparer.Ordinal);
+        lista.RemoveAll(a => a.Codigo == "payload_mismatch" && camposValidados.Contains(a.Campo));
 
         return lista;
     }

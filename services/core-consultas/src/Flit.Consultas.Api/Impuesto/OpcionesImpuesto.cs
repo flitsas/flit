@@ -29,7 +29,7 @@ internal sealed record ContactoImpuesto(
 
 /// <summary>
 /// Variables <c>IMPUESTO_API_*</c> y <c>Consultas:Identidad:Address</c>.
-/// <see cref="TimeoutSegundos"/> es el presupuesto total del sondeo (sigue &lt; 300).
+/// <see cref="TimeoutSegundos"/> es el presupuesto total del sondeo: 120 s por defecto, y la variable sigue &lt; 300.
 /// </summary>
 internal sealed record OpcionesImpuesto(
     Uri? BaseUrl,
@@ -44,7 +44,7 @@ internal sealed record OpcionesImpuesto(
     public const string VariableTimeout = "IMPUESTO_API_TIMEOUT_SECONDS";
     public const string ClaveIdentidadAddress = "Consultas:Identidad:Address";
     public const string ClavePresupuestoSimulado = "Consultas:Simulacion:ImpuestoPresupuestoSegundos";
-    public const int TimeoutPorDefecto = 280;
+    public const int TimeoutPorDefecto = 120;
     public const int TimeoutPeticionSegundos = 30;
     public const int PresupuestoSimuladoPorDefecto = 3;
 
@@ -57,6 +57,24 @@ internal sealed record OpcionesImpuesto(
         var izquierda = baseUrl.Trim().TrimEnd('/');
         var derecha = ruta.Trim().TrimStart('/');
         return $"{izquierda}/{derecha}";
+    }
+
+    /// <summary>
+    /// Ruta de <c>GET /api/v1/files/{id}/download</c>, hermana del recurso <c>consultas</c>.
+    /// Con base <c>http://host</c> y ruta <c>api/v1/consultas</c> queda <c>api/v1/files/{id}/download</c>;
+    /// con base <c>http://host/api/v1</c> y ruta <c>consultas</c> queda <c>files/{id}/download</c>.
+    /// </summary>
+    public static string RutaArchivo(string rutaConsultas, string archivoId)
+    {
+        const string recurso = "consultas";
+        var consultas = rutaConsultas.Trim().Trim('/');
+        var carpeta = consultas.Equals(recurso, StringComparison.Ordinal)
+            ? ""
+            : consultas.EndsWith("/" + recurso, StringComparison.Ordinal)
+                ? consultas[..^(recurso.Length + 1)]
+                : "api/v1";
+        var archivo = "files/" + Uri.EscapeDataString(archivoId) + "/download";
+        return carpeta.Length == 0 ? archivo : carpeta + "/" + archivo;
     }
 
     public static OpcionesImpuesto Desde(IConfiguration configuracion)

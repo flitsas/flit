@@ -476,7 +476,9 @@ test.describe("PS-5 gestión y recorrido AC45", () => {
       await revisarTemas(page, "campana-1280", { captura: "C-14", paginaCompleta: false });
       await aviso.click();
       await page.waitForURL(/[?&]saneamiento=con(&|$)/);
-      await expect(page.getByRole("group", { name: "Filtrar por saneamiento" }).getByRole("button", { name: "Con saneamiento" })).toHaveAttribute("aria-pressed", "true");
+      const mas = page.getByRole("button", { name: /^(Trámite y saneamiento|Saneamiento)$/ });
+      if ((await mas.getAttribute("aria-expanded")) !== "true") await mas.click();
+      await expect(page.getByRole("option", { name: "Con saneamiento" })).toHaveAttribute("aria-selected", "true");
       await revisarTemas(page, "campana-tablero-1280", { captura: "C-14" });
     });
 
