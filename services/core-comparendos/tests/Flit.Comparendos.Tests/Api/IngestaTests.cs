@@ -623,45 +623,39 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
     }
 
     [Fact]
-    public async Task HU15219_AC1_NitConDigitoQueTraiaDatos_YDejaDeEstarRegistrado_EsError_YNoInactiva()
+    public async Task HU15219_AC1_NitQueDejaDeEstarRegistrado_CuentaComoSinComparendos_YPideDosConsultas()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         const string nit = "901521925";
         const CanalIngesta canal = CanalIngesta.MunicipalNit;
         var (empresa, llave) = await EmpresaMunicipal(canal, nit);
-        Responde(llave, "MU-1401");
-        Responde($"{canal}:{ConDigito(nit)}", "MU-1402");
-        await Programado(canal, empresa);
+        var activos = await api.EnDbAsync(db => db.MunicipiosFuente.Where(m => m.Activo).Select(m => m.CodigoFuente).ToListAsync());
+        RespuestaFuente Trae(params string[] numeros) => activos.Count == 0 ? RespuestaFuente.Exitosa([.. numeros.Select(n => Item(n))])
+            : new([.. activos.Select((m, i) => new ResultadoParcial(m, i == 0 && numeros.Length > 0 ? ResultadoConsulta.ExitosaConDatos : ResultadoConsulta.ExitosaVacia, i == 0 ? [.. numeros.Select(n => Item(n))] : []))], 200, 10, null);
+        api.Fuente.Respuestas[llave] = () => Trae("MU-1401");
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => Trae("MU-1402");
+        await api.CicloAsync(canal);
 
         api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
-        for (var i = 0; i < 3; i++)
-            (await Programado(canal, empresa)).Resultado.Should().Be(ResultadoCiclo.Parcial);
-
-        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeTrue();
-        (await Foto(empresa, "MU1402")).AusenciasConsecutivas.Should().Be(0);
+        await api.CicloAsync(canal);
+        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeTrue("una sola consulta no basta");
+        await api.CicloAsync(canal);
+        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeFalse();
+        (await Comparendo(empresa, "MU1401"))!.Activo.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData("901521923", "baseQueTraiaDatos")]
-    [InlineData("901521924", "fallaConDigito")]
-    public async Task HU15219_AC1_NitBaseQueTraiaDatosOFallaReal_SonError_YNoSumanAusencias(string nit, string caso)
+    [Fact]
+    public async Task HU15219_AC1_FallaRealConElNitConDigito_EsError_YNoSumaAusencias()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521924";
         const CanalIngesta canal = CanalIngesta.MunicipalNit;
         var (empresa, llave) = await EmpresaMunicipal(canal, nit);
         Responde(llave, "MU-1301");
         await Programado(canal, empresa);
 
-        if (caso == "baseQueTraiaDatos")
-        {
-            api.Fuente.Respuestas[llave] = NoRegistrado;
-        }
-        else
-        {
-            Responde(llave);
-            api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
-        }
-
+        Responde(llave);
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
         for (var i = 0; i < 3; i++)
         {
             var log = await Programado(canal, empresa);
