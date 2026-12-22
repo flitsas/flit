@@ -296,7 +296,7 @@ internal static class FlotaEndpoints
         });
     }
 
-    private static async Task<Dictionary<string, string>> CargarContratosVigentesAsync(FlotasDb db, IReadOnlyList<string> placas, DateOnly hoy, CancellationToken ct)
+    private static async Task<Dictionary<string, string>> CargarContratosVigentesAsync(FlotasDb db, List<string> placas, DateOnly hoy, CancellationToken ct)
     {
         if (placas.Count == 0) return [];
         var lista = await db.Contratos.AsNoTracking()

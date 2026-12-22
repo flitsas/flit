@@ -100,6 +100,7 @@ export function VistaMonitorDocumento({
       case "hasta60": return `${p}_60` as FiltroDocumentos;
       case "mas60": return `${p}_mas60` as FiltroDocumentos;
       case "sinFecha": return `${p}_sin_dato` as FiltroDocumentos;
+      case "noAplicaAun": return esSoat ? "" : "rtm_no_aplica";
     }
   };
 
@@ -249,7 +250,7 @@ export function VistaMonitorDocumento({
           </div>
           <ul className="flex flex-col gap-2">
             {TRAMOS.map((t) => {
-              const valor = dist[t.clave];
+              const valor = dist[t.clave] ?? 0;
               const pct = porcentaje(valor, total);
               const f = filtroPorTramo(t.clave);
               const activo = filtro === f;

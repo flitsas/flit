@@ -132,7 +132,7 @@ internal static class Ficha360Endpoints
                 TenantId = usuario.EmpresaPropia(),
                 UsuarioId = usuario.Id,
                 Accion = "flota.vehiculo.runt_tecnicos",
-                Detalle = JsonSerializer.Serialize(new { placa = p, tecnicos = res.Tecnicos }, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                Detalle = JsonSerializer.Serialize(new { placa = p, tecnicos = res.Tecnicos }, JsonSerializerOptions.Web),
                 Fecha = ahora,
             });
         }
@@ -166,7 +166,7 @@ internal static class Ficha360Endpoints
 
         using var doc = JsonDocument.Parse(ultimo.Detalle);
         var tecnicos = doc.RootElement.TryGetProperty("tecnicos", out var el)
-            ? JsonSerializer.Deserialize<DatosTecnicosRunt>(el.GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ? JsonSerializer.Deserialize<DatosTecnicosRunt>(el.GetRawText(), JsonSerializerOptions.Web)
             : null;
         return Results.Ok(new { placa = p, disponible = tecnicos is not null, tecnicos, consultadoEn = ultimo.Fecha });
     }

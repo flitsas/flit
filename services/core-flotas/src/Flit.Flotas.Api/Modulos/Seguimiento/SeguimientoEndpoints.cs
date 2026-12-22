@@ -188,7 +188,7 @@ internal static class SeguimientoEndpoints
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.ProductoObjetivo) || string.IsNullOrWhiteSpace(req.Etapa))
-            throw new Activos.ReglaException("OPORTUNIDAD_INVALIDA", "Producto objetivo y etapa comercial son obligatorios.", StatusCodes.Status400BadRequest);
+            throw new ReglaException("OPORTUNIDAD_INVALIDA", "Producto objetivo y etapa comercial son obligatorios.", StatusCodes.Status400BadRequest);
         var ahora = reloj.GetUtcNow();
         db.Auditoria.Add(new AuditoriaFlota
         {

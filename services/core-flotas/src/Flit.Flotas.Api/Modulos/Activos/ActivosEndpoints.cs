@@ -105,7 +105,7 @@ internal static class ActivosEndpoints
 
         if (!string.IsNullOrEmpty(motivo))
         {
-            var claves = Grupos.TryGetValue(motivo, out var grupo) ? grupo : [motivo];
+            var claves = Grupos.TryGetValue(motivo, out var grupoMotivo) ? grupoMotivo : [motivo];
             filas = filas.Where(a => a.Motivos.Any(m => claves.Contains(m.Clave, StringComparer.Ordinal)));
         }
 

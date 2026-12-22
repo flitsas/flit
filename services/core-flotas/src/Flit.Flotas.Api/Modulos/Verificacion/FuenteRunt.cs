@@ -137,7 +137,7 @@ internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoSe
     /// Extrae únicamente números de NIT empresarial (tipo N / NIT) para validar propiedad contra los NITs configurados
     /// de la compañía. Jamás lee ni conserva cédulas o nombres de personas naturales (Ley 1581).
     /// </summary>
-    private static IReadOnlyList<string>? ExtraerNitsJuridicos(VehiculoIntempo? v)
+    private static List<string>? ExtraerNitsJuridicos(VehiculoIntempo? v)
     {
         if (v is null) return null;
         var lista = new HashSet<string>(StringComparer.Ordinal);

@@ -102,10 +102,12 @@ export function FichaVista({ placa, puedeGestionar }: { placa: string; puedeGest
   const [vivo, setVivo] = useState<DetalleComparendoVivoResponse | null>(null);
   const [cargandoVivo, setCargandoVivo] = useState<string | null>(null);
 
-  useEffect(() => {
-    const tabParam = searchParams?.get("tab");
+  const tabParam = searchParams?.get("tab") ?? null;
+  const [tabParamVisto, setTabParamVisto] = useState(tabParam);
+  if (tabParam !== tabParamVisto) {
+    setTabParamVisto(tabParam);
     if (tabParam) setTab(normalizarTab(tabParam));
-  }, [searchParams]);
+  }
 
   useEffect(() => {
     const control = new AbortController();
