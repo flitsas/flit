@@ -195,6 +195,82 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
         }
     }
 
+    /// <summary>HU #15220: Fuente, Fin del descuento y Plazo legal dicen lo mismo aquí que en la bandeja para el mismo comparendo.</summary>
+    [Fact]
+    public async Task FuenteFinDelDescuentoYPlazoLegal_ValenLoMismoQueEnLaBandeja()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await EmpresaAsync("Igual que la bandeja");
+        static void Vencer(Comparendo c, DateOnly caducidad, DateOnly prescripcion) =>
+            (c.FechaLimiteGestion, c.FechaFinDescuento50, c.FechaFinDescuento25, c.FechaCaducidad, c.FechaPrescripcion) =
+                (new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 2), caducidad, prescripcion);
+        var esperado = new Dictionary<string, (Comparendo C, string Fuente, string? Fin, string? Plazo)>
+        {
+            ["12001000000000000001"] = (Nuevo(empresa, "12001000000000000001"), "Simit", "2026-10-16", null),
+            // El primer día del 25 %: el fin vigente deja de ser el del 50 %.
+            ["12001000000000000002"] = (Nuevo(empresa, "12001000000000000002", c => (c.TipoIngreso, c.FechaFinDescuento50) = (TipoIngreso.MunicipalNit, Hoy.AddDays(-1))), "Municipal", "2026-11-06", null),
+            ["12001000000000000003"] = (Nuevo(empresa, "12001000000000000003", c =>
+            {
+                (c.TipoIngreso, c.ArchivoEvidenciaId) = (TipoIngreso.OcrComplemento, Guid.NewGuid());
+                (c.FechaNotificacion, c.FechaLimiteGestion, c.FechaFinDescuento50, c.FechaFinDescuento25, c.FechaCaducidad, c.FechaPrescripcion) = (null, null, null, null, null, null);
+            }), "Ocr", null, null),
+            ["12001000000000000004"] = (Nuevo(empresa, "12001000000000000004", c =>
+            {
+                c.TipoIngreso = TipoIngreso.ManualV1;
+                Vencer(c, new DateOnly(2026, 10, 8), new DateOnly(2028, 10, 8));
+            }), "MigracionV1", null, "Caducado el 08/10/2026"),
+            // Prescrito y también caducado: manda la prescripción, con su fecha.
+            ["12001000000000000005"] = (Nuevo(empresa, "12001000000000000005", c =>
+            {
+                c.TipoIngreso = TipoIngreso.MunicipalPlaca;
+                Vencer(c, new DateOnly(2024, 10, 8), new DateOnly(2026, 10, 8));
+            }), "Municipal", null, "Prescrito el 08/10/2026"),
+            // El mismo día de la caducidad todavía no está caducado.
+            ["12001000000000000006"] = (Nuevo(empresa, "12001000000000000006", c =>
+            {
+                c.TipoIngreso = TipoIngreso.SimitPlaca;
+                Vencer(c, Hoy, new DateOnly(2028, 10, 9));
+            }), "Simit", null, null),
+        };
+        await GuardarAsync([.. esperado.Values.Select(e => e.C)]);
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas, Permisos.BandejaVer, Permisos.BandejaExportar]));
+
+        static Dictionary<string, (string?, string?)> PorNumero(JsonElement filas) => filas.EnumerateArray()
+            .ToDictionary(f => f.GetProperty("numero").GetString()!, f => (f.GetProperty("fuente").GetString(), f.GetProperty("finDescuentoVigente").GetString()));
+        var consulta = (await CorrerAsync(cliente, Definicion([]))).GetProperty("filas");
+        PorNumero(consulta).Should().BeEquivalentTo(esperado.ToDictionary(e => e.Key, e => ((string?)e.Value.Fuente, e.Value.Fin)));
+        var bandeja = (await cliente.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/comparendos?activos=todos", Ct)).GetProperty("items");
+        PorNumero(consulta).Should().BeEquivalentTo(PorNumero(bandeja));
+
+        // El plazo legal de la bandeja solo viaja como texto en su Excel.
+        var plazos = consulta.EnumerateArray().ToDictionary(f => f.GetProperty("numero").GetString()!, f => f.GetProperty("plazoLegal").GetString());
+        plazos.Should().BeEquivalentTo(esperado.ToDictionary(e => e.Key, e => e.Value.Plazo));
+        var excel = await cliente.GetAsync("/api/v1/comparendos/comparendos/excel?activos=todos&columnas=numero,plazoLegal", Ct);
+        excel.EnsureSuccessStatusCode();
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await excel.Content.ReadAsByteArrayAsync(Ct)));
+        using var hoja = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var enBandeja = System.Xml.Linq.XDocument.Load(hoja).Descendants(ns + "row").Skip(1)
+            .Select(r => r.Elements(ns + "c").Select(c => c.Value).Where(v => v.Length > 0).ToList()).ToDictionary(f => f[0], f => f.Count > 1 ? f[1] : null);
+        plazos.Should().BeEquivalentTo(enBandeja);
+    }
+
+    [Fact]
+    public async Task SinCondicionActivo_ElServidorSigueTrayendoLosInactivos()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await EmpresaAsync("Activos e inactivos");
+        await GuardarAsync(Nuevo(empresa, "13001000000000000001"),
+            Nuevo(empresa, "13001000000000000002", c => (c.Activo, c.MotivoInactivacion) = (false, MotivoInactivacion.InactivadoOperador)));
+        var gestora = api.Cliente(Gestora(empresa));
+        var guardada = await (await gestora.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "De antes", definition = Definicion([]) }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        Numeros(await CorrerAsync(gestora, guardada.GetProperty("definition"))).Should().BeEquivalentTo("13001000000000000001", "13001000000000000002");
+        Numeros(await CorrerAsync(gestora, Definicion([Es(F.Activo, "true")]))).Should().Equal("13001000000000000001");
+    }
+
     // ── 2. Aislamiento ────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -407,6 +483,30 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
         vence.GetProperty("totalPeriodoAnterior").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public void ConsultasDeFabrica_SinEstadoNiPlazoLegal_YElReporteDeComparendosIgual()
+    {
+        IReadOnlyList<string> Columnas(Guid id) => ConsultasFabrica.Todas.Single(q => q.Id == id).Definicion.Columnas!;
+
+        ConsultasFabrica.Todas.Should().OnlyContain(q => !q.Definicion.Columnas!.Contains("estadoLegal") && !q.Definicion.Columnas!.Contains("plazoLegal"),
+            "en sus rangos casi nada está caducado ni prescrito: el plazo legal saldría vacío");
+        ConsultasFabrica.Todas.SelectMany(q => q.Definicion.Columnas!).Should().OnlyContain(c => EnvioConsultasProgramadas.Columnas.ContainsKey(c), "una columna sin dibujo no saldría en el Excel");
+        Columnas(ConsultasFabrica.CaducanPronto).Should().Equal("numero", "placa", "codigoInfraccion", "organismoNombre", "fechaNotificacion",
+            "fechaLimiteGestion", "fechaCaducidad", "fechaPrescripcion", "valorTotal");
+        Columnas(ConsultasFabrica.SinGestion).Should().Equal("numero", "placa", "nitMonitoreado", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "fechaLimiteGestion");
+        Columnas(ConsultasFabrica.SeguimientoCompleto).Should().Contain("fechaLimiteGestion").And.ContainInConsecutiveOrder("valorTotal", "ventanaDescuento");
+        Columnas(ConsultasFabrica.ReporteComparendos).Should().Equal("placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit",
+            "pagado", "ventanaDescuento", "esFotomulta");
+    }
+
+    [Fact]
+    public void Catalogo_VentanaDeDescuentoConSuNombreNuevo_YEstadoLegalSigueComoFiltroYColumna()
+    {
+        F.Instance.Fields.Single(f => f.Id == F.VentanaDescuento).Label.Should().Be("Ventana de descuento");
+        F.Instance.Fields.Single(f => f.Id == F.EstadoLegal).Label.Should().Be("Estado legal");
+        EnvioConsultasProgramadas.Columnas["estadoLegal"].Encabezado.Should().Be("Estado legal");
+    }
+
     // ── 6. Siembra ────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -423,13 +523,15 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
 
             // Un ambiente sembrado con una versión anterior (otro nombre y otro rango) queda como dice el código.
             var vieja = await db.ConsultasGuardadas.SingleAsync(q => q.Id == ConsultasFabrica.CaducanPronto, Ct);
-            (vieja.Nombre, vieja.Definicion) = ("Caducan o prescriben en 30 días", "{}");
+            (vieja.Nombre, vieja.Definicion) = ("Caducan o prescriben en 30 días", """{"columnas":["numero","estadoLegal"]}""");
             await db.SaveChangesAsync(Ct);
             db.ChangeTracker.Clear();
             await SiembraConsultasFabrica.SembrarAsync(db, DateTimeOffset.UtcNow, Ct);
             var actual = await db.ConsultasGuardadas.AsNoTracking().SingleAsync(q => q.Id == ConsultasFabrica.CaducanPronto, Ct);
             actual.Nombre.Should().Be("Vence el plazo de gestión en los próximos 30 días");
             actual.Definicion.Should().Contain("proximos_30").And.Contain("limite_gestion");
+            JsonSerializer.Deserialize<JsonElement>(actual.Definicion).GetProperty("columnas").EnumerateArray().Select(c => c.GetString())
+                .Should().Equal(ConsultasFabrica.Todas.Single(q => q.Id == ConsultasFabrica.CaducanPronto).Definicion.Columnas, "las columnas también llegan a lo ya sembrado");
         });
     }
 }

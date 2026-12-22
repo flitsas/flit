@@ -489,6 +489,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.MunicipioCodigo).HasMaxLength(60);
             e.Property(x => x.DatosNormalizados).HasColumnType("jsonb");
             e.Property(x => x.HashDatos).HasMaxLength(64).IsFixedLength();
+            e.Property(x => x.AusenciasConsecutivas).HasDefaultValue((short)0);
             e.HasIndex(x => new { x.ComparendoId, x.Canal, x.IdentificacionMonitoreadaId, x.PlacaMonitoreadaId, x.MunicipioCodigo })
                 .IsUnique().AreNullsDistinct(false);
             e.HasIndex(x => new { x.TenantId, x.Canal, x.IdentificacionMonitoreadaId, x.MunicipioCodigo }).HasFilter("presente")
