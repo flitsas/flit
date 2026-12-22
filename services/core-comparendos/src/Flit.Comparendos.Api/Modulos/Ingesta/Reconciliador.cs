@@ -35,6 +35,11 @@ public sealed class Contadores
     public CoberturaCambioProveedor? CoberturaProveedor { get; set; }
     public bool DesaparicionMasivaPendiente { get; set; }
     public Guid[]? ComparendosEnRevisionPorAusencia { get; set; }
+    /// <summary>
+    /// HU #15219: faltan 5 o más de una clave municipal y nada prueba que la fuente los siga reportando, aunque esta consulta no
+    /// pueda retenerlos (aplica una revisión aceptada, o es la de referencia de un proveedor). El registro queda sospechoso.
+    /// </summary>
+    public bool FaltanMuchosSinPrueba { get; set; }
     /// <summary>Si la consulta aplica una revisión aceptada: los únicos comparendos que puede marcar ausentes.</summary>
     public IReadOnlySet<Guid>? AusenciasAutorizadas { get; set; }
 }
@@ -110,16 +115,20 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
         var puedeMarcarAusencias = reconciliar && !contadores.ConsultaDeReferenciaProveedor
             && contadores.CoberturaProveedor != CoberturaCambioProveedor.Pendiente;
+        var yaExistentes = existentes.Values.Select(c => c.Id).ToHashSet();
         if (puedeMarcarAusencias)
         {
-            var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
             if (EsMunicipal(clave.Canal) && disparo == Disparo.Programado)
             {
-                foreach (var foto in fotos.Where(f => f.Presente && !vistos.Contains(f.ComparendoId)))
+                foreach (var foto in fotos.Where(f => f.Presente && !yaExistentes.Contains(f.ComparendoId) && f.AusenciasConsecutivas < AusenciasMunicipales))
                     foto.AusenciasConsecutivas++;
             }
 
-            await EvaluarDesaparicionMasivaAsync(clave, fotos, vistos, contadores, ct).ConfigureAwait(false);
+            await EvaluarDesaparicionMasivaAsync(clave, fotos, yaExistentes, contadores, ct).ConfigureAwait(false);
+        }
+        else if (EsMunicipal(clave.Canal))
+        {
+            contadores.FaltanMuchosSinPrueba = await FaltanMuchosSinPruebaAsync(clave, fotos, yaExistentes, ct).ConfigureAwait(false);
         }
 
         foreach (var (numero, item) in porNumero)
@@ -146,6 +155,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             contadores.DesaparicionMasivaPendiente = contadores.ComparendosEnRevisionPorAusencia is not null;
         }
 
+        contadores.DesaparicionMasivaPendiente |= contadores.FaltanMuchosSinPrueba;
         return contadores;
     }
 
@@ -258,6 +268,14 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         return sospechosos < ciclos.Count;
     }
 
+    /// <summary>Si de estas fotos presentes faltan tantas como el umbral y ninguna de las que vinieron prueba cobertura.</summary>
+    private async Task<bool> FaltanMuchosSinPruebaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos, CancellationToken ct)
+    {
+        var presentes = fotos.Where(f => f.Presente).ToLookup(f => vistos.Contains(f.ComparendoId));
+        return presentes[false].Count() >= UmbralDesaparicionMasiva
+            && !await AlgunoPruebaCoberturaAsync(clave, [.. presentes[true]], ct).ConfigureAwait(false);
+    }
+
     private async Task EvaluarDesaparicionMasivaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos,
         Contadores contadores, CancellationToken ct)
     {
@@ -293,6 +311,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 acreditadas.ExceptWith(retenidos);
                 if (acreditadas.Count > 0)
                     contadores.ComparendosEnRevisionPorAusencia = [.. acreditadas];
+                // Los que faltan y no estaban en lo aceptado siguen bajo sospecha: si no, la próxima consulta los inactivaría sin revisión.
+                contadores.FaltanMuchosSinPrueba = await FaltanMuchosSinPruebaAsync(clave,
+                    [.. anteriores.Where(f => !contadores.AusenciasAutorizadas.Contains(f.ComparendoId))], vistos, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -308,8 +329,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             return;
         }
 
-        if (ausentes.Count >= UmbralDesaparicionMasiva
-            && !await AlgunoPruebaCoberturaAsync(clave, [.. anteriores.Where(f => vistos.Contains(f.ComparendoId))], ct).ConfigureAwait(false))
+        if (await FaltanMuchosSinPruebaAsync(clave, anteriores, vistos, ct).ConfigureAwait(false))
         {
             // HU #15219: la primera consulta municipal sin ninguno no abre revisión, pero tampoco inactiva ni sirve de evidencia para un DP.
             contadores.DesaparicionMasivaPendiente = true;
