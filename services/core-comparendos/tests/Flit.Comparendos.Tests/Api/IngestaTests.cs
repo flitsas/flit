@@ -607,6 +607,22 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
     }
 
     [Fact]
+    public async Task HU15219_AC1_NingunaFormaDelNitRegistrada_EsSinComparendos_NoError()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521926";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        api.Fuente.Respuestas[llave] = api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
+
+        var ciclo = await api.CicloAsync(canal, empresa);
+
+        var logs = await api.EnDbAsync(db => db.LogMigracion.AsNoTracking().Where(l => l.CicloId == ciclo && l.TenantId == empresa).ToListAsync());
+        logs.Should().NotBeEmpty().And.OnlyContain(l => l.Resultado == ResultadoCiclo.Exitoso && l.MensajeError == null && l.CantidadObtenidas == 0);
+        (await api.EnDbAsync(db => db.CiclosIngesta.SingleAsync(c => c.Id == ciclo))).Resultado.Should().Be(ResultadoCiclo.Exitoso);
+    }
+
+    [Fact]
     public async Task HU15219_AC1_NitConDigitoQueTraiaDatos_YDejaDeEstarRegistrado_EsError_YNoInactiva()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -626,9 +642,9 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
     }
 
     [Theory]
-    [InlineData("901521923", "baseNoRegistrado")]
+    [InlineData("901521923", "baseQueTraiaDatos")]
     [InlineData("901521924", "fallaConDigito")]
-    public async Task HU15219_AC1_NitBaseNoRegistradoOFallaReal_SiguenSiendoError_YNoSumanAusencias(string nit, string caso)
+    public async Task HU15219_AC1_NitBaseQueTraiaDatosOFallaReal_SonError_YNoSumanAusencias(string nit, string caso)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         const CanalIngesta canal = CanalIngesta.MunicipalNit;
@@ -636,7 +652,7 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         Responde(llave, "MU-1301");
         await Programado(canal, empresa);
 
-        if (caso == "baseNoRegistrado")
+        if (caso == "baseQueTraiaDatos")
         {
             api.Fuente.Respuestas[llave] = NoRegistrado;
         }
