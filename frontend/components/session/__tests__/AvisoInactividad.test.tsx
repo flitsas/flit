@@ -7,6 +7,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => ruta }));
 vi.mock("@/lib/api/client", () => ({ getToken: () => "tok" }));
 
 const estado = vi.fn();
+const cerrarSesionHub = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/cerrar-sesion", () => ({ cerrarSesionHub }));
 vi.mock("@/lib/session/idle-clock", async (orig) => {
   const real = await orig<typeof import("@/lib/session/idle-clock")>();
   return { ...real, fetchSessionStatus: () => estado() };
@@ -46,6 +48,7 @@ describe("AvisoInactividad (HU #14833)", () => {
     vi.useFakeTimers();
     estado.mockReset();
     expirada.mockReset();
+    cerrarSesionHub.mockReset();
     window.addEventListener(SESSION_EXPIRED_EVENT, expirada);
     ruta = "/tramites";
   });
@@ -78,6 +81,7 @@ describe("AvisoInactividad (HU #14833)", () => {
     await avanzar(205_000);
     expect(expirada).toHaveBeenCalledTimes(1);
     expect((expirada.mock.calls[0][0] as CustomEvent).detail.reason).toBe("IDLE");
+    expect(cerrarSesionHub).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Tu sesión se va a cerrar")).toBeNull();
   });
 
