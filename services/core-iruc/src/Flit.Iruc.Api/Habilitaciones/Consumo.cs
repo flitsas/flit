@@ -41,6 +41,22 @@ public sealed class Consumo
     /// </summary>
     public string? Placa { get; private set; }
 
+    /// <summary>
+    /// Por qué falló, solo en consultas fallidas: un código del catálogo cerrado <see cref="MotivosFallo"/>. Nulo en las exitosas y en
+    /// las anteriores a esta columna. Nunca guarda el cuerpo de la respuesta del proveedor.
+    /// </summary>
+    public string? MotivoFallo { get; private set; }
+
+    /// <summary>Milisegundos que tardó la llamada al proveedor. Nulo en las consultas anteriores a esta columna.</summary>
+    public int? DuracionMs { get; private set; }
+
+    /// <summary>Anota la duración de la llamada al proveedor y, si la consulta falló, el motivo (código del catálogo; otro valor se guarda como «otro»).</summary>
+    public void AsignarMedicion(int? duracionMs, string? motivoFallo)
+    {
+        DuracionMs = duracionMs is { } d ? Math.Max(0, d) : null;
+        MotivoFallo = Resultado == ResultadoConsumo.Fallida && motivoFallo is not null ? MotivosFallo.Normalizar(motivoFallo) : null;
+    }
+
     /// <summary>Guarda la placa normalizada del dato consultado; si no es una placa, la deja nula.</summary>
     public void AsignarPlacaDe(string? dato) => Placa = PlacaConsulta.Normalizar(dato);
 
@@ -69,6 +85,55 @@ public sealed class Consumo
             OcurridoEn = ahora,
         };
     }
+}
+
+/// <summary>
+/// Catálogo cerrado de motivos de fallo de una consulta (se calcula del tipo de error; nunca del cuerpo que respondió el proveedor).
+/// Solo las consultas que salieron al proveedor se registran: un cupo agotado o un servicio no habilitado no llegan a ser consumo.
+/// </summary>
+public static class MotivosFallo
+{
+    public const string ProveedorSinRespuesta = "proveedor_sin_respuesta";
+    public const string DatoNoEncontrado = "dato_no_encontrado";
+    public const string DatoInvalido = "dato_invalido";
+    public const string CredencialRechazada = "credencial_rechazada";
+    public const string RespuestaInesperada = "respuesta_inesperada";
+    public const string Otro = "otro";
+
+    /// <summary>Lo que se muestra cuando la consulta falló antes de que existiera el motivo (sin backfill).</summary>
+    public const string SinMotivo = "sin_motivo";
+
+    private static readonly Dictionary<string, string> Textos = new(StringComparer.Ordinal)
+    {
+        [ProveedorSinRespuesta] = "El proveedor no respondió",
+        [DatoNoEncontrado] = "El dato consultado no se encontró",
+        [DatoInvalido] = "El dato consultado no es válido",
+        [CredencialRechazada] = "El proveedor rechazó la credencial",
+        [RespuestaInesperada] = "La respuesta del proveedor no se pudo leer",
+        [Otro] = "Otro motivo",
+        [SinMotivo] = "Sin motivo registrado",
+    };
+
+    public static IReadOnlyCollection<string> Codigos { get; } = [ProveedorSinRespuesta, DatoNoEncontrado, DatoInvalido, CredencialRechazada, RespuestaInesperada, Otro];
+
+    /// <summary>Texto legible en español; un código nulo o desconocido se lee como «Sin motivo registrado».</summary>
+    public static string Texto(string? codigo) => codigo is not null && Textos.TryGetValue(codigo, out var t) ? t : Textos[SinMotivo];
+
+    /// <summary>El código si está en el catálogo; cualquier otro valor pasa a «otro».</summary>
+    public static string Normalizar(string codigo) => Codigos.Contains(codigo) ? codigo : Otro;
+
+    /// <summary>
+    /// Motivo a partir del estado HTTP que devolvió el proveedor. Sin estado (excepción, tiempo agotado, sin red) o con 5xx, 408 o
+    /// 429, el proveedor no respondió; 404/410, no existe el dato; 400/422, el dato no es válido; 401/403, rechazó la credencial.
+    /// </summary>
+    public static string Clasificar(int? estadoHttp) => estadoHttp switch
+    {
+        null or >= 500 or 408 or 429 => ProveedorSinRespuesta,
+        404 or 410 => DatoNoEncontrado,
+        400 or 422 => DatoInvalido,
+        401 or 403 => CredencialRechazada,
+        _ => Otro,
+    };
 }
 
 /// <summary>El origen guardado («web», «api») en lenguaje normal; es el «Desde» del historial y de los reportes.</summary>
@@ -124,12 +189,16 @@ public sealed class AvisoCupo
         };
     }
 
-    public void MarcarEnviado(DateTimeOffset ahora)
+    /// <summary>Cuántos correos salieron en el envío (para el historial de avisos); nulo en los avisos anteriores. Nunca las direcciones.</summary>
+    public int? Correos { get; private set; }
+
+    public void MarcarEnviado(DateTimeOffset ahora, int? correos = null)
     {
         Estado = EstadoAviso.Enviado;
         EnviadoEn = ahora;
         Intentos++;
         UltimoError = null;
+        Correos = correos;
     }
 
     /// <summary>El envío falló: sigue pendiente y se reintenta con espera creciente (1, 2, 4… minutos, tope 60).</summary>

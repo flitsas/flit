@@ -161,9 +161,12 @@ internal sealed class AvisoCupoConfiguration : IEntityTypeConfiguration<AvisoCup
         b.Property(x => x.UltimoError).HasColumnName("last_error").HasMaxLength(200);
         b.Property(x => x.CreadoEn).HasColumnName("created_at").IsRequired();
         b.Property(x => x.EnviadoEn).HasColumnName("sent_at");
+        b.Property(x => x.Correos).HasColumnName("emails_count");
         // Una sola vez por ciclo y umbral: una consulta más con el consumo igual de alto no genera otro aviso.
         b.HasIndex(x => new { x.HabilitacionId, x.Ciclo, x.Umbral }).IsUnique().HasDatabaseName("uq_quota_alerts_enablement_id_cycle_threshold");
         b.HasIndex(x => new { x.Estado, x.ProximoIntento }).HasDatabaseName("ix_quota_alerts_status_next_attempt_at");
+        // Historial de avisos enviados de una compañía, del más reciente al más antiguo.
+        b.HasIndex(x => new { x.TenantId, x.CreadoEn }).HasDatabaseName("ix_quota_alerts_tenant_id_created_at");
         b.HasOne<Habilitacion>().WithMany()
             .HasForeignKey(x => x.HabilitacionId)
             .HasConstraintName("fk_quota_alerts_enablements")
@@ -181,6 +184,7 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
             t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado, cobro y el contenido cifrado de la consulta.");
             t.HasCheckConstraint("ck_usage_records_status", "status IN (1, 2)");
             t.HasCheckConstraint("ck_usage_records_charged", "charged_amount >= 0 AND unit_cost >= 0");
+            t.HasCheckConstraint("ck_usage_records_duration", "duration_ms IS NULL OR duration_ms >= 0");
         });
         b.HasKey(x => x.Id).HasName("pk_usage_records");
         b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -197,6 +201,9 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
         b.Property(x => x.OcurridoEn).HasColumnName("occurred_at").IsRequired();
         b.Property(x => x.ContenidoCifrado).HasColumnName("content_encrypted");
         b.Property(x => x.Placa).HasColumnName("placa").HasMaxLength(PlacaConsulta.LongitudMaxima);
+        // Códigos cerrados de MotivosFallo; sin backfill (las anteriores quedan nulas). Nunca el cuerpo del proveedor.
+        b.Property(x => x.MotivoFallo).HasColumnName("failure_reason").HasMaxLength(40);
+        b.Property(x => x.DuracionMs).HasColumnName("duration_ms");
         // Filtro por placa dentro de la compañía; parcial: la mayoría de servicios no consultan placas.
         b.HasIndex(x => new { x.TenantId, x.Placa }).HasDatabaseName("ix_usage_records_tenant_id_placa").HasFilter("placa IS NOT NULL");
         b.HasIndex(x => new { x.TenantId, x.OcurridoEn }).HasDatabaseName("ix_usage_records_tenant_id_occurred_at");
@@ -276,6 +283,8 @@ internal sealed class ProgramacionConsultaConfiguration : IEntityTypeConfigurati
         b.Property(x => x.UltimoEnvio).HasColumnName("ultimo_envio");
         b.Property(x => x.AlcanceGlobal).HasColumnName("alcance_global").IsRequired();
         b.Property(x => x.AlcanceTenantId).HasColumnName("alcance_tenant_id");
+        // Fail-closed: las filas anteriores quedan en falso y no mandan valores en dinero.
+        b.Property(x => x.IncluyeDinero).HasColumnName("incluye_dinero").HasDefaultValue(false).IsRequired();
         // Una programación por consulta guardada.
         b.HasIndex(x => x.ConsultaId).IsUnique().HasDatabaseName("ix_programaciones_consulta_consulta_id");
         b.HasIndex(x => x.TenantId).HasDatabaseName("ix_programaciones_consulta_tenant_id");

@@ -9,8 +9,7 @@ namespace Flit.Iruc.Api.Habilitaciones;
 /// <summary>
 /// Qué datos puede llevar el correo de una consulta: todas las compañías (solo si lo programó o envía un Super Admin sin elegir
 /// una) o exactamente una. Nunca se deduce de la consulta guardada, que no sabe quién es su dueño.
-/// <see cref="VeDinero"/>: si quien envía ve valores en dinero. Es nulo en el envío programado, que no guarda el rol de su dueño: ahí
-/// valen las columnas guardadas, y «Valor cobrado» solo se guarda para quien ve dinero.
+/// <see cref="VeDinero"/>: si quien envía ve valores en dinero. En el envío programado sale de <see cref="ProgramacionConsulta.IncluyeDinero"/>, fijado al guardar; nulo cuenta como falso.
 /// </summary>
 public sealed record AlcanceEnvio(bool Global, Guid? Empresa, bool? VeDinero = null)
 {
@@ -27,7 +26,8 @@ public sealed record AlcanceEnvio(bool Global, Guid? Empresa, bool? VeDinero = n
     public static AlcanceEnvio De(ProgramacionConsulta p)
     {
         ArgumentNullException.ThrowIfNull(p);
-        return new AlcanceEnvio(p.AlcanceGlobal, p.AlcanceTenantId);
+        // Fail-closed: solo lleva valores en dinero si quien la programó los veía al guardarla (las filas anteriores, no).
+        return new AlcanceEnvio(p.AlcanceGlobal, p.AlcanceTenantId, p.IncluyeDinero);
     }
 
     /// <summary>
@@ -97,6 +97,12 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         [CamposConsulta.Compania] = "Compañía",
         [CamposConsulta.ValorCobrado] = "Valor cobrado",
         [CamposConsulta.Desde] = "Desde",
+        [CamposConsulta.Motivo] = "Motivo",
+        [CamposConsulta.Ciclo] = "Ciclo",
+        [CamposConsulta.Duracion] = "Duración",
+        [CamposConsulta.Proveedor] = "Proveedor",
+        [CamposConsulta.CostoProveedor] = "Costo del proveedor",
+        [CamposConsulta.Margen] = "Margen",
     };
 
     public async Task<CorreoDeConsulta> ArmarAsync(
@@ -108,10 +114,12 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         var filtros = JsonSerializer.Deserialize<FiltrosConsulta>(consulta.Filtros, Json) ?? new FiltrosConsulta();
         var (campos, errorCampos) = ReglasConsulta.Campos(JsonSerializer.Deserialize<List<string>>(consulta.Columnas, Json));
         var ahora = reloj.GetUtcNow();
-        var (criterio, _, _, _, error) = ReglasConsulta.Criterio(filtros, ahora);
+        var esSuper = alcance.EsDeSuperAdmin(consulta.TenantId, filtros);
+        var veDinero = alcance.VeDinero ?? false;
+        var (criterio, _, _, _, error) = ReglasConsulta.Criterio(filtros, ahora, veDinero, esSuper);
         if (criterio is null || errorCampos is not null)
             throw new InvalidOperationException(error ?? errorCampos);
-        campos = CamposConsulta.Visibles(campos, alcance.EsDeSuperAdmin(consulta.TenantId, filtros), alcance.VeDinero ?? true);
+        campos = CamposConsulta.Visibles(campos, esSuper, veDinero);
 
         var (total, filas) = await consumos
             .BuscarAsync(alcance.Resolver(filtros), criterio, 0, ProgramacionConsulta.TopeFilas, ct).ConfigureAwait(false);
@@ -212,6 +220,12 @@ public sealed class ArmadorCorreoConsulta(IConsumosRepositorio consumos, TimePro
         CamposConsulta.Placa => f.Placa ?? string.Empty,
         CamposConsulta.ValorCobrado => Dinero(f.ValorCobrado),
         CamposConsulta.Desde => f.Desde,
+        CamposConsulta.Motivo => f.Motivo ?? string.Empty,
+        CamposConsulta.Ciclo => f.Ciclo.ToString(CultureInfo.InvariantCulture),
+        CamposConsulta.Duracion => f.DuracionMs is { } ms ? ms.ToString(CultureInfo.InvariantCulture) + " ms" : string.Empty,
+        CamposConsulta.Proveedor => f.Proveedor,
+        CamposConsulta.CostoProveedor => Dinero(f.CostoProveedor),
+        CamposConsulta.Margen => Dinero(f.Margen),
         _ => f.Compania,
     };
 

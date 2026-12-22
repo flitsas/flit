@@ -263,4 +263,20 @@ describe("SuiteShell — el dock no tapa lo que recibe el foco (H-13)", () => {
     expect(scroll.classList).toContain("pb-28");
     expect(scroll.classList).toContain("scroll-pb-28");
   });
+
+  // Épica #15134: IRUC en el menú de productos con su tagline y el disco del kit (no el ícono de línea de respaldo).
+  it("IRUC: el menú lo ofrece con su tagline y el disco del kit", () => {
+    const apps = [
+      { code: "plataforma", name: "Plataforma", icon: "layout-grid", url: "https://dev.flitsas.online", current: false },
+      { code: "tramites", name: "Trámites", icon: "file-text", url: "https://dev.tramites.flitsas.online", current: true },
+      { code: "iruc", name: "IRUC", icon: "file-text", url: "https://dev.iruc.flitsas.online", current: false },
+    ];
+    render(<SuiteShell productCode="tramites" productName="Trámites" nav={nav} user={user} apps={apps}>x</SuiteShell>);
+    fireEvent.click(screen.getByRole("button", { name: "Productos" }));
+    const panel = screen.getByRole("region", { name: "Productos" });
+    const enlace = within(panel).getByRole("link", { name: /^IRUC/ });
+    expect(enlace).toHaveTextContent("Consultas de vehículos, cupo y reportes de tu compañía");
+    expect(enlace.querySelector(".kit-disco")).not.toBeNull();
+    expect(enlace.querySelector(".suite-menu-productos__ilus--icono")).toBeNull();
+  });
 });

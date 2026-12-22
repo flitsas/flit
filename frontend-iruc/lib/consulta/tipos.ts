@@ -33,6 +33,10 @@ export interface RegistroHistorial {
   /** Pesos cobrados por la consulta. Ausente si quien mira no ve dinero. */
   precioCobrado?: number;
   resultado: ResultadoConsulta;
+  /** Código del motivo de una consulta fallida; null/ausente si fue exitosa. */
+  motivo?: string;
+  /** Motivo en español de una fallida («Sin motivo registrado» si es antigua); ausente si fue exitosa. */
+  motivoTexto?: string;
   /** Compañía que hizo la consulta; el Super Admin la ve en todos los reportes. */
   companiaId?: string;
   compania?: string;

@@ -36,8 +36,18 @@ public sealed class MiCupoHandler(
             return falla!;
 
         var ahora = reloj.GetUtcNow();
-        var hoy = DateOnly.FromDateTime(ahora.UtcDateTime);
-        var lista = await habilitaciones.ListarAsync(tenant, 1, TamanoMaximo, ct).ConfigureAwait(false);
+        // «Hoy» es el día de Colombia: de 7:00 p. m. a medianoche el día UTC ya cambió y el vencimiento saldría un día corrido.
+        var hoy = DateOnly.FromDateTime(ahora.ToOffset(ReglasConsulta.ZonaColombia).DateTime);
+        var lista = new List<Habilitacion>();
+        for (var pagina = 1; ; pagina++)
+        {
+            // Todas las páginas: ninguna compañía queda recortada en silencio.
+            var tramo = await habilitaciones.ListarAsync(tenant, pagina, TamanoMaximo, ct).ConfigureAwait(false);
+            lista.AddRange(tramo);
+            if (tramo.Count < TamanoMaximo)
+                break;
+        }
+
         var servicios = (await catalogo.ObtenerServiciosAsync([.. lista.Select(h => h.ServicioId).Distinct()], ct).ConfigureAwait(false)).ToDictionary(s => s.Id);
         var gastos = await consumos.GastoPorHabilitacionAsync(tenant.Value, ahora.AddDays(-DiasDeRitmo), ct).ConfigureAwait(false);
 

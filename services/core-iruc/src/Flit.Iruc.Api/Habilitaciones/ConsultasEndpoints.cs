@@ -65,6 +65,24 @@ internal static class ConsultasEndpoints
             PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
             .WithName("ReporteConsumoIruc");
 
+        // Consumo por semana para la gráfica del Inicio: solo quien ve dinero (403 con motivo para los demás).
+        grupo.MapGet("/reportes/serie-semanal", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.SerieSemanalAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("SerieSemanalIruc");
+
+        // Solo Super Admin (403 con motivo para los demás): recargas recientes de todas las compañías y envíos programados fallidos.
+        grupo.MapGet("/recargas/recientes", async (HttpContext http, RecargasRecientesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("RecargasRecientesIruc");
+        grupo.MapGet("/reportes/programaciones-fallidas", async (HttpContext http, ReportesHandler h, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.ProgramacionesFallidasAsync(Alcance.De(http.User), desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ProgramacionesFallidasIruc");
+
+        // Fallos y su motivo, sin dinero: cualquier usuario de la compañía. Proveedor y latencia, solo Super Admin.
+        grupo.MapGet("/reportes/fallos", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.FallosAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ReporteFallosIruc");
+
         // Solo quien ve dinero (Super Admin o administrador de la compañía): 403 con el motivo en lenguaje normal para los demás.
         grupo.MapGet("/reportes/por-usuario", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
             ResultadoConMensaje(await h.PorUsuarioAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
@@ -73,6 +91,11 @@ internal static class ConsultasEndpoints
         grupo.MapPost("/reportes/consulta-personalizada", async (SolicitudConsultaPersonalizada solicitud, HttpContext http, ConsultaPersonalizadaHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.EjecutarAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false)))
             .WithName("ConsultaPersonalizadaIruc");
+
+        // Opciones de los desplegables de filtro: usuarios solo para quien ve dinero, proveedores solo para el Super Admin.
+        grupo.MapGet("/reportes/consulta-personalizada/opciones", async (HttpContext http, ConsultaPersonalizadaHandler h, Guid? tenantId, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.OpcionesAsync(Alcance.De(http.User), tenantId, ct).ConfigureAwait(false)))
+            .WithName("OpcionesConsultaPersonalizadaIruc");
 
         MapMisConsultas(grupo);
     }

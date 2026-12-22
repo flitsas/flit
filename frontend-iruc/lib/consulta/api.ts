@@ -38,6 +38,8 @@ interface ItemHistorialApi {
   desde?: string | null;
   /** Ausente o null si quien pide no ve dinero. */
   precioCobrado?: number | null;
+  motivo?: string | null;
+  motivoTexto?: string | null;
 }
 
 /** Detalle de una consulta (ConsultaDetalle). El contenido es nulo si la consulta se hizo antes de guardarlo. */
@@ -51,7 +53,7 @@ function inicioDelDia(dia: string): string {
   return `${dia}T00:00:00-05:00`;
 }
 function finDelDia(dia: string): string {
-  return `${dia}T23:59:59-05:00`;
+  return `${dia}T23:59:59.999-05:00`;
 }
 
 /**
@@ -165,6 +167,8 @@ export const consulta: ConsultaRepositorio = {
       placa: f.placa ?? undefined,
       precioCobrado: f.precioCobrado ?? undefined,
       resultado: f.resultado as RegistroHistorial["resultado"],
+      motivo: f.motivo ?? undefined,
+      motivoTexto: f.motivoTexto ?? undefined,
     }));
     if (recortado) registros.recortado = true;
     return registros;

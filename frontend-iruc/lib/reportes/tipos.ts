@@ -55,6 +55,8 @@ export interface ReportePorUsuario {
   hasta?: string;
   filas: FilaUsuario[];
   totales?: { consultas: number; exitosas: number; fallidas: number; gasto: number };
+  /** El servidor cortó la lista: hay más personas de las que se muestran. */
+  truncado?: boolean;
 }
 
 export interface ActividadVivo {

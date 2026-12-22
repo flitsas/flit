@@ -148,7 +148,7 @@ public sealed class ConsultaPersonalizadaTests : BaseConsulta
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         await SembrarAsync();
-        string[] sinCompania = [.. Todos.Where(c => c is not ("compania" or "valorCobrado"))];
+        string[] sinCompania = [.. Todos.Where(c => c is not ("compania" or "valorCobrado" or "ciclo" or "duracion" or "proveedor" or "costoProveedor" or "margen"))];
 
         var cliente = await BuscarAsync(Cliente(Semilla.ClienteB), campos: ["placa", "compania"]);
         var soloCompania = await BuscarAsync(Cliente(Semilla.ClienteB), campos: ["compania"]);

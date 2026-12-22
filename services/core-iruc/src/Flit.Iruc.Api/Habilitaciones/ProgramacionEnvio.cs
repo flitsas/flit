@@ -106,6 +106,12 @@ public interface IProgramacionesRepositorio
     /// <summary>Da por omitidos los envíos pendientes (incluidos los que esperan reintento): ya no salen.</summary>
     Task OmitirPendientesAsync(Guid programacionId, CancellationToken ct);
 
+    /// <summary>
+    /// Programaciones de una compañía con el nombre de su consulta y el resultado del último envío, en una sola consulta.
+    /// Con <paramref name="todas"/> falso, solo las de <paramref name="propietario"/>. Nunca devuelve correos, solo cuántos.
+    /// </summary>
+    Task<IReadOnlyList<FilaProgramacion>> ListarAsync(Guid tenantId, string propietario, bool todas, int tope, CancellationToken ct);
+
     /// <returns>Falso si otra petición programó la misma consulta al mismo tiempo.</returns>
     Task<bool> GuardarAsync(CancellationToken ct);
 }
@@ -147,7 +153,7 @@ public sealed class ProgramacionEnvioHandler(
         var alcance = AlcanceEnvio.De(quien, Filtros(consulta));
         var nueva = ProgramacionConsulta.Crear(
             consulta.TenantId, consulta.Id, periodicidad, dias, diaMes, hora, mensaje.Para, mensaje.Cc, mensaje.Asunto, mensaje.Cuerpo,
-            CalculoProximaEjecucion.Siguiente(periodicidad, dias, diaMes, hora, reloj.GetUtcNow()), alcance.Global, alcance.Empresa);
+            CalculoProximaEjecucion.Siguiente(periodicidad, dias, diaMes, hora, reloj.GetUtcNow()), alcance.Global, alcance.Empresa, alcance.VeDinero == true);
         var actual = await programaciones.ObtenerPorConsultaAsync(consulta.Id, ct).ConfigureAwait(false);
         if (actual is null)
             programaciones.Agregar(actual = nueva);

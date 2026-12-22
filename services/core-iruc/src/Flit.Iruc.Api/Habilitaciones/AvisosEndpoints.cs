@@ -13,6 +13,12 @@ internal static class AvisosEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        // Historial de avisos enviados a la compañía (quien ve dinero; 403 con el motivo para los demás).
+        app.MapGet(HabilitacionesEndpoints.Prefijo + "/avisos/enviados",
+            async (Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, HttpContext http, AvisosEnviadosHandler h, CancellationToken ct) =>
+                ConsultasEndpoints.ResultadoConMensaje(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .RequireAuthorization(PoliticaUsuarioIruc.Nombre).WithName("AvisosEnviadosIruc");
+
         var grupo = app.MapGroup(HabilitacionesEndpoints.Prefijo + "/avisos/plantillas").RequireAuthorization(PoliticaSuperAdmin.Nombre);
         grupo.MapGet("/{umbral:int}", async (int umbral, AvisosHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ObtenerAsync(umbral, ct).ConfigureAwait(false))).WithName("ObtenerPlantillaAvisoIruc");

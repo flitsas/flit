@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ReporteDetallado } from "@/components/reportes/ReporteDetallado";
+import { PorCompania } from "@/components/reportes/PorCompania";
 import { ReportesIruc } from "@/components/reportes/ReportesIruc";
-import { crearConsultaDeMuestra } from "@/lib/consulta/muestra";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
 import { ProveedorUsuarioTablas } from "@/lib/tablas/UsuarioTablas";
 import { olvidarColumnasEnMemoria } from "@/lib/tablas/useColumnasVisibles";
@@ -22,15 +21,10 @@ const panel = () => screen.getByRole("dialog", { name: "Elegir columnas visibles
 const casilla = (n: string) => within(panel()).getByLabelText(n);
 const abrir = () => fireEvent.click(screen.getByRole("button", { name: /Columnas visibles/ }));
 const encabezados = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
-const reportes = (alcance?: "todas" | "mi-compania") => (
-  <ProveedorUsuarioTablas usuarioId="u1">
-    <ReportesIruc repo={crearReportesDeMuestra(0)} alcance={alcance} />
-  </ProveedorUsuarioTablas>
-);
-async function irADetallado(alcance?: "todas" | "mi-compania") {
+async function verTabla() {
   render(
     <ProveedorUsuarioTablas usuarioId="u1">
-      <ReporteDetallado repo={crearConsultaDeMuestra({ retardoMs: 0 })} superAdmin={alcance !== "mi-compania"} />
+      <PorCompania repo={crearReportesDeMuestra(0)} />
     </ProveedorUsuarioTablas>,
   );
   await screen.findByRole("table");
@@ -41,97 +35,45 @@ beforeEach(() => {
   olvidarColumnasEnMemoria();
 });
 
-describe("Reporte detallado: columnas visibles (HU #15193)", () => {
-  it("Ocultar: la columna se quita de la tabla y del Excel", async () => {
-    await irADetallado();
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde", "Valor cobrado", "Compañía"]);
-    abrir();
-    fireEvent.click(casilla("Desde"));
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Valor cobrado", "Compañía"]);
-    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Valor cobrado", "Compañía"]);
-    expect(hojas[0].rows.every((f) => f.length === 7)).toBe(true);
+describe("Por compañía: columnas visibles (HU #15193)", () => {
+  it("muestra todas las columnas, con Margen para quien ve todas las compañías", async () => {
+    await verTabla();
+    expect(encabezados()).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso", "Margen"]);
+    expect(screen.getByRole("button", { name: "Columnas visibles (5 de 5)" })).toBeInTheDocument();
   });
 
-  it("sin cambios el Excel trae todas las columnas de siempre", async () => {
-    await irADetallado("mi-compania");
+  it("Ocultar: la columna se quita de la tabla y del Excel", async () => {
+    await verTabla();
+    abrir();
+    fireEvent.click(casilla("Margen"));
+    expect(encabezados()).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso"]);
     fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde"]);
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso"]);
+    expect(hojas[0].rows).toHaveLength(3);
+    expect(hojas[0].rows.every((f) => f.length === 5)).toBe(true);
+    fireEvent.click(casilla("Margen"));
+    expect(encabezados()).toContain("Margen");
+  });
+
+  it("sin cambios el Excel trae todas las columnas", async () => {
+    await verTabla();
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso", "Margen"]);
   });
 
   it("Última columna: sigue visible y avisa «Deje al menos una columna.»", async () => {
-    await irADetallado("mi-compania");
+    await verTabla();
     abrir();
-    for (const c of ["Fecha", "Servicio", "Resultado", "Quién consultó", "Desde"]) fireEvent.click(casilla(c));
-    fireEvent.click(casilla("Placa"));
-    expect(encabezados()).toEqual(["Placa"]);
-    expect(within(panel()).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
-  });
-});
-
-describe("Reporte detallado: orden de la pantalla", () => {
-  it("filtros, totales y una barra sobre la tabla con búsqueda, conteo, columnas y Excel", async () => {
-    await irADetallado();
-    // Sin subtítulo repetido (ya están «Reportes» y la pestaña), pero la región conserva su nombre.
-    expect(screen.queryByRole("heading", { name: "Reporte detallado" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Reporte detallado" })).toBeInTheDocument();
-    const enOrden = [
-      screen.getByRole("button", { name: "Buscar" }),
-      screen.getByText("Tasa de éxito"),
-      screen.getByLabelText("Buscar en la tabla"),
-      screen.getByText(/^\d[\d.]* consultas?$/),
-      screen.getByRole("button", { name: /^Columnas visibles/ }),
-      screen.getByRole("button", { name: "Descargar Excel" }),
-      screen.getByRole("table"),
-    ];
-    enOrden.slice(1).forEach((el, i) => expect(enOrden[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
-  });
-});
-
-describe("Resumen y Por compañía: columnas visibles (HU #15193)", () => {
-  it("Resumen: oculta y muestra columnas de la gráfica y del Excel", async () => {
-    render(reportes());
-    const barras = await screen.findByTestId("barras-servicio");
-    expect(barras).toHaveTextContent(/exitosas · .* fallidas? · ingreso/);
-    abrir();
-    fireEvent.click(casilla("Ingreso"));
-    expect(screen.getByTestId("barras-servicio")).not.toHaveTextContent("ingreso");
-    fireEvent.click(screen.getAllByRole("button", { name: "Descargar Excel" })[0]);
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Servicio", "Consultas", "Exitosas", "Fallidas"]);
-    fireEvent.click(casilla("Ingreso"));
-    expect(screen.getByTestId("barras-servicio")).toHaveTextContent("ingreso");
-  });
-
-  it("Por compañía: tiene su propio selector, con Margen para quien ve todas", async () => {
-    render(reportes());
-    fireEvent.click(await screen.findByRole("tab", { name: "Por compañía" }));
-    await screen.findByTestId("barras-compania");
-    abrir();
-    expect(screen.getByRole("button", { name: "Columnas visibles (5 de 5)" })).toBeInTheDocument();
-    fireEvent.click(casilla("Margen"));
-    expect(screen.getByTestId("barras-compania")).not.toHaveTextContent("margen");
-    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).toEqual(["Compañía", "Consultas", "Exitosas", "Fallidas", "Ingreso"]);
-  });
-
-  it("Última columna: sigue visible y avisa", async () => {
-    render(reportes());
-    await screen.findByTestId("barras-servicio");
-    abrir();
-    for (const c of ["Consultas", "Exitosas", "Fallidas"]) fireEvent.click(casilla(c));
+    for (const c of ["Consultas", "Exitosas", "Fallidas", "Margen"]) fireEvent.click(casilla(c));
     fireEvent.click(casilla("Ingreso"));
     expect(within(panel()).getByRole("status")).toHaveTextContent("Deje al menos una columna.");
     expect(casilla("Ingreso")).toBeChecked();
   });
+});
 
-  it("Margen para el cliente: no se ofrece en el selector ni en el Excel", async () => {
-    render(reportes("mi-compania"));
-    fireEvent.click(await screen.findByRole("tab", { name: "Por compañía" }));
-    await screen.findByTestId("barras-compania");
-    abrir();
-    expect(screen.getByRole("button", { name: "Columnas visibles (4 de 4)" })).toBeInTheDocument();
-    expect(within(panel()).queryByLabelText("Margen")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(hojas[0].columns.map((c) => c.header)).not.toContain("Margen");
+describe("Reportes: «Por compañía» solo para el Super Admin", () => {
+  it("el cliente no ve la pestaña", () => {
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="mi-compania" verDinero consultas={{ repo: { ejecutar: async () => ({ total: 0, pagina: 1, tamano: 10, filas: [] }) } }} />);
+    expect(screen.queryByRole("tab", { name: "Por compañía" })).not.toBeInTheDocument();
   });
 });

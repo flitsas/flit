@@ -72,7 +72,9 @@ public sealed class DineroPorRolTests : BaseEnvios
         Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role", "AdminCompany"))).VeDinero.Should().BeTrue();
         Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role_code", "admincompany"))).VeDinero.Should().BeTrue();
         Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role", "SuperAdmin"))).VeDinero.Should().BeTrue();
-        Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role", "Radicador"), ("role_code", "admin_iruc"))).VeDinero.Should().BeFalse();
+        Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role", "Radicador"))).VeDinero.Should().BeFalse();
+        // Revisión del commit 11157f5c7 (I-2): el administrador de IRUC cuenta como administrador de la compañía, igual que en integraciones.
+        Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa", ("role_code", "admin_iruc"))).VeDinero.Should().BeTrue();
         Alcance.De(Token("11111111-1111-4111-8111-aaaaaaaaaaaa")).VeDinero.Should().BeFalse();
         Alcance.De(Token("svc-core-api", ("role", "AdminCompany"))).VeDinero.Should().BeFalse();
     }
@@ -83,7 +85,7 @@ public sealed class DineroPorRolTests : BaseEnvios
         CamposConsulta.Visibles(["fecha", "valorCobrado", "compania"], false, false).Should().Equal("fecha");
         CamposConsulta.Visibles(["fecha", "valorCobrado", "compania"], false, true).Should().Equal("fecha", "valorCobrado");
         CamposConsulta.Visibles(["fecha", "valorCobrado", "compania"], true, true).Should().Equal("fecha", "valorCobrado", "compania");
-        CamposConsulta.Visibles(["valorCobrado"], false, false).Should().Equal("fecha", "servicio", "resultado", "quienConsulto", "placa", "desde");
+        CamposConsulta.Visibles(["valorCobrado"], false, false).Should().Equal("fecha", "servicio", "resultado", "quienConsulto", "placa", "desde", "motivo");
     }
 
     private static List<string> Columnas(ConsultaGuardada c) => JsonSerializer.Deserialize<List<string>>(c.Columnas, Web)!;
@@ -109,7 +111,7 @@ public sealed class DineroPorRolTests : BaseEnvios
         comun.Valor!.TotalCobrado.Should().BeNull();
         comun.Valor.Campos.Should().Equal("placa", "desde");
         comun.Valor.Filas.Should().OnlyContain(f => !f.ContainsKey("valorCobrado") && f.ContainsKey("desde"));
-        JsonSerializer.Serialize(comun.Valor).Should().NotContain("valorCobrado").And.NotContain("900");
+        JsonSerializer.Serialize(comun.Valor).Should().NotContain("valorCobrado").And.NotContain("\"TotalCobrado\":9");
     }
 
     [Fact]
@@ -209,7 +211,7 @@ public sealed class DineroPorRolTests : BaseEnvios
         admin.Valor.Should().OnlyContain(i => i.Placa != null && (i.Desde == "Portal web" || i.Desde == "Integración (API)"));
         comun.Valor!.Should().HaveCount(13).And.OnlyContain(i => i.PrecioCobrado == null && i.Placa != null);
         JsonSerializer.Serialize(comun.Valor, Web)
-            .Should().NotContain("900");
+            .Should().NotContain("\"precioCobrado\":900", "el usuario común no recibe el precio (los GUID pueden contener «900»)");
     }
 
     [Fact]

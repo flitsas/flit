@@ -4,7 +4,7 @@ import { ConsultaPersonalizada, type ConsultaPersonalizadaProps } from "@/compon
 import { ReportesIruc } from "@/components/reportes/ReportesIruc";
 import type { XlsxSheet } from "@/lib/exportar/xlsx";
 import { ApiError } from "@/lib/api";
-import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
+import type { ConsultaGuardada, FilaPersonalizada, GuardarConsulta, OpcionesConsulta, SolicitudConsulta } from "@/lib/reportes/consulta-personalizada";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
 import { olvidarColumnasEnMemoria } from "@/lib/tablas/useColumnasVisibles";
 
@@ -70,9 +70,17 @@ function guardadasDe(lista: ConsultaGuardada[] = [SISTEMA, PROPIA]) {
   };
 }
 
+const OPCIONES: OpcionesConsulta = {
+  usuarios: [{ id: "u1", nombre: "Operador Demo" }, { id: "u2", nombre: "Cliente API" }],
+  origenes: [{ codigo: "portal", texto: "Portal web" }, { codigo: "api", texto: "Integración API" }],
+  motivos: [{ codigo: "timeout", texto: "Tiempo agotado" }],
+  proveedores: [{ codigo: "verifik", texto: "Verifik" }],
+};
+const opcionesDe = (o: OpcionesConsulta = OPCIONES) => ({ opciones: vi.fn<(tenantId?: string) => Promise<OpcionesConsulta>>(async () => o) });
+
 function montar(props: Partial<ConsultaPersonalizadaProps> = {}) {
   const repo = (props.repo as ReturnType<typeof repoDe> | undefined) ?? repoDe();
-  render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} {...props} />);
+  render(<ConsultaPersonalizada repo={repo} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} opciones={opcionesDe()} {...props} />);
   return repo;
 }
 
@@ -86,15 +94,16 @@ const elegir = (campo: string, opcion: string) => {
 };
 
 describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
-  it("Pestaña: va después de «Reporte detallado»", () => {
-    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
-      "Resumen",
-      "Por compañía",
-      "En vivo",
-      "Reporte detallado",
-      "Consulta personalizada",
-    ]);
+  it("Pestañas: abre en «Consultas»; «Por compañía» solo para el Super Admin", async () => {
+    const consultas = { repo: repoDe(), catalogo, guardadas: guardadasDe() };
+    const { unmount } = render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="todas" consultas={consultas} empresas={empresas} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Consultas", "En vivo", "Por compañía"]);
+    expect(screen.getByRole("tab", { name: "Consultas" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("2 consultas")).toBeInTheDocument();
+    unmount();
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="mi-compania" consultas={consultas} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Consultas", "En vivo"]);
+    expect(await screen.findByText("2 consultas")).toBeInTheDocument();
   });
 
   it("Resultado: muestra el cargador de FLIT y luego la tabla con cuántas consultas salieron", async () => {
@@ -166,6 +175,16 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
     expect(screen.queryByRole("combobox", { name: "Empresa" })).not.toBeInTheDocument();
   });
 
+  it("Estado: filtra por exitosas o fallidas y vuelve a «Todos los estados»", async () => {
+    const repo = montar();
+    await screen.findByText("2 consultas");
+    elegir("Estado", "Fallidas");
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await waitFor(() => expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros.resultados).toEqual(["Fallida"]));
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
+    await waitFor(() => expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros.resultados).toBeUndefined());
+  });
+
   it("Super Admin: filtra por empresa", async () => {
     const repo = montar({ superAdmin: true });
     await screen.findByText("2 consultas");
@@ -195,6 +214,8 @@ describe("Consulta personalizada: pestaña y resultado (HU #15166)", () => {
 
 describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
   const COMPLETA = ["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde"];
+  // «Motivo» llega para todos pero no se ve hasta que se marca.
+  const TODOS = [...COMPLETA, "Motivo"];
   async function abrir() {
     const repo = montar();
     await screen.findByRole("table");
@@ -204,17 +225,17 @@ describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
 
   it("ofrece los campos en dos grupos y dice cuántos van", async () => {
     const { panel } = await abrir();
-    expect(within(within(panel).getByRole("group", { name: "La consulta" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(within(panel).getByRole("group", { name: "La consulta" })).getAllByRole("checkbox")).toHaveLength(4);
     expect(within(within(panel).getByRole("group", { name: "Quién y qué" })).getAllByRole("checkbox")).toHaveLength(3);
     expect(within(panel).queryByRole("group", { name: "Dinero" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (6 de 7)" })).toBeInTheDocument();
   });
 
   it("Desmarcar y marcar Placa: la tabla cambia al instante, sin volver a consultar", async () => {
     const { repo, panel } = await abrir();
     fireEvent.click(within(panel).getByLabelText("Placa"));
     expect(encabezados()).not.toContain("Placa");
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 7)" })).toBeInTheDocument();
     fireEvent.click(within(panel).getByLabelText("Placa"));
     expect(encabezados()).toEqual(COMPLETA);
     expect(repo.ejecutar).toHaveBeenCalledTimes(1);
@@ -234,25 +255,25 @@ describe("Consulta personalizada: datos a incluir (HU #15167)", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Básica" }));
     expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado"]);
     fireEvent.click(within(panel).getByRole("button", { name: "Completa" }));
-    expect(encabezados()).toEqual(COMPLETA);
+    expect(encabezados()).toEqual(TODOS);
     fireEvent.click(within(panel).getByLabelText("Quién consultó"));
-    expect(encabezados()).toEqual(COMPLETA.filter((c) => c !== "Quién consultó"));
+    expect(encabezados()).toEqual(TODOS.filter((c) => c !== "Quién consultó"));
   });
 });
 
 describe("Consulta personalizada: datos recordados (HU #15167)", () => {
   it("al volver a entrar conserva lo marcado", async () => {
     olvidarColumnasEnMemoria();
-    const primera = render(<ConsultaPersonalizada repo={repoDe()} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} />);
+    const primera = render(<ConsultaPersonalizada repo={repoDe()} catalogo={catalogo} empresas={empresas} guardadas={guardadasDe()} opciones={opcionesDe()} />);
     await screen.findByText("2 consultas");
     fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Placa" }));
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 7)" })).toBeInTheDocument();
     primera.unmount();
 
     montar();
     await screen.findByText("2 consultas");
-    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 6)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (5 de 7)" })).toBeInTheDocument();
     expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Desde"]);
   });
 });
@@ -326,6 +347,17 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
     expect(repo.ejecutar.mock.calls.at(-1)?.[0].filtros).toEqual({ periodo: "30dias", servicios: ["PLACA"], placas: "AAA123" });
   });
 
+  it("una consulta del sistema con orden «Por persona» muestra su chip y se puede quitar", async () => {
+    const porPersona: ConsultaGuardada = { ...SISTEMA, id: "sistema-persona", nombre: "Por persona", filtros: { periodo: "todo", orden: "usuario" } };
+    const guardadas = guardadasDe([porPersona, PROPIA]);
+    montar({ guardadas });
+    await screen.findByRole("table");
+    abrirConsulta("Sistema", /Por persona/);
+    expect(screen.getByText("Ordenadas por persona")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Ordenadas por persona" }));
+    expect(screen.queryByText("Ordenadas por persona")).not.toBeInTheDocument();
+  });
+
   it("volver a elegirla en el combo la recarga después de cambiar filtros", async () => {
     await preparar();
     abrirConsulta("Propia", /Mis placas/);
@@ -338,7 +370,9 @@ describe("Consulta personalizada: Mis consultas (HU #15168)", () => {
   it("Del sistema: se ofrece guardarla como propia, sin tocar la del sistema", async () => {
     const { guardadas } = await preparar();
     abrirConsulta("Sistema", /Fallidas/);
-    expect(screen.getByRole("button", { name: "Quitar filtro Resultado: Fallida" })).toBeInTheDocument();
+    // Un solo resultado se ve en el selector «Estado», no como chip.
+    expect(screen.getByRole("combobox", { name: "Estado" })).toHaveValue("Fallidas");
+    expect(screen.queryByRole("button", { name: "Quitar filtro Resultado: Fallida" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Guardar como propia" }));
     expect(dialogo()).toHaveAccessibleName("Guardar como propia");
     escribir("Mis fallidas");
@@ -477,7 +511,7 @@ describe("Consulta personalizada: columna Compañía según quién mira", () => 
     montar({ superAdmin: true });
     await screen.findByRole("table");
     expect(encabezados()).toContain("Compañía");
-    expect(screen.getByRole("button", { name: "Datos a incluir (8 de 8)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Datos a incluir (8 de 14)" })).toBeInTheDocument();
   });
 
   it("Cliente: una consulta guardada con «compania» se abre sin romperse", async () => {
@@ -495,7 +529,7 @@ describe("Consulta personalizada: columna Compañía según quién mira", () => 
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Consulta" }), { key: "Escape" });
     abrir("Solo compañía");
     await screen.findByRole("table");
-    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde"]);
+    expect(encabezados()).toEqual(["Fecha", "Servicio", "Resultado", "Quién consultó", "Placa", "Desde", "Motivo"]);
   });
 });
 
@@ -563,5 +597,143 @@ describe("Consulta personalizada: valor cobrado y total (solo quien ve dinero)",
     elegir("Consulta", "Con dinero");
     await screen.findByRole("table");
     expect(encabezados()).toEqual(["Placa"]);
+  });
+});
+
+describe("Consulta personalizada: datos y filtros nuevos por rol", () => {
+  beforeEach(() => {
+    olvidarColumnasEnMemoria();
+    hojas.length = 0;
+    descargas.length = 0;
+  });
+  const NUEVAS: FilaPersonalizada[] = [
+    { ...FILAS[0], motivo: "Consulta normal", ciclo: "Dic 2026", duracion: 1234, proveedor: "Verifik", costoProveedor: 900, margen: 600 },
+    { ...FILAS[1], motivo: "Tiempo agotado", ciclo: "Dic 2026", duracion: 850, proveedor: "Verifik", costoProveedor: 0, margen: 0 },
+  ];
+  const conNuevas = () => ({
+    ejecutar: vi.fn(async ({ campos, pagina, tamano }: SolicitudConsulta) => ({
+      total: NUEVAS.length,
+      pagina,
+      tamano,
+      totalCobrado: 1500,
+      totalCosto: 900,
+      totalMargen: 600,
+      filas: NUEVAS.slice((pagina - 1) * tamano, pagina * tamano).map((f) => ({ id: f.id, ...Object.fromEntries(campos.map((c) => [c, f[c]])) })),
+    })),
+  });
+  const pedidos = (repo: ReturnType<typeof conNuevas>) => repo.ejecutar.mock.calls[0][0].campos as string[];
+  const masFiltros = () => fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }));
+
+  it("usuario común: solo «Motivo»; ni se pide ni se ofrece lo demás", async () => {
+    const repo = conNuevas();
+    montar({ repo });
+    await screen.findByRole("table");
+    expect(pedidos(repo)).toContain("motivo");
+    for (const c of ["ciclo", "duracion", "proveedor", "costoProveedor", "margen"]) expect(pedidos(repo)).not.toContain(c);
+    masFiltros();
+    expect(screen.getByText("Origen")).toBeInTheDocument();
+    expect(screen.getByText("Motivo del fallo")).toBeInTheDocument();
+    expect(screen.queryByText("Quién consultó", { selector: "span" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Proveedor", { selector: "span" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("total-costo")).not.toBeInTheDocument();
+  });
+
+  it("administrador de compañía: suma «Ciclo» y el filtro «Quién consultó», sin lo del proveedor", async () => {
+    const repo = conNuevas();
+    montar({ repo, verDinero: true });
+    await screen.findByRole("table");
+    expect(pedidos(repo)).toEqual(expect.arrayContaining(["motivo", "ciclo"]));
+    for (const c of ["duracion", "proveedor", "costoProveedor", "margen"]) expect(pedidos(repo)).not.toContain(c);
+    masFiltros();
+    expect(screen.getByText("Quién consultó", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("Proveedor", { selector: "span" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("total-costo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("total-margen")).not.toBeInTheDocument();
+  });
+
+  it("Super Admin: ve todo, con la duración legible y los totales de costo y margen", async () => {
+    const repo = conNuevas();
+    montar({ repo, superAdmin: true });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Elegir columnas visibles" })).getByRole("button", { name: "Completa" }));
+    expect(encabezados()).toEqual(expect.arrayContaining(["Motivo", "Ciclo", "Duración", "Proveedor", "Costo del proveedor", "Margen"]));
+    const celdas = within(screen.getByRole("table")).getAllByRole("cell").map((c) => c.textContent);
+    expect(celdas).toContain("1,2 s");
+    expect(celdas).toContain("850 ms");
+    expect(within(screen.getByTestId("total-costo")).getByText(/900/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("total-margen")).getByText(/600/)).toBeInTheDocument();
+    masFiltros();
+    expect(screen.getByRole("button", { name: /Proveedor/ })).toBeInTheDocument();
+  });
+
+  it("los filtros elegidos viajan con los nombres del contrato, solo los que el rol ve", async () => {
+    const repo = repoDe();
+    montar({ repo, superAdmin: true });
+    await screen.findByRole("table");
+    masFiltros();
+    for (const [etiqueta, opcion] of [["Quién consultó", "Operador Demo"], ["Origen", "Portal web"], ["Motivo del fallo", "Tiempo agotado"], ["Proveedor", "Verifik"]]) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(etiqueta) }));
+      fireEvent.click(screen.getByRole("checkbox", { name: opcion }));
+      fireEvent.keyDown(document, { key: "Escape" });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await waitFor(() =>
+      expect(repo.ejecutar).toHaveBeenLastCalledWith(expect.objectContaining({ filtros: { periodo: "todo", usuarios: ["u1"], origenes: ["portal"], motivos: ["timeout"], proveedores: ["verifik"] } })),
+    );
+  });
+
+  it("una consulta guardada con filtros y campos que el rol no ve se abre sin pedirlos ni mostrarlos", async () => {
+    const vieja: ConsultaGuardada = { ...PROPIA, id: "p9", nombre: "Con todo", filtros: { periodo: "todo", usuarios: ["u1"], proveedores: ["verifik"], origenes: ["portal"] }, campos: ["placa", "margen", "duracion"] };
+    const repo = repoDe();
+    montar({ repo, guardadas: guardadasDe([vieja]) });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("radio", { name: "Propia" }));
+    elegir("Consulta", "Con todo");
+    await waitFor(() => expect(repo.ejecutar).toHaveBeenLastCalledWith(expect.objectContaining({ filtros: { periodo: "todo", origenes: ["portal"] } })));
+    expect(encabezados()).toEqual(["Placa"]);
+  });
+
+  it("una consulta guardada vieja, sin los filtros nuevos, se abre igual", async () => {
+    montar();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("radio", { name: "Propia" }));
+    elegir("Consulta", "Mis placas");
+    await screen.findByRole("table");
+    expect(encabezados()).toEqual(["Fecha", "Placa"]);
+  });
+
+  it("opciones que fallan o vienen vacías: el filtro queda en «Sin opciones» y la pantalla sigue", async () => {
+    montar({ opciones: { opciones: vi.fn(async () => Promise.reject(new Error("caído"))) } });
+    await screen.findByRole("table");
+    masFiltros();
+    expect(screen.getAllByText("Sin opciones")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Origen/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Buscar" })).toBeEnabled();
+  });
+
+  it("Super Admin: pide las opciones de la compañía elegida y vuelve a pedirlas si cambia", async () => {
+    const opciones = opcionesDe();
+    montar({ superAdmin: true, opciones });
+    await screen.findByRole("table");
+    expect(opciones.opciones).toHaveBeenLastCalledWith(undefined);
+    elegir("Empresa", "Empresa Demo");
+    await waitFor(() => expect(opciones.opciones).toHaveBeenLastCalledWith("t1"));
+  });
+
+  it("el Excel trae las columnas nuevas con sus encabezados", async () => {
+    montar({ repo: conNuevas(), superAdmin: true });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: /Datos a incluir/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Elegir columnas visibles" })).getByRole("button", { name: "Completa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    await waitFor(() => expect(hojas).toHaveLength(1));
+    const cab = hojas[0].columns.map((c) => c.header);
+    expect(cab).toEqual(expect.arrayContaining(["Motivo", "Ciclo", "Duración", "Proveedor", "Costo del proveedor", "Margen"]));
+    const fila = hojas[0].rows[0];
+    expect(fila[cab.indexOf("Duración")]).toBe("1,2 s");
+    expect(fila[cab.indexOf("Costo del proveedor")]).toBe(900);
+    expect(fila[cab.indexOf("Margen")]).toBe(600);
+    expect(fila[cab.indexOf("Motivo")]).toBe("Consulta normal");
   });
 });

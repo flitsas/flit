@@ -78,6 +78,10 @@ public static class Program
         builder.Services.AddScoped<IAvisosRecargaRepositorio, AvisosRecargaRepositorio>();
         builder.Services.AddScoped<AvisosRecargaHandler>();
         builder.Services.AddScoped<DestinatariosSugeridosHandler>();
+        builder.Services.AddScoped<IAvisosEnviadosRepositorio, AvisosEnviadosRepositorio>();
+        builder.Services.AddScoped<AvisosEnviadosHandler>();
+        builder.Services.AddScoped<ProgramacionesListaHandler>();
+        builder.Services.AddScoped<RecargasRecientesHandler>();
         builder.Services.AddScoped<IConsumosRepositorio, ConsumosRepositorio>();
         builder.Services.AddScoped<ConsultaServicioHandler>();
         builder.Services.AddScoped<HistorialHandler>();

@@ -19,7 +19,7 @@ export function nombreDeUsuario(f: FilaUsuario): string {
 }
 
 /**
- * «Por usuario» del Resumen: cuántas consultas hizo cada persona y cuánto gastó. Solo para quien ve dinero: si el
+ * «Consumo por persona» (pestaña Consumo del Inicio): cuántas consultas hizo cada persona y cuánto gastó. Solo para quien ve dinero: si el
  * servidor responde 403 la sección desaparece (no se avisa de un permiso que la persona nunca tuvo).
  */
 export function PorUsuario({ repo, rango }: { repo: Pick<ReportesRepositorio, "porUsuario">; rango: RangoReporte }) {
@@ -58,7 +58,7 @@ export function PorUsuario({ repo, rango }: { repo: Pick<ReportesRepositorio, "p
   return (
     <section aria-labelledby="titulo-por-usuario" className={PANEL}>
       <h2 id="titulo-por-usuario" className="text-base font-bold text-[color:var(--di-text-primary)]">
-        ¿Quién consulta más?
+        Consumo por persona
       </h2>
       <p className={AYUDA}>Consultas y gasto de cada persona o integración de tu compañía en el periodo.</p>
       <UiStateBoundary status={status} errorMessage="No se pudo cargar el consumo por usuario." onRetry={reintentar}>

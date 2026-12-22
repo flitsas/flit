@@ -23,13 +23,56 @@ public static class ConsultasDelSistema
     public const string Prefijo = "sistema-";
     public const string Tipo = "Sistema";
 
-    public static readonly IReadOnlyList<ConsultaDeLista> Todas =
+    /// <summary>A quién se le muestra y se le deja ejecutar cada consulta del sistema.</summary>
+    private enum Nivel
+    {
+        Todos,
+        AdminCompania,
+        SuperAdmin,
+    }
+
+    private static readonly (Nivel Nivel, ConsultaDeLista Consulta)[] Definidas =
     [
-        Crear("todas", "Todas las consultas", new FiltrosConsulta { Periodo = "todo" }, CamposConsulta.Todos),
-        Crear("fallidas", "Fallidas", new FiltrosConsulta { Periodo = "todo", Resultados = [nameof(ResultadoConsumo.Fallida)] }, CamposConsulta.Todos),
-        Crear("por-servicio", "Por servicio", new FiltrosConsulta { Periodo = "todo", Orden = "servicio" },
-            [CamposConsulta.Fecha, CamposConsulta.Servicio, CamposConsulta.Resultado]),
+        (Nivel.Todos, Crear("todas", "Todas las consultas", new FiltrosConsulta { Periodo = "todo" }, CamposConsulta.Todos)),
+        (Nivel.Todos, Crear("fallidas", "Fallidas", new FiltrosConsulta { Periodo = "todo", Resultados = [nameof(ResultadoConsumo.Fallida)] }, CamposConsulta.Todos)),
+        (Nivel.Todos, Crear("por-servicio", "Por servicio", new FiltrosConsulta { Periodo = "todo", Orden = "servicio" },
+            [CamposConsulta.Fecha, CamposConsulta.Servicio, CamposConsulta.Resultado])),
+        (Nivel.Todos, Crear("fallidas-por-motivo", "Fallidas por motivo",
+            new FiltrosConsulta { Periodo = "todo", Resultados = [nameof(ResultadoConsumo.Fallida)], Orden = "motivo" },
+            [CamposConsulta.Fecha, CamposConsulta.Servicio, CamposConsulta.Motivo, CamposConsulta.QuienConsulto, CamposConsulta.Placa])),
+        (Nivel.AdminCompania, Crear("por-persona", "Por persona", new FiltrosConsulta { Periodo = "todo", Orden = "usuario" },
+            [CamposConsulta.QuienConsulto, CamposConsulta.Fecha, CamposConsulta.Servicio, CamposConsulta.Resultado, CamposConsulta.Placa, CamposConsulta.ValorCobrado])),
+        (Nivel.AdminCompania, Crear("consumo-por-ciclo", "Consumo por ciclo", new FiltrosConsulta { Periodo = "todo", Orden = "ciclo" },
+            [CamposConsulta.Ciclo, CamposConsulta.Fecha, CamposConsulta.Servicio, CamposConsulta.Resultado, CamposConsulta.QuienConsulto, CamposConsulta.ValorCobrado])),
+        (Nivel.SuperAdmin, Crear("rendimiento-proveedores", "Rendimiento de proveedores", new FiltrosConsulta { Periodo = "todo", Orden = "proveedor" },
+            [CamposConsulta.Proveedor, CamposConsulta.Servicio, CamposConsulta.Resultado, CamposConsulta.Motivo, CamposConsulta.Duracion, CamposConsulta.Fecha])),
+        (Nivel.SuperAdmin, Crear("costo-y-margen", "Costo y margen",
+            new FiltrosConsulta { Periodo = "todo", Resultados = [nameof(ResultadoConsumo.Exitosa)], Orden = "servicio" },
+            [CamposConsulta.Servicio, CamposConsulta.ValorCobrado, CamposConsulta.CostoProveedor, CamposConsulta.Margen, CamposConsulta.Compania, CamposConsulta.Fecha])),
     ];
+
+    /// <summary>Todas las definidas, sin filtrar por rol. Para mostrar o ejecutar usa <see cref="Para"/>.</summary>
+    public static IReadOnlyList<ConsultaDeLista> Todas { get; } = [.. Definidas.Select(d => d.Consulta)];
+
+    /// <summary>Las que ve <paramref name="quien"/>, con las columnas que su rol puede ver. Las exclusivas de otro rol no salen.</summary>
+    public static IReadOnlyList<ConsultaDeLista> Para(Alcance quien)
+    {
+        ArgumentNullException.ThrowIfNull(quien);
+        return [.. Definidas.Where(d => Permitida(d.Nivel, quien)).Select(d => d.Consulta with
+        {
+            Campos = CamposConsulta.Visibles(d.Consulta.Campos, quien.EsSuperAdmin, quien.VeDinero),
+        })];
+    }
+
+    /// <summary>La del sistema con ese id si <paramref name="quien"/> puede verla y ejecutarla; si no, nulo.</summary>
+    public static ConsultaDeLista? Buscar(Alcance quien, string id) => Para(quien).FirstOrDefault(c => c.Id == id);
+
+    private static bool Permitida(Nivel nivel, Alcance quien) => nivel switch
+    {
+        Nivel.SuperAdmin => quien.EsSuperAdmin,
+        Nivel.AdminCompania => quien.VeDinero,
+        _ => true,
+    };
 
     private static ConsultaDeLista Crear(string clave, string nombre, FiltrosConsulta filtros, IReadOnlyList<string> campos) =>
         new(Prefijo + clave, nombre, Tipo, true, filtros, campos, null, null);
@@ -75,7 +118,7 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
         if (Dueno(quien) is not { } dueno)
             return SinAcceso<ListaDeConsultas>();
         var propias = await repo.ListarAsync(dueno.Tenant, dueno.Propietario, ct).ConfigureAwait(false);
-        return Ok(new ListaDeConsultas([.. ConsultasDelSistema.Todas, .. propias.Select(Vista)]));
+        return Ok(new ListaDeConsultas([.. ConsultasDelSistema.Para(quien), .. propias.Select(p => Vista(quien, p))]));
     }
 
     public async Task<ResultadoOperacion<ConsultaDeLista>> ObtenerAsync(Alcance quien, string id, CancellationToken ct)
@@ -83,9 +126,11 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
         ArgumentNullException.ThrowIfNull(quien);
         if (Dueno(quien) is not { } dueno)
             return SinAcceso<ConsultaDeLista>();
-        if (ConsultasDelSistema.Todas.FirstOrDefault(c => c.Id == id) is { } sistema)
+        if (ConsultasDelSistema.Buscar(quien, id) is { } sistema)
             return Ok(sistema);
-        return await BuscarAsync(dueno, id, ct).ConfigureAwait(false) is { } propia ? Ok(Vista(propia)) : NoExiste<ConsultaDeLista>();
+        if (EsDelSistema(id))
+            return NoExiste<ConsultaDeLista>();
+        return await BuscarAsync(dueno, id, ct).ConfigureAwait(false) is { } propia ? Ok(Vista(quien, propia)) : NoExiste<ConsultaDeLista>();
     }
 
     public async Task<ResultadoOperacion<ConsultaDeLista>> CrearAsync(Alcance quien, SolicitudGuardarConsulta solicitud, CancellationToken ct)
@@ -102,7 +147,7 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
 
         var consulta = ConsultaGuardada.Crear(dueno.Tenant, dueno.Propietario, datos.Nombre, datos.Filtros, datos.Campos, reloj.GetUtcNow());
         repo.Agregar(consulta);
-        return await repo.GuardarAsync(ct).ConfigureAwait(false) ? Ok(Vista(consulta)) : Repetido();
+        return await repo.GuardarAsync(ct).ConfigureAwait(false) ? Ok(Vista(quien, consulta)) : Repetido();
     }
 
     public async Task<ResultadoOperacion<ConsultaDeLista>> ActualizarAsync(Alcance quien, string id, SolicitudGuardarConsulta solicitud, CancellationToken ct)
@@ -122,7 +167,7 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
             return Repetido();
 
         consulta.Actualizar(datos.Nombre, datos.Filtros, datos.Campos, reloj.GetUtcNow());
-        return await repo.GuardarAsync(ct).ConfigureAwait(false) ? Ok(Vista(consulta)) : Repetido();
+        return await repo.GuardarAsync(ct).ConfigureAwait(false) ? Ok(Vista(quien, consulta)) : Repetido();
     }
 
     public async Task<ResultadoOperacion<bool>> BorrarAsync(Alcance quien, string id, CancellationToken ct)
@@ -182,16 +227,19 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
         if (errorCampos is not null)
             return Mal("campos", errorCampos);
 
-        // «Valor cobrado» no se guarda para quien no ve dinero: el envío programado se apoya en las columnas guardadas.
-        if (!quien.VeDinero)
+        // Lo que el rol no ve no se guarda: el envío programado se apoya en las columnas guardadas. «Valor cobrado» y «Ciclo» son de
+        // quien ve dinero; «Duración», «Proveedor», «Costo del proveedor» y «Margen», del Super Admin.
+        static bool SoloDinero(string c) => c is CamposConsulta.ValorCobrado or CamposConsulta.Ciclo or CamposConsulta.Margen;
+        static bool SoloSuper(string c) => c is CamposConsulta.Duracion or CamposConsulta.Proveedor or CamposConsulta.CostoProveedor or CamposConsulta.Margen;
+        if (!quien.VeDinero || !quien.EsSuperAdmin)
         {
-            campos = [.. campos.Where(c => c != CamposConsulta.ValorCobrado)];
+            campos = [.. campos.Where(c => (quien.VeDinero || !SoloDinero(c)) && (quien.EsSuperAdmin || !SoloSuper(c)))];
             if (campos.Count == 0)
                 return Mal("campos", ReglasConsulta.SinColumnas);
         }
 
         var filtros = s.Filtros ?? new FiltrosConsulta();
-        var (criterio, _, _, campo, error) = ReglasConsulta.Criterio(filtros, reloj.GetUtcNow());
+        var (criterio, _, _, campo, error) = ReglasConsulta.Criterio(filtros, reloj.GetUtcNow(), quien.VeDinero, quien.EsSuperAdmin);
         if (criterio is null)
             return Mal(campo, error!);
 
@@ -206,12 +254,18 @@ public sealed class MisConsultasHandler(IConsultasGuardadasRepositorio repo, Tim
             Servicios = criterio.Servicios.Count > 0 ? criterio.Servicios : null,
             Resultados = criterio.Resultados.Count > 0 ? [.. criterio.Resultados.Select(r => r.ToString())] : null,
             Placas = criterio.Placas.Count > 0 ? string.Join(' ', criterio.Placas) : null,
-            Orden = criterio.PorServicio ? "servicio" : null,
+            Orden = criterio.Orden != "fecha" ? criterio.Orden : null,
+            Usuarios = criterio.Usuarios is { Count: > 0 } u ? u : null,
+            Origenes = criterio.Origenes is { Count: > 0 } o ? o : null,
+            Motivos = criterio.Motivos is { Count: > 0 } m ? m : null,
+            Proveedores = criterio.Proveedores is { Count: > 0 } p ? [.. p.Select(x => x.ToString("D"))] : null,
         };
         return (new DatosValidos(nombre, JsonSerializer.Serialize(guardados, Json), JsonSerializer.Serialize(campos, Json)), null);
     }
 
-    private static ConsultaDeLista Vista(ConsultaGuardada c) => new(
+    // Las columnas guardadas se pasan por el rol de quien pide ahora (pudo cambiar o ser de otro rol): no se nombra lo que no puede ejecutar.
+    private static ConsultaDeLista Vista(Alcance quien, ConsultaGuardada c) => new(
         c.Id.ToString("D"), c.Nombre, TipoPropia, false, JsonSerializer.Deserialize<FiltrosConsulta>(c.Filtros, Json) ?? new FiltrosConsulta(),
-        JsonSerializer.Deserialize<List<string>>(c.Columnas, Json) ?? [], c.Creada, c.Actualizada);
+        CamposConsulta.Visibles(JsonSerializer.Deserialize<List<string>>(c.Columnas, Json) ?? [], quien.EsSuperAdmin, quien.VeDinero),
+        c.Creada, c.Actualizada);
 }

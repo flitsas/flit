@@ -1,7 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PorCompania } from "@/components/reportes/PorCompania";
 import { ReportesIruc } from "@/components/reportes/ReportesIruc";
+import { ApiError } from "@/lib/api";
 import { textoHace } from "@/lib/reportes/frescura";
+import { rangoDePeriodoResumen } from "@/lib/reportes/periodo";
 import { crearReportesDeMuestra } from "@/lib/reportes/muestra";
 import type { ReportesRepositorio } from "@/lib/reportes/repositorio";
 
@@ -12,6 +15,14 @@ vi.mock("@/lib/exportar/descarga", async (original) => ({
     descargas.push(nombre);
   },
 }));
+
+const elegir = (campo: string, opcion: string) => {
+  fireEvent.focus(screen.getByRole("combobox", { name: campo }));
+  fireEvent.click(screen.getByRole("combobox", { name: campo }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: opcion }));
+  const sigue = screen.queryByRole("option", { name: opcion });
+  if (sigue) fireEvent.click(sigue);
+};
 
 function ocultarPestana(oculta: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => oculta });
@@ -33,68 +44,98 @@ describe("textoHace (HU #14862)", () => {
   });
 });
 
+const SIN_CONSULTAS = { repo: { ejecutar: async () => ({ total: 0, pagina: 1, tamano: 10, filas: [] }) } };
+
 describe("ReportesIruc: alcance (HUs #14860 y #14861)", () => {
-  it("el Super Admin ve todas las compañías y el margen", async () => {
-    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
-    expect(await screen.findByText("Margen")).toBeInTheDocument();
+  it("el Super Admin ve todas las compañías y el margen en «Por compañía»", async () => {
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} consultas={SIN_CONSULTAS} />);
     fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
-    const barras = await screen.findByTestId("barras-compania");
-    expect(within(barras).getAllByRole("listitem")).toHaveLength(3);
+    const tabla = await screen.findByRole("table", { name: "Consumo por compañía" });
+    expect(within(tabla).getByRole("columnheader", { name: "Margen" })).toBeInTheDocument();
+    expect(within(tabla).getAllByRole("row")).toHaveLength(4);
   });
 
-  it("el cliente ve solo su compañía y no ve el margen", async () => {
-    render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="mi-compania" />);
-    await screen.findByText("Ingreso");
-    expect(screen.queryByRole("radio", { name: /Super Admin/ })).not.toBeInTheDocument();
+  it("el cliente no ve «Por compañía» ni el margen", async () => {
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="mi-compania" verDinero consultas={SIN_CONSULTAS} />);
+    expect(screen.queryByRole("tab", { name: "Por compañía" })).not.toBeInTheDocument();
     expect(screen.queryByText("Margen")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
-    const barras = await screen.findByTestId("barras-compania");
-    expect(within(barras).getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.queryByText("Compañía Demo 2")).not.toBeInTheDocument();
   });
 
   it("muestra cargando, vacío y error con reintento", async () => {
     const base = crearReportesDeMuestra(0);
     const resumen = vi.fn().mockRejectedValueOnce(new Error("x")).mockResolvedValueOnce({ companias: [], servicios: [] });
-    render(<ReportesIruc repo={{ ...base, resumen }} />);
+    render(<PorCompania repo={{ resumen }} />);
     expect(screen.getByTestId("ui-loading")).toBeInTheDocument();
     expect(await screen.findByText("No se pudo cargar el reporte.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
     expect(await screen.findByText("No hay consultas en los últimos 30 días")).toBeInTheDocument();
+    expect(base).toBeDefined();
   });
 });
 
-describe("ReportesIruc: periodo y recarga del resumen", () => {
-  it("dice «Últimos 30 días» en Resumen y Por compañía, y vuelve a pedir los datos al entrar", async () => {
+describe("Por compañía: periodo y Excel", () => {
+  it("dice «Últimos 30 días» y pide sin fechas (el servidor entrega esos 30 días)", async () => {
     const repo = crearReportesDeMuestra(0);
     const resumen = vi.spyOn(repo, "resumen");
-    render(<ReportesIruc repo={repo} />);
-    await screen.findByTestId("barras-servicio");
-    expect(screen.getByText("Últimos 30 días")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
-    await screen.findByTestId("barras-compania");
-    expect(screen.getByText("Últimos 30 días")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Resumen" }));
-    await screen.findByTestId("barras-servicio");
-    expect(resumen).toHaveBeenCalledTimes(3);
+    render(<PorCompania repo={repo} />);
+    await screen.findByRole("table");
+    expect(screen.getByTestId("estado-reporte")).toHaveTextContent("Últimos 30 días · 3 compañías");
+    expect(resumen.mock.calls[0][1]).toEqual({});
   });
 
   it("el nombre del Excel dice el periodo", async () => {
     descargas.length = 0;
-    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
-    await screen.findByTestId("barras-servicio");
+    render(<PorCompania repo={crearReportesDeMuestra(0)} />);
+    await screen.findByRole("table");
     fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
-    await screen.findByTestId("barras-compania");
+    expect(descargas[0]).toMatch(/^reporte-companias-ultimos-30-dias-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  });
+
+  it("otro periodo: pide el rango elegido y lo muestra; el Excel lo lleva en el nombre", async () => {
+    descargas.length = 0;
+    const repo = crearReportesDeMuestra(0);
+    const resumen = vi.spyOn(repo, "resumen");
+    render(<PorCompania repo={repo} />);
+    await screen.findByRole("table");
+    elegir("Periodo", "Mes pasado");
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await waitFor(() => expect(resumen).toHaveBeenCalledTimes(2));
+    expect(resumen.mock.calls[1][1]).toEqual(rangoDePeriodoResumen("mesPasado"));
+    await waitFor(() => expect(screen.getByTestId("estado-reporte")).toHaveTextContent(/^Mes pasado · Del \d{2}\/\d{2}\/\d{4} al \d{2}\/\d{2}\/\d{4}/));
     fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
-    expect(descargas[0]).toMatch(/^reporte-servicios-ultimos-30-dias-\d{4}-\d{2}-\d{2}\.xlsx$/);
-    expect(descargas[1]).toMatch(/^reporte-companias-ultimos-30-dias-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(descargas[0]).toMatch(/^reporte-companias-mes-pasado-/);
+  });
+
+  it("rango invertido o de más de 366 días: avisa y no busca", async () => {
+    const repo = crearReportesDeMuestra(0);
+    const resumen = vi.spyOn(repo, "resumen");
+    render(<PorCompania repo={repo} />);
+    await screen.findByRole("table");
+    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2025-01-01" } });
+    expect(screen.getByText("El rango no puede superar 366 días.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buscar" })).toBeDisabled();
+    expect(resumen).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 400 del servidor muestra su mensaje", async () => {
+    const resumen = vi.fn().mockRejectedValueOnce(new ApiError(400, "x", undefined, { rango: ["El rango máximo es de 366 días."] }));
+    render(<PorCompania repo={{ resumen }} />);
+    expect(await screen.findByText("El rango máximo es de 366 días.")).toBeInTheDocument();
+  });
+
+  it("busca por nombre de compañía", async () => {
+    render(<PorCompania repo={crearReportesDeMuestra(0)} />);
+    await screen.findByRole("table");
+    fireEvent.change(screen.getByLabelText("Buscar compañía"), { target: { value: "demo 2" } });
+    const tabla = screen.getByRole("table", { name: "Consumo por compañía" });
+    expect(within(tabla).getAllByRole("row")).toHaveLength(2);
+    expect(within(tabla).getByText("Compañía Demo 2")).toBeInTheDocument();
   });
 });
 
 describe("ReportesIruc: en vivo (HU #14862)", () => {
   async function abrirVivo(repo: ReportesRepositorio) {
-    render(<ReportesIruc repo={repo} intervaloVivoMs={10_000} />);
+    render(<ReportesIruc repo={repo} intervaloVivoMs={10_000} consultas={SIN_CONSULTAS} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

@@ -3,11 +3,11 @@
  * navegador recorriendo las páginas del servidor (no hay ruta de exportación masiva); nada se guarda en el servidor.
  */
 import { bogotaClock, buildXlsx, type XlsxCell } from "../exportar/xlsx";
-import { TEXTO_CAMPO, type Campo, type ConsultaPersonalizadaRepositorio, type FilaPersonalizada, type FiltrosApi } from "./consulta-personalizada";
+import { CAMPOS_EN_PESOS, TEXTO_CAMPO, formatearDuracion, type Campo, type ConsultaPersonalizadaRepositorio, type FilaPersonalizada, type FiltrosApi } from "./consulta-personalizada";
 
 const TAMANO_EXPORTE = 50;
 
-const ANCHO: Record<Campo, number> = { fecha: 18, servicio: 36, resultado: 12, quienConsulto: 26, placa: 12, desde: 18, valorCobrado: 16, compania: 30 };
+const ANCHO: Record<Campo, number> = { fecha: 18, servicio: 36, resultado: 12, quienConsulto: 26, placa: 12, desde: 18, valorCobrado: 16, compania: 30, motivo: 32, ciclo: 18, duracion: 12, proveedor: 22, costoProveedor: 20, margen: 16 };
 
 export async function todasLasFilas(repo: ConsultaPersonalizadaRepositorio, filtros: FiltrosApi, campos: readonly Campo[]): Promise<FilaPersonalizada[]> {
   // Por id: si entran consultas nuevas mientras se recorre, una fila puede correrse de página y llegar dos veces.
@@ -20,7 +20,12 @@ export async function todasLasFilas(repo: ConsultaPersonalizadaRepositorio, filt
 }
 
 export function excelDeConsulta(filas: readonly FilaPersonalizada[], campos: readonly Campo[]): Uint8Array<ArrayBuffer> {
-  const celda = (campo: Campo, f: FilaPersonalizada): XlsxCell => (campo === "fecha" ? bogotaClock(f.fecha ?? null) : campo === "valorCobrado" ? (f.valorCobrado ?? "") : (f[campo] ?? ""));
+  const celda = (campo: Campo, f: FilaPersonalizada): XlsxCell => {
+    if (campo === "fecha") return bogotaClock(f.fecha ?? null);
+    if (campo === "duracion") return f.duracion == null ? "" : formatearDuracion(f.duracion);
+    if (CAMPOS_EN_PESOS.includes(campo)) return (f[campo] as number | null | undefined) ?? "";
+    return (f[campo] as string | null | undefined) ?? "";
+  };
   return buildXlsx({
     name: "Consulta personalizada",
     columns: campos.map((c) => ({ header: TEXTO_CAMPO[c], width: ANCHO[c] })),

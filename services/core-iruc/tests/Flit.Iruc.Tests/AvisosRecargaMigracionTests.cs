@@ -109,8 +109,9 @@ public sealed class AvisosRecargaMigracionTests : BaseEfimera
             await ApoyoMigraciones.IrAAsync(db, Anterior, ct);
         var antes = await ApoyoMigraciones.EscalarAsync<string>(ConexionBase, DefinicionCupo, ct);
 
+        // Solo hasta la migración de esta HU: las posteriores (p. ej. emails_count de HU #15134) sí pueden tocar quota_alerts.
         await using (var db = NuevoContexto())
-            await ApoyoMigraciones.IrAAsync(db, null, ct);
+            await ApoyoMigraciones.IrAAsync(db, "20261218120300_HU15184_AvisosRecarga", ct);
         var despues = await ApoyoMigraciones.EscalarAsync<string>(ConexionBase, DefinicionCupo, ct);
 
         antes.Should().NotBeNullOrEmpty();

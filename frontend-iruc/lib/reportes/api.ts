@@ -11,7 +11,8 @@ interface FilaApi {
   consultas: number;
   exitosas: number;
   fallidas: number;
-  ingreso: number;
+  /** null para quien no ve dinero: es «sin dato», no cero. */
+  ingreso: number | null;
   costo: number | null;
   margen: number | null;
 }
@@ -28,19 +29,34 @@ function agrupar(filas: FilaApi[]): ResumenReporte {
   const porCompania = new Map<string, FilaCompania>();
   const porServicio = new Map<string, FilaServicio>();
   for (const f of filas) {
-    const c = porCompania.get(f.tenantId) ?? { id: f.tenantId, nombre: f.cliente, consultas: 0, exitosas: 0, fallidas: 0, ingreso: 0, margen: null };
+    const c = porCompania.get(f.tenantId) ?? {
+      id: f.tenantId,
+      nombre: f.cliente,
+      consultas: 0,
+      exitosas: 0,
+      fallidas: 0,
+      ingreso: 0,
+      margen: null,
+    };
     c.consultas += f.consultas;
     c.exitosas += f.exitosas;
     c.fallidas += f.fallidas;
-    c.ingreso += f.ingreso;
+    c.ingreso += f.ingreso ?? 0; // sin dato: no suma (la pantalla tampoco lo muestra sin permiso de dinero)
     if (f.margen !== null) c.margen = (c.margen ?? 0) + f.margen;
     porCompania.set(f.tenantId, c);
 
-    const s = porServicio.get(f.servicio) ?? { id: f.servicio, nombre: f.servicio, consultas: 0, exitosas: 0, fallidas: 0, ingreso: 0 };
+    const s = porServicio.get(f.servicio) ?? {
+      id: f.servicio,
+      nombre: f.servicio,
+      consultas: 0,
+      exitosas: 0,
+      fallidas: 0,
+      ingreso: 0,
+    };
     s.consultas += f.consultas;
     s.exitosas += f.exitosas;
     s.fallidas += f.fallidas;
-    s.ingreso += f.ingreso;
+    s.ingreso += f.ingreso ?? 0;
     porServicio.set(f.servicio, s);
   }
   return { companias: [...porCompania.values()], servicios: [...porServicio.values()] };

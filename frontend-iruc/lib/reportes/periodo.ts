@@ -3,7 +3,7 @@
  * Los días son YYYY-MM-DD en hora de Colombia; el servidor limita el rango a 366 días.
  */
 
-export const DIAS_MAXIMOS = 366;
+const DIAS_MAXIMOS = 366;
 
 export type PeriodoResumen = "30dias" | "7dias" | "90dias" | "esteMes" | "mesPasado" | "propio";
 
@@ -18,19 +18,36 @@ export const OPCIONES_PERIODO_RESUMEN: { value: PeriodoResumen; label: string }[
 
 /** El día se envía como instante en la zona de Colombia (UTC-5, sin horario de verano). */
 export const inicioDelDia = (dia: string): string => `${dia}T00:00:00-05:00`;
-export const finDelDia = (dia: string): string => `${dia}T23:59:59-05:00`;
+export const finDelDia = (dia: string): string => `${dia}T23:59:59.999-05:00`;
 
 const p2 = (n: number) => String(n).padStart(2, "0");
-const fmt = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const fmtUtc = (d: Date) => `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
 
-/** Rango de un atajo. «Personalizado» no calcula nada: lo escribe la persona. */
-export function rangoDePeriodoResumen(periodo: PeriodoResumen, hoy: Date = new Date()): { desde: string; hasta: string } {
-  const dia = (d: number) => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - d);
-  if (periodo === "7dias") return { desde: fmt(dia(6)), hasta: fmt(hoy) };
-  if (periodo === "30dias") return { desde: fmt(dia(29)), hasta: fmt(hoy) };
-  if (periodo === "90dias") return { desde: fmt(dia(89)), hasta: fmt(hoy) };
-  if (periodo === "esteMes") return { desde: fmt(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: fmt(hoy) };
-  if (periodo === "mesPasado") return { desde: fmt(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), hasta: fmt(new Date(hoy.getFullYear(), hoy.getMonth(), 0)) };
+/** Día de hoy (YYYY-MM-DD) en la zona de Colombia, no la del navegador. */
+export function hoyColombia(ahora: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(ahora);
+}
+
+/** Rango de un atajo, con «hoy» en hora de Colombia. «Personalizado» no calcula nada: lo escribe la persona. */
+export function rangoDePeriodoResumen(periodo: PeriodoResumen, ahora: Date = new Date()): { desde: string; hasta: string } {
+  const hoy = hoyColombia(ahora);
+  const [a, m, d] = hoy.split("-").map(Number);
+  // Aritmética en UTC sobre el día de Colombia: no depende de la zona del navegador.
+  const dia = (n: number) => fmtUtc(new Date(Date.UTC(a, m - 1, d - n)));
+  if (periodo === "7dias") return { desde: dia(6), hasta: hoy };
+  if (periodo === "30dias") return { desde: dia(29), hasta: hoy };
+  if (periodo === "90dias") return { desde: dia(89), hasta: hoy };
+  if (periodo === "esteMes") return { desde: fmtUtc(new Date(Date.UTC(a, m - 1, 1))), hasta: hoy };
+  if (periodo === "mesPasado")
+    return {
+      desde: fmtUtc(new Date(Date.UTC(a, m - 2, 1))),
+      hasta: fmtUtc(new Date(Date.UTC(a, m - 1, 0))),
+    };
   return { desde: "", hasta: "" };
 }
 

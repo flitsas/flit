@@ -596,6 +596,10 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("consumed");
 
+                    b.Property<int?>("Correos")
+                        .HasColumnType("integer")
+                        .HasColumnName("emails_count");
+
                     b.Property<DateTimeOffset>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -638,6 +642,9 @@ namespace Flit.Iruc.Api.Persistence.Migrations
 
                     b.HasIndex("Estado", "ProximoIntento")
                         .HasDatabaseName("ix_quota_alerts_status_next_attempt_at");
+
+                    b.HasIndex("TenantId", "CreadoEn")
+                        .HasDatabaseName("ix_quota_alerts_tenant_id_created_at");
 
                     b.HasIndex("HabilitacionId", "Ciclo", "Umbral")
                         .IsUnique()
@@ -788,9 +795,18 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("numeric(15,2)")
                         .HasColumnName("unit_cost");
 
+                    b.Property<int?>("DuracionMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_ms");
+
                     b.Property<Guid>("HabilitacionId")
                         .HasColumnType("uuid")
                         .HasColumnName("enablement_id");
+
+                    b.Property<string>("MotivoFallo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("failure_reason");
 
                     b.Property<string>("NombreUsuario")
                         .IsRequired()
@@ -858,6 +874,8 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                             t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado, cobro y el contenido cifrado de la consulta.");
 
                             t.HasCheckConstraint("ck_usage_records_charged", "charged_amount >= 0 AND unit_cost >= 0");
+
+                            t.HasCheckConstraint("ck_usage_records_duration", "duration_ms IS NULL OR duration_ms >= 0");
 
                             t.HasCheckConstraint("ck_usage_records_status", "status IN (1, 2)");
                         });
@@ -1166,6 +1184,12 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                     b.Property<TimeOnly>("Hora")
                         .HasColumnType("time without time zone")
                         .HasColumnName("hora");
+
+                    b.Property<bool>("IncluyeDinero")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("incluye_dinero");
 
                     b.Property<string[]>("Para")
                         .IsRequired()

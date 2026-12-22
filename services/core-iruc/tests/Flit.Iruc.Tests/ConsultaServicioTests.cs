@@ -276,7 +276,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
         await using (var rd = await q.ExecuteReaderAsync(Ct))
             while (await rd.ReadAsync(Ct))
                 columnas.Add(rd.GetString(0));
-        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "user_name", "origin", "status", "charged_amount", "unit_cost", "occurred_at", "content_encrypted", "placa"]); // placa (HU #15163): solo si el dato es una placa, normalizada y nunca en logs; content_encrypted: dato y respuesta cifrados; user_name: nombre de quien consulta, nunca el dato consultado.
+        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "user_name", "origin", "status", "charged_amount", "unit_cost", "occurred_at", "content_encrypted", "placa", "failure_reason", "duration_ms"]); // failure_reason y duration_ms (HU #15134): código cerrado del motivo (nunca el cuerpo del proveedor) y milisegundos de la llamada; placa (HU #15163): solo si el dato es una placa, normalizada y nunca en logs; content_encrypted: dato y respuesta cifrados; user_name: nombre de quien consulta, nunca el dato consultado.
 
         var tablas = new List<string>();
         await using (var q = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema = 'iruc' AND table_type = 'BASE TABLE'", conexion))

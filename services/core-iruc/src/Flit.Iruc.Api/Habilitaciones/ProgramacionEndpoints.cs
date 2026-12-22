@@ -19,6 +19,10 @@ internal static class ProgramacionEndpoints
         var grupo = app.MapGroup(HabilitacionesEndpoints.Prefijo).RequireAuthorization(PoliticaUsuarioIruc.Nombre);
         grupo.MapGet("/reportes/programacion/texto-sugerido", () => Results.Ok(new TextoSugeridoVista(TextoSugerido.Asunto, TextoSugerido.Cuerpo)))
             .WithName("TextoSugeridoEnvioIruc");
+        // Envíos programados de la compañía para el Inicio: cantidad de destinatarios, nunca sus correos.
+        grupo.MapGet("/reportes/programaciones", async (Guid? tenantId, HttpContext http, ProgramacionesListaHandler h, CancellationToken ct) =>
+            ConsultasEndpoints.ResultadoConMensaje(await h.ListarAsync(Alcance.De(http.User), tenantId, ct).ConfigureAwait(false)))
+            .WithName("ListarProgramacionesIruc");
         grupo.MapGet(Consulta + "/programacion", async (string id, HttpContext http, ProgramacionEnvioHandler h, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ObtenerAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
             .WithName("ObtenerProgramacionConsultaIruc");

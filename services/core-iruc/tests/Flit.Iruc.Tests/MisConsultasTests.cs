@@ -11,7 +11,7 @@ namespace Flit.Iruc.Tests;
 public sealed class MisConsultasTests : BaseConsulta
 {
     private static readonly string[] CamposBasicos = ["fecha", "servicio"];
-    private static readonly string[] NombresDelSistema = ["Todas las consultas", "Fallidas", "Por servicio"];
+    private static readonly string[] NombresDelSistema = ["Todas las consultas", "Fallidas", "Por servicio", "Fallidas por motivo"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -115,7 +115,7 @@ public sealed class MisConsultasTests : BaseConsulta
     }
 
     [Fact]
-    public async Task Sistema_SonTres_SoloLectura_YSeGuardanComoPropias()
+    public async Task Sistema_SonCuatroParaUnUsuarioComun_SoloLectura_YSeGuardanComoPropias()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
 
@@ -166,7 +166,26 @@ public sealed class MisConsultasTests : BaseConsulta
         editada.Valor.Filtros.Periodo.Should().Be("7dias");
         editada.Valor.Actualizada.Should().Be(Semilla.T0.AddMinutes(5));
         borrada.Estado.Should().Be(EstadoOperacion.Ok);
-        (await ListarAsync(Ana)).Valor!.Consultas.Should().HaveCount(3);
+        (await ListarAsync(Ana)).Valor!.Consultas.Should().HaveCount(NombresDelSistema.Length);
+    }
+
+    [Fact]
+    public async Task Propia_NoNombraColumnasQueElRolActualNoPuedeEjecutar()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var admin = new Alcance(false, Semilla.ClienteA, "ana") { EsAdminCompania = true };
+        var creada = await ConAsync(h => h.CrearAsync(admin, new SolicitudGuardarConsulta
+        {
+            Nombre = "Con dinero", Filtros = new FiltrosConsulta { Periodo = "30dias" }, Campos = ["fecha", "valorCobrado", "ciclo"],
+        }, Ct));
+
+        var comoAdmin = await ListarAsync(admin);
+        var comoComun = await ListarAsync(Ana);
+        var obtenida = await ConAsync(h => h.ObtenerAsync(Ana, creada.Valor!.Id, Ct));
+
+        comoAdmin.Valor!.Consultas.Single(c => c.Tipo == "Propia").Campos.Should().Equal("fecha", "valorCobrado", "ciclo");
+        comoComun.Valor!.Consultas.Single(c => c.Tipo == "Propia").Campos.Should().Equal("fecha");
+        obtenida.Valor!.Campos.Should().Equal("fecha");
     }
 
     [Fact]

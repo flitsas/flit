@@ -58,10 +58,16 @@ public sealed class ProgramacionConsulta
     /// <summary>La única compañía cuyos datos puede llevar el correo; nula solo con <see cref="AlcanceGlobal"/>.</summary>
     public Guid? AlcanceTenantId { get; private set; }
 
+    /// <summary>
+    /// Si quien la programó veía valores en dinero (fijado al guardar). Falso por defecto: una programación anterior o de quien no ve
+    /// dinero nunca manda «Valor cobrado» ni «Total cobrado».
+    /// </summary>
+    public bool IncluyeDinero { get; private set; }
+
     public static ProgramacionConsulta Crear(
         Guid tenantId, Guid consultaId, Periodicidad periodicidad, IEnumerable<int>? diasSemana, int? diaMes, TimeOnly hora,
         IEnumerable<string> para, IEnumerable<string>? cc, string asunto, string? cuerpo, DateTimeOffset? proximaEjecucion,
-        bool alcanceGlobal = false, Guid? alcanceTenantId = null)
+        bool alcanceGlobal = false, Guid? alcanceTenantId = null, bool incluyeDinero = false)
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("La compañía es obligatoria.", nameof(tenantId));
@@ -96,7 +102,7 @@ public sealed class ProgramacionConsulta
             Id = Guid.CreateVersion7(), TenantId = tenantId, ConsultaId = consultaId, Periodicidad = periodicidad, DiasSemana = dias,
             DiaMes = diaMes, Hora = hora, Para = destinatarios, Cc = copia, Asunto = asunto.Trim(),
             Cuerpo = string.IsNullOrWhiteSpace(cuerpo) ? null : cuerpo.Trim(), Activa = true, ProximaEjecucion = proximaEjecucion,
-            AlcanceGlobal = alcanceGlobal, AlcanceTenantId = alcanceGlobal ? null : alcanceTenantId ?? tenantId,
+            AlcanceGlobal = alcanceGlobal, AlcanceTenantId = alcanceGlobal ? null : alcanceTenantId ?? tenantId, IncluyeDinero = incluyeDinero,
         };
     }
 
@@ -117,6 +123,7 @@ public sealed class ProgramacionConsulta
         ProximaEjecucion = nueva.ProximaEjecucion;
         AlcanceGlobal = nueva.AlcanceGlobal;
         AlcanceTenantId = nueva.AlcanceTenantId;
+        IncluyeDinero = nueva.IncluyeDinero;
         Activa = true;
     }
 

@@ -9,6 +9,7 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
+import { ApiError } from "@/lib/api";
 import { ToastProvider, useToast } from "../Toast";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
 import { sufijoFecha } from "@/lib/exportar/csv";
@@ -31,7 +32,16 @@ const PANEL = "flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-b
 const AYUDA = "text-sm text-[color:var(--di-text-secondary)]";
 const TITULO = "text-base font-bold text-[color:var(--di-text-primary)]";
 
-const TONO_ESTADO: Record<string, StatusTone> = { Activo: "success", Pausado: "warning", Vencido: "danger", Agotado: "danger" };
+/** Mensaje cuando el servidor responde 403: el rol no puede ver el cupo de la compañía. */
+export const MENSAJE_SIN_PERMISO_CUPO = "Tu rol no puede ver el cupo de la compañía.";
+const esProhibido = (e: unknown) => e instanceof ApiError && e.status === 403;
+
+const TONO_ESTADO: Record<string, StatusTone> = {
+  Activo: "success",
+  Pausado: "warning",
+  Vencido: "danger",
+  Agotado: "danger",
+};
 
 /** «Vence el 31/01/2027 (en 12 días)»; con 15 días o menos se pinta de alerta. */
 function vencimiento(s: CupoServicio): { texto: string; alerta: boolean } | null {
@@ -41,7 +51,10 @@ function vencimiento(s: CupoServicio): { texto: string; alerta: boolean } | null
   if (dias == null) return { texto: fecha, alerta: false };
   if (dias < 0) return { texto: `${fecha} (vencido)`, alerta: true };
   if (dias === 0) return { texto: `${fecha} (vence hoy)`, alerta: true };
-  return { texto: `${fecha} (en ${formatearNumero(dias)} ${dias === 1 ? "día" : "días"})`, alerta: dias <= DIAS_ALERTA_VENCIMIENTO };
+  return {
+    texto: `${fecha} (en ${formatearNumero(dias)} ${dias === 1 ? "día" : "días"})`,
+    alerta: dias <= DIAS_ALERTA_VENCIMIENTO,
+  };
 }
 
 function Tarjeta({ s }: { s: CupoServicio }) {
@@ -97,7 +110,11 @@ export function MiCupo(props: MiCupoProps) {
 }
 
 function Pantalla({ repo = miCupoPorDefecto }: MiCupoProps) {
-  const [datos, setDatos] = useState<{ intento: number; cupo: MiCupoDatos | null } | null>(null);
+  const [datos, setDatos] = useState<{
+    intento: number;
+    cupo: MiCupoDatos | null;
+    prohibido?: boolean;
+  } | null>(null);
   const [intento, setIntento] = useState(0);
 
   useEffect(() => {
@@ -105,7 +122,7 @@ function Pantalla({ repo = miCupoPorDefecto }: MiCupoProps) {
     repo
       .cupo()
       .then((cupo) => vigente && setDatos({ intento, cupo }))
-      .catch(() => vigente && setDatos({ intento, cupo: null }));
+      .catch((e: unknown) => vigente && setDatos({ intento, cupo: null, prohibido: esProhibido(e) }));
     return () => {
       vigente = false;
     };
@@ -118,12 +135,14 @@ function Pantalla({ repo = miCupoPorDefecto }: MiCupoProps) {
   return (
     <section aria-label="Mi cupo" className="flex flex-col gap-4">
       <p className={AYUDA}>Lo que tienes disponible en cada servicio y lo que has recargado.</p>
-      <UiStateBoundary status={status} errorMessage="No se pudo cargar tu cupo." onRetry={reintentar}>
+      <UiStateBoundary status={status} errorMessage={actual?.prohibido ? MENSAJE_SIN_PERMISO_CUPO : "No se pudo cargar tu cupo."} onRetry={actual?.prohibido ? undefined : reintentar}>
         {actual?.cupo && actual.cupo.servicios.length === 0 ? (
           <EstadoVacio titulo="Aún no tienes servicios habilitados" mensaje="Cuando FLIT habilite un servicio para tu compañía, aquí verás su saldo, precio y vencimiento." />
         ) : (
           <ul aria-label="Cupo por servicio" className="grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
-            {actual?.cupo?.servicios.map((s) => <Tarjeta key={s.habilitacionId} s={s} />)}
+            {actual?.cupo?.servicios.map((s) => (
+              <Tarjeta key={s.habilitacionId} s={s} />
+            ))}
           </ul>
         )}
       </UiStateBoundary>
@@ -139,7 +158,11 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
   const { page, pageSize } = pg;
   const [borrador, setBorrador] = useState({ desde: "", hasta: "" });
   const [aplicado, setAplicado] = useState({ desde: "", hasta: "" });
-  const [datos, setDatos] = useState<{ clave: string; pagina: PaginaRecargas | null } | null>(null);
+  const [datos, setDatos] = useState<{
+    clave: string;
+    pagina: PaginaRecargas | null;
+    prohibido?: boolean;
+  } | null>(null);
   const [intento, setIntento] = useState(0);
   const [exportando, setExportando] = useState(false);
   const clave = `${aplicado.desde}|${aplicado.hasta}|${page}|${pageSize}|${intento}`;
@@ -150,7 +173,7 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
     repo
       .recargas({ ...aplicado, pagina: page, tamano: pageSize })
       .then((pagina) => vigente && setDatos({ clave, pagina }))
-      .catch(() => vigente && setDatos({ clave, pagina: null }));
+      .catch((e: unknown) => vigente && setDatos({ clave, pagina: null, prohibido: esProhibido(e) }));
     return () => {
       vigente = false;
     };
@@ -206,7 +229,11 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
   const pesos = (v?: number | null) => (v == null ? "—" : formatearPesos(v));
   const columnas: DataTableColumn<Recarga>[] = [
     { key: "fecha", header: "Fecha", render: (r) => formatearFechaHora(r.fecha) },
-    { key: "servicio", header: "Servicio", render: (r) => <span className="font-semibold">{r.servicioNombre}</span> },
+    {
+      key: "servicio",
+      header: "Servicio",
+      render: (r) => <span className="font-semibold">{r.servicioNombre}</span>,
+    },
     { key: "cupos", header: "Consultas", render: (r) => formatearNumero(r.cupos) },
     { key: "valor", header: "Valor pagado", render: (r) => pesos(r.valorPagado) },
     { key: "precio", header: "Precio por consulta", render: (r) => pesos(r.precioUnitario) },
@@ -238,13 +265,27 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
             <label htmlFor={`${base}-desde`} className={WIZARD_LABEL}>
               Desde
             </label>
-            <input id={`${base}-desde`} type="date" className={WIZARD_INPUT} value={borrador.desde} max={borrador.hasta || undefined} onChange={(e) => setBorrador((b) => ({ ...b, desde: e.target.value }))} />
+            <input
+              id={`${base}-desde`}
+              type="date"
+              className={WIZARD_INPUT}
+              value={borrador.desde}
+              max={borrador.hasta || undefined}
+              onChange={(e) => setBorrador((b) => ({ ...b, desde: e.target.value }))}
+            />
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor={`${base}-hasta`} className={WIZARD_LABEL}>
               Hasta
             </label>
-            <input id={`${base}-hasta`} type="date" className={WIZARD_INPUT} value={borrador.hasta} min={borrador.desde || undefined} onChange={(e) => setBorrador((b) => ({ ...b, hasta: e.target.value }))} />
+            <input
+              id={`${base}-hasta`}
+              type="date"
+              className={WIZARD_INPUT}
+              value={borrador.hasta}
+              min={borrador.desde || undefined}
+              onChange={(e) => setBorrador((b) => ({ ...b, hasta: e.target.value }))}
+            />
           </div>
         </div>
         {rangoInvalido ? <InlineAlert tone="error">La fecha inicial no puede ser posterior a la final.</InlineAlert> : null}
@@ -261,7 +302,7 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
       <p role="status" className={AYUDA}>
         {pagina ? `${formatearNumero(pagina.total)} ${pagina.total === 1 ? "recarga" : "recargas"}` : ""}
       </p>
-      <UiStateBoundary status={status} errorMessage="No se pudieron cargar las recargas." onRetry={reintentar}>
+      <UiStateBoundary status={status} errorMessage={actual?.prohibido ? MENSAJE_SIN_PERMISO_CUPO : "No se pudieron cargar las recargas."} onRetry={actual?.prohibido ? undefined : reintentar}>
         {sinRecargas ? (
           <EstadoVacio titulo="No hay recargas para mostrar" mensaje="Ninguna recarga coincide con las fechas elegidas." />
         ) : (
@@ -270,7 +311,13 @@ function Recargas({ repo }: { repo: MiCupoRepositorio }) {
             columns={columnas}
             rows={pagina?.filas ?? []}
             getRowKey={(r) => r.id}
-            pagination={{ page, pageSize, totalCount: pagina?.total ?? 0, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
+            pagination={{
+              page,
+              pageSize,
+              totalCount: pagina?.total ?? 0,
+              onPageChange: pg.setPage,
+              onPageSizeChange: pg.setPageSize,
+            }}
           />
         )}
       </UiStateBoundary>

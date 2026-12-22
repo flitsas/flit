@@ -153,7 +153,7 @@ public sealed class AvisosHandler(IAvisosRepositorio repositorio, IEmisorAvisos 
                 var correos = await ArmarAsync(aviso, ct).ConfigureAwait(false);
                 foreach (var correo in correos)
                     emisor.Enviar(correo);
-                aviso.MarcarEnviado(ahora);
+                aviso.MarcarEnviado(ahora, correos.Count);
                 enviados++;
             }
 #pragma warning disable CA1031 // Cualquier fallo del envío deja el aviso pendiente; nunca tumba el ciclo ni la consulta.

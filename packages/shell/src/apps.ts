@@ -31,6 +31,7 @@ const TAGLINES: Record<string, string> = {
   tramites: "Matrículas, traspasos y trámites vehiculares",
   comparendos: "Los comparendos de tu flota, a tiempo",
   diagnostico: "Estado legal y documental de tus vehículos",
+  iruc: "Consultas de vehículos, cupo y reportes de tu compañía",
   impuestos: "Liquidación del impuesto vehicular de tus placas",
   flotas: "Vehículos, vencimientos y activos de tu flota",
 };

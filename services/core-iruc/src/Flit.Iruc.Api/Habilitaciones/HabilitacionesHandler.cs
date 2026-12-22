@@ -29,7 +29,8 @@ public sealed class CambiarEstadoSolicitud
 public sealed record HabilitacionVista(
     Guid Id, Guid TenantId, string Cliente, string Servicio, string ServicioNombre, decimal Precio, string Moneda, long CupoTotal,
     long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado,
-    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta, ContratoVista Contrato);
+    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta, ContratoVista Contrato, int? DiasParaVencer = null,
+    decimal? Saldo = null, int? AlcanzaDias = null);
 
 public sealed record RecargaVista(
     Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado,
@@ -166,6 +167,21 @@ public sealed class HabilitacionesHandler(
     /// Habilitaciones con su estado calculado. Con <paramref name="soloConsultables"/> (lo que ve el cliente): solo las activas y
     /// dentro del periodo; las pausadas y vencidas no aparecen. Un cupo agotado sí aparece (deshabilitado, con su aviso).
     /// </summary>
+    /// <summary>Días del ritmo de consumo con el que se calcula cuánto alcanza el saldo.</summary>
+    public const int DiasDeRitmo = 28;
+
+    /// <summary>Tope de «alcanza N días»: más allá de esto el dato no dice nada.</summary>
+    public const int TopeAlcanzaDias = 9999;
+
+    /// <summary>Días que alcanza el saldo al ritmo diario (gasto de los últimos 28 días / 28), hacia abajo; nulo si no hubo gasto.</summary>
+    internal static int? AlcanzaDias(decimal saldo, decimal gastoDelPeriodo)
+    {
+        if (gastoDelPeriodo <= 0)
+            return null;
+        var dias = decimal.Floor(saldo * DiasDeRitmo / gastoDelPeriodo);
+        return (int)Math.Clamp(dias, 0m, TopeAlcanzaDias);
+    }
+
     public async Task<IReadOnlyList<HabilitacionVista>> ListarAsync(Guid? tenantId, bool soloConsultables, int pagina, int tamano, CancellationToken ct)
     {
         var lista = await habilitaciones.ListarAsync(tenantId, pagina, tamano, ct).ConfigureAwait(false);
@@ -191,7 +207,17 @@ public sealed class HabilitacionesHandler(
             vistas.Add(Vista(h, s, estado, hoy));
         }
 
-        return vistas;
+        if (soloConsultables || vistas.Count == 0)
+            return vistas;
+
+        // Solo en la lista administrativa (el cliente no recibe saldo ni ritmo): saldo en pesos y días que alcanza al ritmo de los
+        // últimos 28 días de CADA habilitación, con una sola consulta de gasto para toda la página.
+        var gastos = await habilitaciones.GastoDeHabilitacionesAsync([.. vistas.Select(v => v.Id)], reloj.GetUtcNow().AddDays(-DiasDeRitmo), ct).ConfigureAwait(false);
+        return [.. vistas.Select(v =>
+        {
+            var saldo = v.Restante * v.Precio;
+            return v with { Saldo = saldo, AlcanzaDias = AlcanzaDias(saldo, gastos.GetValueOrDefault(v.Id)) };
+        })];
     }
 
     private async Task<ResultadoOperacion<HabilitacionVista>> ListarUnaAsync(Habilitacion h, CancellationToken ct)
@@ -235,6 +261,6 @@ public sealed class HabilitacionesHandler(
             h.PeriodoInicio, h.PeriodoFin, estado is not null && estado.Total >= h.CupoTotal,
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Etiqueta is { Length: > 0 } campo ? campo : "Dato a consultar",
             s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre ?? "dato",
-            s.Mapeo.Select(m => m.CampoIruc).ToList(), ContratoVista.De(s));
+            s.Mapeo.Select(m => m.CampoIruc).ToList(), ContratoVista.De(s), MiCupoHandler.DiasParaVencer(h.PeriodoFin, DateOnly.FromDateTime(reloj.GetUtcNow().ToOffset(ReglasConsulta.ZonaColombia).DateTime)));
     }
 }
