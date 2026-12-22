@@ -1,6 +1,7 @@
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Modulos.Pilares;
+using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,7 @@ internal static class MonitoresEndpoints
     public static void Map(RouteGroupBuilder api) =>
         api.MapGet("/flota/monitores", MonitoresAsync).RequirePermiso(Permisos.FlotaVer).WithName("MonitoresFlota");
 
-    public sealed record Distribucion(int Vencidos, int Hasta7, int Hasta30, int Hasta60, int Mas60, int SinFecha);
+    public sealed record Distribucion(int Vencidos, int Hasta7, int Hasta30, int Hasta60, int Mas60, int SinFecha, int NoAplicaAun = 0);
 
     public sealed record PorMes(string Mes, int Vencen);
 
@@ -81,6 +82,33 @@ internal static class MonitoresEndpoints
         return new MonitorDocumento(Distribuir(fechas, hoy), Meses(fechas, hoy), proximas);
     }
 
+    private static MonitorDocumento DocumentoRtm(IReadOnlyList<(string Placa, DateOnly? Vence, DatosTecnicosRunt? Tec)> filas, DateOnly hoy)
+    {
+        int venc = 0, h7 = 0, h30 = 0, h60 = 0, mas = 0, sin = 0, noAplica = 0;
+        foreach (var (_, f, tec) in filas)
+        {
+            if (f is not { } fecha)
+            {
+                var est = Vencimientos.EstadoRtm(null, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+                if (est.Clave == ClaveVencimiento.NoAplicaAun) noAplica++;
+                else sin++;
+                continue;
+            }
+
+            var d = fecha.DayNumber - hoy.DayNumber;
+            if (d < 0) venc++;
+            else if (d <= 7) h7++;
+            else if (d <= 30) h30++;
+            else if (d <= 60) h60++;
+            else mas++;
+        }
+
+        var fechas = filas.Select(f => f.Vence).ToList();
+        var proximas = filas.Where(f => f.Vence is not null).OrderBy(f => f.Vence).Take(PlacasPorMonitor)
+            .Select(f => new PlacaVence(f.Placa, f.Vence!.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), f.Vence.Value.DayNumber - hoy.DayNumber)).ToList();
+        return new MonitorDocumento(new Distribucion(venc, h7, h30, h60, mas, sin, noAplica), Meses(fechas, hoy), proximas);
+    }
+
     private static async Task<IResult> MonitoresAsync(FlotasDb db, ServicioPilares pilares, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
     {
         var hoy = FlotaEndpoints.Hoy(reloj);
@@ -92,10 +120,16 @@ internal static class MonitoresEndpoints
         if (truncada)
             vehiculos.RemoveAt(vehiculos.Count - 1);
 
+        var tecnicos = await FlotaEndpoints.CargarTecnicosRuntAsync(db, vehiculos.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false);
         var soat = Documento(vehiculos.Select(v => (v.Placa, v.SoatVence)).ToList(), hoy);
-        var rtm = Documento(vehiculos.Select(v => (v.Placa, v.RtmVence)).ToList(), hoy);
-        var sinAmbos = vehiculos.Count(v => v.SoatVence is null && v.RtmVence is null);
-        var alDia = vehiculos.Count(v => v.SoatVence >= hoy && v.RtmVence >= hoy);
+        var rtm = DocumentoRtm(vehiculos.Select(v => (v.Placa, v.RtmVence, tecnicos.GetValueOrDefault(v.Placa))).ToList(), hoy);
+        var sinAmbos = vehiculos.Count(v => v.SoatVence is null && v.RtmVence is null && Vencimientos.EstadoRtm(null, hoy, tecnicos.GetValueOrDefault(v.Placa)?.FechaMatricula, tecnicos.GetValueOrDefault(v.Placa)?.TipoServicio, tecnicos.GetValueOrDefault(v.Placa)?.ClaseVehiculo).Clave != ClaveVencimiento.NoAplicaAun);
+        var alDia = vehiculos.Count(v =>
+        {
+            var tec = tecnicos.GetValueOrDefault(v.Placa);
+            var rtmOk = v.RtmVence >= hoy || Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo).Clave == ClaveVencimiento.NoAplicaAun;
+            return v.SoatVence >= hoy && rtmOk;
+        });
         var sinConciliar = vehiculos.Count(v => v.DocumentosResultado == "otro_propietario" || v.EstadoActivo == EstadosActivo.PorAclarar);
         var valorActivos = vehiculos.Sum(v => v.ValorActivo ?? 0m);
 

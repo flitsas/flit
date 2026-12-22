@@ -40,17 +40,25 @@ internal static class ActivosEndpoints
         await db.Vehiculos.FirstOrDefaultAsync(v => v.Placa == placa, ct).ConfigureAwait(false)
         ?? throw new ReglaException("NO_EN_FLOTA", $"{placa} no está en la flota de la empresa.", StatusCodes.Status404NotFound);
 
-    private static async Task<IResult> ResumenAsync(FlotasDb db, CalculadoraRiesgo riesgo, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> ResumenAsync(FlotasDb db, CalculadoraRiesgo riesgo, TimeProvider reloj, string? grupo, CancellationToken ct)
     {
         var hoy = FlotaEndpoints.Hoy(reloj);
-        var todos = await riesgo.TodosAsync(hoy, null, ct).ConfigureAwait(false);
+        var universo = await riesgo.TodosAsync(hoy, null, ct).ConfigureAwait(false);
+        var propiosCount = universo.Count(a => a.EsPropio);
+        var administradosCount = universo.Count - propiosCount;
+        var todos = string.Equals(grupo, "propios", StringComparison.OrdinalIgnoreCase)
+            ? universo.Where(a => a.EsPropio).ToList()
+            : string.Equals(grupo, "administrados", StringComparison.OrdinalIgnoreCase)
+                ? universo.Where(a => !a.EsPropio).ToList()
+                : universo;
+        var placasGrupo = todos.Select(a => a.Placa).ToHashSet(StringComparer.Ordinal);
         var desde = hoy.AddDays(-365);
         var sinAnio = await db.Siniestros.AsNoTracking().Where(s => s.Ocurrido >= desde)
-            .Select(s => new { s.CostoDirecto, s.CostoIndirecto, s.Indemnizado }).ToListAsync(ct).ConfigureAwait(false);
+            .Select(s => new { s.Placa, s.CostoDirecto, s.CostoIndirecto, s.Indemnizado }).ToListAsync(ct).ConfigureAwait(false);
         var mantAnio = await db.Mantenimientos.AsNoTracking().Where(m => m.Fecha >= desde)
-            .Select(m => m.Costo ?? 0m).ToListAsync(ct).ConfigureAwait(false);
-        var siniestrosNeto = sinAnio.Sum(s => Math.Max(0m, (s.CostoDirecto ?? 0m) + (s.CostoIndirecto ?? 0m) - (s.Indemnizado ?? 0m)));
-        var mantenimiento = mantAnio.Sum();
+            .Select(m => new { m.Placa, Costo = m.Costo ?? 0m }).ToListAsync(ct).ConfigureAwait(false);
+        var siniestrosNeto = sinAnio.Where(s => placasGrupo.Contains(s.Placa)).Sum(s => Math.Max(0m, (s.CostoDirecto ?? 0m) + (s.CostoIndirecto ?? 0m) - (s.Indemnizado ?? 0m)));
+        var mantenimiento = mantAnio.Where(m => placasGrupo.Contains(m.Placa)).Sum(m => m.Costo);
         var motivos = todos.SelectMany(a => a.Motivos)
             .GroupBy(m => m.Clave)
             .Select(g => new { clave = g.Key, texto = g.First().Texto, nivel = g.First().Nivel, vehiculos = g.Count() })
@@ -60,6 +68,8 @@ internal static class ActivosEndpoints
         return Results.Ok(new
         {
             total = todos.Count,
+            propios = propiosCount,
+            administrados = administradosCount,
             alto = todos.Count(a => a.Nivel == Nivel.Alto),
             medio = todos.Count(a => a.Nivel == Nivel.Medio),
             bajo = todos.Count(a => a.Nivel == Nivel.Bajo),
@@ -71,10 +81,14 @@ internal static class ActivosEndpoints
     }
 
     private static async Task<IResult> ListarAsync(
-        FlotasDb db, CalculadoraRiesgo riesgo, TimeProvider reloj, string? q, string? nivel, string? estado, string? motivo, int? pagina, int? tamano, CancellationToken ct)
+        FlotasDb db, CalculadoraRiesgo riesgo, TimeProvider reloj, string? q, string? nivel, string? estado, string? motivo, string? grupo, int? pagina, int? tamano, CancellationToken ct)
     {
         var hoy = FlotaEndpoints.Hoy(reloj);
         IEnumerable<ActivoConRiesgo> filas = await riesgo.TodosAsync(hoy, null, ct).ConfigureAwait(false);
+        if (string.Equals(grupo, "propios", StringComparison.OrdinalIgnoreCase))
+            filas = filas.Where(a => a.EsPropio);
+        else if (string.Equals(grupo, "administrados", StringComparison.OrdinalIgnoreCase))
+            filas = filas.Where(a => !a.EsPropio);
         if (Placas.Normalizar(q ?? string.Empty) is { Length: > 0 } buscada)
             filas = filas.Where(a => a.Placa.Contains(buscada, StringComparison.Ordinal));
         if (!string.IsNullOrEmpty(nivel))
@@ -113,6 +127,7 @@ internal static class ActivosEndpoints
             filas = paginaFilas.Select(a => new
             {
                 a.Id, a.Placa, a.Marca, a.Linea, a.Estado,
+                esActivoPropio = a.EsPropio,
                 nivel = RiesgoActivo.Codigo(a.Nivel),
                 motivos = a.Motivos,
                 costo12m = sinPorPlaca.GetValueOrDefault(a.Placa) + mantPorPlaca.GetValueOrDefault(a.Placa),
@@ -219,14 +234,19 @@ internal static class ActivosEndpoints
             pilaresPlaca = mapa.GetValueOrDefault(p);
         }
 
+        var tec = (await FlotaEndpoints.CargarTecnicosRuntAsync(db, [p], ct).ConfigureAwait(false)).GetValueOrDefault(p);
+        var rtmEst = Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+        var rtmAplicaDesde = Vencimientos.RtmAplicaDesde(tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+
         return Results.Ok(new
         {
             v.Id, v.Placa, v.Marca, v.Linea, v.Vin, v.Entregado, valor = v.ValorActivo,
             estado = new { clave = v.EstadoActivo, nota = v.EstadoNota, desde = v.EstadoDesde, en = v.EstadoAt },
             otroPropietario = v.DocumentosResultado == "otro_propietario",
             soatVence = v.SoatVence, rtmVence = v.RtmVence,
+            rtmAplicaDesde,
             soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
-            rtm = Vencimientos.Estado(v.RtmVence, hoy) is var r ? new { clave = r.Codigo, dias = r.Dias } : null,
+            rtm = new { clave = rtmEst.Codigo, dias = rtmEst.Dias },
             riesgo = new { nivel = RiesgoActivo.Codigo(calculado.Nivel), motivos = calculado.Motivos },
             kilometraje = lecturas.Count > 0 ? lecturas[0].Kilometraje : (int?)null,
             kmMes,

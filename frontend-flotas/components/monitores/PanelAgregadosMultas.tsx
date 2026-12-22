@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@flit/ui/Button";
+import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { Modal } from "@flit/ui/Modal";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
@@ -13,7 +14,7 @@ import {
 
 /** Top 12 Secretarías de Tránsito + modal de detalle por placa con modalidad, saldo $0 y consulta PII en vivo (Oleada 3). */
 export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaDetalle: string | null; onCerrarDetalle: () => void }) {
-  const [secretarias, setSecretarias] = useState<SecretariaAgregado[]>([]);
+  const [secretarias, setSecretarias] = useState<SecretariaAgregado[] | null>(null);
   const [detalle, setDetalle] = useState<{ placa: string; filas: MultaDetallada[] } | null>(null);
   const [vivo, setVivo] = useState<DetalleComparendoVivoResponse | null>(null);
   const [cargandoVivo, setCargandoVivo] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
     const control = new AbortController();
     cargarAgregadosPilares(control.signal)
       .then((d) => setSecretarias(d.topSecretarias))
-      .catch(() => undefined);
+      .catch(() => setSecretarias([]));
     return () => control.abort();
   }, []);
 
@@ -51,15 +52,23 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
 
   return (
     <>
-      {secretarias.length > 0 && (
-        <section aria-label="Top 12 Secretarías de Tránsito" className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <h3 className="text-sm font-semibold">Top 12 Secretarías de Tránsito</h3>
-            <DescriptorAyuda clave="multasExposicion" />
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label="Top 12 Secretarías de Tránsito" className="rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <h3 className="text-sm font-semibold">Top 12 Secretarías de Tránsito</h3>
+          <DescriptorAyuda clave="multasExposicion" />
+        </div>
+        {secretarias === null ? (
+          <p className="text-xs text-[color:var(--di-text-secondary)]">Cargando concentración por secretaría…</p>
+        ) : secretarias.length === 0 ? (
+          <EstadoVacio
+            titulo="Sin secretarías reportadas aún"
+            mensaje="Cuando Comparendos reporte comparendos activos con organismo de tránsito para tu flota, verás aquí el ranking Top 12."
+            nivelTitulo={4}
+          />
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {secretarias.map((s) => (
-              <div key={s.secretaria} className="rounded-xl border border-[color:var(--di-divider)] bg-[var(--di-surface)] p-3 text-xs">
+              <div key={s.secretaria} className="rounded-[9px] border border-[color:var(--di-divider)] bg-[var(--di-surface)] p-3 text-xs">
                 <p className="truncate font-semibold" title={s.secretaria}>{s.secretaria}</p>
                 <p className="mt-1 text-[color:var(--di-text-secondary)]">
                   {s.comparendos} multas · {s.placas} placas{s.coactivo > 0 ? ` · ${s.coactivo} coactivo` : ""}
@@ -68,8 +77,8 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {placaDetalle && (
         <Modal
@@ -89,11 +98,12 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[color:var(--di-divider)] text-[color:var(--di-text-tertiary)]">
-                    <th className="py-2 pr-2">Comparendo</th>
-                    <th className="py-2 pr-2">Secretaría</th>
-                    <th className="py-2 pr-2">Modalidad</th>
+                    <th className="py-2 pr-2">Comparendo / Infracción</th>
+                    <th className="py-2 pr-2">Fechas (Imp. / Notif.)</th>
+                    <th className="py-2 pr-2">Secretaría / Lugar</th>
+                    <th className="py-2 pr-2">Estado / Modalidad</th>
                     <th className="py-2 pr-2 text-right">Valor</th>
-                    <th className="py-2 text-right">Detalle en vivo</th>
+                    <th className="py-2 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[color:var(--di-divider)]">
@@ -101,14 +111,24 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
                     <tr key={m.numero}>
                       <td className="py-2 pr-2">
                         <div className="font-mono font-semibold">{m.numero}</div>
-                        <div className="text-[11px] text-[color:var(--di-text-tertiary)]">
-                          {m.fecha} · {m.codigoInfraccion ?? "—"} {m.fotodeteccion ? "· Cámara" : ""}
+                        <div className="text-[11px] font-medium">{m.codigoInfraccion ?? "Sin código"}</div>
+                        {m.descripcion && <div className="max-w-[14rem] text-[11px] text-[color:var(--di-text-tertiary)]">{m.descripcion}</div>}
+                      </td>
+                      <td className="py-2 pr-2 tabular-nums">
+                        <div>Imp: {m.fecha}</div>
+                        <div className="text-[11px] text-[color:var(--di-text-tertiary)]">Notif: {m.fechaNotificacion ?? "—"}</div>
+                      </td>
+                      <td className="py-2 pr-2">
+                        <div>{m.organismoTransito ?? "—"}</div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <StatusBadge tone={m.fotodeteccion ? "warning" : "neutral"} label={m.fotodeteccion ? "Fotomulta" : "En vía"} />
+                          {m.direccionInfraccion && <span className="max-w-[12rem] truncate text-[11px] text-[color:var(--di-text-tertiary)]" title={m.direccionInfraccion}>{m.direccionInfraccion}</span>}
                         </div>
                       </td>
-                      <td className="py-2 pr-2">{m.organismoTransito ?? "—"}</td>
                       <td className="py-2 pr-2">
                         <div className="flex flex-wrap gap-1">
-                          <StatusBadge tone={m.coactivo ? "danger" : "warning"} label={m.modalidadCobro} />
+                          <StatusBadge tone={m.coactivo ? "danger" : m.pendiente ? "warning" : "success"} label={m.situacion} />
+                          <StatusBadge tone="neutral" label={m.modalidadCobro} />
                           {m.saldoCero && <StatusBadge tone="success" label="Saldo $0" />}
                         </div>
                       </td>
@@ -116,7 +136,7 @@ export function PanelAgregadosMultas({ placaDetalle, onCerrarDetalle }: { placaD
                       <td className="py-2 text-right">
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant="secondary"
                           cargando={cargandoVivo === m.numero}
                           onClick={() => void consultarVivo(m.numero, m.placa)}
                         >

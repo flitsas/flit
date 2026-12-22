@@ -10,6 +10,8 @@ export type FiltroDocumentos =
   | "sin_dato"
   | "al_dia"
   | "sin_conciliar"
+  | "propios"
+  | "administrados"
   | "soat_vencido"
   | "soat_7"
   | "soat_30"
@@ -25,7 +27,8 @@ export type FiltroDocumentos =
   | "rtm_60"
   | "rtm_mas60"
   | "rtm_al_dia"
-  | "rtm_sin_dato";
+  | "rtm_sin_dato"
+  | "rtm_no_aplica";
 
 export type FiltroPilar =
   | ""
@@ -57,11 +60,15 @@ export interface VehiculoFlota {
   id: string;
   placa: string;
   origen: string;
+  esActivoPropio?: boolean;
   marca?: string | null;
   linea?: string | null;
   valorActivo?: number | null;
   estadoActivo?: string | null;
   documentosResultado?: string | null;
+  organismoTransito?: string | null;
+  contratoVigente?: string | null;
+  rtmAplicaDesde?: string | null;
   soatVence: string | null;
   rtmVence: string | null;
   soat: EstadoDocumento;

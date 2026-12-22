@@ -1,3 +1,4 @@
+using Flit.Flotas.Api.Modulos.Configuracion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -155,8 +156,25 @@ internal sealed partial class TrabajadorVerificacionNocturna(IServiceProvider se
     private async Task<ResumenNocturno> VerificarEmpresaAsync(DbContextOptions<FlotasDb> opciones, IFuenteRunt runt, Guid empresa, ProgramacionVerificacion programacion, CancellationToken ct)
     {
         await using var db = new FlotasDb(opciones, new EmpresaDelProceso(empresa));
-        var orden = await db.Vehiculos.AsNoTracking().OrderBy(v => v.DocumentosAt == null ? 0 : 1).ThenBy(v => v.DocumentosAt).ThenBy(v => v.Placa)
-            .Select(v => v.Placa).ToListAsync(ct).ConfigureAwait(false);
+        var nits = await ConfiguracionNitsEndpoints.ObtenerNitsActivosAsync(db, ct).ConfigureAwait(false);
+        var ahora = reloj.GetUtcNow();
+        var hoy = DateOnly.FromDateTime(ZonaBogota.Local(ahora));
+        var candidatos = await db.Vehiculos.AsNoTracking()
+            .OrderBy(v => v.DocumentosAt == null ? 0 : 1).ThenBy(v => v.DocumentosAt).ThenBy(v => v.Placa)
+            .Select(v => new { v.Placa, v.DocumentosAt, v.SoatVence, v.RtmVence })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var tecnicos = await FlotaEndpoints.CargarTecnicosRuntAsync(db, candidatos.Select(c => c.Placa).ToList(), ct).ConfigureAwait(false);
+        var orden = candidatos
+            .Where(v =>
+            {
+                var tec = tecnicos.GetValueOrDefault(v.Placa);
+                var rtmExenta = v.RtmVence is null && !PoliticaFrecuenciaConsultas.DebeConsultarRtm(v.RtmVence, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo, hoy);
+                if (rtmExenta && v.SoatVence is { } soat && soat > hoy.AddDays(Vencimientos.AvisoDias) && v.DocumentosAt is not null)
+                    return false;
+                return PoliticaFrecuenciaConsultas.DebeConsultarRunt(v.DocumentosAt, v.SoatVence, v.RtmVence, hoy, ahora);
+            })
+            .Select(v => v.Placa)
+            .ToList();
         int ok = 0, sinDatos = 0, errores = 0;
         var primero = true;
         foreach (var lote in orden.Chunk(programacion.Lote))
@@ -165,7 +183,7 @@ internal sealed partial class TrabajadorVerificacionNocturna(IServiceProvider se
                 await Task.Delay(TimeSpan.FromSeconds(programacion.PausaSegundos), reloj, ct).ConfigureAwait(false);
             primero = false;
             var vehiculos = await db.Vehiculos.Where(v => lote.Contains(v.Placa)).ToDictionaryAsync(v => v.Placa, StringComparer.Ordinal, ct).ConfigureAwait(false);
-            var r = await ServicioVerificacion.VerificarAsync(runt, lote, vehiculos, reloj.GetUtcNow(), ct).ConfigureAwait(false);
+            var r = await ServicioVerificacion.VerificarAsync(runt, lote, vehiculos, reloj.GetUtcNow(), ct, nits, db, empresa, Actor).ConfigureAwait(false);
             ok += r.Ok;
             sinDatos += r.SinDatos;
             errores += r.Errores;

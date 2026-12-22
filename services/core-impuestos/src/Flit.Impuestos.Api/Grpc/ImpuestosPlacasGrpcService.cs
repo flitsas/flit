@@ -1,9 +1,11 @@
 using System.Globalization;
 using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Modulos.Liquidaciones;
+using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Grpc.V1;
 using Flit.Platform.Sdk.Grpc;
 using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Impuestos.Api.Grpc;
 
@@ -39,6 +41,43 @@ internal sealed class ImpuestosPlacasGrpcService(AlmacenCredenciales almacen) : 
                 DepartamentoCodigo = f.DepartamentoCodigo ?? string.Empty,
                 DepartamentoNombre = f.DepartamentoNombre ?? string.Empty,
                 ConsultadoEn = f.ConsultadoEn?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
+            });
+        }
+
+        return respuesta;
+    }
+
+    public override async Task<ObtenerPeriodosPorPlacaResponse> ObtenerPeriodosPorPlaca(ObtenerPeriodosPorPlacaRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var placa = (request.Placa ?? string.Empty).Trim().ToUpperInvariant();
+        if (placa.Length is 0 or > 10)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "placa inválida."));
+        var empresa = PlatformServiceCaller.From(context).TenantId;
+        await using var db = almacen.ContextoDe(empresa);
+        var placaId = await db.Set<PlacaCompania>().AsNoTracking()
+            .Where(p => p.TenantId == empresa && p.Placa == placa)
+            .Select(p => (Guid?)p.Id)
+            .FirstOrDefaultAsync(context.CancellationToken).ConfigureAwait(false);
+        var respuesta = new ObtenerPeriodosPorPlacaResponse { Placa = placa };
+        if (placaId is null) return respuesta;
+
+        var filas = await db.Set<ObligacionFiscal>().AsNoTracking()
+            .Where(o => o.TenantId == empresa && o.PlacaCompaniaId == placaId.Value)
+            .OrderByDescending(o => o.Vigencia)
+            .Select(o => new { o.Vigencia, o.Estado, Valor = o.TotalUltimo ?? o.TotalInicial ?? o.ValorPagado, o.ConProcesoFiscal, o.DepartamentoCodigo })
+            .ToListAsync(context.CancellationToken).ConfigureAwait(false);
+
+        foreach (var o in filas)
+        {
+            respuesta.Periodos.Add(new PeriodoImpuestoPlaca
+            {
+                Vigencia = o.Vigencia,
+                Estado = o.Estado ?? string.Empty,
+                Valor = o.Valor?.ToString("F2", CultureInfo.InvariantCulture) ?? string.Empty,
+                ConProcesoFiscal = o.ConProcesoFiscal,
+                DepartamentoCodigo = o.DepartamentoCodigo ?? string.Empty,
             });
         }
 

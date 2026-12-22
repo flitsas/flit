@@ -54,6 +54,7 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.Com
         var valor = decimal.TryParse(c.Valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : 0m;
         var situacion = string.IsNullOrWhiteSpace(c.EstadoJuridico) ? (c.Pendiente ? "Pendiente" : "Cerrado") : c.EstadoJuridico.Trim();
         DateTimeOffset? consultadoEn = DateTimeOffset.TryParse(c.ConsultadoEn, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : null;
+        DateOnly? fechaNotif = DateOnly.TryParseExact(c.FechaNotificacion, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fn) ? fn : null;
         return new ComparendoDeFlota(
             c.Numero,
             c.Placa,
@@ -67,7 +68,9 @@ internal sealed partial class FuenteComparendosGrpc(ComparendosPlacasService.Com
             string.IsNullOrWhiteSpace(c.ModalidadCobro) ? "ORDINARIO" : c.ModalidadCobro.Trim(),
             c.SaldoCero || valor == 0m,
             consultadoEn,
-            c.Fotodeteccion);
+            c.Fotodeteccion,
+            fechaNotif,
+            string.IsNullOrWhiteSpace(c.DireccionInfraccion) ? null : c.DireccionInfraccion.Trim());
     }
 
     public async Task<DetalleComparendoVivo?> ObtenerDetalleEnVivoAsync(string numero, string placa, CancellationToken ct)

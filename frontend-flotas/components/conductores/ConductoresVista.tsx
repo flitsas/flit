@@ -217,7 +217,7 @@ export function ConductoresVista({ puedeGestionar }: { puedeGestionar: boolean }
               onClick={() => { setVer(x.v); setPagina(1); }}
               className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                 ver === x.v
-                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                   : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
               }`}
             >

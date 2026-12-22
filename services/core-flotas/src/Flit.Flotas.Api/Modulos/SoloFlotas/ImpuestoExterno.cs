@@ -91,7 +91,7 @@ internal sealed class SinDatosRunt : IFuenteDatosRunt
 }
 
 /// <summary>Adaptador de <c>RuntIntempoService.ConsultarPorPlaca</c> que conserva solo lo del impuesto.</summary>
-internal sealed partial class FuenteDatosRuntIntempo(RuntIntempoService.RuntIntempoServiceClient cliente, ILogger<FuenteDatosRuntIntempo> log) : IFuenteDatosRunt
+internal sealed partial class FuenteDatosRuntIntempo(RuntIntempoService.RuntIntempoServiceClient cliente, ILogger<FuenteDatosRuntIntempo> log, IMemoryCache? cache = null) : IFuenteDatosRunt
 {
     public bool Disponible => true;
 
@@ -99,7 +99,11 @@ internal sealed partial class FuenteDatosRuntIntempo(RuntIntempoService.RuntInte
     {
         try
         {
+            if (cache is not null && cache.TryGetValue(("runt:intempo:raw", placa), out ConsultarVehiculoIntempoResponse? enSesion) && enSesion is not null)
+                return enSesion.Resultado == ResultadoRuntIntempo.Encontrado ? Mapear(enSesion.Vehiculo) : null;
             var r = await cliente.ConsultarPorPlacaAsync(new ConsultarPorPlacaRequest { Placa = placa }, cancellationToken: ct).ConfigureAwait(false);
+            if (cache is not null && r.Resultado == ResultadoRuntIntempo.Encontrado)
+                cache.Set(("runt:intempo:raw", placa), r, Verificacion.FuenteRuntIntempo.VigenciaSesionRunt);
             return r.Resultado == ResultadoRuntIntempo.Encontrado ? Mapear(r.Vehiculo) : null;
         }
         catch (RpcException ex) when (!ct.IsCancellationRequested)

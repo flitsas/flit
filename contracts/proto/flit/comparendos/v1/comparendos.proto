@@ -84,6 +84,8 @@ message ComparendoPlaca {
   bool saldo_cero = 11;
   string consultado_en = 12;
   bool fotodeteccion = 13;
+  string fecha_notificacion = 14;
+  string direccion_infraccion = 15;
 }
 
 message ObtenerResumenEmpresaRequest {}

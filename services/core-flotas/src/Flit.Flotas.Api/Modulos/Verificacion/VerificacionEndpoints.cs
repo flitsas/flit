@@ -1,4 +1,5 @@
 using Flit.Flotas.Api.Modulos.Activos;
+using Flit.Flotas.Api.Modulos.Configuracion;
 using Flit.Flotas.Api.Modulos.Flota;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
@@ -30,9 +31,10 @@ internal static class VerificacionEndpoints
         if (pedidas.Count is 0 or > MaximoPlacas)
             throw new ReglaException("LIMITE_SUPERADO", $"Una verificación admite de 1 a {MaximoPlacas} placas.") { Campo = "placas" };
 
+        var nits = await ConfiguracionNitsEndpoints.ObtenerNitsActivosAsync(db, ct).ConfigureAwait(false);
         var vehiculos = await db.Vehiculos.Where(v => pedidas.Contains(v.Placa)).ToDictionaryAsync(v => v.Placa, StringComparer.Ordinal, ct).ConfigureAwait(false);
         var ahora = reloj.GetUtcNow();
-        var (resultados, ok, sinDatos, errores, actualizados) = await ServicioVerificacion.VerificarAsync(runt, pedidas, vehiculos, ahora, ct).ConfigureAwait(false);
+        var (resultados, ok, sinDatos, errores, actualizados) = await ServicioVerificacion.VerificarAsync(runt, pedidas, vehiculos, ahora, ct, nits, db, empresa, actor).ConfigureAwait(false);
 
         Auditoria.Registrar(db, empresa, actor, "flota.verificada", new { placas = pedidas.Count, ok, sinDatos, errores }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

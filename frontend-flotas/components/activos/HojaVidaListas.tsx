@@ -15,6 +15,7 @@ import {
 import { ORIGENES_SINIESTRO, ORIGEN_SINIESTRO_TEXTO, RECLAMO_TEXTO, TIPOS_MANTENIMIENTO, TIPOS_SINIESTRO, TIPO_SINIESTRO_TEXTO, type OrigenSiniestro } from "@/lib/activos/catalogos";
 import { mantenimientosDeTabla, siniestrosDeTabla } from "@/lib/activos/lectura";
 import { BarraActivos } from "./BarraActivos";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { CargaArchivoModal } from "./CargaArchivoModal";
 import { MantenimientoModal, SiniestroModal } from "./FormulariosFicha";
 import { CAMPO, fecha, numero, pesos } from "./utiles";
@@ -98,7 +99,8 @@ export function SiniestrosVista({ puedeGestionar }: { puedeGestionar: boolean })
         <TarjetaMetrica etiqueta="Costo vs. Indemnizado" cifra={a ? pesos(a.costo) : "—"} pie={a ? `Indemnizado: ${pesos(a.indemnizado)}` : undefined} pendiente={!a} />
         <TarjetaMetrica etiqueta="Reclamaciones en trámite" cifra={a?.enTramite ?? "—"} pie="Pendientes con aseguradora" pendiente={!a} />
       </div>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <DescriptorAyuda clave="accidentesRetardados" />
         <input type="search" value={l.q} onChange={(e) => l.setQ(e.target.value)} placeholder="Buscar placa o municipio" aria-label="Buscar" className={`${CAMPO} !w-60`} />
         <select value={l.tipo} onChange={(e) => { l.setTipo(e.target.value); l.setPagina(1); }} aria-label="Filtrar por tipo" className={`${CAMPO} !w-auto`}>
           <option value="">Todos los tipos</option>
@@ -185,7 +187,8 @@ export function MantenimientosVista({ puedeGestionar }: { puedeGestionar: boolea
         <TarjetaMetrica etiqueta="Vehículos atendidos" cifra={a ? `${a.vehiculos} de ${a.flota}` : "—"} pendiente={!a} />
         <TarjetaMetrica etiqueta="Costo 12 meses" cifra={a ? pesos(a.costo) : "—"} pendiente={!a} />
       </div>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <DescriptorAyuda clave="serviciosMantenimiento" />
         <input type="search" value={l.q} onChange={(e) => l.setQ(e.target.value)} placeholder="Buscar placa, taller o trabajo" aria-label="Buscar" className={`${CAMPO} !w-60`} />
         <select value={l.tipo} onChange={(e) => { l.setTipo(e.target.value); l.setPagina(1); }} aria-label="Filtrar por tipo" className={`${CAMPO} !w-auto`}>
           <option value="">Todos los tipos</option>

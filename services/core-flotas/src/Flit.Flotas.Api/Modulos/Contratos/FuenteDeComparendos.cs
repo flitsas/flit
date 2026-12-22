@@ -14,7 +14,9 @@ public sealed record ComparendoDeFlota(
     string ModalidadCobro = "ORDINARIO",
     bool SaldoCero = false,
     DateTimeOffset? ConsultadoEn = null,
-    bool Fotodeteccion = false)
+    bool Fotodeteccion = false,
+    DateOnly? FechaNotificacion = null,
+    string? DireccionInfraccion = null)
 {
     /// <summary>Sigue por pagar. Lo decide Comparendos (<see cref="PendienteSegunFuente"/>); sin ese dato, la situación «Pendiente».</summary>
     public bool EsPendiente => PendienteSegunFuente ?? string.Equals(Situacion, "Pendiente", StringComparison.OrdinalIgnoreCase);

@@ -98,10 +98,10 @@ export function TableroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
 
       {/* Banner pedagógico "Antes de empezar" (Res. 40595 de 2022, cap. I) */}
       {t && !t.configurado && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[9px] border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] p-4">
           <div className="max-w-3xl">
-            <h2 className="text-sm font-semibold text-amber-950">Antes de empezar (Resolución 40595 de 2022, cap. I)</h2>
-            <p className="mt-1 text-xs text-amber-900">
+            <h2 className="text-sm font-semibold text-[color:var(--di-text-primary)]">Antes de empezar (Resolución 40595 de 2022, cap. I)</h2>
+            <p className="mt-1 text-xs text-[color:var(--badge-warning-fg)]">
               El nivel del PESV (Básico, Estándar o Avanzado) depende de los vehículos y conductores al servicio de tu organización.
               Recuerda que la flota entregada en leasing o renting suele pertenecer al PESV del locatario, mientras que la flota propia
               en operación cuenta para tu nivel. Configura el tamaño para ajustar los pasos aplicables.
@@ -156,7 +156,7 @@ export function TableroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
           type="button"
           onClick={() => setFiltroEstado("")}
           className={`rounded-full border px-3 py-1 text-xs font-medium ${
-            filtroEstado === "" ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
+            filtroEstado === "" ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
           }`}
         >
           Todos ({pasos.length})
@@ -167,7 +167,7 @@ export function TableroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
             type="button"
             onClick={() => setFiltroEstado(filtroEstado === e ? "" : e)}
             className={`rounded-full border px-3 py-1 text-xs font-medium ${
-              filtroEstado === e ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
+              filtroEstado === e ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]" : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
             }`}
           >
             {ESTADO_PASO_TEXTO[e]} ({cuentaEstado(e)})
@@ -206,7 +206,7 @@ export function TableroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
                           <StatusBadge tone={TONO[p.estado]} label={p.aplica ? ESTADO_PASO_TEXTO[p.estado] : "No aplica a tu nivel"} />
                         </div>
                         {APORTE_DEL_SISTEMA[p.n] && (
-                          <p className="rounded-lg bg-sky-50/70 px-2.5 py-1 text-xs text-sky-950">
+                          <p className="rounded-[9px] border border-[color:var(--badge-info-border)] bg-[var(--badge-info-bg)] px-2.5 py-1 text-xs text-[color:var(--badge-info-fg)]">
                             <strong>La plataforma aporta:</strong> {APORTE_DEL_SISTEMA[p.n]}
                           </p>
                         )}

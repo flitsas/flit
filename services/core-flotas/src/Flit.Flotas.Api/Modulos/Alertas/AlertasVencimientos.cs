@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
 using Flit.Flotas.Api.Modulos.Activos;
@@ -49,11 +50,15 @@ internal sealed class AlertaVencimientosConfiguracion : IEntityTypeConfiguration
 }
 
 public sealed record GuardarAlertasRequest(bool? Habilitada, List<string>? Correos, List<string>? Frentes = null);
+public sealed record GuardarInformeMensualRequest(bool Habilitada, List<string>? Correos);
+internal sealed record ConfigInformeDia7(bool Habilitada, string[] Correos);
 
-/// <summary><c>GET|PUT /flotas/alertas</c>: leer y reemplazar la configuración de la empresa del token.</summary>
+/// <summary><c>GET|PUT /flotas/alertas</c> y <c>PUT /flotas/alertas/informe-mensual</c>: alertas diarias y programación del informe mensual día 7.</summary>
 internal static partial class AlertasEndpoints
 {
     public const int MaximoCorreos = 5;
+    public const string AccionConfigDia7 = "alertas.informe_dia7.config";
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.CultureInvariant)]
     private static partial Regex FormaCorreo();
@@ -62,13 +67,45 @@ internal static partial class AlertasEndpoints
     {
         api.MapGet("/alertas", LeerAsync).RequirePermiso(Permisos.FlotaVer).WithName("LeerAlertas");
         api.MapPut("/alertas", GuardarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("GuardarAlertas");
+        api.MapPut("/alertas/informe-mensual", GuardarInformeMensualAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("GuardarInformeMensualDia7");
+    }
+
+    internal static async Task<(ConfigInformeDia7? Config, string? UltimoMes)> LeerInformeDia7Async(FlotasDb db, CancellationToken ct)
+    {
+        var cfgEv = await db.Auditoria.AsNoTracking()
+            .Where(a => a.Accion == AccionConfigDia7)
+            .OrderByDescending(a => a.Fecha)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        ConfigInformeDia7? cfg = null;
+        if (cfgEv is not null)
+        {
+            try { cfg = JsonSerializer.Deserialize<ConfigInformeDia7>(cfgEv.Detalle, JsonOpts); } catch { /* ignore */ }
+        }
+
+        var claimEv = await db.Auditoria.AsNoTracking()
+            .Where(a => a.Accion == TrabajadorInformeMensualDia7.AccionClaim)
+            .OrderByDescending(a => a.Fecha)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        string? ultimoMes = null;
+        if (claimEv is not null)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(claimEv.Detalle);
+                if (doc.RootElement.TryGetProperty("mes", out var m)) ultimoMes = m.GetString();
+            }
+            catch { /* ignore */ }
+        }
+
+        return (cfg, ultimoMes);
     }
 
     private static async Task<IResult> LeerAsync(FlotasDb db, UsuarioActual usuario, CancellationToken ct)
     {
         _ = usuario.EmpresaPropia();
         var fila = await db.Alertas.AsNoTracking().SingleOrDefaultAsync(ct).ConfigureAwait(false);
-        return Results.Ok(Forma(fila));
+        var (dia7, ultimoMes) = await LeerInformeDia7Async(db, ct).ConfigureAwait(false);
+        return Results.Ok(Forma(fila, dia7, ultimoMes));
     }
 
     private static async Task<IResult> GuardarAsync(GuardarAlertasRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
@@ -98,11 +135,53 @@ internal static partial class AlertasEndpoints
         fila.ActualizadoEn = ahora;
         Auditoria.Registrar(db, empresa, actor, "alertas.guardadas", new { habilitada, correos = correos.Count }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.Ok(Forma(fila));
+        var (dia7, ultimoMes) = await LeerInformeDia7Async(db, ct).ConfigureAwait(false);
+        return Results.Ok(Forma(fila, dia7, ultimoMes));
     }
 
-    private static object Forma(AlertaVencimientos? f) =>
-        new { habilitada = f?.Habilitada ?? false, correos = f?.Correos ?? [], frentes = f?.Frentes ?? FrentesAlerta.PorDefecto, frentesDisponibles = FrentesAlerta.Todos, ultimoEnvio = f?.UltimoEnvio, avisoDias = Vencimientos.AvisoDias };
+    private static async Task<IResult> GuardarInformeMensualAsync(GuardarInformeMensualRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+    {
+        var empresa = usuario.EmpresaPropia();
+        var actor = usuario.UsuarioPropio();
+        var correos = (cuerpo?.Correos ?? []).Select(c => (c ?? string.Empty).Trim().ToLowerInvariant()).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        if (correos.Count > MaximoCorreos)
+            throw Validacion.Invalido($"Puedes registrar máximo {MaximoCorreos} correos.", "correos");
+        if (correos.Any(c => c.Length > 254 || !FormaCorreo().IsMatch(c)))
+            throw Validacion.Invalido("Algún correo del informe mensual no es válido.", "correos");
+        var habilitada = cuerpo?.Habilitada ?? false;
+        if (habilitada && correos.Count == 0)
+            throw Validacion.Invalido("Para encender el informe mensual del día 7 registra al menos un correo.", "correos");
+
+        var cfg = new ConfigInformeDia7(habilitada, [.. correos]);
+        db.Auditoria.Add(new AuditoriaFlota
+        {
+            TenantId = empresa,
+            UsuarioId = actor,
+            Accion = AccionConfigDia7,
+            Detalle = JsonSerializer.Serialize(cfg, JsonOpts),
+            Fecha = reloj.GetUtcNow(),
+        });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var (_, ultimoMes) = await LeerInformeDia7Async(db, ct).ConfigureAwait(false);
+        return Results.Ok(new { habilitada = cfg.Habilitada, correos = cfg.Correos, ultimoMesEnviado = ultimoMes });
+    }
+
+    private static object Forma(AlertaVencimientos? f, ConfigInformeDia7? dia7 = null, string? ultimoMesDia7 = null) =>
+        new
+        {
+            habilitada = f?.Habilitada ?? false,
+            correos = f?.Correos ?? [],
+            frentes = f?.Frentes ?? FrentesAlerta.PorDefecto,
+            frentesDisponibles = FrentesAlerta.Todos,
+            ultimoEnvio = f?.UltimoEnvio,
+            avisoDias = Vencimientos.AvisoDias,
+            informeDia7 = new
+            {
+                habilitada = dia7?.Habilitada ?? (f?.Habilitada ?? false),
+                correos = dia7?.Correos ?? (f?.Correos ?? []),
+                ultimoMesEnviado = ultimoMesDia7,
+            },
+        };
 }
 
 /// <summary>
@@ -121,7 +200,7 @@ internal static class ResumenVencimientos
 
     public sealed record Fila(string Placa, DateOnly? Soat, DateOnly? Rtm);
 
-    /// <summary>Null si no hay nada que avisar.</summary>
+    /// <summary>Null si no hay nada que avisar. Usa el layout oficial «Correos 2.0» de FLIT.</summary>
     public static string? Html(IReadOnlyList<Fila> vehiculos, DateOnly hoy, string? urlFrontend)
     {
         ArgumentNullException.ThrowIfNull(vehiculos);
@@ -129,18 +208,41 @@ internal static class ResumenVencimientos
             .OrderBy(v => Math.Min(v.Soat?.DayNumber ?? int.MaxValue, v.Rtm?.DayNumber ?? int.MaxValue)).ThenBy(v => v.Placa, StringComparer.Ordinal).ToList();
         if (filas.Count == 0)
             return null;
+
         static string E(string v) => Codificador.Encode(v);
         var vencidos = filas.Count(v => Estado(v.Soat, hoy) == ClaveVencimiento.Vencido || Estado(v.Rtm, hoy) == ClaveVencimiento.Vencido);
-        var html = $"<p>Resumen de documentos de tu flota al {hoy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}: {vencidos.ToString(CultureInfo.InvariantCulture)} vehículo(s) con algún documento vencido y " +
-            $"{(filas.Count - vencidos).ToString(CultureInfo.InvariantCulture)} por vencer en {Vencimientos.AvisoDias.ToString(CultureInfo.InvariantCulture)} días o menos.</p><ul>";
+        var porVencer = filas.Count - vencidos;
+        var baseFe = string.IsNullOrWhiteSpace(urlFrontend) ? "https://flotas.flitsas.com" : urlFrontend.Trim().TrimEnd('/');
+
+        var sb = new System.Text.StringBuilder(2048);
+        sb.Append($"<p style=\"margin:0 0 16px;text-align:center;\">Resumen de documentos de tu flota al <strong>{hoy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}</strong>: ");
+        sb.Append($"<strong style=\"color:{PlantillaCorreoInstitucional.Danger};\">{vencidos.ToString(CultureInfo.InvariantCulture)}</strong> vehículo(s) con algún documento vencido y ");
+        sb.Append($"<strong style=\"color:{PlantillaCorreoInstitucional.Warning};\">{porVencer.ToString(CultureInfo.InvariantCulture)}</strong> por vencer en {Vencimientos.AvisoDias.ToString(CultureInfo.InvariantCulture)} días o menos.</p>");
+
+        sb.Append($"<table width=\"100%\" cellspacing=\"0\" cellpadding=\"7\" style=\"border-collapse:collapse;font-size:12px;border:1px solid {PlantillaCorreoInstitucional.CardBorder};border-radius:9px;margin-bottom:16px;\">");
+        sb.Append($"<thead><tr style=\"background:{PlantillaCorreoInstitucional.Accent};color:#ffffff;text-align:left;\"><th>Placa</th><th>SOAT</th><th>Técnico-Mecánica</th></tr></thead><tbody>");
         foreach (var v in filas.Take(MaximoFilas))
-            html += $"<li>{E(v.Placa)}: SOAT {E(Texto(v.Soat, hoy))}; revisión técnico-mecánica {E(Texto(v.Rtm, hoy))}</li>";
-        html += "</ul>";
+        {
+            sb.Append($"<tr style=\"border-bottom:1px solid {PlantillaCorreoInstitucional.CardRowBorder};\">");
+            sb.Append($"<td style=\"font-family:monospace;font-weight:700;color:{PlantillaCorreoInstitucional.Ink};\">{E(v.Placa)}</td>");
+            sb.Append($"<td>{E(Texto(v.Soat, hoy))}</td>");
+            sb.Append($"<td>{E(Texto(v.Rtm, hoy))}</td>");
+            sb.Append("</tr>");
+        }
+
+        sb.Append("</tbody></table>");
         if (filas.Count > MaximoFilas)
-            html += $"<p>Y {(filas.Count - MaximoFilas).ToString(CultureInfo.InvariantCulture)} vehículo(s) más.</p>";
-        if (!string.IsNullOrWhiteSpace(urlFrontend))
-            html += $"<p>Consulta el detalle en Flotas: {E(urlFrontend.Trim().TrimEnd('/') + "/flota")}.</p>";
-        return html;
+            sb.Append($"<p style=\"margin:0 0 14px;font-size:12px;color:{PlantillaCorreoInstitucional.Muted};text-align:center;\">Y {(filas.Count - MaximoFilas).ToString(CultureInfo.InvariantCulture)} vehículo(s) más en la consola.</p>");
+
+        sb.Append(PlantillaCorreoInstitucional.BotonBulletproof("CONSULTAR DETALLE EN FLIT FLOTAS", $"{baseFe}/monitores"));
+
+        return PlantillaCorreoInstitucional.EnvolverCorreos20(
+            null,
+            baseFe,
+            "FLIT FLOTAS · ALERTA DIARIA",
+            "DOCUMENTOS VENCIDOS O POR VENCER",
+            sb.ToString(),
+            Asunto);
     }
 
     private static ClaveVencimiento Estado(DateOnly? vence, DateOnly hoy) => Vencimientos.Estado(vence, hoy).Clave;

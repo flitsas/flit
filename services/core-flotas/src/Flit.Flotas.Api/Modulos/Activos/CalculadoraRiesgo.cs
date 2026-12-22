@@ -19,7 +19,8 @@ public sealed record ActivoConRiesgo(
     decimal ValorPendiente,
     int ImpuestoMora,
     int Siniestros12,
-    string? Contrato);
+    string? Contrato,
+    bool EsPropio = true);
 
 /// <summary>
 /// Reúne lo propio de Flotas (documentos, estado, siniestros de 12 meses) con las señales de otros productos
@@ -61,7 +62,7 @@ internal sealed class CalculadoraRiesgo(FlotasDb db, IFuentesDeSenales fuentes)
                 s?.Total ?? 0, s?.Graves ?? 0, usaContratos, vigentes.ContainsKey(f.Placa)));
             vigentes.TryGetValue(f.Placa, out var contrato);
             return new ActivoConRiesgo(f.Id, f.Placa, f.Marca, f.Linea, f.EstadoActivo, f.SoatVence, f.RtmVence, nivel, motivos,
-                x.Pendientes, x.ValorPendiente, x.ImpuestoMora, s?.Total ?? 0, contrato);
+                x.Pendientes, x.ValorPendiente, x.ImpuestoMora, s?.Total ?? 0, contrato, f.DocumentosResultado != "otro_propietario");
         })];
     }
 }

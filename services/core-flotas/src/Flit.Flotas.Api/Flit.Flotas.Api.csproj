@@ -34,8 +34,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Poppins (OFL): la imagen Alpine no trae fuentes del sistema y las constancias PDF las necesitan. -->
+    <!-- Poppins (OFL) y membretes vectoriales oficiales FLIT (ADR-0030): las imágenes Alpine no traen fuentes del sistema y los reportes PDF llevan el membrete de marca. -->
     <EmbeddedResource Include="Modulos\Reportes\Fuentes\*.ttf" />
+    <EmbeddedResource Include="Modulos\Reportes\Assets\*.svg" />
   </ItemGroup>
 
   <ItemGroup>

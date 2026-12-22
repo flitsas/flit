@@ -26,6 +26,21 @@ internal static class ConfiguracionNitsEndpoints
         cfg.MapPut("/nits", GuardarAsync).RequirePermiso(Permisos.FlotaGestionar).WithName("GuardarConfigNitsFlotas");
     }
 
+    /// <summary>Devuelve los números base de NIT activos configurados para la compañía actual (para validar Activo propio en RUNT).</summary>
+    internal static async Task<HashSet<string>> ObtenerNitsActivosAsync(FlotasDb db, CancellationToken ct)
+    {
+        var ultimo = await db.Auditoria.AsNoTracking()
+            .Where(a => a.Accion == AccionConfig)
+            .OrderByDescending(a => a.Fecha)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (ultimo is null) return [];
+        var guardado = JsonSerializer.Deserialize<ConfiguracionNitsRequest>(ultimo.Detalle, JsonOpts);
+        return (guardado?.Nits ?? [])
+            .Where(n => n.Activo && !string.IsNullOrWhiteSpace(n.NitBase))
+            .Select(n => n.NitBase.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     private static async Task<IResult> ObtenerAsync(FlotasDb db, CancellationToken ct)
     {
         var ultimo = await db.Auditoria.AsNoTracking()

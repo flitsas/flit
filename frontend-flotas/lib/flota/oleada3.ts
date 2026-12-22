@@ -54,6 +54,8 @@ export interface MultaDetallada {
   saldoCero: boolean;
   consultadoEn: string | null;
   fotodeteccion: boolean;
+  fechaNotificacion: string | null;
+  direccionInfraccion: string | null;
 }
 
 export const cargarMultasPlaca = (placa: string, signal?: AbortSignal) =>
@@ -61,6 +63,14 @@ export const cargarMultasPlaca = (placa: string, signal?: AbortSignal) =>
     `/flota/vehiculos/${encodeURIComponent(placa)}/multas`,
     { signal },
   );
+
+export interface PeriodoImpuestoPlaca {
+  vigencia: number;
+  estado: string;
+  valor: number | null;
+  conProcesoFiscal: boolean;
+  departamentoCodigo: string | null;
+}
 
 export interface ImpuestoDetalladoPlaca {
   placa: string;
@@ -71,6 +81,7 @@ export interface ImpuestoDetalladoPlaca {
   departamentoCodigo: string | null;
   departamentoNombre: string | null;
   consultadoEn: string | null;
+  periodos?: PeriodoImpuestoPlaca[];
 }
 
 export const cargarImpuestosPlaca = (placa: string, signal?: AbortSignal) =>
@@ -90,9 +101,38 @@ export interface ResumenSeguimiento {
   ventanaDias: number;
   totalConsultasExternas: number;
   costoTotalEstimadoCop: number;
-  porIntegracion: { integracion: string; consultas: number; costoEstimadoCop: number }[];
+  porIntegracion: {
+    integracion: string;
+    consultas: number;
+    desdeCache?: number;
+    latenciaMs?: number;
+    costoEstimadoCop: number;
+  }[];
   serieDiaria: { dia: string; consultas: number }[];
+  actividadUsuarios?: {
+    usuarioId: string;
+    acciones: number;
+    revalidaciones: number;
+    consultasVivo: number;
+    ultimaActividad: string;
+  }[];
+  proveedores?: {
+    proveedor: string;
+    estado: string;
+    tipo: string;
+    consultas: number;
+  }[];
+  comercial?: {
+    productosActivos: string[];
+    vehiculosEnFlota: number;
+    nitsConfigurados: number;
+    sugerenciasUpsell: string[];
+    oportunidades: { id: string; fecha: string; productoObjetivo: string; etapa: string; nota?: string | null }[];
+  };
 }
 
 export const cargarSeguimientoResumen = (dias = 30, signal?: AbortSignal) =>
   apiFetch<ResumenSeguimiento>(`/admin/seguimiento/resumen?dias=${dias}`, { signal });
+
+export const registrarOportunidadComercial = (body: { productoObjetivo: string; etapa: string; nota?: string }) =>
+  apiFetch<{ ok: boolean }>("/admin/seguimiento/oportunidades", { method: "POST", body });

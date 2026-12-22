@@ -67,5 +67,7 @@ internal sealed class ComparendosPlacasGrpcService(ServicioComparendosPorPlacas 
         SaldoCero = c.SaldoCero,
         ConsultadoEn = c.ConsultadoEn?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
         Fotodeteccion = c.Fotodeteccion,
+        FechaNotificacion = c.FechaNotificacion?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
+        DireccionInfraccion = c.DireccionInfraccion ?? string.Empty,
     };
 }

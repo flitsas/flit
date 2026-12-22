@@ -54,6 +54,8 @@ internal static class DetallePilaresEndpoints
                 saldoCero = f.SaldoCero,
                 consultadoEn = f.ConsultadoEn,
                 fotodeteccion = f.Fotodeteccion,
+                fechaNotificacion = f.FechaNotificacion,
+                direccionInfraccion = f.DireccionInfraccion,
             }),
         });
     }
@@ -65,17 +67,26 @@ internal static class DetallePilaresEndpoints
         if (!existe)
             throw new ReglaException("NO_EN_FLOTA", $"{p} no está en la flota de la empresa.", StatusCodes.Status404NotFound);
         var filas = await impuestos.ParaPlacasAsync([p], ct).ConfigureAwait(false);
+        var periodos = await impuestos.ObtenerPeriodosPlacaAsync(p, ct).ConfigureAwait(false);
         var imp = filas.Count > 0 ? filas[0] : null;
         return Results.Ok(new
         {
             placa = p,
-            disponible = imp is not null,
+            disponible = imp is not null || periodos.Count > 0,
             situacion = imp?.Situacion,
             conDeuda = imp?.ConDeuda ?? false,
             totalAPagar = imp?.TotalAPagar,
             departamentoCodigo = imp?.DepartamentoCodigo,
             departamentoNombre = imp?.DepartamentoNombre,
             consultadoEn = imp?.ConsultadoEn,
+            periodos = periodos.Select(x => new
+            {
+                vigencia = x.Vigencia,
+                estado = x.Estado,
+                valor = x.Valor,
+                conProcesoFiscal = x.ConProcesoFiscal,
+                departamentoCodigo = x.DepartamentoCodigo,
+            }),
         });
     }
 

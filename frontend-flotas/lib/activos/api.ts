@@ -8,14 +8,14 @@ const A = "/activos";
 
 export interface Motivo { clave: string; nivel: "alto" | "medio"; texto: string }
 export interface MotivoRanking { clave: string; texto: string; nivel: string; vehiculos: number }
-export interface Costo12m { total: number; siniestrosNeto: number; mantenimiento: number }
+export interface Costo12m { total: number; siniestrosNeto: number; mantenimiento: number; comparendos?: number; impuesto?: number }
 export interface ResumenActivos {
-  total: number; alto: number; medio: number; bajo: number;
+  total: number; propios?: number; administrados?: number; alto: number; medio: number; bajo: number;
   porEstado: Record<EstadoActivo, number>; porMotivo: Record<string, number>;
   motivos?: MotivoRanking[];
   costo12m?: Costo12m;
 }
-export interface ActivoFila { id: string; placa: string; marca: string | null; linea: string | null; estado: EstadoActivo; nivel: Nivel; motivos: Motivo[]; costo12m?: number }
+export interface ActivoFila { id: string; placa: string; marca: string | null; linea: string | null; estado: EstadoActivo; esActivoPropio?: boolean; nivel: Nivel; motivos: Motivo[]; costo12m?: number }
 export interface ListadoActivos { total: number; filas: ActivoFila[] }
 
 export interface ConciliacionFila {
@@ -40,7 +40,7 @@ export interface Lectura { leido: string; kilometraje: number; origen: string }
 export interface Ficha {
   id: string; placa: string; marca: string | null; linea: string | null; vin: string | null; entregado: string | null; valor: number | null;
   estado: { clave: EstadoActivo; nota: string | null; desde: string | null; en: string | null };
-  otroPropietario: boolean; soatVence: string | null; rtmVence: string | null; soat: EstadoDocumento; rtm: EstadoDocumento;
+  otroPropietario: boolean; soatVence: string | null; rtmVence: string | null; rtmAplicaDesde?: string | null; soat: EstadoDocumento; rtm: EstadoDocumento;
   riesgo: { nivel: Nivel; motivos: Motivo[] }; kilometraje: number | null; kmMes?: number | null;
   costo12m?: Costo12m;
   comparendos?: PilarComparendos | null;
@@ -66,8 +66,8 @@ const qs = (p: Record<string, string | number | undefined>) => {
   return u.toString();
 };
 
-export const cargarResumenActivos = () => apiFetch<ResumenActivos>(`${A}/resumen`);
-export const listarActivos = (p: { q?: string; nivel?: string; estado?: string; motivo?: string; pagina?: number; tamano?: number }, signal?: AbortSignal) =>
+export const cargarResumenActivos = (grupo?: string, signal?: AbortSignal) => apiFetch<ResumenActivos>(`${A}/resumen${grupo ? `?grupo=${encodeURIComponent(grupo)}` : ""}`, { signal });
+export const listarActivos = (p: { q?: string; nivel?: string; estado?: string; motivo?: string; grupo?: string; pagina?: number; tamano?: number }, signal?: AbortSignal) =>
   apiFetch<ListadoActivos>(`${A}/vehiculos?${qs(p)}`, { signal });
 export const cargarFicha = (placa: string, signal?: AbortSignal) => apiFetch<Ficha>(`${A}/vehiculos/${encodeURIComponent(placa)}`, { signal });
 export const guardarDatos = (placa: string, d: { marca: string; linea: string; vin: string; entregado: string | null; valor: number | null }) =>
@@ -116,9 +116,31 @@ export const registrarLectura = (d: { placa: string; leido: string; kilometraje:
 export interface CambioVehiculo { campo: string; antes: string | null; ahora: string | null }
 export interface ResultadoRevalidacion { placa: string; fuente: string; resultado: string; huboCambios: boolean; cambios: CambioVehiculo[]; actualizadoEn: string }
 export interface EventoHistorial { id: string; accion: string; detalle: string; fecha: string }
+export interface DatosTecnicosRunt {
+  marca: string | null;
+  linea: string | null;
+  vin: string | null;
+  modelo: string | null;
+  claseVehiculo: string | null;
+  tipoServicio: string | null;
+  cilindraje: string | null;
+  combustible: string | null;
+  organismoTransito: string | null;
+  fechaMatricula: string | null;
+  noChasis: string | null;
+  color: string | null;
+  prendas: string | null;
+  tieneGravamenes: string | null;
+  blindado: string | null;
+  nivelBlindaje: string | null;
+  estadoVehiculo: string | null;
+}
+export interface RespuestaRuntTecnicos { placa: string; disponible: boolean; tecnicos: DatosTecnicosRunt | null; consultadoEn: string | null }
 
 export const revalidarVehiculo = (placa: string) =>
   apiFetch<ResultadoRevalidacion>(`${A}/vehiculos/${encodeURIComponent(placa)}/revalidar`, { method: "POST" });
+export const cargarRuntTecnicos = (placa: string, signal?: AbortSignal) =>
+  apiFetch<RespuestaRuntTecnicos>(`${A}/vehiculos/${encodeURIComponent(placa)}/runt`, { signal });
 export const cargarHistorialVehiculo = (placa: string, signal?: AbortSignal) =>
   apiFetch<{ placa: string; eventos: EventoHistorial[] }>(`${A}/vehiculos/${encodeURIComponent(placa)}/historial`, { signal });
 export const enlaceFicha360Pdf = (placa: string) => `/api/v1/flotas/activos/vehiculos/${encodeURIComponent(placa)}/ficha-360.pdf`;

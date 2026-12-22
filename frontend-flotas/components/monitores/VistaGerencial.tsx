@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { nombreMes, porcentaje, type Monitores } from "@/lib/flota/monitores";
 import { pesos } from "@/lib/flota/pilares";
@@ -32,13 +33,13 @@ function SemaforoArea({
   const pct = porcentaje(alDia, total);
   const tono = pct >= 85 && criticos === 0 ? "success" : pct >= 60 ? "warning" : "danger";
   const colorBarra =
-    tono === "success" ? "bg-emerald-600" : tono === "warning" ? "bg-amber-500" : "bg-red-600";
+    tono === "success" ? "bg-[var(--kit-verde)]" : tono === "warning" ? "bg-[var(--kit-naranja)]" : "bg-[var(--kit-rojo)]";
 
   return (
     <button
       type="button"
       onClick={onAbrir}
-      className="flex flex-col gap-3 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4 text-left transition hover:border-[color:var(--di-action)] hover:shadow-sm"
+      className="flex flex-col gap-3 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4 text-left transition hover:border-[color:var(--di-action)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -51,16 +52,16 @@ function SemaforoArea({
         <div className={`h-full rounded-full ${colorBarra}`} style={{ width: `${pct}%` }} />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 font-medium text-red-700">
-          <span className="size-1.5 rounded-full bg-red-600" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--badge-danger-bg)] px-2 py-0.5 font-medium text-[color:var(--badge-danger-fg)]">
+          <span className="size-1.5 rounded-full bg-[var(--kit-rojo)]" aria-hidden="true" />
           {criticos.toLocaleString("es-CO")} {etiquetaCriticos}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
-          <span className="size-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--badge-warning-bg)] px-2 py-0.5 font-medium text-[color:var(--badge-warning-fg)]">
+          <span className="size-1.5 rounded-full bg-[var(--kit-naranja)]" aria-hidden="true" />
           {alerta.toLocaleString("es-CO")} {etiquetaAlerta}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
-          <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--badge-success-bg)] px-2 py-0.5 font-medium text-[color:var(--badge-success-fg)]">
+          <span className="size-1.5 rounded-full bg-[var(--kit-verde)]" aria-hidden="true" />
           {alDia.toLocaleString("es-CO")} al día
         </span>
       </div>
@@ -310,7 +311,10 @@ export function VistaGerencial({
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[color:var(--di-heading)]">Calendario Operacional Vehicular (12 meses)</h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-base font-semibold text-[color:var(--di-heading)]">Calendario Operacional Vehicular (12 meses)</h3>
+                <DescriptorAyuda clave="calendario12m" />
+              </div>
               <p className="text-xs text-[color:var(--di-text-tertiary)]">
                 Haz clic en cualquier mes para filtrar la matriz Flota 360° con los vehículos que renuevan ese mes.
               </p>
@@ -322,16 +326,16 @@ export function VistaGerencial({
                 key={m.mes}
                 type="button"
                 onClick={() => onFiltrarMes(m.mes)}
-                className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition hover:border-[color:var(--di-action)] ${
+                className={`flex flex-col gap-1.5 rounded-[9px] border p-3 text-left transition hover:border-[color:var(--di-action)] ${
                   m.esPico
-                    ? "border-amber-400 bg-amber-50/60"
+                    ? "border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)]"
                     : "border-[color:var(--di-divider)] bg-[var(--di-surface)]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-semibold capitalize text-[color:var(--di-heading)]">{nombreMes(m.mes)}</span>
                   {m.esPico && (
-                    <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                    <span className="rounded-full bg-[var(--kit-naranja)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
                       Pico
                     </span>
                   )}
