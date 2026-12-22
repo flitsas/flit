@@ -495,6 +495,278 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         var ultima = await api.EnDbAsync(db => db.TrabajosProgramados.Where(t => t.Tipo == TipoTrabajo.ReintentoContraventor).Select(t => t.UltimaEjecucionEn).SingleAsync(ct));
         ultima.Should().NotBeNull("al terminar, la ejecución manual se ve en la tabla como la última");
     }
+
+    // ── HU #15219 · fuente municipal ────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Una empresa que vigila una clave municipal (por NIT o por placa); devuelve la llave con que se le fijan respuestas.</summary>
+    private async Task<(Guid Empresa, string Llave)> EmpresaMunicipal(CanalIngesta canal, string clave)
+    {
+        if (canal == CanalIngesta.MunicipalNit)
+            return (await EmpresaConNit(clave), $"{canal}:{clave}");
+        var empresa = Guid.NewGuid();
+        var r = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar]))
+            .PostAsJsonAsync("/api/v1/comparendos/monitoreo/placas", new { placas = new[] { clave } }, TestContext.Current.CancellationToken);
+        r.EnsureSuccessStatusCode();
+        return (empresa, $"{canal}:{clave}");
+    }
+
+    private void Responde(string llave, params string[] numeros) =>
+        api.Fuente.Respuestas[llave] = () => RespuestaFuente.Exitosa([.. numeros.Select(n => Item(n))]);
+
+    /// <summary>Un ciclo programado (el que suma ausencias) y su registro para la empresa.</summary>
+    private async Task<LogMigracion> Programado(CanalIngesta canal, Guid empresa) => await Registro(await api.CicloAsync(canal), empresa);
+
+    private async Task<LogMigracion> Manual(CanalIngesta canal, Guid empresa) => await Registro(await api.CicloAsync(canal, empresa), empresa);
+
+    private Task<LogMigracion> Registro(Guid ciclo, Guid empresa) =>
+        api.EnDbAsync(db => db.LogMigracion.AsNoTracking().SingleAsync(l => l.CicloId == ciclo && l.TenantId == empresa));
+
+    private Task<ComparendoFuente> Foto(Guid empresa, string numero) =>
+        api.EnDbAsync(async db =>
+        {
+            var id = await db.Comparendos.Where(c => c.TenantId == empresa && c.NumeroNormalizado == numero).Select(c => c.Id).SingleAsync();
+            return await db.ComparendoFuentes.AsNoTracking().SingleAsync(f => f.ComparendoId == id);
+        });
+
+    private Task<int> Activos(Guid empresa) => api.EnDbAsync(db => db.Comparendos.CountAsync(c => c.TenantId == empresa && c.Activo));
+
+    private async Task AceptarAusencias(Guid log)
+    {
+        using var r = await api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true))
+            .PostAsync($"/api/v1/comparendos/admin/log-migracion/{log}/aceptar-ausencias", null, TestContext.Current.CancellationToken);
+        r.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task HU15219_AC1_MunicipalPorNit_ConsultaSoloElNitBase_YSimitLasDosVariantes()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521901";
+        var conDv = Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit)[1];
+        var empresa = await EmpresaConNit(nit);
+        Responde($"MunicipalNit:{nit}", "MU-1001");
+        // Si se consultara también con dígito de verificación, este error dejaría el ciclo parcial.
+        api.Fuente.Respuestas[$"MunicipalNit:{conDv}"] = () => RespuestaFuente.Error(TipoErrorFuente.RespuestaInvalida, "NIT inválido");
+
+        var municipal = await Manual(CanalIngesta.MunicipalNit, empresa);
+        await Manual(CanalIngesta.SimitNit, empresa);
+
+        municipal.Resultado.Should().Be(ResultadoCiclo.Exitoso);
+        (await api.EnDbAsync(db => db.CiclosIngesta.SingleAsync(c => c.Id == municipal.CicloId))).Resultado.Should().Be(ResultadoCiclo.Exitoso);
+        api.Fuente.Llamadas[$"MunicipalNit:{nit}"].Should().Be(1);
+        api.Fuente.Llamadas.Should().NotContainKey($"MunicipalNit:{conDv}");
+        api.Fuente.Llamadas[$"SimitNit:{nit}"].Should().Be(1);
+        api.Fuente.Llamadas[$"SimitNit:{conDv}"].Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(CanalIngesta.MunicipalNit, "901521902")]
+    [InlineData(CanalIngesta.MunicipalPlaca, "MUN102")]
+    public async Task HU15219_AC2_AC3_UnaAusenciaNoInactiva_DosSeguidasSi(CanalIngesta canal, string clave)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, llave) = await EmpresaMunicipal(canal, clave);
+        Responde(llave, "MU-2001", "MU-2002");
+        await Programado(canal, empresa);
+
+        Responde(llave, "MU-2002");
+        (await Programado(canal, empresa)).CantidadInactivadas.Should().Be(0);
+        var foto = await Foto(empresa, "MU2001");
+        (foto.Presente, foto.AusenteDesde, foto.AusenciasConsecutivas).Should().Be((true, (DateTimeOffset?)null, (short)1));
+        (await Comparendo(empresa, "MU2001"))!.Activo.Should().BeTrue();
+
+        (await Programado(canal, empresa)).CantidadInactivadas.Should().Be(1);
+        foto = await Foto(empresa, "MU2001");
+        foto.Presente.Should().BeFalse();
+        foto.AusenteDesde.Should().NotBeNull("solo al pasar a ausente empieza a contar el «N de 3» del DP");
+        var c = (await Comparendo(empresa, "MU2001"))!;
+        (c.Activo, c.MotivoInactivacion).Should().Be((false, MotivoInactivacion.DesaparecidoFuente));
+        (await Comparendo(empresa, "MU2002"))!.Activo.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("901521903", true)]
+    [InlineData("901521904", false)]
+    public async Task HU15219_AC4_SiReaparece_ElConteoVuelveACero(string nit, bool programado)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, "MU-3001");
+        await Programado(canal, empresa);
+        Responde(llave);
+        await Programado(canal, empresa);
+        (await Foto(empresa, "MU3001")).AusenciasConsecutivas.Should().Be(1);
+
+        Responde(llave, "MU-3001");
+        await (programado ? Programado(canal, empresa) : Manual(canal, empresa));
+        (await Foto(empresa, "MU3001")).AusenciasConsecutivas.Should().Be(0);
+
+        Responde(llave);
+        await Programado(canal, empresa);
+        (await Comparendo(empresa, "MU3001"))!.Activo.Should().BeTrue("las dos ausencias no son seguidas");
+    }
+
+    [Theory]
+    [InlineData("901521905", "manual")]
+    [InlineData("901521906", "error")]
+    [InlineData("901521907", "referenciaProveedor")]
+    public async Task HU15219_AC5_ManualErrorYReferenciaDeProveedor_NoSumanNiReinician(string nit, string caso)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, "MU-4001", "MU-4002");
+        await Programado(canal, empresa);
+        Responde(llave, "MU-4002");
+        await Programado(canal, empresa);
+
+        LogMigracion log;
+        switch (caso)
+        {
+            case "manual":
+                (await Manual(canal, empresa)).Resultado.Should().Be(ResultadoCiclo.Exitoso);
+                log = await Manual(canal, empresa);
+                break;
+            case "error":
+                api.Fuente.Respuestas[llave] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
+                log = await Programado(canal, empresa);
+                log.Resultado.Should().Be(ResultadoCiclo.Fallido);
+                break;
+            default:
+                await api.EnDbAsync(db => db.ConfiguracionConsultaCanales.Where(c => c.TenantId == empresa && c.Canal == canal)
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevisionProveedor, Guid.NewGuid())));
+                log = await Programado(canal, empresa);
+                log.ConsultaDeReferenciaProveedor.Should().BeTrue();
+                break;
+        }
+
+        log.CantidadInactivadas.Should().Be(0);
+        var foto = await Foto(empresa, "MU4001");
+        (foto.Presente, foto.AusenciasConsecutivas).Should().Be((true, (short)1));
+
+        Responde(llave, "MU-4002");
+        (await Programado(canal, empresa)).CantidadInactivadas.Should().Be(1, "la siguiente programada completa es la segunda ausencia");
+    }
+
+    private static readonly string[] Cinco = ["MU-5001", "MU-5002", "MU-5003", "MU-5004", "MU-5005"];
+
+    /// <param name="llegaOtro">Que en las consultas sin los cinco llegue un comparendo nuevo no prueba que la fuente los siga reportando.</param>
+    [Theory]
+    [InlineData("901521908", false)]
+    [InlineData("901521909", true)]
+    public async Task HU15219_AC6_DesaparicionMasiva_LaPrimeraNoAbreRevision_LaSegundaSi_YAceptarLosInactiva(string nit, bool llegaOtro)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, Cinco);
+        await Programado(canal, empresa);
+        var activos = llegaOtro ? 6 : 5;
+
+        Responde(llave, llegaOtro ? ["MU-5900"] : []);
+        var primera = await Programado(canal, empresa);
+        primera.ComparendosEnRevisionPorAusencia.Should().BeNull("la primera consulta vacía no abre revisión");
+        primera.DesaparicionMasivaPendiente.Should().BeTrue("tampoco sirve de evidencia para confirmar un DP");
+        (await Activos(empresa)).Should().Be(activos);
+
+        var segunda = await Programado(canal, empresa);
+        segunda.ComparendosEnRevisionPorAusencia.Should().HaveCount(5);
+        segunda.CantidadInactivadas.Should().Be(0);
+        (await Programado(canal, empresa)).CantidadInactivadas.Should().Be(0, "esperan la aceptación");
+        (await Activos(empresa)).Should().Be(activos);
+
+        await AceptarAusencias(segunda.Id);
+        var aplicada = await Manual(canal, empresa);
+        aplicada.CantidadInactivadas.Should().Be(5);
+        aplicada.DesaparicionMasivaPendiente.Should().BeFalse();
+        (await Activos(empresa)).Should().Be(activos - 5);
+    }
+
+    [Fact]
+    public async Task HU15219_AC6_SiVuelveUnoEnLaSegunda_NoHayRevisionYLosDemasQuedanAusentes()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, "901521910");
+        Responde(llave, [.. Cinco, "MU-5006"]);
+        await Programado(canal, empresa);
+        Responde(llave);
+        await Programado(canal, empresa);
+
+        Responde(llave, "MU-5006");
+        var segunda = await Programado(canal, empresa);
+
+        segunda.DesaparicionMasivaPendiente.Should().BeFalse();
+        segunda.CantidadInactivadas.Should().Be(5);
+        (await Comparendo(empresa, "MU5006"))!.Activo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task HU15219_AC6_PrimeraVacia_RetieneTambienAlQueYaLlevabaUnaAusencia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, "901521911");
+        Responde(llave, Cinco);
+        await Programado(canal, empresa);
+        Responde(llave, Cinco[1..]);
+        await Programado(canal, empresa);
+
+        Responde(llave);
+        var primeraVacia = await Programado(canal, empresa);
+        primeraVacia.CantidadInactivadas.Should().Be(0, "si saliera uno, los otros cuatro quedarían bajo el umbral y se inactivarían sin revisión");
+        primeraVacia.ComparendosEnRevisionPorAusencia.Should().BeNull();
+
+        (await Programado(canal, empresa)).ComparendosEnRevisionPorAusencia.Should().HaveCount(5);
+        (await Activos(empresa)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task HU15219_RevisionAbiertaAntesDelDespliegue_SigueReteniendoYAlAceptarseSeAplica()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, "901521912");
+        Responde(llave, Cinco);
+        var anterior = await Programado(canal, empresa);
+        // Como la dejaba la versión anterior: revisión abierta y fotos sin conteo.
+        await api.EnDbAsync(async db =>
+        {
+            var ids = await db.Comparendos.Where(c => c.TenantId == empresa).Select(c => c.Id).ToArrayAsync();
+            await db.LogMigracion.Where(l => l.Id == anterior.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(l => l.DesaparicionMasivaPendiente, true).SetProperty(l => l.ComparendosEnRevisionPorAusencia, ids));
+        });
+
+        Responde(llave, "MU-5901");
+        var retenida = await Manual(canal, empresa);
+        (retenida.DesaparicionMasivaPendiente, retenida.CantidadInactivadas).Should().Be((true, 0));
+        (await Foto(empresa, "MU5001")).AusenciasConsecutivas.Should().Be(0);
+
+        await AceptarAusencias(anterior.Id);
+        Responde(llave);
+        var aplicada = await Programado(canal, empresa);
+        aplicada.CantidadInactivadas.Should().Be(5, "lo aceptado por una persona no espera otra consulta");
+        aplicada.ComparendosEnRevisionPorAusencia.Should().BeNull("el que llegó después lleva una sola ausencia");
+        var otro = await Foto(empresa, "MU5901");
+        (otro.Presente, otro.AusenciasConsecutivas).Should().Be((true, (short)1));
+    }
+
+    [Fact]
+    public async Task HU15219_AC7_Simit_SigueMarcandoAusenteALaPrimera()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521913";
+        var empresa = await EmpresaConNit(nit);
+        Responde($"SimitNit:{nit}", "MU-7001");
+        await Programado(CanalIngesta.SimitNit, empresa);
+
+        Responde($"SimitNit:{nit}");
+        (await Programado(CanalIngesta.SimitNit, empresa)).CantidadInactivadas.Should().Be(1);
+
+        var foto = await Foto(empresa, "MU7001");
+        (foto.Presente, foto.AusenciasConsecutivas).Should().Be((false, (short)0));
+    }
 }
 
 /// <summary>HU #13460 — el programador encola cada trabajo una sola vez por minuto aunque revisen dos réplicas.</summary>

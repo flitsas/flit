@@ -42,23 +42,28 @@ public sealed class Contadores
 /// <summary>
 /// Aplica a una empresa lo que una fuente devolvió para una de sus claves (§6.4.3). Reglas: la fuente sobrescribe todos
 /// sus campos y cada cambio queda registrado [Excel C2]; solo se marcan ausentes los comparendos si la consulta fue
-/// exitosa [Excel C3]; un comparendo se inactiva cuando no está en ninguna de sus fuentes y se reactiva si vuelve,
+/// exitosa [Excel C3], y en las fuentes municipales solo tras dos consultas programadas seguidas sin ellos (HU #15219);
+/// un comparendo se inactiva cuando no está en ninguna de sus fuentes y se reactiva si vuelve,
 /// salvo que lo haya inactivado un operador [Excel C4 propuesta]; si tenía un DP enviado, el DP queda favorable
 /// por confirmar y vuelve a esperar respuesta si reaparece (Frente 2, antes [Excel C14]).
 /// </summary>
 public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj, Microsoft.Extensions.Configuration.IConfiguration configuration)
 {
     private const int UmbralDesaparicionMasiva = 5;
+
+    /// <summary>HU #15219: consultas programadas, completas y seguidas sin el comparendo que exige una fuente municipal.</summary>
+    private const int AusenciasMunicipales = 2;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Prioridad para elegir la fuente principal cuando la actual deja de traerlo (S-51).</summary>
     private static readonly CanalIngesta[] Prioridad = [CanalIngesta.SimitNit, CanalIngesta.SimitPlaca, CanalIngesta.MunicipalNit, CanalIngesta.MunicipalPlaca];
 
+    /// <param name="disparo">HU #15219: en las fuentes municipales solo los ciclos programados suman ausencias.</param>
     /// <param name="resolucionesFuente">
     /// Frente 7: las resoluciones de la consulta de resoluciones de esta identificación (solo canal SIMIT por NIT y empresas
     /// con la consulta encendida); null si no se consultaron. Se guardan en la misma transacción que los comparendos.
     /// </param>
-    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, MotorDePlazos motor, CancellationToken ct,
+    public async Task<Contadores> AplicarAsync(ClaveEmpresa clave, Guid cicloId, IReadOnlyList<ItemFuente> items, bool reconciliar, Disparo disparo, MotorDePlazos motor, CancellationToken ct,
         IReadOnlyList<ResolucionFuente>? resolucionesFuente = null, bool coberturaAcreditada = false)
     {
         ArgumentNullException.ThrowIfNull(clave);
@@ -108,6 +113,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         if (puedeMarcarAusencias)
         {
             var vistos = existentes.Values.Select(c => c.Id).ToHashSet();
+            if (EsMunicipal(clave.Canal) && disparo == Disparo.Programado)
+            {
+                foreach (var foto in fotos.Where(f => f.Presente && !vistos.Contains(f.ComparendoId)))
+                    foto.AusenciasConsecutivas++;
+            }
+
             await EvaluarDesaparicionMasivaAsync(clave, fotos, vistos, contadores, ct).ConfigureAwait(false);
         }
 
@@ -224,10 +235,33 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             ct).ConfigureAwait(false);
     }
 
+    private static bool EsMunicipal(CanalIngesta canal) => canal is CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca;
+
+    /// <summary>Si una foto que no vino en esta consulta ya puede pasar a ausente: en SIMIT a la primera, en las municipales a la segunda.</summary>
+    private static bool AusenciaAcreditada(ComparendoFuente foto) => !EsMunicipal(foto.Canal) || foto.AusenciasConsecutivas >= AusenciasMunicipales;
+
+    /// <summary>
+    /// Si alguno de los que vinieron prueba que la fuente sigue reportando la clave. En las municipales no lo prueba el que
+    /// llegó por última vez en una consulta sospechosa: entró cuando los demás ya faltaban (HU #15219), y sin esto la segunda
+    /// consulta los marcaría ausentes sin revisión.
+    /// </summary>
+    private async Task<bool> AlgunoPruebaCoberturaAsync(ClaveEmpresa clave, List<ComparendoFuente> vistas, CancellationToken ct)
+    {
+        if (vistas.Count == 0 || !EsMunicipal(clave.Canal))
+            return vistas.Count > 0;
+
+        var ciclos = vistas.Select(f => f.UltimoCicloId).Distinct().ToList();
+        var sospechosos = await db.LogMigracion.Where(l => ciclos.Contains(l.CicloId) && l.DesaparicionMasivaPendiente
+            && l.TenantId == clave.TenantId && l.Canal == clave.Canal
+            && l.IdentificacionMonitoreadaId == clave.IdentificacionId && l.PlacaMonitoreadaId == clave.PlacaId
+            && l.MunicipioCodigo == clave.MunicipioCodigo).Select(l => l.CicloId).Distinct().CountAsync(ct).ConfigureAwait(false);
+        return sospechosos < ciclos.Count;
+    }
+
     private async Task EvaluarDesaparicionMasivaAsync(ClaveEmpresa clave, List<ComparendoFuente> fotos, HashSet<Guid> vistos,
         Contadores contadores, CancellationToken ct)
     {
-        var anteriores = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToArray();
+        var anteriores = fotos.Where(f => f.Presente).ToList();
         // Antes del umbral: una revisión abierta sigue reteniendo aunque ya queden pocos.
         // Sin filtrar por proveedor: cambiarlo no libera lo que quedó retenido con el anterior.
         var abiertas = await db.LogMigracion.Where(l => l.ComparendosEnRevisionPorAusencia != null
@@ -236,7 +270,8 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             && l.MunicipioCodigo == clave.MunicipioCodigo).ToListAsync(ct).ConfigureAwait(false);
         var revision = abiertas.SingleOrDefault(l => l.RevisionProveedor == clave.RevisionProveedor);
         var deOtroProveedor = abiertas.Where(l => l != revision).ToList();
-        var ausentes = anteriores.Where(id => !vistos.Contains(id)).ToHashSet();
+        var ausentes = anteriores.Where(f => !vistos.Contains(f.ComparendoId)).Select(f => f.ComparendoId).ToHashSet();
+        var acreditadas = anteriores.Where(f => ausentes.Contains(f.ComparendoId) && AusenciaAcreditada(f)).Select(f => f.ComparendoId).ToHashSet();
         var heredados = deOtroProveedor.SelectMany(l => l.ComparendosEnRevisionPorAusencia!).Where(ausentes.Contains).ToHashSet();
         if (revision is not null)
         {
@@ -255,9 +290,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 revision.ComparendosEnRevisionPorAusencia = null;
                 deOtroProveedor.ForEach(l => l.ComparendosEnRevisionPorAusencia = null);
                 contadores.AusenciasAutorizadas = retenidos.ToHashSet();
-                ausentes.ExceptWith(retenidos);
-                if (ausentes.Count > 0)
-                    contadores.ComparendosEnRevisionPorAusencia = [.. ausentes];
+                acreditadas.ExceptWith(retenidos);
+                if (acreditadas.Count > 0)
+                    contadores.ComparendosEnRevisionPorAusencia = [.. acreditadas];
                 return;
             }
 
@@ -273,10 +308,13 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             return;
         }
 
-        if (anteriores.Length >= UmbralDesaparicionMasiva && !anteriores.Any(vistos.Contains))
+        if (ausentes.Count >= UmbralDesaparicionMasiva
+            && !await AlgunoPruebaCoberturaAsync(clave, [.. anteriores.Where(f => vistos.Contains(f.ComparendoId))], ct).ConfigureAwait(false))
         {
+            // HU #15219: la primera consulta municipal sin ninguno no abre revisión, pero tampoco inactiva ni sirve de evidencia para un DP.
             contadores.DesaparicionMasivaPendiente = true;
-            contadores.ComparendosEnRevisionPorAusencia = anteriores;
+            if (acreditadas.Count >= UmbralDesaparicionMasiva)
+                contadores.ComparendosEnRevisionPorAusencia = [.. acreditadas];
         }
     }
 
@@ -351,6 +389,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             foto.RevisionProveedor = clave.RevisionProveedor;
         foto.Presente = true;
         foto.AusenteDesde = null;
+        foto.AusenciasConsecutivas = 0;
         foto.UltimaVezVistaEn = ahora;
         foto.UltimoCicloId = cicloId;
         var fotoCambio = foto.HashDatos != hash;
@@ -480,7 +519,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         foreach (var foto in ausentes)
         {
             var c = comparendos[foto.ComparendoId];
-            if (presentes.Contains(c.NumeroNormalizado) || contadores.AusenciasAutorizadas?.Contains(c.Id) == false)
+            if (presentes.Contains(c.NumeroNormalizado))
+                continue;
+            // Lo aceptado en una revisión no espera otra consulta; lo demás, según su fuente (HU #15219).
+            if (!(contadores.AusenciasAutorizadas?.Contains(c.Id) ?? AusenciaAcreditada(foto)))
                 continue;
 
             foto.Presente = false;

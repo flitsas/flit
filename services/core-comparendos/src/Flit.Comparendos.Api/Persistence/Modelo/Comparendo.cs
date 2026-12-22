@@ -109,6 +109,12 @@ public sealed class ComparendoFuente
     public DateTimeOffset PrimeraVezEn { get; set; }
     public DateTimeOffset UltimaVezVistaEn { get; set; }
     public DateTimeOffset? AusenteDesde { get; set; }
+
+    /// <summary>
+    /// HU #15219: consultas programadas, completas y seguidas de una fuente municipal que no lo trajeron. Mientras
+    /// <see cref="Presente"/> siga en true, el comparendo está activo. SIMIT no la usa.
+    /// </summary>
+    public short AusenciasConsecutivas { get; set; }
     public Guid UltimoCicloId { get; set; }
     public Guid? RevisionProveedor { get; set; }
 }
