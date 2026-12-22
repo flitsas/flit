@@ -205,6 +205,10 @@ export interface ComparendoQueryRow {
   /** Frente 7: etapa en SIMIT y número de resolución (ausentes hasta que el servidor los mande). */
   etapaSimit?: string | null;
   numeroResolucion?: string | null;
+  /** HU #15220: lo mismo que la bandeja. `fuente` es el valor (`Simit`, `Municipal`…); `plazoLegal`, el texto del Excel del servidor. */
+  fuente?: string | null;
+  finDescuentoVigente?: string | null;
+  plazoLegal?: string | null;
   enCobroCoactivo: boolean | null;
   estadoGestion: string | null;
   gestionado: boolean | null;
