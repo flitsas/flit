@@ -81,7 +81,7 @@ enum TipoErrorFuente {
   // reintenta con su política (diagnóstico: espera mínima 60 s).
   TIPO_ERROR_FUENTE_LIMITE_PROVEEDOR = 9;
   // La fuente respondió bien, pero no tiene registrado el documento consultado (API municipal: «base» y «detalle» vacíos).
-  // El consumidor decide cómo leerlo: Comparendos lo toma como «sin comparendos», salvo que hace poco los trajera.
+  // El consumidor decide cómo leerlo: Comparendos lo toma como «sin comparendos».
   TIPO_ERROR_FUENTE_DOCUMENTO_NO_REGISTRADO = 10;
 }
 
