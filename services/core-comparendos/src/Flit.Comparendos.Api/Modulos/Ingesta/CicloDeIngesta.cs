@@ -140,9 +140,10 @@ public sealed partial class CicloDeIngesta(
             {
                 var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.Activo)
                     .Where(n => ciclo.TenantIdManual == null || n.TenantId == ciclo.TenantIdManual).ToListAsync(ct).ConfigureAwait(false);
-                // HU #15219: la fuente municipal se consulta solo con el NIT base; SIMIT, con y sin dígito de verificación.
+                // Todas las fuentes se consultan con y sin dígito de verificación: la municipal guarda cada forma por separado y hay
+                // comparendos que solo aparecen con el dígito (HU #15219).
                 monitoreadas = nits.Select(n => new ClaveMonitoreada(n.TenantId, n.Id, null,
-                    (n.TipoDocumento == TipoDocumento.NIT && ciclo.Canal == CanalIngesta.SimitNit ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
+                    (n.TipoDocumento == TipoDocumento.NIT ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
                         .Select(v => new ClaveConsulta(ciclo.Canal, n.TipoDocumento, v)).ToList(),
                     n.DigitoVerificacion is { } dv ? $"{n.TipoDocumento} {n.NumeroBase}-{dv}" : $"{n.TipoDocumento} {n.NumeroBase}",
                     n.TipoDocumento == TipoDocumento.NIT ? $"NIT {n.NumeroBase}" : $"{n.TipoDocumento} {HtmlCorreo.Enmascarar(n.NumeroBase)}",
@@ -171,9 +172,11 @@ public sealed partial class CicloDeIngesta(
         ciclo.ClavesTotal = unicas.Count;
 
         // 1. Una sola llamada por clave única y proveedor, con paralelismo acotado.
+        var documentos = monitoreadas.Select(m => m.Documento).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var cache = new ConcurrentDictionary<(ClaveConsulta Clave, string Proveedor), IReadOnlyList<ConsultaHecha>>();
         await Parallel.ForEachAsync(unicas, new ParallelOptions { MaxDegreeOfParallelism = Paralelismo, CancellationToken = ct }, async (u, token) =>
-            cache[(u.Clave, u.Proveedor)] = await ConsultarAsync(ciclo, u.Clave, u.Proveedor, u.Empresa, ciclo.Canal is CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca ? municipiosActivos : [], token).ConfigureAwait(false))
+            cache[(u.Clave, u.Proveedor)] = await ConsultarAsync(ciclo, u.Clave, u.Proveedor, u.Empresa, ciclo.Canal is CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca ? municipiosActivos : [],
+                conDigito: porNit && !documentos.Contains(u.Clave.Clave), token).ConfigureAwait(false))
             .ConfigureAwait(false);
 
         var errores = cache.Values.SelectMany(v => v).Where(h => h.Parcial.Resultado == ResultadoConsulta.Error).ToList();
@@ -278,7 +281,7 @@ public sealed partial class CicloDeIngesta(
         return resultado;
     }
 
-    private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, CancellationToken ct)
+    private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, bool conDigito, CancellationToken ct)
     {
         RespuestaFuente respuesta;
         var inicio = reloj.Ahora;
@@ -290,6 +293,16 @@ public sealed partial class CicloDeIngesta(
         {
             respuesta = RespuestaFuente.Error(ex is TaskCanceledException or TimeoutException ? TipoErrorFuente.Timeout : TipoErrorFuente.Excepcion,
                 ex.Message, duracionMs: (int)(reloj.Ahora - inicio).TotalMilliseconds);
+        }
+
+        // HU #15219: que la fuente no tenga registrado el NIT con dígito de verificación no es una falla, es «sin comparendos» en
+        // cada municipio. Con el NIT base sí lo es: la empresa no está en la fuente y alguien tiene que saberlo.
+        if (conDigito && respuesta.DocumentoNoRegistrado)
+        {
+            respuesta = respuesta with
+            {
+                Parciales = [.. (municipiosActivos.Count == 0 ? [null] : municipiosActivos.Cast<string?>()).Select(m => new ResultadoParcial(m, ResultadoConsulta.ExitosaVacia, []))],
+            };
         }
 
         // Municipal: un municipio activo que no vino en la respuesta cuenta como error de ese municipio (S-48), y lo que

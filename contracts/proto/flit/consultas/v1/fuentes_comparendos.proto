@@ -80,6 +80,9 @@ enum TipoErrorFuente {
   // El proveedor limitó las peticiones (HTTP 429 o, en Intempo, un 200 con el texto del límite). Transitorio: el consumidor
   // reintenta con su política (diagnóstico: espera mínima 60 s).
   TIPO_ERROR_FUENTE_LIMITE_PROVEEDOR = 9;
+  // La fuente respondió bien, pero no tiene registrado el documento consultado (API municipal: «base» y «detalle» vacíos).
+  // El consumidor decide si es una falla: no lo es para el NIT con dígito de verificación, sí para el NIT base.
+  TIPO_ERROR_FUENTE_DOCUMENTO_NO_REGISTRADO = 10;
 }
 
 // Un comparendo como lo trae la fuente, ya normalizado. Fechas AAAA-MM-DD, hora HH:mm, valores en pesos como texto
