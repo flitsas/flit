@@ -42,6 +42,7 @@
 #   CORS_ORIGIN_ALT         tercer origen del gateway, opcional: dominio alternativo de la app
 #                           (en PDN, https://app.flitsas.com). Vacío en DEV/QA
 #   VERIFIK_API_TOKEN       token Verifik (RUNT); lo lee core-consultas (HU #13348)
+#   BRAIN_API_KEY           token de FLIT en Flit Brain (X-Api-Key); lo lee core-consultas (ADR-0104)
 #   RABBITMQ_URL_TRAMITES   usuario tramites del broker; OBLIGATORIA desde el corte (HU #13348)
 #   RABBITMQ_URL_DIAGNOSTICO  usuario diagnostico del broker (con destino consultas); OBLIGATORIA aunque el
 #                           perfil diagnostico esté apagado: compose valida todo el archivo (ADR-0075)
@@ -874,6 +875,12 @@ services:
       VERIFIK_RNMC_MODE: ${VERIFIK_RNMC_MODE:-mock}
       VERIFIK_RUES_MODE: ${VERIFIK_RUES_MODE:-mock}
       INTEMPO_MODE: ${INTEMPO_MODE:-mock}
+      # ADR-0104: Brain como fuente principal. BRAIN_PROVIDERS lista las claves que pasan por Brain
+      # (p. ej. verifik_simit); vacía = todo sigue directo.
+      BRAIN_BASE_URL: ${BRAIN_BASE_URL:-}
+      BRAIN_API_KEY: ${BRAIN_API_KEY:-}
+      BRAIN_TIMEOUT_SECONDS: ${BRAIN_TIMEOUT_SECONDS:-30}
+      BRAIN_PROVIDERS: ${BRAIN_PROVIDERS:-}
       FASECOLDA_MODE: ${FASECOLDA_MODE:-mock}
       FASECOLDA_API_USERNAME: ${FASECOLDA_API_USERNAME:-}
       FASECOLDA_API_PASSWORD: ${FASECOLDA_API_PASSWORD:-}
