@@ -134,7 +134,7 @@ const DEFINICION: [Clave, string, string, Tipo, number?, boolean?][] = [
   ["activo", "Activo", G.estado, "siNo"],
   ["estadoLegal", "Estado legal", G.estado, "estado", 16],
   ["fuente", "Fuente", G.id, "fuente", 12, true],
-  ["ventanaDescuento", "Ventana de descuento", G.estado, "estado", 20, true],
+  ["ventanaDescuento", "Ventana de descuento", G.estado, "estado", 28, true],
   ["finDescuentoVigente", "Fin del descuento", G.plazos, "fecha", 16, true],
   ["plazoLegal", "Plazo legal", G.plazos, "plazoLegal", 32, true],
   ["etapaSimit", "Etapa en SIMIT", G.estado, "estado", 16, true],

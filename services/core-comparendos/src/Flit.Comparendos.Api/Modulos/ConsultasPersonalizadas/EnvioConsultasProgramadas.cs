@@ -361,7 +361,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             ["valorTotal"] = ("Valor total", 14, f => Pesos(f.ValorTotal)),
             ["activo"] = ("Activo", 8, f => SiNo(f.Activo)),
             ["estadoLegal"] = ("Estado legal", 22, f => Etiqueta(F.EstadoLegal, f.EstadoLegal)),
-            ["ventanaDescuento"] = ("Ventana de descuento", 24, f => Etiqueta(F.VentanaDescuento, f.VentanaDescuento)),
+            ["ventanaDescuento"] = ("Ventana de descuento", 28, f => Etiqueta(F.VentanaDescuento, f.VentanaDescuento)),
             ["finDescuentoVigente"] = ("Fin del descuento", 14, f => Fecha(f.FinDescuentoVigente)),
             ["plazoLegal"] = ("Plazo legal", 26, f => Cell.Of(f.PlazoLegal)),
             ["fuente"] = ("Fuente", 11, f => Cell.Of(ExportacionBandeja.Texto(f.Fuente))),
