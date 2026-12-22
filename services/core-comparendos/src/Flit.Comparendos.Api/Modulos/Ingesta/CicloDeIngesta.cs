@@ -281,6 +281,18 @@ public sealed partial class CicloDeIngesta(
         return resultado;
     }
 
+    /// <summary>Cuánto se recuerda que un NIT con dígito traía comparendos, para no leer como vacío que la fuente lo pierda.</summary>
+    private const int DiasConDatosPrevios = 30;
+
+    private async Task<bool> TrajoDatosAsync(ClaveConsulta clave, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        var desde = reloj.Ahora.AddDays(-DiasConDatosPrevios);
+        return await db.ConsultasFuente.AnyAsync(c => c.Canal == clave.Canal && c.ClaveConsultada == clave.Clave
+            && c.Resultado == ResultadoConsulta.ExitosaConDatos && c.ConsultadoEn >= desde, ct).ConfigureAwait(false);
+    }
+
     private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, bool conDigito, CancellationToken ct)
     {
         RespuestaFuente respuesta;
@@ -296,8 +308,9 @@ public sealed partial class CicloDeIngesta(
         }
 
         // HU #15219: que la fuente no tenga registrado el NIT con dígito de verificación no es una falla, es «sin comparendos» en
-        // cada municipio. Con el NIT base sí lo es: la empresa no está en la fuente y alguien tiene que saberlo.
-        if (conDigito && respuesta.DocumentoNoRegistrado)
+        // cada municipio. Con el NIT base sí lo es: la empresa no está en la fuente y alguien tiene que saberlo. También si hace
+        // poco traía comparendos: leerlo como vacío los inactivaría.
+        if (conDigito && respuesta.DocumentoNoRegistrado && !await TrajoDatosAsync(clave, ct).ConfigureAwait(false))
         {
             respuesta = respuesta with
             {
