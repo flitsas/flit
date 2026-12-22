@@ -106,11 +106,6 @@ public static class InfrastructureExtensions
         // Validación del SOAT contra el RUNT al procesar, activable por compañía.
         services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.ISoatRuntValidationPolicy,
             OtRules.SoatRuntValidationPolicy>();
-        // Worker HU #14910: el envío masivo no trae GUC de petición; cada ítem usa el tenant del trámite.
-        services.Replace(ServiceDescriptor.Scoped<Flit.Tramites.Application.EnvioOtMasivo.IEnvioOtMasivoEnviador>(sp =>
-            new Messaging.EnvioOtMasivoEnviadorConRls(
-                sp.GetRequiredService<Flit.Tramites.Application.EnvioOtMasivo.EnvioOtMasivoEnviador>(),
-                sp.GetRequiredService<FlitDbContext>())));
         services.AddScoped<IProcedureInstanceRepository, ProcedureInstanceRepository>();
         // Bug #15020 — bloqueo de fila de la validación (activar flujo manual vs. recuperar aprobación de Kyverum).
         services.AddScoped<Flit.Tramites.Application.Identity.IBiometricRowLock, Flit.Infrastructure.Persistence.BiometricRowLock>();
@@ -948,6 +943,19 @@ public static class InfrastructureExtensions
             o.OrientacionMaxTokens = int.TryParse(cfg("DeepSeek:OrientacionMaxTokens", "DEEPSEEK_ORIENTACION_MAX_TOKENS"), out var om) ? om : 100;
             o.OrientacionTimeoutSeconds = int.TryParse(cfg("DeepSeek:OrientacionTimeoutSeconds", "DEEPSEEK_ORIENTACION_TIMEOUT_SECONDS"), out var ot) ? ot : 30;
         });
+    }
+
+    /// <summary>
+    /// HU #15216 — sustituye el enviador masivo después de <c>AddTramitesApplication</c>.
+    /// <c>Replace</c> antes de registrar la interfaz no sustituye nada y deja dos fábricas (la última gana y pierde el RLS).
+    /// </summary>
+    public static IServiceCollection AddEnvioOtMasivoRlsDecorator(this IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Scoped<Flit.Tramites.Application.EnvioOtMasivo.IEnvioOtMasivoEnviador>(sp =>
+            new Messaging.EnvioOtMasivoEnviadorConRls(
+                sp.GetRequiredService<Flit.Tramites.Application.EnvioOtMasivo.EnvioOtMasivoEnviador>(),
+                sp.GetRequiredService<FlitDbContext>())));
+        return services;
     }
 
     public static async Task InitializeInfrastructureAsync(
