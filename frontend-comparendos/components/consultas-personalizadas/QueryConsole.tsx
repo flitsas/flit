@@ -636,7 +636,8 @@ export function QueryConsole<TRow>({
           hint="Los filtros se combinan con «y». Dentro de un mismo campo, varios valores se combinan con «o» — por eso una lista de placas funciona pegándola tal cual."
         >
           <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-xs font-semibold">
+            {/* `max-w-full` + `min-w-0`: la opción más larga ensanchaba el selector y a 390 px se salía de la tarjeta. */}
+            <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold">
               Rango sobre
               <select
                 value={definition.fechas.campo}
@@ -651,7 +652,7 @@ export function QueryConsole<TRow>({
                     },
                   }))
                 }
-                className={FIELD_CLS}
+                className={`${FIELD_CLS} max-w-full`}
                 data-testid={`${prefix}-campo-fecha`}
               >
                 {source.dateFields.map((campo) => (
