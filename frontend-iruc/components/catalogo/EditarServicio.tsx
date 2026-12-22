@@ -40,6 +40,7 @@ export function EditarServicio({ codigo, repo = catalogoPorDefecto }: { codigo: 
           inicial={detalle.borrador}
           estadoInicial={detalle.estado === "Inactivo" ? "Inactivo" : "Activo"}
           tipoAutenticacionProveedor={detalle.tipoAutenticacionProveedor}
+          contratoGuardado={detalle.contrato}
         />
       ) : null}
     </UiStateBoundary>

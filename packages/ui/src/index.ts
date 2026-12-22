@@ -50,3 +50,5 @@ export * from "./useRegionViva";
 export * from "./useBloqueoScroll";
 // HU #14584 (spec-ui §5): tooltip compartido (hover con retardo, foco, Esc, flip, toggletip táctil).
 export * from "./Tooltip";
+// HU #15189: selector de columnas visibles compartido por Comparendos e IRUC.
+export * from "./SelectorColumnas";

@@ -21,11 +21,28 @@ public static class ExternalProblem
         HttpContext context, int status, string code, string detail, string? estado, bool? terminal,
         CancellationToken cancellationToken = default)
     {
+        return EscribirAsync(context, status, code, detail, estado, terminal, codigo: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// HU #15205 — suma la extensión <c>codigo</c> en las rutas que anuncian un código propio además de <c>code</c>
+    /// (ver <see cref="ExternalUnauthorizedCode"/>). Con <paramref name="codigo"/> nulo el cuerpo es el de siempre.
+    /// </summary>
+    public static Task WriteWithCodigoAsync(
+        HttpContext context, int status, string code, string detail, string? codigo, CancellationToken cancellationToken = default)
+    {
+        return EscribirAsync(context, status, code, detail, estado: null, terminal: null, codigo, cancellationToken);
+    }
+
+    private static Task EscribirAsync(
+        HttpContext context, int status, string code, string detail, string? estado, bool? terminal, string? codigo,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(context);
         context.Response.StatusCode = status;
         context.Response.Headers.CacheControl = "no-store";
         return context.Response.WriteAsJsonAsync(
-            new ExternalProblemBody("about:blank", code, status, detail, code, estado, terminal),
+            new ExternalProblemBody("about:blank", code, status, detail, code, estado, terminal, codigo),
             options: null,
             contentType: "application/problem+json",
             cancellationToken: cancellationToken);
@@ -39,4 +56,8 @@ internal sealed record ExternalProblemBody(
     string Detail,
     string Code,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Estado = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Terminal = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Terminal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Codigo = null);
+
+/// <summary>Metadato de una ruta externa cuyo 401 lleva además <c>codigo</c> (HU #15205).</summary>
+public sealed record ExternalUnauthorizedCode(string Codigo);

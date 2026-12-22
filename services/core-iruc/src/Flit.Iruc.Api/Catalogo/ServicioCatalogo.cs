@@ -8,6 +8,15 @@ public enum EstadoServicio
     Inactivo = 2,
 }
 
+/// <summary>De dónde sale el contrato de respuesta guardado junto al servicio (HU #15195).</summary>
+public enum OrigenContrato
+{
+    /// <summary>Derivado de la configuración del servicio (mapeo y parámetros), sin llamar al proveedor.</summary>
+    Teorico = 1,
+    /// <summary>Confirmado con una llamada de prueba; solo estructura y valores enmascarados.</summary>
+    Probado = 2,
+}
+
 /// <summary>Un servicio ofrecido en el catálogo, con código único (HU #14838). Catálogo global: sin tenant.</summary>
 public sealed partial class ServicioCatalogo
 {
@@ -36,10 +45,36 @@ public sealed partial class ServicioCatalogo
     public DateTimeOffset? ActualizadoEn { get; private set; }
     public string? ActualizadoPor { get; private set; }
 
+    /// <summary>
+    /// Contrato de la respuesta (JSON): solo estructura y valores enmascarados, nunca datos personales. <c>null</c> en servicios
+    /// anteriores a la columna: se genera como teórico al leer.
+    /// </summary>
+    public string? Contrato { get; private set; }
+    /// <summary>Origen del contrato guardado; <c>null</c> mientras no haya contrato.</summary>
+    public OrigenContrato? ContratoOrigen { get; private set; }
+    /// <summary>Cuándo se confirmó con una llamada de prueba; solo con origen probado.</summary>
+    public DateTimeOffset? ContratoProbadoEn { get; private set; }
+
+    /// <summary>Guarda el contrato del servicio. El momento de prueba solo aplica al contrato probado.</summary>
+    public void RegistrarContrato(string contratoJson, OrigenContrato origen, DateTimeOffset ahora)
+    {
+        if (string.IsNullOrWhiteSpace(contratoJson))
+            throw new ArgumentException("El contrato no puede estar vacío.", nameof(contratoJson));
+        if (!Enum.IsDefined(origen))
+            throw new ArgumentException("El origen del contrato no es válido.", nameof(origen));
+        Contrato = contratoJson;
+        ContratoOrigen = origen;
+        ContratoProbadoEn = origen == OrigenContrato.Probado ? ahora : null;
+    }
+
     [GeneratedRegex("^[A-Z0-9][A-Z0-9_-]{1,49}$")]
     private static partial Regex CodigoValido();
 
     public static string NormalizarCodigo(string? codigo) => (codigo ?? string.Empty).Trim().ToUpperInvariant();
+
+    /// <summary>Huella de lo que define la consulta: con ella se sabe si un contrato probado sigue valiendo.</summary>
+    internal string HuellaContrato() => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Codigo, ProveedorId, Url, Metodo, Parametros, Mapeo })));
 
     /// <summary>
     /// Cambia todo lo que se da de alta: nombre, categoría, proveedor, endpoint, método, parámetros, mapeo y estado.
@@ -61,6 +96,7 @@ public sealed partial class ServicioCatalogo
         if (motivoParametros is not null)
             throw new ArgumentException(motivoParametros, nameof(parametros));
         var conexion = NormalizarConexion(url, metodo, parametros, mapeo);
+        var huellaAnterior = HuellaContrato();
 
         Nombre = nombre.Trim();
         Categoria = categoria.Trim();
@@ -73,6 +109,10 @@ public sealed partial class ServicioCatalogo
         Mapeo = conexion.Mapeo;
         ActualizadoEn = ahora;
         ActualizadoPor = editadoPor.Trim();
+        // Si cambió la consulta (proveedor, URL, método, parámetros o mapeo), el contrato se regenera como teórico (HU #15196).
+        // Un contrato probado sobrevive a cambios que no la tocan (nombre, categoría, estado).
+        if (ContratoOrigen != OrigenContrato.Probado || HuellaContrato() != huellaAnterior)
+            RegistrarContrato(GeneradorContrato.Teorico(Codigo, Parametros, Mapeo), OrigenContrato.Teorico, ahora);
     }
 
     /// <summary>
@@ -117,7 +157,7 @@ public sealed partial class ServicioCatalogo
         var lista = parametros ?? [];
         var conexion = NormalizarConexion(url, metodo, lista, mapeo ?? []);
 
-        return new ServicioCatalogo
+        var servicio = new ServicioCatalogo
         {
             Id = Guid.CreateVersion7(),
             Codigo = cod,
@@ -132,5 +172,7 @@ public sealed partial class ServicioCatalogo
             CreadoEn = ahora,
             CreadoPor = creadoPor.Trim(),
         };
+        servicio.RegistrarContrato(GeneradorContrato.Teorico(servicio.Codigo, servicio.Parametros, servicio.Mapeo), OrigenContrato.Teorico, ahora);
+        return servicio;
     }
 }

@@ -146,7 +146,7 @@ export function ProductEntries({
 }
 
 /** Productos con ícono propio en el kit (MAPA_ICONO de `@flit/ui/iconos-mapas`). */
-const ILUSTRADOS = new Set(["tramites", "comparendos", "diagnostico"]);
+const ILUSTRADOS = new Set(["tramites", "comparendos", "diagnostico", "iruc"]);
 
 /** Ícono del producto (disco del kit); un código nuevo sin ícono cae en su ícono de línea dentro del disco. */
 function ProductGlyph({ app }: { app: SuiteApp }) {

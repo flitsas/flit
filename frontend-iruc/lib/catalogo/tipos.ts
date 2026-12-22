@@ -46,6 +46,9 @@ export interface CampoRespuesta {
   campoIruc: string;
 }
 
+/** Qué ve quien consulta: solo los datos elegidos o toda la respuesta del proveedor. */
+export type VistaDatos = "elegidos" | "todo";
+
 /** Valor del selector de proveedor que significa «registrar un proveedor nuevo» (solo en el alta). */
 export const PROVEEDOR_NUEVO = "__nuevo__";
 
@@ -93,6 +96,8 @@ export interface BorradorServicio {
   metodo: MetodoHttp | "";
   parametros: ParametroConsulta[];
   mapeo: CampoRespuesta[];
+  /** Sin valor = todavía no se ha elegido (alta). Con «todo» el mapeo no se envía. */
+  vistaDatos?: VistaDatos;
 }
 
 export const BORRADOR_VACIO: BorradorServicio = {

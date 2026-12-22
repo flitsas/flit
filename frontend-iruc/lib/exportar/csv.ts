@@ -10,7 +10,9 @@ export interface ColumnaCsv<T> {
 }
 
 function celda(v: string | number | null | undefined): string {
-  const texto = v === null || v === undefined ? "" : String(v);
+  let texto = v === null || v === undefined ? "" : String(v);
+  // Un texto que empieza como fórmula se neutraliza para que Excel no lo ejecute; los números (también negativos) pasan tal cual.
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(v)) texto = `'${texto}`;
   return /[";\n\r]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
 }
 

@@ -1,5 +1,6 @@
 import { ApiError, apiFetch } from "../api";
 import { codigoDesdeNombre } from "./codigo";
+import { conexionDelBorrador, type ContratoServicio, type PruebaContrato } from "./contrato";
 import type { CatalogoRepositorio, DetalleServicio } from "./repositorio";
 import { PROVEEDOR_NUEVO, requiereLlave, type BorradorServicio, type EstadoServicio, type FiltrosCatalogo, type ParametroConsulta, type ServicioCatalogo, type TipoAutenticacion } from "./tipos";
 
@@ -24,6 +25,7 @@ interface ServicioApi {
   metodo: "GET" | "POST";
   parametros: ParametroApi[];
   mapeo: { campoProveedor: string; campoIruc: string }[];
+  contrato?: ContratoServicio;
 }
 
 function aFront(s: ServicioApi): ServicioCatalogo {
@@ -81,18 +83,7 @@ function cuerpoServicio(borrador: BorradorServicio) {
   return {
     nombre: borrador.nombre.trim(),
     categoria: borrador.categoria.trim(),
-    url: borrador.url.trim(),
-    metodo: borrador.metodo,
-    mapeo: borrador.mapeo
-      .filter((c) => c.campoProveedor.trim() && c.campoIruc.trim())
-      .map((c) => ({ campoProveedor: c.campoProveedor.trim(), campoIruc: c.campoIruc.trim() })),
-    parametros: borrador.parametros.map((p) => ({
-      nombre: p.nombre.trim(),
-      origen: p.origen,
-      etiqueta: p.origen === "usuario" ? p.etiqueta.trim() : "",
-      valorFijo: p.origen === "fijo" ? p.valorFijo.trim() : "",
-      ubicacion: p.ubicacion,
-    })),
+    ...conexionDelBorrador(borrador),
   };
 }
 
@@ -127,6 +118,7 @@ export const catalogo: CatalogoRepositorio = {
       borrador: aBorrador(s),
       estado: s.estado as DetalleServicio["estado"],
       tipoAutenticacionProveedor: s.proveedor.tipoAutenticacion as TipoAutenticacion,
+      contrato: s.contrato,
     };
   },
 
@@ -134,7 +126,7 @@ export const catalogo: CatalogoRepositorio = {
    * Alta en POST /catalogo/servicios (HU #14839): código, nombre, categoría, proveedor existente, endpoint, método,
    * parámetros y campos de la respuesta. La credencial de cada empresa se configura aparte, por empresa.
    */
-  async publicar(borrador: BorradorServicio): Promise<ServicioCatalogo> {
+  async publicar(borrador: BorradorServicio, pruebaContrato?: string): Promise<ServicioCatalogo> {
     // Proveedor existente por id; proveedor nuevo con su tipo de autenticación y, si lo pide, su llave (va a FLIT Consultas).
     const proveedor =
       borrador.proveedor === PROVEEDOR_NUEVO
@@ -143,7 +135,7 @@ export const catalogo: CatalogoRepositorio = {
     try {
       const creado = await apiFetch<ServicioApi>("/catalogo/servicios", {
         method: "POST",
-        body: { codigo: codigoDesdeNombre(borrador.nombre), ...cuerpoServicio(borrador), ...proveedor },
+        body: { codigo: codigoDesdeNombre(borrador.nombre), ...cuerpoServicio(borrador), ...proveedor, pruebaContrato },
       });
       return aFront(creado);
     } catch (error) {
@@ -155,7 +147,7 @@ export const catalogo: CatalogoRepositorio = {
   },
 
   /** Edición completa (PUT /catalogo/servicios/{codigo}): los mismos datos que el alta, más el estado. El código no cambia. */
-  async actualizar(codigo: string, borrador: BorradorServicio, estado: EstadoServicio): Promise<ServicioCatalogo> {
+  async actualizar(codigo: string, borrador: BorradorServicio, estado: EstadoServicio, pruebaContrato?: string): Promise<ServicioCatalogo> {
     // Proveedor nuevo, o el existente con su clave nueva si la cambian (vacía = se conserva la actual).
     const proveedor =
       borrador.proveedor === PROVEEDOR_NUEVO
@@ -163,9 +155,25 @@ export const catalogo: CatalogoRepositorio = {
         : { proveedorId: await proveedorIdDe(borrador.proveedor), claveProveedor: borrador.claveProveedor?.trim() || undefined };
     const editado = await apiFetch<ServicioApi>(`/catalogo/servicios/${encodeURIComponent(codigo)}`, {
       method: "PUT",
-      body: { estado, ...proveedor, ...cuerpoServicio(borrador) },
+      body: { estado, ...proveedor, ...cuerpoServicio(borrador), pruebaContrato },
     });
     return aFront(editado);
+  },
+
+  /**
+   * Prueba con el proveedor, guardado o nuevo (POST /catalogo/servicios/probar-contrato). El dato de ejemplo lo pone el
+   * servidor. No viaja el mapeo: la respuesta trae todos los datos y se eligen después.
+   */
+  async probarContrato(codigo: string, borrador: BorradorServicio): Promise<PruebaContrato> {
+    const proveedor =
+      borrador.proveedor === PROVEEDOR_NUEVO
+        ? { proveedorNuevo: aProveedorNuevo(borrador) }
+        : { proveedorId: await proveedorIdDe(borrador.proveedor) };
+    const { url, metodo, parametros } = conexionDelBorrador(borrador);
+    return apiFetch<PruebaContrato>("/catalogo/servicios/probar-contrato", {
+      method: "POST",
+      body: { codigo, ...proveedor, url, metodo, parametros },
+    });
   },
 
   /**

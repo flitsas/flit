@@ -170,7 +170,7 @@ public sealed class HabilitacionesTests : BaseEfimera
         var id = await HabilitarAsync(900m, 10);
 
         await using var db = NuevoContexto();
-        var r = await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 1_000_000m }, "admin-1", ct);
+        var r = await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 1_000_000m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", ct);
 
         r.Estado.Should().Be(EstadoOperacion.Ok);
         r.Valor!.CuposSumados.Should().Be(1111);
@@ -192,10 +192,10 @@ public sealed class HabilitacionesTests : BaseEfimera
         await SembrarAsync();
         var id = await HabilitarAsync(900m, 10);
         await using (var db = NuevoContexto())
-            await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 1_000_000m }, "admin-1", ct);
+            await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 1_000_000m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", ct);
 
         await using var db2 = NuevoContexto();
-        var r = await Handler(db2).RecargarAsync(id, new RecargarSolicitud { Valor = 900m }, "admin-1", ct);
+        var r = await Handler(db2).RecargarAsync(id, new RecargarSolicitud { Valor = 900m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", ct);
 
         r.Valor!.CuposSumados.Should().Be(1, "900 de pago + 100 de saldo = 1000 → 1 consulta");
         r.Valor.SaldoAFavor.Should().Be(100m);
@@ -210,7 +210,7 @@ public sealed class HabilitacionesTests : BaseEfimera
         var id = await HabilitarAsync(900m, 10);
 
         await using var db = NuevoContexto();
-        var r = await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 899.99m }, "admin-1", ct);
+        var r = await Handler(db).RecargarAsync(id, new RecargarSolicitud { Valor = 899.99m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", ct);
         var sinValor = await Handler(db).RecargarAsync(id, new RecargarSolicitud(), "admin-1", ct);
 
         r.Estado.Should().Be(EstadoOperacion.Invalido);
@@ -226,7 +226,7 @@ public sealed class HabilitacionesTests : BaseEfimera
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         await using var db = NuevoContexto();
-        var r = await Handler(db).RecargarAsync(Guid.NewGuid(), new RecargarSolicitud { Valor = 5000m }, "admin-1", TestContext.Current.CancellationToken);
+        var r = await Handler(db).RecargarAsync(Guid.NewGuid(), new RecargarSolicitud { Valor = 5000m, Destinatarios = ["contacto@cliente.test"] }, "admin-1", TestContext.Current.CancellationToken);
         r.Estado.Should().Be(EstadoOperacion.NoEncontrado);
     }
 

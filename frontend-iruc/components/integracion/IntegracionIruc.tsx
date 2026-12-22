@@ -7,6 +7,7 @@ import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { Modal } from "@flit/ui/Modal";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { Button } from "@flit/ui/Button";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { Pestanas } from "@flit/ui/Pestanas";
@@ -145,7 +146,7 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
 
   const columnasFiltroHabil: ColumnaFiltro[] = [
     { id: "servicio", label: "Servicio", tipo: "texto" },
-    { id: "campo", label: "Qué envías en «dato»", tipo: "texto" },
+    { id: "campo", label: "Dato que envías", tipo: "texto" },
     { id: "estado", label: "Estado", tipo: "seleccion", opciones: [...new Set(filasHabil.map((h) => h.estado))].map((v) => ({ value: v, label: v })) },
   ];
   const filtrosHabil = useTablaFiltros({ columnas: columnasFiltroHabil });
@@ -166,7 +167,7 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
   };
 
   const crear = async () => {
-    if (!compania || !nombre.trim()) return;
+    if (!compania || !nombre.trim() || ocupado === "crear") return;
     setOcupado("crear");
     try {
       const creado = await crearIntegracionIruc(compania, { displayName: nombre, purpose: proposito, prueba });
@@ -314,67 +315,10 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
             <p className="text-sm text-[color:var(--di-text-secondary)]">
               Sistemas que consultan con su propio identificador y secreto. Cada uno queda ligado a esta compañía.
             </p>
-            <Button variant={creando ? "secondary" : "primary"} onClick={() => setCreando((v) => !v)} aria-expanded={creando}>
-              {creando ? "Cerrar" : "+ Nuevo cliente de API"}
+            <Button onClick={() => setCreando(true)} aria-haspopup="dialog">
+              Nuevo cliente de API
             </Button>
           </div>
-
-          {creando ? (
-            <form
-              className="grid gap-4 rounded-[12px] border border-[color:var(--di-action)] bg-[color:var(--di-surface-elevated)] p-5 md:grid-cols-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void crear();
-              }}
-            >
-              <div className="md:col-span-2">
-                <h3 className="text-base font-semibold text-[color:var(--di-text-primary)]">Nuevo cliente de API</h3>
-                <p className="text-sm text-[color:var(--di-text-secondary)]">Al crearlo verás su secreto una sola vez.</p>
-              </div>
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">
-                Nombre del sistema
-                <input
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                  maxLength={120}
-                  required
-                  placeholder="Ej.: Portal de concesionario"
-                  className="rounded-[9px] border border-[color:var(--di-border)] bg-[color:var(--di-surface)] px-3 py-2.5 font-normal"
-                />
-                <span className="text-xs font-normal text-[color:var(--di-text-secondary)]">Así lo verás en la lista.</span>
-              </label>
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">
-                Para qué lo usa (opcional)
-                <input
-                  value={proposito}
-                  onChange={(e) => setProposito(e.target.value)}
-                  maxLength={240}
-                  placeholder="Ej.: Consultar placas desde la venta de vehículos"
-                  className="rounded-[9px] border border-[color:var(--di-border)] bg-[color:var(--di-surface)] px-3 py-2.5 font-normal"
-                />
-                <span className="text-xs font-normal text-[color:var(--di-text-secondary)]">Una frase que explique el uso.</span>
-              </label>
-              {superAdmin ? (
-                <label className="flex items-start gap-2 text-sm md:col-span-2">
-                  <input type="checkbox" checked={prueba} onChange={(e) => setPrueba(e.target.checked)} className="mt-1" />
-                  <span>
-                    <span className="font-semibold">Cliente de prueba de FLIT</span>
-                    <span className="block text-xs text-[color:var(--di-text-secondary)]">
-                      Consulta como la consulta de prueba web: sin cupo, sin cobro y sin historial. Solo para la compañía FLIT.
-                    </span>
-                  </span>
-                </label>
-              ) : null}
-              <div className="flex gap-3 md:col-span-2">
-                <Button type="submit" disabled={ocupado === "crear" || !nombre.trim()} cargando={ocupado === "crear"}>
-                  Crear cliente
-                </Button>
-                <Button variant="secondary" onClick={() => setCreando(false)}>
-                  Cancelar
-                </Button>
-              </div>
-            </form>
-          ) : null}
 
           <UiStateBoundary status={status} errorMessage="No se pudieron cargar los clientes de API." onRetry={reintentar}>
             {filas.length === 0 ? (
@@ -493,6 +437,77 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
         contenidoClientes
       )}
 
+      <Modal
+        open={creando}
+        title="Nuevo cliente de API"
+        description="Al crearlo verás su secreto una sola vez."
+        busy={ocupado === "crear"}
+        onClose={() => setCreando(false)}
+        footer={
+          <div className="flex flex-col gap-2">
+            {ocupado === "crear" ? <VehicleLoader label="Creando el cliente…" /> : null}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setCreando(false)} disabled={ocupado === "crear"}>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="nuevo-cliente-api"
+                disabled={ocupado !== "crear" && !nombre.trim()}
+                aria-disabled={ocupado === "crear" || undefined}
+                aria-busy={ocupado === "crear" || undefined}
+                className="aria-disabled:cursor-progress aria-disabled:opacity-60"
+              >
+                Crear cliente
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <form
+          id="nuevo-cliente-api"
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void crear();
+          }}
+        >
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Nombre del sistema
+          <input
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+            maxLength={120}
+            required
+            placeholder="Ej.: Portal de concesionario"
+            className="rounded-[9px] border border-[color:var(--di-border)] bg-[color:var(--di-surface)] px-3 py-2.5 font-normal"
+          />
+          <span className="text-xs font-normal text-[color:var(--di-text-secondary)]">Así lo verás en la lista.</span>
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Para qué lo usa (opcional)
+          <input
+            value={proposito}
+            onChange={(e) => setProposito(e.target.value)}
+            maxLength={240}
+            placeholder="Ej.: Consultar placas desde la venta de vehículos"
+            className="rounded-[9px] border border-[color:var(--di-border)] bg-[color:var(--di-surface)] px-3 py-2.5 font-normal"
+          />
+          <span className="text-xs font-normal text-[color:var(--di-text-secondary)]">Una frase que explique el uso.</span>
+        </label>
+        {superAdmin ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={prueba} onChange={(e) => setPrueba(e.target.checked)} className="mt-1" />
+            <span>
+              <span className="font-semibold">Cliente de prueba de FLIT</span>
+              <span className="block text-xs text-[color:var(--di-text-secondary)]">
+                Consulta como la consulta de prueba web: sin cupo, sin cobro y sin historial. Solo para la compañía FLIT.
+              </span>
+            </span>
+          </label>
+        ) : null}
+        </form>
+      </Modal>
       {confirmacion ? <DialogoConfirmacion confirmacion={confirmacion} onCancelar={() => setConfirmacion(null)} onConfirmar={() => void ejecutarConfirmacion()} /> : null}
       {guia ? <GuiaIntegracionApi onCerrar={() => setGuia(false)} /> : null}
       {guiaServicio ? (
@@ -502,6 +517,7 @@ function PantallaIntegracion({ superAdmin, companiaFija }: { superAdmin: boolean
           campoConsulta={guiaServicio.campoConsulta}
           claveConsulta={guiaServicio.claveConsulta}
           camposRespuesta={guiaServicio.camposRespuesta}
+          contrato={guiaServicio.contrato}
           onCerrar={() => setGuiaServicio(null)}
         />
       ) : null}
@@ -540,7 +556,7 @@ function DialogoConfirmacion({ confirmacion, onCancelar, onConfirmar }: { confir
     },
     bloquear: {
       titulo: "Bloquear cliente",
-      cuerpo: `«${cliente.displayName}» no podrá pedir pases ni consultar IRUC hasta que lo desbloquees.`,
+      cuerpo: `«${cliente.displayName}» no podrá obtener tokens de acceso ni consultar IRUC hasta que lo desbloquees.`,
       boton: "Bloquear",
       peligro: true,
     },

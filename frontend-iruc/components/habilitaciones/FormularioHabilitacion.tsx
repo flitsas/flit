@@ -8,6 +8,7 @@ import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
+import { ConAvisos, useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
 import { WIZARD_INPUT, WIZARD_LABEL } from "@/components/catalogo/wizard-field-styles";
 import { formatearEntradaPesos, formatearNumero, formatearPesos, soloDigitos } from "@/lib/formato";
@@ -94,6 +95,15 @@ function Etiqueta({ id, children }: { id: string; children: ReactNode }) {
 
 /** Habilitar un servicio a un cliente en cuatro pasos claros. Un resumen muestra cuánto cupo recibe el cliente. Solo Super Admin. */
 export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: HabilitacionesRepositorio }) {
+  return (
+    <ConAvisos>
+      <Formulario repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Formulario({ repo }: { repo: HabilitacionesRepositorio }) {
+  const avisar = useToast().show;
   const id = useId();
   const router = useRouter();
   const [campos, setCampos] = useState<Campos>(CAMPOS_VACIOS);
@@ -193,6 +203,7 @@ export function FormularioHabilitacion({ repo = repoPorDefecto }: { repo?: Habil
         fin: campos.fin || null,
         correoAvisos: campos.correo.trim(),
       });
+      avisar("Habilitación guardada.");
       router.push("/habilitaciones");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

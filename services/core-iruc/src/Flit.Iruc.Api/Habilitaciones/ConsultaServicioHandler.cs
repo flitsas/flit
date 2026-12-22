@@ -36,7 +36,8 @@ public enum ResultadoConsulta
     ContadorNoDisponible,
 }
 
-public sealed record RespuestaConsulta(ResultadoConsulta Resultado, string Mensaje, string? Datos = null, long? CupoRestante = null);
+/// <summary><see cref="Codigo"/> solo se fija donde el resultado no basta para saberlo (400 por el dato frente a otros 400).</summary>
+public sealed record RespuestaConsulta(ResultadoConsulta Resultado, string Mensaje, string? Datos = null, long? CupoRestante = null, string? Codigo = null);
 
 /// <summary>
 /// Consulta rápida de un servicio (HUs #14856, #14857 y #14865). Orden: servicio y habilitación vigentes → credencial propia del
@@ -59,7 +60,7 @@ public sealed class ConsultaServicioHandler(
         var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
         var (dato, nombreDato) = ResolverDato(solicitud, servicio);
         if (string.IsNullOrEmpty(dato) || dato.Length > LargoMaximoDato || dato.Any(char.IsControl))
-            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato), Codigo: CodigosErrorConsulta.DatoRequerido);
         var origen = string.IsNullOrWhiteSpace(solicitud.Origen) ? "web" : solicitud.Origen.Trim().ToLowerInvariant();
         if (!Consumo.Origenes.Contains(origen))
             return new RespuestaConsulta(ResultadoConsulta.Invalida, "El origen debe ser web o api.");
@@ -91,6 +92,7 @@ public sealed class ConsultaServicioHandler(
 
         // 3. Proveedor (vía core-consultas, con la credencial de la empresa). Cualquier falla (o cancelación) devuelve el cupo reservado.
         RespuestaProveedor respuesta;
+        var inicio = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             respuesta = await proveedorConsulta.ConsultarAsync(servicio.Proveedor, servicio, tenantId, quien.Usuario, dato, ct).ConfigureAwait(false);
@@ -108,10 +110,12 @@ public sealed class ConsultaServicioHandler(
             throw;
         }
 
+        var duracionMs = (int)Math.Min(int.MaxValue, (long)System.Diagnostics.Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
         if (!respuesta.Exitosa)
         {
             await DevolverAsync(servicio.Codigo, tenantId).ConfigureAwait(false);
-            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null)).ConfigureAwait(false);
+            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null),
+                duracionMs, MotivosFallo.Clasificar(respuesta.EstadoHttp)).ConfigureAwait(false);
             return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, respuesta.Mensaje ?? "El proveedor no pudo atender la consulta. No se descontó de su cupo.", CupoRestante: Restante(h, reserva.Estado, devuelto: true));
         }
 
@@ -120,12 +124,13 @@ public sealed class ConsultaServicioHandler(
         if (motivoMapeo is not null)
         {
             await DevolverAsync(servicio.Codigo, tenantId).ConfigureAwait(false);
-            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null)).ConfigureAwait(false);
+            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null),
+                duracionMs, MotivosFallo.RespuestaInesperada).ConfigureAwait(false);
             return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, motivoMapeo, CupoRestante: Restante(h, reserva.Estado, devuelto: true));
         }
 
         var costo = (await precios.ObtenerPrecioBaseAsync(servicio.Id, ct).ConfigureAwait(false))?.Valor ?? 0m;
-        await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Exitosa, costo, servicio.Codigo, reserva.Estado, new ContenidoConsulta(dato, respuesta.Cuerpo, datos)).ConfigureAwait(false);
+        await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Exitosa, costo, servicio.Codigo, reserva.Estado, new ContenidoConsulta(dato, respuesta.Cuerpo, datos), duracionMs).ConfigureAwait(false);
         return new RespuestaConsulta(ResultadoConsulta.Exitosa, "Consulta realizada.", datos, Restante(h, reserva.Estado, devuelto: false));
     }
 
@@ -139,7 +144,7 @@ public sealed class ConsultaServicioHandler(
         var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
         var (valor, nombreDato) = ResolverDato(solicitud, servicio);
         if (string.IsNullOrEmpty(valor) || valor.Length > LargoMaximoDato || valor.Any(char.IsControl))
-            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato), Codigo: CodigosErrorConsulta.DatoRequerido);
         return await PruebaAsync(tenantId, "api-prueba:" + consumidor, codigoServicio, valor, ct).ConfigureAwait(false);
     }
 
@@ -220,11 +225,13 @@ public sealed class ConsultaServicioHandler(
     }
 
     /// <summary>Guarda el consumo con su contenido cifrado y, si corresponde, el aviso del 80 % o del 100 %. Nada de esto tumba la consulta.</summary>
-    private async Task RegistrarAsync(Habilitacion h, string usuario, string nombreUsuario, string origen, ResultadoConsumo resultado, decimal costo, string servicio, CupoContador? estado, ContenidoConsulta contenido)
+    private async Task RegistrarAsync(Habilitacion h, string usuario, string nombreUsuario, string origen, ResultadoConsumo resultado, decimal costo, string servicio, CupoContador? estado, ContenidoConsulta contenido, int? duracionMs = null, string? motivoFallo = null)
     {
         try
         {
             var consumo = Consumo.Registrar(h, usuario, origen, resultado, costo, reloj.GetUtcNow(), nombreUsuario);
+            consumo.AsignarPlacaDe(contenido.Dato);
+            consumo.AsignarMedicion(duracionMs, motivoFallo);
             consumo.AdjuntarContenido(cifrador.Cifrar(JsonSerializer.Serialize(contenido), $"consumo:{consumo.Id:D}"));
             consumos.Agregar(consumo);
             await consumos.GuardarAsync(CancellationToken.None).ConfigureAwait(false);
