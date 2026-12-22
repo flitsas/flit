@@ -537,26 +537,134 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         r.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
+    /// <summary>Lo que responde la fuente municipal a un documento que no tiene registrado: «base» y «detalle» vacíos.</summary>
+    private static RespuestaFuente NoRegistrado() =>
+        RespuestaFuente.Error(TipoErrorFuente.RespuestaInvalida, "La API municipal no tiene registrado ese documento.", 200) with { DocumentoNoRegistrado = true };
+
+    private static string ConDigito(string nit) => Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit)[1];
+
     [Fact]
-    public async Task HU15219_AC1_MunicipalPorNit_ConsultaSoloElNitBase_YSimitLasDosVariantes()
+    public async Task HU15219_AC1_NitConDigitoNoRegistrado_NoEsError_YElMunicipalSigueInactivando()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        const string nit = "901521901";
-        var conDv = Flit.Comparendos.Domain.Identificadores.Nit.Variantes(nit)[1];
-        var empresa = await EmpresaConNit(nit);
-        Responde($"MunicipalNit:{nit}", "MU-1001");
-        // Si se consultara también con dígito de verificación, este error dejaría el ciclo parcial.
-        api.Fuente.Respuestas[$"MunicipalNit:{conDv}"] = () => RespuestaFuente.Error(TipoErrorFuente.RespuestaInvalida, "NIT inválido");
+        const string nit = "901521921";
+        const string municipio = "PRB-DV";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        await api.EnDbAsync(async db =>
+        {
+            db.MunicipiosFuente.Add(new MunicipioFuente { Id = Guid.NewGuid(), CodigoFuente = municipio, Nombre = "Municipio de la prueba del dígito", Activo = true });
+            await db.SaveChangesAsync();
+        });
+        try
+        {
+            var activos = await api.EnDbAsync(db => db.MunicipiosFuente.Where(m => m.Activo).Select(m => m.CodigoFuente).ToListAsync());
+            void Municipios(params string[] numeros) => api.Fuente.Respuestas[llave] = () => new RespuestaFuente(
+                [.. activos.Select(m => m == municipio ? new ResultadoParcial(m, ResultadoConsulta.ExitosaConDatos, [.. numeros.Select(n => Item(n))])
+                    : new ResultadoParcial(m, ResultadoConsulta.ExitosaVacia, []))], 200, 10, null);
+            Municipios("MU-1001", "MU-1002");
+            api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
 
-        var municipal = await Manual(CanalIngesta.MunicipalNit, empresa);
-        await Manual(CanalIngesta.SimitNit, empresa);
+            var ciclo = await api.CicloAsync(canal);
 
-        municipal.Resultado.Should().Be(ResultadoCiclo.Exitoso);
-        (await api.EnDbAsync(db => db.CiclosIngesta.SingleAsync(c => c.Id == municipal.CicloId))).Resultado.Should().Be(ResultadoCiclo.Exitoso);
-        api.Fuente.Llamadas[$"MunicipalNit:{nit}"].Should().Be(1);
-        api.Fuente.Llamadas.Should().NotContainKey($"MunicipalNit:{conDv}");
-        api.Fuente.Llamadas[$"SimitNit:{nit}"].Should().Be(1);
-        api.Fuente.Llamadas[$"SimitNit:{conDv}"].Should().Be(1);
+            var logs = await api.EnDbAsync(db => db.LogMigracion.AsNoTracking().Where(l => l.CicloId == ciclo && l.TenantId == empresa).ToListAsync());
+            logs.Select(l => l.MunicipioCodigo).Should().BeEquivalentTo(activos, "sin la fila suelta «sin municipio» que dejaba el error");
+            logs.Should().OnlyContain(l => l.Resultado == ResultadoCiclo.Exitoso && l.MensajeError == null);
+            api.Fuente.Llamadas[llave].Should().Be(1);
+            api.Fuente.Llamadas[$"{canal}:{ConDigito(nit)}"].Should().Be(1, "siempre se consultan las dos formas");
+            (await api.EnDbAsync(db => db.ConsultasFuente.Where(c => c.CicloId == ciclo && c.ClaveConsultada == ConDigito(nit)).Select(c => c.Resultado).ToListAsync()))
+                .Should().HaveCount(activos.Count).And.OnlyContain(r => r == ResultadoConsulta.ExitosaVacia, "ni error ni correo de alerta");
+
+            Municipios("MU-1002");
+            await api.CicloAsync(canal);
+            (await Comparendo(empresa, "MU1001"))!.Activo.Should().BeTrue();
+            await api.CicloAsync(canal);
+            (await Comparendo(empresa, "MU1001"))!.Activo.Should().BeFalse();
+            (await Comparendo(empresa, "MU1002"))!.Activo.Should().BeTrue();
+        }
+        finally
+        {
+            await api.EnDbAsync(db => db.MunicipiosFuente.Where(m => m.CodigoFuente == municipio).ExecuteDeleteAsync());
+        }
+    }
+
+    [Fact]
+    public async Task HU15219_AC1_LoQueSoloTraeElNitConDigito_EntraYSigueActivo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521922";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, "MU-1101");
+        Responde($"{canal}:{ConDigito(nit)}", "MU-1102");
+
+        for (var i = 0; i < 3; i++)
+            (await Programado(canal, empresa)).Resultado.Should().Be(ResultadoCiclo.Exitoso);
+
+        (await Comparendo(empresa, "MU1101"))!.Activo.Should().BeTrue();
+        (await Comparendo(empresa, "MU1102"))!.Activo.Should().BeTrue("la fuente lo guarda con el dígito de verificación (caso Renting, 22/12/2026)");
+        (await Foto(empresa, "MU1102")).AusenciasConsecutivas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HU15219_AC1_NingunaFormaDelNitRegistrada_EsSinComparendos_NoError()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521926";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        api.Fuente.Respuestas[llave] = api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
+
+        var ciclo = await api.CicloAsync(canal, empresa);
+
+        var logs = await api.EnDbAsync(db => db.LogMigracion.AsNoTracking().Where(l => l.CicloId == ciclo && l.TenantId == empresa).ToListAsync());
+        logs.Should().NotBeEmpty().And.OnlyContain(l => l.Resultado == ResultadoCiclo.Exitoso && l.MensajeError == null && l.CantidadObtenidas == 0);
+        (await api.EnDbAsync(db => db.CiclosIngesta.SingleAsync(c => c.Id == ciclo))).Resultado.Should().Be(ResultadoCiclo.Exitoso);
+    }
+
+    [Fact]
+    public async Task HU15219_AC1_NitQueDejaDeEstarRegistrado_CuentaComoSinComparendos_YPideDosConsultas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521925";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        var activos = await api.EnDbAsync(db => db.MunicipiosFuente.Where(m => m.Activo).Select(m => m.CodigoFuente).ToListAsync());
+        RespuestaFuente Trae(params string[] numeros) => activos.Count == 0 ? RespuestaFuente.Exitosa([.. numeros.Select(n => Item(n))])
+            : new([.. activos.Select((m, i) => new ResultadoParcial(m, i == 0 && numeros.Length > 0 ? ResultadoConsulta.ExitosaConDatos : ResultadoConsulta.ExitosaVacia, i == 0 ? [.. numeros.Select(n => Item(n))] : []))], 200, 10, null);
+        api.Fuente.Respuestas[llave] = () => Trae("MU-1401");
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => Trae("MU-1402");
+        await api.CicloAsync(canal);
+
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
+        await api.CicloAsync(canal);
+        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeTrue("una sola consulta no basta");
+        await api.CicloAsync(canal);
+        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeFalse();
+        (await Comparendo(empresa, "MU1401"))!.Activo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task HU15219_AC1_FallaRealConElNitConDigito_EsError_YNoSumaAusencias()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521924";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, "MU-1301");
+        await Programado(canal, empresa);
+
+        Responde(llave);
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
+        for (var i = 0; i < 3; i++)
+        {
+            var log = await Programado(canal, empresa);
+            log.Resultado.Should().Be(ResultadoCiclo.Parcial);
+            log.MensajeError.Should().NotBeNullOrEmpty();
+        }
+
+        (await Foto(empresa, "MU1301")).AusenciasConsecutivas.Should().Be(0);
+        (await Comparendo(empresa, "MU1301"))!.Activo.Should().BeTrue();
     }
 
     [Theory]
@@ -629,9 +737,10 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
                 log = await Manual(canal, empresa);
                 break;
             case "error":
-                api.Fuente.Respuestas[llave] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
+                api.Fuente.Respuestas[llave] = api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = () => RespuestaFuente.Error(TipoErrorFuente.Red, "Fuente no disponible.");
                 log = await Programado(canal, empresa);
                 log.Resultado.Should().Be(ResultadoCiclo.Fallido);
+                api.Fuente.Respuestas.TryRemove($"{canal}:{ConDigito(nit)}", out _);
                 break;
             default:
                 await api.EnDbAsync(db => db.ConfiguracionConsultaCanales.Where(c => c.TenantId == empresa && c.Canal == canal)
@@ -813,6 +922,7 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
                 new MunicipioFuente { Id = Guid.NewGuid(), CodigoFuente = "PRB-DOS", Nombre = "Municipio dos", Activo = true });
             await db.SaveChangesAsync();
         });
+        api.Fuente.Respuestas[$"{canal}:{ConDigito("901521916")}"] = NoRegistrado;
         void Municipios(ResultadoParcial uno, ResultadoParcial dos) => api.Fuente.Respuestas[llave] = () => new RespuestaFuente([uno, dos], 200, 10, null);
         ResultadoParcial Vacio(string municipio) => new(municipio, ResultadoConsulta.ExitosaVacia, []);
 
