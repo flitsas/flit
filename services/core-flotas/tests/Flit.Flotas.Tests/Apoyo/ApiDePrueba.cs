@@ -112,6 +112,8 @@ public sealed class ApiDePrueba : IAsyncDisposable
             ["Flotas:Webhooks:SondeoSegundos"] = "600",
         // La corrida nocturna se prueba llamándola a mano: el trabajador de fondo no compite por el día.
         [TrabajadorVerificacionNocturna.ClaveTrabajador] = "false",
+        // La verificación automática al dar de alta placas consulta el RUNT en segundo plano y alteraría los conteos de estas pruebas.
+        [TrabajadorVerificacionInicial.ClaveTrabajador] = "false",
         [TrabajadorAlertasVencimientos.ClaveTrabajador] = "false",
     };
 
