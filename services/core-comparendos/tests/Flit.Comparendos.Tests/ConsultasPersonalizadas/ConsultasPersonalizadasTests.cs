@@ -484,16 +484,17 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
     }
 
     [Fact]
-    public void ConsultasDeFabrica_ConPlazoLegalEnVezDeEstadoLegal_YElReporteDeComparendosIgual()
+    public void ConsultasDeFabrica_SinEstadoNiPlazoLegal_YElReporteDeComparendosIgual()
     {
         IReadOnlyList<string> Columnas(Guid id) => ConsultasFabrica.Todas.Single(q => q.Id == id).Definicion.Columnas!;
 
-        ConsultasFabrica.Todas.Should().OnlyContain(q => !q.Definicion.Columnas!.Contains("estadoLegal"));
+        ConsultasFabrica.Todas.Should().OnlyContain(q => !q.Definicion.Columnas!.Contains("estadoLegal") && !q.Definicion.Columnas!.Contains("plazoLegal"),
+            "en sus rangos casi nada está caducado ni prescrito: el plazo legal saldría vacío");
         ConsultasFabrica.Todas.SelectMany(q => q.Definicion.Columnas!).Should().OnlyContain(c => EnvioConsultasProgramadas.Columnas.ContainsKey(c), "una columna sin dibujo no saldría en el Excel");
-        Columnas(ConsultasFabrica.CaducanPronto).Should().Equal("numero", "placa", "codigoInfraccion", "organismoNombre", "fechaNotificacion", "plazoLegal",
+        Columnas(ConsultasFabrica.CaducanPronto).Should().Equal("numero", "placa", "codigoInfraccion", "organismoNombre", "fechaNotificacion",
             "fechaLimiteGestion", "fechaCaducidad", "fechaPrescripcion", "valorTotal");
-        Columnas(ConsultasFabrica.SinGestion).Should().EndWith("plazoLegal");
-        Columnas(ConsultasFabrica.SeguimientoCompleto).Should().ContainInConsecutiveOrder("valorTotal", "plazoLegal", "ventanaDescuento");
+        Columnas(ConsultasFabrica.SinGestion).Should().Equal("numero", "placa", "nitMonitoreado", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "fechaLimiteGestion");
+        Columnas(ConsultasFabrica.SeguimientoCompleto).Should().Contain("fechaLimiteGestion").And.ContainInConsecutiveOrder("valorTotal", "ventanaDescuento");
         Columnas(ConsultasFabrica.ReporteComparendos).Should().Equal("placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit",
             "pagado", "ventanaDescuento", "esFotomulta");
     }
