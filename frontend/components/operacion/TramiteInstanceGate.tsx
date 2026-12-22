@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { TramiteWizard } from '@/components/operacion/TramiteWizard';
 import { TramiteDetalleModal } from '@/components/operacion/TramiteDetalleModal';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
+import { TramiteMuroMensajesCard } from '@/components/tramites/mensajes/TramiteMuroMensajesCard';
 import { usePermissions } from '@/hooks/usePermissions';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { isNetworkReadOnly, type NetworkInstanceDetail } from '@/lib/tramites/network-scope';
@@ -21,6 +22,12 @@ import type { InstanceSummary } from '@/lib/api/types/procedure-runtime';
  *
  * <p>Para cualquier otro usuario —cliente sin jerarquía, cliente hijo, SuperAdmin— el componente es
  * transparente: monta el asistente de siempre sin ninguna llamada adicional (AC4/AC5).</p>
+ *
+ * <p>Ola muro-gestor (HU #15076 A5 · #15081 B4, spec-ui A-2): el usuario de la empresa ve, debajo del
+ * asistente y dentro de `#tramite-mensajes`, la tarjeta «Mensajes del trámite» con sus hilos con el
+ * organismo y con la plataforma. No se monta mientras se resuelve la red ni en la consulta de la
+ * cabeza (esa la pinta `TramiteDetalleModal`), ni para el SuperAdmin (las rutas del gestor le
+ * responden 403). `initialHilo` es el `?hilo=` del enlace del correo (A-23).</p>
  */
 
 type Estado =
@@ -63,7 +70,13 @@ function resumenDesdeDetalle(detail: NetworkInstanceDetail): InstanceSummary {
   };
 }
 
-export function TramiteInstanceGate({ instanceId }: { instanceId: string }) {
+export function TramiteInstanceGate({
+  instanceId,
+  initialHilo = null,
+}: {
+  instanceId: string;
+  initialHilo?: string | null;
+}) {
   const router = useRouter();
   const { isGroupParent, isSuperAdmin, tenantId } = usePermissions();
   // Solo la cabeza de red (no SuperAdmin) puede haber llegado a un trámite ajeno por enlace.
@@ -125,9 +138,26 @@ export function TramiteInstanceGate({ instanceId }: { instanceId: string }) {
         item={estado.item}
         readOnly
         consultaMode
+        initialHilo={initialHilo}
       />
     );
   }
 
-  return <TramiteWizard existingInstanceId={instanceId} onExit={() => router.push('/tramites')} />;
+  const asistente = (
+    <TramiteWizard existingInstanceId={instanceId} onExit={() => router.push('/tramites')} />
+  );
+  if (isSuperAdmin) return asistente;
+
+  return (
+    <>
+      {asistente}
+      <div id="tramite-mensajes" className="mt-6 scroll-mt-24">
+        <TramiteMuroMensajesCard
+          procedureInstanceId={instanceId}
+          viewer="gestor"
+          initialHilo={initialHilo}
+        />
+      </div>
+    </>
+  );
 }

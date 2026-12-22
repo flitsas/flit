@@ -23,6 +23,66 @@ vi.mock("@/lib/api/admin-ot", () => ({
   descargarOtTrackingPdf: (...args: unknown[]) => descargarOtTrackingPdf(...args),
 }));
 
+// Ola muro-gestor (HU #15077 A6 · #15082 B5): la tarjeta pide un hilo por pestaña; el mock responde por
+// `thread` con la forma del contrato cerrado (contrato-api.md §3.1).
+const OT_CAPS = [
+  { thread: "organismo-plataforma", readOnly: false, canPublish: true, cannotPublishCode: null },
+  { thread: "gestor-organismo", readOnly: false, canPublish: true, cannotPublishCode: null },
+];
+function hiloOt(thread: string, extra: Record<string, unknown> = {}) {
+  return {
+    procedureInstanceId: "proc-1",
+    referenceNumber: "RAD-0001",
+    thread,
+    transitOfficeId: "office-1",
+    transitOfficeName: "OT Demo",
+    companyName: "Empresa Demo",
+    maxCharacters: 1000,
+    canPublish: true,
+    readOnly: false,
+    cannotPublishCode: null,
+    cannotPublishReason: null,
+    counterpartHasRecipients: true,
+    counterpartRecipientsCount: null,
+    availableThreads: OT_CAPS,
+    messages: [],
+    ...extra,
+  };
+}
+const listMessages = vi.fn(
+  async (_surface: string, _id: string, opts?: { thread?: string }) => hiloOt(opts?.thread ?? "organismo-plataforma"),
+);
+
+vi.mock("@/lib/api/procedure-messages", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/procedure-messages")>();
+  return {
+    ...actual,
+    procedureMessagesApi: {
+      ...actual.procedureMessagesApi,
+      listMessages: (...args: Parameters<typeof listMessages>) => listMessages(...args),
+      publishMessage: vi.fn(),
+      editMessage: vi.fn(),
+    },
+  };
+});
+
+const permisos = vi.hoisted(() => ({ isSuperAdmin: false }));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    permissions: [],
+    isSuperAdmin: permisos.isSuperAdmin,
+    isAdminCompany: false,
+    isOtAdmin: !permisos.isSuperAdmin,
+    isGroupParent: false,
+    hasParentTenant: false,
+    parentTenantId: null,
+    tenantId: null,
+    userId: null,
+    roleId: null,
+    roleCode: null,
+  }),
+}));
+
 const PROCEDURE: OtClientProcedure = {
   id: "proc-1",
   clientTenantId: "tenant-1",
@@ -111,8 +171,12 @@ describe("ClientProcedureDetailModal (HU #11930 · rediseño HU #12060)", () => 
     renderModal();
 
     await screen.findByRole("dialog");
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
-    expect(screen.queryAllByRole("tablist")).toHaveLength(0);
+    // Ola muro-gestor (HU #15077 A6): las únicas pestañas del modal son las de la tarjeta de mensajes
+    // (un hilo por canal). La navegación por pasos del detalle sigue sin existir.
+    const muro = screen.getByTestId("ot-muro-mensajes-section");
+    const fueraDelMuro = (els: HTMLElement[]) => els.filter((el) => !muro.contains(el));
+    expect(fueraDelMuro(screen.queryAllByRole("tab"))).toHaveLength(0);
+    expect(fueraDelMuro(screen.queryAllByRole("tablist"))).toHaveLength(0);
     expect(screen.queryByRole("complementary", { name: /vehículo/i })).not.toBeInTheDocument();
   });
 
@@ -459,5 +523,70 @@ describe("ClientProcedureDetailModal — PDF del tracking (Épica #14781)", () =
     await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("fuera de tu alcance");
     expect(descargarOtTrackingPdf).toHaveBeenCalledWith("proc-1", undefined);
+  });
+});
+
+// Ola muro-gestor — HU #15077 (A6) y HU #15082 (B5) en el detalle del organismo.
+//
+// Uso de ejemplo: <ClientProcedureDetailModal open procedure={fila} initialHilo="gestor-organismo" … />
+describe("ClientProcedureDetailModal — muro por canal (ola muro-gestor)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permisos.isSuperAdmin = false;
+    listMessages.mockImplementation(async (_s, _id, opts) => hiloOt(opts?.thread ?? "organismo-plataforma"));
+    fetchOtClientProcedure.mockResolvedValue(PROCEDURE);
+    fetchOtDocuments.mockResolvedValue({ data: [] });
+  });
+
+  it("A6: el OT ve Plataforma (por defecto) y Empresa, por la ruta OT con su organismo", async () => {
+    render(
+      <ToastProvider>
+        <ClientProcedureDetailModal open procedure={PROCEDURE} onClose={vi.fn()} scope={{ transitOfficeId: "org-7" }} />
+      </ToastProvider>,
+    );
+    const seccion = await screen.findByTestId("ot-muro-mensajes-section");
+    const plataforma = await within(seccion).findByRole("tab", { name: "Plataforma" });
+    expect(plataforma).toHaveAttribute("aria-selected", "true");
+    expect(within(seccion).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Plataforma", "Empresa"]);
+    expect(listMessages).toHaveBeenCalledWith(
+      "ot",
+      "proc-1",
+      expect.objectContaining({ thread: "organismo-plataforma", transitOfficeId: "org-7" }),
+    );
+  });
+
+  it("A6: el enlace del correo (initialHilo gestor-organismo) abre la pestaña Empresa", async () => {
+    render(
+      <ToastProvider>
+        <ClientProcedureDetailModal open procedure={PROCEDURE} onClose={vi.fn()} initialHilo="gestor-organismo" />
+      </ToastProvider>,
+    );
+    const seccion = await screen.findByTestId("ot-muro-mensajes-section");
+    expect(await within(seccion).findByRole("tab", { name: "Empresa" })).toHaveAttribute("aria-selected", "true");
+    expect(listMessages.mock.calls[0][2]).toEqual(expect.objectContaining({ thread: "gestor-organismo" }));
+  });
+
+  it("B5: el SuperAdmin en el hub OT usa los rótulos de SA (Organismo · Empresa y organismo)", async () => {
+    permisos.isSuperAdmin = true;
+    listMessages.mockImplementation(async (_s, _id, opts) =>
+      hiloOt(opts?.thread ?? "organismo-plataforma", {
+        availableThreads: [
+          OT_CAPS[0],
+          { thread: "gestor-organismo", readOnly: true, canPublish: false, cannotPublishCode: "hilo_solo_lectura" },
+        ],
+      }),
+    );
+    render(
+      <ToastProvider>
+        <ClientProcedureDetailModal open procedure={PROCEDURE} onClose={vi.fn()} scope={{ transitOfficeId: "org-7" }} />
+      </ToastProvider>,
+    );
+    const seccion = await screen.findByTestId("ot-muro-mensajes-section");
+    await within(seccion).findByRole("tab", { name: "Organismo" });
+    expect(within(seccion).getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Organismo",
+      "Empresa y organismo (solo lectura)",
+    ]);
+    expect(listMessages.mock.calls[0][0]).toBe("ot");
   });
 });

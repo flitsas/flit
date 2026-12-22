@@ -169,6 +169,14 @@ internal sealed partial class ProcedureInstanceRepository(
             .WhereTenantInScope(scope, x => x.TenantId)
             .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
 
+    // Épica #14775 (HU #15079) — acceso de la cabeza al muro de un trámite de la red: mismo alcance que el detalle de red.
+    public Task<ProcedureInstance?> GetByIdInScopeAsync(Guid id, TenantScope scope, CancellationToken ct) =>
+        db.ProcedureInstances
+            .AsNoTracking()
+            .Include(x => x.ProcedureType)
+            .WhereTenantInScope(scope, x => x.TenantId)
+            .FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
+
     public Task<ProcedureInstance?> GetByIdWithActorsAsync(Guid id, Guid tenantId, CancellationToken ct) =>
         db.ProcedureInstances
             .Include(x => x.ProcedureType)

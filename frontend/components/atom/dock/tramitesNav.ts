@@ -152,6 +152,8 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
         superAdmin("admin-mandatos", "Mandatos", "/admin/plataforma/mandatos", iconoComo("firma")),
         superAdmin("admin-fur", "FUR", "/admin/plataforma/fur", iconoComo("documento")),
         superAdmin("admin-notificaciones", "Notificaciones", "/admin/plataforma/notificaciones", iconoComo("campana")),
+        // Épica #14775 (HU 1.3) — configuración general del muro de mensajes por trámite (solo SuperAdmin).
+        superAdmin("admin-configuracion-mensajes", "Configuración de mensajes", "/admin/plataforma/configuracion-mensajes", iconoComo("correo")),
         // Feature #13508 / HU #13511 — multi-proveedor OCR y DR. FLIT (solo SuperAdmin).
         superAdmin("admin-configuracion-ia", "Configuración de IA", "/admin/plataforma/configuracion-ia", iconoComo("asistente")),
         // HU #14772 (Feature #14769) — visibilidad UI del asistente (solo SuperAdmin).

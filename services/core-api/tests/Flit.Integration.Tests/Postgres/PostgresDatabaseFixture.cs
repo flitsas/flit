@@ -129,6 +129,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         // HU #14771 (DDL 207): fila única de visibilidad UI de DR. FLIT. Configuración, no catálogo
         // (como persona_natural_settings): se trunca; la prueba que la necesite vuelve a insertar la fila.
         "admin.dr_flit_settings",
+        // Épica #14775 (DDL 217): fila única de configuración del muro de mensajes (correos del Super Admin y tope
+        // de caracteres). Configuración, no catálogo: se trunca; la prueba que la necesite vuelve a insertar la fila.
+        "admin.procedure_message_settings",
     };
 
     private const string MigrationsHistoryTable = "__EFMigrationsHistory";

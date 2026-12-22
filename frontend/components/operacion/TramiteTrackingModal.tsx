@@ -16,6 +16,8 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 
 import { formatFechaHora } from '@/lib/format/date';
+import { usePermissions } from '@/hooks/usePermissions';
+import { TramiteMuroMensajesCard } from '@/components/tramites/mensajes/TramiteMuroMensajesCard';
 /**
 
  * Panel del trámite: se abre desde el indicador de estado del listado (HU #12185).
@@ -52,6 +54,7 @@ export function TramiteTrackingModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const { isSuperAdmin: esSuperAdmin } = usePermissions();
 
   const instanceId = item?.id ?? null;
 
@@ -134,6 +137,13 @@ export function TramiteTrackingModal({
           ) : null}
           {!loading && !error ? <Historial movimientos={movimientos} /> : null}
         </section>
+
+        {/* Épica #14775 (HU 2.4) + ola muro-gestor (HU #15082 B5) — tarjeta del SuperAdmin con sus tres
+            pestañas. El gestor y la cabeza no tienen mensajes en este modal (UI D-8): su lugar es
+            /tramites/{id} y el detalle del listado; aquí no disparan ninguna petición al muro. */}
+        {esSuperAdmin && instanceId ? (
+          <TramiteMuroMensajesCard procedureInstanceId={instanceId} viewer="superadmin" />
+        ) : null}
       </div>
     </Modal>
   );

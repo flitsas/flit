@@ -56,6 +56,9 @@ public static class NotificationTemplateCatalog
 
         // HU #14790 (Feature #14787) — mismo literal que MandatarioIdentidadAvisoEmailComposer.TemplateId (a mano, regla AC3).
         public const string IdentidadAvisoVencimientoMandatario = "identidad.aviso-vencimiento-mandatario";
+
+        // Épica #14775 (HU 2.2) — mismo literal que ProcedureMessageEmailComposer.TemplateId (a mano, regla AC3).
+        public const string TramitesMuroMensaje = "tramites.muro-mensaje";
     }
 
     /// <summary>
@@ -143,6 +146,11 @@ public static class NotificationTemplateCatalog
             "Identidad: aviso de vencimiento al mandatario",
             NotificationModule.Identidad,
             [NotificationTrigger.MandatarioIdentityExpiryNotice]),
+        new NotificationTemplateDescriptor(
+            TemplateIds.TramitesMuroMensaje,
+            "Trámites: nuevo mensaje en muro OT - SuperAdmin",
+            NotificationModule.Tramites,
+            [NotificationTrigger.ProcedureMessagePublished]),
     ];
 
     /// <summary>

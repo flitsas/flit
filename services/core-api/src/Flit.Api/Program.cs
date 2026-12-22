@@ -138,6 +138,8 @@ builder.Services.AddPublicBrandingRateLimiter();
 builder.Services.AddExternalClientRateLimiter(builder.Configuration);
 // HU #13289 (Épica #13202) — policy manual-capture (por IP) de la captura manual pública; no fija OnRejected.
 builder.Services.AddManualCaptureRateLimiter();
+// Épica #14775 (HU #15073, D-sec-1) — policy muro-mensajes-gestor: 10 POST/min por usuario del gestor (filtro tras autenticar).
+builder.Services.AddProcedureMessageGestorRateLimiter();
 // Feature #14420 (HU #14424 AC4) — límite del dryRun de la invitación masiva, por usuario (no por IP).
 builder.Services.AddBulkInvitationDryRunLimiter();
 

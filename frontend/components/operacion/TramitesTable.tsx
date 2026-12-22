@@ -554,9 +554,12 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const [detalleTramite, setDetalleTramite] = useState<InstanceSummary | null>(null);
   const [detalleInitialPanel, setDetalleInitialPanel] =
     useState<TramiteDetalleInitialPanel | null>(null);
+  /** Ola muro-gestor (A-23) — `?hilo=` del enlace del correo: pestaña de mensajes al abrir el detalle. */
+  const [detalleInitialHilo, setDetalleInitialHilo] = useState<string | null>(null);
   const abrirDetalle = useCallback((item: InstanceSummary, opts?: OpenDetalleOptions) => {
     setDetalleTramite(item);
     setDetalleInitialPanel(opts?.panel ?? null);
+    setDetalleInitialHilo(null);
   }, []);
   /** HU #12362 — el detalle abierto es de un cliente hijo: solo consulta. */
   const detalleConsulta = isNetworkReadOnly(detalleTramite, currentTenantId);
@@ -670,6 +673,58 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       setEstado(estadoParam as EstadoFiltro);
     }
     /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
+  // Épica #14775 (HU 2.4) — Deep-link desde el correo de notificación (?instanceId=&t=):
+  // abre el detalle del trámite directamente cuando el SuperAdmin llega desde el correo del muro.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const instanceIdParam = params.get('instanceId')?.trim();
+    const tenantParam = params.get('t')?.trim() || undefined;
+    // Ola muro-gestor (A-23): `hilo` viaja tal cual; la tarjeta lo valida contra el enum (A-25).
+    const hiloParam = params.get('hilo');
+    if (!instanceIdParam) return;
+    let cancelled = false;
+    void tramitesClient
+      .getInstance(instanceIdParam, tenantParam)
+      .then((detail) => {
+        if (cancelled || !detail) return;
+        const fieldVal = (key: string): string | null =>
+          detail.fieldValues?.find((f) => f.fieldKey === key)?.valueText ?? null;
+        const summary: InstanceSummary = {
+          id: detail.id,
+          tenantId: detail.tenantId ?? tenantParam ?? '',
+          companiaNombre: null,
+          referenceNumber: detail.referenceNumber,
+          estado: detail.status,
+          rejectedFrom: detail.rejectedFrom ?? null,
+          modalidad: 'OTROS',
+          placa: fieldVal('plate'),
+          vin: fieldVal('vin'),
+          vehiculoMarca: fieldVal('vehicle_brand'),
+          vehiculoLinea: fieldVal('vehicle_line'),
+          compradorNombre: null,
+          compradorDocumento: null,
+          organismoTransito: detail.channelTransitOfficeName ?? null,
+          pasoActual: 0,
+          totalPasos: 0,
+          createdAt: detail.createdAt,
+          draftFinalizedAt: detail.draftFinalizedAt ?? null,
+          identityValidationStatus: null,
+          signaturePending: false,
+          canSubmit: false,
+          prioritario: Boolean(detail.prioritario),
+        };
+        setDetalleInitialHilo(hiloParam);
+        setDetalleTramite(summary);
+      })
+      .catch(() => {
+        // Si no existe o el usuario no tiene acceso, el listado permanece operativo.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // HU #12107 — catálogo de campos filtrables. Degrada con elegancia: si no carga, la tabla se
@@ -1867,11 +1922,13 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
         onClose={() => {
           setDetalleTramite(null);
           setDetalleInitialPanel(null);
+          setDetalleInitialHilo(null);
         }}
         instanceId={detalleTramite?.id ?? null}
         tenantId={isAdmin ? detalleTramite?.tenantId : undefined}
         item={detalleTramite}
         initialPanel={detalleInitialPanel}
+        initialHilo={detalleInitialHilo}
         // HU #12362 — trámite de un cliente hijo: solo lectura y sin gestión de documentos.
         readOnly={detalleConsulta}
         consultaMode={detalleConsulta}

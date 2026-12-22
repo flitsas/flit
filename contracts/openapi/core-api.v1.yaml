@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.0.17"
+  version: "1.0.18"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -425,6 +425,310 @@ paths:
           description: Alguna compañía no existe (nada cambia).
         "422":
           description: Lista vacía (`CHILD_IDS_EMPTY`) o más de 100 (`CHILD_IDS_TOO_MANY`).
+
+  # ── Épica #14775 (ADR-0091) — Muro de mensajes por trámite (OT ↔ SuperAdmin) ──
+  /api/v1/superadmin/procedure-message-settings:
+    get:
+      operationId: SuperAdminGetProcedureMessageSettings
+      summary: Consulta la configuración general del muro de mensajes por trámite (solo SuperAdmin)
+      tags: ["SuperAdmin · Configuración de mensajes"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Configuración general y correos por organismo de tránsito.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageSettingsSnapshot" }
+        "401": { description: No autenticado. }
+        "403": { description: Requiere rol SuperAdmin. }
+    put:
+      operationId: SuperAdminUpdateProcedureMessageSettings
+      summary: Actualiza correos del SuperAdmin, límite de caracteres y correos por organismo
+      tags: ["SuperAdmin · Configuración de mensajes"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProcedureMessageSettingsRequest" }
+      responses:
+        "200":
+          description: Configuración actualizada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageSettingsSnapshot" }
+        "401": { description: No autenticado. }
+        "403": { description: Requiere rol SuperAdmin. }
+        "409": { description: Conflicto de concurrencia (rowVersion desactualizado). }
+        "422": { description: Formato de correo inválido o límite fuera de rango (1..5000). }
+
+  /api/v1/admin/ot/client-procedures/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    get:
+      operationId: AdminOtListProcedureMessages
+      summary: Lista el muro cronológico de mensajes de un trámite recibido por el OT
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo cronológico del muro y metadatos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "403": { description: Sin permiso OT o cliente fuera de alcance (OT_PROCEDURE_OUT_OF_SCOPE). }
+        "404":
+          description: >-
+            `tramite_o_mensaje_no_encontrado`: trámite no encontrado en el organismo, o hilo fuera del enum o no permitido
+            (en esta ruta solo `organismo-plataforma` y `gestor-organismo`; el SA del hub lee `gestor-organismo` en solo lectura,
+            y un POST/PATCH suyo en ese hilo responde 403 `hilo_solo_lectura`).
+    post:
+      operationId: AdminOtPublishProcedureMessage
+      summary: Publica un mensaje en el muro del trámite y registra el despacho de correo
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "201":
+          description: Mensaje publicado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: "Sin permiso OT, cliente fuera de alcance, o `hilo_solo_lectura` (SA del hub en `gestor-organismo`)." }
+        "404": { description: "`tramite_o_mensaje_no_encontrado`: trámite no encontrado o hilo no permitido." }
+        "409": { description: Organismo no asignado (`organismo_no_asignado`). }
+        "422": { description: Mensaje vacío o excede el límite de caracteres configurado. }
+
+  /api/v1/admin/ot/client-procedures/{id}/messages/{messageId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    patch:
+      operationId: AdminOtEditProcedureMessage
+      summary: Edita un mensaje propio conservando revisión anterior inmutable (sin correo)
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "200":
+          description: Mensaje actualizado con historial de revisiones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: "No es el autor original (`no_es_autor_del_mensaje`) o `hilo_solo_lectura` (SA del hub en `gestor-organismo`)." }
+        "404": { description: "Trámite o mensaje no encontrado en ese hilo, o hilo no permitido (`tramite_o_mensaje_no_encontrado`)." }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres. `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión) si el mensaje ya tiene 20 revisiones." }
+
+  /api/v1/superadmin/tramites/instances/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    get:
+      operationId: SuperAdminListProcedureMessages
+      summary: Lista el muro espejo de mensajes de un trámite en Operación (solo SuperAdmin)
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo cronológico del muro y metadatos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "403": { description: Requiere rol SuperAdmin. }
+        "404": { description: "Trámite no encontrado o hilo fuera del enum (`tramite_o_mensaje_no_encontrado`)." }
+    post:
+      operationId: SuperAdminPublishProcedureMessage
+      summary: Publica un mensaje como SuperAdmin y programa correo al organismo de tránsito
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "201":
+          description: Mensaje publicado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: "Requiere rol SuperAdmin; `hilo_solo_lectura` si el hilo es `gestor-organismo`." }
+        "404": { description: "Trámite no encontrado o hilo fuera del enum (`tramite_o_mensaje_no_encontrado`)." }
+        "409": { description: Trámite sin organismo de tránsito asignado (`organismo_no_asignado`). }
+        "422": { description: Mensaje vacío o excede el límite de caracteres configurado. }
+
+  /api/v1/superadmin/tramites/instances/{id}/messages/{messageId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    patch:
+      operationId: SuperAdminEditProcedureMessage
+      summary: Edita un mensaje propio del SuperAdmin conservando revisiones inmutables
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "200":
+          description: Mensaje actualizado con revisiones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: "Requiere rol SuperAdmin y ser autor original del mensaje (`no_es_autor_del_mensaje`); `hilo_solo_lectura` en `gestor-organismo`." }
+        "404": { description: "Trámite o mensaje no encontrado en ese hilo (`tramite_o_mensaje_no_encontrado`)." }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres. `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión) si el mensaje ya tiene 20 revisiones." }
+
+  /api/v1/tramites/instances/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Trámite. Debe llamarse `id` (lo leen TenantWriteGuardMiddleware y FamilyReadEnforcementMiddleware).
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    get:
+      operationId: TramitesListProcedureMessages
+      summary: Lista un hilo del muro del trámite para la empresa gestora (por defecto `gestor-organismo`)
+      description: >-
+        Épica #14775 (HU #15073, #15078). Acceso = el de `GET /api/v1/tramites/instances/{id}` (tenant del JWT + `.read` de la
+        familia). Hilos: `gestor-organismo` y `gestor-plataforma`; cualquier otro valor ⇒ 404. SuperAdmin ⇒ 403 `acceso_denegado`.
+      tags: ["Trámites · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo pedido y pestañas disponibles (`transitOfficeId` siempre null para la empresa gestora).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "400": { description: Falta header X-Tenant-Id. }
+        "401": { description: Sin token. }
+        "403": { description: "`acceso_denegado` (SuperAdmin), `family_permission_denied` (middleware) o `family_forbidden`." }
+        "404": { description: "`tramite_o_mensaje_no_encontrado`: trámite de otro tenant o inexistente, o hilo no permitido." }
+    post:
+      operationId: TramitesPublishProcedureMessage
+      summary: Publica un mensaje de la empresa gestora en un hilo del muro y registra el despacho de correo
+      description: >-
+        Rate limit `muro-mensajes-gestor`: 10 POST por minuto por usuario (`ProcedureMessages:GestorPostsPerUserPerMinute`);
+        al exceder ⇒ 429 sin cuerpo y sin fila. El cuerpo solo aporta `body`: lado, autor, entidad e hilo los fija el servidor.
+      tags: ["Trámites · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "201":
+          description: Mensaje publicado (con `dispatchStatus`). Cabecera `Location` con `/api/v1/tramites/instances/{id}/messages/{messageId}`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "400": { description: Falta header X-Tenant-Id. }
+        "401": { description: Sin token. }
+        "403": { description: "`acceso_denegado` (SuperAdmin), `network_write_forbidden` (cabeza de red sobre una hija), `family_permission_denied` o `family_forbidden`." }
+        "404": { description: "`tramite_o_mensaje_no_encontrado`." }
+        "409": { description: "`organismo_no_asignado`: sin organismo o estado anterior a RecibidosPorOrganismo." }
+        "422": { description: "`mensaje_vacio` o `limite_caracteres_excedido` (+ `maxCharacters`)." }
+        "429": { description: Rate limit `muro-mensajes-gestor` excedido (sin cuerpo). }
+
+  /api/v1/tramites/instances/{id}/messages/{messageId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    patch:
+      operationId: TramitesEditProcedureMessage
+      summary: Edita un mensaje propio de la empresa gestora conservando su historial (sin correo)
+      tags: ["Trámites · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "200":
+          description: Mensaje editado con todas sus revisiones (`dispatchStatus` null).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "400": { description: Falta header X-Tenant-Id. }
+        "401": { description: Sin token. }
+        "403": { description: "`no_es_autor_del_mensaje`, `acceso_denegado`, `network_write_forbidden`, `family_permission_denied` o `family_forbidden`." }
+        "404": { description: "`tramite_o_mensaje_no_encontrado`: el mensaje no está en ese trámite y ese hilo." }
+        "422": { description: "`mensaje_vacio`, `limite_caracteres_excedido`, `sin_cambios` o `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión: el mensaje ya tiene 20 revisiones)." }
+
+  /api/v1/tramites/network/instances/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ProcedureMessageThreadQuery"
+    get:
+      operationId: NetworkListProcedureMessages
+      summary: Lista en solo lectura un hilo del gestor del muro de un trámite de la red (por defecto `gestor-organismo`)
+      description: >-
+        Épica #14775 (HU #15079). Cabeza de red con AdminCompany y `tramites.read`; acceso = el de
+        `GET /api/v1/tramites/network/instances/{id}`. Hilos `gestor-organismo` y `gestor-plataforma`, siempre `readOnly`;
+        `organismo-plataforma` u otro valor ⇒ 404. Auditoría `network.messages.list`. No hay POST ni PATCH bajo `/network`.
+      tags: ["Trámites · Red (vista consolidada)"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo pedido en solo lectura.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "401": { description: Sin token. }
+        "403": { description: "`network_scope_required` / `network_role_required` (forma `{ error }`), `family_permission_denied` o `family_forbidden`." }
+        "404": { description: "`tramite_o_mensaje_no_encontrado`: fuera de la red, inexistente o hilo no permitido." }
 
   /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/invitations/{invitationId}/roles:
     parameters:
@@ -17471,6 +17775,12 @@ components:
             error: SESSION_DOMAIN_MISMATCH
 
   parameters:
+    ProcedureMessageThreadQuery:
+      name: thread
+      in: query
+      required: false
+      description: Hilo del muro (Épica #14775). Sin valor se usa el hilo por defecto de la ruta. Literal exacto.
+      schema: { $ref: "#/components/schemas/ProcedureMessageThreadId" }
     ComparendosAdminTenantId:
       name: tenantId
       in: path
@@ -25672,6 +25982,137 @@ components:
         preguntas: { type: integer }
         banners: { type: integer }
       required: [version, publicadoEn, preguntas, banners]
+
+    # ── Épica #14775 (ADR-0091) — Muro de mensajes por trámite ──
+    TransitOfficeMessageRecipientItem:
+      type: object
+      properties:
+        transitOfficeId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        cityName: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        emails:
+          type: array
+          x-pii: medium
+          items: { type: string, format: email }
+        updatedAt: { type: string, format: date-time, nullable: true }
+      required: [transitOfficeId, code, name, emails]
+    ProcedureMessageSettingsSnapshot:
+      type: object
+      properties:
+        superAdminEmails:
+          type: array
+          x-pii: medium
+          items: { type: string, format: email }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        rowVersion: { type: integer, format: int64 }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedBy: { type: string, format: uuid, nullable: true }
+        transitOffices:
+          type: array
+          items: { $ref: "#/components/schemas/TransitOfficeMessageRecipientItem" }
+      required: [superAdminEmails, maxCharacters, rowVersion, transitOffices]
+    UpdateProcedureMessageSettingsRequest:
+      type: object
+      properties:
+        superAdminEmails:
+          type: array
+          x-pii: medium
+          items: { type: string }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        rowVersion: { type: integer, format: int64, nullable: true }
+        transitOffices:
+          type: array
+          items:
+            type: object
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              emails:
+                type: array
+                x-pii: medium
+                items: { type: string }
+            required: [transitOfficeId, emails]
+      required: [superAdminEmails, maxCharacters]
+    ProcedureMessageBodyRequest:
+      type: object
+      properties:
+        body:
+          type: string
+          x-pii: low
+      required: [body]
+    ProcedureMessageThreadId:
+      type: string
+      description: Hilo por canal del muro (Épica #14775, ADR-0102). Mismo literal en BD, API, URL (`hilo=`) y data-testid.
+      enum: [organismo-plataforma, gestor-organismo, gestor-plataforma]
+    ProcedureMessageThreadCapability:
+      type: object
+      description: Pestaña que puede ver quien llama (orden por viewer del contrato §3.1).
+      properties:
+        thread: { $ref: "#/components/schemas/ProcedureMessageThreadId" }
+        readOnly: { type: boolean }
+        canPublish: { type: boolean }
+        cannotPublishCode: { type: string, nullable: true, enum: [organismo_no_asignado, hilo_solo_lectura] }
+      required: [thread, readOnly, canPublish]
+    ProcedureMessageRevisionItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        revisionNumber: { type: integer, minimum: 1 }
+        previousBody: { type: string, x-pii: low }
+        previousRecordedAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time }
+      required: [id, revisionNumber, previousBody, previousRecordedAt, editedAt]
+    ProcedureMessageItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        procedureInstanceId: { type: string, format: uuid }
+        thread: { $ref: "#/components/schemas/ProcedureMessageThreadId" }
+        authorSide: { type: string, enum: [SUPER_ADMIN, OT, GESTOR] }
+        authorDisplayName: { type: string, x-pii: low }
+        authorEntityName:
+          type: string
+          nullable: true
+          x-pii: low
+          description: Organismo (OT) o empresa (GESTOR); null para SUPER_ADMIN (la UI pone «Plataforma»).
+        body: { type: string, x-pii: low }
+        isEdited: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time, nullable: true }
+        isOwnMessage: { type: boolean, description: "Mismo usuario y mismo lado; siempre false para la cabeza de red." }
+        revisions:
+          type: array
+          items: { $ref: "#/components/schemas/ProcedureMessageRevisionItem" }
+        dispatchStatus:
+          type: string
+          nullable: true
+          enum: [pendiente, omitido]
+          description: Solo en la respuesta 201 del POST; null en GET y PATCH.
+      required: [id, procedureInstanceId, thread, authorSide, authorDisplayName, body, isEdited, createdAt, isOwnMessage, revisions]
+    ProcedureMessageThreadResult:
+      type: object
+      properties:
+        procedureInstanceId: { type: string, format: uuid }
+        referenceNumber: { type: string }
+        thread: { $ref: "#/components/schemas/ProcedureMessageThreadId" }
+        transitOfficeId: { type: string, format: uuid, nullable: true, description: Solo a OT y SA; null para la empresa gestora y la red. }
+        transitOfficeName: { type: string, nullable: true }
+        companyName: { type: string, nullable: true, description: Razón social de la empresa del trámite. }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        canPublish: { type: boolean }
+        readOnly: { type: boolean }
+        cannotPublishCode: { type: string, nullable: true, enum: [organismo_no_asignado, hilo_solo_lectura] }
+        cannotPublishReason: { type: string, nullable: true }
+        counterpartHasRecipients: { type: boolean, description: false en hilos de solo lectura o sin habilitar. }
+        counterpartRecipientsCount: { type: integer, nullable: true, description: Solo para el viewer SuperAdmin; null para el resto. }
+        availableThreads:
+          type: array
+          items: { $ref: "#/components/schemas/ProcedureMessageThreadCapability" }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/ProcedureMessageItem" }
+      required: [procedureInstanceId, referenceNumber, thread, maxCharacters, canPublish, readOnly, counterpartHasRecipients, availableThreads, messages]
 
     EnvioOtMasivoTextoRequest:
       type: object
