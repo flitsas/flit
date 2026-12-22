@@ -606,6 +606,25 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         (await Foto(empresa, "MU1102")).AusenciasConsecutivas.Should().Be(0);
     }
 
+    [Fact]
+    public async Task HU15219_AC1_NitConDigitoQueTraiaDatos_YDejaDeEstarRegistrado_EsError_YNoInactiva()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string nit = "901521925";
+        const CanalIngesta canal = CanalIngesta.MunicipalNit;
+        var (empresa, llave) = await EmpresaMunicipal(canal, nit);
+        Responde(llave, "MU-1401");
+        Responde($"{canal}:{ConDigito(nit)}", "MU-1402");
+        await Programado(canal, empresa);
+
+        api.Fuente.Respuestas[$"{canal}:{ConDigito(nit)}"] = NoRegistrado;
+        for (var i = 0; i < 3; i++)
+            (await Programado(canal, empresa)).Resultado.Should().Be(ResultadoCiclo.Parcial);
+
+        (await Comparendo(empresa, "MU1402"))!.Activo.Should().BeTrue();
+        (await Foto(empresa, "MU1402")).AusenciasConsecutivas.Should().Be(0);
+    }
+
     [Theory]
     [InlineData("901521923", "baseNoRegistrado")]
     [InlineData("901521924", "fallaConDigito")]
