@@ -1,7 +1,7 @@
 # Servicios de IRUC por API
 
 Una página por servicio del catálogo. Cada una indica la ruta, qué va en `dato`, qué campos devuelve y ejemplos en curl y JavaScript.
-La guía general (pase, consulta y errores) está en [../guia-iruc-api.md](../guia-iruc-api.md).
+La guía general (token de acceso, consulta y errores) está en [../guia-iruc-api.md](../guia-iruc-api.md).
 
 | Servicio | Código | Documentación |
 | --- | --- | --- |

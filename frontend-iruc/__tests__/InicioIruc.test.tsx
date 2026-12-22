@@ -12,8 +12,24 @@ const DATOS: DatosInicio = {
     { id: "estado-cuenta", nombre: "Estado de cuenta", total: 10, usado: 0 },
   ],
   consultasDelMes: [
-    { id: "1", fecha: "2026-12-03T15:42:00Z", servicioId: "ficha-local", servicio: "Consulta de ficha local", usuario: "Admin de compañía", origen: "web", resultado: "Exitosa" },
-    { id: "2", fecha: "2026-12-02T21:05:00Z", servicioId: "estado-cuenta", servicio: "Estado de cuenta", usuario: "Admin de compañía", origen: "web", resultado: "Fallida" },
+    {
+      id: "1",
+      fecha: "2026-12-03T15:42:00Z",
+      servicioId: "ficha-local",
+      servicio: "Consulta de ficha local",
+      usuario: "Admin de compañía",
+      origen: "web",
+      resultado: "Exitosa",
+    },
+    {
+      id: "2",
+      fecha: "2026-12-02T21:05:00Z",
+      servicioId: "estado-cuenta",
+      servicio: "Estado de cuenta",
+      usuario: "Admin de compañía",
+      origen: "web",
+      resultado: "Fallida",
+    },
   ],
   consultasHoy: 1,
   fallidasDelMes: 1,
@@ -25,7 +41,8 @@ describe("InicioIruc", () => {
     render(<InicioIruc cargar={() => Promise.resolve(DATOS)} />);
     expect(await screen.findByRole("heading", { level: 1, name: "Inicio de IRUC" })).toBeInTheDocument();
     expect(screen.getByText("1 de 20")).toBeInTheDocument();
-    expect(screen.getByText("Quedan 19 consultas del ciclo")).toBeInTheDocument();
+    // 1 consulta cobrada en 3 días del mes: al ritmo actual, 19 consultas alcanzan unos 57 días.
+    expect(screen.getByText("Quedan 19 · te alcanza unos 57 días")).toBeInTheDocument();
   });
 
   it("lista los servicios disponibles y las últimas consultas", async () => {
@@ -36,9 +53,13 @@ describe("InicioIruc", () => {
   });
 
   it("avisa cuando al cupo le queda poco", async () => {
-    const casi = { ...DATOS, habilitaciones: [{ id: "ficha-local", nombre: "Consulta de ficha local", total: 10, usado: 9 }] };
+    const casi = {
+      ...DATOS,
+      habilitaciones: [{ id: "ficha-local", nombre: "Consulta de ficha local", total: 10, usado: 9 }],
+    };
     render(<InicioIruc cargar={() => Promise.resolve(casi)} />);
-    expect(await screen.findByText(/Te quedan 1 de 10 consultas del ciclo/)).toBeInTheDocument();
+    expect(await screen.findByText("Te quedan 1 consulta del ciclo")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Para atender" })).toBeInTheDocument();
   });
 
   it("muestra el error si no carga", async () => {
@@ -52,13 +73,7 @@ describe("InicioIruc", () => {
       consultasDelMes: [{ ...DATOS.consultasDelMes[0], compania: "Transportes Norte" }],
       habilitaciones: [{ ...DATOS.habilitaciones[0], cliente: "Transportes Norte" }],
     };
-    render(
-      <InicioIruc
-        superAdmin
-        cargar={() => Promise.resolve(conCompania)}
-        companias={() => Promise.resolve([{ id: "t-1", nombre: "Transportes Norte" }])}
-      />,
-    );
+    render(<InicioIruc superAdmin cargar={() => Promise.resolve(conCompania)} companias={() => Promise.resolve([{ id: "t-1", nombre: "Transportes Norte" }])} />);
     expect(await screen.findByRole("columnheader", { name: "Compañía" })).toBeInTheDocument();
     expect(screen.getAllByText(/Transportes Norte/).length).toBeGreaterThan(0);
   });
@@ -70,13 +85,7 @@ describe("InicioIruc", () => {
       consultasDelMes: [{ ...DATOS.consultasDelMes[0], companiaId: "t-1", compania: "Empresa Demo S.A.S" }],
       habilitaciones: [{ ...DATOS.habilitaciones[0], companiaId: "t-1", cliente: "Empresa Demo FLIT" }],
     };
-    render(
-      <InicioIruc
-        superAdmin
-        cargar={() => Promise.resolve(mezclado)}
-        companias={() => Promise.resolve([{ id: "t-1", nombre: "Empresa Demo FLIT" }])}
-      />,
-    );
+    render(<InicioIruc superAdmin cargar={() => Promise.resolve(mezclado)} companias={() => Promise.resolve([{ id: "t-1", nombre: "Empresa Demo FLIT" }])} />);
     expect(await screen.findByRole("columnheader", { name: "Compañía" })).toBeInTheDocument();
     expect(screen.queryByText("Empresa Demo S.A.S")).not.toBeInTheDocument();
     expect(screen.getAllByText(/Empresa Demo FLIT/).length).toBeGreaterThan(0);

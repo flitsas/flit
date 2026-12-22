@@ -1,6 +1,6 @@
-import { ApiError, apiFetch } from "../api";
-import type { ConsultaRepositorio } from "./repositorio";
-import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ServicioHabilitado } from "./tipos";
+import { ApiError, apiFetch, apiFetchBlob } from "../api";
+import type { ConsultaRepositorio, Historial } from "./repositorio";
+import type { Cupo, DetalleConsulta, FiltrosHistorial, RegistroHistorial, RespuestaConsulta, ResumenPdf, ServicioHabilitado } from "./tipos";
 
 /** Forma que devuelve core-iruc para una habilitación del cliente (HabilitacionVista). */
 interface HabilitacionApi {
@@ -34,6 +34,12 @@ interface ItemHistorialApi {
   resultado: string;
   tenantId?: string;
   cliente?: string | null;
+  placa?: string | null;
+  desde?: string | null;
+  /** Ausente o null si quien pide no ve dinero. */
+  precioCobrado?: number | null;
+  motivo?: string | null;
+  motivoTexto?: string | null;
 }
 
 /** Detalle de una consulta (ConsultaDetalle). El contenido es nulo si la consulta se hizo antes de guardarlo. */
@@ -47,7 +53,7 @@ function inicioDelDia(dia: string): string {
   return `${dia}T00:00:00-05:00`;
 }
 function finDelDia(dia: string): string {
-  return `${dia}T23:59:59-05:00`;
+  return `${dia}T23:59:59.999-05:00`;
 }
 
 /**
@@ -105,6 +111,10 @@ export const consulta: ConsultaRepositorio = {
     }
   },
 
+  resumenPdf(resumen: ResumenPdf): Promise<Blob> {
+    return apiFetchBlob("/consultas/resumen-pdf", resumen);
+  },
+
   async detalle(id: string): Promise<DetalleConsulta> {
     const f = await apiFetch<DetalleConsultaApi>(`/consultas/historial/${encodeURIComponent(id)}`);
     return {
@@ -123,7 +133,7 @@ export const consulta: ConsultaRepositorio = {
     };
   },
 
-  async historial(filtros: FiltrosHistorial = {}): Promise<RegistroHistorial[]> {
+  async historial(filtros: FiltrosHistorial = {}): Promise<Historial> {
     const q = new URLSearchParams();
     if (filtros.desde) q.set("desde", inicioDelDia(filtros.desde));
     if (filtros.hasta) q.set("hasta", finDelDia(filtros.hasta));
@@ -133,13 +143,17 @@ export const consulta: ConsultaRepositorio = {
     q.set("tamano", String(TAMANO_PAGINA));
     // El servidor pagina de a 100: se piden todas las páginas para que «Todo el historial» no se corte.
     const filas: ItemHistorialApi[] = [];
+    let recortado = false;
     for (let pagina = 1; pagina <= MAXIMO_PAGINAS; pagina++) {
       q.set("pagina", String(pagina));
       const lote = await apiFetch<ItemHistorialApi[]>(`/consultas/historial?${q.toString()}`);
       filas.push(...lote);
       if (lote.length < TAMANO_PAGINA) break;
+      recortado = pagina === MAXIMO_PAGINAS;
     }
-    return filas.map((f) => ({
+    // Si entra una consulta mientras se pagina, las páginas se corren y una fila llega dos veces.
+    const unicas = [...new Map(filas.map((f) => [f.id, f])).values()];
+    const registros: Historial = unicas.map((f) => ({
       id: f.id,
       fecha: f.ocurridoEn,
       servicioId: f.servicioCodigo,
@@ -149,7 +163,14 @@ export const consulta: ConsultaRepositorio = {
       companiaId: f.tenantId,
       compania: f.cliente ?? undefined,
       origen: f.origen,
+      desde: f.desde ?? undefined,
+      placa: f.placa ?? undefined,
+      precioCobrado: f.precioCobrado ?? undefined,
       resultado: f.resultado as RegistroHistorial["resultado"],
+      motivo: f.motivo ?? undefined,
+      motivoTexto: f.motivoTexto ?? undefined,
     }));
+    if (recortado) registros.recortado = true;
+    return registros;
   },
 };

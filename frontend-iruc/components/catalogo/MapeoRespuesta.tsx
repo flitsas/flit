@@ -10,14 +10,13 @@ const CAMPO_VACIO: CampoRespuesta = { campoProveedor: "", campoIruc: "" };
 interface Props {
   value: CampoRespuesta[];
   onChange: (campos: CampoRespuesta[]) => void;
-  error?: string;
 }
 
 /**
- * Qué datos de la respuesta del proveedor muestra IRUC. Sin campos, se muestra la respuesta completa.
- * El admin escribe la ruta del dato en la respuesta (por ejemplo «placa» o «vehiculo.placa») y el nombre que verá el usuario.
+ * Respaldo sin prueba: el admin escribe la ruta del dato en la respuesta (por ejemplo «placa» o «vehiculo.placa») y el
+ * nombre que verá el usuario.
  */
-export function MapeoRespuesta({ value, onChange, error }: Props) {
+export function MapeoRespuesta({ value, onChange }: Props) {
   const id = useId();
 
   const actualizar = (indice: number, cambios: Partial<CampoRespuesta>) =>
@@ -26,16 +25,7 @@ export function MapeoRespuesta({ value, onChange, error }: Props) {
   const quitar = (indice: number) => onChange(value.filter((_, i) => i !== indice));
 
   return (
-    <section aria-labelledby={`${id}-titulo`} className="flex flex-col gap-3">
-      <div>
-        <h3 id={`${id}-titulo`} className={WIZARD_LABEL}>
-          Datos que ve el usuario
-        </h3>
-        <p className="text-sm text-[color:var(--di-text-tertiary)]">
-          Elige qué datos de la respuesta del proveedor verá quien consulta. Si no agregas ninguno, verá toda la respuesta.
-        </p>
-      </div>
-
+    <div className="flex flex-col gap-3">
       {value.length > 0 ? (
         <ul className="flex flex-col gap-3">
           {value.map((c, i) => (
@@ -73,21 +63,13 @@ export function MapeoRespuesta({ value, onChange, error }: Props) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="text-sm text-[color:var(--di-text-tertiary)]">Todavía no hay datos: se mostrará toda la respuesta.</p>
-      )}
+      ) : null}
 
       <div>
         <Button variant="secondary" onClick={() => onChange([...value, { ...CAMPO_VACIO }])}>
           Agregar dato
         </Button>
       </div>
-
-      {error ? (
-        <p role="alert" className="text-xs font-medium text-flit-alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
+    </div>
   );
 }

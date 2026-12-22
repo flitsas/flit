@@ -99,8 +99,12 @@ public static class ApiSecurityExtensions
                     {
                         context.HandleResponse();
                         context.Response.Headers.WWWAuthenticate = "Bearer";
-                        await ExternalProblem.WriteAsync(context.HttpContext, StatusCodes.Status401Unauthorized,
-                            "invalid_token", "Falta el pase o no es válido para este recurso.",
+                        // HU #15205 — solo las rutas marcadas (hoy, la consulta de IRUC) suman su «codigo».
+                        var codigo = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ExternalUnauthorizedCode>()?.Codigo;
+                        await ExternalProblem.WriteWithCodigoAsync(context.HttpContext, StatusCodes.Status401Unauthorized,
+                            "invalid_token",
+                            "Falta el token de acceso o no es válido para este recurso.",
+                            codigo,
                             context.HttpContext.RequestAborted).ConfigureAwait(false);
                     },
                 };

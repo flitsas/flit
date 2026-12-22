@@ -54,7 +54,7 @@ public static class ExternalAuthEndpoints
 
             case ExternalTokenStatus.RotationRequired:
                 await ExternalProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "secret_rotation_required",
-                    "El cliente debe rotar su secreto antes de obtener un pase.", cancellationToken).ConfigureAwait(false);
+                    "El cliente debe rotar su secreto antes de obtener un token de acceso.", cancellationToken).ConfigureAwait(false);
                 return Results.Empty;
 
             case ExternalTokenStatus.Unavailable:

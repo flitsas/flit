@@ -58,23 +58,50 @@ public static class Program
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<AltaServicioHandler>();
         builder.Services.AddScoped<ProbarConexionHandler>();
+        // HU #15197: «Probar con un dato de ejemplo». El cifrador se pide al usar el comprobante, no antes.
+        builder.Services.AddSingleton<LimiteDePruebas>();
+        builder.Services.AddScoped(sp => new SelloPruebaContrato(() => sp.GetRequiredService<ICifradorCredenciales>(), sp.GetRequiredService<TimeProvider>()));
+        builder.Services.AddScoped<ProbarContratoHandler>();
         builder.Services.AddScoped<IPreciosRepositorio, PreciosRepositorio>();
         builder.Services.AddScoped<PreciosHandler>();
         builder.Services.AddScoped<IPreciosPactadosRepositorio, PreciosPactadosRepositorio>();
         builder.Services.AddScoped<PreciosPactadosHandler>();
         builder.Services.AddScoped<IHabilitacionesRepositorio, HabilitacionesRepositorio>();
         builder.Services.AddScoped<HabilitacionesHandler>();
+        builder.Services.AddScoped<MiCupoHandler>();
         builder.Services.AddScoped<ICredencialesClienteRepositorio, CredencialesClienteRepositorio>();
         builder.Services.AddScoped<CredencialesClienteHandler>();
         builder.Services.AddScoped<IAvisosRepositorio, AvisosRepositorio>();
         builder.Services.AddScoped<IEmisorAvisos, EmisorAvisosOutbox>();
         builder.Services.AddSingleton(new EmailAssetsConfig(builder.Configuration["Notifications:EmailAssets:BaseUrl"]));
         builder.Services.AddScoped<AvisosHandler>();
+        builder.Services.AddScoped<IAvisosRecargaRepositorio, AvisosRecargaRepositorio>();
+        builder.Services.AddScoped<AvisosRecargaHandler>();
+        builder.Services.AddScoped<DestinatariosSugeridosHandler>();
+        builder.Services.AddScoped<IAvisosEnviadosRepositorio, AvisosEnviadosRepositorio>();
+        builder.Services.AddScoped<AvisosEnviadosHandler>();
+        builder.Services.AddScoped<ProgramacionesListaHandler>();
+        builder.Services.AddScoped<RecargasRecientesHandler>();
         builder.Services.AddScoped<IConsumosRepositorio, ConsumosRepositorio>();
         builder.Services.AddScoped<ConsultaServicioHandler>();
         builder.Services.AddScoped<HistorialHandler>();
         builder.Services.AddScoped<ReportesHandler>();
+        builder.Services.AddScoped<ConsultaPersonalizadaHandler>();
+        builder.Services.AddScoped<IConsultasGuardadasRepositorio, ConsultasGuardadasRepositorio>();
+        builder.Services.AddScoped<MisConsultasHandler>();
+        builder.Services.AddScoped<IProgramacionesRepositorio, ProgramacionesRepositorio>();
+        builder.Services.AddScoped<ArmadorCorreoConsulta>();
+        builder.Services.AddScoped<ProgramacionEnvioHandler>();
+        builder.Services.AddScoped<IColaEnvios, ColaEnvios>();
+        builder.Services.AddScoped<IEmisorConsultas, EmisorConsultasOutbox>();
+        builder.Services.AddScoped<DespachadorEnviosHandler>();
+        builder.Services.AddHostedService<DespachadorEnviosServicio>(); // HU #15173: envíos programados
+        builder.Services.AddSingleton<LimiteEnviarAhora>(); // HU #15174: tope de «Enviar ahora»
+        builder.Services.AddScoped<EnviarAhoraHandler>();
+        builder.Services.AddScoped<BackfillPlacas>();
+        builder.Services.AddHostedService<BackfillPlacasServicio>(); // HU #15163: apagado salvo Iruc:Backfill:Placas=true
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
+        builder.Services.AddHostedService<DespachadorAvisosRecargaServicio>(); // HU #15185
         // Compañías con IRUC encendido, de Identidad (EmpresasService). Sin dirección no hay lista: el selector lo informa.
         if (Uri.TryCreate(builder.Configuration[CompaniasPlataformaIdentidad.ClaveAddress], UriKind.Absolute, out var identidadUri))
         {
@@ -160,6 +187,7 @@ public static class Program
         HabilitacionesEndpoints.Map(app);
         AvisosEndpoints.Map(app);
         ConsultasEndpoints.Map(app);
+        ProgramacionEndpoints.Map(app);
         IntegracionesIrucEndpoints.Map(app);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).

@@ -81,6 +81,10 @@ components:
                     type: array
                     items: { type: string, format: email }
                   remitenteNombre: { type: [string, 'null'] }
+                  destinatariosAdicionales:
+                    type: [array, 'null']
+                    items: { type: string, format: email }
+                    description: Otros destinatarios visibles del mismo mensaje, además de destinatario.
                   tema: { type: [string, 'null'], description: "flit | brand (para el registro)" }
                   temaVersion: { type: [integer, 'null'] }
     WebhookSend:

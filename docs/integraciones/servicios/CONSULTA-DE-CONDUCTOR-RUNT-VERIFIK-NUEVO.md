@@ -8,7 +8,7 @@ Guía general de autenticación y errores: [guia-iruc-api.md](../guia-iruc-api.m
 ## Qué envías
 
 - **Ruta:** `POST {URL_API}/api/v1/external/iruc/consultas/CONSULTA-DE-CONDUCTOR-RUNT-VERIFIK-NUEVO`
-- **Autorización:** `Authorization: Bearer {accessToken}` (el pase se pide en `/api/v1/external/auth/token`).
+- **Autorización:** `Authorization: Bearer {accessToken}` (el token se obtiene en `/api/v1/external/auth/token`).
 - **Cuerpo:**
 
 ```json
@@ -27,7 +27,7 @@ Este servicio no define campos: `datos` trae la respuesta completa del proveedor
 ## Ejemplo con curl
 
 ```bash
-# 1. Pedir el pase
+# 1. Obtener el token de acceso
 curl -X POST "{URL_API}/api/v1/external/auth/token" \
   -H "Content-Type: application/json" \
   -d '{"clientId": "TU_IDENTIFICADOR", "clientSecret": "TU_SECRETO"}'
@@ -42,7 +42,7 @@ curl -X POST "{URL_API}/api/v1/external/iruc/consultas/CONSULTA-DE-CONDUCTOR-RUN
 ## Ejemplo con JavaScript
 
 ```js
-const pase = await fetch("{URL_API}/api/v1/external/auth/token", {
+const respuestaToken = await fetch("{URL_API}/api/v1/external/auth/token", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ clientId: "TU_IDENTIFICADOR", clientSecret: "TU_SECRETO" }),
@@ -50,7 +50,7 @@ const pase = await fetch("{URL_API}/api/v1/external/auth/token", {
 
 const r = await fetch("{URL_API}/api/v1/external/iruc/consultas/CONSULTA-DE-CONDUCTOR-RUNT-VERIFIK-NUEVO", {
   method: "POST",
-  headers: { Authorization: `Bearer ${pase.accessToken}`, "Content-Type": "application/json" },
+  headers: { Authorization: `Bearer ${respuestaToken.accessToken}`, "Content-Type": "application/json" },
   body: JSON.stringify({ dato: "VALOR_A_CONSULTAR" }),
 });
 const { mensaje, cupoRestante, datos } = await r.json();
@@ -62,8 +62,8 @@ const detalle = JSON.parse(datos);
 | Código | Significado |
 | --- | --- |
 | 400 | Falta `dato` o el cuerpo no es JSON válido. |
-| 401 | El pase venció o no es válido. |
-| 403 | El pase no está ligado a una compañía. |
+| 401 | El token de acceso venció o no es válido. |
+| 403 | El token de acceso no está asociado a una compañía. |
 | 404 | El servicio no está habilitado para la compañía. |
 | 409 `sin_credencial` | El proveedor del servicio no tiene credencial configurada. |
 | 409 `cupo_agotado` | La compañía no tiene cupo para este servicio. |

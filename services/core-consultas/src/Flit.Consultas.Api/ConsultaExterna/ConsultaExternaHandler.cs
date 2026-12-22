@@ -15,6 +15,8 @@ public sealed class SolicitudConsultaExterna
     public required string Metodo { get; init; }
     public required IReadOnlyList<ParametroEnvio> Parametros { get; init; }
     public required string Dato { get; init; }
+    /// <summary>Credencial de una prueba de servicio: se usa solo en esta llamada, nunca se guarda ni se registra.</summary>
+    public string? CredencialPrueba { get; init; }
 
     public override string ToString() => $"SolicitudConsultaExterna({ProveedorId:N})";
 }
@@ -40,8 +42,8 @@ public sealed class ConsultaExternaHandler(
     {
         ArgumentNullException.ThrowIfNull(s);
 
-        string? credencial = null;
-        if (s.Tipo != TipoAutenticacionExterna.Ninguna)
+        var credencial = s.Tipo == TipoAutenticacionExterna.Ninguna ? null : s.CredencialPrueba;
+        if (s.Tipo != TipoAutenticacionExterna.Ninguna && credencial is null)
         {
             // Primero la credencial propia de la empresa; si no tiene, la del proveedor (la configura FLIT, tenant vacío).
             var tenantCredencial = s.TenantId;

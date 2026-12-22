@@ -21,7 +21,10 @@ public sealed class ConsultaExternaGrpc(ConsultaExternaService.ConsultaExternaSe
         return (r.Guardada, r.Mensaje);
     }
 
-    public async Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct)
+    public Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct) =>
+        ProbarAsync(proveedor, servicio, tenantId, usuario, dato, null, ct);
+
+    public async Task<RespuestaProveedor> ProbarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, string? credencialPrueba, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(proveedor);
         ArgumentNullException.ThrowIfNull(servicio);
@@ -36,6 +39,7 @@ public sealed class ConsultaExternaGrpc(ConsultaExternaService.ConsultaExternaSe
             TipoAutenticacion = proveedor.TipoAutenticacion.ToString(),
             Metodo = servicio.Metodo ?? "GET",
             Dato = dato,
+            CredencialPrueba = credencialPrueba ?? string.Empty,
         };
         peticion.Parametros.AddRange(servicio.Parametros.Select(p => new Parametro
         {

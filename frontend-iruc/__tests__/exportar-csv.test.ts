@@ -47,3 +47,11 @@ describe("exportación con filtros aplicados", () => {
     expect(csvDesde(COLUMNAS, visibles).split("\r\n")).toHaveLength(3);
   });
 });
+
+describe("csvDesde: inyección de fórmulas", () => {
+  it("prefija ' al texto que empieza por = + - @ tab o retorno, sin tocar números", () => {
+    const col = [{ titulo: "X", valor: (v: string | number) => v }];
+    const csv = csvDesde(col, ["=SUMA(A1)", "+57", "-1+2", "@cmd", "\tx", "normal", -5, 0]).split("\r\n");
+    expect(csv.slice(1)).toEqual(["'=SUMA(A1)", "'+57", "'-1+2", "'@cmd", "'\tx", "normal", "-5", "0"]);
+  });
+});

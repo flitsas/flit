@@ -11,6 +11,7 @@ import { parrafos } from "@/lib/avisos/texto";
 import { AVISOS, PLANTILLA_VACIA, VARIABLES_AVISO, type CampoPlantilla, type ErroresPlantilla, type PlantillaAviso } from "@/lib/avisos/tipos";
 import { partirCorreos, reemplazarConMuestra, validarPlantilla } from "@/lib/avisos/validacion";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
+import { ConAvisos, useToast } from "@/components/Toast";
 
 const ERROR_CLS = "text-xs font-medium text-flit-alert";
 const AYUDA_CLS = "text-xs text-[color:var(--di-text-tertiary)]";
@@ -48,6 +49,14 @@ function Campo({ id, etiqueta, ayuda, error, children }: { id: string; etiqueta:
 
 /** Aviso de cupo: a quién llega, qué dice (con datos que se insertan con un clic) y cómo se ve para el cliente. */
 export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepositorio }) {
+  return (
+    <ConAvisos>
+      <Plantilla repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Plantilla({ repo }: { repo: AvisosRepositorio }) {
   const base = useId();
   const [umbral, setUmbral] = useState<number>(AVISOS[0].umbral);
   const [plantilla, setPlantilla] = useState<PlantillaAviso>(PLANTILLA_VACIA);
@@ -55,7 +64,7 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
   const [intento, setIntento] = useState(0);
   const [errores, setErrores] = useState<ErroresPlantilla>({});
   const [guardando, setGuardando] = useState(false);
-  const [resultado, setResultado] = useState<"guardado" | "fallo" | null>(null);
+  const avisar = useToast().show;
   const asuntoRef = useRef<HTMLInputElement>(null);
   const cuerpoRef = useRef<HTMLTextAreaElement>(null);
   const ultimoCampo = useRef<"asunto" | "cuerpo">("cuerpo");
@@ -84,7 +93,6 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
   const cambiar = (campo: CampoPlantilla, valor: string) => {
     setPlantilla((p) => ({ ...p, [campo]: valor }));
     setErrores((e) => ({ ...e, [campo]: undefined }));
-    setResultado(null);
   };
 
   /** Inserta el dato donde está el cursor del último campo que se editó. */
@@ -105,14 +113,13 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
   const guardar = async () => {
     const e = validarPlantilla(plantilla);
     setErrores(e);
-    setResultado(null);
     if (Object.keys(e).length > 0) return;
     setGuardando(true);
     try {
       await repo.guardar(plantilla, umbral);
-      setResultado("guardado");
+      avisar("Listo: el aviso se guardó.");
     } catch {
-      setResultado("fallo");
+      avisar("No se pudo guardar el aviso. Intenta de nuevo.", "error");
     } finally {
       setGuardando(false);
     }
@@ -172,8 +179,6 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
                 Revisa los campos marcados en rojo.
               </InlineAlert>
             ) : null}
-            {resultado === "guardado" ? <InlineAlert tone="success">Listo: el aviso se guardó.</InlineAlert> : null}
-            {resultado === "fallo" ? <InlineAlert tone="error">No se pudo guardar el aviso. Intenta de nuevo.</InlineAlert> : null}
 
             <Bloque titulo="1. ¿Quién recibe el correo?" ayuda="Escribe uno o varios correos separados por coma.">
               <Campo id={`${base}-destinatarios`} etiqueta="Para" error={errorDe("destinatarios")}>
@@ -236,7 +241,7 @@ export function PlantillaAvisos({ repo = avisosPorDefecto }: { repo?: AvisosRepo
                       onClick={() => insertar(v.nombre)}
                       className="rounded-full border border-[color:var(--di-border)] bg-[var(--di-surface-sunken)] px-3 py-1 text-xs font-semibold text-[color:var(--di-text-primary)] hover:border-[color:var(--di-action)]"
                     >
-                      + {v.etiqueta}
+                      {v.etiqueta}
                     </button>
                   ))}
                 </div>
