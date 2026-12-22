@@ -20,6 +20,8 @@ public static class Permisos
     public const string DpEnviar = "comparendos.dp.enviar";
     public const string DpEnviarMasivo = "comparendos.dp.enviar_masivo";
     public const string DpResponder = "comparendos.dp.responder";
+    /// <summary>HU #15207: anular una respuesta del OT registrada o la confirmación del favorable. Solo administración.</summary>
+    public const string DpAnular = "comparendos.dp.anular";
     public const string PagosRegistrar = "comparendos.pagos.registrar";
     public const string PagosCargarMasivo = "comparendos.pagos.cargar_masivo";
     public const string OcrVer = "comparendos.ocr.ver";
@@ -53,6 +55,7 @@ public static class Permisos
         [
             (DpGenerar, "Previsualizar derechos de petición"), (DpEnviar, "Enviar derechos de petición"),
             (DpEnviarMasivo, "Enviar derechos de petición en lote"), (DpResponder, "Registrar la respuesta del OT"),
+            (DpAnular, "Anular una respuesta del OT o la confirmación del favorable"),
         ]),
         ("comparendos_pagos", "Comparendos · Pagos", [(PagosRegistrar, "Registrar pagos"), (PagosCargarMasivo, "Cargar pagos por Excel")]),
         ("comparendos_ocr", "Comparendos · OCR", [(OcrVer, "Ver paquetes OCR"), (OcrGestionar, "Cargar, revisar y registrar documentos OCR")]),
@@ -80,7 +83,7 @@ public static class Permisos
         PagosRegistrar, PagosCargarMasivo, OcrGestionar,
     ];
 
-    private static readonly string[] Administracion = [MonitoreoGestionar, RepresentantesGestionar, OtsGestionar, ConfiguracionEditar, ReportesProgramar];
+    private static readonly string[] Administracion = [MonitoreoGestionar, RepresentantesGestionar, OtsGestionar, ConfiguracionEditar, ReportesProgramar, DpAnular];
 
     /// <summary>
     /// Roles sugeridos (§2.3). <c>admin_comparendos</c> es el rol de sistema que la plataforma ya asigna a todo

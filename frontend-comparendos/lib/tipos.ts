@@ -267,10 +267,14 @@ export interface DetalleComparendo {
     } | null;
     /** Frente 2: la gestora puede registrar la respuesta del organismo (no hay respuesta o la actual es automática). */
     puedeRegistrarRespuesta?: boolean;
+    /** HU #15207: la API dice si hay algo que anular (respuesta de una persona o favorable confirmado). El permiso se mira aparte. */
+    puedeAnularRespuesta?: boolean;
+    puedeAnularConfirmacion?: boolean;
     /** Frente 2: fecha de la última consulta exitosa a la fuente de este comparendo; null si no se sabe. */
     verificacionPagoAl?: string | null;
     /** Epic #15109: solo en «favorable por confirmar». La frecuencia de la compañía y cuántas consultas lleva a favor. */
-    confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean } | null;
+    /** HU #15206: `sigueApareciendo` cuando alguna fuente del comparendo sigue presente (el contador queda en 0). */
+    confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean; sigueApareciendo?: boolean } | null;
     /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
     valorAlRadicar?: number | null;
   } | null;

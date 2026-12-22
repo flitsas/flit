@@ -9,7 +9,7 @@ import { PanelAlegar } from "@/components/detalle/PanelAlegar";
 import { VistaPreviaDpModal } from "@/components/detalle/VistaPreviaDpModal";
 import { useToast } from "@/components/Toast";
 import { Datos } from "@/components/ui/Acordeon";
-import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
+import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
 import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
@@ -356,6 +356,86 @@ function ConfirmarDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
   );
 }
 
+type QueAnular = "respuesta" | "confirmacion";
+
+const ANULAR: Record<QueAnular, { ruta: string; titulo: string; descripcion: string; boton: string; ocupado: string; hecho: string }> = {
+  respuesta: {
+    ruta: "anular-respuesta",
+    titulo: "¿Anular la respuesta del organismo?",
+    descripcion: "El derecho de petición vuelve a esperar respuesta. Las cifras de ahorro y tasa de éxito se recalculan.",
+    boton: "Anular respuesta",
+    ocupado: "Anulando…",
+    hecho: "Respuesta del organismo anulada: el derecho de petición vuelve a esperar respuesta.",
+  },
+  confirmacion: {
+    ruta: "anular-confirmacion",
+    titulo: "¿Anular la confirmación del favorable?",
+    descripcion: "Vuelve a favorable por confirmar y el contador empieza de cero. Las cifras de ahorro y tasa de éxito se recalculan.",
+    boton: "Anular confirmación",
+    ocupado: "Anulando…",
+    hecho: "Confirmación anulada: vuelve a favorable por confirmar.",
+  },
+};
+
+/**
+ * HU #15207/#15208: el administrador anula una respuesta registrada por una persona o la confirmación de un favorable
+ * (POST /dp/anular-respuesta | /dp/anular-confirmacion). El motivo es obligatorio: queda en la auditoría y en la línea de tiempo.
+ */
+function AnularDp({ ctx, que, onCerrar }: { ctx: ContextoDetalle; que: QueAnular; onCerrar: () => void }) {
+  const toast = useToast();
+  const t = ANULAR[que];
+  const [motivo, setMotivo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valido = motivo.trim().length > 0 && motivo.trim().length <= 200;
+
+  const anular = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      await apiFetch(`/comparendos/${ctx.detalle.id}/dp/${t.ruta}`, { method: "POST", body: { motivo: motivo.trim() } });
+      toast.show(t.hecho, "success");
+      ctx.recargar();
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo anular.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Modal icono="log-mensajes"
+      open
+      onClose={onCerrar}
+      busy={ocupado}
+      zClassName={Z}
+      title={t.titulo}
+      description={t.descripcion}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
+            Cancelar
+          </button>
+          <button type="button" className={BOTON_PELIGRO_CLS} disabled={ocupado || !valido} onClick={anular}>
+            {ocupado ? t.ocupado : t.boton}
+          </button>
+        </div>
+      }
+    >
+      <label className={ETIQUETA_CLS}>
+        Motivo
+        <input className={INPUT_CLS} value={motivo} maxLength={200} placeholder="Por ejemplo: se registró en el comparendo equivocado" onChange={(e) => setMotivo(e.target.value)} />
+      </label>
+      {error && (
+        <InlineAlert tone="error" compact className="mt-3">
+          {error}
+        </InlineAlert>
+      )}
+    </Modal>
+  );
+}
+
 /**
  * Acciones del derecho de petición dentro del acordeón Resolución OT / DP (HU #13491, §7.3): generar y enviar si no hay
  * DP, reintentar si el correo falló y registrar la respuesta del organismo cuando ya se envió.
@@ -367,6 +447,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const [responder, setResponder] = useState<boolean | CorreoOrganismo>(false);
   const [confirmarFavorable, setConfirmarFavorable] = useState(false);
   const [correoConfirmable, setCorreoConfirmable] = useState(false);
+  const [anular, setAnular] = useState<QueAnular | null>(null);
   const [reintentando, setReintentando] = useState(false);
   if (!capacidades(ctx.sesion).derechosPeticion) return null;
 
@@ -398,8 +479,14 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
   const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
   const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
+  // HU #15208: la API dice si hay algo que anular; el permiso es solo de administración y el SuperAdmin solo lee
+  // (tienePermiso le da todo, por eso se mira soloLectura aquí también).
+  const anulador = !ctx.soloLectura && tienePermiso(ctx.sesion, P.dpAnular);
+  const puedeAnularRespuesta = anulador && !!d.dp.puedeAnularRespuesta;
+  const puedeAnularConfirmacion = anulador && !!d.dp.puedeAnularConfirmacion;
+  const hayBotones = puedeReintentar || puedeResponder || puedeConfirmar || puedeAnularRespuesta || puedeAnularConfirmacion;
   const conCorreos = d.dp.estado === "Enviado" || d.dp.estado === "Respondido";
-  if (!puedeReintentar && !puedeResponder && !puedeConfirmar && !conCorreos) return null;
+  if (!hayBotones && !conCorreos) return null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -412,7 +499,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
           onHayConfirmable={setCorreoConfirmable}
         />
       )}
-      {(puedeReintentar || puedeResponder || puedeConfirmar) && (
+      {hayBotones && (
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
           {puedeReintentar && (
             <button type="button" className={controlCls(false)} disabled={reintentando} onClick={reintentar}>
@@ -432,7 +519,18 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
               Confirmar favorable
             </button>
           )}
+          {puedeAnularRespuesta && (
+            <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={() => setAnular("respuesta")}>
+              Anular respuesta
+            </button>
+          )}
+          {puedeAnularConfirmacion && (
+            <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={() => setAnular("confirmacion")}>
+              Anular confirmación
+            </button>
+          )}
           {confirmarFavorable && <ConfirmarDp ctx={ctx} onCerrar={() => setConfirmarFavorable(false)} />}
+          {anular && <AnularDp ctx={ctx} que={anular} onCerrar={() => setAnular(null)} />}
         </div>
       )}
       {responder && <ResponderDp ctx={ctx} correo={responder === true ? undefined : responder} onCerrar={() => setResponder(false)} />}

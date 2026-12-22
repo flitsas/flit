@@ -25,6 +25,8 @@ export const P = {
   dpEnviar: "comparendos.dp.enviar",
   dpEnviarMasivo: "comparendos.dp.enviar_masivo",
   dpResponder: "comparendos.dp.responder",
+  /** HU #15207: anular respuesta del OT o confirmación del favorable (solo administración). */
+  dpAnular: "comparendos.dp.anular",
   pagosRegistrar: "comparendos.pagos.registrar",
   pagosCargarMasivo: "comparendos.pagos.cargar_masivo",
   ocrVer: "comparendos.ocr.ver",
