@@ -7,7 +7,7 @@ namespace Flit.Admin.Tests.ProcedureMessages;
 /// <summary>
 /// Épica #14775 (HU #15073, #15074, #15078, #15079) — delta del contrato del muro por canal (contrato-api.md §6) publicado en
 /// <c>contracts/openapi/core-api.v1.yaml</c>: rutas R1–R4 nuevas, <c>thread</c> en las rutas OT y SA, esquemas con
-/// <c>thread</c>/<c>availableThreads</c> y sin <c>authorUserId</c> ni <c>editedBy</c> (SP-11), e <c>info.version</c> 1.0.18 (secuencia de release).
+/// <c>thread</c>/<c>availableThreads</c> y sin <c>authorUserId</c> ni <c>editedBy</c> (SP-11), e <c>info.version</c> 1.0.19 (secuencia de release).
 /// <para>Uso de ejemplo: <c>Path(Yaml(), "/api/v1/tramites/instances/{id}/messages")</c> devuelve el bloque YAML del path.</para>
 /// </summary>
 public sealed class ProcedureMessageContratoOpenApiTests
@@ -73,7 +73,7 @@ public sealed class ProcedureMessageContratoOpenApiTests
         Schema(yaml, "ProcedureMessageRevisionItem").Should().NotContain("editedBy");
         var result = Schema(yaml, "ProcedureMessageThreadResult");
         result.Should().Contain("companyName:").And.Contain("readOnly:").And.Contain("availableThreads:").And.Contain("cannotPublishCode:");
-        Regex.Match(yaml, "^  version: \"(?<v>[^\"]+)\"", RegexOptions.Multiline).Groups["v"].Value.Should().Be("1.0.18");
+        Regex.Match(yaml, "^  version: \"(?<v>[^\"]+)\"", RegexOptions.Multiline).Groups["v"].Value.Should().Be("1.0.19");
     }
 
     private static string Yaml()
