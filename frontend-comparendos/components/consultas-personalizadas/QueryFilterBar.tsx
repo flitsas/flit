@@ -41,9 +41,17 @@ export function parseValueList(raw: string): string[] {
   ];
 }
 
+/** «estado_legal» → «Estado legal»: mientras el catálogo no llega (o si falló), la ficha no enseña el identificador. */
+function nombreDeRespaldo(fieldId: string): string {
+  const texto = fieldId.replace(/_/g, " ");
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+const VALOR_DE_RESPALDO: Record<string, string> = { true: "Sí", false: "No" };
+
 export function describeCondition(condition: QueryCondition, fields: QueryField[]): string {
   const field = fields.find((f) => f.id === condition.fieldId);
-  const label = field?.label ?? condition.fieldId;
+  const label = field?.label ?? nombreDeRespaldo(condition.fieldId);
   const operador = OPERATOR_LABEL[condition.operator] ?? condition.operator;
 
   if (UNARY_OPERATORS.includes(condition.operator)) {
@@ -56,7 +64,7 @@ export function describeCondition(condition: QueryCondition, fields: QueryField[
     condition.values.length > 2
       ? plural(condition.values.length, "valor", "valores")
       : condition.values
-          .map((v) => field?.options.find((o) => o.value === v)?.label ?? v)
+          .map((v) => field?.options.find((o) => o.value === v)?.label ?? (field ? v : (VALOR_DE_RESPALDO[v] ?? v)))
           .join(" o ");
 
   return `${label} ${operador} ${valores}`;
@@ -120,6 +128,9 @@ export function QueryFilterBar({
 
   const disponibles = fields.filter((f) => !conditions.some((c) => c.fieldId === f.id));
 
+  // Sin su campo en el catálogo (aún no llega, o falló) la ficha se puede quitar, pero no hay editor que abrir.
+  const campoEditado = editing ? fields.find((f) => f.id === editing) : undefined;
+
   return (
     <div className="flex flex-wrap items-center gap-2" ref={containerRef} data-testid={`${testIdPrefix}-filtros`}>
       {conditions.map((condition) => (
@@ -144,9 +155,9 @@ export function QueryFilterBar({
             ×
           </button>
 
-          {editing === condition.fieldId && (
+          {editing === condition.fieldId && campoEditado && (
             <ConditionEditor
-              field={fields.find((f) => f.id === condition.fieldId)!}
+              field={campoEditado}
               value={condition}
               onApply={upsert}
               onRemove={() => remove(condition.fieldId)}
@@ -178,10 +189,10 @@ export function QueryFilterBar({
       </div>
 
       {/* Campo aún sin ficha: el editor se ancla aquí hasta que se aplique. */}
-      {editing && !conditions.some((c) => c.fieldId === editing) && (
+      {campoEditado && !conditions.some((c) => c.fieldId === editing) && (
         <div className="relative">
           <ConditionEditor
-            field={fields.find((f) => f.id === editing)!}
+            field={campoEditado}
             value={null}
             onApply={upsert}
             onRemove={() => setEditing(null)}

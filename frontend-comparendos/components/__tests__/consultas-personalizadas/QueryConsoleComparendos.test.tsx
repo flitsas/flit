@@ -53,15 +53,15 @@ describe("cmp-query · consola de Consultas de Comparendos", () => {
     montar();
     expect(await screen.findByText("11001000000041234567")).toBeInTheDocument();
     const tabla = screen.getByTestId("cmp-query-tabla");
-    for (const titulo of ["No. comparendo", "Placa", "Infracción", "Organismo de tránsito", "Imposición", "Valor total", "Estado legal", "Estado de gestión", "Estado DP"])
+    for (const titulo of ["No. comparendo", "Placa", "Infracción", "Organismo de tránsito", "Imposición", "Valor total", "Fuente", "Ventana de descuento", "Fin del descuento", "Plazo legal", "Etapa en SIMIT", "Estado de gestión", "Estado DP"])
       expect(within(tabla).getByRole("columnheader", { name: titulo })).toBeInTheDocument();
+    expect(within(tabla).queryByRole("columnheader", { name: "Estado legal" })).not.toBeInTheDocument();
     // «Empresa» solo con el SuperAdmin en «todas».
     expect(within(tabla).queryByRole("columnheader", { name: "Empresa" })).not.toBeInTheDocument();
     // Los estados llegan como valor y se pintan con la etiqueta del catálogo (/fields), nunca el valor crudo.
     expect(await within(tabla).findByText("Todavía sin gestión")).toBeInTheDocument();
-    expect(within(tabla).getByText("Dentro del plazo")).toBeInTheDocument();
     expect(within(tabla).queryByText("SinGestion")).not.toBeInTheDocument();
-    expect(within(tabla).queryByText("EnTiempo")).not.toBeInTheDocument();
+    expect(within(tabla).queryByText("CobroCoactivo")).not.toBeInTheDocument();
     expect(screen.getByTestId("cmp-query-total")).toHaveTextContent("2 comparendos");
   });
 
@@ -174,7 +174,7 @@ describe("cmp-query · consola de Consultas de Comparendos", () => {
     expect(hoja.rows[0][iImposicion]).toEqual({ year: 2026, month: 10, day: 9 });
     // En el Excel también va la etiqueta del catálogo, no el valor.
     expect(hoja.rows[0][COMPARENDO_DEFAULT_COLUMNS.indexOf("estadoGestion")]).toBe("Todavía sin gestión");
-    expect(await screen.findByText(/Se exportaron 2 comparendos con 9 columnas visibles/)).toBeInTheDocument();
+    expect(await screen.findByText(/Se exportaron 2 comparendos con 13 columnas visibles/)).toBeInTheDocument();
   });
 
   it("cmp-query: el 422 de consulta demasiado amplia se muestra como aviso con el texto del servidor", async () => {

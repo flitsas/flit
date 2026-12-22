@@ -16,9 +16,13 @@ import {
   ESTADO_LEGAL,
   ETAPA_SIMIT,
   estadoLegal,
+  etapaSimit,
+  fuente,
+  plazoLegal,
   RESULTADO_DP,
   ULTIMO_AVISO,
   VENTANA_DESCUENTO,
+  ventanaDescuento,
   type Etiqueta,
 } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
@@ -90,9 +94,13 @@ const G = {
   pago: "Pago",
 } as const;
 
-type Tipo = "texto" | "fecha" | "pesos" | "siNo" | "estado";
+type Tipo = "texto" | "fecha" | "pesos" | "siNo" | "estado" | "fuente" | "plazoLegal";
 
-/** [id = propiedad de la fila, etiqueta, grupo, tipo, ancho en Excel, visible al abrir]. Orden canónico (también el del archivo). */
+/**
+ * [id = propiedad de la fila, etiqueta, grupo, tipo, ancho en Excel, visible al abrir]. Orden canónico (también el del
+ * archivo): la tabla se pinta en ESTE orden, así que las visibles van en el orden acordado con Operaciones (HU #15220),
+ * aunque «Fuente», «Fin del descuento» y «Plazo legal» queden lejos de las demás de su grupo.
+ */
 const DEFINICION: [Clave, string, string, Tipo, number?, boolean?][] = [
   ["numero", "No. comparendo", G.id, "texto", 22, true],
   ["placa", "Placa", G.id, "texto", 10, true],
@@ -124,9 +132,12 @@ const DEFINICION: [Clave, string, string, Tipo, number?, boolean?][] = [
   ["valorTotal", "Valor total", G.valor, "pesos", 14, true],
 
   ["activo", "Activo", G.estado, "siNo"],
-  ["estadoLegal", "Estado legal", G.estado, "estado", 16, true],
-  ["ventanaDescuento", "Descuento vigente", G.estado, "estado", 16],
-  ["etapaSimit", "Etapa en SIMIT", G.estado, "estado", 16],
+  ["estadoLegal", "Estado legal", G.estado, "estado", 16],
+  ["fuente", "Fuente", G.id, "fuente", 12, true],
+  ["ventanaDescuento", "Ventana de descuento", G.estado, "estado", 20, true],
+  ["finDescuentoVigente", "Fin del descuento", G.plazos, "fecha", 16, true],
+  ["plazoLegal", "Plazo legal", G.plazos, "plazoLegal", 26, true],
+  ["etapaSimit", "Etapa en SIMIT", G.estado, "estado", 16, true],
   ["numeroResolucion", "Número de resolución", G.estado, "texto", 22],
   ["enCobroCoactivo", "Cobro coactivo", G.estado, "siNo"],
   ["estadoGestion", "Estado de gestión", G.estado, "estado", 26, true],
@@ -152,6 +163,11 @@ const DEFINICION: [Clave, string, string, Tipo, number?, boolean?][] = [
   ["pagoFecha", "Fecha de pago", G.pago, "fecha"],
 ];
 
+/** «Caducado el …» o «Prescrito el …» con la misma regla y formato de la bandeja; null en los demás estados. */
+function plazoLegalDe(f: Fila): Etiqueta | null {
+  return f.estadoLegal ? plazoLegal(f.estadoLegal, f.fechaCaducidad, f.fechaPrescripcion, formatoFecha) : null;
+}
+
 function columna([id, label, group, tipo, ancho, visible]: (typeof DEFINICION)[number], fields: QueryField[]): Col {
   const base = { id, label, group, defaultVisible: visible ?? false };
   switch (tipo) {
@@ -172,6 +188,15 @@ function columna([id, label, group, tipo, ancho, visible]: (typeof DEFINICION)[n
       const texto = (f: Fila) => etiquetaEstado(id, f[id] as string | null, fields);
       return { ...base, width: ancho, value: (f) => texto(f) ?? RAYA, raw: (f) => texto(f) };
     }
+    case "fuente": {
+      // La fuente no es un filtro del catálogo: su etiqueta es la de la bandeja.
+      const texto = (f: Fila) => (f.fuente ? fuente(f.fuente).texto : null);
+      return { ...base, width: ancho, value: (f) => texto(f) ?? RAYA, raw: (f) => texto(f) };
+    }
+    case "plazoLegal": {
+      const texto = (f: Fila) => plazoLegalDe(f)?.texto ?? null;
+      return { ...base, width: ancho, value: (f) => texto(f) ?? RAYA, raw: (f) => texto(f) };
+    }
     default: {
       const get = (f: Fila) => {
         const v = f[id] as string | null;
@@ -188,7 +213,7 @@ export function comparendoColumns(fields: QueryField[], opciones: { conEmpresa: 
   return DEFINICION.filter(([id]) => opciones.conEmpresa || id !== "empresaNombre").map((d) => columna(d, fields));
 }
 
-/** Lo que se ve al abrir: número, placa, infracción, organismo, imposición, valor total, estado legal, gestión y DP. */
+/** Lo que se ve al abrir, en el orden acordado con Operaciones (HU #15220). «Estado legal» sigue disponible, pero no abre. */
 export const COMPARENDO_DEFAULT_COLUMNS: string[] = DEFINICION.filter((d) => d[5]).map((d) => d[0]);
 
 export const COMPARENDO_PRESETS: ColumnPreset[] = [
@@ -197,7 +222,7 @@ export const COMPARENDO_PRESETS: ColumnPreset[] = [
     id: "plazos",
     label: "Plazos",
     hint: "Qué vence y cuándo: descuentos, caducidad y prescripción.",
-    columns: ["numero", "placa", "fechaImposicion", "fechaNotificacion", "fechaLimiteGestion", "fechaFinDescuento50", "fechaFinDescuento25", "fechaCaducidad", "fechaPrescripcion", "estadoLegal", "valorTotal"],
+    columns: ["numero", "placa", "fechaImposicion", "fechaNotificacion", "fechaLimiteGestion", "fechaFinDescuento50", "fechaFinDescuento25", "fechaCaducidad", "fechaPrescripcion", "plazoLegal", "valorTotal"],
   },
   {
     id: "dp",
@@ -213,7 +238,37 @@ export const COMPARENDO_PRESETS: ColumnPreset[] = [
   },
 ];
 
-/** Tono del estado legal para la insignia de la tabla. */
-export function tonoEstadoLegal(v: string | null): StatusTone {
-  return estadoLegal(v).tono;
+// Los conjuntos «Básica» y «Plazos» de antes de la HU #15220, con «Estado legal». El navegador recuerda la última selección
+// de columnas también cuando se eligió un preset: quien tenga guardado uno de estos no escogió esas columnas una por una,
+// eligió la vista, y debe abrir con la nueva. Se pueden borrar cuando ya nadie los tenga guardados.
+const BASICA_ANTERIOR = ["numero", "placa", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "estadoLegal", "estadoGestion", "dpEstado"];
+const PLAZOS_ANTERIOR = ["numero", "placa", "fechaImposicion", "fechaNotificacion", "fechaLimiteGestion", "fechaFinDescuento50", "fechaFinDescuento25", "fechaCaducidad", "fechaPrescripcion", "estadoLegal", "valorTotal"];
+
+/** La selección guardada en el navegador, con los presets anteriores cambiados por los de ahora. Una selección propia no se toca. */
+export function columnasGuardadasAlDia(guardadas: string[]): string[] {
+  // «Empresa» la agrega la pantalla en «Todas las empresas»: no cuenta para reconocer el preset, y se conserva si estaba.
+  const empresa = guardadas.filter((id) => id === "empresaNombre");
+  const resto = new Set(guardadas.filter((id) => id !== "empresaNombre"));
+  const es = (anterior: string[]) => resto.size === anterior.length && anterior.every((id) => resto.has(id));
+  if (es(BASICA_ANTERIOR)) return [...empresa, ...COMPARENDO_DEFAULT_COLUMNS];
+  if (es(PLAZOS_ANTERIOR)) return [...empresa, ...COMPARENDO_PRESETS.find((p) => p.id === "plazos")!.columns];
+  return guardadas;
+}
+
+/** Tono de las columnas que se pintan con la insignia de la bandeja; null si la celda va como texto (o sin dato: «—»). */
+export function tonoCelda(columnId: string, f: Fila): StatusTone | null {
+  switch (columnId) {
+    case "estadoLegal":
+      return f.estadoLegal ? estadoLegal(f.estadoLegal).tono : null;
+    case "fuente":
+      return f.fuente ? fuente(f.fuente).tono : null;
+    case "ventanaDescuento":
+      return f.ventanaDescuento ? ventanaDescuento(f.ventanaDescuento).tono : null;
+    case "plazoLegal":
+      return plazoLegalDe(f)?.tono ?? null;
+    case "etapaSimit":
+      return f.etapaSimit ? etapaSimit(f.etapaSimit).tono : null;
+    default:
+      return null;
+  }
 }
