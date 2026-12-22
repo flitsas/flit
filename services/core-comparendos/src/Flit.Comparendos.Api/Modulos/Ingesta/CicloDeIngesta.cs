@@ -140,9 +140,10 @@ public sealed partial class CicloDeIngesta(
             {
                 var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.Activo && n.EliminadoEn == null)
                     .Where(n => ciclo.TenantIdManual == null || n.TenantId == ciclo.TenantIdManual).ToListAsync(ct).ConfigureAwait(false);
-                // HU #15219: la fuente municipal se consulta solo con el NIT base; SIMIT, con y sin dígito de verificación.
+                // Todas las fuentes se consultan con y sin dígito de verificación: la municipal guarda cada forma por separado y hay
+                // comparendos que solo aparecen con el dígito (HU #15219).
                 monitoreadas = nits.Select(n => new ClaveMonitoreada(n.TenantId, n.Id, null,
-                    (n.TipoDocumento == TipoDocumento.NIT && ciclo.Canal == CanalIngesta.SimitNit ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
+                    (n.TipoDocumento == TipoDocumento.NIT ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])
                         .Select(v => new ClaveConsulta(ciclo.Canal, n.TipoDocumento, v)).ToList(),
                     n.DigitoVerificacion is { } dv ? $"{n.TipoDocumento} {n.NumeroBase}-{dv}" : $"{n.TipoDocumento} {n.NumeroBase}",
                     n.TipoDocumento == TipoDocumento.NIT ? $"NIT {n.NumeroBase}" : $"{n.TipoDocumento} {HtmlCorreo.Enmascarar(n.NumeroBase)}",
@@ -290,6 +291,16 @@ public sealed partial class CicloDeIngesta(
         {
             respuesta = RespuestaFuente.Error(ex is TaskCanceledException or TimeoutException ? TipoErrorFuente.Timeout : TipoErrorFuente.Excepcion,
                 ex.Message, duracionMs: (int)(reloj.Ahora - inicio).TotalMilliseconds);
+        }
+
+        // HU #15219: que la fuente no tenga registrado un documento no es una falla, es «sin comparendos» en cada municipio, con o
+        // sin dígito de verificación.
+        if (respuesta.DocumentoNoRegistrado)
+        {
+            respuesta = respuesta with
+            {
+                Parciales = [.. (municipiosActivos.Count == 0 ? [null] : municipiosActivos.Cast<string?>()).Select(m => new ResultadoParcial(m, ResultadoConsulta.ExitosaVacia, []))],
+            };
         }
 
         // Municipal: un municipio activo que no vino en la respuesta cuenta como error de ese municipio (S-48), y lo que
