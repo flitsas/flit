@@ -5,16 +5,20 @@ import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { VehicleLoader } from "@flit/ui/Loader";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
+import { ApiError } from "@/lib/api";
 import { consulta as consultaPorDefecto } from "@/lib/consulta/api";
 import type { ConsultaRepositorio } from "@/lib/consulta/repositorio";
 import type { Cupo, ServicioHabilitado } from "@/lib/consulta/tipos";
-import { formatearNumero } from "@/lib/formato";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
-import { ResultadoConsulta } from "./ResultadoConsulta";
+import { ToastProvider, useToast } from "@/components/Toast";
+import { descargarBlob } from "@/lib/exportar/descarga";
+import { formatearFechaHora, formatearNumero } from "@/lib/formato";
+import { filasParaPdf, ResultadoConsulta } from "./ResultadoConsulta";
 
-type Salida = { tipo: "ok"; mensaje: string; datos: string | null } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
+type Salida = { tipo: "ok"; datos: string | null; servicio: string; fecha: string } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
 
 const PANEL = "rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
 
@@ -25,7 +29,27 @@ interface Props {
 }
 
 /** Consulta rápida: elige el servicio, escribe el dato y mira el resultado al lado, sin desplazarse. */
-export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }: Props) {
+export function ConsultaRapida(props: Props) {
+  return (
+    <ToastProvider>
+      <PantallaConsulta {...props} />
+    </ToastProvider>
+  );
+}
+
+/** Nombre del archivo del PDF: `resumen-<servicio>.pdf`, legible y sin caracteres que el sistema de archivos rechace. */
+export function nombreArchivoPdf(servicio: string): string {
+  const base = servicio
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `resumen-${base || "consulta"}.pdf`;
+}
+
+function PantallaConsulta({ repo = consultaPorDefecto, modoPrueba = false }: Props) {
+  const avisar = useToast().show;
   const idDato = useId();
   const [servicios, setServicios] = useState<ServicioHabilitado[]>([]);
   const [cupo, setCupo] = useState<Cupo | null>(null);
@@ -36,6 +60,8 @@ export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }
   const [falta, setFalta] = useState<string | null>(null);
   const [consultando, setConsultando] = useState(false);
   const [salida, setSalida] = useState<Salida>(null);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const [falloPdf, setFalloPdf] = useState(false);
 
   useEffect(() => {
     let vigente = true;
@@ -64,16 +90,19 @@ export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }
   const porcentaje = cupo && cupo.total > 0 ? Math.min(100, Math.round((cupo.usado / cupo.total) * 100)) : 0;
 
   const consultar = async () => {
+    if (consultando) return;
     setSalida(null);
     if (!servicio) return setFalta("Elige el servicio que vas a consultar.");
     if (!dato.trim()) return setFalta(`Escribe el dato a consultar (${servicio.campo.toLowerCase()}).`);
     setFalta(null);
+    setFalloPdf(false);
     setConsultando(true);
     try {
       const r = await repo.consultar(servicio.id, dato.trim());
       if (!modoPrueba) setCupo(r.cupo);
       if (r.estado === "ok") {
-        setSalida({ tipo: "ok", mensaje: r.resumen, datos: r.datos });
+        avisar(r.resumen);
+        setSalida({ tipo: "ok", datos: r.datos, servicio: servicio.nombre, fecha: formatearFechaHora(new Date().toISOString()) });
         setDato("");
       } else if (r.estado === "fallo-proveedor") {
         setSalida({ tipo: "fallo-proveedor" });
@@ -82,6 +111,27 @@ export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }
       setSalida({ tipo: "error" });
     } finally {
       setConsultando(false);
+    }
+  };
+
+  const descargarPdf = async () => {
+    if (salida?.tipo !== "ok" || generandoPdf) return;
+    setFalloPdf(false);
+    const filas = filasParaPdf(salida.datos);
+    if (filas.length === 0) {
+      avisar("No hay resumen para descargar.", "error");
+      return;
+    }
+    setGenerandoPdf(true);
+    try {
+      const pdf = await repo.resumenPdf({ servicio: salida.servicio, fecha: salida.fecha, filas });
+      descargarBlob(nombreArchivoPdf(salida.servicio), pdf);
+      avisar("Se descargó el PDF del resumen.");
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "resumen_invalido") avisar("No hay resumen para descargar.", "error");
+      else setFalloPdf(true);
+    } finally {
+      setGenerandoPdf(false);
     }
   };
 
@@ -178,7 +228,14 @@ export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }
                 )}
               </div>
 
-              <Button type="submit" variant="primary" disabled={agotado} cargando={consultando}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={agotado}
+                aria-disabled={consultando || undefined}
+                aria-busy={consultando || undefined}
+                className="aria-disabled:cursor-progress aria-disabled:opacity-60"
+              >
                 Consultar
               </Button>
             </form>
@@ -192,8 +249,23 @@ export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }
                 </InlineAlert>
               ) : null}
               {salida?.tipo === "error" ? <InlineAlert tone="error">No se pudo realizar la consulta. Intenta de nuevo.</InlineAlert> : null}
-              {salida?.tipo === "ok" ? (
-                <ResultadoConsulta mensaje={salida.mensaje} datos={salida.datos} />
+              {salida?.tipo === "ok" && falloPdf ? (
+                <InlineAlert
+                  tone="error"
+                  title="No se pudo generar el PDF"
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => void descargarPdf()}>
+                      Reintentar
+                    </Button>
+                  }
+                >
+                  No se descargó ningún archivo. Intenta de nuevo.
+                </InlineAlert>
+              ) : null}
+              {consultando ? (
+                <VehicleLoader label="Consultando…" />
+              ) : salida?.tipo === "ok" ? (
+                <ResultadoConsulta datos={salida.datos} onDescargarPdf={() => void descargarPdf()} descargandoPdf={generandoPdf} />
               ) : (
                 <div className="flex min-h-40 items-center justify-center rounded-[9px] border border-dashed border-[color:var(--di-border)] p-6 text-center text-sm text-[color:var(--di-text-tertiary)]">
                   El resultado de la consulta aparecerá aquí.

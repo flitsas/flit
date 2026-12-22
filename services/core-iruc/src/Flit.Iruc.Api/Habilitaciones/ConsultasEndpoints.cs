@@ -41,6 +41,17 @@ internal static class ConsultasEndpoints
             return ResponderConsulta(await h.EjecutarAsync(quien, servicio, solicitud, ct).ConfigureAwait(false));
         }).WithName("ConsultarServicioIrucExterna");
 
+        // HU #15160 — PDF del resumen que la pantalla ya muestra. No consulta al proveedor, no descuenta cupo, no escribe en
+        // IrucDb ni en disco, y no registra el contenido en logs (Habeas Data). Tope de cuerpo: 256 KB.
+        grupo.MapPost("/consultas/resumen-pdf", (ResumenPdfSolicitud? cuerpo) =>
+        {
+            var error = ResumenPdfGenerador.Validar(cuerpo);
+            if (error is not null)
+                return Results.BadRequest(new { codigo = "resumen_invalido", mensaje = error });
+            return Results.File(ResumenPdfGenerador.Generar(cuerpo!), "application/pdf");
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ResumenPdfGenerador.MaxBytesCuerpo))
+          .WithName("ResumenPdfConsultaIruc");
+
         grupo.MapGet("/consultas/historial", async (HttpContext http, HistorialHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta,
             string? servicio, string? resultado, int? pagina, int? tamano, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, servicio, resultado, pagina ?? 1, tamano ?? 20, ct).ConfigureAwait(false)))
@@ -53,6 +64,71 @@ internal static class ConsultasEndpoints
         grupo.MapGet("/reportes", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
             PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
             .WithName("ReporteConsumoIruc");
+
+        // Consumo por semana para la gráfica del Inicio: solo quien ve dinero (403 con motivo para los demás).
+        grupo.MapGet("/reportes/serie-semanal", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.SerieSemanalAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("SerieSemanalIruc");
+
+        // Solo Super Admin (403 con motivo para los demás): recargas recientes de todas las compañías y envíos programados fallidos.
+        grupo.MapGet("/recargas/recientes", async (HttpContext http, RecargasRecientesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("RecargasRecientesIruc");
+        grupo.MapGet("/reportes/programaciones-fallidas", async (HttpContext http, ReportesHandler h, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.ProgramacionesFallidasAsync(Alcance.De(http.User), desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ProgramacionesFallidasIruc");
+
+        // Fallos y su motivo, sin dinero: cualquier usuario de la compañía. Proveedor y latencia, solo Super Admin.
+        grupo.MapGet("/reportes/fallos", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.FallosAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ReporteFallosIruc");
+
+        // Solo quien ve dinero (Super Admin o administrador de la compañía): 403 con el motivo en lenguaje normal para los demás.
+        grupo.MapGet("/reportes/por-usuario", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            ResultadoConMensaje(await h.PorUsuarioAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ReportePorUsuarioIruc");
+
+        grupo.MapPost("/reportes/consulta-personalizada", async (SolicitudConsultaPersonalizada solicitud, HttpContext http, ConsultaPersonalizadaHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.EjecutarAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false)))
+            .WithName("ConsultaPersonalizadaIruc");
+
+        // Opciones de los desplegables de filtro: usuarios solo para quien ve dinero, proveedores solo para el Super Admin.
+        grupo.MapGet("/reportes/consulta-personalizada/opciones", async (HttpContext http, ConsultaPersonalizadaHandler h, Guid? tenantId, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.OpcionesAsync(Alcance.De(http.User), tenantId, ct).ConfigureAwait(false)))
+            .WithName("OpcionesConsultaPersonalizadaIruc");
+
+        MapMisConsultas(grupo);
+    }
+
+    /// <summary>Como <see cref="PreciosEndpoints.Resultado{T}"/>, pero el 403 lleva el mensaje del motivo (para mostrarlo tal cual).</summary>
+    internal static IResult ResultadoConMensaje<T>(ResultadoOperacion<T> r) =>
+        r.Estado == EstadoOperacion.Prohibido
+            ? Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Sin acceso a esos datos.", detail: r.Errores.Values.SelectMany(v => v).FirstOrDefault())
+            : PreciosEndpoints.Resultado(r);
+
+    /// <summary>«Mis consultas» (HU #15165): las del sistema y las propias del usuario.</summary>
+    private static void MapMisConsultas(RouteGroupBuilder grupo)
+    {
+        const string ruta = "/reportes/consultas-guardadas";
+        grupo.MapGet(ruta, async (HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ListarAsync(Alcance.De(http.User), ct).ConfigureAwait(false)))
+            .WithName("ListarConsultasGuardadasIruc");
+        grupo.MapGet(ruta + "/{id}", async (string id, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ObtenerAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
+            .WithName("ObtenerConsultaGuardadaIruc");
+        grupo.MapPost(ruta, async (SolicitudGuardarConsulta solicitud, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+        {
+            var r = await h.CrearAsync(Alcance.De(http.User), solicitud, ct).ConfigureAwait(false);
+            return r.Estado == EstadoOperacion.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status201Created) : PreciosEndpoints.Resultado(r);
+        }).WithName("GuardarConsultaIruc");
+        grupo.MapPut(ruta + "/{id}", async (string id, SolicitudGuardarConsulta solicitud, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ActualizarAsync(Alcance.De(http.User), id, solicitud, ct).ConfigureAwait(false)))
+            .WithName("ActualizarConsultaGuardadaIruc");
+        grupo.MapDelete(ruta + "/{id}", async (string id, HttpContext http, MisConsultasHandler h, CancellationToken ct) =>
+        {
+            var r = await h.BorrarAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false);
+            return r.Estado == EstadoOperacion.Ok ? Results.NoContent() : PreciosEndpoints.Resultado(r);
+        }).WithName("BorrarConsultaGuardadaIruc");
     }
 
     /// <summary>Mismo contrato de respuesta para la consulta web y la de API.</summary>
@@ -103,16 +179,23 @@ internal static class ConsultasEndpoints
         };
     }
 
-    private static IResult ResponderConsulta(RespuestaConsulta r)
+    internal static IResult ResponderConsulta(RespuestaConsulta r)
     {
-        var cuerpo = new { r.Mensaje, r.CupoRestante };
+        // Los mismos códigos que anuncia el contrato del servicio (HU #15205). Sin código, el cuerpo queda como antes.
+        var codigo = r.Resultado switch
+        {
+            ResultadoConsulta.ServicioNoDisponible => CodigosErrorConsulta.NoHabilitado,
+            ResultadoConsulta.ProveedorFallo => CodigosErrorConsulta.ProveedorNoResponde,
+            _ => r.Codigo,
+        };
+        object cuerpo = codigo is null ? new { r.Mensaje, r.CupoRestante } : new { codigo, r.Mensaje, r.CupoRestante };
         return r.Resultado switch
         {
             ResultadoConsulta.Exitosa => Results.Ok(new { r.Mensaje, r.CupoRestante, datos = DatosComoObjeto(r.Datos) }),
             ResultadoConsulta.Invalida => Results.BadRequest(cuerpo),
             ResultadoConsulta.ServicioNoDisponible => Results.NotFound(cuerpo),
             ResultadoConsulta.SinCredencial => Results.Conflict(new { codigo = "sin_credencial", r.Mensaje }),
-            ResultadoConsulta.CupoAgotado => Results.Conflict(new { codigo = "cupo_agotado", r.Mensaje, r.CupoRestante }),
+            ResultadoConsulta.CupoAgotado => Results.Conflict(new { codigo = CodigosErrorConsulta.CupoAgotado, r.Mensaje, r.CupoRestante }),
             ResultadoConsulta.ContadorNoDisponible => Results.Json(cuerpo, statusCode: StatusCodes.Status503ServiceUnavailable),
             _ => Results.Json(cuerpo, statusCode: StatusCodes.Status502BadGateway),
         };

@@ -35,6 +35,9 @@ internal sealed class ConsultaExternaGrpcService(
         if (dato.Length == 0 || dato.Length > LargoMaximoDato || dato.Any(char.IsControl))
             throw Invalido($"El dato a consultar es obligatorio (máximo {LargoMaximoDato} caracteres).");
 
+        // Credencial de prueba (opcional): mismas reglas que al guardarla. Vacía = se usa la guardada.
+        var credencialPrueba = request.CredencialPrueba.Length == 0 ? null : ValidarCredencial(request.CredencialPrueba);
+
         var parametros = new List<ParametroEnvio>();
         foreach (var p in request.Parametros)
         {
@@ -56,6 +59,7 @@ internal sealed class ConsultaExternaGrpcService(
             Metodo = metodo,
             Parametros = parametros,
             Dato = dato,
+            CredencialPrueba = credencialPrueba,
         }, context.CancellationToken).ConfigureAwait(false);
 
         return new ConsultarProveedorResponse
@@ -75,13 +79,18 @@ internal sealed class ConsultaExternaGrpcService(
             ? ConsultaExternaHandler.CredencialDelProveedor
             : LeerTenant(request.TenantId);
         var proveedor = LeerGuid(request.ProveedorId, "El proveedor no es válido.");
-        var credencial = request.Credencial;
-        if (string.IsNullOrWhiteSpace(credencial) || credencial.Length > LargoMaximoCredencial || credencial.Any(char.IsControl))
-            throw Invalido($"La credencial es obligatoria (máximo {LargoMaximoCredencial} caracteres, sin caracteres de control).");
+        var credencial = ValidarCredencial(request.Credencial);
 
         var cifrada = cifrador.Cifrar(credencial, tenant, proveedor);
         await repositorio.GuardarCredencialAsync(tenant, proveedor, cifrada, "iruc", reloj.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
         return new GuardarCredencialProveedorResponse { Guardada = true, Mensaje = "Credencial guardada." };
+    }
+
+    private static string ValidarCredencial(string credencial)
+    {
+        if (string.IsNullOrWhiteSpace(credencial) || credencial.Length > LargoMaximoCredencial || credencial.Any(char.IsControl))
+            throw Invalido($"La credencial es obligatoria (máximo {LargoMaximoCredencial} caracteres, sin caracteres de control).");
+        return credencial;
     }
 
     private static Guid LeerTenant(string valor) => LeerGuid(valor, "La empresa no es válida.");

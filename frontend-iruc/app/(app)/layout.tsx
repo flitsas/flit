@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@flit/auth/server";
 import { IrucShell } from "@/components/IrucShell";
+import { ToastProvider } from "@/components/Toast";
 import { IRUC_PRODUCT } from "@/lib/auth.server";
 import { ProveedorUrlsIruc } from "@/components/integracion/UrlsPublicasIruc";
+import { ProveedorUsuarioTablas } from "@/lib/tablas/UsuarioTablas";
 import { irucConfig, irucUrlsPublicas } from "@/lib/config.server";
 
 // Todas las pantallas del producto: con sesión de IRUC, dentro de la barra y el dock de la suite.
@@ -16,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const urls = irucUrlsPublicas();
   return (
     <ProveedorUrlsIruc api={urls.api} identidad={urls.identidad}>
+    <ProveedorUsuarioTablas usuarioId={user.id}>
     <IrucShell
       tramitesUrl={tramitesUrl}
       user={{
@@ -32,8 +35,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         isSuperAdmin: user.isSuperAdmin,
       }}
     >
-      {children}
+      {/* Aquí para que un aviso («Habilitación guardada…») siga visible al pasar a otra pantalla. */}
+      <ToastProvider>{children}</ToastProvider>
     </IrucShell>
+    </ProveedorUsuarioTablas>
     </ProveedorUrlsIruc>
   );
 }

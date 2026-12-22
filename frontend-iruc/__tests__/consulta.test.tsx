@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+
+const { descargarBlob } = vi.hoisted(() => ({ descargarBlob: vi.fn() }));
+vi.mock("@/lib/exportar/descarga", async (original) => ({ ...(await original<typeof import("@/lib/exportar/descarga")>()), descargarBlob }));
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConsultaRapida } from "@/components/consulta/ConsultaRapida";
 import { HistorialConsultas } from "@/components/consulta/HistorialConsultas";
@@ -145,5 +148,89 @@ describe("HistorialConsultas (HU #14858)", () => {
     expect(filasDeLaTabla()).toBe(10);
     const select = screen.getByRole("combobox", { name: /filas por página/i });
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["10", "20", "30", "50"]);
+  });
+});
+
+describe("Descargar PDF del resumen (HU #15161)", () => {
+  async function consultarConResultado(repo: ConsultaRepositorio) {
+    render(<ConsultaRapida repo={repo} />);
+    await screen.findByTestId("cupo");
+    elegir("Servicio", "Consulta de ficha técnica");
+    fireEvent.change(screen.getByLabelText("Placa"), { target: { value: "ABC123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+    await screen.findByRole("heading", { name: "Resultado de la consulta" });
+  }
+
+  it("con resumen: muestra el cargador, deja el botón en espera, baja el archivo y avisa", async () => {
+    descargarBlob.mockClear();
+    const repo = crearConsultaDeMuestra({ retardoMs: 0 });
+    let liberar: (b: Blob) => void = () => {};
+    const resumenPdf = vi.spyOn(repo, "resumenPdf").mockImplementation(() => new Promise<Blob>((r) => (liberar = r)));
+    await consultarConResultado(repo);
+    fireEvent.click(screen.getByRole("button", { name: /Descargar PDF/ }));
+    expect(await screen.findByText("Generando el PDF…", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Descargar PDF/ })).toHaveAttribute("aria-busy", "true");
+    expect(resumenPdf).toHaveBeenCalledWith(
+      expect.objectContaining({ servicio: "Consulta de ficha técnica", filas: expect.arrayContaining([{ etiqueta: "Estado licencia", valor: "Activa" }]) }),
+    );
+    liberar(new Blob(["%PDF"]));
+    expect(await screen.findByText("Se descargó el PDF del resumen.")).toBeInTheDocument();
+    expect(descargarBlob).toHaveBeenCalledWith("resumen-consulta-de-ficha-tecnica.pdf", expect.any(Blob));
+    expect(screen.queryByText("Generando el PDF…", { selector: "p" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Descargar PDF/ })).not.toHaveAttribute("aria-busy");
+  });
+
+  it("sin resumen: no baja archivo ni llama al servidor y avisa", async () => {
+    descargarBlob.mockClear();
+    const base = crearConsultaDeMuestra({ retardoMs: 0 });
+    const repo: ConsultaRepositorio = { ...base, consultar: async () => ({ estado: "ok", resumen: "Consulta realizada.", datos: null, cupo: { total: 10, usado: 3 } }) };
+    const resumenPdf = vi.spyOn(repo, "resumenPdf");
+    await consultarConResultado(repo);
+    expect(screen.getByRole("button", { name: /Descargar PDF/ })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Descargar PDF/ }));
+    expect(await screen.findByText("No hay resumen para descargar.")).toBeInTheDocument();
+    expect(resumenPdf).not.toHaveBeenCalled();
+    expect(descargarBlob).not.toHaveBeenCalled();
+  });
+
+  it("el historial no ofrece «Descargar PDF» en el detalle", async () => {
+    render(<HistorialConsultas repo={crearConsultaDeMuestra({ retardoMs: 0 })} />);
+    await screen.findByRole("table");
+    fireEvent.click(screen.getAllByRole("button", { name: /Acciones para la consulta de/ })[0]);
+    fireEvent.click(screen.getByText("Ver consulta"));
+    await screen.findByText("DATO-DE-MUESTRA");
+    expect(screen.queryByRole("button", { name: /Descargar PDF/ })).not.toBeInTheDocument();
+  });
+
+  it("si el servidor falla: sin cargador, botón activo, error con Reintentar y sin archivo; reintentar funciona", async () => {
+    descargarBlob.mockClear();
+    const repo = crearConsultaDeMuestra({ retardoMs: 0 });
+    const resumenPdf = vi.spyOn(repo, "resumenPdf").mockRejectedValueOnce(new Error("x")).mockResolvedValue(new Blob(["%PDF"]));
+    await consultarConResultado(repo);
+    fireEvent.click(screen.getByRole("button", { name: /Descargar PDF/ }));
+    expect(await screen.findByText("No se pudo generar el PDF")).toBeInTheDocument();
+    expect(screen.queryByText("Generando el PDF…", { selector: "p" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Descargar PDF/ })).not.toHaveAttribute("aria-busy");
+    expect(descargarBlob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Se descargó el PDF del resumen.")).toBeInTheDocument();
+    expect(resumenPdf).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("No se pudo generar el PDF")).not.toBeInTheDocument();
+  });
+
+  it("modo prueba: descarga igual y no toca el historial ni el cupo", async () => {
+    descargarBlob.mockClear();
+    const repo = crearConsultaDeMuestra({ retardoMs: 0 });
+    const historial = vi.spyOn(repo, "historial");
+    render(<ConsultaRapida repo={repo} modoPrueba />);
+    await screen.findByText("Modo prueba");
+    elegir("Servicio", "Consulta de ficha técnica");
+    fireEvent.change(screen.getByLabelText("Placa"), { target: { value: "ABC123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+    await screen.findByRole("heading", { name: "Resultado de la consulta" });
+    fireEvent.click(screen.getByRole("button", { name: /Descargar PDF/ }));
+    expect(await screen.findByText("Se descargó el PDF del resumen.")).toBeInTheDocument();
+    expect(descargarBlob).toHaveBeenCalledTimes(1);
+    expect(historial).not.toHaveBeenCalled();
   });
 });

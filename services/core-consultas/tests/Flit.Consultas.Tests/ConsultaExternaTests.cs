@@ -178,8 +178,9 @@ public sealed class ConsultaExternaTests
         envio.Llamadas.Should().Be(1);
     }
 
-    private static SolicitudConsultaExterna Solicitud(TipoAutenticacionExterna tipo) => new()
+    private static SolicitudConsultaExterna Solicitud(TipoAutenticacionExterna tipo, string? credencialPrueba = null) => new()
     {
+        CredencialPrueba = credencialPrueba,
         TenantId = Empresa,
         Usuario = "usuario@empresa.test",
         ProveedorId = Proveedor,
@@ -220,18 +221,43 @@ public sealed class ConsultaExternaTests
         envio.UltimoEncabezadoClave.Should().Be("clave-de-empresa");
     }
 
+    [Fact]
+    public async Task ConCredencialDePrueba_LaUsaSinBuscarNiGuardarLaCredencial()
+    {
+        var repo = new RepositorioFalso();
+        repo.PorTenant[Empresa] = [1, 2, 3];
+        var envio = new EnvioFalso { Respuesta = new RespuestaEnvioExterno(true, 200, "{}") };
+        var handler = new ConsultaExternaHandler(repo, Cifrador(), envio, TimeProvider.System);
+        var solicitud = Solicitud(TipoAutenticacionExterna.ApiKey, "llave-de-prueba-secreta");
+
+        var respuesta = await handler.EjecutarAsync(solicitud, TestContext.Current.CancellationToken);
+
+        respuesta.Exitosa.Should().BeTrue();
+        envio.UltimoEncabezadoClave.Should().Be("llave-de-prueba-secreta");
+        repo.Lecturas.Should().Be(0);
+        repo.Guardados.Should().Be(0);
+        respuesta.ToString().Should().NotContain("llave-de-prueba-secreta");
+        solicitud.ToString().Should().NotContain("llave-de-prueba-secreta");
+    }
+
     private sealed class RepositorioFalso : IConsultaExternaRepositorio
     {
         public byte[]? Credencial { get; set; }
+        public int Lecturas { get; private set; }
+        public int Guardados { get; private set; }
         /// <summary>Credenciales por tenant (si hay alguna, reemplaza a <see cref="Credencial"/>).</summary>
         public Dictionary<Guid, byte[]> PorTenant { get; } = [];
         public List<ConsumoConsulta> Consumos { get; } = [];
 
-        public Task<byte[]?> ObtenerCredencialAsync(Guid tenantId, Guid proveedorId, CancellationToken ct) =>
-            Task.FromResult(PorTenant.Count > 0 ? (PorTenant.TryGetValue(tenantId, out var c) ? c : null) : Credencial);
+        public Task<byte[]?> ObtenerCredencialAsync(Guid tenantId, Guid proveedorId, CancellationToken ct)
+        {
+            Lecturas++;
+            return Task.FromResult(PorTenant.Count > 0 ? (PorTenant.TryGetValue(tenantId, out var c) ? c : null) : Credencial);
+        }
 
         public Task GuardarCredencialAsync(Guid tenantId, Guid proveedorId, byte[] cifrada, string usuario, DateTimeOffset ahora, CancellationToken ct)
         {
+            Guardados++;
             Credencial = cifrada;
             PorTenant[tenantId] = cifrada;
             return Task.CompletedTask;

@@ -34,7 +34,7 @@ public sealed class SuperAdminForbiddenResultHandler : IAuthorizationMiddlewareR
             && policy.AuthenticationSchemes.Contains(ExternalClientAuthorization.Scheme))
         {
             await ExternalProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "insufficient_scope",
-                "El pase no tiene el permiso que exige este recurso.", context.RequestAborted).ConfigureAwait(false);
+                "El token de acceso no tiene el permiso que exige este recurso.", context.RequestAborted).ConfigureAwait(false);
             return;
         }
 

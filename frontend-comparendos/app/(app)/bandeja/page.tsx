@@ -12,7 +12,7 @@ import { EnvioMasivoDp } from "@/components/bandeja/EnvioMasivoDp";
 import { EtiquetasFiltros } from "@/components/bandeja/EtiquetasFiltros";
 import { MenuFiltros } from "@/components/bandeja/MenuFiltros";
 import { TarjetasBandeja } from "@/components/bandeja/TarjetasBandeja";
-import { SelectorColumnas } from "@/components/ui/SelectorColumnas";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado } from "@/components/Pantalla";

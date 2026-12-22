@@ -1,6 +1,10 @@
 /** Descarga un archivo binario en el navegador (p. ej. el .xlsx del reporte detallado). */
 export function descargarArchivo(nombre: string, contenido: Uint8Array<ArrayBuffer>, mime: string): void {
-  const blob = new Blob([contenido], { type: mime });
+  descargarBlob(nombre, new Blob([contenido], { type: mime }));
+}
+
+/** Descarga un `Blob` ya armado (p. ej. el PDF que genera el servidor). */
+export function descargarBlob(nombre: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const enlace = document.createElement("a");
   enlace.href = url;

@@ -26,7 +26,17 @@ export interface RegistroHistorial {
   /** Nombre visible de quien consultó; vacío si no se conoce. */
   nombreUsuario?: string;
   origen: string;
+  /** Origen ya legible que manda el servidor («Portal web»); si falta se traduce `origen`. */
+  desde?: string;
+  /** Placa consultada; vacía si el servicio no usa placa. */
+  placa?: string;
+  /** Pesos cobrados por la consulta. Ausente si quien mira no ve dinero. */
+  precioCobrado?: number;
   resultado: ResultadoConsulta;
+  /** Código del motivo de una consulta fallida; null/ausente si fue exitosa. */
+  motivo?: string;
+  /** Motivo en español de una fallida («Sin motivo registrado» si es antigua); ausente si fue exitosa. */
+  motivoTexto?: string;
   /** Compañía que hizo la consulta; el Super Admin la ve en todos los reportes. */
   companiaId?: string;
   compania?: string;
@@ -59,3 +69,11 @@ export type RespuestaConsulta =
   | { estado: "cupo-agotado"; cupo: Cupo }
   /** El proveedor falló: el cupo reservado se devolvió. */
   | { estado: "fallo-proveedor"; cupo: Cupo };
+
+/** Lo que se imprime en el PDF del resumen: lo mismo que se ve en pantalla, sin volver a consultar al proveedor. */
+export interface ResumenPdf {
+  servicio: string;
+  /** Fecha ya formateada (DD/MM/YYYY HH:mm). */
+  fecha: string;
+  filas: { etiqueta: string; valor: string }[];
+}

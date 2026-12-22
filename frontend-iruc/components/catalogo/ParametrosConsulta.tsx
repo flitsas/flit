@@ -26,7 +26,7 @@ function resumenParametro(p: ParametroConsulta): string {
 interface Props {
   value: ParametroConsulta[];
   onChange: (parametros: ParametroConsulta[]) => void;
-  /** El tipo de consulta decide dónde va el dato: con POST en el cuerpo, con GET en la dirección. */
+  /** El método decide dónde va el dato: con POST en el cuerpo, con GET en la dirección. */
   metodo: string;
   error?: string;
 }
@@ -85,7 +85,7 @@ export function ParametrosConsulta({ value, onChange, metodo, error }: Props) {
               {p.origen === "usuario" ? (
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={`${id}-etiqueta-${i}`} className={WIZARD_LABEL}>
-                    Cómo se lo pedimos a quien consulta
+                    Nombre del campo que ve quien consulta
                   </label>
                   <input
                     id={`${id}-etiqueta-${i}`}
@@ -110,7 +110,7 @@ export function ParametrosConsulta({ value, onChange, metodo, error }: Props) {
               )}
 
               <p className="sm:col-span-2 rounded-[7px] border border-dashed border-[color:var(--di-border)] px-3 py-2 text-sm text-[color:var(--di-text-tertiary)]">
-                <span className="font-semibold">Así funciona: </span>
+                <span className="font-semibold">Resultado: </span>
                 {resumenParametro(p)}
               </p>
 

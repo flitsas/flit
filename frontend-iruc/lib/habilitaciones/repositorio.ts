@@ -1,5 +1,6 @@
 import { apiFetch } from "../api";
-import type { ClienteOpcion, EstadoElegible, Habilitacion, NuevaHabilitacion, PreciosCliente, ResultadoRecarga, ServicioOpcion } from "./tipos";
+import type { ContratoServicio } from "../catalogo/contrato";
+import type { ClienteOpcion, DestinatarioAviso, EstadoElegible, Habilitacion, NuevaHabilitacion, PreciosCliente, ResultadoRecarga, ServicioOpcion } from "./tipos";
 
 /** Acceso a datos de habilitaciones (solo Super Admin). Las pantallas dependen de esta interfaz. */
 export interface HabilitacionesRepositorio {
@@ -9,7 +10,9 @@ export interface HabilitacionesRepositorio {
   clientes(): Promise<ClienteOpcion[]>;
   servicios(): Promise<ServicioOpcion[]>;
   crear(nueva: NuevaHabilitacion): Promise<Habilitacion>;
-  recargar(id: string, valor: number): Promise<ResultadoRecarga>;
+  recargar(id: string, valor: number, destinatarios: string[]): Promise<ResultadoRecarga>;
+  /** Correos sugeridos para avisar la recarga de esa habilitación. */
+  destinatarios(id: string): Promise<DestinatarioAviso[]>;
   cambiarEstado(id: string, estado: EstadoElegible): Promise<void>;
   /** Precio pactado con el cliente (si existe) y costo base del servicio, para prellenar y advertir. */
   preciosDe(tenantId: string, servicio: string): Promise<PreciosCliente>;
@@ -35,14 +38,7 @@ interface HabilitacionApi {
   campoConsulta: string;
   claveConsulta?: string;
   camposRespuesta?: string[];
-}
-
-interface RecargaApi {
-  valorPagado: number;
-  precioUnitario: number;
-  cuposSumados: number;
-  cupoTotal: number;
-  saldoAFavor: number;
+  contrato?: ContratoServicio;
 }
 
 function aHabilitacion(h: HabilitacionApi): Habilitacion {
@@ -65,6 +61,7 @@ function aHabilitacion(h: HabilitacionApi): Habilitacion {
     campoConsulta: h.campoConsulta,
     claveConsulta: h.claveConsulta ?? "dato",
     camposRespuesta: h.camposRespuesta ?? [],
+    contrato: h.contrato,
   };
 }
 
@@ -104,8 +101,13 @@ export const habilitaciones: HabilitacionesRepositorio = {
     return aHabilitacion(h);
   },
 
-  async recargar(id, valor) {
-    return apiFetch<RecargaApi>(`/habilitaciones/${encodeURIComponent(id)}/recargas`, { method: "POST", body: { valor } });
+  async recargar(id, valor, destinatarios) {
+    return apiFetch<ResultadoRecarga>(`/habilitaciones/${encodeURIComponent(id)}/recargas`, { method: "POST", body: { valor, destinatarios } });
+  },
+
+  async destinatarios(id) {
+    const r = await apiFetch<{ destinatarios: DestinatarioAviso[] }>(`/habilitaciones/${encodeURIComponent(id)}/recargas/destinatarios`);
+    return r.destinatarios;
   },
 
   async preciosDe(tenantId, servicio) {

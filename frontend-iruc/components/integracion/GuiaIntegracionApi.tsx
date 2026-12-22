@@ -18,7 +18,7 @@ interface Props {
   onCerrar: () => void;
 }
 
-/** Cómo consumir la API de IRUC: pase, consulta, respuestas y ejemplos listos para copiar. */
+/** Cómo consumir la API de IRUC: token de acceso, consulta, respuestas y ejemplos listos para copiar. */
 export function GuiaIntegracionApi({ servicio, onCerrar }: Props) {
   return (
     <Modal
@@ -26,7 +26,7 @@ export function GuiaIntegracionApi({ servicio, onCerrar }: Props) {
       size="xl"
       onClose={onCerrar}
       title={servicio ? `Consultar «${servicio.nombre}» por API` : "Cómo consultar IRUC por API"}
-      description="Lo que necesita tu sistema para pedir un pase y consultar. Los ejemplos usan los datos de este ambiente."
+      description="Autenticación y consulta desde tu sistema. Los ejemplos usan los datos de este ambiente."
       footer={
         <div className="flex justify-end">
           <Button onClick={onCerrar}>Entendido</Button>
@@ -93,7 +93,7 @@ export function CuerpoGuiaIntegracionApi({ servicio, superAdmin = false }: { ser
       </h3>
       {superAdmin ? null : (
         <>
-          <Dato titulo="1. Pedir el pase — POST" valor={`${guia.baseUrl}${guia.rutaPase}`} />
+          <Dato titulo="1. Obtener el token de acceso — POST" valor={`${guia.baseUrl}${guia.rutaPase}`} />
           <Dato titulo="   Cuerpo" valor={guia.cuerpoPase} />
           <Dato titulo="   Respuesta" valor={guia.respuestaPase} />
         </>
@@ -109,7 +109,7 @@ export function CuerpoGuiaIntegracionApi({ servicio, superAdmin = false }: { ser
 
     <section aria-labelledby="guia-respuestas" className="flex flex-col gap-2">
       <h3 id="guia-respuestas" className="text-sm font-semibold text-[color:var(--di-text-primary)]">
-        Qué responde
+        Códigos de respuesta
       </h3>
       <table className="w-full text-left text-sm">
         <thead>

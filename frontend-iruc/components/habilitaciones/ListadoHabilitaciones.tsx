@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { buttonClass } from "@flit/ui/Button";
 import type { ActionsMenuItem } from "@flit/ui/ActionsMenu";
 import { AccionesFila } from "@/components/AccionesFila";
+import { ConAvisos, useToast } from "@/components/Toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
+import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { usePaginacion } from "@flit/ui/usePaginacion";
@@ -19,6 +21,7 @@ import { habilitaciones as repoPorDefecto, type HabilitacionesRepositorio } from
 import { ESTADO_TEXTO, type EstadoCalculado, type Habilitacion } from "@/lib/habilitaciones/tipos";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useColumnasVisibles } from "@/lib/tablas/useColumnasVisibles";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 
 // Columnas filtrables: el `id` une el embudo de la cabecera con su accesor.
@@ -40,6 +43,17 @@ const ACCESORES = {
   },
   busqueda: (h: Habilitacion) => [h.cliente, h.servicioNombre],
 };
+
+/** Columnas que se pueden ocultar; «Acciones» es fija. Orden de la tabla. */
+const OPCIONES_COLUMNAS = [
+  { clave: "cliente", texto: "Cliente" },
+  { clave: "servicio", texto: "Servicio" },
+  { clave: "estado", texto: "Estado" },
+  { clave: "cupo", texto: "Cupo" },
+  { clave: "valor", texto: "Precio y valor" },
+  { clave: "vigencia", texto: "Vence" },
+];
+const CLAVES_COLUMNAS = OPCIONES_COLUMNAS.map((c) => c.clave);
 
 const TONO: Record<EstadoCalculado, StatusTone> = {
   Activa: "success",
@@ -100,12 +114,20 @@ function CeldaCupo({ h }: { h: Habilitacion }) {
 
 /** Lista de habilitaciones por cliente con su estado calculado, cupo y acciones (solo Super Admin). */
 export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: HabilitacionesRepositorio }) {
+  return (
+    <ConAvisos>
+      <Listado repo={repo} />
+    </ConAvisos>
+  );
+}
+
+function Listado({ repo }: { repo: HabilitacionesRepositorio }) {
   const router = useRouter();
   const [filas, setFilas] = useState<Habilitacion[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
   const [intento, setIntento] = useState(0);
   const [clienteFiltro, setClienteFiltro] = useState("");
-  const [aviso, setAviso] = useState<{ tono: "success" | "error"; texto: string } | null>(null);
+  const avisar = useToast().show;
   const [ocupado, setOcupado] = useState<string | null>(null);
   const pg = usePaginacion("iruc.habilitaciones");
   const filtros = useTablaFiltros({ columnas: COLUMNAS_FILTRO, onCambio: () => pg.setPage(1) });
@@ -142,20 +164,20 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
   const alternarPausa = async (h: Habilitacion) => {
     const nuevo = h.estado === "Pausada" ? "Activa" : "Pausada";
     setOcupado(h.id);
-    setAviso(null);
     try {
       await repo.cambiarEstado(h.id, nuevo);
       setFilas((prev) => prev.map((f) => (f.id === h.id ? { ...f, estado: nuevo === "Pausada" ? "Pausada" : "Activa" } : f)));
-      setAviso({ tono: "success", texto: nuevo === "Pausada" ? `Pausaste «${h.servicioNombre}» para ${h.cliente}.` : `Activaste «${h.servicioNombre}» para ${h.cliente}.` });
+      avisar(nuevo === "Pausada" ? `Pausaste «${h.servicioNombre}» para ${h.cliente}.` : `Activaste «${h.servicioNombre}» para ${h.cliente}.`);
       setIntento((n) => n + 1);
     } catch {
-      setAviso({ tono: "error", texto: "No se pudo cambiar el estado. Intenta de nuevo." });
+      avisar("No se pudo cambiar el estado. Intenta de nuevo.", "error");
     } finally {
       setOcupado(null);
     }
   };
 
-  const columnas: DataTableColumn<Habilitacion>[] = [
+  const columnasVisibles = useColumnasVisibles("habilitaciones", CLAVES_COLUMNAS, undefined, (ocultas) => ocultas.forEach((c) => filtros.quitarColumna(c)));
+  const columnasTabla: DataTableColumn<Habilitacion>[] = [
     { key: "cliente", header: encabezadoFiltrable(COLUMNAS_FILTRO, "cliente", filtros), render: (h) => <span className="font-semibold">{h.cliente}</span> },
     { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (h) => h.servicioNombre },
     {
@@ -215,6 +237,8 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
     },
   ];
 
+  const columnas = columnasTabla.filter((c) => c.key === "acciones" || columnasVisibles.esVisible(c.key));
+
   return (
     <section aria-labelledby="titulo-habilitaciones" className="flex min-w-0 flex-col gap-4 pb-28">
       <CabeceraModulo
@@ -230,25 +254,24 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
         <div className="w-full max-w-sm">
           <SearchableSelect label="Cliente" options={clientes} value={clienteFiltro} defaultLabel="Todos los clientes" onChange={(v) => { setClienteFiltro(v); pg.setPage(1); }} />
         </div>
-        <Link
-          href="/habilitaciones/nueva"
-          className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)] hover:opacity-90"
-        >
-          Habilitar servicio a un cliente
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectorColumnas columnas={OPCIONES_COLUMNAS} visibles={columnasVisibles.visibles} onCambio={columnasVisibles.setVisibles} contador />
+          <Link
+            href="/habilitaciones/nueva"
+            className={buttonClass({ size: "sm" })}
+          >
+            Habilitar servicio a un cliente
+          </Link>
+        </div>
       </div>
 
-      {aviso ? (
-        <InlineAlert tone={aviso.tono === "success" ? "success" : "error"}>{aviso.texto}</InlineAlert>
-      ) : null}
-
       <UiStateBoundary status={status} errorMessage="No se pudieron cargar los clientes habilitados." onRetry={reintentar}>
-        {visibles.length === 0 ? (
+        {filas.length === 0 ? (
           <EstadoVacio
             titulo="Aún no hay clientes habilitados"
-            mensaje={clienteFiltro ? "Este cliente no tiene servicios habilitados." : "Habilita un servicio a un cliente para que pueda consultarlo."}
+            mensaje="Habilita un servicio a un cliente para que pueda consultarlo."
             acciones={[
-              <Link key="nueva" href="/habilitaciones/nueva" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
+              <Link key="nueva" href="/habilitaciones/nueva" className={buttonClass({ size: "sm" })}>
                 Habilitar servicio
               </Link>,
             ]}
@@ -258,6 +281,7 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
             ariaLabel="Clientes habilitados"
             columns={columnas}
             rows={pg.paginar(visibles)}
+            emptyContent="Ninguna fila coincide con los filtros. Cambia o quita el filtro de la columna."
             getRowKey={(h) => h.id}
             pagination={{ page: pg.page, pageSize: pg.pageSize, totalCount: visibles.length, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}
           />

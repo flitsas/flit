@@ -1,5 +1,5 @@
 import type { ReportesRepositorio } from "./repositorio";
-import type { ActividadVivo, AlcanceReporte, FilaCompania, FilaServicio, ResumenReporte, TotalesFila } from "./tipos";
+import type { ActividadVivo, AlcanceReporte, FilaCompania, FilaServicio, ReportePorUsuario, ResumenReporte, TotalesFila } from "./tipos";
 
 /** Datos de muestra FICTICIOS. «Compañía Demo 1» es la compañía del usuario cliente de la muestra. */
 export const COMPANIA_PROPIA = "cmp-001";
@@ -37,6 +37,15 @@ export function crearReportesDeMuestra(retardoMs = 150): ReportesRepositorio {
         companias: [{ ...propia, margen: null }],
         servicios: serviciosDeMuestra().map((s) => escalar(s, 0.4)),
       };
+    },
+    async porUsuario(): Promise<ReportePorUsuario> {
+      await espera();
+      const filas = [
+        { usuario: "ana@ejemplo.com", nombreUsuario: "Ana Ruiz", consultas: 201, exitosas: 196, fallidas: 5, gasto: 289_500 },
+        { usuario: "api", nombreUsuario: "Sistema contable", consultas: 150, exitosas: 150, fallidas: 0, gasto: 216_000 },
+      ];
+      const suma = (k: "consultas" | "exitosas" | "fallidas" | "gasto") => filas.reduce((n, f) => n + f[k], 0);
+      return { filas, totales: { consultas: suma("consultas"), exitosas: suma("exitosas"), fallidas: suma("fallidas"), gasto: suma("gasto") } };
     },
     async enVivo(alcance: AlcanceReporte): Promise<ActividadVivo> {
       await espera();

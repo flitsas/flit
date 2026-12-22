@@ -80,6 +80,10 @@ export function crearConsultaDeMuestra({ cupo = { total: 100, usado: 20 }, histo
         cupo: { ...estadoCupo },
       };
     },
+    async resumenPdf() {
+      await espera();
+      return new Blob(["%PDF-1.4 muestra"], { type: "application/pdf" });
+    },
     async detalle(id) {
       await espera();
       const r = registros.find((x) => x.id === id);

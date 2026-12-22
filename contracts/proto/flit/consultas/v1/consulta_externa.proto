@@ -32,6 +32,9 @@ message ConsultarProveedorRequest {
   repeated Parametro parametros = 7;
   // Lo que escribió el usuario. Solo se usa en la petición; nunca se registra ni se guarda.
   string dato = 8;
+  // Solo para probar un servicio antes de guardarlo (Épica #15134): si viene, se usa en lugar de la credencial guardada.
+  // Nunca se persiste ni se registra, y no se devuelve en ningún mensaje.
+  string credencial_prueba = 9;
 }
 
 message Parametro {

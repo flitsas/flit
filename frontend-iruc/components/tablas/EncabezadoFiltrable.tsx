@@ -12,7 +12,7 @@ const PANEL_ANCHO = 264;
 const CAMPO =
   "min-h-9 w-full rounded-lg border border-[color:var(--di-border)] bg-white px-2.5 py-1.5 text-xs font-normal normal-case tracking-normal text-[color:var(--di-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--di-action)]";
 const BOTON =
-  "min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold normal-case tracking-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--di-action)]";
+  "min-h-9 rounded-full px-4 py-1.5 text-xs font-semibold normal-case tracking-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--di-action)]";
 
 function EditorTexto({ inicial, onAplicar, onQuitar, id }: { inicial?: CondicionFiltro; onAplicar: (c: CondicionFiltro | null) => void; onQuitar: () => void; id: string }) {
   const [texto, setTexto] = useState(inicial?.tipo === "texto" ? inicial.texto : "");
