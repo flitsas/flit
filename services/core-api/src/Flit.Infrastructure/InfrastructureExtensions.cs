@@ -873,6 +873,19 @@ public static class InfrastructureExtensions
         });
     }
 
+    /// <summary>
+    /// HU #15216 — sustituye el enviador masivo después de <c>AddTramitesApplication</c>.
+    /// <c>Replace</c> antes de registrar la interfaz no sustituye nada y deja dos fábricas (la última gana y pierde el RLS).
+    /// </summary>
+    public static IServiceCollection AddEnvioOtMasivoRlsDecorator(this IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Scoped<Flit.Tramites.Application.EnvioOtMasivo.IEnvioOtMasivoEnviador>(sp =>
+            new Messaging.EnvioOtMasivoEnviadorConRls(
+                sp.GetRequiredService<Flit.Tramites.Application.EnvioOtMasivo.EnvioOtMasivoEnviador>(),
+                sp.GetRequiredService<FlitDbContext>())));
+        return services;
+    }
+
     public static async Task InitializeInfrastructureAsync(
         this IServiceProvider services,
         CancellationToken cancellationToken = default)

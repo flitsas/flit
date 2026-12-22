@@ -58,7 +58,9 @@ public static class DependencyInjection
         services.AddScoped<EnvioOtMasivo.EnvioOtMasivoCrearLoteHandler>();
         services.AddScoped<EnvioOtMasivo.EnvioOtMasivoConsultaHandler>();
         services.AddScoped<EnvioOtMasivo.EnvioOtMasivoReintentarHandler>();
-        services.AddScoped<EnvioOtMasivo.IEnvioOtMasivoEnviador, EnvioOtMasivo.EnvioOtMasivoEnviador>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoEnviador>();
+        services.AddScoped<EnvioOtMasivo.IEnvioOtMasivoEnviador>(sp =>
+            sp.GetRequiredService<EnvioOtMasivo.EnvioOtMasivoEnviador>());
         services.AddScoped<EnvioOtMasivo.EnvioOtMasivoItemProcessor>();
         services.AddScoped<EnvioOtMasivo.EnvioOtMasivoBatchProcessor>();
         services.AddScoped<GetProcedureInstanceHandler>();
