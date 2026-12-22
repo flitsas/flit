@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+import { StatusBadge } from "@flit/ui/StatusBadge";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado } from "@/components/Pantalla";
 import { RequiereReportes } from "@/components/reportes/RequiereReportes";
@@ -12,23 +12,19 @@ import { QueryConsole } from "@/components/consultas-personalizadas/QueryConsole
 import {
   COMPARENDO_DEFAULT_COLUMNS,
   COMPARENDO_PRESETS,
+  columnasGuardadasAlDia,
   comparendoColumns,
-  tonoEstadoLegal,
+  tonoCelda,
 } from "@/components/consultas-personalizadas/comparendo-columns";
 import { fuenteComparendos, type ComparendoQueryRow, type QueryField, type SavedQuery } from "@/lib/api/consultas-personalizadas";
 import { P } from "@/lib/nav";
 import type { EmpresaResumen } from "@/lib/tipos";
 import { tienePermiso } from "@/lib/sesion";
 
-/** Celdas que se pintan distinto de su texto: el estado legal con la etiqueta del kit (texto del catálogo), como en la bandeja. */
+/** Celdas que se pintan con la insignia del kit, como en la bandeja: fuente, descuento, plazo legal, etapa y estado legal. */
 function renderCelda(columnId: string, fila: ComparendoQueryRow, texto: string) {
-  if (columnId !== "estadoLegal" || !fila.estadoLegal) return null;
-  return (
-    <span {...etiquetaKit(tonoEstadoLegal(fila.estadoLegal))}>
-      <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
-      {texto}
-    </span>
-  );
+  const tono = tonoCelda(columnId, fila);
+  return tono ? <StatusBadge label={texto} tone={tono} /> : null;
 }
 
 // Identidad estable (la consola las usa como dependencia): una con la columna Empresa y otra sin ella.
@@ -110,6 +106,7 @@ function Contenido() {
         ambito={todas ? "las empresas" : "su empresa"}
         renderCell={renderCelda}
         columnasFijas={fijas}
+        columnasGuardadasAlDia={columnasGuardadasAlDia}
       />
       {puedeProgramar && (
         // `key` propia (distinta de la de la consola, que es su hermana): otra empresa es otro diálogo, con su estado limpio.

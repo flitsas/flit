@@ -82,14 +82,17 @@ const esFuturo = (preset: QueryRangePreset) => !!RANGE_PRESETS.find((p) => p.val
  * hay preajuste, mientras que el del servidor los devuelve explícitos en `null`. `JSON.stringify`
  * los veía distintos —y también se habría tragado un cambio de orden de claves— y marcaba
  * «modificada» nada más guardar, con la consulta recién guardada y sin tocar nada.</p>
+ *
+ * <p>`from`/`to` solo cuentan con «Personalizado»: al volver a un preajuste se quedan en el estado, pero el servidor no los usa.</p>
  */
 function huellaPregunta(definition: QueryDefinition): string {
+  const conFechas = definition.fechas.preset === "personalizado";
   return JSON.stringify([
     [
       definition.fechas.campo,
       definition.fechas.preset,
-      definition.fechas.from ?? null,
-      definition.fechas.to ?? null,
+      (conFechas && definition.fechas.from) || null,
+      (conFechas && definition.fechas.to) || null,
     ],
     definition.condiciones.map((c) => [c.fieldId, c.operator, c.values]),
   ]);
@@ -124,6 +127,8 @@ export interface QueryConsoleProps<TRow> {
    * con «todas»: sin ella, no se sabe de quién es cada fila).
    */
   columnasFijas?: string[];
+  /** Pone al día la selección de columnas guardada en el navegador, si el módulo cambió sus presets. */
+  columnasGuardadasAlDia?: (ids: string[]) => string[];
 }
 
 export function QueryConsole<TRow>({
@@ -137,18 +142,23 @@ export function QueryConsole<TRow>({
   renderCell,
   rootTestId,
   columnasFijas,
+  columnasGuardadasAlDia,
 }: QueryConsoleProps<TRow>) {
   const prefix = source.testIdPrefix;
   const [singular, pluralNoun] = source.rowNoun;
 
-  const emptyDefinition = useCallback(
+  // La vista inicial, en un solo sitio: con ella se abre, a ella vuelve «Empezar de cero», y contra ella se decide si la
+  // dirección lleva `?q=` y si hay trabajo que perder. Puede traer condiciones (Comparendos abre con «Activo es Sí»): por
+  // eso «sin condiciones» NO es lo mismo que «sin tocar».
+  const definicionInicial = useMemo(
     (): QueryDefinition => ({
       fechas: { campo: source.defaultDateField, preset: "ultimos_30" },
-      condiciones: [],
+      condiciones: source.condicionesIniciales ?? [],
       columnas: [],
     }),
-    [source.defaultDateField],
+    [source.defaultDateField, source.condicionesIniciales],
   );
+  const huellaInicial = huellaPregunta(definicionInicial);
 
   const [fields, setFields] = useState<QueryField[]>([]);
   const allColumns = useMemo(
@@ -156,7 +166,7 @@ export function QueryConsole<TRow>({
     [columnasProp, fields],
   );
   const [saved, setSaved] = useState<SavedQuery[]>([]);
-  const [definition, setDefinition] = useState<QueryDefinition>(emptyDefinition);
+  const [definition, setDefinition] = useState<QueryDefinition>(definicionInicial);
   const [visibleColumns, setVisibleColumns] = useState<string[]>(defaultColumns);
 
   const [result, setResult] = useState<QueryResult<TRow> | null>(null);
@@ -200,9 +210,8 @@ export function QueryConsole<TRow>({
       if (!raw) return;
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
-      const known = parsed.filter(
-        (id): id is string => typeof id === "string" && allColumns.some((c) => c.id === id),
-      );
+      const guardadas = parsed.filter((id): id is string => typeof id === "string");
+      const known = (columnasGuardadasAlDia?.(guardadas) ?? guardadas).filter((id) => allColumns.some((c) => c.id === id));
       // eslint-disable-next-line react-hooks/set-state-in-effect -- rehidratación de preferencia: no hay otro momento para leer localStorage
       if (known.length > 0) setVisibleColumns(known);
     } catch {
@@ -281,16 +290,16 @@ export function QueryConsole<TRow>({
 
   useEffect(() => {
     // La primera pasada se salta: corre junto al efecto de arriba, cuando `definition` es todavía
-    // la vacía, y borraría el `?q=` del enlace justo antes de que llegue a aplicarse.
+    // la inicial, y borraría el `?q=` del enlace justo antes de que llegue a aplicarse.
     if (!sincronizado.current) {
       sincronizado.current = true;
       return;
     }
     try {
       const url = new URL(window.location.href);
-      const vacia = definition.condiciones.length === 0 && definition.fechas.preset === "ultimos_30";
-      // Una consulta sin tocar no ensucia la dirección con un base64 que no dice nada.
-      if (vacia) url.searchParams.delete("q");
+      // Una consulta sin tocar no ensucia la dirección con un base64 que no dice nada. Quitar una condición inicial SÍ es
+      // tocarla: sin el `?q=`, al recargar volvería a aparecer.
+      if (huellaPregunta(definition) === huellaInicial) url.searchParams.delete("q");
       else url.searchParams.set("q", encodeDefinition(definition));
       window.history.replaceState(window.history.state, "", url);
     } catch {
@@ -608,13 +617,11 @@ export function QueryConsole<TRow>({
 
   // Si «empezar de cero» tirara esto sin avisar, armar una consulta larga y darle sin querer
   // perdería el trabajo entero. Solo hace falta confirmar cuando hay algo que de verdad se pierde:
-  // una consulta en blanco no tiene nada que tirar, y una guardada tal cual sigue estando guardada.
-  const definicionVacia =
-    definition.condiciones.length === 0 && definition.fechas.preset === "ultimos_30";
-  const hayTrabajoSinGuardar = !definicionVacia && (activeId === null || modificada);
+  // la vista inicial no tiene nada que tirar, y una guardada tal cual sigue estando guardada.
+  const hayTrabajoSinGuardar = preguntaKey !== huellaInicial && (activeId === null || modificada);
 
   function limpiar() {
-    setDefinition(emptyDefinition());
+    setDefinition(definicionInicial);
     setActiveId(null);
     setActiveSnapshot(null);
     setConfirmandoLimpiar(false);
@@ -629,7 +636,8 @@ export function QueryConsole<TRow>({
           hint="Los filtros se combinan con «y». Dentro de un mismo campo, varios valores se combinan con «o» — por eso una lista de placas funciona pegándola tal cual."
         >
           <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-xs font-semibold">
+            {/* `max-w-full` + `min-w-0`: la opción más larga ensanchaba el selector y a 390 px se salía de la tarjeta. */}
+            <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold">
               Rango sobre
               <select
                 value={definition.fechas.campo}
@@ -644,7 +652,7 @@ export function QueryConsole<TRow>({
                     },
                   }))
                 }
-                className={FIELD_CLS}
+                className={`${FIELD_CLS} max-w-full`}
                 data-testid={`${prefix}-campo-fecha`}
               >
                 {source.dateFields.map((campo) => (
