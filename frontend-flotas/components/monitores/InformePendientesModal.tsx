@@ -16,6 +16,8 @@ const FRENTES = [
 export function InformePendientesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
   const [frentes, setFrentes] = useState<string[]>(["soat", "rtm", "impuestos", "multas"]);
+  const [grupo, setGrupo] = useState<"" | "propios" | "administrados">("");
+  const [estado, setEstado] = useState<"" | "vencidos" | "por_vencer" | "coactivo">("");
   const [placasTxt, setPlacasTxt] = useState("");
   const [formato, setFormato] = useState<"xlsx" | "pdf">("xlsx");
   const [generando, setGenerando] = useState(false);
@@ -37,7 +39,13 @@ export function InformePendientesModal({ open, onClose }: { open: boolean; onClo
       const res = await fetch("/api/v1/flotas/flota/informes/pendientes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ placas: placas.length > 0 ? placas : undefined, frentes, formato }),
+        body: JSON.stringify({
+          placas: placas.length > 0 ? placas : undefined,
+          frentes,
+          grupo: grupo || undefined,
+          estado: estado || undefined,
+          formato,
+        }),
       });
       if (!res.ok) throw new Error("No se pudo generar el informe.");
       const blob = await res.blob();
@@ -88,7 +96,7 @@ export function InformePendientesModal({ open, onClose }: { open: boolean; onClo
                   onClick={() => alternarFrente(f.clave)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                     activo
-                      ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                      ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                       : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
                   }`}
                 >
@@ -96,6 +104,59 @@ export function InformePendientesModal({ open, onClose }: { open: boolean; onClo
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs font-semibold text-[color:var(--di-text-primary)]">Alcance de flota (Propios vs. Administrados)</p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { valor: "", etiqueta: "Toda la flota" },
+                { valor: "propios", etiqueta: "Solo Activos propios" },
+                { valor: "administrados", etiqueta: "Solo administrados" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.valor || "todos"}
+                type="button"
+                onClick={() => setGrupo(opt.valor)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  grupo === opt.valor
+                    ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
+                    : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
+                }`}
+              >
+                {opt.etiqueta}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs font-semibold text-[color:var(--di-text-primary)]">Estado de cumplimiento a filtrar</p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { valor: "", etiqueta: "Todos los pendientes" },
+                { valor: "vencidos", etiqueta: "Solo vencidos / en mora" },
+                { valor: "por_vencer", etiqueta: "Próximos a vencer (≤ 30d)" },
+                { valor: "coactivo", etiqueta: "Solo cobro coactivo" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.valor || "todos-est"}
+                type="button"
+                onClick={() => setEstado(opt.valor)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  estado === opt.valor
+                    ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
+                    : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
+                }`}
+              >
+                {opt.etiqueta}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -123,7 +184,7 @@ export function InformePendientesModal({ open, onClose }: { open: boolean; onClo
                 onClick={() => setFormato(fmt)}
                 className={`rounded-lg border px-4 py-2 text-xs font-semibold uppercase transition ${
                   formato === fmt
-                    ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                    ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                     : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
                 }`}
               >

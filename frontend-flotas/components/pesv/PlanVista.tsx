@@ -193,14 +193,14 @@ export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
             <button
               type="button"
               onClick={() => setSoloAtrasadas(false)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAtrasadas ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)]"}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAtrasadas ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]" : "border-[color:var(--di-border)]"}`}
             >
               Todas ({t?.actividades.length ?? 0})
             </button>
             <button
               type="button"
               onClick={() => setSoloAtrasadas(true)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAtrasadas ? "border-red-600 bg-red-600 text-white" : "border-[color:var(--di-border)]"}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAtrasadas ? "border-[color:var(--badge-danger-border)] bg-[var(--badge-danger-bg)] font-semibold text-[color:var(--badge-danger-fg)]" : "border-[color:var(--di-border)]"}`}
             >
               Solo atrasadas ({t?.atrasadas ?? 0})
             </button>
@@ -237,14 +237,14 @@ export function PlanVista({ puedeGestionar }: { puedeGestionar: boolean }) {
             <button
               type="button"
               onClick={() => setSoloAbiertos(false)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAbiertos ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white" : "border-[color:var(--di-border)]"}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${!soloAbiertos ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]" : "border-[color:var(--di-border)]"}`}
             >
               Todos ({t?.hallazgos.length ?? 0})
             </button>
             <button
               type="button"
               onClick={() => setSoloAbiertos(true)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAbiertos ? "border-amber-600 bg-amber-600 text-white" : "border-[color:var(--di-border)]"}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${soloAbiertos ? "border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] font-semibold text-[color:var(--badge-warning-fg)]" : "border-[color:var(--di-border)]"}`}
             >
               Solo abiertos ({t?.hallazgosAbiertos ?? 0})
             </button>

@@ -25,10 +25,24 @@ public static class EstadoPilar
 
 /// <summary>Comparendos de una placa según Comparendos: cuántos siguen por pagar, su valor y cuántos están en cobro coactivo.</summary>
 /// <summary><see cref="ConsultadoEn"/> solo viene cuando el dato es de una consulta externa de «Solo Flotas» (no del producto Comparendos).</summary>
-public sealed record PilarComparendos(string Estado, int Pendientes = 0, decimal Valor = 0m, int Coactivo = 0, DateTimeOffset? ConsultadoEn = null);
+public sealed record PilarComparendos(
+    string Estado,
+    int Pendientes = 0,
+    decimal Valor = 0m,
+    int Coactivo = 0,
+    DateTimeOffset? ConsultadoEn = null,
+    string? ModalidadCobro = null,
+    string? OrganismoTransito = null);
 
 /// <summary>Impuesto vehicular de una placa según Impuestos (CON_DEUDA, COACTIVO, AL_DIA, SIN_COBERTURA…).</summary>
-public sealed record PilarImpuesto(string Estado, string? Situacion = null, bool ConDeuda = false, decimal? Total = null, DateTimeOffset? ConsultadoEn = null);
+public sealed record PilarImpuesto(
+    string Estado,
+    string? Situacion = null,
+    bool ConDeuda = false,
+    decimal? Total = null,
+    DateTimeOffset? ConsultadoEn = null,
+    string? DepartamentoCodigo = null,
+    string? DepartamentoNombre = null);
 
 /// <summary>Los pilares de una placa que Flotas no mide por sí misma.</summary>
 public sealed record PilaresDePlaca(PilarComparendos Comparendos, PilarImpuesto Impuesto);
@@ -178,7 +192,14 @@ public sealed partial class ServicioPilares(
         foreach (var p in faltan)
         {
             var pilar = porPlaca.TryGetValue(p, out var filas)
-                ? new PilarComparendos(EstadoPilar.Ok, filas.Count, filas.Sum(k => k.Valor), filas.Count(k => k.EnCobroCoactivo))
+                ? new PilarComparendos(
+                    EstadoPilar.Ok,
+                    filas.Count,
+                    filas.Sum(k => k.Valor),
+                    filas.Count(k => k.EnCobroCoactivo),
+                    filas.Max(k => k.ConsultadoEn),
+                    filas.Any(k => k.EnCobroCoactivo) ? "COACTIVO" : filas.Select(k => k.ModalidadCobro).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m) && m != "ORDINARIO") ?? "ORDINARIO",
+                    filas.Select(k => k.OrganismoTransito).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)))
                 : new PilarComparendos(EstadoPilar.Ok);
             cache.Set((Comparendos, empresa, p), pilar, Vigencia);
             resultado[p] = pilar;
@@ -228,7 +249,7 @@ public sealed partial class ServicioPilares(
         foreach (var p in faltan)
         {
             var pilar = porPlaca.TryGetValue(p, out var i)
-                ? new PilarImpuesto(EstadoPilar.Ok, i.Situacion, i.ConDeuda, i.TotalAPagar)
+                ? new PilarImpuesto(EstadoPilar.Ok, i.Situacion, i.ConDeuda, i.TotalAPagar, i.ConsultadoEn, i.DepartamentoCodigo, i.DepartamentoNombre)
                 : new PilarImpuesto(EstadoPilar.SinDato);
             cache.Set((Impuestos, empresa, p), pilar, Vigencia);
             resultado[p] = pilar;

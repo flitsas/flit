@@ -6,8 +6,9 @@ export interface PilarComparendos {
   pendientes: number;
   valor: number;
   coactivo: number;
-  /** Solo si el dato viene de una consulta externa («Solo Flotas») y no del producto Comparendos. */
   consultadoEn?: string | null;
+  modalidadCobro?: string | null;
+  organismoTransito?: string | null;
 }
 
 export interface PilarImpuesto {
@@ -15,6 +16,9 @@ export interface PilarImpuesto {
   situacion: string | null;
   conDeuda: boolean;
   total: number | null;
+  consultadoEn?: string | null;
+  departamentoCodigo?: string | null;
+  departamentoNombre?: string | null;
 }
 
 export interface ExposicionFlota {

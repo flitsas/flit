@@ -70,9 +70,13 @@ public static class Program
         builder.Services.AddScoped<ServicioRecobro>();
         builder.Services.AddPilares(); // Fase 1 de los monitores: comparendos e impuesto por placa, solo lectura y apagado por defecto
         builder.Services.AddFuenteRunt(builder.Configuration);
+        builder.Services.AddSingleton<ColaVerificacionInicial>();
+        builder.Services.AddHostedService<TrabajadorVerificacionInicial>();
         builder.Services.AddWebhooks(builder.Configuration); // Fase 6: entrega firmada de avisos a la URL de la empresa, apagado por defecto
         builder.Services.AddSoloFlotas(builder.Configuration); // Fase 5: comparendos por placa vía core-consultas, apagado por defecto
         builder.Services.AddAlertasVencimientos(builder.Configuration); // F5: resumen diario por correo, apagado por empresa hasta configurarlo
+        if (builder.Configuration.GetValue(TrabajadorAlertasVencimientos.ClaveTrabajador, true))
+            builder.Services.AddHostedService<TrabajadorInformeMensualDia7>();
         builder.Services.AddVerificacionNocturna(builder.Configuration); // F5, ADR-0059: apagada hasta habilitarla en verificacion_programada
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
@@ -84,6 +88,7 @@ public static class Program
         builder.Services.AddHttpClient(ServiceTokenProvider.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
         builder.Services.TryAddSingleton<ServiceTokenProvider>();
         builder.Services.AddHttpClient(RegistroManifiesto.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
+        builder.Services.AddHttpClient("FileManager", c => c.Timeout = TimeSpan.FromSeconds(20));
         if (builder.Configuration.GetValue(RegistroManifiesto.RegistrarKey, true))
         {
             builder.Services.AddHostedService<RegistroManifiesto>();
@@ -131,6 +136,7 @@ public static class Program
         MonitoresEndpoints.Map(api);
         ActivosEndpoints.Map(api);
         Ficha360Endpoints.Map(api);
+        Ficha360ExtendidaEndpoints.Map(api);
         ContratosEndpoints.Map(api);
         ConductoresEndpoints.Map(api);
         PesvEndpoints.Map(api);

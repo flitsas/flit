@@ -43,6 +43,28 @@ service ImpuestosPlacasService {
   // Situación de cada placa pedida según la última ejecución exitosa de Impuestos (la misma del listado de la flota). Las placas que la
   // empresa no tiene en Impuestos no vienen en la respuesta. De 1 a 500 placas; fuera de rango: INVALID_ARGUMENT. Solo lectura: idempotente.
   rpc ListarSituacionPorPlacas(ListarSituacionPorPlacasRequest) returns (ListarSituacionPorPlacasResponse);
+
+  // Períodos / vigencias históricas y pendientes de una placa desde el libro mayor de Impuestos (obligaciones_fiscales). Solo lectura.
+  rpc ObtenerPeriodosPorPlaca(ObtenerPeriodosPorPlacaRequest) returns (ObtenerPeriodosPorPlacaResponse);
+}
+
+message ObtenerPeriodosPorPlacaRequest {
+  string placa = 1;
+}
+
+message ObtenerPeriodosPorPlacaResponse {
+  string placa = 1;
+  repeated PeriodoImpuestoPlaca periodos = 2;
+}
+
+message PeriodoImpuestoPlaca {
+  int32 vigencia = 1;
+  // ABIERTA, PAGADA, NO_LIQUIDABLE, SIN_OBLIGACION, INDETERMINADA.
+  string estado = 2;
+  // Valor de deuda o valor pagado en pesos como decimal en texto ("1234567.00"); vacío si sin dato.
+  string valor = 3;
+  bool con_proceso_fiscal = 4;
+  string departamento_codigo = 5;
 }
 
 message ListarSituacionPorPlacasRequest {

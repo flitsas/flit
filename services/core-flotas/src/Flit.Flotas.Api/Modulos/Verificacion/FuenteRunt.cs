@@ -1,6 +1,7 @@
 using System.Globalization;
 using Flit.Consultas.Grpc.V1;
 using Grpc.Core;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Flit.Flotas.Api.Modulos.Verificacion;
 
@@ -15,10 +16,22 @@ public sealed record DatosTecnicosRunt(
     string? Cilindraje,
     string? Combustible,
     string? OrganismoTransito,
-    DateOnly? FechaMatricula);
+    DateOnly? FechaMatricula,
+    string? NoChasis = null,
+    string? Color = null,
+    string? Prendas = null,
+    string? TieneGravamenes = null,
+    string? Blindado = null,
+    string? NivelBlindaje = null,
+    string? EstadoVehiculo = null);
 
-/// <summary>Resultado de verificar una placa en el RUNT: fechas y datos técnicos no-PII en una sola llamada.</summary>
-public sealed record DocumentosRunt(string Resultado, DateOnly? SoatVence, DateOnly? RtmVence, DatosTecnicosRunt? Tecnicos = null);
+/// <summary>Resultado de verificar una placa en el RUNT: fechas, datos técnicos no-PII y NITs jurídicos propietarios (nunca cédulas ni nombres — Ley 1581).</summary>
+public sealed record DocumentosRunt(
+    string Resultado,
+    DateOnly? SoatVence,
+    DateOnly? RtmVence,
+    DatosTecnicosRunt? Tecnicos = null,
+    IReadOnlyList<string>? NitsPropietarios = null);
 
 public static class ResultadosVerificacion
 {
@@ -53,12 +66,13 @@ internal sealed class SinRunt : IFuenteRunt
 }
 
 /// <summary>Adaptador gRPC de <c>RuntIntempoService.ConsultarPorPlaca</c>. Token de servicio con scope <c>platform.consultas</c> y empresa en la metadata.</summary>
-internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoServiceClient cliente, ILogger<FuenteRuntIntempo> log) : IFuenteRunt
+internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoServiceClient cliente, ILogger<FuenteRuntIntempo> log, IMemoryCache? cache = null) : IFuenteRunt
 {
     public const string Scope = "platform.consultas";
     public const string ClaveDireccion = "Flotas:Consultas:Address";
     public const string ClaveDeadline = "Flotas:Consultas:DeadlineSegundos";
     public const int DeadlinePorDefectoSegundos = 60;
+    internal static readonly TimeSpan VigenciaSesionRunt = TimeSpan.FromMinutes(15);
 
     public bool Disponible => true;
 
@@ -66,7 +80,11 @@ internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoSe
     {
         try
         {
+            if (cache is not null && cache.TryGetValue(("runt:intempo:raw", placa), out ConsultarVehiculoIntempoResponse? enSesion) && enSesion is not null)
+                return Mapear(enSesion);
             var r = await cliente.ConsultarPorPlacaAsync(new ConsultarPorPlacaRequest { Placa = placa }, cancellationToken: ct).ConfigureAwait(false);
+            if (cache is not null && r.Resultado == ResultadoRuntIntempo.Encontrado)
+                cache.Set(("runt:intempo:raw", placa), r, VigenciaSesionRunt);
             return Mapear(r);
         }
         catch (RpcException ex) when (!ct.IsCancellationRequested)
@@ -101,10 +119,47 @@ internal sealed partial class FuenteRuntIntempo(RuntIntempoService.RuntIntempoSe
             Texto(ig.Cilidraje),
             Texto(ig.TipoCombustible),
             Texto(ig.OrganismoTransito),
-            FechaRunt(ig.FechaMatricula));
+            FechaRunt(ig.FechaMatricula),
+            Texto(ig.NoChasis),
+            Texto(ig.Color),
+            Texto(ig.Prendas),
+            Texto(ig.TieneGravamenes),
+            Texto(v?.InformacionBlindaje?.Blindado),
+            Texto(v?.InformacionBlindaje?.NivelBlindaje),
+            Texto(ig.EstadoDelVehiculo));
+        var nits = ExtraerNitsJuridicos(v);
         return soat is null && rtm is null && tecnicos is null
             ? new DocumentosRunt(ResultadosVerificacion.SinDatos, null, null)
-            : new DocumentosRunt(ResultadosVerificacion.Ok, soat, rtm, tecnicos);
+            : new DocumentosRunt(ResultadosVerificacion.Ok, soat, rtm, tecnicos, nits);
+    }
+
+    /// <summary>
+    /// Extrae únicamente números de NIT empresarial (tipo N / NIT) para validar propiedad contra los NITs configurados
+    /// de la compañía. Jamás lee ni conserva cédulas o nombres de personas naturales (Ley 1581).
+    /// </summary>
+    private static List<string>? ExtraerNitsJuridicos(VehiculoIntempo? v)
+    {
+        if (v is null) return null;
+        var lista = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in v.PropietariosActuales)
+        {
+            var esNit = string.Equals(p.IdTipoDocumento?.Trim(), "N", StringComparison.OrdinalIgnoreCase)
+                || (p.TipoDocumento?.Contains("NIT", StringComparison.OrdinalIgnoreCase) ?? false);
+            if (!esNit) continue;
+            var digitos = new string((p.NoDocumento ?? string.Empty).Where(char.IsAsciiDigit).ToArray());
+            if (digitos.Length is >= 6 and <= 15) lista.Add(digitos);
+        }
+
+        foreach (var o in v.Owner)
+        {
+            var esNit = string.Equals(o.DocumentType?.Trim(), "N", StringComparison.OrdinalIgnoreCase)
+                || (o.DocumentType?.Contains("NIT", StringComparison.OrdinalIgnoreCase) ?? false);
+            if (!esNit) continue;
+            var digitos = new string((o.DocumentNumber ?? string.Empty).Where(char.IsAsciiDigit).ToArray());
+            if (digitos.Length is >= 6 and <= 15) lista.Add(digitos);
+        }
+
+        return lista.Count > 0 ? lista.ToList() : null;
     }
 
     private static string? Texto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

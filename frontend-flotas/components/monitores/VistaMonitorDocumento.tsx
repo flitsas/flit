@@ -1,11 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ActionsMenu } from "@flit/ui/ActionsMenu";
 import { Button } from "@flit/ui/Button";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import type { UiStatus } from "@flit/ui/UiStateBoundary";
 import { useToast } from "@/components/Toast";
@@ -45,6 +48,7 @@ export function VistaMonitorDocumento({
   puedeGestionar: boolean;
   onMutado?: () => void;
 }) {
+  const router = useRouter();
   const toast = useToast();
   const esSoat = tipo === "soat";
   const monitor: MonitorDocumento = esSoat ? monitores.soat : monitores.rtm;
@@ -96,6 +100,7 @@ export function VistaMonitorDocumento({
       case "hasta60": return `${p}_60` as FiltroDocumentos;
       case "mas60": return `${p}_mas60` as FiltroDocumentos;
       case "sinFecha": return `${p}_sin_dato` as FiltroDocumentos;
+      case "noAplicaAun": return esSoat ? "" : "rtm_no_aplica";
     }
   };
 
@@ -119,12 +124,14 @@ export function VistaMonitorDocumento({
   };
 
   const prefijo = esSoat ? "soat" : "rtm";
+  const noAplicaRtm = !esSoat ? (dist.noAplicaAun ?? 0) : 0;
   const pills: { valor: FiltroDocumentos; etiqueta: string; cuenta: number }[] = [
     { valor: "", etiqueta: "Todos", cuenta: total },
     { valor: `${prefijo}_vencido` as FiltroDocumentos, etiqueta: esSoat ? "Vencidos" : "Vencidas", cuenta: dist.vencidos },
     { valor: `${prefijo}_7` as FiltroDocumentos, etiqueta: "Urgentes ≤ 7d", cuenta: dist.hasta7 },
     { valor: `${prefijo}_hasta30` as FiltroDocumentos, etiqueta: "Próximos ≤ 30d", cuenta: proximos30 },
     { valor: `${prefijo}_al_dia` as FiltroDocumentos, etiqueta: "Al día", cuenta: vigentes },
+    ...(!esSoat ? [{ valor: "rtm_no_aplica" as FiltroDocumentos, etiqueta: "No aplica aún", cuenta: noAplicaRtm }] : []),
     { valor: `${prefijo}_sin_dato` as FiltroDocumentos, etiqueta: "Sin dato", cuenta: dist.sinFecha },
   ];
 
@@ -136,7 +143,7 @@ export function VistaMonitorDocumento({
       header: "Placa y vehículo",
       render: (v) => (
         <div className="flex flex-col items-start gap-0.5">
-          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}>
+          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=runt&desde=${esSoat ? "soat" : "rtm"}`}>
             <Placa placa={v.placa} />
           </Link>
           {(v.marca || v.linea) && (
@@ -158,26 +165,43 @@ export function VistaMonitorDocumento({
     },
     {
       key: "vence",
-      header: "Fecha vencimiento",
-      render: (v) => <span className="tabular-nums">{fecha(esSoat ? v.soatVence : v.rtmVence)}</span>,
+      header: esSoat ? "Fecha vencimiento" : "Vencimiento / Primera RTM",
+      render: (v) => {
+        if (!esSoat && v.rtm.clave === "no_aplica_aun" && v.rtmAplicaDesde) {
+          return <span className="text-xs font-medium tabular-nums text-[color:var(--di-text-secondary)]">Aplica desde {fecha(v.rtmAplicaDesde)}</span>;
+        }
+        return <span className="tabular-nums">{fecha(esSoat ? v.soatVence : v.rtmVence)}</span>;
+      },
     },
     {
       key: "origen",
-      header: "Origen del dato",
-      render: (v) => (v.documentosAt ? (v.documentosOrigen === "plataforma" ? "Verificado en RUNT" : "Cargado por empresa") : "—"),
+      header: "Origen y última consulta",
+      render: (v) =>
+        v.documentosAt
+          ? `${v.documentosOrigen === "plataforma" ? "Verificado en RUNT" : "Cargado por empresa"} · ${fecha(v.documentosAt.slice(0, 10))}`
+          : "—",
     },
     {
       key: "acciones",
-      header: "",
+      header: "Acciones",
       align: "right",
       render: (v) => (
-        <div className="flex flex-wrap justify-end gap-2 text-xs">
-          <Link className="underline" href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}>Ficha 360°</Link>
-          <a className="underline" href={enlaceConstanciaPlaca(v.placa)} target="_blank" rel="noreferrer">PDF</a>
-          {puedeGestionar && (
-            <button type="button" className="underline" onClick={() => setEditando(v)}>Editar fecha</button>
-          )}
-        </div>
+        <ActionsMenu
+          ariaLabel={`Acciones para ${v.placa}`}
+          items={[
+            {
+              key: "ficha",
+              label: "Ver Ficha RUNT y Documentos",
+              onSelect: () => router.push(`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=runt&desde=${esSoat ? "soat" : "rtm"}`),
+            },
+            {
+              key: "pdf",
+              label: "Constancia PDF",
+              onSelect: () => window.open(enlaceConstanciaPlaca(v.placa), "_blank", "noopener,noreferrer"),
+            },
+            ...(puedeGestionar ? [{ key: "editar", label: "Editar fecha", onSelect: () => setEditando(v) }] : []),
+          ]}
+        />
       ),
     },
   ];
@@ -219,11 +243,14 @@ export function VistaMonitorDocumento({
 
       {/* Panel estadístico doble */}
       <section className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
-          <h3 className="mb-3 text-sm font-semibold text-[color:var(--di-heading)]">Tramos de urgencia (clic para filtrar)</h3>
+        <div className="rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+          <div className="mb-3 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Tramos de urgencia (clic para filtrar)</h3>
+            {!esSoat && <DescriptorAyuda clave="rtmPrimeraRevision" />}
+          </div>
           <ul className="flex flex-col gap-2">
             {TRAMOS.map((t) => {
-              const valor = dist[t.clave];
+              const valor = dist[t.clave] ?? 0;
               const pct = porcentaje(valor, total);
               const f = filtroPorTramo(t.clave);
               const activo = filtro === f;
@@ -240,7 +267,7 @@ export function VistaMonitorDocumento({
                     <span className="h-2.5 overflow-hidden rounded-full bg-[color:var(--di-surface-sunken,#e5e7eb)]">
                       <span
                         className={`block h-full rounded-full ${
-                          t.tono === "danger" ? "bg-red-600" : t.tono === "warning" ? "bg-amber-500" : t.tono === "success" ? "bg-emerald-600" : "bg-slate-400"
+                          t.tono === "danger" ? "bg-[var(--kit-rojo)]" : t.tono === "warning" ? "bg-[var(--kit-naranja)]" : t.tono === "success" ? "bg-[var(--kit-verde)]" : "bg-[var(--kit-gris-disco)]"
                         }`}
                         style={{ width: `${pct}%` }}
                       />
@@ -250,6 +277,23 @@ export function VistaMonitorDocumento({
                 </li>
               );
             })}
+            {!esSoat && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => { setFiltro(filtro === "rtm_no_aplica" ? "" : "rtm_no_aplica"); setPagina(1); }}
+                  className={`grid w-full grid-cols-[8.5rem_1fr_5.5rem] items-center gap-3 rounded-lg px-2 py-1 text-left text-xs transition ${
+                    filtro === "rtm_no_aplica" ? "bg-[color:var(--di-accent-soft)] font-semibold" : "hover:bg-[color:var(--di-accent-soft)]/50"
+                  }`}
+                >
+                  <span>No aplica aún</span>
+                  <span className="h-2.5 overflow-hidden rounded-full bg-[color:var(--di-surface-sunken,#e5e7eb)]">
+                    <span className="block h-full rounded-full bg-[var(--kit-azul)]" style={{ width: `${porcentaje(noAplicaRtm, total)}%` }} />
+                  </span>
+                  <span className="text-right tabular-nums">{noAplicaRtm} · {porcentaje(noAplicaRtm, total)}%</span>
+                </button>
+              </li>
+            )}
           </ul>
         </div>
 
@@ -272,7 +316,7 @@ export function VistaMonitorDocumento({
                   <span className="font-medium capitalize text-[color:var(--di-text-secondary)]">{nombreMes(m.mes)}</span>
                   <span className="text-base font-bold tabular-nums">{m.vencen}</span>
                   <span className="h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--di-surface-sunken,#e5e7eb)]">
-                    <span className="block h-full rounded-full bg-[var(--di-action,#0b3d6e)]" style={{ width: `${porcentaje(m.vencen, maxMes)}%` }} />
+                    <span className="block h-full rounded-full bg-[var(--kit-azul)]" style={{ width: `${porcentaje(m.vencen, maxMes)}%` }} />
                   </span>
                 </button>
               );
@@ -291,7 +335,7 @@ export function VistaMonitorDocumento({
               onClick={() => { setFiltro(p.valor); setPagina(1); }}
               className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                 filtro === p.valor
-                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                   : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
               }`}
             >
@@ -299,7 +343,7 @@ export function VistaMonitorDocumento({
             </button>
           ))}
           {mes && (
-            <button type="button" onClick={() => setMes("")} className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+            <button type="button" onClick={() => setMes("")} className="rounded-full border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-3 py-1 text-xs font-semibold text-[color:var(--badge-warning-fg)]">
               Mes: {nombreMes(mes)} ×
             </button>
           )}

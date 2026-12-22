@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using Flit.Flotas.Api.Modulos.Activos;
 using Flit.Flotas.Api.Modulos.Pilares;
+using Flit.Flotas.Api.Modulos.Verificacion;
 using Flit.Flotas.Api.Persistence;
 using Flit.Flotas.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -98,7 +100,9 @@ internal static class FlotaEndpoints
             "rtm_60" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d30 && v.RtmVence <= d60),
             "rtm_mas60" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d60),
             "rtm_al_dia" => consulta.Where(v => v.RtmVence != null && v.RtmVence > d30),
-            "rtm_sin_dato" => consulta.Where(v => v.RtmVence == null),
+            "rtm_sin_dato" or "rtm_no_aplica" => consulta.Where(v => v.RtmVence == null),
+            "propios" => consulta.Where(v => v.DocumentosResultado != "otro_propietario"),
+            "administrados" => consulta.Where(v => v.DocumentosResultado == "otro_propietario"),
             null or "" => consulta,
             _ => throw new ReglaException("FILTRO_INVALIDO", "El filtro de documentos no es válido.") { Campo = "doc" },
         };
@@ -158,30 +162,88 @@ internal static class FlotaEndpoints
                 : new Dictionary<string, PilaresDePlaca>(StringComparer.Ordinal);
             var filtrados = todos.Where(v => CoincidePilar(delasPlacas.GetValueOrDefault(v.Placa), pilar)).ToList();
             var paginaFilas = filtrados.Skip((pag - 1) * porPagina).Take(porPagina).ToList();
+            var placasPilar = paginaFilas.Select(v => v.Placa).ToList();
+            var tecPilar = await CargarTecnicosRuntAsync(db, placasPilar, ct).ConfigureAwait(false);
+            var contratosPilar = await CargarContratosVigentesAsync(db, placasPilar, hoy, ct).ConfigureAwait(false);
             return Results.Ok(new
             {
                 total = filtrados.Count,
                 hoy,
                 avisoDias = Vencimientos.AvisoDias,
                 pilares = true,
-                filas = paginaFilas.Select(v => new
+                filas = paginaFilas.Select(v =>
                 {
-                    comparendos = delasPlacas.GetValueOrDefault(v.Placa)?.Comparendos,
-                    impuesto = delasPlacas.GetValueOrDefault(v.Placa)?.Impuesto,
-                    v.Id,
-                    v.Placa,
-                    v.Origen,
-                    v.Marca,
-                    v.Linea,
-                    v.ValorActivo,
-                    v.EstadoActivo,
-                    v.DocumentosResultado,
-                    soatVence = v.SoatVence,
-                    rtmVence = v.RtmVence,
-                    soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
-                    rtm = Vencimientos.Estado(v.RtmVence, hoy) is var r ? new { clave = r.Codigo, dias = r.Dias } : null,
-                    documentosAt = v.DocumentosAt,
-                    documentosOrigen = v.DocumentosOrigen,
+                    var tec = tecPilar.GetValueOrDefault(v.Placa);
+                    var s = Vencimientos.Estado(v.SoatVence, hoy);
+                    var r = Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+                    return new
+                    {
+                        comparendos = delasPlacas.GetValueOrDefault(v.Placa)?.Comparendos,
+                        impuesto = delasPlacas.GetValueOrDefault(v.Placa)?.Impuesto,
+                        v.Id,
+                        v.Placa,
+                        v.Origen,
+                        v.Marca,
+                        v.Linea,
+                        v.ValorActivo,
+                        v.EstadoActivo,
+                        v.DocumentosResultado,
+                        esActivoPropio = v.DocumentosResultado != "otro_propietario",
+                        organismoTransito = tec?.OrganismoTransito,
+                        contratoVigente = contratosPilar.GetValueOrDefault(v.Placa),
+                        rtmAplicaDesde = Vencimientos.RtmAplicaDesde(tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo),
+                        soatVence = v.SoatVence,
+                        rtmVence = v.RtmVence,
+                        soat = new { clave = s.Codigo, dias = s.Dias },
+                        rtm = new { clave = r.Codigo, dias = r.Dias },
+                        documentosAt = v.DocumentosAt,
+                        documentosOrigen = v.DocumentosOrigen,
+                    };
+                }),
+            });
+        }
+
+        if (doc is "rtm_no_aplica" or "rtm_sin_dato")
+        {
+            var sinRtm = await consulta.OrderBy(v => v.Placa)
+                .Select(v => new { v.Id, v.Placa, v.Origen, v.Marca, v.Linea, v.ValorActivo, v.EstadoActivo, v.DocumentosResultado, v.SoatVence, v.RtmVence, v.DocumentosAt, v.DocumentosOrigen })
+                .ToListAsync(ct).ConfigureAwait(false);
+            var tecSinRtm = await CargarTecnicosRuntAsync(db, sinRtm.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false);
+            var filtradosRtm = sinRtm.Where(v =>
+            {
+                var tec = tecSinRtm.GetValueOrDefault(v.Placa);
+                var est = Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+                return doc == "rtm_no_aplica" ? est.Clave == ClaveVencimiento.NoAplicaAun : est.Clave != ClaveVencimiento.NoAplicaAun;
+            }).ToList();
+            var pagRtm = filtradosRtm.Skip((pag - 1) * porPagina).Take(porPagina).ToList();
+            var plRtm = pagRtm.Select(v => v.Placa).ToList();
+            var pilRtm = pilares.Habilitado ? await pilares.ParaPlacasAsync(usuario.EmpresaPropia(), plRtm, ct).ConfigureAwait(false) : null;
+            var contRtm = await CargarContratosVigentesAsync(db, plRtm, hoy, ct).ConfigureAwait(false);
+            return Results.Ok(new
+            {
+                total = filtradosRtm.Count,
+                hoy,
+                avisoDias = Vencimientos.AvisoDias,
+                pilares = pilares.Habilitado,
+                filas = pagRtm.Select(v =>
+                {
+                    var tec = tecSinRtm.GetValueOrDefault(v.Placa);
+                    var s = Vencimientos.Estado(v.SoatVence, hoy);
+                    var r = Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+                    return new
+                    {
+                        comparendos = pilRtm?.GetValueOrDefault(v.Placa)?.Comparendos,
+                        impuesto = pilRtm?.GetValueOrDefault(v.Placa)?.Impuesto,
+                        v.Id, v.Placa, v.Origen, v.Marca, v.Linea, v.ValorActivo, v.EstadoActivo, v.DocumentosResultado,
+                        esActivoPropio = v.DocumentosResultado != "otro_propietario",
+                        organismoTransito = tec?.OrganismoTransito,
+                        contratoVigente = contRtm.GetValueOrDefault(v.Placa),
+                        rtmAplicaDesde = Vencimientos.RtmAplicaDesde(tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo),
+                        soatVence = v.SoatVence, rtmVence = v.RtmVence,
+                        soat = new { clave = s.Codigo, dias = s.Dias },
+                        rtm = new { clave = r.Codigo, dias = r.Dias },
+                        documentosAt = v.DocumentosAt, documentosOrigen = v.DocumentosOrigen,
+                    };
                 }),
             });
         }
@@ -193,32 +255,90 @@ internal static class FlotaEndpoints
         var pilaresPagina = pilares.Habilitado
             ? await pilares.ParaPlacasAsync(usuario.EmpresaPropia(), filas.Select(v => v.Placa).ToList(), ct).ConfigureAwait(false)
             : null;
+        var placasPagina = filas.Select(v => v.Placa).ToList();
+        var tecnicosPorPlaca = await CargarTecnicosRuntAsync(db, placasPagina, ct).ConfigureAwait(false);
+        var contratosPorPlaca = await CargarContratosVigentesAsync(db, placasPagina, hoy, ct).ConfigureAwait(false);
         return Results.Ok(new
         {
             total,
             hoy,
             avisoDias = Vencimientos.AvisoDias,
             pilares = pilares.Habilitado,
-            filas = filas.Select(v => new
+            filas = filas.Select(v =>
             {
-                comparendos = pilaresPagina?.GetValueOrDefault(v.Placa)?.Comparendos,
-                impuesto = pilaresPagina?.GetValueOrDefault(v.Placa)?.Impuesto,
-                v.Id,
-                v.Placa,
-                v.Origen,
-                v.Marca,
-                v.Linea,
-                v.ValorActivo,
-                v.EstadoActivo,
-                v.DocumentosResultado,
-                soatVence = v.SoatVence,
-                rtmVence = v.RtmVence,
-                soat = Vencimientos.Estado(v.SoatVence, hoy) is var s ? new { clave = s.Codigo, dias = s.Dias } : null,
-                rtm = Vencimientos.Estado(v.RtmVence, hoy) is var r ? new { clave = r.Codigo, dias = r.Dias } : null,
-                documentosAt = v.DocumentosAt,
-                documentosOrigen = v.DocumentosOrigen,
+                var tec = tecnicosPorPlaca.GetValueOrDefault(v.Placa);
+                var s = Vencimientos.Estado(v.SoatVence, hoy);
+                var r = Vencimientos.EstadoRtm(v.RtmVence, hoy, tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo);
+                return new
+                {
+                    comparendos = pilaresPagina?.GetValueOrDefault(v.Placa)?.Comparendos,
+                    impuesto = pilaresPagina?.GetValueOrDefault(v.Placa)?.Impuesto,
+                    v.Id,
+                    v.Placa,
+                    v.Origen,
+                    v.Marca,
+                    v.Linea,
+                    v.ValorActivo,
+                    v.EstadoActivo,
+                    v.DocumentosResultado,
+                    esActivoPropio = v.DocumentosResultado != "otro_propietario",
+                    organismoTransito = tec?.OrganismoTransito,
+                    contratoVigente = contratosPorPlaca.GetValueOrDefault(v.Placa),
+                    rtmAplicaDesde = Vencimientos.RtmAplicaDesde(tec?.FechaMatricula, tec?.TipoServicio, tec?.ClaseVehiculo),
+                    soatVence = v.SoatVence,
+                    rtmVence = v.RtmVence,
+                    soat = new { clave = s.Codigo, dias = s.Dias },
+                    rtm = new { clave = r.Codigo, dias = r.Dias },
+                    documentosAt = v.DocumentosAt,
+                    documentosOrigen = v.DocumentosOrigen,
+                };
             }),
         });
+    }
+
+    private static async Task<Dictionary<string, string>> CargarContratosVigentesAsync(FlotasDb db, List<string> placas, DateOnly hoy, CancellationToken ct)
+    {
+        if (placas.Count == 0) return [];
+        var lista = await db.Contratos.AsNoTracking()
+            .Where(c => placas.Contains(c.Placa) && c.Desde <= hoy && (c.Hasta == null || c.Hasta >= hoy))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return lista.GroupBy(c => c.Placa, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.Desde).First().Referencia, StringComparer.Ordinal);
+    }
+
+    internal static async Task<Dictionary<string, DatosTecnicosRunt>> CargarTecnicosRuntAsync(FlotasDb db, IReadOnlyList<string> placas, CancellationToken ct)
+    {
+        if (placas.Count == 0) return [];
+        var eventos = await db.Auditoria.AsNoTracking()
+            .Where(a => a.Accion == "flota.vehiculo.runt_tecnicos")
+            .OrderByDescending(a => a.Fecha)
+            .Take(500)
+            .Select(a => a.Detalle)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var mapa = new Dictionary<string, DatosTecnicosRunt>(StringComparer.Ordinal);
+        var buscadas = placas.ToHashSet(StringComparer.Ordinal);
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        foreach (var raw in eventos)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (!doc.RootElement.TryGetProperty("placa", out var pEl)) continue;
+                var pl = pEl.GetString();
+                if (string.IsNullOrEmpty(pl) || !buscadas.Contains(pl) || mapa.ContainsKey(pl)) continue;
+                if (doc.RootElement.TryGetProperty("tecnicos", out var tEl))
+                {
+                    var tec = JsonSerializer.Deserialize<DatosTecnicosRunt>(tEl.GetRawText(), opts);
+                    if (tec is not null) mapa[pl] = tec;
+                }
+            }
+            catch
+            {
+                // Ignorar filas malformadas
+            }
+        }
+
+        return mapa;
     }
 
     internal static bool CoincidePilar(PilaresDePlaca? p, string pilar) => pilar switch
@@ -237,7 +357,7 @@ internal static class FlotaEndpoints
     public sealed record AgregarPlacasRequest(string? Placas);
 
     private static async Task<IResult> AgregarAsync(
-        AgregarPlacasRequest cuerpo, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
+        AgregarPlacasRequest cuerpo, FlotasDb db, ColaVerificacionInicial cola, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
     {
         var empresa = usuario.EmpresaPropia();
         var actor = usuario.UsuarioPropio();
@@ -254,7 +374,9 @@ internal static class FlotaEndpoints
         db.Vehiculos.AddRange(nuevas.Select(p => new Vehiculo { TenantId = empresa, Placa = p, CreadoEn = ahora, CreadoPor = actor }));
         Auditar(db, empresa, actor, "flota.agregada", new { recibidas = leidas.Placas.Count, nuevas = nuevas.Count }, ahora);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.Ok(new { recibidas = leidas.Placas.Count, nuevas = nuevas.Count, leidas.Descartes, leidas.Repetidas });
+        if (nuevas.Count > 0)
+            cola.Encolar(empresa, actor, nuevas);
+        return Results.Ok(new { recibidas = leidas.Placas.Count, nuevas = nuevas.Count, leidas.Descartes, leidas.Repetidas, verificacionAutomatica = nuevas.Count > 0 });
     }
 
     private static async Task<IResult> QuitarAsync(Guid id, FlotasDb db, UsuarioActual usuario, TimeProvider reloj, CancellationToken ct)
