@@ -401,7 +401,8 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
     [Theory]
     [InlineData("800000500", TipoErrorFuente.HttpNoExitoso)]
     [InlineData("800000999", TipoErrorFuente.RespuestaInvalida)]
-    [InlineData("800000888", TipoErrorFuente.RespuestaInvalida)]
+    [InlineData("800000888", TipoErrorFuente.DocumentoNoRegistrado)]
+    [InlineData("800000777", TipoErrorFuente.RespuestaInvalida)]
     public async Task HU13467_Municipal_ErrorNuncaEsVacio(string numero, TipoErrorFuente tipo)
     {
         Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
@@ -607,6 +608,7 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
                 _ when q.Contains("800000500", StringComparison.Ordinal) => R(HttpStatusCode.InternalServerError, "caído"),
                 _ when q.Contains("800000999", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"otra":1}"""),
                 _ when q.Contains("800000888", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"base":[],"detalle":[]}"""),
+                _ when q.Contains("800000777", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"base":[],"detalle":[{"comparendo":"1"}]}"""),
                 _ => R(HttpStatusCode.OK, """
                     {"base":[{"documento":"900123456","fuente":"CHIA","estadoRespuesta":"OK"},{"documento":"900123456","fuente":"ZIPAQUIRA","estadoRespuesta":"ok"},
                              {"documento":"900123456","fuente":"SOACHA","estadoRespuesta":"ERROR CONEXION"}],
