@@ -142,4 +142,18 @@ public sealed class ReconciliadorDatosFuenteTests
         var leido = JsonSerializer.Deserialize<ItemFuente>(JsonSerializer.Serialize(Completo(), web), web)!;
         leido.Should().BeEquivalentTo(Completo(), "la foto guardada se vuelve a leer igual al cambiar la fuente principal");
     }
+
+    [Theory]
+    [InlineData(Flit.Consultas.Grpc.V1.TipoErrorFuente.DocumentoNoRegistrado, true)]
+    [InlineData(Flit.Consultas.Grpc.V1.TipoErrorFuente.RespuestaInvalida, false)]
+    public void HU15219_SoloElDocumentoNoRegistrado_LlegaMarcado(Flit.Consultas.Grpc.V1.TipoErrorFuente tipo, bool marcado)
+    {
+        var r = new Flit.Consultas.Grpc.V1.ConsultarComparendosResponse { HttpStatus = 200 };
+        r.Parciales.Add(new Flit.Consultas.Grpc.V1.ResultadoParcialFuente { Resultado = Flit.Consultas.Grpc.V1.ResultadoFuente.Error, TipoError = tipo, MensajeError = "x" });
+
+        var respuesta = FuenteCoreConsultas.Respuesta(r);
+
+        respuesta.DocumentoNoRegistrado.Should().Be(marcado);
+        respuesta.Parciales.Single().Resultado.Should().Be(Flit.Comparendos.Domain.Modelo.ResultadoConsulta.Error, "quien consulta decide si no es falla");
+    }
 }
