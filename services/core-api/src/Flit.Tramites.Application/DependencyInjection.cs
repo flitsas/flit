@@ -343,6 +343,7 @@ public static class DependencyInjection
         services.AddScoped<GeneracionDocumentalGestorGuard>();
         // Feature #10701 — presigned view URL inline (HU #10702) y consolidado maestro (HU #10706).
         services.AddScoped<GetAttachmentPreviewUrlHandler>();
+        services.AddScoped<VisorDocumentoHandler>(); // Bug #14912 — entrega del PDF por ticket de corta vida
         services.AddScoped<GenerarConsolidadoMaestroHandler>();
         // HU #12785 — ruta única de entrega de ambos consolidados (reconstruye solo si está desactualizado).
         services.AddScoped<EntregarConsolidadoHandler>();

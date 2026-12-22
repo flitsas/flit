@@ -228,7 +228,7 @@ describe('HU #12786 AC1 — descarga desde el listado de un consolidado desactua
 
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Descargar documento' }));
     await waitFor(() =>
-      expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined),
+      expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined, 'expediente-consolidado-TR-0001.pdf'),
     );
     // Descargar desde el visor reutiliza la entrega resuelta: no hay una segunda petición.
     expect(mocks.entregarConsolidado).toHaveBeenCalledTimes(1);
@@ -291,7 +291,7 @@ describe('HU #12786 AC2 — TramiteDocumentosModal sirve el consolidado vigente'
 
     await userEvent.click(await screen.findByRole('button', { name: 'Descargar Consolidado' }));
     await waitFor(() =>
-      expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined),
+      expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined, 'expediente-consolidado-TR-0001.pdf'),
     );
 
     await userEvent.click(
@@ -341,7 +341,7 @@ describe('HU #12786 AC3 — consolidado vigente descargado dos veces seguidas', 
       expect(call[1]).toEqual({}); // sin force
     }
     // `modo: "vigente"` → se baja el mismo adjunto cacheado, sin regeneración desde la UI.
-    expect(mocks.downloadAttachment).toHaveBeenNthCalledWith(2, INSTANCE_ID, 'att-viejo', undefined);
+    expect(mocks.downloadAttachment).toHaveBeenNthCalledWith(2, INSTANCE_ID, 'att-viejo', undefined, 'expediente-consolidado-TR-0001.pdf');
     expect(mocks.generarConsolidado).not.toHaveBeenCalled();
     // Vigente no es definitivo: sin aviso de documento final.
     expect(screen.queryByTestId('aviso-documento-final')).toBeNull();
@@ -377,7 +377,7 @@ describe('HU #12786 AC4 — trámite aprobado: documento definitivo con aviso', 
     );
 
     expect(await screen.findByTestId('aviso-documento-final')).toBeInTheDocument();
-    expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined);
+    expect(mocks.downloadAttachment).toHaveBeenCalledWith(INSTANCE_ID, 'att-nuevo', undefined, 'expediente-consolidado-TR-0001.pdf');
   });
 
   it('contrato: esDocumentoDefinitivo acepta la bandera o los modos de estado final', () => {

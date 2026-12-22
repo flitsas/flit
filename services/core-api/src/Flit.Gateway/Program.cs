@@ -16,6 +16,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((ctx, lc) => lc
     .ReadFrom.Configuration(ctx.Configuration)
     .Enrich.FromLogContext()
+    // Bug #14912 (H-1): el ticket del visor va en la ruta; ningún log del Gateway (p. ej. «Proxying to» de YARP) puede llevarlo.
+    .Filter.ByExcluding(Flit.Gateway.Logging.VisorDocumentoLogMasking.LlevaTicket)
     .WriteTo.Console(new Serilog.Formatting.Json.JsonFormatter()));
 
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
@@ -119,8 +121,11 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOIN
     builder.Services.AddOpenTelemetry()
         .ConfigureResource(r => r.AddService("flit-gateway"))
         .WithTracing(t => t
-            .AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/health"))
-            .AddHttpClientInstrumentation()
+            .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
+                !ctx.Request.Path.StartsWithSegments("/health")
+                && !ctx.Request.Path.StartsWithSegments("/api/v1/visor-documento")) // Bug #14912 (H-1): el ticket va en la ruta
+            .AddHttpClientInstrumentation(o => o.FilterHttpRequestMessage = r =>
+                r.RequestUri?.AbsolutePath.StartsWith("/api/v1/visor-documento/", StringComparison.OrdinalIgnoreCase) != true)
             .AddOtlpExporter());
 }
 
@@ -151,7 +156,8 @@ var app = builder.Build();
 
 // GDC punto 10: antes que todo lo demás, para que el límite propio de la carga OCR rija antes de leer el cuerpo.
 app.UseMiddleware<LimiteCargaMiddleware>();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(o =>
+    o.GetMessageTemplateProperties = Flit.Gateway.Logging.VisorDocumentoLogMasking.TemplateProperties); // Bug #14912 (H-1)
 
 // HU #12417 AC3/AC4 — orígenes dinámicos: SetIsOriginAllowed (NO WithOrigins estático) se evalúa
 // EN CADA petición contra DynamicCorsOriginSource (lista fija ∪ dominios activos, caché 60 s,

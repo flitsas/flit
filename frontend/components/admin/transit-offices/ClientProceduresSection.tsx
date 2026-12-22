@@ -1,5 +1,6 @@
 "use client";
 
+import { resolverVisorUrl } from "@/lib/documents/visor-url";
 import { buttonClass } from "@flit/ui/Button";
 import { DIALOGO_PANEL_CLS, DIALOGO_TITULO_CLS, DIALOGO_VELO_CLS, FranjaDialogo } from "@/components/admin/dialogo-propio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -649,6 +650,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     loading: boolean;
     error: string | null;
     download: { procId: string; attId: string; filename: string } | null;
+    /** Bug #14912 — URL propia del API para el PDF del consolidado (preview-url `visorUrl`). */
+    visorUrl?: string | null;
     /** HU #12787 (AC3) — el consolidado abierto es el definitivo del trámite (estado final). */
     definitivo?: boolean;
     /** HU #12787 (AC2) — el consolidado abierto es el maestro radicado en Quipux (fecha ISO). */
@@ -1504,6 +1507,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         url: null,
         error: null,
         download: null,
+        visorUrl: null,
         definitivo: false,
         radicadoEn: null,
         fallo: null,
@@ -1526,6 +1530,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         loading: true,
         error: null,
         download: null,
+        visorUrl: null,
         definitivo: false,
         radicadoEn: null,
         fallo: null,
@@ -1577,9 +1582,27 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallo = radicadoEn || esEntregaRadicadaFija(res) ? null : detectarFalloRegeneracion(res);
         }
       }
-      const { url, filename: nombreServidor } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      const { url, filename: nombreServidor, visorUrl: visorCruda } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
       // Bug #14912 — el nombre del servidor (preview-url) completa el caso sin nombre de la entrega.
       if (nombreServidor) filename = nombreServidor;
+      const visorUrl = resolverVisorUrl(visorCruda);
+      if (visorUrl) {
+        // El API entrega el PDF con su nombre en una URL propia: el visor la abre directo, sin blob.
+        setPreview((p) => ({
+          ...p,
+          loading: false,
+          url: visorUrl,
+          visorUrl,
+          mimetype,
+          download: { procId: row.id, attId, filename },
+          definitivo,
+          radicadoEn,
+          fallo: fallo
+            ? { detalle: fallo, generadoEn: row.consolidadoMaestro?.generadoEn ?? null }
+            : null,
+        }));
+        return;
+      }
       // El file-manager sirve el objeto como binary/octet-stream: re-empaquetamos como Blob con el
       // mimetype real para forzar el render inline (S3 permite CORS GET).
       const blob = await fetch(url).then((r) => {
@@ -1591,6 +1614,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         ...p,
         loading: false,
         url: objectUrl,
+        visorUrl: null,
         mimetype,
         download: { procId: row.id, attId, filename },
         definitivo,
@@ -2557,7 +2581,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         // Bug #14912 — el visor abre otra pestaña (el navegador guardaría el PDF con un GUID): el
         // aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
         descargaEnAviso
-        nombreArchivo={preview.download?.filename ?? null}
+        visorUrl={preview.visorUrl ?? null}
         notice={
           preview.radicadoEn || preview.definitivo || preview.fallo ? (
             <div className="space-y-2">

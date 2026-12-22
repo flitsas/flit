@@ -43,8 +43,6 @@ export interface DocumentPreviewModalProps {
    * archivo con su nombre real). Omitido = comportamiento previo.
    */
   descargaEnAviso?: boolean;
-  /** Nombre sugerido al descargar desde el aviso (Bug #14912). */
-  nombreArchivo?: string | null;
   /**
    * Bug #14912 — URL propia de vida corta que el core-api entrega para el consolidado/maestro en PDF
    * (`visorUrl` de preview-url): responde el PDF inline con su nombre real, así que el «Descargar» del
