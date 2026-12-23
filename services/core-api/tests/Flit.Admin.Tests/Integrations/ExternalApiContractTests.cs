@@ -41,7 +41,8 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
     [Fact]
     public async Task AC1_LaPaginaRealCumpleElEsquemaConYSinDatosPersonales()
     {
-        _factory.Feed.Entradas = [Entrada(ItemCompleto()), Entrada(Tombstone()), Entrada(ItemConNulos())];
+        _factory.Feed.Entradas = [Entrada(ItemCompleto()), Entrada(Tombstone()), Entrada(ItemConNulos()),
+            Entrada(ItemCompleto() with { Prenda = null }), Entrada(ItemCompleto() with { Prenda = new ProcedureSyncPrenda(null, null) })];
 
         foreach (var scopes in new[] { ExternalScopes.Todos, [ExternalScopes.TramitesRead] })
         {
@@ -140,6 +141,17 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
             .ToHashSet();
 
         marcados.Should().BeEquivalentTo(cambian);
+    }
+
+    [Fact]
+    public void LaPrendaEstaMarcadaComoPersonalYSeEnmascara()
+    {
+        Schemas.GetProperty("TramiteItem").GetProperty("properties").GetProperty("prenda")
+            .TryGetProperty("x-pii", out _).Should().BeTrue();
+
+        var enmascarada = ProcedureSyncPiiMasker.Mask(ItemCompleto()).Prenda!;
+        enmascarada.Referencia.Should().NotBe(ItemCompleto().Prenda!.Referencia);
+        enmascarada.Acreedor.Should().NotBe(ItemCompleto().Prenda!.Acreedor);
     }
 
     [Fact]
