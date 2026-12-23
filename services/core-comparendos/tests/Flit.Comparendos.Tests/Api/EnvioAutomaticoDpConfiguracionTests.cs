@@ -18,28 +18,6 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
 
     private HttpClient Super => api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
 
-    private async Task<Guid> TipologiaAsync(string codigo) =>
-        (await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/tipologias", TestContext.Current.CancellationToken))
-        .EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == codigo).GetProperty("id").GetGuid();
-
-    private async Task HabilitarAsync(Guid empresa, string codigo) =>
-        (await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/tipologias/{await TipologiaAsync(codigo)}", new { habilitada = true }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
-
-    private async Task<HttpResponseMessage> AutomatizarAsync(Guid empresa, string codigo, bool valor, HttpClient? cliente = null) =>
-        await (cliente ?? Super).PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/tipologias/{await TipologiaAsync(codigo)}/automatizable", new { automatizable = valor }, TestContext.Current.CancellationToken);
-
-    /// <summary>La plantilla del documento de una tipología en el conjunto Flit y su versión publicada.</summary>
-    private async Task<(Guid Plantilla, Guid Version)> DocumentoAsync(string codigo)
-    {
-        var tipologia = await TipologiaAsync(codigo);
-        var lista = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas?conjunto=Flit&tipo=DpDocumento", TestContext.Current.CancellationToken);
-        var p = lista.EnumerateArray().Single(x => x.GetProperty("tipologiaId").GetGuid() == tipologia);
-        return (p.GetProperty("id").GetGuid(), p.GetProperty("publicada").GetProperty("id").GetGuid());
-    }
-
-    private Task<HttpResponseMessage> AprobarAsync(Guid version, string nota = "Texto revisado por el abogado.") =>
-        Super.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{version}/revision-juridica", new { nota }, TestContext.Current.CancellationToken);
-
     private async Task<JsonElement> ConfiguracionAsync(Guid empresa) =>
         await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/empresas/{empresa}/configuracion", TestContext.Current.CancellationToken);
 
@@ -129,55 +107,5 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
 
         (await operador.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 50 }, TestContext.Current.CancellationToken))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await AutomatizarAsync(empresa, "DA", true, operador)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await operador.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{Guid.NewGuid()}/revision-juridica", new { nota = "x" }, TestContext.Current.CancellationToken))
-            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await ConfiguracionAsync(empresa)).GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Una_tipologia_no_habilitada_no_se_automatiza()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var empresa = await EmpresaAsync(api, dp: true);
-
-        var r = await AutomatizarAsync(empresa, "DLL", true);
-
-        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("TIPOLOGIA_NO_HABILITADA");
-    }
-
-    [Fact]
-    public async Task Una_tipologia_sin_regla_automatica_solo_la_envia_una_persona()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DA");
-        var (_, version) = await DocumentoAsync("DA");
-        (await AprobarAsync(version)).EnsureSuccessStatusCode();
-
-        var r = await AutomatizarAsync(empresa, "DA", true);
-
-        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("TIPOLOGIA_SIN_REGLA_AUTOMATICA");
-    }
-
-    // ---------- La revisión jurídica ----------
-
-    [Fact]
-    public async Task La_revision_exige_nota_y_una_version_publicada()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var ct = TestContext.Current.CancellationToken;
-        var (plantilla, publicada) = await DocumentoAsync("AN");
-        var borrador = await (await Super.PostAsJsonAsync($"{Base}/admin/plantillas/{plantilla}/versiones", new { asunto = "AN", cuerpoHtml = "<p>{{comparendo.numero}}</p>" }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-
-        (await AprobarAsync(publicada, "   ")).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        (await AprobarAsync(borrador.GetProperty("id").GetGuid())).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await AprobarAsync(Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.NotFound);
-
-        var ok = await AprobarAsync(publicada);
-        ok.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await ok.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("revisadaJuridicamenteEn").ValueKind.Should().Be(JsonValueKind.String);
-    }
-}
+    }}

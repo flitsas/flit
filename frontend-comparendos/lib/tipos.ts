@@ -496,8 +496,6 @@ export interface Tipologia {
   activo: boolean;
   habilitada: boolean | null;
   empresasHabilitadas: number | null;
-  /** Marcada para el envío automático en la empresa elegida; null si no se pidió con empresa. */
-  automatizable?: boolean | null;
 }
 
 export interface Representante {
