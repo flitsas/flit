@@ -1,3 +1,4 @@
+using System.Net;
 using System.Threading.RateLimiting;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
@@ -29,9 +30,12 @@ public static class PortalEndpoints
                 IpDe(http), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
 
-    /// <summary>X-Real-IP lo pone nginx con la IP real (pisa lo que mande el cliente); X-Forwarded-For se puede falsear desde afuera.</summary>
+    /// <summary>
+    /// X-Real-IP lo pone nginx con la IP real (pisa lo que mande el cliente); X-Forwarded-For se puede falsear desde afuera. Lo que no
+    /// sea una IP no lo puso nginx: contaría como un visitante nuevo cada vez, así que vale la de la conexión.
+    /// </summary>
     internal static string IpDe(HttpContext http) =>
-        http.Request.Headers["X-Real-IP"].ToString().Trim() is { Length: > 0 } ip ? ip : http.Connection.RemoteIpAddress?.ToString() ?? "desconocida";
+        (IPAddress.TryParse(http.Request.Headers["X-Real-IP"].ToString().Trim(), out var ip) ? ip : http.Connection.RemoteIpAddress)?.ToString() ?? "desconocida";
 
     public static void Map(RouteGroupBuilder api)
     {

@@ -255,6 +255,19 @@ public sealed class MembreteEnCorreosTests(ApiConOcr api) : IClassFixture<ApiCon
         (await cliente.GetAsync(ruta, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound, "el límite es por dirección");
     }
 
+    [Theory]
+    [InlineData("203.0.113.77", "203.0.113.77")]
+    [InlineData(" 2001:DB8::1 ", "2001:db8::1")]
+    [InlineData("otro-visitante-123", "10.0.0.9")]
+    [InlineData("", "10.0.0.9")]
+    public void ElLimiteCuentaPorUnaIpDeVerdad(string cabecera, string cuenta)
+    {
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.Connection.RemoteIpAddress = IPAddress.Parse("10.0.0.9");
+        http.Request.Headers["X-Real-IP"] = cabecera;
+        Flit.Comparendos.Api.Modulos.Portal.PortalEndpoints.IpDe(http).Should().Be(cuenta, "con un texto cualquiera se evadiría el límite");
+    }
+
     [Fact]
     public async Task ElBorradorSeVeEnUnCorreoAntesDePublicarlo_YOtraEmpresaNo()
     {
