@@ -197,6 +197,24 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
     }
 
     [Fact]
+    public async Task SiElProveedorSeDemoraDeMas_ElDocumentoQuedaFallidoYSePuedeReintentar()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (_, cliente) = await EmpresaOcrAsync();
+        api.Ocr.Responder("lento", () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing."), () => OcrDePrueba.Campos("OCR-LENTO"));
+        var paquete = (await Json(await cliente.PostAsync("/api/v1/comparendos/ocr/paquetes", Paquete("Demora", ("lento.jpg", "lento")), ct), ct)).GetProperty("id").GetGuid();
+
+        (await api.ProcesarAsync()).Should().Be(1);
+        var doc = (await DocumentosAsync(paquete))["lento.jpg"];
+        (doc.Estado, doc.TipoFallo).Should().Be((EstadoDocumentoOcr.Fallido, TipoFalloOcr.Red));
+
+        (await cliente.PostAsync($"/api/v1/comparendos/ocr/documentos/{doc.Id}/reintentar", null, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await api.ProcesarAsync();
+        (await DocumentosAsync(paquete))["lento.jpg"].Estado.Should().Be(EstadoDocumentoOcr.Completo);
+    }
+
+    [Fact]
     public async Task AC2_FalloTecnico_ReintentaConBackoff_TresIntentos_Alerta_YReintentoManual()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -354,6 +372,14 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
         await api.ProcesarAsync();
         (await Json(await cliente.PostAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}/registrar-completos", null, ct), ct))
             .GetProperty("registrados").GetArrayLength().Should().Be(5);
+
+        // Si el proveedor se demora de más, la evaluación termina fallida: no queda «en curso» esperando media hora.
+        foreach (var (_, clave) in archivos)
+            api.Ocr.Responder($"demora::{clave}", () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing."));
+        var demora = await CrearAsync("demora");
+        (await super.PostAsync($"{Base}/{demora}/evaluar", null, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await api.EvaluarAsync()).Should().Be(1);
+        (await VersionAsync(demora)).GetProperty("evaluacion").GetProperty("estado").GetString().Should().Be("Fallida");
 
         // Una versión que lee peor que la publicada no aprueba y no se publica.
         var malo = await CrearAsync("malo");

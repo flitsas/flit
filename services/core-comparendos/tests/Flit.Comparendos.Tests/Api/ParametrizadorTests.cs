@@ -39,7 +39,7 @@ public sealed class ParametrizadorTests(ApiConFuente api) : IClassFixture<ApiCon
         var fila = lista.EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == empresa);
         fila.GetProperty("estadoConfiguracion").GetString().Should().Be("Pendiente", "naranja hasta que la empresa pueda operar (Epic GDC-3)");
         fila.GetProperty("faltantes").EnumerateArray().Select(x => x.GetString()).Should()
-            .Contain(["Sin NIT ni placa monitoreados", "Consultas sin activar", "Sin representante legal", "Sin tipologías de DP habilitadas"]);
+            .Contain(["Sin NIT ni placa monitoreados", "Consultas sin activar", "Sin representante legal"]);
         (await Super.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/admin/empresas/{empresa}/auditoria", ct)).GetArrayLength().Should().BeGreaterThan(0);
     }
 

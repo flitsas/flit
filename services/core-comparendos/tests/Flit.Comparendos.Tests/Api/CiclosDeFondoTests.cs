@@ -1,5 +1,9 @@
+using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+using Flit.Comparendos.Api.Modulos.Ocr;
+using Flit.Comparendos.Api.Modulos.Trabajos;
+using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,13 +21,27 @@ public sealed class CiclosDeFondoTests
     [Theory]
     [InlineData("cartas")]
     [InlineData("correos")]
+    [InlineData("agenda")]
+    [InlineData("trabajos")]
+    [InlineData("ocr")]
+    [InlineData("evaluación del OCR")]
     public async Task SiVenceElPlazoDeOtroServicio_ElCicloSigue(string cual)
     {
         var ct = TestContext.Current.CancellationToken;
         var servicio = new ServicioQueSeDemora();
-        using BackgroundService ciclo = cual == "cartas"
-            ? new ProcesadorCartas(servicio, new SinEsperas(), NullLogger<ProcesadorCartas>.Instance)
-            : new DespachadorCorreos(servicio, new SinEsperas(), NullLogger<DespachadorCorreos>.Instance);
+        var cola = new ColaTrabajos();
+        for (var i = 0; i < 3; i++)
+            await cola.EncolarAsync(new SolicitudTrabajo(TipoTrabajo.EnvioAutomaticoDp, Disparo.Programado), ct);
+        using var calendario = new CalendarioService(servicio);
+        using BackgroundService ciclo = cual switch
+        {
+            "cartas" => new ProcesadorCartas(servicio, new SinEsperas(), NullLogger<ProcesadorCartas>.Instance),
+            "correos" => new DespachadorCorreos(servicio, new SinEsperas(), NullLogger<DespachadorCorreos>.Instance),
+            "agenda" => new ProgramadorTrabajos(servicio, cola, calendario, new SinEsperas(), NullLogger<ProgramadorTrabajos>.Instance),
+            "trabajos" => new ProcesadorTrabajos(servicio, cola, NullLogger<ProcesadorTrabajos>.Instance),
+            "ocr" => new ProcesadorOcr(servicio, new SinEsperas(), NullLogger<ProcesadorOcr>.Instance),
+            _ => new EvaluadorPromptOcr(servicio, new SinEsperas(), NullLogger<EvaluadorPromptOcr>.Instance),
+        };
 
         await ciclo.StartAsync(ct);
         await Task.WhenAny(servicio.TerceraVuelta.Task, ciclo.ExecuteTask!, Task.Delay(TimeSpan.FromSeconds(10), ct));
