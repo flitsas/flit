@@ -12,7 +12,7 @@ export const TEXTAREA_CLS =
 
 // `<input type="date">` y `type="time"` en WebKit (iOS): sin `appearance-none` ignora alto y padding y, vacío, colapsa; el valor sale
 // centrado. Mismo campo que INPUT_CLS, al ancho de su celda.
-export const FECHA_CLS = `${INPUT_CLS} appearance-none min-h-10 [&::-webkit-date-and-time-value]:text-left`;
+export const FECHA_CLS = `${INPUT_CLS} appearance-none min-h-10 dark:scheme-dark [&::-webkit-date-and-time-value]:text-left`;
 
 // Botones de la propuesta (HU #14486): la familia `.btn` de @flit/ui/Button, en la densidad de 36 px de esta app.
 export const BOTON_PRIMARIO_CLS = buttonClass({ size: "sm", className: "gap-1.5" });
