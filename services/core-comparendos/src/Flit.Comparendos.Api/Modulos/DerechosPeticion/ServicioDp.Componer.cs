@@ -9,7 +9,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 /// <param name="MembreteId">El membrete publicado con que salió. Vacío = el de FLIT, o sin membrete en Renting.</param>
 public sealed record DocumentoDp(byte[] Pdf, Guid VersionId, Guid? MembreteId);
 
-/// <summary>El documento, su radicado y el correo de la vista previa.</summary>
+/// <summary>El documento, su radicado y el correo.</summary>
 public sealed partial class ServicioDp
 {
     /// <summary>El PDF del DP: con el radicado (envío) o enmascarado <c>PREFIJO-XXXXXXXXXXXX-XXX</c> (vista previa).</summary>
@@ -37,15 +37,9 @@ public sealed partial class ServicioDp
 
     /// <summary>
     /// Radicado del envío (Epic #12980: <c>PREFIJO-AAMMDDHHMMSS-mmm</c>). Se reserva con un INSERT atómico; si el
-    /// milisegundo ya está tomado (otro DP del lote u otra réplica), se corre al siguiente.
+    /// milisegundo ya está tomado (otra carta u otra réplica), se corre al siguiente.
     /// </summary>
-    public Task<string> AsignarRadicadoAsync(TipologiaDp t, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(t);
-        return AsignarRadicadoAsync(t.PrefijoRadicado, ct);
-    }
-
-    /// <summary>Lo mismo con el prefijo de una carta (<c>DP</c>) o de una insistencia (<c>IDP</c>).</summary>
+    /// <param name="prefijo">El de una carta (<c>DP</c>), una insistencia (<c>IDP</c>) o un escrito a mano (el de su tipología).</param>
     public async Task<string> AsignarRadicadoAsync(string prefijo, CancellationToken ct)
     {
         var momento = reloj.AhoraColombia;
@@ -69,27 +63,8 @@ public sealed partial class ServicioDp
     internal async Task<Armado> CuerpoAlOtAsync(Comparendo c, PreparacionDp p, string radicado, CancellationToken ct)
     {
         var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: p.Representante, Radicado: radicado, Tipologia: p.Tipologia), ct).ConfigureAwait(false);
-        var cuerpo = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.CorreoDpOt, null, valores, ct).ConfigureAwait(false);
+        var propia = (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo;
+        var cuerpo = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.CorreoDpOt, null, valores, ct, propia).ConfigureAwait(false);
         return cuerpo with { Asunto = cuerpo.Asunto ?? $"Derecho de petición {radicado}" };
-    }
-
-    /// <summary>
-    /// HU #14619: el correo CorreoDpOt tal como saldría para este comparendo (misma plantilla y marco), con el radicado enmascarado.
-    /// No registra nada ni reserva radicado. <c>null</c> si no hay plantilla publicada del correo.
-    /// </summary>
-    public async Task<(string Asunto, string Html)?> CorreoVistaPreviaAsync(Comparendo c, PreparacionDp p, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(c);
-        ArgumentNullException.ThrowIfNull(p);
-        var radicado = RadicadoEnmascarado(p.Tipologia);
-        try
-        {
-            var cuerpo = await CuerpoAlOtAsync(c, p, radicado, ct).ConfigureAwait(false);
-            return (cuerpo.Asunto!, cuerpo.Html);
-        }
-        catch (ReglaException ex) when (ex.Codigo == "SIN_PLANTILLA")
-        {
-            return null;
-        }
     }
 }

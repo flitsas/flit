@@ -261,7 +261,7 @@ public static partial class EmpresasEndpoints
     {
         var c = await db.ConfiguracionesEmpresa.FirstOrDefaultAsync(x => x.TenantId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La empresa");
         if (pedido.TopeDiario is < 1 or > TopeDiarioMaximo)
-            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} derechos de petición.");
+            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} cartas.");
         if (pedido.Activo && !c.HasRightPetitionModule)
             throw ReglaException.Conflicto("CAPACIDAD_DP_INACTIVA", "La empresa no tiene habilitados los derechos de petición: habilítalos antes de encender el envío automático.");
 

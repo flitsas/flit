@@ -58,7 +58,6 @@ public static class Modulos
         services.AddScoped<CambioContraventor.ServicioCambioContraventor>();
         services.AddScoped<DerechosPeticion.ServicioDp>();
         services.AddScoped<Correo.IReaccionCorreo, DerechosPeticion.ReaccionDp>();
-        services.AddSingleton<DerechosPeticion.ProcesadorLotesDp>();
         services.AddScoped<Correo.IReaccionCorreo, CambioContraventor.ReaccionCambioContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Avisos.SchedulerAvisos>();
         services.AddScoped<Correo.IReaccionCorreo, Avisos.ReaccionAvisos>();
@@ -212,7 +211,6 @@ public static class Modulos
             services.AddHostedService<Trabajos.ProgramadorTrabajos>();
             services.AddHostedService<Trabajos.ProcesadorTrabajos>();
             services.AddHostedService(sp => sp.GetRequiredService<Correo.DespachadorCorreos>());
-            services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.ProcesadorLotesDp>());
             services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.Cartas.ProcesadorCartas>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorOcr>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorAsociacionLote>());

@@ -28,11 +28,17 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- atajos ----------------
 
-    private async Task<Enviada> EnviadaAsync(string prefijo, int cuantos)
+    private async Task<Enviada> EnviadaAsync(string prefijo, int cuantos, bool aDosBuzones = false, string? fallaAlSalir = null)
     {
         var (empresa, cliente, ids) = await ListaAsync(prefijo, cuantos);
+        if (aDosBuzones)
+            await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"), (Copia, "Peticiones"));
+        if (fallaAlSalir is not null)
+            Api.Fallan[fallaAlSalir] = "ERROR";
         var (id, radicado) = await CrearAsync(cliente, ids);
         await ProcesarAsync();
+        Api.Fallan.Clear();
+        (await LeerAsync(id)).Carta.CorreosDestino.Should().HaveCount(aDosBuzones ? 2 : 1);
         (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
         Api.Reloj.En(Recibido.AddHours(1));
         return new(id, radicado, empresa, cliente, ids);
@@ -342,11 +348,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             await using var tx = await db.Database.BeginTransactionAsync(Ct);
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.comparendo c JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id WHERE c.id = {e.Comparendos[0]} FOR UPDATE OF c, d", Ct);
             pedido = pedir();
-            for (var i = 0; !pedido.IsCompleted && await Api.EnDbAsync(x => x.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync(Ct)) == 0; i++)
-            {
-                i.Should().BeLessThan(100, "debería quedar esperando el candado");
-                await Task.Delay(50, Ct);
-            }
+            await EsperandoCandadoAsync(1, pedido);
 
             await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.Estado, EstadoDp.Respondido).SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.Favorable)
                 .SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.Operador).SetProperty(d => d.RespuestaArchivoId, archivo), Ct);
@@ -354,6 +356,116 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             return true;
         }));
         return await pedido!;
+    }
+
+    /// <summary>Hasta que haya tantos esperando un candado, o hasta que lo pedido termine sin esperarlo.</summary>
+    private async Task EsperandoCandadoAsync(int cuantos, Task? pedido = null)
+    {
+        for (var i = 0; pedido is not { IsCompleted: true } && await Api.EnDbAsync(x => x.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync(Ct)) < cuantos; i++)
+        {
+            i.Should().BeLessThan(100, "deberían quedar esperando el candado");
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    /// <summary>Hace algo con la carta bloqueada, como si otro la estuviera cambiando.</summary>
+    private Task<bool> ConLaCartaOcupadaAsync(Guid carta, Func<ComparendosDb, Task> algo) => Api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.carta_dp WHERE id = {carta} FOR UPDATE", Ct);
+        await algo(db);
+        await tx.CommitAsync(Ct);
+        return true;
+    }));
+
+    // ---------------- asignar a mano ----------------
+
+    private async Task<HttpResponseMessage> AsignarAsync(Guid correo, Enviada e) =>
+        await Super.PostAsJsonAsync($"{Raiz}/buzon/correos/{correo}/asignar", new { derechoPeticionId = (await LeerAsync(e.Id)).Dps[0].Id }, Ct);
+
+    private async Task<Guid> SinAsociarAsync()
+    {
+        var (id, _) = await CorreoAsync("Respuesta sin datos");
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        return id;
+    }
+
+    [Fact]
+    public async Task DosAdministradoresAsignanElMismoCorreo_SoloCuentaElPrimero()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (a, b) = (await EnviadaAsync("ASIGNAA", 1), await EnviadaAsync("ASIGNAB", 1));
+        var id = await SinAsociarAsync();
+        Task<HttpResponseMessage>[] pedidos = [];
+        await Api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.correo_entrante WHERE id = {id} FOR UPDATE", Ct);
+            pedidos = [AsignarAsync(id, a), AsignarAsync(id, b)];
+            await EsperandoCandadoAsync(2);
+            await tx.CommitAsync(Ct);
+            return true;
+        }));
+
+        (await Task.WhenAll(pedidos)).Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.NotFound]);
+        var gano = (await pedidos[0]).IsSuccessStatusCode ? a : b;
+        var correo = await LeerCorreoAsync(id);
+        (correo.CartaId, correo.TenantId).Should().Be((gano.Id, gano.Empresa));
+        (await EventosAsync((gano == a ? b : a).Comparendos, TipoEventoTimeline.CorreoOrganismoAsociado)).Should().BeEmpty("la otra empresa no puede ver un correo que no es suyo");
+        (await EventosAsync(gano.Comparendos, TipoEventoTimeline.CorreoOrganismoAsociado)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SiLaCartaSeDescartaMientrasSeAsigna_ElCorreoSigueSinAsociar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("ASIGNADESC", 2);
+        var id = await SinAsociarAsync();
+        Task<HttpResponseMessage>? pedido = null;
+        await ConLaCartaOcupadaAsync(e.Id, async db =>
+        {
+            pedido = AsignarAsync(id, e);
+            await EsperandoCandadoAsync(1, pedido);
+            await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteDeleteAsync(Ct);
+            await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Estado, EstadoCartaDp.Descartada), Ct);
+        });
+
+        (await pedido!).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var correo = await LeerCorreoAsync(id);
+        (correo.Estado, correo.CartaId, correo.TenantId).Should().Be((EstadoCorreoEntrante.SinAsociar, null, null));
+        (await EventosAsync(e.Comparendos, TipoEventoTimeline.CorreoOrganismoAsociado)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DescartarUnCorreo_NoPisaLoQueOtroAcabaDeAsignar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("DESCARTACORREO", 1);
+        var id = await SinAsociarAsync();
+        Task<HttpResponseMessage>? pedido = null;
+        await Api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            await db.CorreosEntrantes.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Estado, EstadoCorreoEntrante.Asociado).SetProperty(c => c.CartaId, e.Id).SetProperty(c => c.TenantId, e.Empresa), Ct);
+            pedido = Super.PostAsync($"{Raiz}/buzon/correos/{id}/descartar", null, Ct);
+            await EsperandoCandadoAsync(1, pedido);
+            await tx.CommitAsync(Ct);
+            return true;
+        }));
+
+        (await pedido!).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await LeerCorreoAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+    }
+
+    [Fact]
+    public async Task AsociarSinTransaccion_Falla()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var asociador = scope.ServiceProvider.GetRequiredService<AsociadorRespuesta>();
+        var dp = new DerechoPeticion { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
+        await FluentActions.Awaiting(() => asociador.AplicarAsociacionAsync(new CorreoEntrante(), dp, MetodoAsociacionCorreo.Manual, 1m, Flit.Comparendos.Api.Modulos.Comparendos.Actor.Sistema, Ct))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
     }
 
     // ---------------- rebotes ----------------
@@ -389,21 +501,89 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     public async Task SiRebota_FallaLaCartaEntera_YSiLlegoAUnBuzon_No()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var e = await EnviadaAsync("REBOTA", 3);
-        await Api.EnDbAsync(async db =>
-        {
-            await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.CorreosDestino, new List<string> { Buzon, Copia }), Ct);
-            return await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.CorreosDestino, new List<string> { Buzon, Copia }), Ct);
-        });
+        var e = await EnviadaAsync("REBOTA", 3, aDosBuzones: true);
 
-        var uno = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+        var uno = await ReboteAsync(e, Buzon);
         (uno.CartaId, (await LeerAsync(e.Id)).Carta.Estado).Should().Be((e.Id, EstadoCartaDp.Enviada));
+        AsociadorRespuesta.MotivoGuardado(uno.DatosExtraidos).Should().StartWith("Rebote de 1 de 2 buzones");
+        // El mismo buzón otra vez sigue siendo uno.
+        await ReboteAsync(e, Buzon);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
 
-        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon, Copia), Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+        // El otro buzón rebota en su propio correo: ya no le llegó a nadie.
+        var otro = await ReboteAsync(e, Copia);
+        AsociadorRespuesta.MotivoGuardado(otro.DatosExtraidos).Should().Contain("pasa a envío fallido");
         var (carta, dps, _) = await LeerAsync(e.Id);
         carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
         dps.Should().HaveCount(3).And.OnlyContain(d => d.Estado == EstadoDp.EnvioFallido);
-        (await EventosAsync(e.Comparendos, TipoEventoTimeline.DpEnvioFallido)).Should().HaveCount(3);
+        (await EventosAsync(e.Comparendos, TipoEventoTimeline.DpEnvioFallido)).Should().HaveCount(3).And.OnlyContain(x => x.Contains(Buzon) && x.Contains(Copia));
+    }
+
+    private async Task<CorreoEntrante> ReboteAsync(Enviada e, string buzon, DateTimeOffset? recibido = null) =>
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, buzon), Servidor, ClasificacionCorreo.AcuseEntrega, recibido)).Id);
+
+    [Fact]
+    public async Task DosRebotesALaVez_TambienSeSuman()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("ALAVEZ", 2, aDosBuzones: true);
+        Task[] rebotes = [];
+        // Los dos se evalúan mientras la carta está ocupada: ninguno ve al otro hasta que le toca.
+        await ConLaCartaOcupadaAsync(e.Id, async _ =>
+        {
+            rebotes = [ReboteAsync(e, Buzon), ReboteAsync(e, Copia)];
+            await EsperandoCandadoAsync(2);
+        });
+        await Task.WhenAll(rebotes);
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
+    [Fact]
+    public async Task ElReboteDeUnIntentoAnterior_NoSeSuma()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("ANTERIOR", 2, aDosBuzones: true);
+        await ReboteAsync(e, Buzon);
+        // A ese buzón se le volvió a escribir después del rebote.
+        var dp = (await LeerAsync(e.Id)).Dps[0];
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => dp.ComunicacionIds.Contains(m.Id) && EF.Functions.JsonContains(m.Destinatarios, $$"""{"para":[{"email":"{{Buzon}}"}]}"""))
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.EnviadoEn, Recibido.AddHours(1)), Ct))).Should().Be(1);
+
+        await ReboteAsync(e, Copia, Recibido.AddHours(2));
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "al otro se le reenvió y no ha rebotado");
+        await ReboteAsync(e, Buzon, Recibido.AddHours(3));
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
+    [Theory]
+    [InlineData(EstadoComunicacion.Fallido, EstadoCartaDp.EnvioFallido)]
+    [InlineData(EstadoComunicacion.Pendiente, EstadoCartaDp.Enviada)]
+    public async Task ElBuzonCuyoCorreoFalloAlSalir_TampocoLaRecibio_PeroUnoEnColaTodaviaPuede(EstadoComunicacion estado, EstadoCartaDp esperado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"ALSALIR{estado}", 2, aDosBuzones: true, fallaAlSalir: Copia);
+        var dp = (await LeerAsync(e.Id)).Dps[0];
+        // Alguien lo puso a reintentar desde el Centro de Mensajes, o falló del todo.
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => dp.ComunicacionIds.Contains(m.Id) && m.Estado != EstadoComunicacion.Enviado).ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, estado), Ct))).Should().Be(1);
+
+        await ReboteAsync(e, Buzon);
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task UnReboteQueAsignoUnaPersona_NoSeSuma()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("AMANO", 2, aDosBuzones: true);
+        var falso = (await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon), "postmaster@atacante.test", ClasificacionCorreo.AcuseEntrega)).Id;
+        (await AsociarAsync(falso)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        (await AsignarAsync(falso, e)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await ReboteAsync(e, Copia);
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
     }
 
     [Fact]

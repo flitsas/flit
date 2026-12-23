@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
@@ -45,7 +44,4 @@ public sealed partial class ServicioDp(
     IUsuariosEmpresa usuarios,
     Auditoria auditoria,
     Cartas.EstadosCarta estadosCarta,
-    Marca.IMarcaEmpresa marca)
-{
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-}
+    Marca.IMarcaEmpresa marca);

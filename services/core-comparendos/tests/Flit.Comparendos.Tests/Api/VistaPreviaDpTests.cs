@@ -41,7 +41,7 @@ public sealed class VistaPreviaDpTests(ApiConFuente api) : IClassFixture<ApiConF
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var version = await PublicadaDpAsync("DCI");
+        var version = await PublicadaDpAsync("AN");
         var antes = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{version}", ct);
         antes.GetProperty("revisadaPor").ValueKind.Should().Be(JsonValueKind.Null);
         antes.GetProperty("notaRevisionJuridica").ValueKind.Should().Be(JsonValueKind.Null);
@@ -88,7 +88,7 @@ public sealed class VistaPreviaDpTests(ApiConFuente api) : IClassFixture<ApiConF
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var version = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{await PublicadaDpAsync("DCI")}", ct);
+        var version = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{await PublicadaDpAsync("AN")}", ct);
         var cuerpo = version.GetProperty("cuerpoHtml").GetString();
         var antes = await ConteosAsync();
 
@@ -119,12 +119,18 @@ public sealed class VistaPreviaDpTests(ApiConFuente api) : IClassFixture<ApiConF
         var cliente = api.Cliente(new UsuarioDePrueba(empresa, Operador));
         var id = (await IngresarAsync(api, empresa, Item("VP-1"))).Values.Single();
 
+        async Task<(JsonElement Carta, JsonElement Correo)> VerAsync()
+        {
+            var carta = (await (await cliente.PostAsJsonAsync($"{Base}/cartas-dp/preparar", new { comparendoIds = new[] { id }, tipologiaId = da }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("cartas")[0];
+            var correo = await cliente.PostAsJsonAsync($"{Base}/cartas-dp/vista-previa-correo", new { comparendoIds = new[] { id }, tipologiaId = da, clave = carta.GetProperty("clave").GetString() }, ct);
+            correo.EnsureSuccessStatusCode();
+            return (carta, await correo.Content.ReadFromJsonAsync<JsonElement>(ct));
+        }
+
         // Sin representante legal hay un bloqueo, pero la vista previa y el correo salen igual.
         var antes = await ConteosAsync();
-        var previa = await (await cliente.PostAsJsonAsync($"{Base}/comparendos/{id}/dp/vista-previa", new { tipologiaId = da }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        previa.GetProperty("puedeEnviar").GetBoolean().Should().BeFalse();
+        var (previa, correo) = await VerAsync();
         previa.GetProperty("bloqueos").EnumerateArray().Select(b => b.GetProperty("codigo").GetString()).Should().Contain("SIN_REPRESENTANTE_LEGAL");
-        var correo = previa.GetProperty("correo");
         correo.GetProperty("asunto").GetString().Should().NotBeNullOrWhiteSpace().And.NotContain("{{");
         var html = correo.GetProperty("html").GetString()!;
         html.Should().NotBeNullOrWhiteSpace().And.Contain("DA-XXXXXXXXXXXX-XXX", "el radicado va enmascarado: no se reservó ninguno").And.NotContain("{{");
@@ -141,9 +147,9 @@ public sealed class VistaPreviaDpTests(ApiConFuente api) : IClassFixture<ApiConF
         using var firma = new MultipartFormDataContent { { new ByteArrayContent(Convert.FromBase64String(png)) { Headers = { ContentType = new MediaTypeHeaderValue("image/png") } }, "archivo", "firma.png" } };
         (await cliente.PostAsync($"{Base}/representantes/{rl.GetProperty("id").GetGuid()}/documentos/firma", firma, ct)).EnsureSuccessStatusCode();
         var antes2 = await ConteosAsync();
-        var lista = await (await cliente.PostAsJsonAsync($"{Base}/comparendos/{id}/dp/vista-previa", new { tipologiaId = da }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        lista.GetProperty("puedeEnviar").GetBoolean().Should().BeTrue();
-        lista.GetProperty("correo").GetProperty("html").GetString().Should().Contain("DA-XXXXXXXXXXXX-XXX");
+        (previa, correo) = await VerAsync();
+        previa.GetProperty("bloqueos").GetArrayLength().Should().Be(0);
+        correo.GetProperty("html").GetString().Should().Contain("DA-XXXXXXXXXXXX-XXX");
         (await ConteosAsync()).Should().Be(antes2);
     }
 }

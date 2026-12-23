@@ -377,4 +377,21 @@ public sealed class AvisosTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         var evento = await api.EnDbAsync(db => db.Timeline.Where(e => e.ComparendoId == ids["AVS1"] && e.Tipo == TipoEventoTimeline.AvisoEnviado).Select(e => e.Descripcion).SingleAsync());
         evento.Should().Contain("Salió sin la autorización (el representante legal no tiene la firma cargada) ni el poder");
     }
+
+    [Fact]
+    public async Task SinElNombreDelPropietario_ElAvisoSaleSinLaAutorizacion_YLaLineaDeTiempoLoDice()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, ids) = await PrepararAsync("AVN-1");
+        await RepresentanteAsync(empresa, firma: true, poder: true);
+        await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(e => e.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(e => e.EmpresaNombre, " ")));
+        await api.EnDbAsync(db => db.IdentificacionesMonitoreadas.Where(n => n.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(n => n.NombreTitular, (string?)null)));
+        await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids["AVN1"]).ExecuteUpdateAsync(u => u.SetProperty(c => c.NombreInfractor, (string?)null)));
+
+        await SchedulerAsync(empresa);
+
+        (await AdjuntosAsync(ids["AVN1"], TipoComunicacion.Aviso1)).Should().ContainSingle().Which.Should().StartWith("poder-", "una autorización sin el nombre de quien autoriza no sirve");
+        var evento = await api.EnDbAsync(db => db.Timeline.Where(e => e.ComparendoId == ids["AVN1"] && e.Tipo == TipoEventoTimeline.AvisoEnviado).Select(e => e.Descripcion).SingleAsync());
+        evento.Should().Contain("Salió sin la autorización (no sabemos el nombre del propietario");
+    }
 }
