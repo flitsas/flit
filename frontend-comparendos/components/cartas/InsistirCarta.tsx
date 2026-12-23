@@ -3,10 +3,12 @@
 import { useId, useState, type ReactNode } from "react";
 import { Cargador, InlineAlert, Modal } from "@flit/ui";
 import { Icono } from "@flit/ui/Icono";
+import { Advertencias } from "@/components/cartas/Advertencias";
 import { ListaBloqueos } from "@/components/cartas/ListaBloqueos";
 import { VerDocumento } from "@/components/cartas/VerDocumento";
 import { useToast } from "@/components/Toast";
 import { Datos } from "@/components/ui/Acordeon";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
 import { crearClaveDeSolicitud, textoComparendos } from "@/lib/armarCarta";
@@ -17,7 +19,7 @@ import { formatoFecha } from "@/lib/format/date";
 import { haceHabiles } from "@/lib/gestionCarta";
 import { useCarga } from "@/lib/useCarga";
 
-const ENLACE_CLS = "inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-flit-brand-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2";
+const ENLACE_CLS = "inline-flex min-h-11 items-center gap-1.5 text-sm sm:min-h-9 font-semibold text-flit-brand-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2";
 
 /** Por dónde sale, igual que al armar la carta: a quién le llega, o cómo se radica si no recibe por correo. */
 function PorDonde({ p }: { p: PreparacionInsistencia }) {
@@ -206,11 +208,7 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
             </p>
             <PorDonde p={base} />
             <ListaBloqueos titulo="Todavía no se puede insistir" bloqueos={(p ?? base).bloqueos} onRevisar={revision.recargar} />
-            {p && p.advertencias.length > 0 && (
-              <InlineAlert tone="warning" compact vivo={false}>
-                {p.advertencias.join(" ")}
-              </InlineAlert>
-            )}
+            <Advertencias textos={(p ?? base).advertencias} />
             {renglones.length > 0 && (
               <div className="flex min-w-0 flex-col gap-x-6 gap-y-1">
                 <button type="button" className={`${ENLACE_CLS} self-start disabled:cursor-not-allowed disabled:opacity-60`} disabled={ids.length === 0} onClick={() => setViendo(true)}>
@@ -234,9 +232,11 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
               </InlineAlert>
             )}
             {error && (
-              <InlineAlert tone={error.disponible ? "error" : "info"} compact>
-                <span className="break-words">{error.mensaje}</span>
-              </InlineAlert>
+              <AvisoVisible>
+                <InlineAlert tone={error.disponible ? "error" : "info"} compact>
+                  <span className="break-words">{error.mensaje}</span>
+                </InlineAlert>
+              </AvisoVisible>
             )}
           </div>
         )}

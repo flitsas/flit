@@ -241,8 +241,10 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   const avisos: AvisoCarta[] = [];
   if (carta.porConfirmar)
     avisos.push({ id: "porRegistrar", tono: "warning", titulo: "Llegó una respuesta y falta registrarla", texto: "El organismo contestó por correo. Revisa qué dijo de cada comparendo." });
-  avisos.push(...avisoDeInsistencia(d));
-  if (carta.plazoVencido) {
+  const deInsistencia = avisoDeInsistencia(d);
+  avisos.push(...deInsistencia);
+  // Con una insistencia a medias lo que sigue es terminarla: el plazo vencido ya está en su tarjeta.
+  if (carta.plazoVencido && deInsistencia.length === 0) {
     const limite = carta.limiteVigente;
     const n = respuestasDe(carta).esperan;
     avisos.push({

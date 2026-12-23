@@ -113,7 +113,7 @@ describe("registrar la respuesta desde la ficha", () => {
   });
 
   it("el que está por confirmar no dice que sigue esperando", async () => {
-    await abrir(detalle({}, { comparendos: [renglonCarta(1), renglonCarta(2, { estado: "Respondido", sentido: "FavorablePorConfirmar" })] }));
+    await abrir(detalle({}, { comparendos: [renglonCarta(1), renglonCarta(2, { estado: "Respondido", sentido: "FavorablePorConfirmar", respuestaAutomatica: true })] }));
     await tocar("Registrar respuesta");
     expect(dialogo().getByLabelText(`Respuesta para ${renglonCarta(1).numero}`)).toHaveDisplayValue("Sigue esperando");
     expect(dialogo().getByLabelText(`Respuesta para ${renglonCarta(2).numero}`)).toHaveDisplayValue("Sigue por confirmar");

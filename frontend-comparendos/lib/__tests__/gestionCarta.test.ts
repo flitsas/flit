@@ -12,7 +12,9 @@ describe("registrar la respuesta por comparendo", () => {
   it("admiten respuesta los que esperan, los que contestaron sin resolver y los que dejaron de aparecer", () => {
     expect(admiteRespuesta(renglonCarta(1))).toBe(true);
     expect(admiteRespuesta(renglonCarta(1, { sentido: "SinFondo" }))).toBe(true);
-    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "FavorablePorConfirmar" }))).toBe(true);
+    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "FavorablePorConfirmar", respuestaAutomatica: true }))).toBe(true);
+    // La dedujo FLIT y ya se confirmó: lo que diga el organismo la reemplaza.
+    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "Favorable", respuestaAutomatica: true }))).toBe(true);
     expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }))).toBe(false);
     expect(admiteRespuesta(renglonCarta(1, { estado: "PorRadicar" }))).toBe(false);
   });

@@ -5,6 +5,7 @@ import { InlineAlert, Modal, Pagination } from "@flit/ui";
 import { Icono } from "@flit/ui/Icono";
 import { SearchInput } from "@/components/SearchInput";
 import { useToast } from "@/components/Toast";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiDownload, ApiError } from "@/lib/api";
@@ -37,7 +38,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   const [buscar, setBuscar] = useState("");
   const [pagina, setPagina] = useState(1);
   const [ocupado, setOcupado] = useState(false);
-  const [intento, setIntento] = useState(false);
+  const [intentos, setIntentos] = useState(0);
   const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
 
   const adjunto = correo?.adjuntos.find((a) => a.archivoId === archivoId);
@@ -50,7 +51,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   const poner = (ids: string[], s: SentidoRespuesta | null) => setMarcas((m) => marcar(m, ids, s));
 
   const guardar = async () => {
-    setIntento(true);
+    setIntentos((n) => n + 1);
     if (errores.length > 0) return;
     setOcupado(true);
     setError(null);
@@ -193,7 +194,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
                         value={marcas[r.comparendoId] ?? ""}
                         onChange={(e) => poner([r.comparendoId], (e.target.value || null) as SentidoRespuesta | null)}
                       >
-                        <option value="">{r.sentido === "FavorablePorConfirmar" ? "Sigue por confirmar" : "Sigue esperando"}</option>
+                        <option value="">{r.sentido === "FavorablePorConfirmar" ? "Sigue por confirmar" : r.respuestaAutomatica ? "Sigue como está" : "Sigue esperando"}</option>
                         {SENTIDOS_RESPUESTA.map((s) => (
                           <option key={s.valor} value={s.valor}>
                             {s.texto}
@@ -213,15 +214,19 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
           «Sin respuesta de fondo» es cuando contestaron sin resolver: el comparendo sigue esperando y luego puedes insistir. Favorable y desfavorable no se pueden modificar después.
           {correo?.sentidoSugerido && ` La lectura automática del correo sugiere «${resultadoDp(correo.sentidoSugerido).texto}»: confírmalo con el PDF.`}
         </p>
-        {intento && errores.length > 0 && (
-          <InlineAlert tone="warning" compact>
-            {errores.join(" ")}
-          </InlineAlert>
+        {intentos > 0 && errores.length > 0 && (
+          <AvisoVisible vez={intentos}>
+            <InlineAlert tone="warning" compact>
+              {errores.join(" ")}
+            </InlineAlert>
+          </AvisoVisible>
         )}
         {error && (
-          <InlineAlert tone="error" compact>
-            <span className="break-words">{error.mensaje}</span>
-          </InlineAlert>
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              <span className="break-words">{error.mensaje}</span>
+            </InlineAlert>
+          </AvisoVisible>
         )}
       </div>
     </Modal>

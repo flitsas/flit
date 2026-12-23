@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PELIGRO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api";
@@ -65,9 +66,11 @@ export function DescartarEnvio({ que, envio, descartar: pedir, onHecho, onCerrar
           <input className={INPUT_CLS} value={motivo} maxLength={MOTIVO_MAXIMO} placeholder="Por ejemplo: el organismo cambió de correo" onChange={(e) => setMotivo(e.target.value)} />
         </label>
         {error && (
-          <InlineAlert tone="error" compact>
-            <span className="break-words">{error.mensaje}</span>
-          </InlineAlert>
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              <span className="break-words">{error.mensaje}</span>
+            </InlineAlert>
+          </AvisoVisible>
         )}
       </div>
     </Modal>

@@ -5,8 +5,8 @@ import type { DatosRadicacion, MedioRadicacion, RenglonCarta, RespuestaRenglon }
 import { esperaRespuesta } from "@/lib/cartasVista";
 import { esSentidoRespuesta, type SentidoRespuesta } from "@/lib/dp";
 
-/** Admite respuesta: el que espera y el que dejó de aparecer, que sigue por confirmar. La de una persona no se reemplaza. */
-export const admiteRespuesta = (r: Pick<RenglonCarta, "estado" | "sentido">) => esperaRespuesta(r) || r.sentido === "FavorablePorConfirmar";
+/** Admite respuesta: el que espera y el que FLIT dio por favorable porque dejó de aparecer. La que registró una persona no se reemplaza. */
+export const admiteRespuesta = (r: Pick<RenglonCarta, "estado" | "sentido" | "respuestaAutomatica">) => esperaRespuesta(r) || r.respuestaAutomatica;
 
 /** Lo marcado por comparendo. Lo que no está aquí sigue esperando: nada se da por contestado sin que alguien lo diga. */
 export type Marcas = Readonly<Record<string, SentidoRespuesta>>;

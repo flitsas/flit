@@ -124,7 +124,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   const [descartando, setDescartando] = useState(false);
   const [insistiendo, setInsistiendo] = useState(false);
   // Lo que se hace con una insistencia que no llegó: se guarda cuál, porque la ficha se refresca con el diálogo abierto.
-  const [deInsistencia, setDeInsistencia] = useState<{ que: "reintentar" | "radicar" | "ver"; i: Insistencia } | null>(null);
+  const [deInsistencia, setDeInsistencia] = useState<{ que: "reintentar" | "radicar" | "ver" | "descartar"; i: Insistencia } | null>(null);
   // No se dejó descartar: puede haber llegado un correo después de abrir la ficha, y hay que mostrarlo.
   const [rechazos, setRechazos] = useState(0);
   // true = formulario en blanco; un correo = con el PDF que llegó al buzón.
@@ -168,6 +168,11 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       Descartar
     </button>
   );
+  const descartarInsistencia = insistencia && seDescarta(insistencia.estado) && puede(P.dpEnviar) && (
+    <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={() => setDeInsistencia({ que: "descartar", i: insistencia })}>
+      Descartar
+    </button>
+  );
   const acciones: Partial<Record<AvisoCarta["id"], ReactNode>> = {
     fallida: (
       <>
@@ -195,10 +200,15 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         Registrar la respuesta
       </button>
     ),
-    insistenciaFallida: insistencia && puede(permisoDeEnvio(insistencia.total)) && (
-      <button type="button" className={controlCls(false)} onClick={() => setDeInsistencia({ que: "reintentar", i: insistencia })}>
-        {accionReintento(insistencia.canal)}
-      </button>
+    insistenciaFallida: (
+      <>
+        {insistencia?.reintentable && puede(permisoDeEnvio(insistencia.total)) && (
+          <button type="button" className={controlCls(false)} onClick={() => setDeInsistencia({ que: "reintentar", i: insistencia })}>
+            {accionReintento(insistencia.canal)}
+          </button>
+        )}
+        {descartarInsistencia}
+      </>
     ),
     insistenciaPorRadicar: (
       <>
@@ -214,6 +224,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
             Ya la radiqué
           </button>
         )}
+        {descartarInsistencia}
       </>
     ),
     vencida: seInsiste(carta) && puede(permisoDeEnvio(respuestas.esperan)) && (
@@ -349,6 +360,15 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
           envio={deInsistencia.i}
           organismo={carta.organismo}
           reintentar={() => cartasDp.reintentarInsistencia(id, deInsistencia.i.id)}
+          onHecho={recargar}
+          onCerrar={() => setDeInsistencia(null)}
+        />
+      )}
+      {deInsistencia?.que === "descartar" && (
+        <DescartarEnvio
+          que="insistencia"
+          envio={deInsistencia.i}
+          descartar={(motivo) => cartasDp.descartarInsistencia(id, deInsistencia.i.id, motivo)}
           onHecho={recargar}
           onCerrar={() => setDeInsistencia(null)}
         />

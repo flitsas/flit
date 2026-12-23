@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
 import { useToast } from "@/components/Toast";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
 import { textoComparendos } from "@/lib/armarCarta";
@@ -81,7 +82,13 @@ export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [],
             )}
           </p>
         )}
-        {error && <InlineAlert tone="error" compact><span className="break-words">{error.mensaje}</span></InlineAlert>}
+        {error && (
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              <span className="break-words">{error.mensaje}</span>
+            </InlineAlert>
+          </AvisoVisible>
+        )}
       </div>
     </Modal>
   );

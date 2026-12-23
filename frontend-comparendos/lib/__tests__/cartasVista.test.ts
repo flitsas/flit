@@ -107,14 +107,14 @@ describe("qué decir de cada carta", () => {
     expect(seInsiste(fila({ puedeInsistir: false }))).toBe(false);
   });
 
-  it("la insistencia que no ha llegado se dice antes que el plazo vencido, y la que ya salió no se avisa", () => {
+  it("la insistencia que no ha llegado reemplaza al aviso de plazo vencido; la que ya salió, no", () => {
     const con = (...estados: string[]) => detalle({ plazoVencido: true }, { insistencias: estados.map((estado, i) => insistencia(i + 1, { estado, motivoFallo: "El buzón está lleno" })) });
     const ids = (d: ReturnType<typeof detalle>) => avisosDeCarta(d).map((a) => a.id);
-    expect(ids(con("Enviando"))).toEqual(["insistenciaEnCurso", "vencida"]);
-    expect(ids(con("PorRadicar"))).toEqual(["insistenciaPorRadicar", "vencida"]);
+    expect(ids(con("Enviando"))).toEqual(["insistenciaEnCurso"]);
+    expect(ids(con("PorRadicar"))).toEqual(["insistenciaPorRadicar"]);
     expect(ids(con("Enviada", "Descartada"))).toEqual(["vencida"]);
     // La que cuenta es la que falta, aunque haya otras antes.
-    expect(ids(con("Enviada", "EnvioFallido"))).toEqual(["insistenciaFallida", "vencida"]);
+    expect(ids(con("Enviada", "EnvioFallido"))).toEqual(["insistenciaFallida"]);
     expect(avisosDeCarta(con("EnvioFallido"))[0].texto).toBe("El buzón está lleno.");
   });
 

@@ -160,6 +160,18 @@ describe("el diálogo", () => {
     expect(pedidos("/insistencias").at(-1)?.comparendoIds).toEqual(["c1", "c2"]);
   });
 
+  it("el motivo del fallo queda a la vista aunque el diálogo esté lleno", async () => {
+    const ver = vi.fn();
+    Element.prototype.scrollIntoView = ver;
+    alGuardar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    await abrirInsistir();
+    expect(ver).not.toHaveBeenCalled();
+    await tocar("Enviar la insistencia", dialogo());
+    expect(ver).toHaveBeenCalledTimes(1);
+    expect(boton("Enviar la insistencia", dialogo())).toBeDisabled();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
   it("si se cae la conexión, el segundo intento lleva la misma clave", async () => {
     alGuardar = () => Promise.reject(new TypeError("Failed to fetch"));
     await abrirInsistir();
@@ -179,6 +191,13 @@ describe("el diálogo", () => {
     expect(dialogo().getByText(/tú lo radicas\. Desde esa fecha/)).toBeInTheDocument();
     await tocar("Generar la insistencia", dialogo());
     expect(screen.getByText("Estamos armando el PDF de la insistencia.")).toBeInTheDocument();
+  });
+
+  it("varias advertencias van una por renglón y no impiden enviar", async () => {
+    preparar = () => Promise.resolve({ ...PREPARADA, advertencias: ["Nadie ha comprobado el canal.", "2 comparendos no traen valor."] });
+    await abrirInsistir();
+    expect(dialogo().getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Nadie ha comprobado el canal.", "2 comparendos no traen valor."]);
+    expect(boton("Enviar la insistencia", dialogo())).toBeEnabled();
   });
 
   it("lo que todavía no está disponible se dice, y no se puede enviar", async () => {
@@ -214,6 +233,17 @@ describe("una insistencia que todavía no llega", () => {
     fireEvent.change(screen.getByRole("dialog").querySelector('input[type="file"]')!, { target: { files: [new File(["%PDF"], "constancia.pdf", { type: "application/pdf" })] } });
     await tocar("Registrar radicación", dialogo());
     expect((pedidos("/insistencias/i1/radicar")[0] as unknown as FormData).get("radicadoOrganismo")).toBe("2027-9");
+  });
+
+  it("si volver a enviarla fallaría igual, solo queda descartarla y armar otra", async () => {
+    await abrir(con({ estado: "EnvioFallido", reintentable: false, motivoFallo: "El comparendo 2 ya se pagó" }));
+    expect(screen.queryByRole("button", { name: "Volver a enviar" })).toBeNull();
+    await tocar("Descartar");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Podrás armar otra insistencia y IDP-20261211-0001 no se vuelve a usar.");
+    fireEvent.change(dialogo().getByLabelText("Motivo"), { target: { value: " Se pagó uno " } });
+    await tocar("Descartar insistencia", dialogo());
+    expect(pedidos("/insistencias/i1/descartar")).toEqual([{ motivo: "Se pagó uno" }]);
+    expect(screen.getByText("Insistencia descartada.")).toBeInTheDocument();
   });
 
   it("mientras sale lo dice y no pide nada", async () => {

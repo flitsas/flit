@@ -90,6 +90,14 @@ describe("el derecho de petición va en una carta", () => {
     vi.useRealTimers();
   });
 
+  it("si ya llegó la respuesta al buzón, se registra antes de insistir", async () => {
+    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "" };
+    vi.mocked(apiFetch).mockResolvedValue({ correos: [correo], buzonConectado: true, ultimaLecturaBuzon: null });
+    montar({ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" });
+    await screen.findByText(/respuesta\.pdf/);
+    expect(screen.queryByRole("link", { name: "Insistir desde la carta" })).toBeNull();
+  });
+
   it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {
     montar({}, {}, ["comparendos.dp.enviar"]);
     expect(enlace()).toBeNull();
