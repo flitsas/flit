@@ -100,7 +100,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     }
 
     /// <param name="contenido">El del texto con que salió la carta. Vacío mientras se arma: saldrá con el vigente.</param>
-    private async Task<IReadOnlyList<ArgumentoUsadoDto>> ArgumentosAsync(Guid tenant, IReadOnlyList<string> letras, string? contenido, CancellationToken ct)
+    private async Task<IReadOnlyList<ArgumentoUsadoDto>> ArgumentosAsync(Guid tenant, List<string> letras, string? contenido, CancellationToken ct)
     {
         if (letras.Count == 0)
             return [];
