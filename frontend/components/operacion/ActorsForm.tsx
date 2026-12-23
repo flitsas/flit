@@ -64,6 +64,11 @@ import { WizardCardHeader } from './wizard-atoms';
 import { cn } from '@/lib/utils';
 import { WizardAccordion, WizardAccordionRow } from './WizardAccordion';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
+import {
+  RuntManualConfirmationModal,
+  RuntNoDataAlert,
+  RuntUnavailableAlert,
+} from './RuntPersonOutcome';
 import { OwnershipTabsBar, OwnershipPercentagePanel, type OwnershipShareItem } from './OwnershipShareControl';
 import {
   MAX_OWNERS_PER_SIDE,
@@ -194,7 +199,7 @@ interface Props {
 
 /** ¿La consulta de identidad resolvió datos? Gate duro de avance/guardado. */
 export function isIdentityConsultationReady(
-  status: 'idle' | 'loading' | 'found' | 'not_found' | 'error' | undefined,
+  status: 'idle' | 'loading' | 'found' | 'not_found' | 'unavailable' | 'error' | undefined,
 ): boolean {
   return status === 'found';
 }
@@ -463,8 +468,32 @@ type LookupState =
     }
   // Snapshot viejo (sessionStorage): precarga que cortaba RUES. Se rehidrata, no se vuelve a escribir.
   | { status: 'found'; kind: 'preload'; result: LegalRepresentativeLookupResult }
-  | { status: 'not_found' }
+  // `prompt` (solo persona natural) permite reabrir el modal sin repetir la consulta; se pierde
+  // con el estado cuando cambia el documento.
+  | { status: 'not_found'; prompt?: ManualPrompt }
+  // Ningún proveedor del RUNT respondió.
+  | { status: 'unavailable' }
   | { status: 'error'; message: string };
+
+/** Falla del proveedor: error de red o HTTP 5xx (un 4xx es un problema de la petición). */
+function isProviderFailure(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status !== 'number' || status >= 500;
+}
+
+/** La consulta RUNT terminó sin traer a la persona: hay que poder repetirla. */
+function isRuntRetryable(status: LookupState['status']): boolean {
+  return status === 'not_found' || status === 'unavailable' || status === 'error';
+}
+
+/** Consulta RUNT sin confirmar del actor o de su representante legal. */
+type ManualPrompt = {
+  index: number;
+  target: 'actor' | 'rl';
+  documentType: ActorDocumentType;
+  documentNumber: string;
+  rol: string;
+};
 
 function directoryFromLookup(state: LookupState | undefined): LegalRepresentativeLookupResult | null {
   if (!state || state.status !== 'found') return null;
@@ -473,8 +502,8 @@ function directoryFromLookup(state: LookupState | undefined): LegalRepresentativ
   return null;
 }
 
-/** Solo estados `found` son candidatas a rehidratación al volver al paso. */
-type FoundLookupState = Extract<LookupState, { status: 'found' }>;
+/** Se rehidratan al volver al paso: la persona encontrada y el «sin datos» aún sin confirmar. */
+type RememberedLookupState = Extract<LookupState, { status: 'found' | 'not_found' }>;
 
 /**
  * Novedad 28 (AC6) — línea base del documento del RL en el momento en que empezó a divergir de la
@@ -501,7 +530,7 @@ type ActorConsultationCacheEntry = {
   rol: ActorRol;
   tipoDocumento: string;
   numeroDocumento: string;
-  state: FoundLookupState;
+  state: RememberedLookupState;
 };
 
 function actorConsultationStorageKey(instanceId: string): string {
@@ -543,7 +572,7 @@ function writeActorConsultationCache(
 function rememberActorConsultation(
   instanceId: string | null,
   actor: ProcedureActor,
-  state: FoundLookupState,
+  state: RememberedLookupState,
 ) {
   if (!instanceId || !actor.numeroDocumento.trim()) return;
   const cache = readActorConsultationCache(instanceId);
@@ -574,14 +603,42 @@ function forgetActorConsultation(instanceId: string | null, rol: ActorRol) {
   if (changed) writeActorConsultationCache(instanceId, cache);
 }
 
+/** Documentos de representante legal cuyo «sin datos» sigue pendiente de confirmar. */
+function rlSinDatosStorageKey(instanceId: string): string {
+  return `flit:rl-sin-datos:${instanceId}`;
+}
+
+function readRlSinDatos(instanceId: string | null): Set<string> {
+  if (!instanceId || typeof sessionStorage === 'undefined') return new Set();
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(rlSinDatosStorageKey(instanceId)) ?? '[]') as unknown;
+    return new Set(Array.isArray(parsed) ? (parsed as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markRlSinDatos(instanceId: string | null, clave: string, pendiente: boolean) {
+  if (!instanceId || typeof sessionStorage === 'undefined') return;
+  const claves = readRlSinDatos(instanceId);
+  if (pendiente) claves.add(clave);
+  else claves.delete(clave);
+  try {
+    sessionStorage.setItem(rlSinDatosStorageKey(instanceId), JSON.stringify([...claves]));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
 function restoreActorConsultation(
   instanceId: string | null,
   actor: ProcedureActor,
-): FoundLookupState | null {
+): RememberedLookupState | null {
   if (!instanceId || !actor.numeroDocumento.trim()) return null;
   const key = consultationEntryKey(actor.rol, actor.tipoDocumento, actor.numeroDocumento);
   const entry = readActorConsultationCache(instanceId)[key];
-  return entry?.state?.status === 'found' ? entry.state : null;
+  const state = entry?.state;
+  return state?.status === 'found' || (state?.status === 'not_found' && state.prompt) ? state : null;
 }
 
 /**
@@ -1645,6 +1702,15 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     // automática se disparó sola al abrir el paso. Marcar esta vía obligaría a guardar un paso que
     // el gestor solo abrió para mirar — y con un actor persistido incompleto lo dejaría atrapado.
     if (!opts?.preserveConsultation) markDirty();
+    // Otro documento es otra persona: su nombre y sus datos de contacto no son los de la anterior. Solo si la
+    // anterior ya estaba consultada o guardada, para no borrar lo escrito antes de consultar.
+    const cambiaPersona =
+      !opts?.preserveConsultation &&
+      !!prevActor &&
+      ((patch.numeroDocumento !== undefined &&
+        sanitizeDocNumber(patch.numeroDocumento, prevActor.tipoDocumento) !== prevActor.numeroDocumento) ||
+        (patch.tipoDocumento !== undefined && patch.tipoDocumento !== prevActor.tipoDocumento)) &&
+      consultaLista(index);
     // Otro NIT es otra sociedad: su representante legal ya no es el que estaba capturado. Si RUES no
     // trae uno del directorio para el NIT nuevo, el anterior se quedaba y podía eximir de la Cámara
     // de Comercio a una empresa que no representa. Solo cambios del gestor: el autopoblado de una
@@ -1661,6 +1727,28 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         if (i !== index) return a;
         const next = { ...a, ...patch };
         if (cambiaSociedad) delete next.representanteLegal;
+        if (cambiaPersona) Object.assign(next, { nombreCompleto: '', email: '', telefono: '', ciudad: '', direccion: '' });
+        // Volvió al documento guardado (p. ej. corrigió un tecleo): vuelven sus datos.
+        const guardado = (state.actors ?? []).find(
+          (p) => p.rol === next.rol && (p.ordinal ?? 1) === (next.ordinal ?? 1),
+        );
+        if (
+          !opts?.preserveConsultation &&
+          (patch.numeroDocumento !== undefined || patch.tipoDocumento !== undefined) &&
+          guardado?.nombreCompleto?.trim() &&
+          samePersonDocument(
+            guardado.tipoDocumento || 'CC',
+            guardado.numeroDocumento ?? '',
+            next.tipoDocumento || 'CC',
+            next.numeroDocumento,
+          )
+        ) {
+          next.nombreCompleto ||= guardado.nombreCompleto;
+          next.email ||= guardado.email ?? '';
+          next.telefono ||= guardado.telefono ?? '';
+          next.ciudad ||= guardado.ciudad ?? '';
+          next.direccion ||= guardado.direccion ?? '';
+        }
         // Saneo de caracteres por tipo de campo (Ajuste 3): número de documento según
         // el tipo (pasaporte alfanumérico, resto solo dígitos) y nombre sin caracteres
         // especiales. Se re-sanea el documento al cambiar de tipo (p.ej. PAS→CC).
@@ -1678,6 +1766,14 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         return next;
       }),
     );
+    // Lo que se editó a mano era de la persona anterior: la precarga de la nueva puede llenarlo.
+    if (cambiaPersona) {
+      setTouchedContact((prev) => {
+        const next = { ...prev };
+        delete next[index];
+        return next;
+      });
+    }
     // Cambio MANUAL de identidad invalida la consulta. El autopoblado post-RUNT/RUES
     // usa preserveConsultation para no disparar un segundo lookup ni perder el `found`.
     if (cambiaSociedad) {
@@ -1924,6 +2020,79 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     commitDirectoryRep(index, { rep, index: repIdx }, directory.company);
   };
 
+  // Modal de confirmación manual (null = cerrado): el RUNT respondió sin datos de la persona.
+  const [manualPrompt, setManualPrompt] = useState<ManualPrompt | null>(null);
+
+  /** Persona natural resuelta (RUNT o confirmada a mano): autopopula y deja la consulta lista. */
+  const applyActorRuntFound = (
+    index: number,
+    actor: ProcedureActor,
+    result: RuntPersonLookupResult,
+  ) => {
+    if (!instanceId) return;
+    // Lo confirmado a mano (o el nombre que faltaba en lo guardado) hay que persistirlo: sin marcar
+    // pendiente, «Continuar» avanzaría sin guardarlo.
+    if (result.mode === 'manual' || parteGuardadaSinNombre(index)) markDirty();
+    const resolvedTipo = (result.documentType as ActorDocumentType) || actor.tipoDocumento;
+    const resolvedNumero = result.documentNumber || actor.numeroDocumento;
+    const nombreCompleto = result.fullName ?? actor.nombreCompleto;
+    updateActor(
+      index,
+      { nombreCompleto, tipoDocumento: resolvedTipo, numeroDocumento: resolvedNumero },
+      { preserveConsultation: true },
+    );
+    const found = { status: 'found' as const, kind: 'runt' as const, result };
+    setRuntFor(index, found);
+    rememberActorConsultation(
+      instanceId,
+      { ...actor, tipoDocumento: resolvedTipo, numeroDocumento: resolvedNumero, nombreCompleto },
+      found,
+    );
+    // HU #10956 (AC2) — identidad resuelta: precarga el contacto conocido.
+    void runContactLookup(index, resolvedTipo, resolvedNumero);
+  };
+
+  const applyRlRuntFound = (
+    index: number,
+    documentType: ActorDocumentType,
+    documentNumber: string,
+    result: RuntPersonLookupResult,
+    // Al confirmar a mano es la misma persona: su correo y teléfono pueden estar ya escritos.
+    conservarContacto = false,
+  ) => {
+    updateRepLegal(index, {
+      nombreCompleto: result.fullName ?? '',
+      tipoDocumento: (result.documentType as ActorDocumentType) || documentType,
+      numeroDocumento: result.documentNumber || documentNumber,
+      ...(conservarContacto ? {} : { email: '', telefono: '', mecanismoFirma: undefined }),
+    });
+    setRlRuntFor(index, { status: 'found', kind: 'runt', result });
+  };
+
+  const confirmManualPerson = async (
+    prompt: ManualPrompt,
+    nombres: string,
+    apellidos: string,
+  ) => {
+    if (!instanceId) return;
+    const response = await tramitesClient.confirmRuntPersonManually(instanceId, {
+      documentType: prompt.documentType,
+      documentNumber: prompt.documentNumber,
+      nombres,
+      apellidos,
+    });
+    const result = { ...response, fullName: response.fullName ?? `${nombres} ${apellidos}` };
+    if (prompt.target === 'rl') {
+      markDirty();
+      applyRlRuntFound(prompt.index, prompt.documentType, prompt.documentNumber, result, true);
+    } else {
+      const actor = actorsRef.current[prompt.index];
+      if (actor) applyActorRuntFound(prompt.index, actor, result);
+    }
+    if (prompt.target === 'rl') markRlSinDatos(instanceId, `${prompt.documentType}:${prompt.documentNumber}`, false);
+    setManualPrompt(null);
+  };
+
   // Consulta de identidad por documento. Bifurca por tipo de persona: jurídica → RUES (por NIT),
   // natural → RUNT (conductor). Si encuentra, autopopula el actor. Sin resultado exitoso no se
   // permite guardar ni avanzar (gate de Continuar en el wizard).
@@ -2019,39 +2188,32 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         documentType: actor.tipoDocumento,
         documentNumber,
       });
-      if (result.found) {
-        const resolvedTipo = (result.documentType as ActorDocumentType) || actor.tipoDocumento;
-        const resolvedNumero = result.documentNumber || actor.numeroDocumento;
-        updateActor(
-          index,
-          {
-            nombreCompleto: result.fullName ?? actor.nombreCompleto,
-            tipoDocumento: resolvedTipo,
-            numeroDocumento: resolvedNumero,
-          },
-          { preserveConsultation: true },
-        );
-        setRuntFor(index, { status: 'found', kind: 'runt', result });
-        rememberActorConsultation(
-          instanceId,
-          {
-            ...actor,
-            tipoDocumento: resolvedTipo,
-            numeroDocumento: resolvedNumero,
-            nombreCompleto: result.fullName ?? actor.nombreCompleto,
-          },
-          { status: 'found', kind: 'runt', result },
-        );
-        // HU #10956 (AC2) — identidad resuelta en RUNT: precarga el contacto conocido.
-        void runContactLookup(index, resolvedTipo, resolvedNumero);
+      if (result.providerUnavailable) {
+        setRuntFor(index, { status: 'unavailable' });
+      } else if (result.found) {
+        applyActorRuntFound(index, actor, result);
       } else {
-        setRuntFor(index, { status: 'not_found' });
+        const prompt: ManualPrompt = {
+          index,
+          target: 'actor',
+          documentType: actor.tipoDocumento,
+          documentNumber,
+          rol: rotuloDelActor(actor.rol).toLowerCase(),
+        };
+        setRuntFor(index, { status: 'not_found', prompt });
+        rememberActorConsultation(instanceId, actor, { status: 'not_found', prompt });
+        setManualPrompt(prompt);
       }
     } catch (err) {
-      setRuntFor(index, {
-        status: 'error',
-        message: err instanceof Error ? err.message : 'Error consultando identidad',
-      });
+      setRuntFor(
+        index,
+        !isJuridical(actor) && isProviderFailure(err)
+          ? { status: 'unavailable' }
+          : {
+              status: 'error',
+              message: err instanceof Error ? err.message : 'Error consultando identidad',
+            },
+      );
     }
   };
 
@@ -2092,24 +2254,30 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         documentType,
         documentNumber,
       });
-      if (result.found) {
-        updateRepLegal(index, {
-          nombreCompleto: result.fullName ?? '',
-          tipoDocumento: (result.documentType as ActorDocumentType) || documentType,
-          numeroDocumento: result.documentNumber || documentNumber,
-          email: '',
-          telefono: '',
-          mecanismoFirma: undefined,
-        });
-        setRlRuntFor(index, { status: 'found', kind: 'runt', result });
+      if (result.providerUnavailable) {
+        setRlRuntFor(index, { status: 'unavailable' });
+      } else if (result.found) {
+        markRlSinDatos(instanceId, `${documentType}:${documentNumber}`, false);
+        applyRlRuntFound(index, documentType, documentNumber, result);
       } else {
-        setRlRuntFor(index, { status: 'not_found' });
+        const prompt: ManualPrompt = {
+          index,
+          target: 'rl',
+          documentType,
+          documentNumber,
+          rol: 'representante legal',
+        };
+        setRlRuntFor(index, { status: 'not_found', prompt });
+        markRlSinDatos(instanceId, `${documentType}:${documentNumber}`, true);
+        setManualPrompt(prompt);
       }
     } catch (err) {
-      setRlRuntFor(index, {
-        status: 'error',
-        message: err instanceof Error ? err.message : 'Error consultando RUNT',
-      });
+      setRlRuntFor(
+        index,
+        isProviderFailure(err)
+          ? { status: 'unavailable' }
+          : { status: 'error', message: err instanceof Error ? err.message : 'Error consultando RUNT' },
+      );
     }
   };
 
@@ -2157,6 +2325,29 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     conVelo(executeRlLookup(index));
   };
 
+  // El «sin datos» del representante también se conserva al volver: queda el aviso, sin abrir el modal.
+  useEffect(() => {
+    const pendientes = readRlSinDatos(instanceId);
+    if (pendientes.size === 0) return;
+    setRlRunt((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      actors.forEach((actor, index) => {
+        const rl = actor.representanteLegal;
+        const documentNumber = rl?.numeroDocumento?.trim();
+        if (!documentNumber || (next[index] && next[index].status !== 'idle')) return;
+        const documentType = rl?.tipoDocumento ?? 'CC';
+        if (!pendientes.has(`${documentType}:${documentNumber}`)) return;
+        next[index] = {
+          status: 'not_found',
+          prompt: { index, target: 'rl', documentType, documentNumber, rol: 'representante legal' },
+        };
+        changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [instanceId, actors]);
+
   // Rehidrata consultas de identidad ya hechas en este trámite (Continuar → Anterior) sin
   // volver a llamar RUNT/RUES. El snapshot vive en sessionStorage por instancia.
   useEffect(() => {
@@ -2186,22 +2377,41 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
    * volvía al paso o reabría el borrador en otra pestaña (donde la consulta de la sesión no existe).
    * Cambiar el tipo o el número del documento sí vuelve a exigirla.
    */
-  const parteGuardadaSinCambios = (index: number): boolean => {
+  /** Parte guardada con el mismo tipo y número de documento que tiene ahora en pantalla. */
+  const parteGuardada = (index: number): ProcedureActor | null => {
     const actual = actors[index];
-    if (!actual?.numeroDocumento?.trim()) return false;
+    if (!actual?.numeroDocumento?.trim()) return null;
     const guardado = (state.actors ?? []).find(
       (p) => p.rol === actual.rol && (p.ordinal ?? 1) === (actual.ordinal ?? 1),
     );
-    return (
-      !!guardado?.numeroDocumento?.trim() &&
+    return !!guardado?.numeroDocumento?.trim() &&
       samePersonDocument(
         guardado.tipoDocumento || 'CC',
         guardado.numeroDocumento,
         actual.tipoDocumento || 'CC',
         actual.numeroDocumento,
       )
-    );
+      ? guardado
+      : null;
   };
+
+  /**
+   * Persona natural guardada sin nombre (p. ej. creada tras un «sin datos» o por carga masiva):
+   * nunca quedó consultada. Se mira lo GUARDADO, no lo digitado en pantalla.
+   */
+  const parteGuardadaSinNombre = (index: number): boolean => {
+    const guardado = parteGuardada(index);
+    return !!guardado && !isJuridical(guardado) && !guardado.nombreCompleto?.trim();
+  };
+
+  const parteGuardadaSinCambios = (index: number): boolean =>
+    !!parteGuardada(index) && !parteGuardadaSinNombre(index);
+
+  /** ¿Hay que ofrecer «Consultar RUNT» donde normalmente no aparece? */
+  const necesitaBotonRunt = (index: number, status: LookupState['status']): boolean =>
+    !isJuridical(actors[index]) &&
+    status !== 'found' &&
+    (isRuntRetryable(status) || parteGuardadaSinNombre(index));
 
   // ── Paso del propietario: dispara la consulta en cuanto el documento está disponible (sembrado desde
   // el paso 1 o rehidratado del backend), sin clic manual. La razón social jurídica sale de RUES;
@@ -2428,6 +2638,16 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     await submitActors();
   };
 
+  const manualConfirmationModal = manualPrompt && (
+    <RuntManualConfirmationModal
+      key={`${manualPrompt.target}-${manualPrompt.index}-${manualPrompt.documentNumber}`}
+      rol={manualPrompt.rol}
+      documento={`${manualPrompt.documentType} ${manualPrompt.documentNumber}`}
+      onClose={() => setManualPrompt(null)}
+      onConfirm={(nombres, apellidos) => confirmManualPerson(manualPrompt, nombres, apellidos)}
+    />
+  );
+
   const errorBanner = state.error && (
     <div
       className="rounded-xl p-3 text-xs border mb-3 flex items-center justify-between gap-3"
@@ -2523,6 +2743,41 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
   // documentado — a diferencia de `ConsultationResult.fromCache/queriedAt` del flujo de vehículo).
   const originBadge = (mode: string, source: string) =>
     mode === 'cache' && <StatusBadge label={`Dato reutilizado · ${source}`} tone="info" />;
+
+  // Paz y salvo o multas de una persona consultada en el RUNT o confirmada a mano.
+  const finesCard = (r: RuntPersonLookupResult) => {
+    // Sin respuesta del SIMIT nunca se afirma paz y salvo.
+    if (r.finesUnavailable) {
+      return (
+        <InlineAlert tone="warning">No fue posible consultar las multas en SIMIT</InlineAlert>
+      );
+    }
+    if (r.hasPendingFines === undefined) return null;
+    const tone = r.hasPendingFines ? 'danger' : 'success';
+    return (
+      <div
+        className="rounded-xl border p-4 text-xs"
+        style={{
+          borderColor: `var(--badge-${tone}-border)`,
+          background: `var(--badge-${tone}-bg)`,
+          color: `var(--badge-${tone}-fg)`,
+        }}
+        role="status"
+      >
+        <span className="flex items-start gap-2">
+          <span aria-hidden="true" className="inline-flex shrink-0">{r.hasPendingFines ? <IconoAviso tipo="alerta" className="h-4 w-4" /> : <IconoAviso tipo="ok" className="h-4 w-4" />}</span>
+          <span className="min-w-0 break-words font-semibold">
+            {r.hasPendingFines
+              ? 'ALERTA: Comparendos / Multas Pendientes'
+              : `Sin multas ni comparendos pendientes${r.nroPazYSalvo ? ` · Paz y Salvo ${r.nroPazYSalvo}` : ''}`}
+          </span>
+        </span>
+        {r.hasPendingFines && r.fines && r.fines.length > 0 && (
+          <FineDetailList details={r.fines} />
+        )}
+      </div>
+    );
+  };
 
   // ── Bloque de resultado de la consulta (RUNT o RUES, compartido entre layouts) ─────────────
   const runtResult = (index: number) => {
@@ -2779,6 +3034,47 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         </div>
       );
     }
+    if (runtState.status === 'found' && runtState.kind === 'runt' && runtState.result.mode === 'manual') {
+      const r = runtState.result;
+      const campos = [
+        { id: 'nombres', label: 'Nombres', value: [r.firstName, r.secondName].filter(Boolean).join(' ') || r.fullName || '—' },
+        { id: 'apellidos', label: 'Apellidos', value: r.lastName ?? '—' },
+        { id: 'documento', label: 'Documento', value: r.documentNumber || '—' },
+      ];
+      // Sin estado ni licencias: el RUNT no entregó nada. Las multas salen del SIMIT.
+      return (
+        <div className="space-y-3">
+        <div
+          className="space-y-3 rounded-xl border p-4"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-sunken)' }}
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-[13px] font-bold" style={{ color: 'var(--foreground)' }}>
+            Datos confirmados manualmente
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {campos.map((c) => (
+              <div key={c.id}>
+                <label htmlFor={`runt-${c.id}-${index}`} className={`${WIZARD_LABEL} mb-1.5`}>
+                  {c.label}
+                </label>
+                <input
+                  id={`runt-${c.id}-${index}`}
+                  type="text"
+                  readOnly
+                  value={c.value}
+                  className={INPUT_BASE}
+                  style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+        {finesCard(r)}
+        </div>
+      );
+    }
     if (runtState.status === 'found' && runtState.kind === 'runt') {
       const r = runtState.result;
       const hasLicenses = r.hasActiveLicense ?? (r.licenseStatus != null);
@@ -2894,41 +3190,21 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             </div>
           </div>
 
-          {r.hasPendingFines !== undefined && (
-            <div
-              className="rounded-xl border p-4 text-xs"
-              style={
-                r.hasPendingFines
-                  ? {
-                      borderColor: PROTO.err.borderColor,
-                      background: PROTO.err.background,
-                      color: PROTO.err.color,
-                    }
-                  : {
-                      borderColor: PROTO.ok.borderColor,
-                      background: PROTO.ok.background,
-                      color: PROTO.ok.color,
-                    }
-              }
-              role="status"
-            >
-              <span className="flex items-center gap-2">
-                <span aria-hidden="true" className="inline-flex">{r.hasPendingFines ? <IconoAviso tipo="alerta" className="h-4 w-4" /> : <IconoAviso tipo="ok" className="h-4 w-4" />}</span>
-                <span className="font-semibold">
-                  {r.hasPendingFines
-                    ? 'ALERTA: Comparendos / Multas Pendientes'
-                    : `Sin multas ni comparendos pendientes${r.nroPazYSalvo ? ` · Paz y Salvo ${r.nroPazYSalvo}` : ''}`}
-                </span>
-              </span>
-              {r.hasPendingFines && r.fines && r.fines.length > 0 && (
-                <FineDetailList details={r.fines} />
-              )}
-            </div>
-          )}
+          {finesCard(r)}
         </div>
       );
     }
-    if (runtState.status === 'not_found') {
+    if (runtState.status === 'unavailable') {
+      return (
+        <RuntUnavailableAlert />
+      );
+    }
+    if (runtState.status === 'not_found' && runtState.prompt) {
+      const { prompt } = runtState;
+      // `index` se toma del actual: quitar una parte desplaza los índices.
+      return <RuntNoDataAlert rol={prompt.rol} onConfirm={() => setManualPrompt({ ...prompt, index })} />;
+    }
+    if (runtState.status === 'not_found' || runtState.status === 'error') {
       return (
         <div
           className="rounded-xl p-3 text-xs border"
@@ -2936,21 +3212,11 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           role="alert"
           aria-live="polite"
         >
-          No se encontró en {channel}. Corrige el documento e intenta de nuevo; sin datos de{' '}
-          {channel} no puedes continuar.
-        </div>
-      );
-    }
-    if (runtState.status === 'error') {
-      return (
-        <div
-          className="rounded-xl p-3 text-xs border"
-          style={{ borderColor: 'var(--badge-danger-border)', background: 'var(--badge-danger-bg)', color: 'var(--badge-danger-fg)' }}
-          role="alert"
-          aria-live="polite"
-        >
-          No se pudo consultar {channel} ({runtState.message}). Reintenta la consulta; sin datos de{' '}
-          {channel} no puedes continuar.
+          {runtState.status === 'not_found'
+            ? `No se encontró en ${channel}. Corrige el documento e intenta de nuevo; sin datos de ${channel} no puedes continuar.`
+            : channel === 'RUES'
+              ? `No se pudo consultar RUES (${runtState.message}). Reintenta la consulta; sin datos de RUES no puedes continuar.`
+              : `No se pudo consultar RUNT (${runtState.message}). Revisa el documento y consulta de nuevo.`}
         </div>
       );
     }
@@ -3005,6 +3271,8 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         updateRepLegal(index, patch);
         return;
       }
+      // Otro documento: lo consultado o confirmado del anterior ya no aplica.
+      setRlRuntFor(index, { status: 'idle' });
 
       if (!baseline) {
         if (!rawPreloadedLive) {
@@ -3033,11 +3301,6 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         nextTipo === baseline.tipoDocumento &&
         (nextNumero ?? '').trim() === (baseline.numeroDocumento ?? '').trim();
 
-      // Novedad 28 (AC6 + defecto de `rlRunt` obsoleto) — con línea base viva, CUALQUIER cambio de
-      // documento invalida la consulta del RL (no solo el primero): si no, un "found" que
-      // corresponde a un número que ya no es el vigente se cuela en el gate, o queda colgado el
-      // mensaje "Representante encontrado en RUNT" tras revertir.
-      setRlRuntFor(index, { status: 'idle' });
       if (staysAtBaseline) {
         setDirectoryAbandoned((prev) => ({ ...prev, [index]: false }));
       }
@@ -3070,7 +3333,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           subtitle={
             isPreloaded
               ? undefined
-              : 'Persona natural que representa a la empresa. Puedes consultarla en el RUNT o registrarla manualmente.'
+              : 'Persona natural que representa a la empresa. Consúltala en el RUNT.'
           }
         />
         {/* Rejilla en el lenguaje de MatriculaInicial.tsx (Step2 → bloque de representante legal):
@@ -3120,6 +3383,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           {!readOnly && !isPreloaded && (
             <button
               type="button"
+             
               onClick={() => void startRlLookup(index)}
               disabled={rlState.status === 'loading' || !(rl.numeroDocumento ?? '').trim() || !instanceId}
               className="h-[42px] shrink-0 rounded-xl bg-flit-brand px-3 text-xs font-semibold text-white disabled:opacity-50"
@@ -3147,22 +3411,36 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           <div className="hidden lg:block" aria-hidden="true" />
           {(rlState.status === 'found' ||
             rlState.status === 'not_found' ||
+            (rlState.status === 'unavailable') ||
             rlState.status === 'error') && (
             <div className="lg:col-span-4">
               {rlState.status === 'found' && (
-                <p className="text-xs" style={{ color: INLINE_ALERT_TONES.info.color }}>
-                  Representante encontrado en RUNT.
-                </p>
+                rlState.kind === 'runt' && rlState.result.mode === 'manual' ? (
+                  <div className="space-y-2">
+                    <p className="text-xs" style={{ color: INLINE_ALERT_TONES.info.color }}>
+                      Datos del representante confirmados manualmente.
+                    </p>
+                    {finesCard(rlState.result)}
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: INLINE_ALERT_TONES.info.color }}>
+                    Representante encontrado en RUNT.
+                  </p>
+                )
               )}
-              {rlState.status === 'not_found' && (
-                <p className="text-xs opacity-70">
-                  No se encontró en RUNT — completa los datos manualmente.
-                </p>
+              {rlState.status === 'not_found' && rlState.prompt && (
+                <RuntNoDataAlert
+                  rol={rlState.prompt.rol}
+                  onConfirm={() => setManualPrompt({ ...rlState.prompt!, index })}
+                />
               )}
               {rlState.status === 'error' && (
-                <p className="text-xs" style={{ color: 'var(--destructive)' }}>
-                  No se pudo consultar RUNT. Puedes registrarlo manualmente.
+                <p className="text-xs" role="alert" style={{ color: 'var(--destructive)' }}>
+                  No se pudo consultar RUNT. Revisa el documento y consulta de nuevo.
                 </p>
+              )}
+              {rlState.status === 'unavailable' && (
+                <RuntUnavailableAlert />
               )}
             </div>
           )}
@@ -3504,7 +3782,8 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     </p>
                   )}
                 </div>
-                {!readOnly && !autoConsultRunt && (
+                {/* Con consulta automática el botón solo aparece si hay que repetirla. */}
+                {!readOnly && (!autoConsultRunt || necesitaBotonRunt(activeIndex, runtState.status)) && (
                   <button
                     type="button"
                     onClick={() => conVelo(handleIdentityLookup(activeIndex))}
@@ -3615,11 +3894,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                 readOnly={nombreBloqueado}
                 aria-invalid={!!errors.nombreCompleto}
                 aria-describedby={
-                  errors.nombreCompleto
-                    ? 'comprador-nombre-err'
-                    : (runtState.status === 'error' || runtState.status === 'not_found')
-                      ? 'comprador-nombre-hint'
-                      : undefined
+                  errors.nombreCompleto ? 'comprador-nombre-err' : undefined
                 }
                 className={`${INPUT_BASE}${nombreBloqueado ? ' opacity-80' : ''}`}
                 style={nombreBloqueado ? { background: 'var(--surface-sunken)' } : undefined}
@@ -3628,12 +3903,6 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                 <InlineAlert id="comprador-nombre-err" tone="warning" compact className="mt-1">
                   {errors.nombreCompleto}
                 </InlineAlert>
-              )}
-              {(runtState.status === 'error' || runtState.status === 'not_found') &&
-                !isJuridical(actor) && (
-                <p id="comprador-nombre-hint" className="text-xs mt-1 opacity-70">
-                  Consulta sin resultado — puedes ingresar el nombre manualmente.
-                </p>
               )}
             </div>
             <div>
@@ -3645,7 +3914,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                 type="text"
                 value={actor.numeroDocumento}
                 readOnly
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono opacity-80"
+                className={INPUT_BASE}
                 style={{ background: 'var(--surface-sunken)' }}
               />
             </div>
@@ -3814,6 +4083,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         {footer}
        </fieldset>
       </form>
+      {manualConfirmationModal}
       {emailChangeConfirm && (
         <EmailReenvioConfirmModal
           changes={emailChangeConfirm}
@@ -3914,11 +4184,13 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           const vendedorSincronizado = actor.rol === 'vendedor' && rolDelPropietario !== 'vendedor';
           // Píldora de estado de la cabecera (Vendedor sin autoConsultRunt) — tintada, no sólida.
           const statusPill: { text: string; tone: StatusTone } =
-            runtState.status === 'found'
+            runtState.status === 'found' && runtState.kind === 'runt' && runtState.result.mode === 'manual'
+              ? { text: 'Confirmado manualmente', tone: 'info' }
+              : runtState.status === 'found'
               ? { text: 'Verificado', tone: 'success' }
               : runtState.status === 'loading'
                 ? { text: 'Consultando…', tone: 'info' }
-                : runtState.status === 'not_found' || runtState.status === 'error'
+                : isRuntRetryable(runtState.status)
                   ? { text: 'No verificado', tone: 'danger' }
                   : { text: 'Pendiente', tone: 'neutral' };
           // Múltiple Propietario (ADR-0053) — pestañas de este lado + posición ordinal de la
@@ -4046,6 +4318,19 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         />
                       </div>
                     </div>
+                    {!readOnly && necesitaBotonRunt(index, runtState.status) && (
+                      <button
+                        type="button"
+                        onClick={() => conVelo(handleIdentityLookup(index))}
+                        disabled={runtState.status === 'loading' || !instanceId}
+                        className="rounded-xl px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                        style={{ backgroundColor: WIZARD_BTN_SOLID }}
+                      >
+                        <Icono nombre="varita" className="mr-1.5 inline-block h-3.5 w-3.5 align-[-2px]" />
+                        {runtState.status === 'loading' ? 'Consultando…' : 'Consultar RUNT'}
+                      </button>
+                    )}
+                    {!isJuridical(actor) && runt[index] && runtState.status !== 'idle' && runtResult(index)}
                   </div>
                 )}
 
@@ -4181,7 +4466,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         .
                       </p>
                     )}
-                    {!readOnly && !docLocked && (
+                    {!readOnly && (!docLocked || necesitaBotonRunt(index, runtState.status)) && (
                       <button
                         type="button"
                         onClick={() => conVelo(handleIdentityLookup(index))}
@@ -4227,11 +4512,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     readOnly={razonLocked || isNameLockedByRunt(index, actor)}
                     aria-invalid={!!errors.nombreCompleto}
                     aria-describedby={
-                      errors.nombreCompleto
-                        ? `${prefix}-nombre-err`
-                        : (runtState.status === 'error' || runtState.status === 'not_found')
-                          ? `${prefix}-nombre-hint`
-                          : undefined
+                      errors.nombreCompleto ? `${prefix}-nombre-err` : undefined
                     }
                     className={`${INPUT_BASE}${razonLocked || isNameLockedByRunt(index, actor) ? ' opacity-80' : ''}`}
                     style={razonLocked || isNameLockedByRunt(index, actor) ? { background: 'var(--surface-sunken)' } : undefined}
@@ -4240,11 +4521,6 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <InlineAlert id={`${prefix}-nombre-err`} tone="warning" compact className="mt-1">
                       {errors.nombreCompleto}
                     </InlineAlert>
-                  )}
-                  {(runtState.status === 'error' || runtState.status === 'not_found') && !isJuridical(actor) && (
-                    <p id={`${prefix}-nombre-hint`} className="text-xs mt-1 opacity-70">
-                      Consulta sin resultado — puedes ingresar el nombre manualmente.
-                    </p>
                   )}
                 </div>
                 )}
@@ -4440,6 +4716,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
       {footer}
      </fieldset>
     </form>
+    {manualConfirmationModal}
     {emailChangeConfirm && (
       <EmailReenvioConfirmModal
         changes={emailChangeConfirm}

@@ -17,6 +17,12 @@ public static class ResultadoConsultaMapper
 {
     private const string FormatoFecha = "yyyy-MM-dd";
 
+    /// <summary>
+    /// Campo reservado con el que viaja <see cref="ConsultationResult.Simulado"/> sin cambiar el contrato proto.
+    /// <see cref="FromProto(ResultadoConsulta)"/> lo retira: nunca llega a los campos del trámite.
+    /// </summary>
+    internal const string CampoSimulado = "_consulta_simulada";
+
     // ── Módulo → proto (core-consultas) ─────────────────────────────────────────────────────────────────────────────
 
     public static ResultadoConsulta ToProto(ConsultationResult r, bool incluirCruda)
@@ -42,6 +48,9 @@ public static class ResultadoConsultaMapper
                 campo.ValorJson = field.ValueJson;
             resultado.Campos.Add(campo);
         }
+
+        if (r.Simulado)
+            resultado.Campos.Add(new Campo { Clave = CampoSimulado, ValorTexto = "true" });
 
         if (r.Certifications is { } bundle)
             resultado.Certificaciones = ToProto(bundle);
@@ -255,14 +264,15 @@ public static class ResultadoConsultaMapper
                 _ => string.Empty,
             },
             [.. r.Chequeos.Select(FromProto)],
-            [.. r.Campos.Select(c => new HydratedField(c.Clave, c.HasValorTexto ? c.ValorTexto : null, c.HasValorJson ? c.ValorJson : null))],
+            [.. r.Campos.Where(c => c.Clave != CampoSimulado).Select(c => new HydratedField(c.Clave, c.HasValorTexto ? c.ValorTexto : null, c.HasValorJson ? c.ValorJson : null))],
             r.DesdeCache,
             r.ConsultadoEn?.ToDateTimeOffset(),
             r.Certificaciones is { } cert ? FromProto(cert) : null,
             r.RespuestaCruda is { } raw
                 ? new RawProviderPayload(raw.Proveedor, raw.TipoSujeto, raw.HasClaveSujeto ? raw.ClaveSujeto : null, raw.Json,
                     r.ConsultadoEn?.ToDateTimeOffset() ?? DateTimeOffset.UtcNow)
-                : null);
+                : null,
+            Simulado: r.Campos.Any(c => c.Clave == CampoSimulado));
     }
 
     private static ConsultationCheck FromProto(Chequeo c) => new(
