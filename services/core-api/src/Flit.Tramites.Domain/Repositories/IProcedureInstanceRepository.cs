@@ -783,6 +783,18 @@ public interface IProcedureInstanceRepository
     Task SaveChangesAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Bug #15233 — escribe la columna del organismo de un BORRADOR en un guardado aparte, posterior al de los
+    /// field_values: sus triggers suben <c>row_version</c> y la instancia hay que releerla antes de escribirla.
+    /// Si al releer ya no es borrador, no escribe.
+    /// </summary>
+    Task GuardarOrganismoDeBorradorAsync(
+        ProcedureInstance instance, Guid? transitOfficeId, CancellationToken ct = default)
+    {
+        instance.TransitOfficeId = transitOfficeId;
+        return SaveChangesAsync(ct);
+    }
+
+    /// <summary>
     /// Olvida TODO lo rastreado por el contexto (HU #11029). Necesario cuando un flujo encadena varios
     /// handlers que guardan sobre la misma instancia: los adjuntos borrados por el handler anterior
     /// quedan como referencias muertas en las colecciones de navegación ya cargadas, y volver a

@@ -2,6 +2,7 @@ using Flit.Tramites.Application.Tracking;
 using Flit.Tramites.Domain.Documents;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.ExternalSync;
+using Flit.Tramites.Domain.Integration;
 using Flit.Tramites.Domain.Enums;
 using Flit.Tramites.Domain.Repositories;
 using Flit.Tramites.Domain.Tracking;
@@ -32,9 +33,15 @@ public sealed record PatchFieldValuesRequest(IReadOnlyList<FieldValueInput> Item
 /// </param>
 public sealed class PatchFieldValuesHandler(
     IProcedureInstanceRepository repo,
-    TramiteValidationPolicy? validationPolicy = null)
+    TramiteValidationPolicy? validationPolicy = null,
+    ITransitOfficeGrantGate? transitOfficeGrantGate = null,
+    IOtOperabilityGate? otOperabilityGate = null,
+    ITransitOfficeResolver? transitOfficeResolver = null)
 {
     private readonly TramiteValidationPolicy _validationPolicy = validationPolicy ?? TramiteValidationPolicy.BlockAll;
+    private readonly ITransitOfficeGrantGate _grantGate = transitOfficeGrantGate ?? NullTransitOfficeGrantGate.Instance;
+    private readonly IOtOperabilityGate _operabilityGate = otOperabilityGate ?? NullOtOperabilityGate.Instance;
+    private readonly ITransitOfficeResolver _officeResolver = transitOfficeResolver ?? NullTransitOfficeResolver.Instance;
 
     /// <param name="actorUserId">
     /// Usuario que realiza el cambio (claim <c>sub</c>). <c>null</c> cuando no hay sesión de usuario
@@ -158,18 +165,20 @@ public sealed class PatchFieldValuesHandler(
             ? VehiculoQueCambia(instance, request.Items)
             : null;
 
+        var items = await ConOrganismoDelCatalogoAsync(instance, request.Items, ct);
+
         var now = DateTimeOffset.UtcNow;
 
         // HU #14172 — lista de cambios para la bitácora (solo cuando no es siembra de sistema).
         var fieldChanges = semillaDeSistema
             ? null
-            : new List<ProcedureFieldChange>(request.Items.Count);
+            : new List<ProcedureFieldChange>(items.Count);
 
         // Placa de rango ICT: el guard ya garantizó que lo que llega de plate/plate_assignment_type es el MISMO
         // valor; no se reescribe (evita guardar «  rng101 » sin normalizar y tocar la fila con origen «ict»).
         var placaFija = !semillaDeSistema && PlacaDeRangoIct(instance) is not null;
 
-        foreach (var item in request.Items)
+        foreach (var item in items)
         {
             if (placaFija
                 && !string.Equals(item.Source, "ict", StringComparison.Ordinal)
@@ -248,7 +257,54 @@ public sealed class PatchFieldValuesHandler(
         else if (await repo.SaveChangesIfVehicleFreeAsync(tenantId, llaveNueva, id, ct) is { } existente)
             return (null, TramiteActivoDuplicado.Error(existente));
 
+        // Bug #15233 — la columna sigue al organismo mientras sea borrador.
+        if (items.Any(i => string.Equals(i.FieldKey, TransitOfficeFieldKeys.Id, StringComparison.OrdinalIgnoreCase)))
+            await OrganismoDeBorrador.SincronizarAsync(repo, _grantGate, _operabilityGate, instance, ct);
+
         return (GetProcedureInstanceHandler.ToDetail(instance), null);
+    }
+
+    /// <summary>
+    /// Bug #15233 — en borrador, cuando llega <c>transit_office_id</c>, código, nombre y ciudad salen del catálogo
+    /// (no del cliente), para que no queden los del organismo anterior. Un organismo que no está en el catálogo
+    /// deja el patch tal cual.
+    /// </summary>
+    private async Task<IReadOnlyList<FieldValueInput>> ConOrganismoDelCatalogoAsync(
+        ProcedureInstance instance,
+        IReadOnlyList<FieldValueInput> items,
+        CancellationToken ct)
+    {
+        if (!string.Equals(instance.Status, TramiteEstado.Borrador, StringComparison.Ordinal))
+            return items;
+
+        var elegido = items.LastOrDefault(i =>
+            string.Equals(i.FieldKey, TransitOfficeFieldKeys.Id, StringComparison.OrdinalIgnoreCase));
+        if (elegido is null || !Guid.TryParse(elegido.ValueText, out var id))
+            return items;
+
+        var office = await _officeResolver.FindInCatalogByIdAsync(id, ct);
+        if (office is null)
+            return items;
+
+        (string Key, string? Value)[] derivados =
+        [
+            (TransitOfficeFieldKeys.Code, office.Code),
+            (TransitOfficeFieldKeys.Name, office.Name),
+            (TransitOfficeFieldKeys.City, office.CityCode),
+            (TransitOfficeFieldKeys.CityName, office.CityName),
+        ];
+
+        var resultado = items
+            .Where(i => !derivados.Any(d => string.Equals(d.Key, i.FieldKey, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        foreach (var (key, value) in derivados)
+        {
+            // Sin dato en el catálogo solo se escribe si hay un valor anterior que limpiar.
+            if (!string.IsNullOrWhiteSpace(value) || !string.IsNullOrWhiteSpace(Persistido(instance, key)))
+                resultado.Add(new FieldValueInput(null, key, value, null, elegido.Source));
+        }
+
+        return resultado;
     }
 
     /// <summary>Llave del vehículo que el PATCH pone por primera vez o cambia; <c>null</c> si no la toca.</summary>

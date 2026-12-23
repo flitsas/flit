@@ -212,7 +212,8 @@ internal sealed class OtQueryRepository : IOtQueryRepository
             .AsNoTracking()
             .Where(p => p.DeletedAt == null
                 && p.TransitOfficeId == transitOfficeId
-                && tenantIds.Contains(p.TenantId));
+                && tenantIds.Contains(p.TenantId))
+            .SinBorradores();
 
         // Solo se empuja a SQL el filtro por identificador, y a propósito. Empujar además el resto
         // (empresa, estado, tipo) sería más rápido y rompería la cobertura: una placa descartada por
@@ -580,7 +581,8 @@ internal sealed class OtQueryRepository : IOtQueryRepository
                     .AsNoTracking()
                     .Where(p => p.DeletedAt == null
                         && p.TransitOfficeId == transitOfficeId
-                        && tenantIds.Contains(p.TenantId));
+                        && tenantIds.Contains(p.TenantId))
+                    .SinBorradores();
 
                 var instanceIds = propios.Select(p => p.Id);
 

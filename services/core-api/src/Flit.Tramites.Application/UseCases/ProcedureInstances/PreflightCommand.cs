@@ -83,7 +83,9 @@ public sealed class RunPreflightHandler(
     ITransitOfficeResolver transitOfficeResolver,
     IConsultationBlockingPolicy? blockingPolicy = null,
     TramiteValidationPolicy? validationPolicy = null,
-    IPreflightPreviewStore? previewStore = null)
+    IPreflightPreviewStore? previewStore = null,
+    ITransitOfficeGrantGate? transitOfficeGrantGate = null,
+    IOtOperabilityGate? otOperabilityGate = null)
 {
     // Forzar matrícula de un trámite ya creado: al bloquear por «ya matriculado» forzable se deja la consulta
     // CRUDA del vehículo en el store (llave instancia+VIN) para que /forzar-matricula no vuelva al proveedor.
@@ -447,6 +449,7 @@ public sealed class RunPreflightHandler(
 
         await repo.AddPreflightSnapshotAsync(snapshot, ct);
         await repo.SaveChangesAsync(ct);
+        await SincronizarOrganismoAsync(instance, ct);
 
         return (new PreflightSnapshotDto(overall, checks, provider, now), null, null, null);
     }
@@ -479,7 +482,17 @@ public sealed class RunPreflightHandler(
 
         await repo.AddPreflightSnapshotAsync(snapshot, ct);
         await repo.SaveChangesAsync(ct);
+        await SincronizarOrganismoAsync(instance, ct);
     }
+
+    /// <summary>Bug #15233 — el auto-vínculo RUNT escribe field_values; en borrador la columna lo sigue.</summary>
+    private Task SincronizarOrganismoAsync(ProcedureInstance instance, CancellationToken ct) =>
+        OrganismoDeBorrador.SincronizarAsync(
+            repo,
+            transitOfficeGrantGate ?? NullTransitOfficeGrantGate.Instance,
+            otOperabilityGate ?? NullOtOperabilityGate.Instance,
+            instance,
+            ct);
 
     /// <summary>
     /// CF-01 (HU #10876) — resuelve el bloqueo DURO de duplicidad EN PROCESO por familia. ACTIVACIÓN
