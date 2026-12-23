@@ -139,18 +139,16 @@ public static class DpEndpoints
         return Results.Ok(new { dp.Radicado, estado = estado.ToString() });
     }
 
-    /// <summary>Formulario: <c>radicadoOt</c>, <c>fecha</c>, <c>sentido</c> (Favorable o Desfavorable) y <c>archivo</c> (PDF).</summary>
+    /// <summary>Formulario: <c>radicadoOt</c>, <c>fecha</c>, <c>sentido</c> (Favorable, Desfavorable o SinFondo) y <c>archivo</c> (PDF).</summary>
     private static async Task<IResult> Responder(Guid id, HttpRequest request, AccesoComparendo acceso, ServicioDp servicio, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
     {
         var form = await request.ReadFormAsync(ct).ConfigureAwait(false);
         if (!Enum.TryParse<SentidoRespuestaOt>(form["sentido"].ToString(), true, out var sentido))
-            throw new ReglaException("SENTIDO_INVALIDO", "El sentido es Favorable o Desfavorable.");
+            throw ServicioDp.SentidoInvalido();
         if (!DateOnly.TryParse(form["fecha"].ToString(), System.Globalization.CultureInfo.InvariantCulture, out var fecha))
             throw new ReglaException("FECHA_INVALIDA", "Escribe la fecha de la respuesta.");
-        var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
-        await servicio.RegistrarRespuestaAsync(c, dp, form["radicadoOt"].ToString(), fecha, sentido, form.Files.GetFile("archivo"), Actor.De(usuario), ct).ConfigureAwait(false);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await ConCandadoAsync(id, acceso, db, (c, dp) =>
+            servicio.RegistrarRespuestaAsync(c, dp, form["radicadoOt"].ToString(), fecha, sentido, form.Files.GetFile("archivo"), Actor.De(usuario), ct), ct).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -163,24 +161,13 @@ public static class DpEndpoints
         var motivo = pedido.Motivo?.Trim();
         if (string.IsNullOrEmpty(motivo) || motivo.Length > 200)
             throw new ReglaException("MOTIVO_REQUERIDO", "Escribe por qué se confirma (hasta 200 caracteres).");
-        await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        await ConCandadoAsync(id, acceso, db, (c, dp) =>
         {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await db.Database.SqlQuery<Guid>($"""
-                SELECT c.id AS "Value" FROM comparendos.comparendo c
-                JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
-                WHERE c.id = {id} FOR UPDATE OF c, d
-                """).ToListAsync(ct).ConfigureAwait(false);
-            var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-            var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
             if (!RespuestaAutomaticaDp.EsAutomatica(dp) || dp.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar)
                 throw ReglaException.Conflicto("DP_NO_POR_CONFIRMAR", "El derecho de petición no está favorable por confirmar.");
             RespuestaAutomaticaDp.Confirmar(c, dp, motivo, Actor.De(usuario), reloj.Ahora, timeline);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+            return Task.CompletedTask;
+        }, ct).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -196,12 +183,21 @@ public static class DpEndpoints
             return Task.CompletedTask;
         }, ct);
 
-    /// <summary>Mismo motivo, acceso y candados que <see cref="Confirmar"/>: compite con el confirmador y la reconciliación.</summary>
     private static async Task<IResult> AnularAsync(Guid id, PedidoAnulacionDp pedido, AccesoComparendo acceso, ComparendosDb db, Func<Comparendo, DerechoPeticion, string, Task> anular, CancellationToken ct)
     {
         var motivo = pedido.Motivo?.Trim();
         if (string.IsNullOrEmpty(motivo) || motivo.Length > 200)
             throw new ReglaException("MOTIVO_REQUERIDO", "Escribe el motivo (hasta 200 caracteres).");
+        await ConCandadoAsync(id, acceso, db, (c, dp) => anular(c, dp, motivo), ct).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Cambia un derecho de petición con candado sobre él y su comparendo: compiten quien responde (de a uno o por la carta), quien
+    /// confirma o anula, el confirmador y la reconciliación. Gana el primero y el siguiente ve lo que quedó.
+    /// </summary>
+    private static async Task ConCandadoAsync(Guid id, AccesoComparendo acceso, ComparendosDb db, Func<Comparendo, DerechoPeticion, Task> cambio, CancellationToken ct)
+    {
         await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -214,10 +210,9 @@ public static class DpEndpoints
                 """).ToListAsync(ct).ConfigureAwait(false);
             var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
             var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id && d.TenantId == c.TenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
-            await anular(c, dp, motivo).ConfigureAwait(false);
+            await cambio(c, dp).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }).ConfigureAwait(false);
-        return Results.NoContent();
     }
 }

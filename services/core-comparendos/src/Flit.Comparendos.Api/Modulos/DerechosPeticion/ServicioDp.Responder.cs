@@ -14,11 +14,13 @@ public sealed partial class ServicioDp
     /// Respuesta del OT (HU #13490): radicado del OT, fecha, sentido y PDF obligatorios (S-24); una vez registrada por una
     /// persona no se edita [Excel J10]: solo un administrador la anula, con motivo (HU #15207, <see cref="AnularRespuesta"/>).
     /// Frente 2 (HU #15031): sí reemplaza a la respuesta automática por desaparición (por confirmar o confirmada), que nunca
-    /// es la respuesta del organismo.
+    /// es la respuesta del organismo. DP 2.0: «sin respuesta de fondo» deja el DP esperando y también se reemplaza cuando llega otra.
     /// </summary>
     public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, IFormFile? pdf, Actor actor, CancellationToken ct)
     {
-        ValidarRespuesta(c, dp, radicadoOt, fecha, sentido);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(dp);
+        ValidarRespuesta(dp, radicadoOt, fecha, sentido, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false));
         if (pdf is null)
             throw new ReglaException("PDF_REQUERIDO", "Adjunta el PDF de la respuesta del organismo.");
         var archivoId = await archivos.SubirAsync(c.TenantId, "respuesta_ot", pdf, ["application/pdf"], ct, actor.UsuarioId).ConfigureAwait(false);
@@ -31,14 +33,30 @@ public sealed partial class ServicioDp
     /// </summary>
     public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor, CancellationToken ct)
     {
-        ValidarRespuesta(c, dp, radicadoOt, fecha, sentido);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(dp);
+        ValidarRespuesta(dp, radicadoOt, fecha, sentido, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false));
+        await ExigirPdfAsync(c.TenantId, archivoId, ct).ConfigureAwait(false);
+        AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
+    }
+
+    /// <summary>El archivo ya guardado es un PDF de esa empresa.</summary>
+    internal async Task ExigirPdfAsync(Guid tenantId, Guid archivoId, CancellationToken ct)
+    {
         var archivo = await db.Archivos.AsNoTracking().Where(a => a.Id == archivoId).Select(a => new { a.TenantId, a.ContentType }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (archivo is null || archivo.TenantId != c.TenantId)
+        if (archivo is null || archivo.TenantId != tenantId)
             throw new ReglaException("PDF_REQUERIDO", "El PDF de la respuesta no está disponible para este comparendo.");
         if (!string.Equals(archivo.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
             throw new ReglaException("PDF_REQUERIDO", "La respuesta del organismo debe ser un PDF.");
-        AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
     }
+
+    /// <summary>
+    /// Desde cuándo pudo contestar el organismo: la fecha de la carta. La del comparendo se mueve al insistir, y la respuesta a la carta
+    /// original puede ser de antes.
+    /// </summary>
+    private async Task<DateOnly?> RadicadoDesdeAsync(DerechoPeticion dp, CancellationToken ct) =>
+        (dp.CartaId is { } carta ? await db.CartasDp.AsNoTracking().Where(x => x.Id == carta && x.TenantId == dp.TenantId).Select(x => x.FechaRadicacion).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null)
+        ?? dp.FechaRadicacion;
 
     /// <summary>Se puede registrar la respuesta del organismo: DP enviado, o respondido solo por la regla automática.</summary>
     public static bool PuedeRegistrarRespuesta(DerechoPeticion dp)
@@ -51,41 +69,64 @@ public sealed partial class ServicioDp
     public static bool AdmiteRespuesta(EstadoDp estado, OrigenRespuestaOt? origen) =>
         estado == EstadoDp.Enviado || (estado == EstadoDp.Respondido && origen == OrigenRespuestaOt.AutomaticaDesaparicion);
 
-    private void ValidarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido)
+    /// <summary>El único mensaje del sentido, venga del formulario, de la carta o del buzón.</summary>
+    internal static ReglaException SentidoInvalido() => new("SENTIDO_INVALIDO", "El sentido es Favorable, Desfavorable o Sin respuesta de fondo.");
+
+    /// <param name="desde">Cuándo se radicó: antes de ese día no pudo contestar.</param>
+    internal void ValidarRespuesta(DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, DateOnly? desde)
     {
-        ArgumentNullException.ThrowIfNull(c);
-        ArgumentNullException.ThrowIfNull(dp);
-        if (sentido is not (SentidoRespuestaOt.Favorable or SentidoRespuestaOt.Desfavorable))
-            throw new ReglaException("SENTIDO_INVALIDO", "El sentido es Favorable o Desfavorable.");
-        if (!RespuestaAutomaticaDp.EsAutomatica(dp) && (dp.RespuestaSentido is not null || dp.Estado == EstadoDp.Respondido))
+        if (sentido is not (SentidoRespuestaOt.Favorable or SentidoRespuestaOt.Desfavorable or SentidoRespuestaOt.SinFondo))
+            throw SentidoInvalido();
+        if (dp.Estado == EstadoDp.Respondido && !RespuestaAutomaticaDp.EsAutomatica(dp))
             throw ReglaException.Conflicto("RESPUESTA_REGISTRADA", "La respuesta del organismo ya está registrada y no se puede modificar.");
         if (!PuedeRegistrarRespuesta(dp))
             throw ReglaException.Conflicto("DP_NO_ENVIADO", "El derecho de petición todavía no fue enviado al organismo.");
         if (string.IsNullOrWhiteSpace(radicadoOt) || radicadoOt.Trim().Length > 60)
             throw new ReglaException("RADICADO_OT_REQUERIDO", "Escribe el radicado de la respuesta del organismo (hasta 60 caracteres).");
-        if (fecha > reloj.Hoy || (dp.FechaRadicacion is { } r && fecha < r))
+        if (fecha > reloj.Hoy || (desde is { } d && fecha < d))
             throw new ReglaException("FECHA_INVALIDA", "La fecha de respuesta debe estar entre la radicación y hoy.");
     }
 
-    private void AplicarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor)
+    internal void AplicarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor)
     {
-        var reemplaza = RespuestaAutomaticaDp.EsAutomatica(dp);
+        var reemplaza = RespuestaAutomaticaDp.EsAutomatica(dp) ? " Reemplaza a la respuesta automática por desaparición."
+            : dp.RespuestaSentido == SentidoRespuestaOt.SinFondo ? $" Reemplaza a la anterior, que no resolvía de fondo (radicado {dp.RespuestaRadicadoOt}, {dp.RespuestaFecha:yyyy-MM-dd})." : string.Empty;
+        // Sin fondo no cierra: el organismo sigue debiendo la respuesta y el plazo no se mueve.
+        var sinFondo = sentido == SentidoRespuestaOt.SinFondo;
         dp.RespuestaArchivoId = archivoId;
-        (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha) = (EstadoDp.Respondido, sentido, OrigenRespuestaOt.Operador, radicadoOt.Trim(), fecha);
+        (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha) = (sinFondo ? EstadoDp.Enviado : EstadoDp.Respondido, sentido, OrigenRespuestaOt.Operador, radicadoOt.Trim(), fecha);
         (dp.RespuestaRegistradaPor, dp.RespuestaRegistradaEn) = (actor.UsuarioId, reloj.Ahora);
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.RespuestaOt;
         timeline.Agregar(c, TipoEventoTimeline.DpRespuestaRegistrada,
-            $"Respuesta del organismo al DP {dp.Radicado}: {(sentido == SentidoRespuestaOt.Favorable ? "FAVORABLE" : "DESFAVORABLE")} (radicado {radicadoOt.Trim()}, {fecha:yyyy-MM-dd})."
-            + (reemplaza ? " Reemplaza a la respuesta automática por desaparición." : string.Empty),
-            actor, null, "derecho_peticion", dp.Id);
+            $"Respuesta del organismo al DP {dp.Radicado}: {EnTexto(sentido)} (radicado {radicadoOt.Trim()}, {fecha:yyyy-MM-dd})."
+            + reemplaza + (sinFondo ? " Sigue esperando la respuesta de fondo." : string.Empty),
+            actor, new RespuestaAnotada(sentido.ToString(), fecha, radicadoOt.Trim(), archivoId), "derecho_peticion", dp.Id);
     }
+
+    /// <summary>Vuelve a la respuesta sin fondo que otra había reemplazado: el organismo sí contestó, aunque no resolvió. Si no era de esas, no hace nada.</summary>
+    /// <param name="cual">0 = la última registrada; 1 = la de antes.</param>
+    internal static void RecuperarSinFondo(Comparendo c, DerechoPeticion dp, IReadOnlyList<RespuestaGuardada?> registradas, int cual)
+    {
+        if (registradas.Count <= cual || registradas[cual] is not { Respuesta: { Sentido: nameof(SentidoRespuestaOt.SinFondo) } r } anterior)
+            return;
+        (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId) = (SentidoRespuestaOt.SinFondo, OrigenRespuestaOt.Operador, r.RadicadoOt, r.Fecha, r.ArchivoId);
+        (dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (anterior.En, anterior.Por);
+        c.EstadoGestion = EstadoGestion.RespuestaOt;
+    }
+
+    private static string EnTexto(SentidoRespuestaOt? sentido) => sentido switch
+    {
+        SentidoRespuestaOt.Favorable => "FAVORABLE",
+        SentidoRespuestaOt.SinFondo => "SIN RESPUESTA DE FONDO",
+        _ => "DESFAVORABLE",
+    };
 
     /// <summary>HU #15207: hay una respuesta del organismo registrada por una persona (la única que se anula así).</summary>
     public static bool PuedeAnularRespuesta(DerechoPeticion dp)
     {
         ArgumentNullException.ThrowIfNull(dp);
-        return dp.Estado == EstadoDp.Respondido && dp.RespuestaOrigen == OrigenRespuestaOt.Operador;
+        return dp.RespuestaOrigen == OrigenRespuestaOt.Operador && (dp.Estado == EstadoDp.Respondido || (dp.Estado == EstadoDp.Enviado && dp.RespuestaSentido == SentidoRespuestaOt.SinFondo));
     }
 
     /// <summary>HU #15207: el favorable automático quedó confirmado (por el sistema o a mano).</summary>
@@ -96,10 +137,10 @@ public sealed partial class ServicioDp
     }
 
     /// <summary>
-    /// HU #15207: un administrador anula la respuesta del organismo mal registrada. El DP vuelve a Enviado; si el comparendo
-    /// ya no aparece en ninguna fuente (y no está pagado ni trasladado) queda favorable por confirmar con el contador en 0,
-    /// como si acabara de desaparecer. El PDF se conserva y el radicado del organismo no se toca. Llamar con el comparendo y
-    /// el DP bloqueados; el que llama guarda.
+    /// HU #15207: un administrador anula la respuesta del organismo mal registrada. El DP vuelve a Enviado, con la respuesta sin
+    /// fondo que esta había reemplazado, si la hubo; si el comparendo ya no aparece en ninguna fuente (y no está pagado ni
+    /// trasladado) queda favorable por confirmar con el contador en 0, como si acabara de desaparecer. El PDF se conserva y el
+    /// radicado del organismo no se toca. Llamar con el comparendo y el DP bloqueados; el que llama guarda.
     /// </summary>
     public async Task AnularRespuestaAsync(Comparendo c, DerechoPeticion dp, string motivo, Actor actor, CancellationToken ct)
     {
@@ -114,21 +155,23 @@ public sealed partial class ServicioDp
             radicadoOt = dp.RespuestaRadicadoOt, fecha = dp.RespuestaFecha, archivoId = dp.RespuestaArchivoId,
             registradaEn = dp.RespuestaRegistradaEn, registradaPor = dp.RespuestaRegistradaPor,
         };
+        var sentido = EnTexto(dp.RespuestaSentido);
         dp.Estado = EstadoDp.Enviado;
         (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId) = (null, null, null, null, null);
         (dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (null, null);
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.DpEnviado;
+        RecuperarSinFondo(c, dp, timeline.RespuestasSinAnular(dp), 1);
 
         auditoria.Registrar(c.TenantId, "derecho_peticion", dp.Id, "anular_respuesta",
-            new CambioCampo("estado", anterior.estado, EstadoDp.Enviado.ToString()), new CambioCampo("respuestaSentido", anterior.sentido, null),
-            new CambioCampo("respuestaOrigen", anterior.origen, null), new CambioCampo("respuestaRadicadoOt", anterior.radicadoOt, null),
-            new CambioCampo("respuestaFecha", anterior.fecha, null), new CambioCampo("respuestaArchivoId", anterior.archivoId, null),
-            new CambioCampo("respuestaRegistradaEn", anterior.registradaEn, null), new CambioCampo("respuestaRegistradaPor", anterior.registradaPor, null),
+            new CambioCampo("estado", anterior.estado, EstadoDp.Enviado.ToString()), new CambioCampo("respuestaSentido", anterior.sentido, dp.RespuestaSentido?.ToString()),
+            new CambioCampo("respuestaOrigen", anterior.origen, dp.RespuestaOrigen?.ToString()), new CambioCampo("respuestaRadicadoOt", anterior.radicadoOt, dp.RespuestaRadicadoOt),
+            new CambioCampo("respuestaFecha", anterior.fecha, dp.RespuestaFecha), new CambioCampo("respuestaArchivoId", anterior.archivoId, dp.RespuestaArchivoId),
+            new CambioCampo("respuestaRegistradaEn", anterior.registradaEn, dp.RespuestaRegistradaEn), new CambioCampo("respuestaRegistradaPor", anterior.registradaPor, dp.RespuestaRegistradaPor),
             new CambioCampo("motivo", null, motivo));
-        var sentido = anterior.sentido == nameof(SentidoRespuestaOt.Favorable) ? "FAVORABLE" : "DESFAVORABLE";
         timeline.Agregar(c, TipoEventoTimeline.DpRespuestaAnulada,
-            $"Se anuló la respuesta del organismo al DP {dp.Radicado} ({sentido}, radicado {anterior.radicadoOt}, {anterior.fecha:yyyy-MM-dd}): {motivo}. Vuelve a esperar la respuesta del organismo.",
+            $"Se anuló la respuesta del organismo al DP {dp.Radicado} ({sentido}, radicado {anterior.radicadoOt}, {anterior.fecha:yyyy-MM-dd}): {motivo}. "
+            + (dp.RespuestaSentido is null ? "Vuelve a esperar la respuesta del organismo." : $"Vuelve a la anterior, que no resolvía de fondo (radicado {dp.RespuestaRadicadoOt}, {dp.RespuestaFecha:yyyy-MM-dd})."),
             actor, new { motivo, anterior }, "derecho_peticion", dp.Id);
 
         // Si ya no aparece en ninguna fuente, la regla automática lo habría dejado por confirmar: se retoma desde cero.

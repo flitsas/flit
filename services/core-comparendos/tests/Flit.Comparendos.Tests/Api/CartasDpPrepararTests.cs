@@ -122,6 +122,31 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         Textos(carta, "advertencias").Should().Contain("2 comparendos no traen valor: el total no los incluye.");
     }
 
+    [Fact]
+    public async Task SiSoloHayCorreoJudicial_ONadieComproboElCanal_SeAvisaAntesDeEnviar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string judicial = "De este organismo solo tenemos el correo de notificaciones judiciales: puede que ahí no reciba peticiones.";
+        const string sinComprobar = "Nadie ha comprobado por dónde recibe peticiones este organismo.";
+        var (_, cliente, ids) = await ListaAsync("JUDICIAL", 1);
+        await Api.EnDbAsync(db => db.OrganismosTransito.ExecuteUpdateAsync(u => u.SetProperty(o => o.CorreosRadicacion, new List<string> { "notificacionesjudiciales@movilidad.test" }), Ct));
+        async Task<string?[]> AvisosAsync(bool comprobado)
+        {
+            await Api.EnDbAsync(db => db.OrganismosCanalDp.ExecuteUpdateAsync(u => u.SetProperty(o => o.Comprobado, comprobado), Ct));
+            var carta = await UnaAsync(cliente, ids);
+            Codigos(carta, "bloqueos").Should().BeEmpty("se avisa, pero se puede enviar");
+            return [.. Textos(carta, "advertencias")];
+        }
+
+        await CanalAsync(CanalRadicacionDp.Correo);
+        (await AvisosAsync(true)).Should().Contain(judicial).And.NotContain(sinComprobar);
+        await CanalAsync(CanalRadicacionDp.Correo, ("pqr@movilidad.test", "Peticiones"));
+        (await AvisosAsync(true)).Should().NotContain(judicial).And.NotContain(sinComprobar);
+        (await AvisosAsync(false)).Should().Contain(sinComprobar).And.NotContain(judicial);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        (await AvisosAsync(true)).Should().NotContain(judicial, "la carta no va a ese correo").And.NotContain(sinComprobar);
+    }
+
     // ── Audiencia, notificación y acto ──
 
     [Fact]

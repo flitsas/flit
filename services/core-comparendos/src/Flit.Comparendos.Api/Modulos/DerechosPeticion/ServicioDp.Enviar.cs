@@ -79,6 +79,8 @@ public sealed partial class ServicioDp
     public async Task<bool> MarcarReboteAsync(DerechoPeticion dp, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dp);
+        if (dp.CartaId is { } cartaId)
+            return await MarcarReboteAsync(dp.TenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
         if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
             return false;
         var ids = dp.ComunicacionIds;
@@ -93,7 +95,23 @@ public sealed partial class ServicioDp
         timeline.Agregar(c, TipoEventoTimeline.DpEnvioFallido,
             $"El correo del DP {dp.Radicado} no le llegó al organismo ({destinatario}): {motivo}. Revisa el correo de radicación y reenvíalo.",
             Actor.Sistema, new { dp.Radicado, destinatario, origen = "rebote" }, "derecho_peticion", dp.Id);
-        // GIA: el ítem del lote sigue a la ficha, igual que cuando falla el envío (ReaccionDp.ReflejarEnLoteAsync).
+        await ReboteEnLoteAsync(dp, motivo, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>DP 2.0: rebotó el correo de una carta. Falla entera, con todos sus comparendos. No guarda.</summary>
+    internal async Task<bool> MarcarReboteAsync(Guid tenantId, Guid cartaId, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
+    {
+        if (await estadosCarta.RebotadaAsync(tenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false) is not { } x)
+            return false;
+        foreach (var (dp, _) in x.Renglones)
+            await ReboteEnLoteAsync(dp, motivo, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>GIA: el ítem del lote sigue a la ficha, igual que cuando falla el envío (ReaccionDp.ReflejarEnLoteAsync).</summary>
+    private async Task ReboteEnLoteAsync(DerechoPeticion dp, string motivo, CancellationToken ct)
+    {
         if (dp.LoteId is { } loteId
             && await db.LoteDpItems.FirstOrDefaultAsync(i => i.LoteId == loteId && i.DerechoPeticionId == dp.Id, ct).ConfigureAwait(false) is { Estado: EstadoItemLote.Enviado } item
             && await db.LotesDp.FirstOrDefaultAsync(l => l.Id == loteId, ct).ConfigureAwait(false) is { } lote)
@@ -101,8 +119,6 @@ public sealed partial class ServicioDp
             (item.Estado, item.Motivo) = (EstadoItemLote.Fallido, $"El correo al OT rebotó: {motivo}");
             (lote.Enviados, lote.Fallidos) = (lote.Enviados - 1, lote.Fallidos + 1);
         }
-
-        return true;
     }
 
     /// <summary>Reintenta un DP con envío fallido: mismo radicado y PDF; vuelve a validar los bloqueos salvo «ya tiene DP» (S-30).</summary>

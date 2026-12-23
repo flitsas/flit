@@ -32,11 +32,22 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     public const int PlazoHabiles = 15;
 
     /// <summary>La carta, bloqueada hasta que termine la transacción de quien llama. Vacío si no es de esa empresa.</summary>
-    internal async Task<CartaAbierta?> AbrirAsync(Guid tenantId, Guid cartaId, CancellationToken ct)
+    /// <param name="conSusFilas">También bloquea sus comparendos y derechos de petición: compite con quien confirma o anula respuestas de a una.</param>
+    internal async Task<CartaAbierta?> AbrirAsync(Guid tenantId, Guid cartaId, CancellationToken ct, bool conSusFilas = false)
     {
         var carta = (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenantId} FOR UPDATE").ToListAsync(ct).ConfigureAwait(false)).SingleOrDefault();
         if (carta is null)
             return null;
+        if (conSusFilas)
+        {
+            await db.Database.SqlQuery<Guid>($"""
+                SELECT c.id AS "Value" FROM comparendos.comparendo c
+                JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
+                WHERE d.carta_id = {cartaId} AND d.tenant_id = {tenantId} AND c.tenant_id = {tenantId}
+                ORDER BY c.id FOR UPDATE OF c, d
+                """).ToListAsync(ct).ConfigureAwait(false);
+        }
+
         var renglones = await (from d in db.DerechosPeticion
                                join c in db.Comparendos on d.ComparendoId equals c.Id
                                where d.TenantId == tenantId && d.CartaId == cartaId && c.TenantId == tenantId
@@ -44,6 +55,19 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
                                select new { d, c }).ToListAsync(ct).ConfigureAwait(false);
         return new CartaAbierta(carta, [.. renglones.Select(x => new RenglonAbierto(x.d, x.c))]);
     }
+
+    /// <summary>Abre la carta con candado, hace el cambio y guarda, todo junto.</summary>
+    internal Task CambiarAsync(Guid tenantId, Guid cartaId, Func<CartaAbierta, Task> cambio, Actor actor, CancellationToken ct, bool conSusFilas = false) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
+            await cambio(x).ConfigureAwait(false);
+            (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        });
 
     /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
     internal static void EnPreparacion(CartaAbierta x)
@@ -92,9 +116,11 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     private const string Descartar = ". Descarta esta carta y ármala de nuevo";
 
     /// <summary>Volver a enviarla puede servir: falló por algo pasajero o que se corrige por fuera, y guarda con qué hacerlo.</summary>
-    internal static bool Reintentable(CartaDp carta) =>
-        carta.Estado == EstadoCartaDp.EnvioFallido && (carta.TipologiaId is not null || carta.DatosDocumento is not null)
-        && carta.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
+    internal static bool Reintentable(CartaDp carta) => (carta.TipologiaId is not null || carta.DatosDocumento is not null) && ReintentoPuedeServir(carta);
+
+    /// <summary>Lo mismo para una insistencia.</summary>
+    internal static bool ReintentoPuedeServir(EnvioCartaDp envio) =>
+        envio.Estado == EstadoCartaDp.EnvioFallido && envio.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>
@@ -106,6 +132,37 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         x.Carta.MotivoFallo = motivo;
         Mover(x, EstadoCartaDp.EnvioFallido);
         Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+    }
+
+    /// <summary>
+    /// El correo con que salió la carta no le llegó al organismo: queda con el envío fallido, para reintentarla o descartarla. Devuelve la
+    /// carta, o vacío (y no toca nada) si salió por otro medio, ya no espera respuesta, el organismo contestó o se volvió a enviar después.
+    /// </summary>
+    internal async Task<CartaAbierta?> RebotadaAsync(Guid tenantId, Guid cartaId, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
+    {
+        var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
+        if (x is not { Carta: { Estado: EstadoCartaDp.Enviada, Canal: CanalRadicacionDp.Correo } } || x.Renglones.All(r => r.Dp.RespuestaOrigen is not null)
+            // El PDF queda aunque el comparendo haya desaparecido después: el organismo contestó, así que la recibió.
+            || x.Renglones.Any(r => r.Dp.RespuestaOrigen == OrigenRespuestaOt.Operador || r.Dp.RespuestaArchivoId is not null))
+            return null;
+        // Todos sus comparendos guardan los correos del último intento.
+        var ids = x.Renglones[0].Dp.ComunicacionIds;
+        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
+        if (recibidoEn <= ultimoEnvio)
+            return null;
+
+        (x.Carta.EnviadaEn, x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt, x.Carta.ActualizadoEn) = (null, null, null, reloj.Ahora);
+        foreach (var (dp, c) in x.Renglones)
+        {
+            // El que dejó de aparecer no fue por esta carta: el organismo nunca la tuvo.
+            (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaFecha, dp.RespuestaRegistradaEn) = (null, null, null, null);
+            (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
+            (dp.FechaRadicacion, dp.FechaLimiteRespuestaOt) = (null, null);
+            c.EstadoGestion = EstadoGestion.SinGestion;
+        }
+
+        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
+        return x;
     }
 
     /// <summary>Nunca llegó al organismo: sus comparendos pueden ir en otra carta.</summary>
