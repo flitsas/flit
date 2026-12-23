@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -76,7 +77,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
-            [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
+            [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
 
     /// <summary>Espera respuesta de fondo: enviado y sin sentido, o contestado sin resolver (<see cref="SentidoRespuestaOt.SinFondo"/>).</summary>
@@ -127,9 +128,14 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         if (!string.IsNullOrWhiteSpace(f.Buscar))
         {
             var texto = $"%{f.Buscar.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+            // Una sola búsqueda de comparendos para toda la lista, no una por carta.
+            var porComparendo = from d in db.DerechosPeticion
+                                join x in db.Comparendos on d.ComparendoId equals x.Id
+                                where (f.Empresa == null || d.TenantId == f.Empresa) && d.CartaId != null
+                                    && (EF.Functions.ILike(x.Numero, texto) || (x.Placa != null && EF.Functions.ILike(x.Placa, texto)))
+                                select d.CartaId!.Value;
             q = q.Where(c => EF.Functions.ILike(c.Radicado, texto) || (c.RadicadoOrganismo != null && EF.Functions.ILike(c.RadicadoOrganismo, texto))
-                || db.DerechosPeticion.Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id
-                    && db.Comparendos.Any(x => x.Id == d.ComparendoId && (EF.Functions.ILike(x.Numero, texto) || (x.Placa != null && EF.Functions.ILike(x.Placa, texto))))));
+                || porComparendo.Contains(c.Id));
         }
 
         return q;
@@ -160,13 +166,5 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
                 c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
                 insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id));
         })];
-    }
-
-    /// <summary>Los destinatarios como los guarda <c>ServicioCorreo</c>: <c>{para: [{email, nombre}], cc, bcc}</c>. Aquí solo «para».</summary>
-    private static IReadOnlyList<string> Para(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("para", out var para) && para.ValueKind == JsonValueKind.Array
-            ? [.. para.EnumerateArray().Select(x => x.GetProperty("email").GetString() ?? string.Empty)] : [];
     }
 }
