@@ -54,8 +54,7 @@ public sealed class ExamenArgumentosTests
         Base36(huella).Should().Be(Leer().Huella).And.Be("i9p7tx");
     }
 
-    /// <summary>Lo aprueba la pieza S2.1, que quita <c>Explicit</c>. Mientras tanto no corre con las demás.</summary>
-    [Fact(Explicit = true)]
+    [Fact]
     public void ElEvaluador_DaLasMismasLetrasEnTodosLosCasos()
     {
         var distintos = Casos().Select(c => (c.Datos, c.Hoy, Esperado: c.Letras, Dio: string.Concat(EvaluadorArgumentos.Evaluar(c.Datos, c.Hoy).Select(a => a.Letra))))
