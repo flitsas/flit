@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Flit.Comparendos.Api.Infraestructura.Archivos;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -117,9 +118,16 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         ResultadoEnvioCorreo r;
         try
         {
-            correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
-            reloj.Restart();
-            r = await envio.EnviarAsync(c.TenantId, correo, ct).ConfigureAwait(false);
+            if (await ImpedimentoAsync(c, ct).ConfigureAwait(false) is { } impedimento)
+            {
+                r = new ResultadoEnvioCorreo("YA_NO_APLICA", impedimento, false, null);
+            }
+            else
+            {
+                correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
+                reloj.Restart();
+                r = await envio.EnviarAsync(c.TenantId, correo, ct).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -193,6 +201,18 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         return await EstadoAsync(db, id, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// DP 2.0: una insistencia dice que el organismo no ha contestado, y su correo puede salir media hora después de armarla. Si ya contestó,
+    /// no sale. Va en otro contexto: bloquea la carta solo mientras mira.
+    /// </summary>
+    private async Task<string?> ImpedimentoAsync(ComunicacionSaliente c, CancellationToken ct)
+    {
+        if (c is not { CartaInsistenciaId: { } insistencia, TenantId: { } empresa })
+            return null;
+        await using var scope = scopes.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<EstadosInsistencia>().ImpedimentoAlSalirAsync(empresa, insistencia, c.Id, ct).ConfigureAwait(false))?.Message;
+    }
+
     private static async Task<CorreoParaEnviar> ArmarAsync(ComparendosDb db, IAlmacenArchivos almacen, IConfiguration configuration, ComunicacionSaliente c, CancellationToken ct)
     {
         var html = await Leer(db, almacen, c.CuerpoHtmlArchivoId, ct).ConfigureAwait(false);
@@ -211,7 +231,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         // Épica #14915: el DP sale desde la cuenta de envío de los DP y con «responder a» (se decide al enviar: vale también
         // para los reintentos y para los DP que ya estaban pendientes, sin guardar nada nuevo).
         var canal = c.CanalCorreo ?? CanalCorreo.FlitSmtp;
-        var correoRespuesta = c.Tipo == TipoComunicacion.DpOt && c.TenantId is { } tenant
+        var correoRespuesta = RemitenteDp.EsDelDp(c.Tipo) && c.TenantId is { } tenant
             ? await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant).Select(e => e.CorreoRespuesta).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : null;
         var (remitenteClave, responderA) = RemitenteDp.Para(c.Tipo, canal, correoRespuesta, configuration);

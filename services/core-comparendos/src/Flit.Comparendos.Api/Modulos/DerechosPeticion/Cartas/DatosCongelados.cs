@@ -16,6 +16,19 @@ internal sealed record PeticionarioCongelado(
 /// <param name="Fecha">La que lleva escrita la carta.</param>
 internal sealed record DatosDocumentoCarta(DateOnly Fecha, DestinatarioCarta Destinatario, TipoFlota? Flota, IReadOnlyList<RenglonCarta> Renglones);
 
+/// <summary>
+/// Lo que afirma una insistencia (<c>datos_documento</c>). Quién firma, el texto, el membrete y los anexos son los de hoy; lo que dice de la
+/// petición es lo de la carta que ya salió.
+/// </summary>
+/// <param name="Carta">La carta sobre la que se insiste, con solo los comparendos de la insistencia y el destinatario de hoy.</param>
+/// <param name="Fecha">La que lleva escrita la insistencia.</param>
+/// <param name="Canal">Por dónde se presentó la carta, como se escribe: «por {canal}».</param>
+/// <param name="ConAnexo">La carta llevaba su relación de comparendos (<see cref="SolicitudInsistencia.CartaConAnexo"/>).</param>
+/// <param name="Correos">Los del último intento de envío.</param>
+internal sealed record DatosInsistencia(
+    DatosDocumentoCarta Carta, DateOnly Fecha, string Canal, DateOnly RadicadaEl, string? RadicadoOrganismo, DateOnly VencioEl, int HabilesVencidos, IReadOnlyList<Guid> SinFondo, int TotalCarta, bool ConAnexo,
+    IReadOnlyList<Guid> Correos);
+
 internal static class DatosCongelados
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };

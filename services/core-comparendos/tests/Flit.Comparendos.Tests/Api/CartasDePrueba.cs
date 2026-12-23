@@ -29,6 +29,7 @@ public sealed class ApiConCartas : ApiConProductos
     /// <summary>Buzones que fallan; con <c>REBOTE</c>, que no existen.</summary>
     public ConcurrentDictionary<string, string> Fallan { get; } = new(StringComparer.OrdinalIgnoreCase);
     public ConcurrentQueue<SolicitudCarta> Armadas { get; } = new();
+    public ConcurrentQueue<SolicitudInsistencia> Insistidas { get; } = new();
 
     /// <summary>Lo que pasa mientras se arma el PDF, por radicado.</summary>
     public ConcurrentDictionary<string, Func<Task>> AlArmar { get; } = new();
@@ -112,7 +113,11 @@ public sealed class ApiConCartas : ApiConProductos
 
         public Task<CorreoCarta> CorreoCartaAsync(SolicitudCarta solicitud, CancellationToken ct) => Task.FromResult(new CorreoCarta($"Petición {solicitud.Radicado}", "<p>Hola</p>"));
 
-        public Task<DocumentoCarta> InsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct) => CartaAsync(solicitud.Original with { Radicado = solicitud.Radicado }, ct);
+        public Task<DocumentoCarta> InsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct)
+        {
+            api.Insistidas.Enqueue(solicitud);
+            return api.DeVerdad.ContainsKey(solicitud.Radicado) ? real.InsistenciaAsync(solicitud, ct) : CartaAsync(solicitud.Original with { Radicado = solicitud.Radicado }, ct);
+        }
 
         public Task<CorreoCarta> CorreoInsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct) => Task.FromResult(new CorreoCarta($"Insistencia {solicitud.Radicado}", "<p>Hola</p>"));
     }

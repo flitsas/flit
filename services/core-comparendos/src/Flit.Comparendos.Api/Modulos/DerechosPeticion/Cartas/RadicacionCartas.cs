@@ -38,11 +38,12 @@ internal sealed record DatosRadicacion(DateOnly Fecha, string RadicadoOrganismo,
         return new DatosRadicacion(fecha, radicado, Enum.Parse<CanalRadicacionDp>(medio), soporte);
     }
 
-    /// <param name="hechaEn">Cuándo se armó la carta: antes de ese día no se pudo radicar.</param>
-    public void ExigirFecha(DateTimeOffset hechaEn, DateOnly hoy)
+    /// <param name="hechaEn">Cuándo se armó: antes de ese día no se pudo radicar.</param>
+    /// <param name="que">«carta» o «insistencia».</param>
+    public void ExigirFecha(DateTimeOffset hechaEn, DateOnly hoy, string que = "carta")
     {
         if (Fecha > hoy || Fecha < ColombiaTime.DayOf(hechaEn))
-            throw new ReglaException("FECHA_INVALIDA", "La fecha de radicación debe estar entre el día en que se armó la carta y hoy.");
+            throw new ReglaException("FECHA_INVALIDA", $"La fecha de radicación debe estar entre el día en que se armó la {que} y hoy.");
     }
 
     public string PorDonde => Medio switch
@@ -129,7 +130,8 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         }, actor, ct);
     }
 
-    private static string ExigirMotivo(string? motivo, string pregunta) => motivo?.Trim() is { Length: > 0 and <= MaximoMotivo } limpio ? limpio
+    /// <summary>Por qué se descarta o se anula, sin espacios de más. Vale para la carta y para la insistencia.</summary>
+    internal static string ExigirMotivo(string? motivo, string pregunta) => motivo?.Trim() is { Length: > 0 and <= MaximoMotivo } limpio ? limpio
         : throw new ReglaException("MOTIVO_REQUERIDO", $"{pregunta} (hasta {MaximoMotivo} caracteres).");
 
     /// <summary>Si el organismo escribió sobre la carta, la recibió. Devuelve los avisos del servidor de correo, que no prueban nada.</summary>

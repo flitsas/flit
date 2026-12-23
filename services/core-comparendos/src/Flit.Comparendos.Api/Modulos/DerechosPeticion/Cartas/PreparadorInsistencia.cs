@@ -1,0 +1,199 @@
+using Flit.Comparendos.Api.Modulos.Calendario;
+using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Configuracion;
+using Flit.Comparendos.Api.Modulos.TextosDp;
+using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Identificadores;
+using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+
+/// <summary>Una insistencia lista para enviarse, con todo lo que se guarda al crearla.</summary>
+internal sealed record InsistenciaPreparada(
+    CartaDp Carta, short Numero, IReadOnlyList<RenglonAbierto> Renglones, CanalOrganismo Canal, RepresentanteLegal? Representante, PeticionarioCongelado Peticionario, DatosInsistencia Datos,
+    Guid? TextoVersionId, IReadOnlyList<AnexoDto> Anexos, IReadOnlyList<Bloqueo> Bloqueos, IReadOnlyList<string> Advertencias);
+
+/// <summary>
+/// DP 2.0 (pieza S1.6): con qué saldría la insistencia de una carta. No guarda nada ni reserva radicado. Es un escrito nuevo: el texto, el
+/// membrete, quién firma y a dónde se manda son los de hoy; lo que dice de la petición es lo que dijo la carta.
+/// </summary>
+public sealed class PreparadorInsistencia(
+    ComparendosDb db, PreparadorCartas cartas, CanalesDp canales, Capacidades capacidades, ResolutorRepresentante resolutor, ITextosDp textos, LecturaCartas lectura, ServicioDp servicio, CalendarioService calendario,
+    Reloj reloj)
+{
+    public const string RadicadoVistaPrevia = "IDP-XXXXXXXXXXXX-XXX";
+
+    /// <summary>Así la nombra el escrito.</summary>
+    public const string Constancia = "Constancia de su presentación";
+
+    public async Task<PreparacionInsistenciaDto> PrepararAsync(Guid tenantId, Guid cartaId, PedidoPrepararInsistencia pedido, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(pedido);
+        var p = await ArmarAsync(tenantId, cartaId, pedido.ComparendoIds, ct).ConfigureAwait(false);
+        return new PreparacionInsistenciaDto(
+            p.Numero, p.Canal.Canal.ToString(), p.Canal.EnlacePortal, p.Canal.Instrucciones, p.Canal.Destino, p.Canal.Copia, p.Datos.VencioEl, p.Datos.HabilesVencidos,
+            [.. p.Renglones.Select(r => LecturaCartas.Renglon(r.Dp, r.Comparendo.Numero, r.Comparendo.Placa, r.Comparendo.FechaImposicion, r.Comparendo.CodigoInfraccion))], p.Bloqueos, p.Advertencias);
+    }
+
+    /// <summary>Lo que necesita el compositor, con el radicado enmascarado y los mismos datos que se guardarían al enviarla.</summary>
+    public async Task<SolicitudInsistencia> VistaPreviaAsync(Guid tenantId, Guid cartaId, PedidoPrepararInsistencia pedido, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(pedido);
+        var p = await ArmarAsync(tenantId, cartaId, pedido.ComparendoIds, ct).ConfigureAwait(false);
+        var solicitud = await SolicitudAsync(p.Carta, RadicadoVistaPrevia, p.Numero, p.Peticionario, p.Datos, p.Anexos, ct).ConfigureAwait(false);
+        return solicitud with { Original = solicitud.Original with { VistaPrevia = true } };
+    }
+
+    /// <summary>La insistencia ya creada, con el texto y el membrete con que se creó.</summary>
+    internal async Task<SolicitudInsistencia> SolicitudAsync(CartaDp carta, CartaDpInsistencia i, CancellationToken ct)
+    {
+        var solicitud = await SolicitudAsync(carta, i.Radicado, i.Numero, DatosCongelados.Leer<PeticionarioCongelado>(i.PeticionarioSnapshot), DatosCongelados.Leer<DatosInsistencia>(i.DatosDocumento!),
+            DatosCongelados.Leer<List<AnexoDto>>(i.Anexos), ct).ConfigureAwait(false);
+        return solicitud with { Original = solicitud.Original with { TextoVersionId = i.TextoVersionId, Marca = new MarcaCongelada(i.MembreteId) } };
+    }
+
+    private async Task<SolicitudInsistencia> SolicitudAsync(CartaDp carta, string radicado, short numero, PeticionarioCongelado p, DatosInsistencia d, IReadOnlyList<AnexoDto> anexos, CancellationToken ct) => new(
+        await cartas.SolicitudAsync(carta.TenantId, carta.Radicado, p, d.Carta, anexos, ct).ConfigureAwait(false),
+        radicado, numero, d.Fecha, d.Canal, d.RadicadaEl, d.RadicadoOrganismo, d.VencioEl, d.HabilesVencidos, d.SinFondo, d.TotalCarta, d.ConAnexo);
+
+    internal async Task<InsistenciaPreparada> ArmarAsync(Guid tenantId, Guid cartaId, IReadOnlyList<Guid>? pedidos, CancellationToken ct)
+    {
+        if (pedidos?.Count > PreparadorCartas.MaximoSeleccion)
+            throw new ReglaException("SELECCION_INVALIDA", $"Selecciona hasta {PreparadorCartas.MaximoSeleccion} comparendos.");
+        var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
+        var renglones = await (from d in db.DerechosPeticion.AsNoTracking()
+                               join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                               where d.TenantId == tenantId && d.CartaId == cartaId && c.TenantId == tenantId
+                               orderby d.Orden
+                               select new { d, c }).ToListAsync(ct).ConfigureAwait(false);
+        var elegidos = Elegir(carta, await EnCursoAsync(tenantId, cartaId, ct).ConfigureAwait(false), [.. renglones.Select(x => new RenglonAbierto(x.d, x.c))], pedidos, reloj.Hoy);
+
+        var config = await capacidades.DeAsync(tenantId, ct).ConfigureAwait(false);
+        var canal = (await canales.DeAsync([carta.OrganismoTransitoId], ct).ConfigureAwait(false))[carta.OrganismoTransitoId];
+        var texto = await textos.VigenteAsync(tenantId, ct).ConfigureAwait(false);
+        // Firma quien hoy representa al propietario que hizo la petición, aunque el vehículo ya sea de otro.
+        var rl = (await resolutor.PropietariosAsync(tenantId, config.EmpresaNit, ParaFirmar.DerechoPeticion, ct).ConfigureAwait(false)).De(carta.PropietarioDocumento).Representante;
+        var datosCarta = carta.DatosDocumento is null ? null : DatosCongelados.Leer<DatosDocumentoCarta>(carta.DatosDocumento);
+        var (nombre, documento) = await PropietarioAsync(carta, datosCarta is not null, elegidos[0].Comparendo, config, ct).ConfigureAwait(false);
+
+        var pesos = await PesosAsync(carta, rl, ct).ConfigureAwait(false);
+        var (delRepresentante, advertencias) = servicio.AnexosDe(rl, PreparadorCartas.Adjuntos, pesos.ContainsKey);
+        List<AnexoDto> anexos = [.. delRepresentante.Select(a => new AnexoDto(ServicioDp.EtiquetaAnexo(a.Nombre), a.ArchivoId))];
+        if (carta.SoporteRadicacionArchivoId is { } soporte && pesos.ContainsKey(soporte))
+            anexos.Insert(0, new AnexoDto(Constancia, soporte));
+        var laCarta = carta.DocumentoArchivoId is { } pdf && pesos.TryGetValue(pdf, out var peso) ? peso : (long?)null;
+        var correoRespuesta = config.CorreoRespuesta ?? rl?.Correo;
+
+        List<Bloqueo> bloqueos = [];
+        void Si(bool condicion, string codigo, string mensaje)
+        {
+            if (condicion)
+                bloqueos.Add(new Bloqueo(codigo, mensaje));
+        }
+
+        if (await lectura.PorConfirmarAsync(tenantId, cartaId, ct).ConfigureAwait(false))
+            bloqueos.Add(PorRegistrar);
+        Si(texto is null, "SIN_TEXTO_APROBADO", "No hay un texto aprobado para los derechos de petición.");
+        Si(rl is null && config.RequiereRepresentanteLegal, "SIN_REPRESENTANTE_LEGAL", "No hay un representante legal activo del propietario con permiso para firmar derechos de petición.");
+        Si((rl is not null || !config.RequiereRepresentanteLegal) && string.IsNullOrWhiteSpace(correoRespuesta), "SIN_CORREO_RESPUESTA",
+            "No hay un correo para recibir la respuesta del organismo: configura el de la empresa o el del representante legal.");
+        Si(nombre is null, "SIN_NOMBRE_PROPIETARIO", $"No sabemos el nombre del propietario con NIT {documento}: agrégalo en los NITs vigilados.");
+        Si(laCarta is null, "SIN_DOCUMENTO_CARTA", "No encontramos el PDF de la carta original, que tiene que ir con la insistencia.");
+        bloqueos.AddRange(PreparadorCartas.DelCorreo(canal, (laCarta ?? 0) + anexos.Sum(a => pesos[a.ArchivoId]), "La carta original y los anexos"));
+
+        advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosComparendos(elegidos)];
+        if (canal.Canal != CanalRadicacionDp.Correo)
+            advertencias = [.. advertencias, $"Al radicarla, adjunta también el PDF de la carta {carta.Radicado}: la insistencia dice que va de nuevo."];
+
+        var destinatario = new DestinatarioCarta(canal.Nombre, canal.Organismo.Municipio, canal.Direccion, canal.CorreoEnLaCarta);
+        // De una carta anterior a DP 2.0 no se guardó el detalle: sus comparendos van con lo que se sabe hoy y el valor que tenían.
+        var filas = datosCarta is null
+            ? [.. elegidos.Select(r => PreparadorCartas.Renglon(r.Comparendo, r.Dp.Orden, r.Dp.ValorAlRadicar, []))]
+            : datosCarta.Renglones.Where(f => elegidos.Exists(r => r.Comparendo.Id == f.ComparendoId)).ToList();
+        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
+        var vencioEl = carta.FechaLimiteRespuestaOt ?? elegidos.Min(r => r.Dp.FechaLimiteRespuestaOt)!.Value;
+        var datos = new DatosInsistencia(
+            new DatosDocumentoCarta(datosCarta?.Fecha ?? radicadaEl, destinatario, datosCarta?.Flota, filas),
+            reloj.Hoy, NombreCanal(carta.Canal), radicadaEl, carta.RadicadoOrganismo, vencioEl, (await calendario.ActualAsync(ct).ConfigureAwait(false)).HabilesTranscurridos(vencioEl, reloj.Hoy),
+            EstadosInsistencia.SinFondo(elegidos.Select(r => r.Dp)), carta.Total, ConAnexo: datosCarta is not null && carta.TipologiaId is null, Correos: []);
+        var peticionario = new PeticionarioCongelado(nombre ?? string.Empty, documento, rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, correoRespuesta ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
+        var ultima = await db.CartaDpInsistencias.Where(i => i.TenantId == tenantId && i.CartaId == cartaId).MaxAsync(i => (short?)i.Numero, ct).ConfigureAwait(false) ?? 0;
+        return new InsistenciaPreparada(carta, (short)(ultima + 1), elegidos, canal, rl, peticionario, datos, texto?.VersionId, anexos, bloqueos, advertencias);
+    }
+
+    /// <summary>Hay una respuesta del organismo sin registrar, y el escrito afirma que no contestó.</summary>
+    internal static readonly Bloqueo PorRegistrar = new("RESPUESTA_POR_REGISTRAR", "Llegó una respuesta del organismo y nadie la ha registrado. Regístrala antes de insistir.");
+
+    /// <summary>Una insistencia que todavía no le llega al organismo: hay que terminarla o descartarla antes de armar otra.</summary>
+    internal Task<bool> EnCursoAsync(Guid tenantId, Guid cartaId, CancellationToken ct) =>
+        db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Enviada && i.Estado != EstadoCartaDp.Descartada, ct);
+
+    /// <summary>Por cuáles comparendos se insiste. Es la misma regla al preparar y, con el candado puesto, al enviar.</summary>
+    /// <param name="pedidos">Exactamente esos o ninguno. Vacío = todos los que siguen esperando y ya vencieron.</param>
+    internal static List<RenglonAbierto> Elegir(CartaDp carta, bool enCurso, IReadOnlyList<RenglonAbierto> renglones, IReadOnlyList<Guid>? pedidos, DateOnly hoy)
+    {
+        if (carta.Estado != EstadoCartaDp.Enviada)
+            throw ReglaException.Conflicto("CARTA_NO_ENVIADA", "Solo se insiste en una carta que ya le llegó al organismo.");
+        if (enCurso)
+            throw ReglaException.Conflicto("INSISTENCIA_EN_CURSO", "Esta carta ya tiene una insistencia sin terminar. Envíala o descártala antes de armar otra.");
+        bool Vencio(RenglonAbierto r) => r.Dp.FechaLimiteRespuestaOt < hoy;
+        if (pedidos is not { Count: > 0 })
+        {
+            var esperan = renglones.Where(r => LecturaCartas.EsperaRespuesta(r.Dp)).ToList();
+            if (esperan.Count == 0)
+                throw ReglaException.Conflicto("SIN_PENDIENTES", "Ningún comparendo de esta carta espera respuesta del organismo.");
+            return esperan.Where(Vencio).ToList() is { Count: > 0 } vencidos ? vencidos : throw SinVencer(esperan[0]);
+        }
+
+        var elegidos = renglones.Where(r => pedidos.Contains(r.Comparendo.Id)).ToList();
+        if (elegidos.Count != pedidos.Distinct().Count())
+            throw ReglaException.NoEncontrado("Uno de los comparendos de la carta");
+        if (elegidos.Find(r => !LecturaCartas.EsperaRespuesta(r.Dp)) is { } contestado)
+            throw ReglaException.Conflicto("COMPARENDO_YA_CONTESTADO", $"El comparendo {contestado.Comparendo.Numero} ya no espera respuesta del organismo. Quítalo de la insistencia.");
+        return elegidos.Find(r => !Vencio(r)) is { } vigente ? throw SinVencer(vigente) : elegidos;
+    }
+
+    private static ReglaException SinVencer(RenglonAbierto r) => ReglaException.Conflicto("PLAZO_SIN_VENCER",
+        $"El organismo tiene hasta el {r.Dp.FechaLimiteRespuestaOt:yyyy-MM-dd} para contestar por el comparendo {r.Comparendo.Numero}. Todavía no se puede insistir.");
+
+    /// <summary>Cómo se presentó la carta, para «por {canal}».</summary>
+    private static string NombreCanal(CanalRadicacionDp canal) => canal switch
+    {
+        CanalRadicacionDp.Correo => "Correo electrónico",
+        CanalRadicacionDp.Portal => "El portal web de la entidad",
+        CanalRadicacionDp.Presencial => "Ventanilla",
+        _ => "Correo certificado",
+    };
+
+    private static IEnumerable<string> DeLosComparendos(List<RenglonAbierto> elegidos)
+    {
+        var pagados = elegidos.Count(r => r.Comparendo.Pagado);
+        if (pagados > 0)
+            yield return pagados == 1 ? "1 comparendo ya figura como pagado." : $"{pagados} comparendos ya figuran como pagados.";
+    }
+
+    /// <summary>Quien hizo la petición, tal como salió. Las cartas anteriores no lo guardaron así: se busca como en una carta nueva.</summary>
+    private async Task<(string? Nombre, string Documento)> PropietarioAsync(CartaDp carta, bool congelado, Comparendo comparendo, ConfiguracionEmpresa config, CancellationToken ct)
+    {
+        if (congelado)
+        {
+            var p = DatosCongelados.Leer<PeticionarioCongelado>(carta.PeticionarioSnapshot);
+            return (p.Nombre, p.Documento);
+        }
+
+        var suyo = (await PreparadorCartas.PropietariosAsync(db, carta.TenantId, [carta.PropietarioDocumento], config, ct).ConfigureAwait(false))[carta.PropietarioDocumento];
+        string?[] posibles = [suyo.Titular, carta.PropietarioNombre, suyo.NombreEmpresa];
+        return (posibles.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)), PreparadorCartas.EsNit(comparendo) ? Nit.ConDigito(carta.PropietarioDocumento) ?? carta.PropietarioDocumento : carta.PropietarioDocumento);
+    }
+
+    /// <summary>Lo que pesa cada archivo que puede ir con la insistencia. El que no aparece ya no está guardado.</summary>
+    private async Task<Dictionary<Guid, long>> PesosAsync(CartaDp carta, RepresentanteLegal? rl, CancellationToken ct)
+    {
+        var ids = new[] { carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId, rl?.CedulaArchivoId, rl?.CertificadoArchivoId, rl?.EscrituraArchivoId }.OfType<Guid>().ToList();
+        return await db.Archivos.AsNoTracking().Where(a => a.TenantId == carta.TenantId && ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.TamanoBytes, ct).ConfigureAwait(false);
+    }
+}

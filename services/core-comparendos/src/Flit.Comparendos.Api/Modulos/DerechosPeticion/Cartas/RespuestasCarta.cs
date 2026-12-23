@@ -42,7 +42,7 @@ internal sealed record DatosRespuesta(DateOnly Fecha, string RadicadoOt, IReadOn
 }
 
 /// <summary>DP 2.0: lo que contestó el organismo a una carta, comparendo por comparendo, y lo que pasa si su correo rebota.</summary>
-internal sealed class RespuestasCarta(ComparendosDb db, EstadosCarta estados, ServicioDp servicio, RegistroArchivos archivos, Reloj reloj) : IRespuestasCarta
+internal sealed class RespuestasCarta(ComparendosDb db, EstadosCarta estados, EstadosInsistencia insistencias, ServicioDp servicio, RegistroArchivos archivos, Reloj reloj) : IRespuestasCarta
 {
     /// <summary>Sube el PDF y registra la respuesta. Todo o nada: si un comparendo no la admite, no queda ninguno.</summary>
     public async Task ResponderAsync(Guid tenantId, Guid cartaId, DatosRespuesta d, Actor actor, CancellationToken ct)
@@ -73,9 +73,10 @@ internal sealed class RespuestasCarta(ComparendosDb db, EstadosCarta estados, Se
         (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
     }
 
-    /// <remarks>Las insistencias llegan con S1.6: hasta entonces no hay ninguna que pueda rebotar.</remarks>
     public async Task<bool> MarcarReboteAsync(Guid tenantId, Guid cartaId, Guid? insistenciaId, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct) =>
-        insistenciaId is null && await servicio.MarcarReboteAsync(tenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
+        insistenciaId is { } insistencia
+            ? await insistencias.RebotadaAsync(tenantId, cartaId, insistencia, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false)
+            : await servicio.MarcarReboteAsync(tenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
 
     private void Aplicar(CartaAbierta x, RespuestaCarta r, Actor actor)
     {
