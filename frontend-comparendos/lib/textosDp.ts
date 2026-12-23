@@ -78,6 +78,24 @@ export interface ContenidoTexto {
   bloques: Record<string, string>;
 }
 
+/** Un propietario de la empresa y si entrega sus vehículos a terceros. Es el valor con el que sale la carta. */
+export interface FlotaPropietario {
+  /** Solo dígitos y sin el de verificación: con él se guarda el cambio. */
+  nit: string;
+  nombre: string | null;
+  /** Es el NIT de la propia empresa. */
+  esLaEmpresa: boolean;
+  /** Vacío = no se sabe, y la carta no dice quién tenía los vehículos. */
+  tipoFlota: TipoFlota | null;
+}
+
+export interface CambioFlota {
+  nit: string;
+  tipoFlota: TipoFlota | null;
+}
+
+export type TipoFlota = "Arrendada" | "Propia";
+
 /** `empresa`: la propia. `flit`: la de FLIT, solo para el SuperAdmin. */
 export type AlcanceTexto = "empresa" | "flit";
 export type FormatoTexto = "carta" | "insistencia";
@@ -95,4 +113,6 @@ export const textosDp = {
   usarFlit: () => apiFetch<EstadoTextos>(`${RUTA}/usar-flit`, { method: "POST" }),
   vistaPrevia: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiGetBlob(`${RUTA}/versiones/${id}/vista-previa.pdf`, { formato }, signal),
   vistaPreviaCorreo: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiFetch<{ asunto: string; html: string }>(`${RUTA}/versiones/${id}/vista-previa-correo`, { signal, query: { formato } }),
+  flotas: (signal?: AbortSignal) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { signal }),
+  guardarFlota: (cambio: CambioFlota) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { method: "PUT", body: cambio }),
 };

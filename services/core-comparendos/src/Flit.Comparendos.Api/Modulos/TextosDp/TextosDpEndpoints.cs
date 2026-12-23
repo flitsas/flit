@@ -50,6 +50,7 @@ public static class TextosDpEndpoints
         g.MapPost("/borrador/aprobar", (PedidoAprobarTexto p, string? alcance) => Pendiente("S2.5")).RequirePermiso(Permisos.DpTextos);
         // Deja la versión propia y vuelve a la de FLIT.
         g.MapPost("/usar-flit", () => Pendiente("S2.5")).RequirePermiso(Permisos.DpTextos);
+        TipoFlotaEndpoints.Map(api);
     }
 
     private static async Task<IResult> Estado(Guid? empresa, string? alcance, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
