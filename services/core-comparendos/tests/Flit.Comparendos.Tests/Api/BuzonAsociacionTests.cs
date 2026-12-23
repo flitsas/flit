@@ -724,12 +724,21 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         api.Web.Pedidos.Should().Contain(Rastreo(id1)).And.NotContain(Final(id1));
 
         // 2. El superadmin lo asigna: el servidor queda como DESCARGA del organismo (auditado) y el PDF se baja ya, con la empresa del DP.
+        // Mientras se baja no hay nada bloqueado: la asignación ya se guardó.
+        var asignadoAlBajar = false;
+        api.Web.PorUrl[Final(id1)] = () =>
+        {
+            using var otro = api.App.Services.CreateScope();
+            asignadoAlBajar = otro.ServiceProvider.GetRequiredService<ComparendosDb>().CorreosEntrantes.FromSql($"SELECT * FROM comparendos.correo_entrante WHERE id = {c1} FOR UPDATE NOWAIT").AsNoTracking().AsEnumerable().Single().Estado == EstadoCorreoEntrante.Asociado;
+            return WebDePrueba.Pdf(m1);
+        };
         (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{c1}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
         var fila = await api.EnDbAsync(db => db.OrganismosTransitoDominio.AsNoTracking().SingleAsync(o => o.Dominio == servidor, Ct));
         (fila.Origen, fila.CorreoEntranteId).Should().Be(("DESCARGA", c1));
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Accion == "aprender_servidor_descarga").Select(x => x.Cambios).ToListAsync(Ct)))
             .Should().Contain(c => c.Contains(servidor, StringComparison.Ordinal));
         (await TenantsDeArchivosAsync(c1)).Should().Equal(a.Empresa);
+        asignadoAlBajar.Should().BeTrue();
 
         // 3. El siguiente correo de Medellín baja el PDF solo (rastreador → servidor aprendido) y se asocia por el radicado leído.
         var m2 = $"med{Guid.NewGuid():N}";
