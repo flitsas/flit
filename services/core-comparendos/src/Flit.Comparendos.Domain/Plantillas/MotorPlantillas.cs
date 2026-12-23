@@ -109,13 +109,17 @@ public static partial class MotorPlantillas
     [GeneratedRegex(@"\{\{([^}]*)\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex CualquierLlaveRegex();
 
-    public static ValidacionPlantilla Validar(params string?[] textos)
+    public static ValidacionPlantilla Validar(params string?[] textos) => Validar(VariablesPlantilla.Existe, textos);
+
+    /// <param name="existe">Qué variables se admiten: otro catálogo distinto del de las plantillas (el texto de DP 2.0).</param>
+    public static ValidacionPlantilla Validar(Func<string, bool> existe, params string?[] textos)
     {
+        ArgumentNullException.ThrowIfNull(existe);
         var usadas = new List<string>();
         var desconocidas = new List<string>();
         void Usar(string nombre)
         {
-            if (VariablesPlantilla.Existe(nombre))
+            if (existe(nombre))
             {
                 if (!usadas.Contains(nombre))
                     usadas.Add(nombre);

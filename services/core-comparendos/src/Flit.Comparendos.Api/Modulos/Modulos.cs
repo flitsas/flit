@@ -77,7 +77,7 @@ public static class Modulos
         // DP 2.0 (épicas #15228 a #15232). Los contratos entre piezas; lo PROVISIONAL se reemplaza al integrar cada una.
         services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
         services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
-        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorProvisional>(); // provisional: S2.2 y S2.3
+        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorCarta>(); // el correo y la insistencia, provisionales hasta S2.3
         services.AddSingleton<Marca.CacheMembretes>();
         services.AddScoped<Marca.MarcaEmpresa>();
         services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());

@@ -1,0 +1,239 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Flit.Comparendos.Api.Infraestructura.Pdf;
+using Flit.Comparendos.Api.Infraestructura.Pdf.Cartas;
+using Flit.Comparendos.Api.Modulos.TextosDp;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Api.Semillas;
+using Flit.Comparendos.Domain.Dp.Cartas;
+using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Plantillas;
+using FluentAssertions;
+using Xunit;
+
+namespace Flit.Comparendos.Tests.Dp;
+
+/// <summary>DP 2.0 (piezas S2.2 a S2.4): qué dice la carta. Los datos son ficticios.</summary>
+public sealed class CartasDpTextoTests
+{
+    private static readonly ContenidoTextoDp Texto = TextosDpSemilla.Contenido();
+
+    internal static readonly PeticionarioCarta Peticionario = new(
+        "TITULAR DE PRUEBA S.A.S.", "900123456-8", "Persona de Prueba", "52123456", "Representante legal", "respuestas@empresa.test", "Calle 1 # 2-3", "Bogotá", null);
+
+    internal static RenglonCarta Renglon(int orden, string letras, string codigo, string fecha, bool notificado = false, bool acuerdo = false, decimal? valor = 604_100m) => new(
+        Guid.NewGuid(), orden, $"1100100000004567890{orden}", $"ABC12{orden}", DateOnly.ParseExact(fecha, "yyyy-MM-dd"), codigo, valor, notificado, acuerdo, [.. letras.Select(c => Enum.Parse<LetraArgumento>(c.ToString()))]);
+
+    internal static SolicitudCarta Solicitud(params RenglonCarta[] renglones) => new(
+        Guid.NewGuid(), "DP-2026-000001", new DateOnly(2026, 12, 23), Peticionario,
+        new DestinatarioCarta("Secretaría de Movilidad de Prueba", "Municipio de Prueba", "Carrera 4 # 5-6", "pqr@organismo.test"),
+        renglones, TipoFlota.Arrendada, ["Certificado de existencia y representación legal de la sociedad"]);
+
+    private static readonly RenglonCarta[] Uno = [Renglon(1, "EFGH", "C29", "2026-10-09")];
+
+    private static readonly RenglonCarta[] Todos =
+        [Renglon(1, "A", "C02", "2023-03-14"), Renglon(2, "B", "C02", "2022-01-10"), Renglon(3, "ACDFGIJ", "C35", "2021-05-02"), Renglon(4, "EFGHI", "C29", "2026-10-09")];
+
+    [Theory(DisplayName = "Con flota arrendada y sin notificar, la carta dice palabra por palabra lo de la referencia")]
+    [InlineData("carta-uno")]
+    [InlineData("carta-todos")]
+    public void Carta_DiceLoDeLaReferencia(string caso)
+    {
+        var d = RedactorDp.Carta(Texto, Solicitud(caso == "carta-uno" ? Uno : Todos), null);
+
+        Aplanar(d).Should().Equal(Referencia(caso));
+    }
+
+    [Theory(DisplayName = "Sin tipo de flota, o con flota propia, no se afirma que los vehículos los tiene un tercero")]
+    [InlineData(null)]
+    [InlineData(TipoFlota.Propia)]
+    public void Flota_SoloArrendadaHablaDeTerceros(TipoFlota? flota)
+    {
+        var carta = Plano(RedactorDp.Carta(Texto, Solicitud(Todos) with { Flota = flota }, null));
+
+        carta.Should().NotContain("tenencia").And.Contain("La sociedad es una persona jurídica que no conduce los vehículos. En la actuación no obra prueba")
+            .And.Contain("La sociedad es una persona jurídica que no conduce los vehículos.");
+        Plano(RedactorDp.Carta(Texto, Solicitud(Todos), null)).Should().Contain("entregó la tenencia de los vehículos a terceros").And.Contain("su tenencia la tienen terceros");
+    }
+
+    [Fact(DisplayName = "Lo que la fuente trae notificado no se niega: si es todo se omite, si es parte se nombra el resto")]
+    public void Notificacion_NoSeNiegaLaQueConsta()
+    {
+        RenglonCarta[] Con(params int[] notificados) => [.. Enumerable.Range(1, 7).Select(i => Renglon(i, "FG", "C35", "2026-10-09", notificado: notificados.Contains(i)))];
+
+        var todos = Plano(RedactorDp.Carta(Texto, Solicitud(Con(1, 2, 3, 4, 5, 6, 7)), null));
+        todos.Should().NotContain("no le consta").And.Contain("La sociedad no conoce el contenido de los expedientes.").And.Contain("Si la autoridad no acredita la validación");
+
+        var parte = Plano(RedactorDp.Carta(Texto, Solicitud(Con(1, 6)), null));
+        parte.Should().Contain("con ocasión de los comparendos 2 a 5 y 7 del anexo, ni conoce").And.Contain("la orden de los comparendos 2 a 5 y 7 del anexo ni sus soportes");
+
+        Plano(RedactorDp.Carta(Texto, Solicitud(Con(1, 2, 3, 4, 5, 6)), null)).Should().Contain("con ocasión del comparendo 7 del anexo");
+    }
+
+    [Fact(DisplayName = "Con acuerdo de pago no se dice que no hay facilidad de pago vigente")]
+    public void AcuerdoDePago_NoSeNiega()
+    {
+        Plano(RedactorDp.Carta(Texto, Solicitud(Renglon(1, "B", "C02", "2022-01-10"), Renglon(2, "B", "C02", "2022-01-10", acuerdo: true)), null))
+            .Should().NotContain("facilidad de pago vigente").And.Contain("sin pago y sin que la obligación");
+        Plano(RedactorDp.Carta(Texto, Solicitud(Renglon(1, "B", "C02", "2022-01-10"), Renglon(2, "A", "C02", "2022-01-10", acuerdo: true)), null))
+            .Should().Contain("sin pago, sin facilidad de pago vigente y sin que", "el del acuerdo no usa ese argumento");
+    }
+
+    [Fact(DisplayName = "El argumento I cita el corte de la copia del registro")]
+    public void Camaras_CitaElCorte() =>
+        Plano(RedactorDp.Carta(Texto, Solicitud(Todos), new DateOnly(2026, 12, 20))).Should().Contain("Consultado ese registro con corte al 20 de diciembre de 2026, respecto de").And.NotContain("a la fecha de este escrito");
+
+    [Fact(DisplayName = "Lo que falta no deja rayas ni frases a medias")]
+    public void DatosQueFaltan_NoDejanHuecos()
+    {
+        var s = Solicitud(Renglon(1, "A", "C02", "2023-03-14", valor: null)) with
+        {
+            Peticionario = Peticionario with { Direccion = null, Ciudad = " ", RepresentanteDocumento = null, RepresentanteCargo = null },
+            Destinatario = new DestinatarioCarta("Tránsito de Prueba", null, null, null), Anexos = [],
+        };
+        var d = RedactorDp.Carta(Texto, s, null);
+        var carta = Plano(d);
+
+        carta.Should().NotContain("__").And.NotContain(" ,").And.NotContain("  ").And.NotContain("{{").And.NotContain("$");
+        d.LugarYFecha.Should().Be("23 de diciembre de 2026");
+        d.DatosDestinatario.Should().BeEmpty();
+        d.Apertura.Should().StartWith("Persona de Prueba, en calidad de representante legal de TITULAR DE PRUEBA S.A.S., sociedad");
+        carta.Should().Contain("Recibiré la respuesta en el correo electrónico respuestas@empresa.test.").And.Contain("figura un comparendo de esa autoridad, identificado en el anexo");
+        d.Anexo!.Total.Should().BeNull();
+
+        RedactorDp.Carta(Texto, s with { Peticionario = Peticionario with { RepresentanteNombre = null } }, null).Apertura
+            .Should().StartWith("TITULAR DE PRUEBA S.A.S., sociedad identificada con NIT 900123456-8, en ejercicio").And.Contain("presenta respetuosamente");
+    }
+
+    [Fact(DisplayName = "Un salto de línea en un dato no parte un hecho en dos, y lo que parezca una variable sale tal cual")]
+    public void DatosRaros_NoCambianLaEstructura()
+    {
+        var d = RedactorDp.Carta(Texto, Solicitud(Uno) with { Peticionario = Peticionario with { Nombre = "TITULAR\nDE {{carta.valor}}" } }, null);
+
+        d.Secciones[0].Partes.OfType<PuntosLegal>().Single().Puntos.Should().HaveCount(5).And.Subject.First().Should().StartWith("TITULAR DE {{carta.valor}} figura");
+    }
+
+    [Fact(DisplayName = "Si al texto aprobado le falta un bloque o un argumento usado, no sale la carta")]
+    public void TextoIncompleto_NoSale()
+    {
+        var sinBloque = Texto with { Bloques = Texto.Bloques.Where(b => b.Key != "carta.peticiones").ToDictionary() };
+        var sinLetra = Texto with { Argumentos = [.. Texto.Argumentos.Where(a => a.Letra != LetraArgumento.H)] };
+
+        foreach (var texto in new[] { sinBloque, sinLetra })
+            FluentActions.Invoking(() => RedactorDp.Carta(texto, Solicitud(Uno), null)).Should().Throw<ReglaException>().Which.Codigo.Should().Be("TEXTO_INCOMPLETO");
+    }
+
+    [Fact(DisplayName = "La semilla trae los bloques del catálogo y solo usa los datos que cada bloque admite")]
+    public void Semilla_CalzaConElCatalogo()
+    {
+        Texto.Bloques.Keys.Should().BeEquivalentTo(CatalogoTextoDp.Bloques.Select(b => b.Clave));
+        foreach (var b in CatalogoTextoDp.Bloques)
+            MotorPlantillas.Validar(b.Variables.Contains, Texto.Bloques[b.Clave]).Desconocidas.Should().BeEmpty(b.Clave);
+        foreach (var a in Texto.Argumentos)
+            MotorPlantillas.Validar(CatalogoTextoDp.VariablesArgumento.Contains, [.. a.Fundamento, a.Peticion, .. a.Pruebas]).Desconocidas.Should().BeEmpty(a.Letra.ToString());
+    }
+
+    [Fact(DisplayName = "PDF de 250 comparendos: están todos, el encabezado se repite y la firma y el total no quedan solos")]
+    public void Pdf_De250()
+    {
+        var renglones = Enumerable.Range(1, 250).Select(i => Renglon(i, "FG", "C35", "2026-10-09") with { Numero = $"9{i:0000000000000000000}" }).ToArray();
+        var reloj = Stopwatch.StartNew();
+        var pdf = DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud(renglones), null), MembretePdf.Flit);
+        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
+        pdf.Length.Should().BeLessThan(2_000_000);
+
+        var hojas = Hojas(pdf);
+        var texto = string.Concat(hojas);
+        Regex.Matches(texto, @"\b9\d{19}\b").Select(m => m.Value).Distinct().Should().HaveCount(250);
+        var conTabla = hojas.Where(h => Regex.IsMatch(h, @"\b9\d{19}\b")).ToList();
+        conTabla.Should().HaveCountGreaterThan(5).And.OnlyContain(h => h.Contains("COMPARENDO", StringComparison.Ordinal) && h.Contains("ARGUMENTOS", StringComparison.Ordinal));
+        hojas.Single(h => h.Contains("Total: $ 151.025.000", StringComparison.Ordinal)).Should().MatchRegex(@"\b9\d{19}\b");
+        hojas.Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("VI. NOTIFICACIONES").And.Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+        hojas[0].Should().Contain($"Página 1 de {hojas.Count}");
+    }
+
+    [Fact(DisplayName = "El total nunca queda solo, sea cual sea el largo de la tabla")]
+    public void Pdf_ElTotalVaConLaUltimaFila()
+    {
+        // Entre 20 y 45 filas la tabla pasa de una hoja a dos: ahí es donde el total se quedaría solo.
+        foreach (var n in Enumerable.Range(20, 26))
+        {
+            var hojas = Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Enumerable.Range(1, n).Select(i => Renglon(i, "A", "C35", "2022-10-09") with { Numero = $"9{i:0000000000000000000}" })]), null), null));
+            var final = hojas.Single(h => h.Contains("Total: $", StringComparison.Ordinal));
+            final.Should().Contain($"9{n:0000000000000000000}").And.Contain("ARGUMENTOS", $"con {n} filas");
+        }
+    }
+
+    [Fact(DisplayName = "La vista previa lleva la marca y el documento que sale no; una firma ilegible no tumba la carta")]
+    public void Pdf_VistaPreviaYFirma()
+    {
+        var s = Solicitud(Uno);
+        string.Concat(Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s with { VistaPrevia = true }, null), null))).Should().Contain("VISTAPREVIA");
+        var sinMarca = string.Concat(Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s with { Peticionario = Peticionario with { Firma = [1, 2, 3] } }, null), null)));
+        sinMarca.Should().NotContain("PREVIA").And.Contain("Persona de Prueba").And.Contain("TITULAR DE PRUEBA S.A.S.");
+    }
+
+    // Uso manual: COMPARENDOS_PDF_OUT=/ruta/dir dotnet test --filter CartasDpTextoTests.Muestra
+    [Fact(Explicit = true)]
+    public void Muestra_EscribeLosPdfDeEjemplo()
+    {
+        var dir = Environment.GetEnvironmentVariable("COMPARENDOS_PDF_OUT");
+        Assert.SkipWhen(string.IsNullOrEmpty(dir), "Solo se ejecuta con COMPARENDOS_PDF_OUT");
+        foreach (var (nombre, membrete) in new[] { ("flit", MembretePdf.Flit), ("sin-membrete", null) })
+        {
+            File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
+        }
+    }
+
+    /// <summary>El texto de cada hoja, en el orden en que se dibuja (así la marca de agua, que va girada, sale seguida).</summary>
+    internal static List<string> Hojas(byte[] pdf)
+    {
+        var exe = new[] { "/opt/homebrew/bin/pdftotext", "/usr/bin/pdftotext", "/usr/local/bin/pdftotext" }.FirstOrDefault(File.Exists);
+        Assert.SkipWhen(exe is null, "pdftotext no está instalado en esta máquina");
+        var archivo = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(archivo, pdf);
+            using var p = Process.Start(new ProcessStartInfo(exe!, ["-raw", archivo, "-"]) { RedirectStandardOutput = true })!;
+            var texto = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            return [.. texto.Split('\f', StringSplitOptions.RemoveEmptyEntries)];
+        }
+        finally
+        {
+            File.Delete(archivo);
+        }
+    }
+
+    internal static string Plano(DocumentoLegal d) => string.Join('\n', Aplanar(d));
+
+    /// <summary>El cuerpo en el orden y con la numeración con que sale, como lo graba la referencia.</summary>
+    internal static List<string> Aplanar(DocumentoLegal d)
+    {
+        var lineas = new List<string> { d.Referencia, d.Apertura };
+        foreach (var s in d.Secciones.Append(d.Cierre))
+        {
+            lineas.Add(s.Titulo);
+            foreach (var p in s.Partes)
+                lineas.AddRange(p switch
+                {
+                    ParrafoLegal x => [x.Texto],
+                    PuntosLegal x => x.Puntos.Select((t, i) => $"{i + 1}. {t}"),
+                    ArgumentoLegal x => [x.Titulo, x.Norma, .. x.Parrafos],
+                    _ => throw new NotSupportedException(),
+                });
+        }
+
+        return [.. lineas, d.Firma.Despedida];
+    }
+
+    /// <summary>La referencia escribe «de el comparendo» y «a el comparendo» cuando hay uno solo; es lo único que se corrige.</summary>
+    internal static IEnumerable<string> Referencia(string caso, [CallerFilePath] string fuente = "")
+    {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(fuente)!, "Dorados", "cartas.json")));
+        return [.. json.RootElement.GetProperty("casos").GetProperty(caso).EnumerateArray().Select(x => x.GetString()!
+            .Replace(" de el comparendo", " del comparendo", StringComparison.Ordinal).Replace(" a el comparendo", " al comparendo", StringComparison.Ordinal))];
+    }
+}
