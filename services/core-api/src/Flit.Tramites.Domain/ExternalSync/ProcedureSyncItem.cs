@@ -26,7 +26,9 @@ public sealed record ProcedureSyncItem(
     ProcedureSyncFactura? Factura,
     ProcedureSyncCompania CompaniaGestora,
     string? NombreGestor = null,
-    string? CorreoGestor = null);
+    string? CorreoGestor = null,
+    bool TienePrenda = false,
+    ProcedureSyncPrenda? Prenda = null);
 
 public sealed record ProcedureSyncTramite(string Codigo, string Nombre, string? Familia);
 
@@ -82,6 +84,12 @@ public sealed record ProcedureSyncCompania(
     Guid? ParentTenantId = null,
     string? ParentNit = null);
 
+/// <summary>
+/// Épica FLITO #15142 (contrato v3.6). Detalle de la decisión de prenda vigente (primero la de
+/// constitución): <c>referencia</c> = documento del acreedor, <c>acreedor</c> = nombre.
+/// </summary>
+public sealed record ProcedureSyncPrenda(string? Referencia, string? Acreedor);
+
 /// <summary>Ítem armado y su posición en el feed, para que el endpoint avance el cursor (HU #13081).</summary>
 public sealed record ProcedureSyncEntry(ProcedureSyncPosition Position, ProcedureSyncItem Item);
 
@@ -131,7 +139,10 @@ public sealed record ProcedureSyncRow(
     string? ManagerEmail = null,
     string? TenantType = null,
     Guid? ParentTenantId = null,
-    string? ParentTaxId = null);
+    string? ParentTaxId = null,
+    bool TienePrenda = false,
+    string? PrendaReferencia = null,
+    string? PrendaAcreedor = null);
 
 public sealed record ProcedureSyncActorRow(
     int Ordinal,

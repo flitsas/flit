@@ -11,6 +11,7 @@ namespace Flit.Tramites.Domain.ExternalSync;
 ///   <item>nombre: inicial de cada palabra (<c>P*** E***</c>);</item>
 ///   <item>dirección: oculta entera (<c>***</c>).</item>
 ///   <item>gestor del trámite (v3.4): <c>nombreGestor</c> y <c>correoGestor</c> con las reglas de nombre y correo.</item>
+///   <item>acreedor prendario (v3.6): <c>referencia</c> como documento y <c>acreedor</c> como nombre.</item>
 /// </list>
 /// </summary>
 public static class ProcedureSyncPiiMasker
@@ -24,6 +25,9 @@ public static class ProcedureSyncPiiMasker
         {
             NombreGestor = Nombre(item.NombreGestor),
             CorreoGestor = Correo(item.CorreoGestor),
+            Prenda = item.Prenda is null
+                ? null
+                : new ProcedureSyncPrenda(Documento(item.Prenda.Referencia), Nombre(item.Prenda.Acreedor)),
             Compradores = item.Compradores
                 .Select(c => c with
                 {

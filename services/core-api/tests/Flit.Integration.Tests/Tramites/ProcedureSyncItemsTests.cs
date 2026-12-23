@@ -175,6 +175,44 @@ public sealed class ProcedureSyncItemsTests(PostgresDatabaseFixture fixture) : P
     }
 
     [PostgresFact]
+    public async Task Prenda_ConDosVigentesViajaLaDeConstitucion_YSinDecisionDeGravamenVaEnFalse()
+    {
+        await SembrarAsync();
+        var conDos = await TramiteAsync(1);
+        await PrendaAsync(conDos, "registrar", "constitucion", "BANCO CONSTITUCION", "vigente");
+        await PrendaAsync(conDos, "levantar", "levantamiento", "BANCO LEVANTAMIENTO", "vigente");
+        await HistorialAsync(conDos, "entregado");
+        var sinGravamen = await TramiteAsync(2);
+        await PrendaAsync(sinGravamen, "registrar", "constitucion", "BANCO ANTERIOR", "reemplazada");
+        await PrendaAsync(sinGravamen, "sin_prenda", null, null, "vigente");
+        await HistorialAsync(sinGravamen, "entregado");
+
+        var items = (await LeerAsync()).ToDictionary(e => e.Item.Id, e => e.Item);
+
+        items[conDos].TienePrenda.Should().BeTrue();
+        items[conDos].Prenda.Should().Be(new ProcedureSyncPrenda("900123456-7", "BANCO CONSTITUCION"));
+        items[sinGravamen].TienePrenda.Should().BeFalse();
+        items[sinGravamen].Prenda.Should().BeNull();
+    }
+
+    private async Task PrendaAsync(Guid id, string decision, string? familia, string? acreedor, string estado)
+    {
+        await using var conn = await Fixture.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(
+            "INSERT INTO tramites.procedure_instance_prenda (tenant_id, procedure_instance_id, decision, accion_familia, estado, acreedor_nombre, acreedor_documento) "
+            + "VALUES (@tenant, @id, @decision, @familia, @estado, @acreedor, @documento)",
+            conn);
+        cmd.Parameters.AddWithValue("tenant", Compania);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("decision", decision);
+        cmd.Parameters.AddWithValue("familia", (object?)familia ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("estado", estado);
+        cmd.Parameters.AddWithValue("acreedor", (object?)acreedor ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("documento", acreedor is null ? DBNull.Value : "900123456-7");
+        await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    [PostgresFact]
     public async Task LosItemsSonLaMismaPaginaQueLaLecturaDeCambios()
     {
         await SembrarAsync();
