@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  haceHabiles,
   admiteRespuesta, buscarRenglones, erroresRadicacion, erroresRespuestaCarta, marcar, marcasIniciales, medioInicial, respuestasMarcadas, resumenMarcas, seDescarta, textoQuedanLibres,
 } from "@/lib/gestionCarta";
 import { renglonCarta } from "./cartas-ejemplo";
@@ -73,4 +74,8 @@ describe("radicar y descartar", () => {
     expect(textoQuedanLibres(1)).toBe("Su comparendo queda libre");
     expect(textoQuedanLibres(12)).toBe("Sus 12 comparendos quedan libres");
   });
+});
+
+it("cuánto hace que venció el plazo, en días hábiles", () => {
+  expect([0, 1, 3].map(haceHabiles)).toEqual(["", ", hace 1 día hábil", ", hace 3 días hábiles"]);
 });

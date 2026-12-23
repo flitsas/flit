@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   avisosDeCarta, contarArgumentos, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, LISTA_POR_DEFECTO, listaAFiltros,
-  listaAParams, listaDeParams, opcionesEstadoCarta, plazoDeFila, respuestasDe, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
+  listaAParams, listaDeParams, opcionesEstadoCarta, pieDeVencidas, plazoDeFila, respuestasDe, seInsiste, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
 } from "@/lib/cartasVista";
-import { detalle, fila, renglonCarta } from "./cartas-ejemplo";
+import { detalle, fila, insistencia, renglonCarta } from "./cartas-ejemplo";
 
 const OT = "11111111-2222-3333-4444-555555555555";
 const lista = (x: Partial<typeof LISTA_POR_DEFECTO> = {}) => ({ ...LISTA_POR_DEFECTO, ...x });
@@ -96,10 +96,35 @@ describe("qué decir de cada carta", () => {
     expect(avisosDeCarta(detalle({ estado: "EnvioFallido" }, { motivoFallo }))[0].texto).toBe(`${motivoFallo}.`);
   });
 
-  it("vencida: cuántos siguen sin respuesta de fondo, y si ya hay una insistencia en camino", () => {
+  it("vencida: cuántos siguen sin respuesta de fondo; con una respuesta sin registrar, eso va primero", () => {
     const base = { plazoVencido: true, respondidos: 2, favorables: 1, sinFondo: 1 };
     expect(avisosDeCarta(detalle({ ...base, puedeInsistir: true }))[0].texto).toBe("Siguen 2 comparendos sin respuesta de fondo.");
-    expect(avisosDeCarta(detalle({ ...base, puedeInsistir: false }))[0].texto).toContain("Ya hay una insistencia en camino.");
+    const llego = avisosDeCarta(detalle({ ...base, puedeInsistir: true, porConfirmar: true }));
+    expect(llego.map((a) => a.id)).toEqual(["porRegistrar", "vencida"]);
+    expect(llego[1].texto).toMatch(/Registra primero la respuesta que llegó/);
+    expect(seInsiste(fila({ puedeInsistir: true }))).toBe(true);
+    expect(seInsiste(fila({ puedeInsistir: true, porConfirmar: true }))).toBe(false);
+    expect(seInsiste(fila({ puedeInsistir: false }))).toBe(false);
+  });
+
+  it("la insistencia que no ha llegado se dice antes que el plazo vencido, y la que ya salió no se avisa", () => {
+    const con = (...estados: string[]) => detalle({ plazoVencido: true }, { insistencias: estados.map((estado, i) => insistencia(i + 1, { estado, motivoFallo: "El buzón está lleno" })) });
+    const ids = (d: ReturnType<typeof detalle>) => avisosDeCarta(d).map((a) => a.id);
+    expect(ids(con("Enviando"))).toEqual(["insistenciaEnCurso", "vencida"]);
+    expect(ids(con("PorRadicar"))).toEqual(["insistenciaPorRadicar", "vencida"]);
+    expect(ids(con("Enviada", "Descartada"))).toEqual(["vencida"]);
+    // La que cuenta es la que falta, aunque haya otras antes.
+    expect(ids(con("Enviada", "EnvioFallido"))).toEqual(["insistenciaFallida", "vencida"]);
+    expect(avisosDeCarta(con("EnvioFallido"))[0].texto).toBe("El buzón está lleno.");
+  });
+
+  it("en la lista y en Inicio se distingue en cuáles falta insistir", () => {
+    expect(plazoDeFila(fila({ plazoVencido: true, puedeInsistir: true }))?.texto).not.toMatch(/insistencia/);
+    expect(plazoDeFila(fila({ plazoVencido: true, puedeInsistir: false }))?.texto).toMatch(/· insistencia sin terminar$/);
+    expect(pieDeVencidas(null)).toBe("Sin respuesta en el plazo");
+    expect(pieDeVencidas({ vencidas: 4, porInsistir: 4 })).toBe("Insistir ante el organismo");
+    expect(pieDeVencidas({ vencidas: 4, porInsistir: 3 })).toBe("Falta insistir en 3");
+    expect(pieDeVencidas({ vencidas: 4, porInsistir: 0 })).toBe("Con una insistencia sin terminar");
   });
 });
 

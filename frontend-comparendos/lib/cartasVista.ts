@@ -1,5 +1,5 @@
 // Lógica pura de la bandeja y la ficha de las cartas (DP 2.0, S4.2): filtros en la URL y qué decirle a la gestora de cada carta.
-import type { CartaDetalle, CartaFila, FiltrosCartas, RenglonCarta, ResumenCartas } from "@/lib/cartasDp";
+import type { CartaDetalle, CartaFila, FiltrosCartas, Insistencia, RenglonCarta, ResumenCartas } from "@/lib/cartasDp";
 import { ESTADO_CARTA, estadoDp, resultadoDp, type Etiqueta } from "@/lib/etiquetas";
 import type { LectorParams } from "@/lib/filtros";
 import { formatoFecha } from "@/lib/format/date";
@@ -120,6 +120,13 @@ export function hrefCartas(empresa: string | null, id?: TarjetaCartas): string {
   return query ? `/cartas?${query}` : "/cartas";
 }
 
+/** Qué falta en las cartas vencidas: insistir en ellas o terminar la insistencia que ya se empezó. */
+export function pieDeVencidas(r: Pick<ResumenCartas, "vencidas" | "porInsistir"> | null): string {
+  if (!r || r.vencidas === 0) return "Sin respuesta en el plazo";
+  if (r.porInsistir >= r.vencidas) return "Insistir ante el organismo";
+  return r.porInsistir === 0 ? "Con una insistencia sin terminar" : `Falta insistir en ${r.porInsistir.toLocaleString("es-CO")}`;
+}
+
 export const cuentaDeTarjeta = (r: ResumenCartas | null, id: TarjetaCartas): number | null => r?.[id] ?? null;
 
 /** Opciones del filtro «Estado»; las dos en curso van juntas, como en su tarjeta. */
@@ -171,7 +178,7 @@ export interface PlazoFila {
 export function plazoDeFila(c: CartaFila): PlazoFila | null {
   if (c.estado !== "Enviada") return null;
   const fecha = c.limiteVigente && formatoFecha(c.limiteVigente);
-  if (c.plazoVencido) return { etiqueta: { texto: "Vencido", tono: "danger" }, texto: fecha };
+  if (c.plazoVencido) return { etiqueta: { texto: "Vencido", tono: "danger" }, texto: c.puedeInsistir ? fecha : [fecha, "insistencia sin terminar"].filter(Boolean).join(" · ") };
   if (respuestasDe(c).esperan === 0) return { etiqueta: null, texto: "Nada pendiente" };
   const texto = fecha && `Hasta el ${fecha}`;
   if (c.insistencias > 0) return { etiqueta: { texto: "Con insistencia", tono: "info" }, texto };
@@ -188,7 +195,7 @@ export function situacionRenglon(r: Pick<RenglonCarta, "estado" | "sentido">): E
 }
 
 export interface AvisoCarta {
-  id: "preparando" | "fallida" | "porRadicar" | "porRegistrar" | "vencida" | "descartada";
+  id: "preparando" | "fallida" | "porRadicar" | "porRegistrar" | "insistenciaEnCurso" | "insistenciaFallida" | "insistenciaPorRadicar" | "vencida" | "descartada";
   tono: "info" | "warning" | "error";
   titulo: string;
   texto: string;
@@ -196,6 +203,26 @@ export interface AvisoCarta {
 
 /** Volver a enviarla fallaría igual (un comparendo que ya no aplica, un texto retirado): la salida es descartarla y armar otra. */
 export const debeDescartarse = (d: CartaDetalle): boolean => d.carta.estado === "EnvioFallido" && !d.reintentable;
+
+/** La insistencia que todavía no llega al organismo. Hay una sola a la vez: mientras exista no se puede insistir de nuevo. */
+export const insistenciaPendiente = (d: Pick<CartaDetalle, "insistencias">): Insistencia | null => d.insistencias.find((i) => i.estado !== "Enviada" && i.estado !== "Descartada") ?? null;
+
+function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
+  const i = insistenciaPendiente(d);
+  if (!i) return [];
+  const porCorreo = i.canal === "Correo";
+  if (enCurso(i.estado))
+    return [{ id: "insistenciaEnCurso", tono: "info", titulo: porCorreo ? "La insistencia va en camino" : "Estamos armando el PDF de la insistencia", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
+  if (i.estado === "EnvioFallido")
+    return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: conPunto(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+  return [{ id: "insistenciaPorRadicar", tono: "warning", titulo: "Falta radicar la insistencia en el organismo", texto: d.instrucciones ?? "Este organismo no recibe derechos de petición por correo: descarga el PDF y radícalo." }];
+}
+
+/**
+ * Se ofrece insistir: venció el plazo, no hay otra insistencia a medias y no llegó una respuesta sin registrar. El escrito afirma
+ * que no contestaron, así que primero se registra lo que haya llegado.
+ */
+export const seInsiste = (c: Pick<CartaFila, "estado" | "puedeInsistir" | "porConfirmar">): boolean => c.estado === "Enviada" && c.puedeInsistir && !c.porConfirmar;
 
 const conPunto = (texto: string) => (/[.!?…]$/.test(texto) ? texto : `${texto}.`);
 
@@ -214,6 +241,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   const avisos: AvisoCarta[] = [];
   if (carta.porConfirmar)
     avisos.push({ id: "porRegistrar", tono: "warning", titulo: "Llegó una respuesta y falta registrarla", texto: "El organismo contestó por correo. Revisa qué dijo de cada comparendo." });
+  avisos.push(...avisoDeInsistencia(d));
   if (carta.plazoVencido) {
     const limite = carta.limiteVigente;
     const n = respuestasDe(carta).esperan;
@@ -221,7 +249,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
       id: "vencida",
       tono: "warning",
       titulo: limite ? `El plazo para responder venció el ${formatoFecha(limite)}` : "El plazo para responder venció",
-      texto: `${n === 1 ? "Sigue 1 comparendo" : `Siguen ${textoComparendos(n)}`} sin respuesta de fondo.${carta.puedeInsistir ? "" : " Ya hay una insistencia en camino."}`,
+      texto: `${n === 1 ? "Sigue 1 comparendo" : `Siguen ${textoComparendos(n)}`} sin respuesta de fondo.${carta.puedeInsistir && carta.porConfirmar ? " Registra primero la respuesta que llegó; después podrás insistir por los que falten." : ""}`,
     });
   }
   return avisos;

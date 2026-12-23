@@ -71,6 +71,25 @@ describe("el derecho de petición va en una carta", () => {
     expect(reintentarAqui()).toBeInTheDocument();
   });
 
+  it("con el plazo vencido se insiste desde la carta, también en las de antes", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T15:00:00Z"), toFake: ["Date"] });
+    const enviado = (carta: object, dp: object = {}, permisos?: string[]) => {
+      cleanup();
+      montar({ estado: "Enviado", ...dp }, { estado: "Enviada", limiteVigente: "2026-12-22", ...carta }, ...(permisos ? [permisos] : []));
+      return enlace()?.textContent ?? null;
+    };
+    const insistir = "Insistir desde la carta";
+    expect(enviado({})).toBe(insistir);
+    expect(enviado({ total: 1 }, { tipologia: { codigo: "DA", nombre: "Audiencia" } }, ["comparendos.dp.enviar"])).toBe(insistir);
+    expect(enviado({}, { respuesta: { sentido: "SinFondo", origen: "Operador" } })).toBe(insistir);
+    // El último día todavía es del organismo.
+    expect(enviado({ limiteVigente: "2026-12-23" })).toBeNull();
+    expect(enviado({ limiteVigente: null })).toBeNull();
+    expect(enviado({}, { estado: "Respondido", respuesta: { sentido: "Favorable", origen: "Operador" } })).toBeNull();
+    expect(enviado({}, {}, ["comparendos.dp.enviar"])).toBeNull();
+    vi.useRealTimers();
+  });
+
   it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {
     montar({}, {}, ["comparendos.dp.enviar"]);
     expect(enlace()).toBeNull();

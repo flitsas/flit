@@ -16,7 +16,7 @@ import { apiFetch } from "@/lib/api";
 import { ESCRITOS_A_MANO, permisoDeEnvio } from "@/lib/armarCarta";
 import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
 import {
-  armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, respuestaDesde, seGestionaEnLaCarta, SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO, SENTIDOS_RESPUESTA,
+  armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, respuestaDesde, seGestionaEnLaCarta, SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO, SENTIDOS_RESPUESTA, venceSinRespuesta,
   type FormRespuestaDp, type TipologiaComparendo,
 } from "@/lib/dp";
 import { diaColombia } from "@/lib/format/date";
@@ -371,6 +371,18 @@ function AnularDp({ ctx, que, onCerrar }: { ctx: ContextoDetalle; que: QueAnular
   );
 }
 
+/** La carta sale entera: lo que le falte se hace en su ficha, y aquí va el enlace. null = nada pendiente, o sin permiso. */
+function pendienteDeCarta(dp: NonNullable<ContextoDetalle["detalle"]["dp"]>, puede: (permiso: string) => boolean, llegoRespuesta: boolean): string | null {
+  const { carta } = dp;
+  if (!carta) return null;
+  if (venceSinRespuesta(dp, diaColombia())) return !llegoRespuesta && puede(permisoDeEnvio(carta.total)) ? "Insistir desde la carta" : null;
+  if (!seGestionaEnLaCarta(dp)) return null;
+  if (dp.estado === "PorRadicar") return puede(P.dpEnviar) ? "Radicar la carta" : null;
+  if (dp.estado !== "EnvioFallido") return null;
+  if (carta.reintentable) return puede(permisoDeEnvio(carta.total)) ? "Reintentar desde la carta" : null;
+  return puede(P.dpEnviar) ? "Descartar la carta y armar otra" : null;
+}
+
 /**
  * Acciones del derecho de petición dentro del acordeón Resolución OT / DP (HU #13491, §7.3): generar y enviar si no hay
  * DP, reintentar si el correo falló y registrar la respuesta del organismo cuando ya se envió.
@@ -408,17 +420,8 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const { carta } = d.dp;
   const enLaCarta = seGestionaEnLaCarta(d.dp);
   const puedeReintentar = !enLaCarta && d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
-  // La carta sale entera: lo que le falte se hace en su ficha.
-  const pendienteDeCarta =
-    !carta || !enLaCarta
-      ? null
-      : d.dp.estado === "PorRadicar" && tienePermiso(ctx.sesion, P.dpEnviar)
-        ? "Radicar la carta"
-        : d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, carta.reintentable ? permisoDeEnvio(carta.total) : P.dpEnviar)
-          ? carta.reintentable
-            ? "Reintentar desde la carta"
-            : "Descartar la carta y armar otra"
-          : null;
+  // Con una respuesta en el buzón se registra primero: la insistencia afirma que no contestaron.
+  const enSuFicha = pendienteDeCarta(d.dp, (p) => tienePermiso(ctx.sesion, p), !!correoConfirmable);
   // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
   const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
   const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
@@ -427,7 +430,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const anulador = !ctx.soloLectura && tienePermiso(ctx.sesion, P.dpAnular);
   const puedeAnularRespuesta = anulador && !!d.dp.puedeAnularRespuesta;
   const puedeAnularConfirmacion = anulador && !!d.dp.puedeAnularConfirmacion;
-  const hayBotones = puedeReintentar || !!pendienteDeCarta || puedeResponder || puedeConfirmar || puedeAnularRespuesta || puedeAnularConfirmacion;
+  const hayBotones = puedeReintentar || !!enSuFicha || puedeResponder || puedeConfirmar || puedeAnularRespuesta || puedeAnularConfirmacion;
   const conCorreos = d.dp.estado === "Enviado" || d.dp.estado === "Respondido";
   if (!hayBotones && !conCorreos) return null;
 
@@ -451,9 +454,9 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
               {reintentando ? "Reintentando…" : "Reintentar envío"}
             </button>
           )}
-          {carta && pendienteDeCarta && (
+          {carta && enSuFicha && (
             <Link href={rutaCartaDelComparendo(carta.id, d.id)} prefetch={false} className={BOTON_PRIMARIO_CLS}>
-              {pendienteDeCarta}
+              {enSuFicha}
             </Link>
           )}
           {puedeResponder && (

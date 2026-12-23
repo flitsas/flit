@@ -95,11 +95,16 @@ export function erroresRadicacion(d: DatosRadicacion, desde: string, hoy: string
   const radicado = d.radicadoOrganismo.trim();
   if (!radicado || radicado.length > RADICADO_MAXIMO) errores.push(`Escribe el número de radicado que dio el organismo (hasta ${RADICADO_MAXIMO} caracteres).`);
   if (!d.fecha) errores.push("Escribe la fecha en que la radicaste.");
-  else if (d.fecha > hoy || d.fecha < desde) errores.push("La fecha debe estar entre el día en que se creó la carta y hoy.");
+  else if (d.fecha > hoy || d.fecha < desde) errores.push("La fecha debe estar entre el día en que se armó el PDF y hoy.");
   if (!d.soporte) errores.push("Adjunta la constancia de la radicación.");
   else if (!SOPORTE_ACCEPT.split(",").includes(d.soporte.type)) errores.push("La constancia debe ser un PDF o una imagen (PNG o JPG).");
   return errores;
 }
+
+// ── Insistir ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Va después de la fecha en que venció. El mismo día no hay días que contar. */
+export const haceHabiles = (n: number) => (n <= 0 ? "" : `, hace ${n.toLocaleString("es-CO")} ${n === 1 ? "día hábil" : "días hábiles"}`);
 
 // ── Descartar ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 

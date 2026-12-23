@@ -8,10 +8,11 @@ import { Icono } from "@flit/ui/Icono";
 import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import { AvisoDesactualizado } from "@/components/cartas/AvisoDesactualizado";
 import { ComparendosCarta } from "@/components/cartas/ComparendosCarta";
-import { DescartarCarta } from "@/components/cartas/DescartarCarta";
+import { DescartarEnvio } from "@/components/cartas/DescartarEnvio";
 import { CorreosCarta, InsistenciasCarta } from "@/components/cartas/EnviosCarta";
+import { InsistirCarta } from "@/components/cartas/InsistirCarta";
 import { RadicarEnvio } from "@/components/cartas/RadicarEnvio";
-import { accionReintento, ReintentarCarta } from "@/components/cartas/ReintentarCarta";
+import { accionReintento, ReintentarEnvio } from "@/components/cartas/ReintentarEnvio";
 import { ResponderCarta } from "@/components/cartas/ResponderCarta";
 import { VerDocumento } from "@/components/cartas/VerDocumento";
 import { useSesion } from "@/components/ComparendosShell";
@@ -23,8 +24,8 @@ import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls } from "@/co
 import { apiDownload, ApiError } from "@/lib/api";
 import { permisoDeEnvio, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CorreoOrganismo } from "@/lib/buzon";
-import { cartasDp, type CartaDetalle } from "@/lib/cartasDp";
-import { avisosDeCarta, debeDescartarse, enCurso, respuestasDe, type AvisoCarta } from "@/lib/cartasVista";
+import { cartasDp, type CartaDetalle, type Insistencia } from "@/lib/cartasDp";
+import { avisosDeCarta, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, type AvisoCarta } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { admiteRespuesta, seDescarta } from "@/lib/gestionCarta";
@@ -121,6 +122,9 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   const [reintentando, setReintentando] = useState(false);
   const [radicando, setRadicando] = useState(false);
   const [descartando, setDescartando] = useState(false);
+  const [insistiendo, setInsistiendo] = useState(false);
+  // Lo que se hace con una insistencia que no llegó: se guarda cuál, porque la ficha se refresca con el diálogo abierto.
+  const [deInsistencia, setDeInsistencia] = useState<{ que: "reintentar" | "radicar" | "ver"; i: Insistencia } | null>(null);
   // No se dejó descartar: puede haber llegado un correo después de abrir la ficha, y hay que mostrarlo.
   const [rechazos, setRechazos] = useState(0);
   // true = formulario en blanco; un correo = con el PDF que llegó al buzón.
@@ -153,6 +157,12 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   // El SuperAdmin solo mira: las cartas son de la empresa.
   const puede = (permiso: string) => !superAdmin && tienePermiso(sesion, permiso);
   const puedeResponder = enviada && puede(P.dpResponder) && d.comparendos.some(admiteRespuesta);
+  const insistencia = insistenciaPendiente(d);
+  const portal = d.enlacePortal && (
+    <a href={d.enlacePortal} target="_blank" rel="noreferrer" className={controlCls(false)}>
+      Abrir el portal
+    </a>
+  );
   const descartar = seDescarta(carta.estado) && puede(P.dpEnviar) && (
     <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={() => setDescartando(true)}>
       Descartar
@@ -171,11 +181,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
     ),
     porRadicar: (
       <>
-        {d.enlacePortal && (
-          <a href={d.enlacePortal} target="_blank" rel="noreferrer" className={controlCls(false)}>
-            Abrir el portal
-          </a>
-        )}
+        {portal}
         {puede(P.dpEnviar) && (
           <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setRadicando(true)}>
             Ya la radiqué
@@ -187,6 +193,32 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
     porRegistrar: puedeResponder && (
       <button type="button" className={controlCls(false)} onClick={() => setRespondiendo(correo ?? true)}>
         Registrar la respuesta
+      </button>
+    ),
+    insistenciaFallida: insistencia && puede(permisoDeEnvio(insistencia.total)) && (
+      <button type="button" className={controlCls(false)} onClick={() => setDeInsistencia({ que: "reintentar", i: insistencia })}>
+        {accionReintento(insistencia.canal)}
+      </button>
+    ),
+    insistenciaPorRadicar: (
+      <>
+        {portal}
+        {/* El «Ver el PDF» de arriba es el de la carta: aquí se radica el de la insistencia. */}
+        {insistencia?.documentoId && (
+          <button type="button" className={controlCls(false)} onClick={() => setDeInsistencia({ que: "ver", i: insistencia })}>
+            Ver el PDF de la insistencia
+          </button>
+        )}
+        {insistencia && puede(P.dpEnviar) && (
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setDeInsistencia({ que: "radicar", i: insistencia })}>
+            Ya la radiqué
+          </button>
+        )}
+      </>
+    ),
+    vencida: seInsiste(carta) && puede(permisoDeEnvio(respuestas.esperan)) && (
+      <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setInsistiendo(true)}>
+        Insistir
       </button>
     ),
     descartada: sueltos.length > 0 && puede(P.dpGenerar) && (
@@ -299,13 +331,45 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       )}
 
       {viendo && <VerDocumento titulo={`Carta ${carta.radicado}`} clave={`carta-pdf:${id}:${d.documentoId}`} cargar={cargarPdf} onCerrar={() => setViendo(false)} />}
-      {reintentando && <ReintentarCarta d={d} onHecho={recargar} onCerrar={() => setReintentando(false)} />}
+      {reintentando && (
+        <ReintentarEnvio que="carta" envio={carta} organismo={carta.organismo} correosAnteriores={d.correosDestino} reintentar={() => cartasDp.reintentar(id)} onHecho={recargar} onCerrar={() => setReintentando(false)} />
+      )}
+      {insistiendo && <InsistirCarta carta={carta} onHecho={recargar} onCerrar={() => setInsistiendo(false)} />}
+      {deInsistencia?.que === "ver" && (
+        <VerDocumento
+          titulo={`Insistencia ${deInsistencia.i.radicado}`}
+          clave={`insistencia-pdf:${deInsistencia.i.id}`}
+          cargar={(signal) => cartasDp.documentoInsistencia(id, deInsistencia.i.id, signal)}
+          onCerrar={() => setDeInsistencia(null)}
+        />
+      )}
+      {deInsistencia?.que === "reintentar" && (
+        <ReintentarEnvio
+          que="insistencia"
+          envio={deInsistencia.i}
+          organismo={carta.organismo}
+          reintentar={() => cartasDp.reintentarInsistencia(id, deInsistencia.i.id)}
+          onHecho={recargar}
+          onCerrar={() => setDeInsistencia(null)}
+        />
+      )}
+      {deInsistencia?.que === "radicar" && (
+        <RadicarEnvio
+          envio={deInsistencia.i}
+          organismo={carta.organismo}
+          radicar={(datos) => cartasDp.radicarInsistencia(id, deInsistencia.i.id, datos)}
+          onHecho={recargar}
+          onCerrar={() => setDeInsistencia(null)}
+        />
+      )}
       {radicando && (
         <RadicarEnvio envio={carta} organismo={carta.organismo} radicar={(datos) => cartasDp.radicar(id, datos)} onHecho={recargar} onCerrar={() => setRadicando(false)} />
       )}
       {descartando && (
-        <DescartarCarta
-          carta={carta}
+        <DescartarEnvio
+          que="carta"
+          envio={carta}
+          descartar={(motivo) => cartasDp.descartar(id, motivo)}
           onHecho={(descartada) => {
             if (descartada) setSueltos(d.comparendos.map((r) => r.comparendoId));
             else setRechazos((n) => n + 1);
