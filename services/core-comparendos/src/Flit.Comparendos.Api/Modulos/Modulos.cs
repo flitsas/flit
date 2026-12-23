@@ -95,7 +95,8 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
         services.AddScoped<DerechosPeticion.Cartas.RadicacionCartas>();
         services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
-        services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4
+        services.AddScoped<DerechosPeticion.Cartas.RespuestasCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta>(s => s.GetRequiredService<DerechosPeticion.Cartas.RespuestasCarta>());
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
         services.AddScoped<DerechosPeticion.ConfirmacionDp>();
         services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<DerechosPeticion.ConfirmacionDp>());

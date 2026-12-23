@@ -226,28 +226,38 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SiElOrganismoYaEscribioSobreLaCarta_NoSeDescarta(bool porLaCarta)
+    [InlineData(true, ClasificacionCorreo.Otro, "Respuesta")]
+    [InlineData(false, ClasificacionCorreo.Otro, "Respuesta")]
+    [InlineData(false, ClasificacionCorreo.Otro, "Undeliverable: su solicitud")] // lo dice el asunto, pero no es un aviso del servidor
+    public async Task SiElOrganismoYaEscribioSobreLaCarta_NoSeDescarta(bool porLaCarta, ClasificacionCorreo clasificacion, string asunto)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (id, cliente, ids) = await FallidaAsync(porLaCarta ? "CONTESTOC" : "CONTESTOD", 1);
-        var (carta, dps, _) = await LeerAsync(id);
-        await Api.EnDbAsync(async db =>
-        {
-            db.CorreosEntrantes.Add(new CorreoEntrante
-            {
-                Id = Guid.CreateVersion7(), MessageId = $"<{Guid.NewGuid()}@movilidad.test>", Remitente = Buzon, Asunto = "Respuesta", RecibidoEn = Api.Reloj.Ahora, CreadoEn = Api.Reloj.Ahora,
-                Estado = EstadoCorreoEntrante.Asociado, TenantId = carta.TenantId, CartaId = porLaCarta ? id : null, DerechoPeticionId = porLaCarta ? null : dps[0].Id, ComparendoId = porLaCarta ? null : ids[0],
-            });
-            return await db.SaveChangesAsync(Ct);
-        });
+        var (id, cliente, ids) = await FallidaAsync("CONTESTO", 1);
+        await RecibidoAsync(id, ids[0], porLaCarta, clasificacion, asunto);
 
         var r = await DescartarAsync(cliente, id);
 
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodigoAsync(r)).Should().Be("CARTA_CON_RESPUESTA");
         (await LeerAsync(id)).Dps.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("Undeliverable: derecho de petición")]
+    [InlineData("Entregado: derecho de petición")] // puede ser el de una copia
+    public async Task UnAvisoDelServidorDeCorreo_NoImpideDescartar_YSeQuedaConLaCarta(string asunto)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids) = await FallidaAsync("REBOTADA", 1);
+        var correo = await RecibidoAsync(id, ids[0], porLaCarta: false, ClasificacionCorreo.AcuseEntrega, asunto);
+
+        (await DescartarAsync(cliente, id)).EnsureSuccessStatusCode();
+
+        var (carta, dps, _) = await LeerAsync(id);
+        (carta.Estado, dps.Count).Should().Be((EstadoCartaDp.Descartada, 0));
+        (await Api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(m => m.Id == correo, Ct))).Should()
+            .BeEquivalentTo(new { CartaId = id, DerechoPeticionId = (Guid?)null, ComparendoId = (Guid?)null, Estado = EstadoCorreoEntrante.Asociado });
+        await CrearAsync(cliente, ids);
     }
 
     [Fact]
@@ -381,6 +391,23 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         if (soporte is not null)
             form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes("%PDF-1.4 constancia")), "soporte", soporte);
         return await cliente.PostAsync($"{Raiz}/cartas-dp/{carta}/radicar", form, Ct);
+    }
+
+    /// <summary>Un correo que el buzón ya asoció a la carta, o a uno de sus comparendos como hace hoy.</summary>
+    private async Task<Guid> RecibidoAsync(Guid carta, Guid comparendo, bool porLaCarta, ClasificacionCorreo clasificacion, string asunto)
+    {
+        var dp = (await LeerAsync(carta)).Dps.Single(d => d.ComparendoId == comparendo);
+        var id = Guid.CreateVersion7();
+        await Api.EnDbAsync(async db =>
+        {
+            db.CorreosEntrantes.Add(new CorreoEntrante
+            {
+                Id = id, MessageId = $"<{id}@movilidad.test>", Remitente = Buzon, Asunto = asunto, RecibidoEn = Api.Reloj.Ahora, CreadoEn = Api.Reloj.Ahora, Clasificacion = clasificacion,
+                Estado = EstadoCorreoEntrante.Asociado, TenantId = dp.TenantId, CartaId = porLaCarta ? carta : null, DerechoPeticionId = porLaCarta ? null : dp.Id, ComparendoId = porLaCarta ? null : comparendo,
+            });
+            return await db.SaveChangesAsync(Ct);
+        });
+        return id;
     }
 
     private static Task<HttpResponseMessage> DescartarAsync(HttpClient cliente, Guid carta, string? motivo = "Ya no va") =>

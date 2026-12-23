@@ -365,14 +365,16 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 "Desfavorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable)),
                 "PorConfirmar" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)),
                 "SinFondo" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.SinFondo)),
-                "SinRespuesta" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == null)),
+                // DP 2.0: los que esperan respuesta (CalculadorSiguientePaso.EsperaRespuesta).
+                "SinRespuesta" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.Estado == EstadoDp.Enviado
+                    && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo))),
                 _ => q,
             };
         }
 
         if (f.SinRespuestaFueraDePlazo == true)
             q = q.Where(c => !c.Pagado && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId
-                && d.Estado == EstadoDp.Enviado && d.RespuestaSentido == null && d.FechaLimiteRespuestaOt < hoy));
+                && d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) && d.FechaLimiteRespuestaOt < hoy));
 
         if (f.CobroCoactivo is { } coactivo)
             q = q.Where(c => c.EnCobroCoactivo == coactivo);
@@ -522,7 +524,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
                     new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
                 s.HabilesRestantesDescuento,
-                !c.Pagado && x.Dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && limite < h.Dia
+                !c.Pagado && x.Dp is { FechaLimiteRespuestaOt: { } limite } && Domain.Operacion.CalculadorSiguientePaso.EsperaRespuesta(x.Dp.Estado, x.Dp.RespuestaSentido) && limite < h.Dia
                     ? new PlazoRespuestaDp(limite, h.Dia.DayNumber - limite.DayNumber) : null);
         }).ToList();
     }

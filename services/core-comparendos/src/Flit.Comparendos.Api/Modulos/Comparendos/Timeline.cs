@@ -3,6 +3,7 @@ using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.Comparendos;
 
@@ -21,6 +22,12 @@ public sealed record Actor(ActorTipo Tipo, Guid? UsuarioId, string Nombre)
 
     public static Actor Api(string nombre) => new(ActorTipo.ApiExterna, null, nombre);
 }
+
+/// <summary>Lo que quedó anotado de una respuesta del organismo (<see cref="TipoEventoTimeline.DpRespuestaRegistrada"/>).</summary>
+internal sealed record RespuestaAnotada(string Sentido, DateOnly Fecha, string RadicadoOt, Guid ArchivoId);
+
+/// <summary>Una respuesta anotada, con cuándo y quién la registró.</summary>
+internal sealed record RespuestaGuardada(RespuestaAnotada Respuesta, DateTimeOffset En, Guid? Por);
 
 /// <summary>
 /// Línea de tiempo del comparendo (§3.17): única auditoría transaccional, solo se agregan filas (RN-009). Se escribe
@@ -53,5 +60,27 @@ public sealed class Timeline(ComparendosDb db, Reloj reloj)
         db.Timeline.Add(evento);
         c.UltimoEventoEn = ahora;
         return evento;
+    }
+
+    /// <summary>
+    /// Las respuestas del organismo que registró una persona y nadie anuló, de la última a la primera. El derecho de petición solo guarda la
+    /// vigente; las que otra reemplazó están aquí. Sin espera asíncrona porque se usa al revertir una automática o anular, que es poco frecuente.
+    /// </summary>
+    internal IReadOnlyList<RespuestaGuardada?> RespuestasSinAnular(DerechoPeticion dp)
+    {
+        var eventos = db.Timeline.AsNoTracking()
+            .Where(x => x.TenantId == dp.TenantId && x.ComparendoId == dp.ComparendoId && x.RelacionadoId == dp.Id
+                && (x.Tipo == TipoEventoTimeline.DpRespuestaRegistrada || x.Tipo == TipoEventoTimeline.DpRespuestaAnulada))
+            .OrderBy(x => x.OcurridoEn).ThenBy(x => x.Id).Select(x => new { x.Tipo, x.Datos, x.OcurridoEn, x.ActorUsuarioId }).ToList();
+        var vigentes = new Stack<RespuestaGuardada?>();
+        foreach (var e in eventos)
+        {
+            if (e.Tipo == TipoEventoTimeline.DpRespuestaAnulada)
+                vigentes.TryPop(out _);
+            else
+                vigentes.Push(e.Datos is { } datos && JsonSerializer.Deserialize<RespuestaAnotada>(datos, Json) is { } r ? new RespuestaGuardada(r, e.OcurridoEn, e.ActorUsuarioId) : null);
+        }
+
+        return [.. vigentes];
     }
 }

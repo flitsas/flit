@@ -113,6 +113,10 @@ public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Venc
 
 // ── Ficha de la carta ────────────────────────────────────────────────────
 
+/// <param name="RespuestaAutomatica">
+/// La dedujo FLIT porque dejó de aparecer en la fuente, esté o no confirmada: la del organismo la reemplaza. La que registró una persona, no,
+/// salvo que sea «sin respuesta de fondo».
+/// </param>
 public sealed record RenglonCartaDto(
     Guid DerechoPeticionId,
     Guid ComparendoId,
@@ -127,7 +131,8 @@ public sealed record RenglonCartaDto(
     string? Sentido,
     DateOnly? FechaRespuesta,
     string? RadicadoRespuesta,
-    Guid? SoporteRespuestaId);
+    Guid? SoporteRespuestaId,
+    bool RespuestaAutomatica);
 
 public sealed record AnexoDto(string Nombre, Guid ArchivoId);
 

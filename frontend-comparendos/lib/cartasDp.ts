@@ -164,6 +164,8 @@ export interface RenglonCarta {
   fechaRespuesta: string | null;
   radicadoRespuesta: string | null;
   soporteRespuestaId: string | null;
+  /** La dedujo FLIT porque dejó de aparecer, esté o no confirmada: la del organismo la reemplaza. La de una persona no, salvo «SinFondo». */
+  respuestaAutomatica: boolean;
 }
 
 export interface Anexo {
