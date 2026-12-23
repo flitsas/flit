@@ -844,6 +844,48 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await CodigoAsync(await RadicarAsync(cliente, id, i.Id, "2026-11-05"))).Should().Be("INSISTENCIA_NO_RADICABLE");
     }
 
+    [Theory]
+    [InlineData("constancia.pdf", "<html>Sesión vencida</html>", false)]
+    [InlineData("constancia.pdf", "\u00FF\u00D8\u00FF\u00E0 foto", false)]
+    [InlineData("constancia.jpg", "%PDF-1.4", false)]
+    [InlineData("constancia.png", "RIFF0000WEBP", false)]
+    [InlineData("constancia.PDF", "\n\n%PDF-1.7 /Encrypt", true)]
+    [InlineData("constancia.jpg", "\u00FF\u00D8\u00FF\u00E0 foto", true)]
+    [InlineData("constancia.png", "\u0089PNG\r\n\u001A\n captura", true)]
+    [InlineData("constancia.jpeg", "\u0089PNG\r\n\u001A\n captura", true)] // una imagen con la extensión de la otra se abre igual
+    public async Task LaConstancia_SeMiraPorDentro_EnLaCartaYEnLaInsistencia(string nombre, string contenido, bool sirve)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (_, cliente, ids) = await ListaAsync("PORDENTRO", 1);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        var (id, _) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+
+        async Task ConAsync(string ruta, string fecha, string? archivo = null, string? dentro = null)
+        {
+            using var form = Radicacion(fecha, soporte: archivo is null);
+            if (archivo is not null)
+                form.Add(new ByteArrayContent(Encoding.Latin1.GetBytes(dentro!)), "soporte", archivo);
+            var r = await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/{ruta}radicar", form, Ct);
+            r.StatusCode.Should().Be(archivo is null || sirve ? HttpStatusCode.OK : HttpStatusCode.UnprocessableEntity, await r.Content.ReadAsStringAsync(Ct));
+            if (archivo is not null && !sirve)
+                (await CodigoAsync(r)).Should().Be("SOPORTE_INVALIDO");
+        }
+
+        await ConAsync(string.Empty, "2026-10-09", nombre, contenido);
+        var carta = (await LeerAsync(id)).Carta;
+        carta.Estado.Should().Be(sirve ? EstadoCartaDp.Enviada : EstadoCartaDp.PorRadicar);
+        if (!sirve)
+            await ConAsync(string.Empty, "2026-10-09");
+
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        await ConAsync($"insistencias/{i.Id}/", "2026-11-04", nombre, contenido);
+        (await InsistenciaAsync(id)).Estado.Should().Be(sirve ? EstadoCartaDp.Enviada : EstadoCartaDp.PorRadicar);
+        (await Api.EnDbAsync(db => db.Archivos.CountAsync(a => a.TenantId == carta.TenantId && a.Dominio == "radicacion_dp", Ct))).Should().Be(sirve ? 2 : 1, "lo que no sirve no se guarda");
+    }
+
     [Fact]
     public async Task LaConstanciaDeLaCarta_VaConLaInsistencia()
     {

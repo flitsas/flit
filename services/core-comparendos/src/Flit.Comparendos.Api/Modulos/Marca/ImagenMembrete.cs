@@ -50,7 +50,7 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
         ArgumentNullException.ThrowIfNull(contenido);
         if (contenido.Length is 0 or > MaximoBytes)
             throw new ReglaException("IMAGEN_PESO_INVALIDO", "La imagen debe pesar máximo 400 KB. Redúcela y vuelve a cargarla.");
-        if (!EsPng(contenido) && !EsJpg(contenido))
+        if (!EsImagen(contenido))
             throw new ReglaException("IMAGEN_TIPO_INVALIDO", "La imagen debe ser PNG o JPG.");
         // Las medidas se revisan antes de abrirla: una de pocos KB puede declarar miles de millones de píxeles.
         if (Leer(contenido) is not { Ancho: > 0, Alto: > 0 } imagen)
@@ -68,6 +68,9 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
 
     /// <summary>El tipo de una imagen que ya pasó por <see cref="Validar"/>.</summary>
     internal static string TipoDe(ReadOnlySpan<byte> guardada) => EsPng(guardada) ? "image/png" : "image/jpeg";
+
+    /// <summary>Si empieza como un PNG o un JPG. No comprueba que esté completa.</summary>
+    internal static bool EsImagen(ReadOnlySpan<byte> d) => EsPng(d) || EsJpg(d);
 
     private static bool EsPng(ReadOnlySpan<byte> d) => d.StartsWith(FirmaPng);
 

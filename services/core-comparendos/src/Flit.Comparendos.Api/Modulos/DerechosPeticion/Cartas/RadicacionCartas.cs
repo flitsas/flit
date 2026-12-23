@@ -1,6 +1,8 @@
 using System.Globalization;
+using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -46,6 +48,28 @@ internal sealed record DatosRadicacion(DateOnly Fecha, string RadicadoOrganismo,
             throw new ReglaException("FECHA_INVALIDA", $"La fecha de radicación debe estar entre el día en que se armó la {que} y hoy.");
     }
 
+    /// <summary>
+    /// Guarda la constancia. Viaja al organismo con la insistencia, así que se mira cómo empieza el archivo y no solo su extensión. Un PDF
+    /// cifrado sí entra: lo sube una persona de la empresa, no llega de afuera como en el buzón.
+    /// </summary>
+    public async Task<Guid> GuardarSoporteAsync(RegistroArchivos archivos, Guid tenantId, Actor actor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(archivos);
+        var inicio = new byte[1024];
+        await using (var archivo = Soporte.OpenReadStream())
+            inicio = inicio[..await archivo.ReadAtLeastAsync(inicio, inicio.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false)];
+        var esOtraCosa = RegistroArchivos.TipoDe(Soporte) switch
+        {
+            "application/pdf" => FiltroAdjuntos.MotivoContenido(inicio) == "firma-no-pdf",
+            "image/jpeg" or "image/png" => inicio.Length > 0 && !ImagenMembrete.EsImagen(inicio),
+            _ => false,
+        };
+        if (esOtraCosa)
+            throw new ReglaException("SOPORTE_INVALIDO", "La constancia no es un PDF, JPG o PNG, aunque su nombre lo diga. Ábrela, guárdala en uno de esos formatos y vuelve a adjuntarla.");
+        // La extensión, el archivo vacío y el peso los revisa el registro.
+        return await archivos.SubirAsync(tenantId, "radicacion_dp", Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
+    }
+
     public string PorDonde => Medio switch
     {
         CanalRadicacionDp.Portal => "en el portal del organismo",
@@ -65,7 +89,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
         ExigirPorRadicar(carta);
         d.ExigirFecha(carta.CreadoEn, reloj.Hoy);
-        var soporte = await archivos.SubirAsync(tenantId, "radicacion_dp", d.Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
+        var soporte = await d.GuardarSoporteAsync(archivos, tenantId, actor, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await estados.CambiarAsync(tenantId, cartaId, async x =>
         {

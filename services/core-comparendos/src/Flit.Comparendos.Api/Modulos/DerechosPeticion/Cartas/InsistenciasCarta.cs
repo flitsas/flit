@@ -116,7 +116,7 @@ public sealed partial class InsistenciasCarta(
             ?? throw ReglaException.NoEncontrado("La insistencia");
         ExigirPorRadicar(insistencia);
         d.ExigirFecha(insistencia.CreadoEn, reloj.Hoy, "insistencia");
-        var soporte = await archivos.SubirAsync(tenantId, "radicacion_dp", d.Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
+        var soporte = await d.GuardarSoporteAsync(archivos, tenantId, actor, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await estados.CambiarAsync(tenantId, cartaId, insistenciaId, async x =>
         {
