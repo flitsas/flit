@@ -111,10 +111,13 @@ public sealed partial class ServicioDp
         ArgumentNullException.ThrowIfNull(dp);
         if (dp.Estado != EstadoDp.EnvioFallido)
             throw ReglaException.Conflicto("DP_NO_REINTENTABLE", "Solo se reintenta un derecho de petición cuyo envío falló.");
-        var p = await PrepararAsync(c, dp.TipologiaId, masivo: false, reintento: true, ct).ConfigureAwait(false);
+        // Este camino es el del envío de a uno: una carta con argumentos se reintenta entera, desde la carta.
+        if (dp.TipologiaId is not { } tipologiaId || dp.DocumentoArchivoId is not { } documentoId)
+            throw ReglaException.Conflicto("DP_NO_REINTENTABLE", "Este derecho de petición va en una carta: reinténtalo desde la carta.");
+        var p = await PrepararAsync(c, tipologiaId, masivo: false, reintento: true, ct).ConfigureAwait(false);
         if (p.Bloqueos.Count > 0)
             throw new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
-        var pdf = (await archivos.LeerAsync(dp.DocumentoArchivoId, ct).ConfigureAwait(false))?.Contenido ?? throw ReglaException.NoEncontrado("El documento del DP");
+        var pdf = (await archivos.LeerAsync(documentoId, ct).ConfigureAwait(false))?.Contenido ?? throw ReglaException.NoEncontrado("El documento del DP");
         dp.Estado = EstadoDp.Enviando;
         dp.ComunicacionIds = await CorreoAlOtAsync(c, dp, p, pdf, actor, ct).ConfigureAwait(false);
         dp.ComunicacionId = dp.ComunicacionIds[0];

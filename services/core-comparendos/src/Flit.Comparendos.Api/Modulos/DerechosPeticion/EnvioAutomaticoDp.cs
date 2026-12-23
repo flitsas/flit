@@ -322,7 +322,7 @@ public sealed partial class EnvioAutomaticoDp(
                 var revisada = await db.PlantillaVersiones.AsNoTracking().Where(v => v.Id == dp.PlantillaVersionId).Select(v => v.RevisadaJuridicamenteEn).FirstOrDefaultAsync(ct).ConfigureAwait(false);
                 if (revisada is null)
                 {
-                    LogTextoSinRevisar(logger, comparendoId, dp.PlantillaVersionId);
+                    LogTextoSinRevisar(logger, comparendoId, dp.PlantillaVersionId ?? Guid.Empty);
                     return Proceso.Saltado;
                 }
 

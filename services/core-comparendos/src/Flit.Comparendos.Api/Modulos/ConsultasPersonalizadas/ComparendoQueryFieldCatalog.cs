@@ -104,6 +104,7 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
     [
         new("Favorable", "Aceptado por el organismo"),
         new("Desfavorable", "Negado por el organismo"),
+        new("SinFondo", "Contestado sin resolver de fondo"),
     ];
 
     public static IReadOnlyList<QueryFieldOptionDto> NotificacionConductorOptions { get; } =

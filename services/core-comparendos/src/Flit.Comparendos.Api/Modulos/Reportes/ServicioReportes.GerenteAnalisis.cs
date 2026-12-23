@@ -79,9 +79,13 @@ public sealed partial class ServicioReportes
             }).ToListAsync(ct).ConfigureAwait(false);
         var ids = porTipologia.Select(t => t.Tipologia).ToList();
         var tipologias = await db.Tipologias.AsNoTracking().Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => new { t.Codigo, t.Nombre }, ct).ConfigureAwait(false);
-        var alegadas = porTipologia.Select(t => new TipologiaAlegada(
-                tipologias.GetValueOrDefault(t.Tipologia)?.Codigo ?? string.Empty, tipologias.GetValueOrDefault(t.Tipologia)?.Nombre ?? "Tipología sin nombre",
-                t.N, t.V, t.Fav, t.Desf, TasaFila(t.Fav, t.Desf)))
+        var alegadas = porTipologia.Select(t =>
+            {
+                // DP 2.0: sin tipología es una carta con argumentos.
+                var tipologia = t.Tipologia is { } id ? tipologias.GetValueOrDefault(id) : null;
+                var nombre = t.Tipologia is null ? DerechosPeticion.EtiquetasDp.CartaConArgumentos : tipologia?.Nombre ?? "Tipología sin nombre";
+                return new TipologiaAlegada(tipologia?.Codigo ?? string.Empty, nombre, t.N, t.V, t.Fav, t.Desf, TasaFila(t.Fav, t.Desf));
+            })
             .OrderByDescending(t => t.Enviados).ThenByDescending(t => t.Valor).ThenBy(t => t.Codigo, StringComparer.Ordinal).ToList();
 
         // Edad al radicar: días desde la infracción, de los radicados en el periodo que tienen fecha de imposición.

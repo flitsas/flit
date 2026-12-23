@@ -37,6 +37,9 @@ public sealed class ConfiguracionEmpresa : Auditada
 
     /// <summary>HU #14614: cuántos derechos de petición como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
     public short DpAutomaticoTopeDiario { get; set; } = 50;
+
+    /// <summary>DP 2.0: si entrega sus vehículos a terceros o los usa ella. Vacío = no lo ha dicho, y la carta no afirma nada sobre la tenencia.</summary>
+    public TipoFlota? TipoFlota { get; set; }
     public List<string> DestinatariosReportes { get; set; } = [];
     public List<string> CorreosAlertaOperativa { get; set; } = [];
 }

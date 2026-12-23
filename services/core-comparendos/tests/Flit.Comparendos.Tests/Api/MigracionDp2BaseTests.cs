@@ -1,0 +1,160 @@
+using Flit.Comparendos.Api.Persistence;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using Xunit;
+
+namespace Flit.Comparendos.Tests.Api;
+
+/// <summary>
+/// DP 2.0 — la migración <c>GDC_DP2Base</c> sobre una base propia: cada DP que ya existe queda en una carta de un comparendo, sin
+/// tumbar el arranque si un dato viejo no cuadra, y se puede devolver. Sin Postgres se omite en local y falla en CI.
+/// </summary>
+public sealed class MigracionDp2BaseTests : IAsyncLifetime
+{
+    private const string Anterior = "20261222001227_GDC_15219_AusenciasConsecutivas";
+    private const string Objetivo = "GDC_DP2Base";
+    private static readonly Guid Tenant = Guid.Parse("0199a000-0000-7000-8000-00000000000a");
+    private static readonly Guid Organismo = Guid.Parse("0199a000-0000-7000-8000-0000000000c1");
+    private static readonly Guid Tipologia = Guid.Parse("0199a000-0000-7000-8000-0000000000d1");
+
+    private string _database = string.Empty;
+    private string? _omitir;
+
+    public async ValueTask InitializeAsync()
+    {
+        var server = Environment.GetEnvironmentVariable("ConnectionStrings__Core") ?? $"Host=127.0.0.1;Port=5432;Username={Environment.UserName}";
+        _database = new NpgsqlConnectionStringBuilder(server) { Database = $"flit_cmp_{Guid.NewGuid():N}"[..30] }.ConnectionString;
+        try
+        {
+            await using var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(server) { Database = "postgres" }.ConnectionString);
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{new NpgsqlConnectionStringBuilder(_database).Database}\"", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        catch (NpgsqlException ex) when (!string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            _omitir = $"Postgres no alcanzable: {ex.Message}";
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_omitir is not null)
+            return;
+        NpgsqlConnection.ClearAllPools();
+        await using var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_database) { Database = "postgres" }.ConnectionString);
+        await admin.OpenAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{new NpgsqlConnectionStringBuilder(_database).Database}\" WITH (FORCE)", admin);
+        await drop.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task CadaDpExistente_QuedaEnSuCarta_YSePuedeDevolver()
+    {
+        Assert.SkipWhen(_omitir is not null, _omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        await using var conexion = new NpgsqlConnection(_database);
+        await conexion.OpenAsync(ct);
+        var opciones = new DbContextOptionsBuilder<ComparendosDb>()
+            .UseNpgsql(conexion, n => n.MigrationsHistoryTable("__EFMigrationsHistory", ComparendosDb.Schema))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var db = new ComparendosDb(opciones);
+        var migrador = db.GetService<IMigrator>();
+        await migrador.MigrateAsync(Anterior, cancellationToken: ct);
+
+        await EjecutarAsync(conexion, """
+            INSERT INTO comparendos.organismo_transito (id, codigo, nombre, activo_plataforma, correos_radicacion, permite_cambio_contraventor, sincronizado_en, creado_en)
+            VALUES (@organismo, '99999000', 'Organismo de prueba', true, '{}', true, now(), now());
+            INSERT INTO comparendos.tipologia_dp (id, codigo, nombre, descripcion_juridica, prefijo_radicado, estados_legales_permitidos, permite_masivo,
+                plazo_respuesta_ot_dias_habiles, adjuntos_requeridos, alias_v2, activo, creado_en)
+            VALUES (@tipologia, 'DCI', 'Caducidad', '', 'DCI', '{}', false, 15, '{}', '{}', true, now());
+            """, ct);
+        var enviado = await SembrarAsync(conexion, "1", "Enviado", "NIT", "9001234561", null, Organismo, ct);
+        var respondido = await SembrarAsync(conexion, "2", "Respondido", null, "9001234561", "900123456", Organismo, ct);
+        var fallido = await SembrarAsync(conexion, "3", "EnvioFallido", "CC", "1020304050", "900123456", Organismo, ct);
+        var sinDocumento = await SembrarAsync(conexion, "4", "Enviando", null, null, "900.123.456", Organismo, ct);
+        var sinOrganismo = await SembrarAsync(conexion, "5", "Enviado", "NIT", "900123456", null, Guid.NewGuid(), ct);
+
+        await migrador.MigrateAsync(Objetivo, cancellationToken: ct);
+
+        var cartas = await LeerAsync(conexion, """
+            SELECT d.id::text, k.estado, k.propietario_documento, k.total::text, k.radicado = d.radicado, d.orden::text, k.valor_total::text,
+                (SELECT count(*) FROM comparendos.comunicacion_saliente m WHERE m.carta_id = k.id)::text,
+                (SELECT count(*) FROM comparendos.correo_entrante e WHERE e.carta_id = k.id)::text,
+                k.enviada_en IS NOT NULL
+            FROM comparendos.derecho_peticion d JOIN comparendos.carta_dp k ON k.id = d.carta_id AND k.tenant_id = d.tenant_id
+            """, ct);
+        cartas.Should().HaveCount(4, "el DP con un organismo que no está en el catálogo se queda sin carta y no tumba la migración");
+        cartas[enviado].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
+        cartas[respondido].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
+        cartas[fallido].Should().Equal(["EnvioFallido", "1020304050", "1", "True", "1", "150000.00", "2", "1", "True"], "una cédula de diez dígitos no lleva dígito de verificación");
+        cartas[sinDocumento].Should().Equal("Enviando", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
+        cartas.Should().NotContainKey(sinOrganismo);
+
+        // Una segunda carta con el mismo radicado no entra; un segundo renglón con el radicado de su carta, sí.
+        var repetida = () => EjecutarAsync(conexion, $"""
+            INSERT INTO comparendos.carta_dp (id, tenant_id, radicado, propietario_documento, organismo_transito_id, canal, estado, total, correos_destino, correos_copia, peticionario_snapshot, anexos, intentos, creado_en)
+            SELECT gen_random_uuid(), tenant_id, radicado, propietario_documento, organismo_transito_id, canal, estado, 1, '{"{}"}', '{"{}"}', '{"{}"}', '[]', 0, now() FROM comparendos.carta_dp WHERE id = '{enviado}'
+            """, ct);
+        (await repetida.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("ix_carta_dp_radicado");
+
+        // Un renglón nunca cuelga de la carta de otra empresa.
+        var ajena = () => EjecutarAsync(conexion, $"UPDATE comparendos.derecho_peticion SET tenant_id = gen_random_uuid() WHERE id = '{enviado}'", ct);
+        (await ajena.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+
+        await migrador.MigrateAsync(Anterior, cancellationToken: ct);
+        (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(5, "devolver la migración no pierde DP");
+    }
+
+    private static async Task<string> SembrarAsync(NpgsqlConnection conexion, string sufijo, string estado, string? tipo, string? documento, string? nit, Guid organismo, CancellationToken ct)
+    {
+        var (dp, comparendo) = (Guid.NewGuid(), Guid.NewGuid());
+        await EjecutarAsync(conexion, """
+            INSERT INTO comparendos.comparendo (id, tenant_id, numero, numero_normalizado, tipo_ingreso, en_cobro_coactivo, activo, estado_gestion,
+                estado_notificacion_conductor, estado_cambio_contraventor, estado_consulta_contraventor, intentos_consulta_contraventor,
+                notificado_fisicamente, pagado, tiene_dp, gestionado, ultimo_evento_en, creado_en, tipo_documento_infractor, numero_documento_infractor, nit_consultado)
+            VALUES (@comparendo, @tenant, @sufijo, @sufijo, 0, false, true, 'DpEnviado', 'SinNotificar', 'SinSolicitar', 'NoAplica', 0,
+                false, false, true, true, now(), now(), @tipo, @documento, @nit);
+            INSERT INTO comparendos.comunicacion_saliente (id, tenant_id, tipo, canal, destinatarios, asunto, cuerpo_html_archivo_id, plantilla_clave, estado,
+                cantidad_reintentos, desviado, aperturas, creado_en, enviado_en)
+            VALUES (@m1, @tenant, 'DpOt', 'Email', '{}', '', gen_random_uuid(), 'comparendos.dp_ot', 'Enviado', 0, false, 0, now(), now()),
+                (@m2, @tenant, 'DpOt', 'Email', '{}', '', gen_random_uuid(), 'comparendos.dp_ot', 'Fallido', 0, false, 0, now(), NULL);
+            INSERT INTO comparendos.derecho_peticion (id, tenant_id, comparendo_id, tipologia_id, plantilla_version_id, radicado, organismo_transito_id, correos_destino,
+                peticionario_snapshot, estado_legal_al_radicar, documento_archivo_id, firmado_digitalmente, comunicacion_ids, comunicacion_id, estado, enviado_por, creado_en, valor_al_radicar)
+            VALUES (@dp, @tenant, @comparendo, @tipologia, gen_random_uuid(), 'DCI-261201080000-00' || @sufijo, @ot, '{ot@example.com}',
+                '{}', 'Caducado', gen_random_uuid(), false, ARRAY[@m1, @m2], @m1, @estado, '00000000-0000-0000-0000-000000000000', now(), 150000);
+            INSERT INTO comparendos.correo_entrante (id, message_id, remitente, asunto, recibido_en, clasificacion, datos_extraidos, intentos, creado_en, tenant_id, derecho_peticion_id)
+            VALUES (gen_random_uuid(), '<' || @sufijo || '@example.com>', 'ot@example.com', '', now(), 'Otro', '{}', 0, now(), @tenant, @dp);
+            """, ct, ("dp", dp), ("comparendo", comparendo), ("sufijo", sufijo), ("estado", estado), ("tipo", (object?)tipo ?? DBNull.Value),
+            ("documento", (object?)documento ?? DBNull.Value), ("nit", (object?)nit ?? DBNull.Value), ("ot", organismo), ("m1", Guid.NewGuid()), ("m2", Guid.NewGuid()));
+        return dp.ToString();
+    }
+
+    private static async Task EjecutarAsync(NpgsqlConnection conexion, string sql, CancellationToken ct, params (string Nombre, object Valor)[] parametros)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conexion);
+        foreach (var (nombre, valor) in parametros.Concat([("tenant", (object)Tenant), ("organismo", Organismo), ("tipologia", Tipologia)]).Where(p => sql.Contains($"@{p.Item1}", StringComparison.Ordinal)))
+        {
+            if (valor is DBNull)
+                cmd.Parameters.Add(new NpgsqlParameter(nombre, NpgsqlTypes.NpgsqlDbType.Text) { Value = valor });
+            else
+                cmd.Parameters.AddWithValue(nombre, valor);
+        }
+
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<Dictionary<string, string[]>> LeerAsync(NpgsqlConnection conexion, string sql, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conexion);
+        await using var lector = await cmd.ExecuteReaderAsync(ct);
+        var filas = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        while (await lector.ReadAsync(ct))
+            filas[lector.GetString(0)] = [.. Enumerable.Range(1, lector.FieldCount - 1).Select(i => Convert.ToString(lector.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)!)];
+        return filas;
+    }
+}

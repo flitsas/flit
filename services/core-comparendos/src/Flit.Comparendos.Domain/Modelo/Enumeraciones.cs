@@ -136,6 +136,80 @@ public enum SentidoRespuestaOt
 
     /// <summary>Frente 2: el comparendo dejó de aparecer con el DP enviado. No cuenta como éxito ni como ahorro hasta confirmarse.</summary>
     FavorablePorConfirmar,
+
+    /// <summary>DP 2.0: el organismo contestó pero no resolvió lo pedido. No es éxito y permite insistir.</summary>
+    SinFondo,
+}
+
+/// <summary>
+/// DP 2.0: en qué va una carta (un derecho de petición con 1 a 250 comparendos) o una insistencia. «Enviada» exige que el organismo
+/// la tenga: un buzón suyo la recibió, o una persona registró la radicación.
+/// </summary>
+public enum EstadoCartaDp
+{
+    /// <summary>Ya tiene radicado y comparendos; falta generar su PDF.</summary>
+    EnPreparacion,
+    Enviando,
+
+    /// <summary>El PDF está listo y una persona debe radicarlo en el portal del organismo.</summary>
+    PorRadicar,
+    Enviada,
+    EnvioFallido,
+}
+
+/// <summary>DP 2.0: por dónde llega la carta al organismo. FLIT solo envía sola por correo; las demás las registra una persona.</summary>
+public enum CanalRadicacionDp
+{
+    Correo,
+    Portal,
+    Presencial,
+    CorreoCertificado,
+}
+
+/// <summary>DP 2.0: para qué usa el organismo cada correo de su directorio. El orden es la preferencia para el destinatario principal.</summary>
+public enum UsoCorreoOrganismo
+{
+    Peticiones,
+    PeticionesTransito,
+    Comparendos,
+    Fotodeteccion,
+    OficinaTransito,
+    CobroCoactivo,
+    NotificacionesTransito,
+    NotificacionesJudiciales,
+}
+
+/// <summary>DP 2.0: versión del texto legal de los derechos de petición. Solo con una aprobada se puede enviar.</summary>
+public enum EstadoTextoDp
+{
+    Borrador,
+    Aprobada,
+    Retirada,
+}
+
+/// <summary>DP 2.0: versión del membrete de una empresa.</summary>
+public enum EstadoMembrete
+{
+    Borrador,
+    Publicado,
+    Retirado,
+}
+
+/// <summary>DP 2.0: si la empresa entrega sus vehículos a terceros o los usa ella. Cambia lo que la carta puede afirmar sobre la tenencia.</summary>
+public enum TipoFlota
+{
+    Arrendada,
+    Propia,
+}
+
+/// <summary>DP 2.0: lo que dice el registro de cámaras de la ANSV sobre un organismo, una fecha y una infracción.</summary>
+public enum VeredictoCamara
+{
+    SinRegistro,
+    FueraDeVigencia,
+    InfraccionNoAutorizada,
+    ConUbicaciones,
+    AnteriorAlRegistro,
 }
 
 public enum OrigenRespuestaOt
@@ -214,6 +288,9 @@ public enum TipoComunicacion
     Aviso4,
     DpOt,
     CambioContraventorOt,
+
+    /// <summary>DP 2.0: la insistencia de una carta, al organismo.</summary>
+    InsistenciaDpOt,
     AlertaFalloIntegracion,
     AlertaFalloOcr,
     AlertaSinRepresentante,
@@ -360,6 +437,9 @@ public enum TipoTrabajo
 
     /// <summary>Épica #14915: lee el buzón donde los organismos responden los DP.</summary>
     LecturaBuzonDp,
+
+    /// <summary>DP 2.0: copia del registro de cámaras autorizadas de la ANSV.</summary>
+    RegistroCamaras,
 }
 
 public enum Disparo
@@ -470,6 +550,18 @@ public enum TipoEventoTimeline
 
     /// <summary>Frente 7: SIMIT confirmó la resolución sancionatoria (el comparendo pasó a multa). Lleva la fecha de la fuente.</summary>
     ResolucionSancionatoria,
+
+    /// <summary>DP 2.0: el comparendo entró en una carta que se radica en el portal del organismo; todavía no se ha reclamado nada.</summary>
+    DpPorRadicar,
+
+    /// <summary>DP 2.0: una persona registró la radicación de la carta (portal, ventanilla o correo certificado).</summary>
+    DpRadicado,
+
+    /// <summary>DP 2.0: salió la insistencia de la carta con este comparendo; el plazo del organismo empieza de nuevo.</summary>
+    DpInsistenciaEnviada,
+
+    /// <summary>DP 2.0: no se pudo enviar la insistencia.</summary>
+    DpInsistenciaFallida,
 }
 
 /// <summary>Épica #14915: qué es un correo que llegó al buzón de respuestas.</summary>

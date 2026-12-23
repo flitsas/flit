@@ -317,6 +317,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             var favorable = procesos.Contains("RespuestaFavorable");
             var porConfirmar = procesos.Contains("RespuestaPorConfirmar");
             var desfavorable = procesos.Contains("RespuestaDesfavorable");
+            var sinFondo = procesos.Contains("RespuestaSinFondo");
             var dp = procesos.Contains("DerechoPeticion");
             var sinProcesar = procesos.Contains("SinProcesar");
             q = Donde(q, "estadoProceso", c =>
@@ -329,6 +330,8 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                     && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable))
                 || (c.Activo && desfavorable && c.EstadoGestion == EstadoGestion.RespuestaOt
                     && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable))
+                || (c.Activo && sinFondo && c.EstadoGestion == EstadoGestion.RespuestaOt
+                    && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.SinFondo))
                 || (c.Activo && dp && c.EstadoGestion == EstadoGestion.DpEnviado)
                 || (c.Activo && sinProcesar && c.EstadoGestion == EstadoGestion.SinGestion));
         }
@@ -361,6 +364,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 "Favorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable)),
                 "Desfavorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable)),
                 "PorConfirmar" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)),
+                "SinFondo" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.SinFondo)),
                 "SinRespuesta" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == null)),
                 _ => q,
             };
@@ -542,7 +546,13 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             return c.MotivoInactivacion == MotivoInactivacion.InactivadoOperador ? "Inactivado" : "NoEncontrado";
         return c.EstadoGestion switch
         {
-            EstadoGestion.RespuestaOt => sentido == SentidoRespuestaOt.Desfavorable ? "RespuestaDesfavorable" : "RespuestaFavorable",
+            EstadoGestion.RespuestaOt => sentido switch
+            {
+                SentidoRespuestaOt.Desfavorable => "RespuestaDesfavorable",
+                // DP 2.0: contestó sin resolver lo pedido; nunca puede leerse como favorable.
+                SentidoRespuestaOt.SinFondo => "RespuestaSinFondo",
+                _ => "RespuestaFavorable",
+            },
             EstadoGestion.DpEnviado => "DerechoPeticion",
             _ => "SinProcesar",
         };
