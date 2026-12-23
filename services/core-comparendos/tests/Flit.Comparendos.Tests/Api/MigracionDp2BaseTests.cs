@@ -151,13 +151,13 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         empresas[apagada.ToString()].Should().Equal(["False", "0"], "la que ya estaba apagada no cambia");
 
         var lotes = await LeerAsync(conexion, """
-            SELECT l.id::text, l.estado, l.omitidos::text, l.terminado_en IS NOT NULL,
+            SELECT l.id::text, l.estado, l.omitidos::text, CASE WHEN l.terminado_en IS NULL THEN 'abierto' WHEN l.terminado_en = '2026-12-01' THEN 'antes' ELSE 'ahora' END,
                 (SELECT count(*) FROM comparendos.lote_dp_item i WHERE i.lote_id = l.id AND i.motivo LIKE 'El envío masivo ahora%')::text
             FROM comparendos.lote_dp l
             """, ct);
-        lotes[abierto.ToString()].Should().Equal(["Completado", "2", "True", "1"], "solo lo pendiente cambia de motivo");
-        lotes[conFallos.ToString()].Should().Equal("CompletadoConErrores", "1", "True", "1");
-        lotes[cerrado.ToString()].Should().Equal("Completado", "0", "True", "0");
+        lotes[abierto.ToString()].Should().Equal(["Completado", "2", "ahora", "1"], "solo lo pendiente cambia de motivo");
+        lotes[conFallos.ToString()].Should().Equal("CompletadoConErrores", "1", "ahora", "1");
+        lotes[cerrado.ToString()].Should().Equal(["Completado", "0", "antes", "0"], "el que ya había terminado no se toca");
     }
 
     private static async Task<string> SembrarAsync(NpgsqlConnection conexion, string sufijo, string estado, string? tipo, string? documento, string? nit, Guid organismo, CancellationToken ct)
