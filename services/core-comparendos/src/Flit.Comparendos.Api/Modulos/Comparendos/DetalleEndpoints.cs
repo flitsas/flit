@@ -29,7 +29,7 @@ public static class DetalleEndpoints
         api.MapPost("/comparendos/{id:guid}/inactivar", Inactivar).RequirePermiso(Permisos.ComparendoInactivar);
     }
 
-    private static async Task<IResult> Detalle(Guid id, AccesoComparendo acceso, ComparendosDb db, CalendarioService calendario, Reloj reloj, UsuarioActual usuario, CancellationToken ct)
+    private static async Task<IResult> Detalle(Guid id, AccesoComparendo acceso, ComparendosDb db, CalendarioService calendario, DerechosPeticion.Cartas.LecturaCartas cartas, Reloj reloj, UsuarioActual usuario, CancellationToken ct)
     {
         var c = await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false);
         var motor = await calendario.MotorAsync(ct).ConfigureAwait(false);
@@ -39,6 +39,8 @@ public static class DetalleEndpoints
         var placa = c.PlacaMonitoreadaId is { } pid ? await db.PlacasMonitoreadas.AsNoTracking().Where(p => p.Id == pid).Select(p => p.Placa).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var dp = await db.DerechosPeticion.AsNoTracking().FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false);
         var tipologia = dp is null ? null : await db.Tipologias.AsNoTracking().Where(t => t.Id == dp.TipologiaId).Select(t => new { t.Codigo, t.Nombre }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // DP 2.0: un derecho de petición puede ir en una carta con otros comparendos.
+        var carta = dp is null ? null : await cartas.DelComparendoAsync(dp, ct).ConfigureAwait(false);
         var pago = await db.Pagos.AsNoTracking().FirstOrDefaultAsync(p => p.ComparendoId == id, ct).ConfigureAwait(false);
         // Frente 4: el siguiente paso sale del mismo cálculo que la bandeja; el correo confirmable, en el servidor.
         var correoConfirmable = dp is not null && (await SiguientePasoServicio.ConConfirmableAsync(db, [id], ct).ConfigureAwait(false)).Contains(id);
@@ -151,6 +153,7 @@ public static class DetalleEndpoints
                 dp.DocumentoArchivoId,
                 dp.ComunicacionId,
                 dp.ValorAlRadicar,
+                carta,
                 puedeRegistrarRespuesta = DerechosPeticion.ServicioDp.PuedeRegistrarRespuesta(dp),
                 // HU #15207: solo el estado; el permiso comparendos.dp.anular lo mira la pantalla.
                 puedeAnularRespuesta = DerechosPeticion.ServicioDp.PuedeAnularRespuesta(dp),

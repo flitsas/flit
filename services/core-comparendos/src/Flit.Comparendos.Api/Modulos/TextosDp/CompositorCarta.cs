@@ -47,14 +47,16 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
         return await EnMarcoAsync(solicitud.Original.TenantId, solicitud.Original.Marca, RedactorDp.CorreoInsistencia(texto, solicitud), ct).ConfigureAwait(false);
     }
 
-    /// <summary>El marco del correo de DP de hoy: el de FLIT (con la marca de la empresa si tiene) o el de Renting, que no cambia.</summary>
+    /// <summary>El marco del correo de DP de hoy: el de FLIT o el de Renting. Si la empresa publicó un membrete de correo, manda sobre los dos.</summary>
     /// <param name="tenant">Vacío = FLIT mira su propio texto: sale con su marco y sin empresa.</param>
     internal async Task<CorreoCarta> EnMarcoAsync(Guid? tenant, MarcaCongelada? congelada, (string Asunto, string Cuerpo) correo, CancellationToken ct)
     {
         var config = tenant is { } t ? await capacidades.DeAsync(t, ct).ConfigureAwait(false) : null;
-        var html = config?.ConjuntoPlantillas == ConjuntoPlantillas.Renting
-            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos)
-            : HtmlCorreo.Flit(correo.Cuerpo, config?.EmpresaNombre, plantillas.Recursos, cierre: false, (await MarcaAsync(tenant, congelada, ct).ConfigureAwait(false)).Correo);
+        var propia = (await MarcaAsync(tenant, congelada, ct).ConfigureAwait(false)).Correo;
+        var renting = config?.ConjuntoPlantillas == ConjuntoPlantillas.Renting;
+        var html = renting && propia is null
+            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config!.EmpresaNombre, plantillas.Recursos)
+            : HtmlCorreo.Flit(correo.Cuerpo, config?.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting);
         return new CorreoCarta(correo.Asunto, html);
     }
 

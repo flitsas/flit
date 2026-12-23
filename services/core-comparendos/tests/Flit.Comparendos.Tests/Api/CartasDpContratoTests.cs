@@ -246,8 +246,10 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
 
         conMarca.Should().Contain(marca.EncabezadoUrl).And.Contain(marca.PieUrl).And.Contain("Carrera 1 &lt;b&gt;").And.NotContain("flit-banner-correo.png").And.NotContain("flit-logo-firma.png");
         hoy.Should().Contain("flit-banner-correo.png").And.Contain("flit-logo-firma.png");
-        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos, marca)
-            .Should().Be(HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos), "Renting conserva su correo");
+        // S3.3: lo publicado manda también en el canal de Renting, y ahí no se menciona a FLIT. Sin membrete propio, Renting queda igual.
+        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", "https://ejemplo.test/correo", marca with { EncabezadoUrl = "https://ejemplo.test/e.png", PieUrl = null })
+            .Should().Contain("https://ejemplo.test/e.png").And.NotContain("renting-cabecera").And.NotContainEquivalentOf("flit");
+        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos).Should().Contain("renting-cabecera-dp.jpg");
     }
 
     private async Task<Guid> PdfAsync(Guid empresa)

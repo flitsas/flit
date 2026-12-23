@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Portal;
 using Flit.Platform.Sdk.Grpc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,6 +63,7 @@ public static class Modulos
         services.AddScoped<Trabajos.IEjecutorTrabajo, Avisos.SchedulerAvisos>();
         services.AddScoped<Correo.IReaccionCorreo, Avisos.ReaccionAvisos>();
         services.AddLimitePortal();
+        services.AddLimiteMembrete();
         // API de contratos (HU #13712): por core-consultas si hay dirección; si no, simulada en DEV y nada fuera.
         if (configuration["Comparendos:Consultas:Address"] is { Length: > 0 })
             services.AddScoped<Contraventor.IApiContratos>(sp => new Contraventor.ApiContratosCoreConsultas(

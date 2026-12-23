@@ -29,7 +29,7 @@ namespace Flit.Comparendos.Tests.Api;
 /// <summary>DP 2.0, S3.2: cada PDF sale con el membrete de la empresa dueña del dato; sin uno propio, sale como hoy.</summary>
 public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<ApiConOcr>
 {
-    private static readonly string[] Todos =
+    internal static readonly string[] Todos =
     [
         Permisos.BandejaVer, Permisos.MensajesVer, Permisos.OcrVer, Permisos.OcrGestionar, Permisos.ReportesVer, Permisos.PlantillasVer, Permisos.ConfiguracionVer, Permisos.CambioContraventorSolicitar,
         Permisos.ContraventorAsignar, Permisos.ContraventorDocumentos, Permisos.RepresentantesVer, Permisos.RepresentantesGestionar, Permisos.AvisosEnviar,
@@ -49,15 +49,15 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
         return degradado ? Hoja.Flit : !jpg ? Hoja.Ninguna : texto.Contains("/MediaBox [0 0 612 792]", StringComparison.Ordinal) ? Hoja.Empresa : Hoja.Renting;
     }
 
-    private sealed record Caso(Guid Empresa, Guid Comparendo, HttpClient Cliente, Dictionary<string, string> Rutas);
+    internal sealed record Caso(Guid Empresa, Guid Comparendo, Guid DocumentoOcr, HttpClient Cliente, Dictionary<string, string> Rutas);
 
     /// <summary>Una empresa con un comparendo listo para el cambio de contraventor, un correo y un documento leído.</summary>
-    private async Task<Caso> PrepararAsync(bool renting = false)
+    internal static async Task<Caso> PrepararAsync(ApiConOcr api, bool renting = false)
     {
         api.Reloj.Hoy(new DateOnly(2026, 10, 9));
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
         (await super.PatchAsJsonAsync("/api/v1/comparendos/admin/organismos/aaaaaaaa-0001-4000-8000-000000000001", new { correosRadicacion = new[] { "radicacion@movilidad.test" } }, Ct)).EnsureSuccessStatusCode();
-        var empresa = await EmpresaAsync(api, cambio: true, ocr: true, reportes: true);
+        var empresa = await EmpresaAsync(api, dp: true, cambio: true, ocr: true, reportes: true);
         if (renting)
         {
             api.Empresas.Agregar(empresa, "Gestora de prueba", NitGestora, CanalCorreo.EmpresaApi);
@@ -98,7 +98,7 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
         await api.ProcesarAsync();
         var documento = await api.EnDbAsync(db => db.DocumentosOcr.AsNoTracking().Where(d => d.PaqueteId == paquete).Select(d => d.Id).SingleAsync(Ct));
 
-        return new Caso(empresa, id, cliente, new Dictionary<string, string>
+        return new Caso(empresa, id, documento, cliente, new Dictionary<string, string>
         {
             ["seguimiento"] = $"comparendos/{id}/seguimiento/pdf",
             ["mensaje"] = $"mensajes/{mensaje}/pdf",
@@ -143,7 +143,7 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
     public async Task TodosLosDocumentos_TomanElMembreteDeLaEmpresa_AlPublicarlo()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var caso = await PrepararAsync();
+        var caso = await PrepararAsync(api);
         (await DescargarTodoAsync(caso)).Values.Should().OnlyContain(h => h == Hoja.Flit, "sin membrete propio sale el de FLIT, como hoy");
 
         await MembreteEmpresaTests.PublicarBandaAsync(api, caso.Empresa);
@@ -166,7 +166,7 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
     public async Task Renting_SigueComoHoy_EnCadaDocumento()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var caso = await PrepararAsync(renting: true);
+        var caso = await PrepararAsync(api, renting: true);
         (await DescargarTodoAsync(caso)).Should().BeEquivalentTo(new Dictionary<string, Hoja>
         {
             ["seguimiento"] = Hoja.Flit, ["mensaje"] = Hoja.Flit, ["ocr"] = Hoja.Flit, ["informe"] = Hoja.Renting, ["formato"] = Hoja.Ninguna, ["carta"] = Hoja.Ninguna,
@@ -196,6 +196,10 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
         (await VerAsync(super, id)).Should().Be(Hoja.Empresa, "la empresa es la del comparendo");
         (await VerAsync(super, null)).Should().Be(Hoja.Flit);
         (await VerAsync(cliente, id, "Renting")).Should().Be(Hoja.Ninguna, "pidió ver el conjunto de Renting");
+
+        // La misma empresa, ya en el canal de Renting: su conjunto es el otro y lo publicado sigue mandando.
+        MembreteEmpresaTests.PasarAlCanalDeRenting(api, empresa);
+        (await VerAsync(cliente, id, "Renting")).Should().Be(Hoja.Empresa);
     }
 
     [Fact]
