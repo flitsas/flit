@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -10,13 +11,19 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
 /// <summary>El DP pasa a ENVIADO cuando la plataforma acepta su correo, o a ENVÍO FALLIDO si falla del todo (§4.4).</summary>
-internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj) : IReaccionCorreo
+internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj, EstadosCarta estados) : IReaccionCorreo
 {
     public async Task AlTerminarAsync(ComunicacionSaliente comunicacion, ResultadoEnvioCorreo resultado, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(comunicacion);
         if (comunicacion.Tipo != TipoComunicacion.DpOt)
             return;
+        if (comunicacion is { CartaId: { } cartaId, TenantId: { } tenantId })
+        {
+            await DeCartaAsync(tenantId, cartaId, comunicacion, ct).ConfigureAwait(false);
+            return;
+        }
+
         var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => (d.ComunicacionIds.Contains(comunicacion.Id) || d.ComunicacionId == comunicacion.Id) && d.Estado == EstadoDp.Enviando, ct).ConfigureAwait(false);
         if (dp is null)
             return;
@@ -51,11 +58,58 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
                 Actor.Sistema, null, "derecho_peticion", dp.Id);
         }
 
-        await ReflejarEnLoteAsync(dp, resultado, ct).ConfigureAwait(false);
+        await ReflejarEnLoteAsync(dp, resultado.Mensaje ?? resultado.Resultado, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// DP 2.0: la carta sigue a los correos de su último intento, y con ella todos sus comparendos. Solo deciden los buzones del organismo:
+    /// que lleguen las copias no quiere decir que el organismo la tenga.
+    /// </summary>
+    private async Task DeCartaAsync(Guid tenantId, Guid cartaId, ComunicacionSaliente comunicacion, CancellationToken ct)
+    {
+        // El candado de la carta va antes de mirar los demás correos: si dos terminan a la vez, el segundo espera y ya ve cómo quedó el
+        // primero. Sin él, cada uno vería al otro pendiente y la carta se quedaría «Enviando».
+        if (await estados.AbrirAsync(tenantId, cartaId, ct).ConfigureAwait(false) is not { Renglones.Count: > 0 } x)
+            return;
+        // Desde el Centro de Mensajes se puede reintentar un correo suelto: si llega, una carta fallida queda enviada.
+        if (x.Carta.Estado is not (EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido))
+            return;
+        var deEsteIntento = x.Renglones[0].Dp.ComunicacionIds;
+        if (!deEsteIntento.Contains(comunicacion.Id))
+            return;
+
+        var destino = x.Carta.CorreosDestino.Select(c => c.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado }).ToListAsync(ct).ConfigureAwait(false))
+            .Append(new { comunicacion.Destinatarios, comunicacion.Estado })
+            .Where(m => ServicioCorreo.Para(m.Destinatarios).Any(destino.Contains)).ToList();
+        if (correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
+            return;
+        var recibidos = correos.Count(m => m.Estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto);
+        if (recibidos > 0)
+        {
+            var (radicado, destinos) = (x.Carta.Radicado, x.Carta.CorreosDestino);
+            await estados.EnviadaAsync(x, reloj.Hoy, TipoEventoTimeline.DpEnviado,
+                $"Derecho de petición {radicado} enviado a {string.Join(", ", destinos)}{(x.Carta.Total > 1 ? $", en una carta con {x.Carta.Total} comparendos" : string.Empty)}."
+                + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty),
+                Actor.Sistema, new { radicado, destinatarios = destinos }, ct).ConfigureAwait(false);
+        }
+        else if (x.Carta.Estado == EstadoCartaDp.Enviando)
+        {
+            // El detalle técnico de cada correo queda en el Centro de Mensajes.
+            estados.EnvioFallido(x, correos.All(m => m.Estado == EstadoComunicacion.Rebotado)
+                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)");
+        }
+        else
+        {
+            return;
+        }
+
+        foreach (var (dp, _) in x.Renglones)
+            await ReflejarEnLoteAsync(dp, x.Carta.MotivoFallo, ct).ConfigureAwait(false);
     }
 
     /// <summary>§6.17: el ítem del lote sigue el resultado real del correo al OT (también si un reintento lo arregla después).</summary>
-    private async Task ReflejarEnLoteAsync(DerechoPeticion dp, ResultadoEnvioCorreo resultado, CancellationToken ct)
+    private async Task ReflejarEnLoteAsync(DerechoPeticion dp, string? motivo, CancellationToken ct)
     {
         if (dp.LoteId is not { } loteId)
             return;
@@ -65,7 +119,7 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
             return;
         if (dp.Estado == EstadoDp.EnvioFallido && item.Estado == EstadoItemLote.Enviado)
         {
-            (item.Estado, item.Motivo) = (EstadoItemLote.Fallido, $"El correo al OT falló: {resultado.Mensaje ?? resultado.Resultado}");
+            (item.Estado, item.Motivo) = (EstadoItemLote.Fallido, $"El correo al OT falló: {motivo}");
             (lote.Enviados, lote.Fallidos) = (lote.Enviados - 1, lote.Fallidos + 1);
         }
         else if (dp.Estado == EstadoDp.Enviado && item.Estado == EstadoItemLote.Fallido)

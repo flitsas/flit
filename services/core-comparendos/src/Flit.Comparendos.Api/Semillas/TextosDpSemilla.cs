@@ -11,14 +11,23 @@ namespace Flit.Comparendos.Api.Semillas;
 /// DP 2.0 (épicas #15229 y #15231): la primera versión del texto legal de FLIT (<c>textos-dp-flit.json</c>). Nace como BORRADOR: ninguna
 /// carta sale hasta que una persona la apruebe. Solo con el modo simulado (local, DEV y pruebas) nace aprobada.
 /// </summary>
-/// <remarks>En la base del sprint trae los diez argumentos; la pieza S2.2 le agrega los bloques de la carta, la insistencia y el correo.</remarks>
+/// <remarks>Si el archivo cambia, la versión 1 se pone al día mientras siga en borrador y nadie la haya tocado: lo aprobado o editado por una
+/// persona no se pisa. La que aprobó el modo simulado tampoco la revisó nadie, y también se actualiza.</remarks>
 public static class TextosDpSemilla
 {
+    private const string Simulado = "Modo simulado";
+
     public static async Task SembrarAsync(ComparendosDb db, DateTimeOffset ahora, bool simulacion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        if (await db.TextosDpVersion.AnyAsync(v => v.TenantId == null, ct).ConfigureAwait(false))
+        var deFlit = await db.TextosDpVersion.Where(v => v.TenantId == null).OrderBy(v => v.NumeroVersion).Take(2).ToListAsync(ct).ConfigureAwait(false);
+        if (deFlit.Count > 0)
+        {
+            if (deFlit is [{ NumeroVersion: 1, ActualizadoPor: null, AprobadaPor: null } sola] && (sola.Estado == EstadoTextoDp.Borrador || sola.AprobadaPorNombre == Simulado))
+                sola.Contenido = Contenido().AJson();
             return;
+        }
+
         db.TextosDpVersion.Add(new TextoDpVersion
         {
             Id = Guid.CreateVersion7(),
@@ -27,7 +36,7 @@ public static class TextosDpSemilla
             Contenido = Contenido().AJson(),
             Nota = "Primera versión de FLIT.",
             AprobadaEn = simulacion ? ahora : null,
-            AprobadaPorNombre = simulacion ? "Modo simulado" : null,
+            AprobadaPorNombre = simulacion ? Simulado : null,
             CreadoEn = ahora,
         });
     }

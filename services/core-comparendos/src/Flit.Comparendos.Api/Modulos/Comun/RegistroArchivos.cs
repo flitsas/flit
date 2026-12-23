@@ -101,6 +101,8 @@ public static class ArchivosEndpoints
         var leido = await archivos.LeerAsync(id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El archivo");
         if (!usuario.EsSuperAdmin && (leido.Archivo.TenantId is not { } dueno || dueno == Guid.Empty || dueno != usuario.EmpresaId))
             throw ReglaException.NoEncontrado("El archivo");
+        if (leido.Archivo.TenantId is { } empresa && empresa != Guid.Empty)
+            usuario.AnotarLectura(empresa);
         return inline == true
             ? Results.File(leido.Contenido, leido.Archivo.ContentType)
             : Results.File(leido.Contenido, leido.Archivo.ContentType, leido.Archivo.NombreOriginal);

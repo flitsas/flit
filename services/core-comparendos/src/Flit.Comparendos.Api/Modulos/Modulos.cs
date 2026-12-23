@@ -77,12 +77,18 @@ public static class Modulos
         // DP 2.0 (épicas #15228 a #15232). Los contratos entre piezas; lo PROVISIONAL se reemplaza al integrar cada una.
         services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
         services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
-        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorProvisional>(); // provisional: S2.2 y S2.3
-        services.AddScoped<Marca.IMarcaEmpresa, Marca.MarcaDelConjunto>(); // provisional: S3.1
+        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorCarta>(); // el correo y la insistencia, provisionales hasta S2.3
+        services.AddSingleton<Marca.CacheMembretes>();
+        services.AddScoped<Marca.MarcaEmpresa>();
+        services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());
+        services.AddScoped<Marca.ServicioMembrete>();
         services.AddScoped<Camaras.IVeredictoCamaras, Camaras.SinRegistroDeCamaras>(); // provisional: S3.5
         services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
         services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
+        services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
         services.AddScoped<DerechosPeticion.ConfirmacionDp>();
@@ -197,6 +203,7 @@ public static class Modulos
             services.AddHostedService<Trabajos.ProcesadorTrabajos>();
             services.AddHostedService(sp => sp.GetRequiredService<Correo.DespachadorCorreos>());
             services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.ProcesadorLotesDp>());
+            services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.Cartas.ProcesadorCartas>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorOcr>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorAsociacionLote>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.EvaluadorPromptOcr>());

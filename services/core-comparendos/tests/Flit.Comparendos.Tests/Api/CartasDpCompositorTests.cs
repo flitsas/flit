@@ -1,0 +1,84 @@
+using Flit.Comparendos.Api.Modulos.TextosDp;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Api.Semillas;
+using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Tests.Dp;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
+
+namespace Flit.Comparendos.Tests.Api;
+
+/// <summary>DP 2.0 (piezas S2.2 y S2.3): con qué texto se arma una carta y cómo se pone al día el de FLIT.</summary>
+public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<ApiConFuente>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static SolicitudCarta Solicitud(Guid empresa) => CartasDpTextoTests.Solicitud(CartasDpTextoTests.Renglon(1, "FG", "C35", "2026-10-09")) with { TenantId = empresa };
+
+    private async Task<T> ConCompositorAsync<T>(Func<ICompositorCarta, Task<T>> f)
+    {
+        await using var scope = api.App.Services.CreateAsyncScope();
+        return await f(scope.ServiceProvider.GetRequiredService<ICompositorCarta>());
+    }
+
+    private Task<Guid> VersionAsync(Guid empresa, EstadoTextoDp estado) => api.EnDbAsync(async db =>
+    {
+        var v = new TextoDpVersion { Id = Guid.CreateVersion7(), TenantId = empresa, NumeroVersion = (int)estado + 1, Estado = estado, Contenido = TextosDpSemilla.Contenido().AJson(), CreadoEn = api.Reloj.Ahora };
+        db.TextosDpVersion.Add(v);
+        await db.SaveChangesAsync(Ct);
+        return v.Id;
+    });
+
+    [Fact(DisplayName = "Un borrador sirve para la vista previa y para nada más; lo retirado vuelve a armar lo que ya salió")]
+    public async Task Texto_BorradorSoloEnVistaPrevia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api, dp: true);
+        var borrador = await VersionAsync(empresa, EstadoTextoDp.Borrador);
+        var retirada = await VersionAsync(empresa, EstadoTextoDp.Retirada);
+        var s = Solicitud(empresa);
+
+        (await ConCompositorAsync(c => c.CartaAsync(s with { TextoVersionId = borrador, VistaPrevia = true }, Ct))).TextoVersionId.Should().Be(borrador);
+        (await FluentActions.Awaiting(() => ConCompositorAsync(c => c.CartaAsync(s with { TextoVersionId = borrador }, Ct))).Should().ThrowAsync<ReglaException>()).Which.Codigo.Should().Be("TEXTO_SIN_APROBAR");
+        (await ConCompositorAsync(c => c.CartaAsync(s with { TextoVersionId = retirada }, Ct))).TextoVersionId.Should().Be(retirada);
+    }
+
+    [Fact(DisplayName = "El texto de otra empresa no existe para esta")]
+    public async Task Texto_DeOtraEmpresa_404()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ajena = await VersionAsync(await EmpresaAsync(api, dp: true), EstadoTextoDp.Aprobada);
+
+        (await FluentActions.Awaiting(() => ConCompositorAsync(c => c.CartaAsync(Solicitud(Guid.NewGuid()) with { TextoVersionId = ajena, VistaPrevia = true }, Ct))).Should().ThrowAsync<ReglaException>())
+            .Which.Status.Should().Be(404);
+    }
+
+    [Theory(DisplayName = "La semilla pone al día la versión 1 de FLIT solo si nadie la ha tocado")]
+    [InlineData(EstadoTextoDp.Borrador, null, null, true)]
+    [InlineData(EstadoTextoDp.Aprobada, "Modo simulado", null, true)]
+    [InlineData(EstadoTextoDp.Aprobada, "Persona de Prueba", "aprobo", false)]
+    [InlineData(EstadoTextoDp.Borrador, null, "edito", false)]
+    public async Task Semilla_NoPisaLoDeUnaPersona(EstadoTextoDp estado, string? aprobadaPor, string? persona, bool seActualiza)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var bloques = await api.EnDbAsync(async db =>
+        {
+            var v = await db.TextosDpVersion.SingleAsync(x => x.TenantId == null, Ct);
+            (v.Estado, v.AprobadaPorNombre, v.Contenido) = (estado, aprobadaPor, """{"argumentos":[],"bloques":{"carta.despedida":"Viejo"}}""");
+            (v.AprobadaPor, v.ActualizadoPor) = (persona == "aprobo" ? Guid.NewGuid() : null, persona == "edito" ? Guid.NewGuid() : null);
+            await db.SaveChangesAsync(Ct);
+            await TextosDpSemilla.SembrarAsync(db, api.Reloj.Ahora, simulacion: false, Ct);
+            await db.SaveChangesAsync(Ct);
+            var quedo = ContenidoTextoJson.Leer(v.Contenido).Bloques;
+            (v.Estado, v.AprobadaPorNombre, v.AprobadaPor, v.ActualizadoPor, v.Contenido) = (EstadoTextoDp.Aprobada, "Modo simulado", null, null, TextosDpSemilla.Contenido().AJson());
+            await db.SaveChangesAsync(Ct);
+            return quedo;
+        });
+
+        (bloques["carta.despedida"] == "Atentamente,").Should().Be(seActualiza);
+    }
+}

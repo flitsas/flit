@@ -137,7 +137,7 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
 
     private static EnvioInformesProgramados Envio(AsyncServiceScope scope) => new(scope.ServiceProvider.GetRequiredService<ComparendosDb>(), scope.ServiceProvider.GetRequiredService<ConsultaBandeja>(),
         scope.ServiceProvider.GetRequiredService<ServicioCorreo>(), scope.ServiceProvider.GetRequiredService<Reloj>(), scope.ServiceProvider.GetRequiredService<IProductosHabilitados>(),
-        scope.ServiceProvider.GetRequiredService<IUsuariosEmpresa>(), NullLogger.Instance);
+        scope.ServiceProvider.GetRequiredService<IUsuariosEmpresa>(), scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.Marca.IMarcaEmpresa>(), NullLogger.Instance);
 
     /// <summary>La pasada de informes con el generador reemplazado.</summary>
     private async Task CorrerConAsync(Guid empresa, Func<Alcance, CancellationToken, Task<(byte[], string)>> generar)
@@ -404,6 +404,8 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
         var b = await EmpresaAsync("Beta Carga");
         await ComparendosDePrueba.IngresarAsync(api, a.Id, ComparendosDePrueba.Item("93000001", placa: "AAA111"));
         await ComparendosDePrueba.IngresarAsync(api, b.Id, ComparendosDePrueba.Item("93000002", placa: "BBB222"));
+        // DP 2.0 (S3.2): solo B publicó su membrete. El informe que manda el trabajo lleva el de cada una.
+        await MembreteEmpresaTests.PublicarBandaAsync(api, b.Id);
         api.Reloj.Hoy(Hoy);
         foreach (var (e, propio, ajeno, placa, placaAjena) in new[] { (a, "alfa-flotas", "beta", "AAA111", "BBB222"), (b, "beta-carga", "alfa", "BBB222", "AAA111") })
         {
@@ -422,6 +424,7 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
             var almacen = scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>();
             System.Text.Encoding.UTF8.GetString((await almacen.LeerAsync(adjunto.Cuerpo, Ct))!).Should().Contain("(del 3 de octubre de 2026 al 9 de octubre de 2026)");
             var pdf = await almacen.LeerAsync(adjunto.Referencia, Ct);
+            System.Text.Encoding.Latin1.GetString(pdf!).Should().Contain(e == b ? "/DCTDecode" : "/ShadingType").And.NotContain(e == b ? "/ShadingType" : "/DCTDecode");
             if (pdf is null)
                 throw new InvalidOperationException("El adjunto no quedó en el almacén.");
             pdf.Take(4).Should().Equal(0x25, 0x50, 0x44, 0x46);

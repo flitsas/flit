@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -109,20 +110,25 @@ public static class PlantillasEndpoints
     }
 
     /// <summary>Vista previa con datos de ejemplo o de un comparendo real de la empresa del usuario; HTML o PDF.</summary>
-    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, CancellationToken ct)
+    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, IMarcaEmpresa marca, CancellationToken ct)
     {
         if (!Enum.TryParse<TipoPlantilla>(pedido.Tipo, true, out var tipo))
             throw new ReglaException("TIPO_INVALIDO", "Tipo de plantilla desconocido.");
         var validacion = MotorPlantillas.Validar(pedido.Asunto, pedido.CuerpoHtml);
-        var valores = pedido.ComparendoId is { } id
-            ? await contexto.DeAsync(await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false), null, ct).ConfigureAwait(false)
-            : ContextoPlantilla.Ejemplo();
+        var comparendo = pedido.ComparendoId is { } id ? await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false) : null;
+        var valores = comparendo is null ? ContextoPlantilla.Ejemplo() : await contexto.DeAsync(comparendo, null, ct).ConfigureAwait(false);
         var conjunto = Enum.TryParse<ConjuntoPlantillas>(pedido.Conjunto, true, out var c) ? c : ConjuntoPlantillas.Flit;
         var armado = ServicioPlantillas.Armar(new PlantillaVersion { Asunto = pedido.Asunto, CuerpoHtml = pedido.CuerpoHtml ?? string.Empty }, tipo, valores, conjunto, plantillas.Recursos);
         // HU #14616: sin comparendo el documento sale con datos de EJEMPLO y así se dice (marca de agua en el PDF, banda en el correo).
         var ejemplo = pedido.ComparendoId is null;
         if (string.Equals(pedido.Formato, "pdf", StringComparison.OrdinalIgnoreCase) && !ServicioPlantillas.EsCorreo(tipo))
-            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
+        {
+            // DP 2.0: el membrete de la empresa del comparendo o, sin él, el de quien mira. El conjunto Renting no lo usa.
+            var membrete = conjunto == ConjuntoPlantillas.Flit && (comparendo?.TenantId ?? (usuario.EsSuperAdmin ? null : usuario.EmpresaId)) is { } empresa
+                ? (await marca.VigenteAsync(empresa, ct).ConfigureAwait(false)).Documento : null;
+            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: membrete ?? ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
+        }
+
         var html = ejemplo ? ConBandaDeEjemplo(armado.Html) : armado.Html;
         return Results.Ok(new { armado.Asunto, Html = html, desconocidas = validacion.Desconocidas, ejemplo });
     }

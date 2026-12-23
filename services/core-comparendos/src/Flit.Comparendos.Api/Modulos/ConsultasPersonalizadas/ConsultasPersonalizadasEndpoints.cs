@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -151,7 +152,7 @@ public static class ConsultasPersonalizadasEndpoints
     public sealed record TextoSugeridoDto(string Asunto, string Cuerpo);
 
     private static async Task<IResult> EnviarAhora(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, ConsultaBandeja bandeja,
-        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
+        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
     {
         var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
         // La programación es de la empresa de la petición (la del usuario, o la de ?empresa= del SuperAdmin) o responde como si no
@@ -173,7 +174,7 @@ public static class ConsultasPersonalizadasEndpoints
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora), ct).ConfigureAwait(false);
         if (reservada == 0)
             throw new ReglaException("ENVIO_RECIENTE", "Espera 2 minutos entre envíos de este reporte.", StatusCodes.Status429TooManyRequests);
-        var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
+        var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, marca, logs.CreateLogger<EnvioConsultasProgramadas>());
         var resultado = await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false);
         auditoria.Registrar(p.TenantId, ProgramacionesDeFlit.Entidad, p.Id, ProgramacionesDeFlit.EnviarAhora, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "resultado", resultado));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -193,7 +194,7 @@ public static class ConsultasPersonalizadasEndpoints
         new("PROGRAMACION_INVALIDA", motivo.StartsWith("No se envió: ", StringComparison.Ordinal) ? motivo["No se envió: ".Length..] : motivo);
 
     private static async Task<IResult> VistaPrevia(Guid? empresa, [FromBody] GuardarProgramacionRequest? body, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db,
-        Reloj reloj, ConsultaBandeja bandeja, ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, CancellationToken ct)
+        Reloj reloj, ConsultaBandeja bandeja, ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILoggerFactory logs, CancellationToken ct)
     {
         var tenant = usuario.EmpresaLectura(empresa, obligatoria: true)!.Value;
         if (!usuario.EsSuperAdmin)
@@ -214,7 +215,7 @@ public static class ConsultasPersonalizadasEndpoints
             corte = (await RepositorioProgramaciones.ParaUsarAsync(db, tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
                 ?? throw ReglaException.NoEncontrado("La programación")).UltimoCorte;
 
-        var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
+        var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, marca, logs.CreateLogger<EnvioConsultasProgramadas>());
         var a = await envio.ArmarAsync(new EnvioConsultasProgramadas.ParametrosEnvio(tenant, body.ConsultaId, true, [], body.Asunto, body.Cuerpo, corte, SoloVista: true), ct)
             .ConfigureAwait(false);
         if (a.Error is not null)

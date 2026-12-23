@@ -58,7 +58,7 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
         carta.GetProperty("total").GetInt32().Should().Be(2);
         carta.GetProperty("valorTotal").GetDecimal().Should().Be(1_208_200m);
         carta.GetProperty("comparendos").EnumerateArray().Select(c => c.GetProperty("orden").GetInt32()).Should().Equal(1, 2);
-        carta.GetProperty("comparendos")[0].GetProperty("argumentos")[0].GetProperty("nombre").GetString().Should().Be("Notificación", "el nombre sale del texto aprobado");
+        carta.GetProperty("comparendos")[0].GetProperty("argumentos")[0].GetProperty("nombre").GetString().Should().Be("Culpa no probada", "el nombre sale del texto aprobado");
         r.GetProperty("fuera").EnumerateArray().ToDictionary(f => f.GetProperty("numero").GetString()!, f => f.GetProperty("codigo").GetString())
             .Should().BeEquivalentTo(new Dictionary<string, string> { ["CARTA-3"] = "SIN_ARGUMENTOS", ["CARTA-4"] = "COMPARENDO_PAGADO", ["CARTA-5"] = "PROPIETARIO_AJENO" });
     }
@@ -154,20 +154,6 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
     }
 
     [Fact]
-    public async Task LoQueNoEstaHecho_Responde501_YNoGuardaNada()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var (empresa, cliente) = await EmpresaConRepresentanteAsync();
-        var ids = (await IngresarAsync(api, empresa, Item("NOHECHO-1"))).Values.ToList();
-
-        var r = await cliente.PostAsJsonAsync($"{Raiz}/cartas-dp", new { claveSolicitud = Guid.NewGuid(), comparendoIds = ids }, Ct);
-
-        r.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
-        (await JsonAsync(r)).GetProperty("code").GetString().Should().Be("EN_CONSTRUCCION");
-        (await api.EnDbAsync(db => db.CartasDp.CountAsync(c => c.TenantId == empresa, Ct))).Should().Be(0);
-    }
-
-    [Fact]
     public async Task Textos_LaEmpresaUsaElDeFlit_HastaTenerUnoPropioAprobado()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -186,9 +172,36 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
             return await db.SaveChangesAsync(Ct);
         });
         var (otra, clienteOtra) = await EmpresaConRepresentanteAsync();
-        (await LetrasAsync(empresa, cliente, "TEXTO-1")).Should().Equal("G");
-        (await LetrasAsync(otra, clienteOtra, "TEXTO-2")).Should().Equal("F", "G");
+        (await LetrasAsync(empresa, cliente, "TEXTO-1")).Should().Equal("E", "G", "H");
+        (await LetrasAsync(otra, clienteOtra, "TEXTO-2")).Should().Equal("E", "F", "G", "H");
         (await JsonAsync(await cliente.GetAsync($"{Raiz}/textos-dp", Ct))).GetProperty("flitMejoro").GetBoolean().Should().BeTrue("no salió de la versión vigente de FLIT");
+    }
+
+    [Fact]
+    public async Task Argumentos_SalenDeLasResolucionesYElCobroDeCadaComparendo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, cliente) = await EmpresaConRepresentanteAsync();
+        var ids = await IngresarAsync(api, empresa, Item("HECHOS-1", fotomulta: false), Item("HECHOS-2", fotomulta: false), Item("HECHOS-3", fotomulta: false));
+        await api.EnDbAsync(async db =>
+        {
+            await db.Comparendos.Where(c => c.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(c => c.FechaImposicion, new DateOnly(2022, 1, 10)), Ct);
+            await db.Comparendos.Where(c => c.Id == ids["HECHOS3"]).ExecuteUpdateAsync(u => u.SetProperty(c => c.NumeroCoactivo, "M-1").SetProperty(c => c.FechaCoactivo, new DateOnly(2023, 5, 2)), Ct);
+            // La 1 tuvo una decisión a tiempo y otra tardía: cuenta la primera. La 2 solo tuvo la tardía.
+            db.Resoluciones.AddRange(Resuelta("HECHOS1", "R-1", 2022), Resuelta("HECHOS1", "R-2", 2024), Resuelta("HECHOS2", "R-3", 2024), Resuelta("HECHOS3", "R-4", 2022));
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        var r = await JsonAsync(await cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/preparar", new { comparendoIds = ids.Values }, Ct));
+
+        r.GetProperty("cartas").EnumerateArray().SelectMany(c => c.GetProperty("comparendos").EnumerateArray())
+            .ToDictionary(c => c.GetProperty("numero").GetString()!, c => string.Concat(c.GetProperty("argumentos").EnumerateArray().Select(a => a.GetProperty("letra").GetString())))
+            .Should().BeEquivalentTo(new Dictionary<string, string> { ["HECHOS-1"] = "A", ["HECHOS-2"] = "AC", ["HECHOS-3"] = "B" });
+
+        Resolucion Resuelta(string comparendo, string numero, int anio) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = empresa, ComparendoId = ids[comparendo], NumeroComparendo = comparendo, Numero = numero, FechaResolucion = new DateOnly(anio, 6, 1), UltimaVezVistaEn = api.Reloj.Ahora,
+        };
     }
 
     [Fact]

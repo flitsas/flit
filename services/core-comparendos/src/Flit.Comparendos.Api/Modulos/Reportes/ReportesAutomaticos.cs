@@ -3,6 +3,7 @@ using System.Net;
 using Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -21,7 +22,7 @@ namespace Flit.Comparendos.Api.Modulos.Reportes;
 /// igual, sin el adjunto.
 /// </summary>
 public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReportes reportes, ServicioCorreo correo, Reloj reloj, IProductosHabilitados productos,
-    Bandeja.ConsultaBandeja bandeja, IUsuariosEmpresa usuarios, ILogger<ReportesAutomaticos> logger) : IEjecutorTrabajo
+    Bandeja.ConsultaBandeja bandeja, IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILogger<ReportesAutomaticos> logger) : IEjecutorTrabajo
 {
     public bool Atiende(TipoTrabajo tipo) => tipo is TipoTrabajo.ReporteSemanal or TipoTrabajo.ReporteMensual or TipoTrabajo.ConsultasProgramadas;
 
@@ -31,7 +32,7 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
         // Reportes 2.0: el envío por correo de las consultas guardadas que la empresa programó.
         if (solicitud.Tipo == TipoTrabajo.ConsultasProgramadas)
         {
-            await new ConsultasPersonalizadas.EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logger).EjecutarAsync(solicitud.TenantId, ct).ConfigureAwait(false);
+            await new ConsultasPersonalizadas.EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, marca, logger).EjecutarAsync(solicitud.TenantId, ct).ConfigureAwait(false);
             return;
         }
 
@@ -72,7 +73,7 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
     /// <summary>Genera el informe gerencial del cierre. Las pruebas lo reemplazan; por defecto, el mismo de la descarga.</summary>
     internal Func<Alcance, CancellationToken, Task<(byte[] Pdf, string Archivo)>> GenerarInforme
     {
-        get => generarInforme ??= (a, ct) => new InformeGerencialServicio(db, reportes, bandeja, reloj).GenerarAsync(a, ct);
+        get => generarInforme ??= (a, ct) => new InformeGerencialServicio(db, reportes, bandeja, marca, reloj).GenerarAsync(a, ct);
         set => generarInforme = value;
     }
 

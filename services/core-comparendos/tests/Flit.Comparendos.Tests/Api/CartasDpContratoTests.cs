@@ -226,7 +226,7 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
         var membreteDeLaCarta = Guid.NewGuid();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         await using var scope = api.App.Services.CreateAsyncScope();
-        var compositor = new CompositorProvisional(scope.ServiceProvider.GetRequiredService<ITextosDp>(), marca);
+        var compositor = ActivatorUtilities.CreateInstance<CompositorCarta>(scope.ServiceProvider, marca);
         var solicitud = new SolicitudCarta(Guid.NewGuid(), "DP-1", new DateOnly(2026, 10, 9), new PeticionarioCarta("Empresa", "900123456", null, null, null, "a@b.test", null, null, null),
             new DestinatarioCarta("Organismo", null, null, null), [], null, []);
 
