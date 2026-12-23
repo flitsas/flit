@@ -51,8 +51,8 @@ public static class TipologiasEndpoints
     {
         var tenant = usuario.EmpresaLectura(empresa);
         var habilitadas = await db.TipologiasEmpresa.AsNoTracking().Where(h => h.TenantId == tenant && h.Habilitada).Select(h => h.TipologiaId).ToListAsync(ct).ConfigureAwait(false);
-        // Una tesis desactivada en el catálogo sigue apareciendo para la empresa que ya la tenía (Epic #12977).
-        var catalogo = await db.Tipologias.AsNoTracking().Where(t => t.Activo || habilitadas.Contains(t.Id)).OrderBy(t => t.Codigo).ToListAsync(ct).ConfigureAwait(false);
+        // Una tesis desactivada en el catálogo sigue apareciendo para la empresa que ya la tenía (Epic #12977), salvo las que DP 2.0 volvió argumentos de la carta.
+        var catalogo = await db.Tipologias.AsNoTracking().Where(t => t.Activo || (habilitadas.Contains(t.Id) && !TipologiasRetiradas.Codigos.Contains(t.Codigo))).OrderBy(t => t.Codigo).ToListAsync(ct).ConfigureAwait(false);
         var automatizables = await db.TipologiasEmpresa.AsNoTracking().Where(h => h.TenantId == tenant && h.Habilitada && h.Automatizable).Select(h => h.TipologiaId).ToListAsync(ct).ConfigureAwait(false);
         var lista = catalogo.Select(t => Dto(t, habilitadas.Contains(t.Id), automatizable: automatizables.Contains(t.Id))).Where(t => soloHabilitadas != true || t.Habilitada == true);
         return Results.Ok(lista);

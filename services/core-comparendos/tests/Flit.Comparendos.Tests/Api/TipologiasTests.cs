@@ -32,13 +32,13 @@ public sealed class TipologiasTests(ApiDePrueba api) : IClassFixture<ApiDePrueba
         var ct = TestContext.Current.CancellationToken;
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var dpr = (await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/tipologias", ct)).EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == "DPR");
+        var da = (await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/tipologias", ct)).EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == "DA");
 
-        (await Super.PutAsJsonAsync($"/api/v1/comparendos/admin/empresas/{a}/tipologias/{dpr.GetProperty("id").GetGuid()}", new { habilitada = true }, ct)).EnsureSuccessStatusCode();
+        (await Super.PutAsJsonAsync($"/api/v1/comparendos/admin/empresas/{a}/tipologias/{da.GetProperty("id").GetGuid()}", new { habilitada = true }, ct)).EnsureSuccessStatusCode();
 
         var deA = await api.Cliente(new UsuarioDePrueba(a, [])).GetFromJsonAsync<JsonElement>("/api/v1/comparendos/tipologias?soloHabilitadas=true", ct);
         var deB = await api.Cliente(new UsuarioDePrueba(b, [])).GetFromJsonAsync<JsonElement>("/api/v1/comparendos/tipologias?soloHabilitadas=true", ct);
-        deA.EnumerateArray().Select(t => t.GetProperty("codigo").GetString()).Should().Equal("DPR");
+        deA.EnumerateArray().Select(t => t.GetProperty("codigo").GetString()).Should().Equal("DA");
         deB.GetArrayLength().Should().Be(0);
     }
 
