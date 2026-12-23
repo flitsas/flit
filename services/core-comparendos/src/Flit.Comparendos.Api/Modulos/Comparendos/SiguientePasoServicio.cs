@@ -72,7 +72,7 @@ public static class SiguientePasoServicio
                 || (k.Clasificacion == ClasificacionCorreo.Otro
                     && (k.SentidoSugerido == SentidoRespuestaOt.Favorable || k.SentidoSugerido == SentidoRespuestaOt.Desfavorable || k.SentidoSugerido == SentidoRespuestaOt.SinFondo)))
             && !db.DerechosPeticion.Any(d => d.TenantId == k.TenantId
-                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && (d.CartaId == k.CartaId || db.DerechosPeticion.Any(o => o.Id == k.DerechoPeticionId && o.CartaId == d.CartaId))))
+                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && d.CartaId == k.CartaId))
                 && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
                     ? db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id && (d.RespuestaArchivoId == a.ArchivoId
                         // Lo que anota ServicioDp.AplicarRespuesta, y lo que anota ServicioDp.AnularRespuestaAsync.
