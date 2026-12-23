@@ -34,13 +34,19 @@ public sealed partial class ServicioDp
     /// Radicado del envío (Epic #12980: <c>PREFIJO-AAMMDDHHMMSS-mmm</c>). Se reserva con un INSERT atómico; si el
     /// milisegundo ya está tomado (otro DP del lote u otra réplica), se corre al siguiente.
     /// </summary>
-    public async Task<string> AsignarRadicadoAsync(TipologiaDp t, CancellationToken ct)
+    public Task<string> AsignarRadicadoAsync(TipologiaDp t, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(t);
+        return AsignarRadicadoAsync(t.PrefijoRadicado, ct);
+    }
+
+    /// <summary>Lo mismo con el prefijo de una carta (<c>DP</c>) o de una insistencia (<c>IDP</c>).</summary>
+    public async Task<string> AsignarRadicadoAsync(string prefijo, CancellationToken ct)
+    {
         var momento = reloj.AhoraColombia;
         for (var intento = 0; intento < 1000; intento++, momento = momento.AddMilliseconds(1))
         {
-            var candidato = FormatoRadicado(t.PrefijoRadicado, momento);
+            var candidato = FormatoRadicado(prefijo, momento);
             var ahora = reloj.Ahora;
             var reservado = await db.Database.SqlQuery<string>($"""
                 INSERT INTO comparendos.radicado_reservado (radicado, reservado_en) VALUES ({candidato}, {ahora})

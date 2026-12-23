@@ -63,7 +63,12 @@ public static class MembreteEndpoints
             respuesta.Headers.XContentTypeOptions = "nosniff";
             return Results.File(contenido, tipo);
         }).RequirePermiso(Permisos.ConfiguracionVer);
-        g.MapGet("/{id:guid}/vista-previa.pdf", (Guid id) => Pendiente("S3.2")).RequirePermiso(Permisos.ConfiguracionVer);
+        g.MapGet("/{id:guid}/vista-previa.pdf", async (Guid id, HttpResponse respuesta, ServicioMembrete membrete, MarcaEmpresa marca, CancellationToken ct) =>
+        {
+            var version = await marca.DeAsync(await membrete.VersionAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            respuesta.Headers.CacheControl = "private, no-store";
+            return Results.File(EjemploMembrete.Pdf(version.Documento), "application/pdf");
+        }).RequirePermiso(Permisos.ConfiguracionVer);
         g.MapGet("/{id:guid}/vista-previa-correo", (Guid id) => Pendiente("S3.3")).RequirePermiso(Permisos.ConfiguracionVer);
         // Pública y sin sesión: la imagen de un correo ya enviado. Solo por la clave aleatoria de su versión.
         api.MapGet("/publico/membrete/{clave:guid}/{pieza}", (Guid clave, string pieza) => Pendiente("S3.3")).AllowAnonymous();

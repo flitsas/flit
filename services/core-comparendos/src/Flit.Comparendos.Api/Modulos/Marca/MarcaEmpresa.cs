@@ -10,12 +10,6 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Flit.Comparendos.Api.Modulos.Marca;
 
-internal static class MarcaVigenteExtensiones
-{
-    /// <summary>El membrete de documentos solo si la empresa publicó el suyo; para lo que en Renting no sale igual que la carta (informe y autorización).</summary>
-    public static MembretePdf? DocumentoPropio(this MarcaVigente marca) => marca.MembreteId is null ? null : marca.Documento;
-}
-
 /// <summary>Las imágenes de los membretes en memoria, con su propio tope: son de todas las empresas y no pueden crecer sin límite.</summary>
 internal sealed class CacheMembretes : IDisposable
 {

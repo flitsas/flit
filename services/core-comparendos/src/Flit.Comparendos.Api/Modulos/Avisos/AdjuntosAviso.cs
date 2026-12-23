@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
@@ -16,7 +17,7 @@ public sealed record Adjuntos(IReadOnlyList<AdjuntoCorreo> Archivos, bool Autori
 /// legales). Si falta el representante, su firma o el poder, el aviso sale sin ese adjunto (nunca con un archivo vacío,
 /// como pasaba en V1) y queda dicho en la línea de tiempo.
 /// </summary>
-public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArchivos archivos, ContextoPlantilla contexto, ServicioPlantillas plantillas, FotoFotomulta foto)
+public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArchivos archivos, ContextoPlantilla contexto, ServicioPlantillas plantillas, FotoFotomulta foto, IMarcaEmpresa marca)
 {
     public async Task<Adjuntos> ParaAvisoAsync(Comparendo c, ConfiguracionEmpresa config, TipoAviso tipo, CancellationToken ct)
     {
@@ -36,7 +37,8 @@ public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArch
         {
             var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: rl, FirmaPng: firma), ct).ConfigureAwait(false);
             var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.AutorizacionCambioInfractor, null, valores, ct).ConfigureAwait(false);
-            var pdf = ServicioPlantillas.Pdf(armado, titulo: $"Autorización de cambio de infractor — {c.Numero}", membrete: ServicioPlantillas.Membrete(config.ConjuntoPlantillas));
+            var membrete = (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Documento ?? ServicioPlantillas.Membrete(config.ConjuntoPlantillas);
+            var pdf = ServicioPlantillas.Pdf(armado, titulo: $"Autorización de cambio de infractor — {c.Numero}", membrete: membrete);
             lista.Add(new AdjuntoCorreo($"autorizacion-cambio-infractor-{c.Placa ?? c.Numero}.pdf", "application/pdf", pdf));
             autorizacion = true;
         }

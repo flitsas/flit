@@ -16,6 +16,12 @@ public sealed record CorreoNuevo
 {
     public Guid? TenantId { get; init; }
     public Guid? ComparendoId { get; init; }
+
+    /// <summary>DP 2.0: la carta que lleva este correo.</summary>
+    public Guid? CartaId { get; init; }
+
+    /// <summary>DP 2.0: la insistencia que lleva este correo; <see cref="CartaId"/> es la de su carta.</summary>
+    public Guid? CartaInsistenciaId { get; init; }
     public required TipoComunicacion Tipo { get; init; }
     public required string Plantilla { get; init; }
     public Guid? PlantillaVersionId { get; init; }
@@ -70,6 +76,8 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
                 Id = id,
                 TenantId = correo.TenantId,
                 ComparendoId = correo.ComparendoId,
+                CartaId = correo.CartaId,
+                CartaInsistenciaId = correo.CartaInsistenciaId,
                 Tipo = correo.Tipo,
                 Canal = CanalComunicacion.Email,
                 CanalCorreo = correo.Canal,
@@ -95,6 +103,14 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
         }
 
         return lista;
+    }
+
+    /// <summary>A quién va un correo ya registrado (el «para» de <c>destinatarios</c>; las copias son correos aparte).</summary>
+    public static IReadOnlyList<string> Para(string destinatarios)
+    {
+        using var doc = JsonDocument.Parse(destinatarios);
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("para", out var para) && para.ValueKind == JsonValueKind.Array
+            ? [.. para.EnumerateArray().Select(x => x.GetProperty("email").GetString() ?? string.Empty)] : [];
     }
 
     /// <summary>Píxel de apertura al final del cuerpo: dato informativo, nunca prueba de notificación [Excel C12].</summary>

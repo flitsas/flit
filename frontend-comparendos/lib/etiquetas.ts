@@ -127,6 +127,12 @@ export const MEDIO_RADICACION: Record<string, string> = {
   CorreoCertificado: "Correo certificado",
 };
 
+/** DP 2.0: quién tiene los vehículos del propietario; cambia lo que la carta puede afirmar. */
+export const TIPO_FLOTA: Record<string, string> = {
+  Arrendada: "Arrendada",
+  Propia: "Propia",
+};
+
 /** DP 2.0: para qué usa el organismo cada correo de su directorio. */
 export const USO_CORREO_ORGANISMO: Record<string, string> = {
   Peticiones: "Peticiones",
