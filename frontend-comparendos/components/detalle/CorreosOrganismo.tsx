@@ -24,7 +24,7 @@ function Adjuntos({ correo }: { correo: CorreoOrganismo }) {
         <button
           key={a.archivoId}
           type="button"
-          className="break-all text-left text-sm font-semibold text-flit-brand-ink hover:underline"
+          className="min-h-6 break-all text-left text-sm font-semibold text-flit-brand-ink hover:underline"
           onClick={() => apiDownload(`/archivos/${a.archivoId}`, a.nombre).catch((e: unknown) => toast.show(e instanceof Error ? e.message : "No se pudo descargar.", "error"))}
         >
           {a.nombre}
@@ -95,8 +95,17 @@ function VerCorreo({ correo, onCerrar }: { correo: CorreoOrganismo; onCerrar: ()
   );
 }
 
+/** De quién son los correos: de un comparendo o, desde DP 2.0, de una carta entera. Las rutas cuelgan igual de los dos. */
+export interface OrigenCorreos {
+  tipo: "comparendo" | "carta";
+  id: string;
+}
+
+const DE_ESTE: Record<OrigenCorreos["tipo"], string> = { comparendo: "de este comparendo", carta: "de esta carta" };
+const rutaDe = (o: OrigenCorreos) => `${o.tipo === "carta" ? "/cartas-dp" : "/comparendos"}/${o.id}/correos-organismo`;
+
 /** «No es de este comparendo»: desasocia el correo; vuelve a la lista de correos sin asociar del administrador. */
-function Desasociar({ comparendoId, correo, onCerrar, onHecho }: { comparendoId: string; correo: CorreoOrganismo; onCerrar: () => void; onHecho: () => void }) {
+function Desasociar({ origen, correo, onCerrar, onHecho }: { origen: OrigenCorreos; correo: CorreoOrganismo; onCerrar: () => void; onHecho: () => void }) {
   const toast = useToast();
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,8 +113,8 @@ function Desasociar({ comparendoId, correo, onCerrar, onHecho }: { comparendoId:
     setOcupado(true);
     setError(null);
     try {
-      await apiFetch(`/comparendos/${comparendoId}/correos-organismo/${correo.id}/desasociar`, { method: "POST" });
-      toast.show("El correo ya no está asociado a este comparendo.", "success");
+      await apiFetch(`${rutaDe(origen)}/${correo.id}/desasociar`, { method: "POST" });
+      toast.show(`El correo ya no está asociado a ${origen.tipo === "carta" ? "esta carta" : "este comparendo"}.`, "success");
       onHecho();
       onCerrar();
     } catch (e) {
@@ -120,7 +129,7 @@ function Desasociar({ comparendoId, correo, onCerrar, onHecho }: { comparendoId:
       onClose={onCerrar}
       busy={ocupado}
       zClassName={Z}
-      title="¿El correo no es de este comparendo?"
+      title={`¿El correo no es ${DE_ESTE[origen.tipo]}?`}
       description="Deja de verse aquí y FLIT lo revisa para asignarlo al derecho de petición correcto. No se borra."
       footer={
         <div className="flex justify-end gap-2">
@@ -128,7 +137,7 @@ function Desasociar({ comparendoId, correo, onCerrar, onHecho }: { comparendoId:
             Cancelar
           </button>
           <button type="button" className={BOTON_PELIGRO_CLS} disabled={ocupado} onClick={confirmar}>
-            {ocupado ? "Quitando…" : "No es de este comparendo"}
+            {ocupado ? "Quitando…" : `No es ${DE_ESTE[origen.tipo]}`}
           </button>
         </div>
       }
@@ -152,34 +161,37 @@ function Desasociar({ comparendoId, correo, onCerrar, onHecho }: { comparendoId:
  * (o falla), el bloque no se muestra: el resto del panel sigue igual.
  */
 export function CorreosOrganismo({
-  comparendoId,
+  origen,
   puedeRegistrar,
   puedeDesasociar,
   onConfirmar,
-  onHayConfirmable,
+  onConfirmable,
+  onDesasociado,
 }: {
-  comparendoId: string;
+  origen: OrigenCorreos;
   /** Hay permiso y el DP admite registrar la respuesta (sin respuesta o con una automática). */
   puedeRegistrar: boolean;
   puedeDesasociar: boolean;
   onConfirmar: (correo: CorreoOrganismo) => void;
-  /** Avisa si hay un correo que se puede confirmar con un clic: así el panel deja una sola acción principal. */
-  onHayConfirmable?: (hay: boolean) => void;
+  /** El primer correo que se puede confirmar con un clic (o ninguno): quien llama decide su acción principal. */
+  onConfirmable?: (correo: CorreoOrganismo | null) => void;
+  /** Se quitó un correo: puede cambiar lo que quedaba por registrar. */
+  onDesasociado?: () => void;
 }) {
-  const carga = useCarga(`correos-organismo:${comparendoId}`, (signal) => apiFetch<Respuesta>(`/comparendos/${comparendoId}/correos-organismo`, { signal }));
+  const carga = useCarga(`correos-organismo:${origen.tipo}:${origen.id}`, (signal) => apiFetch<Respuesta>(rutaDe(origen), { signal }));
   const [viendo, setViendo] = useState<CorreoOrganismo | null>(null);
   const [quitando, setQuitando] = useState<CorreoOrganismo | null>(null);
   const r = carga.datos;
-  const hayConfirmable = puedeRegistrar && !!r?.correos.some(puedeConfirmarDesdeCorreo);
-  useEffect(() => onHayConfirmable?.(hayConfirmable), [hayConfirmable, onHayConfirmable]);
+  const confirmable = (puedeRegistrar && r && ordenarCorreos(r.correos).find(puedeConfirmarDesdeCorreo)) || null;
+  useEffect(() => onConfirmable?.(confirmable), [confirmable, onConfirmable]);
   if (!r || (r.correos.length === 0 && !r.buzonConectado)) return null;
   const correos = ordenarCorreos(r.correos);
   const lectura = r.ultimaLecturaBuzon ? `Última lectura del buzón: ${formatoFechaHora(r.ultimaLecturaBuzon)}` : null;
 
   return (
-    <section className={`${TARJETA_CLS} flex flex-col gap-3 p-3`} aria-labelledby={`correos-org-${comparendoId}`} data-testid="correos-organismo">
+    <section className={`${TARJETA_CLS} flex flex-col gap-3 p-3`} aria-labelledby={`correos-org-${origen.id}`} data-testid="correos-organismo">
       <div className="flex flex-col gap-0.5">
-        <h3 id={`correos-org-${comparendoId}`} className="text-sm font-semibold">
+        <h3 id={`correos-org-${origen.id}`} className="text-sm font-semibold">
           Respuesta del organismo por correo
         </h3>
         {lectura && <p className="text-xs text-muted-foreground">{lectura}</p>}
@@ -201,18 +213,22 @@ export function CorreosOrganismo({
             </button>
             {puedeDesasociar && (
               <button type="button" className={controlCls(false)} onClick={() => setQuitando(c)}>
-                No es de este comparendo
+                No es {DE_ESTE[origen.tipo]}
               </button>
             )}
           </div>
           {c.clasificacion === "EnEstudio" && <p className="text-xs text-muted-foreground">El organismo dice que la solicitud está en estudio: todavía no hay respuesta de fondo.</p>}
         </div>
       ))}
-      {hayConfirmable && (
-        <p className="text-xs text-muted-foreground">Al confirmar se abre el formulario de respuesta con el PDF del correo y, si lo hay, el sentido sugerido. Revísalo antes de guardar.</p>
+      {confirmable && (
+        <p className="text-xs text-muted-foreground">
+          {origen.tipo === "carta"
+            ? "Al confirmar se abre el formulario de respuesta con el PDF del correo: ahí dices qué respondió de cada comparendo."
+            : "Al confirmar se abre el formulario de respuesta con el PDF del correo y, si lo hay, el sentido sugerido. Revísalo antes de guardar."}
+        </p>
       )}
       {viendo && <VerCorreo correo={viendo} onCerrar={() => setViendo(null)} />}
-      {quitando && <Desasociar comparendoId={comparendoId} correo={quitando} onCerrar={() => setQuitando(null)} onHecho={carga.recargar} />}
+      {quitando && <Desasociar origen={origen} correo={quitando} onCerrar={() => setQuitando(null)} onHecho={() => { carga.recargar(); onDesasociado?.(); }} />}
     </section>
   );
 }

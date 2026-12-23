@@ -28,7 +28,7 @@ export function Interruptor({
   const idAyuda = useId();
   const Contenedor = soloControl ? "div" : "label";
   return (
-    <Contenedor className={`flex items-start gap-3 ${deshabilitado ? "cursor-default opacity-60" : soloControl ? "" : "cursor-pointer"}`}>
+    <Contenedor className={`flex ${ayuda ? "items-start" : "items-center"} gap-3 ${deshabilitado ? "cursor-default opacity-60" : soloControl ? "" : "cursor-pointer"}`}>
       <button
         type="button"
         role="switch"
@@ -37,7 +37,7 @@ export function Interruptor({
         aria-describedby={ayuda ? idAyuda : undefined}
         disabled={deshabilitado}
         onClick={() => onCambio(!activo)}
-        className={`${INTERRUPTOR_CLS} mt-0.5`}
+        className={`${INTERRUPTOR_CLS} ${ayuda ? "mt-0.5" : ""}`}
       >
         <span className={INTERRUPTOR_PERILLA_CLS} />
       </button>

@@ -160,17 +160,15 @@ export interface PlazoFila {
   texto: string | null;
 }
 
-/**
- * El plazo para responder, en la bandeja. La fila trae la fecha de la carta y una insistencia la corre: después de insistir se
- * dice en qué va, sin una fecha que ya no es la que cuenta. null = todavía no corre ningún plazo.
- */
+/** El plazo para responder, en la bandeja: la fecha que cuenta hoy, con lo que haya movido una insistencia. null = no corre ninguno. */
 export function plazoDeFila(c: CartaFila): PlazoFila | null {
   if (c.estado !== "Enviada") return null;
-  const fecha = c.insistencias === 0 && c.fechaLimiteRespuesta ? formatoFecha(c.fechaLimiteRespuesta) : null;
+  const fecha = c.limiteVigente && formatoFecha(c.limiteVigente);
   if (c.plazoVencido) return { etiqueta: { texto: "Vencido", tono: "danger" }, texto: fecha };
   if (respuestasDe(c).esperan === 0) return { etiqueta: null, texto: "Nada pendiente" };
-  if (c.insistencias > 0) return { etiqueta: { texto: "Con insistencia", tono: "info" }, texto: "Espera respuesta" };
-  return fecha ? { etiqueta: null, texto: `Hasta el ${fecha}` } : null;
+  const texto = fecha && `Hasta el ${fecha}`;
+  if (c.insistencias > 0) return { etiqueta: { texto: "Con insistencia", tono: "info" }, texto };
+  return texto ? { etiqueta: null, texto } : null;
 }
 
 /** Espera respuesta de fondo: la misma regla de la API (`LecturaCartas.Pendientes`). */
@@ -182,15 +180,6 @@ export function situacionRenglon(r: Pick<RenglonCarta, "estado" | "sentido">): E
   return r.estado === "Enviado" ? { texto: "Espera respuesta", tono: "info" } : estadoDp(r.estado);
 }
 
-/** La fecha límite que hoy cuenta: la más próxima entre los que esperan, con la de la última insistencia que incluyó a cada uno. */
-export function limiteVigente(d: CartaDetalle): string | null {
-  const porComparendo = new Map<string, string>();
-  for (const i of [...d.insistencias].sort((a, b) => a.numero - b.numero))
-    if (i.estado === "Enviada" && i.fechaLimiteRespuesta) for (const id of i.comparendoIds) porComparendo.set(id, i.fechaLimiteRespuesta);
-  const limites = d.comparendos.filter(esperaRespuesta).map((r) => porComparendo.get(r.comparendoId) ?? d.carta.fechaLimiteRespuesta);
-  return limites.filter((f): f is string => !!f).sort()[0] ?? null;
-}
-
 export interface AvisoCarta {
   id: "preparando" | "fallida" | "porRadicar" | "porRegistrar" | "vencida" | "descartada";
   tono: "info" | "warning" | "error";
@@ -198,15 +187,12 @@ export interface AvisoCarta {
   texto: string;
 }
 
-/** Qué pasa con la carta y qué sigue, de lo más urgente a lo menos. Vacío = solo queda esperar. */
-/**
- * El motivo lo dice cuando volver a enviar fallaría igual (un comparendo que ya no aplica, un texto retirado): la salida es
- * descartarla y armar otra, no reintentar.
- */
-export const debeDescartarse = (d: CartaDetalle): boolean => d.carta.estado === "EnvioFallido" && /descarta esta carta/i.test(d.motivoFallo ?? "");
+/** Volver a enviarla fallaría igual (un comparendo que ya no aplica, un texto retirado): la salida es descartarla y armar otra. */
+export const debeDescartarse = (d: CartaDetalle): boolean => d.carta.estado === "EnvioFallido" && !d.reintentable;
 
 const conPunto = (texto: string) => (/[.!?…]$/.test(texto) ? texto : `${texto}.`);
 
+/** Qué pasa con la carta y qué sigue, de lo más urgente a lo menos. Vacío = solo queda esperar. */
 export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   const { carta } = d;
   const porCorreo = carta.canal === "Correo";
@@ -222,7 +208,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   if (carta.porConfirmar)
     avisos.push({ id: "porRegistrar", tono: "warning", titulo: "Llegó una respuesta y falta registrarla", texto: "El organismo contestó por correo. Revisa qué dijo de cada comparendo." });
   if (carta.plazoVencido) {
-    const limite = limiteVigente(d);
+    const limite = carta.limiteVigente;
     const n = respuestasDe(carta).esperan;
     avisos.push({
       id: "vencida",
@@ -259,23 +245,6 @@ export function filtrarRenglones(renglones: RenglonCarta[], filtro: FiltroRenglo
   return renglones.filter((r) => cumple(r, filtro) && (!texto || r.numero.toUpperCase().includes(texto) || !!r.placa?.toUpperCase().includes(texto)));
 }
 
-/** El nombre corto con que FLIT presenta cada argumento. La ficha solo trae la letra. */
-export const NOMBRE_ARGUMENTO: Record<string, string> = {
-  A: "Prescripción",
-  B: "Prescripción del cobro",
-  C: "Caducidad",
-  D: "Propietario no infractor",
-  E: "Culpa no probada",
-  F: "Notificación",
-  G: "Autorización y señalización",
-  H: "Calibración",
-  I: "Sin ubicación autorizada",
-  J: "Acreditar competencia",
-};
-
-/** Qué alega la carta y en cuántos de sus comparendos. */
-export function argumentosDeRenglones(renglones: RenglonCarta[]): { letra: string; nombre: string; total: number }[] {
-  const cuenta = new Map<string, number>();
-  for (const letra of renglones.flatMap((r) => r.argumentos)) cuenta.set(letra, (cuenta.get(letra) ?? 0) + 1);
-  return [...cuenta].sort(([a], [b]) => a.localeCompare(b)).map(([letra, total]) => ({ letra, nombre: NOMBRE_ARGUMENTO[letra] ?? letra, total }));
-}
+/** Qué alega la carta, con los nombres del texto con que salió, y en cuántos de sus comparendos. */
+export const contarArgumentos = (argumentos: CartaDetalle["argumentos"], renglones: RenglonCarta[]): { letra: string; nombre: string; total: number }[] =>
+  argumentos.map((a) => ({ ...a, total: renglones.filter((r) => r.argumentos.includes(a.letra)).length }));

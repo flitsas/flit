@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  argumentosDeRenglones, avisosDeCarta, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, limiteVigente, LISTA_POR_DEFECTO, listaAFiltros,
+  avisosDeCarta, contarArgumentos, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, LISTA_POR_DEFECTO, listaAFiltros,
   listaAParams, listaDeParams, opcionesEstadoCarta, plazoDeFila, respuestasDe, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
 } from "@/lib/cartasVista";
-import { detalle, fila, insistencia, renglonCarta } from "./cartas-ejemplo";
+import { detalle, fila, renglonCarta } from "./cartas-ejemplo";
 
 const OT = "11111111-2222-3333-4444-555555555555";
 const lista = (x: Partial<typeof LISTA_POR_DEFECTO> = {}) => ({ ...LISTA_POR_DEFECTO, ...x });
@@ -64,26 +64,14 @@ describe("qué decir de cada carta", () => {
     expect(plazoDeFila(fila({ estado: "PorRadicar", fechaLimiteRespuesta: null }))).toBeNull();
     expect(plazoDeFila(fila())).toMatchObject({ etiqueta: null, texto: expect.stringMatching(/^Hasta el 23 /) });
     expect(plazoDeFila(fila({ plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido", tono: "danger" }, texto: expect.stringMatching(/^23 /) });
-    expect(plazoDeFila(fila({ total: 1, respondidos: 1, favorables: 1 }))).toEqual({ etiqueta: null, texto: "Nada pendiente" });
+    expect(plazoDeFila(fila({ total: 1, respondidos: 1, favorables: 1, limiteVigente: null }))).toEqual({ etiqueta: null, texto: "Nada pendiente" });
   });
 
-  it("después de insistir no muestra la fecha de la carta, que ya no es la que cuenta", () => {
-    expect(plazoDeFila(fila({ insistencias: 1 }))).toMatchObject({ etiqueta: { texto: "Con insistencia" }, texto: "Espera respuesta" });
-    expect(plazoDeFila(fila({ insistencias: 1, plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido" }, texto: null });
-  });
-
-  it("la fecha que cuenta es la más próxima entre los que esperan, con la insistencia de cada uno", () => {
-    const comparendos = [renglonCarta(1), renglonCarta(2), renglonCarta(3, { estado: "Respondido", sentido: "Favorable" })];
-    expect(limiteVigente(detalle({}, { comparendos }))).toBe("2026-12-23");
-    // El 1 se insistió; el 2 no: manda el plazo viejo del 2.
-    expect(limiteVigente(detalle({}, { comparendos, insistencias: [insistencia(1)] }))).toBe("2026-12-23");
-    // Los dos insistidos: el 3 ya respondió y no cuenta aunque su plazo sea el más viejo.
-    const dos = [insistencia(2, { fechaLimiteRespuesta: "2027-02-01", comparendoIds: ["c1"] }), insistencia(1, { comparendoIds: ["c1", "c2"] })];
-    expect(limiteVigente(detalle({}, { comparendos, insistencias: dos }))).toBe("2027-01-05");
-    expect(limiteVigente(detalle({}, { comparendos: comparendos.slice(0, 1), insistencias: dos }))).toBe("2027-02-01");
-    // Una que no ha salido no corre ningún plazo.
-    expect(limiteVigente(detalle({}, { comparendos: comparendos.slice(0, 1), insistencias: [insistencia(1, { estado: "PorRadicar" })] }))).toBe("2026-12-23");
-    expect(limiteVigente(detalle({}, { comparendos: comparendos.slice(2) }))).toBeNull();
+  it("después de insistir, la fecha es la que cuenta hoy y no la de la carta", () => {
+    const insistida = { insistencias: 1, fechaLimiteRespuesta: "2026-12-23", limiteVigente: "2027-01-15" };
+    expect(plazoDeFila(fila(insistida))).toMatchObject({ etiqueta: { texto: "Con insistencia" }, texto: expect.stringMatching(/^Hasta el 15 /) });
+    expect(plazoDeFila(fila({ ...insistida, plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido" }, texto: expect.stringMatching(/^15 /) });
+    expect(avisosDeCarta(detalle({ ...insistida, plazoVencido: true }))[0].titulo).toMatch(/venció el 15 /);
   });
 
   it("cada estado dice qué pasa; una enviada y al día no molesta", () => {
@@ -98,12 +86,14 @@ describe("qué decir de cada carta", () => {
     expect(avisosDeCarta(detalle({ estado: "PorRadicar", canal: "Portal" }, { instrucciones: "Entra al portal." }))[0].texto).toBe("Entra al portal.");
   });
 
-  it("cuando reintentar fallaría igual lo dice el motivo, que llega sin punto final", () => {
-    const d = detalle({ estado: "EnvioFallido" }, { motivoFallo: "El texto aprobado se retiró. Descarta esta carta y ármala de nuevo" });
-    expect(debeDescartarse(d)).toBe(true);
-    expect(avisosDeCarta(d)[0].texto).toBe("El texto aprobado se retiró. Descarta esta carta y ármala de nuevo.");
-    expect(debeDescartarse(detalle({ estado: "EnvioFallido" }, { motivoFallo: "El buzón está lleno" }))).toBe(false);
-    expect(debeDescartarse(detalle({ estado: "EnvioFallido" }))).toBe(false);
+  it("cuando reintentar fallaría igual lo dice la API, no el texto del motivo", () => {
+    const motivoFallo = "El texto aprobado se retiró. Descarta esta carta y ármala de nuevo";
+    expect(debeDescartarse(detalle({ estado: "EnvioFallido" }, { motivoFallo: "Se retiró el texto", reintentable: false }))).toBe(true);
+    expect(debeDescartarse(detalle({ estado: "EnvioFallido" }, { motivoFallo, reintentable: true }))).toBe(false);
+    // Una que salió bien tampoco se reintenta, y no por eso se descarta.
+    expect(debeDescartarse(detalle({}, { reintentable: false }))).toBe(false);
+    // El motivo llega sin punto final.
+    expect(avisosDeCarta(detalle({ estado: "EnvioFallido" }, { motivoFallo }))[0].texto).toBe(`${motivoFallo}.`);
   });
 
   it("vencida: cuántos siguen sin respuesta de fondo, y si ya hay una insistencia en camino", () => {
@@ -139,11 +129,11 @@ describe("los comparendos de la carta", () => {
     expect(filtrarRenglones(varios, "", "0000000003").map((r) => r.orden)).toEqual([3]);
   });
 
-  it("los argumentos salen de la A a la J con su nombre y cuántos comparendos cubren", () => {
-    expect(argumentosDeRenglones(varios)).toEqual([
+  it("los argumentos llevan el nombre del texto con que salió la carta y cuántos comparendos cubren", () => {
+    expect(contarArgumentos([{ letra: "A", nombre: "Prescripción" }, { letra: "C", nombre: "Caducidad de la acción" }], varios)).toEqual([
       { letra: "A", nombre: "Prescripción", total: 1 },
-      { letra: "C", nombre: "Caducidad", total: 2 },
-      { letra: "F", nombre: "Notificación", total: 2 },
+      { letra: "C", nombre: "Caducidad de la acción", total: 2 },
     ]);
+    expect(contarArgumentos([], varios)).toEqual([]);
   });
 });

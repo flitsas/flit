@@ -5,23 +5,31 @@ import Link from "next/link";
 import { Cargador, InlineAlert, ListaDefinicion, METRICAS_GRID_CLS, TarjetaMetrica, type ItemDefinicion } from "@flit/ui";
 import { Button } from "@flit/ui/Button";
 import { Icono } from "@flit/ui/Icono";
+import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import { AvisoDesactualizado } from "@/components/cartas/AvisoDesactualizado";
 import { ComparendosCarta } from "@/components/cartas/ComparendosCarta";
+import { DescartarCarta } from "@/components/cartas/DescartarCarta";
 import { CorreosCarta, InsistenciasCarta } from "@/components/cartas/EnviosCarta";
+import { RadicarEnvio } from "@/components/cartas/RadicarEnvio";
 import { accionReintento, ReintentarCarta } from "@/components/cartas/ReintentarCarta";
+import { ResponderCarta } from "@/components/cartas/ResponderCarta";
 import { VerDocumento } from "@/components/cartas/VerDocumento";
 import { useSesion } from "@/components/ComparendosShell";
+import { CorreosOrganismo } from "@/components/detalle/CorreosOrganismo";
 import { Estado } from "@/components/detalle/EstadoTexto";
 import { Encabezado } from "@/components/Pantalla";
 import { useToast } from "@/components/Toast";
-import { controlCls } from "@/components/ui/estilos";
+import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, ApiError } from "@/lib/api";
-import { permisoDeEnvio, textoComparendos } from "@/lib/armarCarta";
+import { permisoDeEnvio, textoComparendos, textoValor } from "@/lib/armarCarta";
+import type { CorreoOrganismo } from "@/lib/buzon";
 import { cartasDp, type CartaDetalle } from "@/lib/cartasDp";
-import { avisosDeCarta, debeDescartarse, enCurso, limiteVigente, respuestasDe, type AvisoCarta } from "@/lib/cartasVista";
+import { avisosDeCarta, debeDescartarse, enCurso, respuestasDe, type AvisoCarta } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
+import { admiteRespuesta, seDescarta } from "@/lib/gestionCarta";
 import { guardarBlob } from "@/lib/guardar-blob";
+import { P } from "@/lib/nav";
 import { tienePermiso } from "@/lib/sesion";
 import { useCarga } from "@/lib/useCarga";
 import { useSondeo } from "@/lib/useSondeo";
@@ -111,6 +119,14 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   useSondeo(carga.estado !== "loading" && !!d && (enCurso(d.carta.estado) || d.insistencias.some((i) => enCurso(i.estado))), recargar, 5000);
   const [viendo, setViendo] = useState(false);
   const [reintentando, setReintentando] = useState(false);
+  const [radicando, setRadicando] = useState(false);
+  const [descartando, setDescartando] = useState(false);
+  // true = formulario en blanco; un correo = con el PDF que llegó al buzón.
+  const [respondiendo, setRespondiendo] = useState<boolean | CorreoOrganismo>(false);
+  const [correo, setCorreo] = useState<CorreoOrganismo | null>(null);
+  // Al descartarla la carta se queda sin comparendos: se recuerdan para poder armar otra con los mismos.
+  const [sueltos, setSueltos] = useState<string[]>([]);
+  const [armando, setArmando] = useState(false);
   const cargarPdf = useCallback((signal?: AbortSignal) => cartasDp.documento(id, signal), [id]);
 
   if (!d)
@@ -131,22 +147,51 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   const { carta } = d;
   const enviada = carta.estado === "Enviada";
   const respuestas = respuestasDe(carta);
-  const limite = limiteVigente(d);
-  const puedeReintentar = !superAdmin && tienePermiso(sesion, permisoDeEnvio(carta.total)) && !debeDescartarse(d);
-  const accion = (a: AvisoCarta) => {
-    if (a.id === "fallida" && puedeReintentar)
-      return (
-        <button type="button" className={controlCls(false)} onClick={() => setReintentando(true)}>
-          {accionReintento(carta.canal)}
-        </button>
-      );
-    if (a.id === "porRadicar" && d.enlacePortal)
-      return (
-        <a href={d.enlacePortal} target="_blank" rel="noreferrer" className={controlCls(false)}>
-          Abrir el portal
-        </a>
-      );
-    return undefined;
+  const limite = carta.limiteVigente;
+  // El SuperAdmin solo mira: las cartas son de la empresa.
+  const puede = (permiso: string) => !superAdmin && tienePermiso(sesion, permiso);
+  const puedeResponder = enviada && puede(P.dpResponder) && d.comparendos.some(admiteRespuesta);
+  const descartar = seDescarta(carta.estado) && puede(P.dpEnviar) && (
+    <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={() => setDescartando(true)}>
+      Descartar
+    </button>
+  );
+  const acciones: Partial<Record<AvisoCarta["id"], ReactNode>> = {
+    fallida: (
+      <>
+        {puede(permisoDeEnvio(carta.total)) && !debeDescartarse(d) && (
+          <button type="button" className={controlCls(false)} onClick={() => setReintentando(true)}>
+            {accionReintento(carta.canal)}
+          </button>
+        )}
+        {descartar}
+      </>
+    ),
+    porRadicar: (
+      <>
+        {d.enlacePortal && (
+          <a href={d.enlacePortal} target="_blank" rel="noreferrer" className={controlCls(false)}>
+            Abrir el portal
+          </a>
+        )}
+        {puede(P.dpEnviar) && (
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setRadicando(true)}>
+            Ya la radiqué
+          </button>
+        )}
+        {descartar}
+      </>
+    ),
+    porRegistrar: puedeResponder && (
+      <button type="button" className={controlCls(false)} onClick={() => setRespondiendo(correo ?? true)}>
+        Registrar la respuesta
+      </button>
+    ),
+    descartada: sueltos.length > 0 && puede(P.dpGenerar) && (
+      <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setArmando(true)}>
+        {sueltos.length === 1 ? "Armar otra con ese comparendo" : `Armar otra con esos ${textoComparendos(sueltos.length)}`}
+      </button>
+    ),
   };
 
   return (
@@ -161,14 +206,22 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
           </span>
         }
         acciones={
-          d.documentoId && (
-            <>
-              <Button variant="navy" size="sm" className="shrink-0 rounded-full" onClick={() => setViendo(true)}>
-                Ver el PDF
-              </Button>
-              <DescargarCarta nombre={`${carta.radicado}.pdf`} cargar={cargarPdf} />
-            </>
-          )
+          <>
+            {d.documentoId && (
+              <>
+                <Button variant="navy" size="sm" className="shrink-0 rounded-full" onClick={() => setViendo(true)}>
+                  Ver el PDF
+                </Button>
+                <DescargarCarta nombre={`${carta.radicado}.pdf`} cargar={cargarPdf} />
+              </>
+            )}
+            {/* Con una respuesta por registrar, el botón va en ese aviso. */}
+            {puedeResponder && !carta.porConfirmar && (
+              <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setRespondiendo(correo ?? true)}>
+                Registrar respuesta
+              </button>
+            )}
+          </>
         }
       />
 
@@ -177,16 +230,21 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         <InlineAlert key={a.id} tone={a.tono} title={a.titulo}>
           <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <span className="min-w-0 break-words">{a.texto}</span>
-            {accion(a)}
+            {acciones[a.id] && <span className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">{acciones[a.id]}</span>}
           </span>
         </InlineAlert>
       ))}
 
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Comparendos" cifra={carta.total.toLocaleString("es-CO")} icono="comparendos" pie={enviada ? formatoPesos(carta.valorTotal) : undefined} />
+        <TarjetaMetrica etiqueta="Comparendos" cifra={carta.total.toLocaleString("es-CO")} icono="comparendos" pie={enviada ? textoValor({ valor: carta.valorTotal, sinValor: carta.sinValor, total: carta.total }) : undefined} />
         {/* Antes de llegar al organismo no hay respuestas ni plazo que contar. */}
         {!enviada ? (
-          <TarjetaMetrica etiqueta="Valor" cifra={formatoPesos(carta.valorTotal)} icono="pagos" />
+          <TarjetaMetrica
+            etiqueta="Valor"
+            cifra={carta.sinValor < carta.total ? formatoPesos(carta.valorTotal) : "—"}
+            icono="pagos"
+            pie={carta.sinValor === 0 ? undefined : carta.sinValor < carta.total ? `${textoComparendos(carta.sinValor)} sin valor` : "Sin valor en la fuente"}
+          />
         ) : (
           <>
             <TarjetaMetrica
@@ -206,9 +264,20 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         )}
       </div>
 
+      {enviada && (
+        <CorreosOrganismo
+          key={`${carta.respondidos}:${carta.porConfirmar}`}
+          origen={{ tipo: "carta", id }}
+          puedeRegistrar={puedeResponder}
+          puedeDesasociar={puede(P.dpResponder)}
+          onConfirmar={setRespondiendo}
+          onConfirmable={setCorreo}
+          onDesasociado={recargar}
+        />
+      )}
       {d.comparendos.length > 0 && (
         <Seccion suelta titulo={d.comparendos.length === 1 ? "El comparendo de la carta" : `Los ${textoComparendos(d.comparendos.length)} de la carta`}>
-          <ComparendosCarta cartaId={id} comparendos={d.comparendos} enviada={enviada} />
+          <ComparendosCarta cartaId={id} comparendos={d.comparendos} argumentos={d.argumentos} enviada={enviada} />
         </Seccion>
       )}
       {d.insistencias.length > 0 && (
@@ -227,6 +296,29 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
 
       {viendo && <VerDocumento titulo={`Carta ${carta.radicado}`} clave={`carta-pdf:${id}:${d.documentoId}`} cargar={cargarPdf} onCerrar={() => setViendo(false)} />}
       {reintentando && <ReintentarCarta d={d} onHecho={recargar} onCerrar={() => setReintentando(false)} />}
+      {radicando && (
+        <RadicarEnvio envio={carta} organismo={carta.organismo} radicar={(datos) => cartasDp.radicar(id, datos)} onHecho={recargar} onCerrar={() => setRadicando(false)} />
+      )}
+      {descartando && (
+        <DescartarCarta
+          carta={carta}
+          onHecho={(descartada) => {
+            if (descartada) setSueltos(d.comparendos.map((r) => r.comparendoId));
+            recargar();
+          }}
+          onCerrar={() => setDescartando(false)}
+        />
+      )}
+      {respondiendo && <ResponderCarta d={d} correo={respondiendo === true ? undefined : respondiendo} onHecho={recargar} onCerrar={() => setRespondiendo(false)} />}
+      {armando && (
+        <ArmarCartas
+          comparendoIds={sueltos}
+          onCerrar={(creadas) => {
+            setArmando(false);
+            if (creadas) setSueltos([]);
+          }}
+        />
+      )}
     </div>
   );
 }

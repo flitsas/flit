@@ -1,6 +1,7 @@
 // Lógica pura de «armar la carta» (DP 2.0, S4.1). La API decide qué cartas salen; aquí solo se resume para la gestora.
 import type { CartaPreparada, Fuera } from "@/lib/cartasDp";
 import type { Bloqueo } from "@/lib/dp";
+import { formatoPesos } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 
 /** El mismo tope de la API (PreparadorCartas.MaximoSeleccion). */
@@ -12,6 +13,14 @@ export const ESCRITOS_A_MANO: readonly string[] = ["DA", "AN", "AA"];
 const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
 export const textoComparendos = (n: number) => plural(n, "comparendo", "comparendos");
 export const textoCartas = (n: number) => plural(n, "carta", "cartas");
+
+/** El total suma solo los que traen valor: si falta alguno se dice, y si faltan todos no hay total que mostrar. */
+export function textoValor({ valor, sinValor, total }: { valor: number | null; sinValor: number; total: number }): string {
+  if (sinValor === 0) return formatoPesos(valor);
+  return sinValor >= total ? "Sin valor" : `${formatoPesos(valor)} · ${sinValor.toLocaleString("es-CO")} sin valor`;
+}
+
+export const sinValorDe = (carta: CartaPreparada) => carta.comparendos.filter((c) => c.valor === null).length;
 
 export interface GrupoFuera {
   motivo: string;
@@ -49,6 +58,8 @@ export interface ResumenEnvio {
   cartas: number;
   comparendos: number;
   valor: number;
+  /** Comparendos que no traen valor. */
+  sinValor: number;
   /** Salen solas por correo. */
   porCorreo: number;
   /** Se genera el PDF y una persona las radica (portal, ventanilla o correo certificado). */
@@ -61,6 +72,7 @@ export function resumirEnvio(cartas: CartaPreparada[]): ResumenEnvio {
     cartas: cartas.length,
     comparendos: cartas.reduce((n, c) => n + c.total, 0),
     valor: cartas.reduce((n, c) => n + c.valorTotal, 0),
+    sinValor: cartas.reduce((n, c) => n + sinValorDe(c), 0),
     porCorreo,
     porRadicar: cartas.length - porCorreo,
   };
@@ -78,6 +90,8 @@ export const permisoDeEnvio = (comparendos: number): string => (comparendos > 1 
 
 /** Dónde se resuelve cada bloqueo que la empresa puede arreglar. Los demás son del administrador de FLIT. */
 const SOLUCION: Record<string, { href: string; texto: string; permiso: string }> = {
+  SIN_NOMBRE_PROPIETARIO: { href: "/configuracion/monitoreo", texto: "Ir a NITs y placas", permiso: P.monitoreoVer },
+  ANEXOS_MUY_PESADOS: { href: "/configuracion/representantes", texto: "Ir a representantes legales", permiso: P.representantesVer },
   SIN_REPRESENTANTE_LEGAL: { href: "/configuracion/representantes", texto: "Ir a representantes legales", permiso: P.representantesVer },
   SIN_TEXTO_APROBADO: { href: "/configuracion/textos-dp", texto: "Ir al texto de los derechos de petición", permiso: P.dpGenerar },
   SIN_CORREO_RESPUESTA: { href: "/configuracion/empresa", texto: "Ir a empresa y correo", permiso: P.configuracionVer },

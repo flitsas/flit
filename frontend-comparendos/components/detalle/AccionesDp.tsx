@@ -358,7 +358,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   // true = formulario en blanco; un correo = formulario con el PDF y el sentido del correo (Épica #14915).
   const [responder, setResponder] = useState<boolean | CorreoOrganismo>(false);
   const [confirmarFavorable, setConfirmarFavorable] = useState(false);
-  const [correoConfirmable, setCorreoConfirmable] = useState(false);
+  const [correoConfirmable, setCorreoConfirmable] = useState<CorreoOrganismo | null>(null);
   const [anular, setAnular] = useState<QueAnular | null>(null);
   const [reintentando, setReintentando] = useState(false);
   if (!capacidades(ctx.sesion).derechosPeticion) return null;
@@ -399,11 +399,11 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
     <div className="flex flex-col gap-3">
       {conCorreos && (
         <CorreosOrganismo
-          comparendoId={d.id}
+          origen={{ tipo: "comparendo", id: d.id }}
           puedeRegistrar={puedeResponder}
           puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}
           onConfirmar={(correo) => setResponder(correo)}
-          onHayConfirmable={setCorreoConfirmable}
+          onConfirmable={setCorreoConfirmable}
         />
       )}
       {hayBotones && (

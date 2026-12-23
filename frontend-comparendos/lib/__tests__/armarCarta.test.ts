@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accionEnvio, agruparFuera, argumentosDe, bloqueosComunes, crearClaveDeSolicitud, permisoDeEnvio, resumirEnvio } from "@/lib/armarCarta";
+import { accionEnvio, agruparFuera, argumentosDe, bloqueosComunes, crearClaveDeSolicitud, permisoDeEnvio, resumirEnvio, solucionDe, textoValor } from "@/lib/armarCarta";
 import { P } from "@/lib/nav";
 import { carta, renglon } from "@/lib/__tests__/cartas-ejemplo";
 
@@ -37,7 +37,20 @@ describe("armar la carta (S4.1)", () => {
     expect(accionEnvio(resumirEnvio([correo]))).toBe("Enviar 1 carta");
     expect(accionEnvio(resumirEnvio([portal, ventanilla]))).toBe("Generar 2 cartas");
     expect(accionEnvio(resumirEnvio([correo, portal, ventanilla]))).toBe("Enviar 1 y generar 2");
-    expect(resumirEnvio([correo, portal])).toEqual({ cartas: 2, comparendos: 4, valor: 2000000, porCorreo: 1, porRadicar: 1 });
+    expect(resumirEnvio([correo, portal])).toEqual({ cartas: 2, comparendos: 4, valor: 2000000, sinValor: 0, porCorreo: 1, porRadicar: 1 });
+  });
+
+  it("si falta el valor de alguno, el total no se presenta como completo", () => {
+    const pesos = (n: number) => textoValor({ valor: n, sinValor: 0, total: 1 });
+    expect(textoValor({ valor: 900000, sinValor: 2, total: 5 })).toBe(`${pesos(900000)} · 2 sin valor`);
+    expect(textoValor({ valor: 0, sinValor: 5, total: 5 })).toBe("Sin valor");
+    expect(resumirEnvio([carta("a", { comparendos: [renglon(1), renglon(2, { valor: null })] }), carta("b", { comparendos: [renglon(3, { valor: null })] })])).toMatchObject({ valor: 500000, sinValor: 2 });
+  });
+
+  it("lo que la empresa puede arreglar enlaza a su pantalla con su permiso", () => {
+    expect(solucionDe("SIN_NOMBRE_PROPIETARIO")).toMatchObject({ href: "/configuracion/monitoreo", permiso: P.monitoreoVer });
+    expect(solucionDe("ANEXOS_MUY_PESADOS")).toMatchObject({ href: "/configuracion/representantes", permiso: P.representantesVer });
+    expect(solucionDe("OT_SIN_CORREO")).toBeNull();
   });
 
   it("más de un comparendo pide el permiso de envío masivo", () => {

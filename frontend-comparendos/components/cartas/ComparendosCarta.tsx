@@ -8,8 +8,8 @@ import { Estado } from "@/components/detalle/EstadoTexto";
 import { rutaDetalle } from "@/components/detalle/ruta";
 import { SearchInput } from "@/components/SearchInput";
 import { apiDownload } from "@/lib/api";
-import type { RenglonCarta } from "@/lib/cartasDp";
-import { argumentosDeRenglones, filtrarRenglones, filtrosDeRenglones, leerFiltroRenglones, NOMBRE_ARGUMENTO, situacionRenglon, type FiltroRenglones } from "@/lib/cartasVista";
+import type { CartaDetalle, RenglonCarta } from "@/lib/cartasDp";
+import { contarArgumentos, filtrarRenglones, filtrosDeRenglones, leerFiltroRenglones, situacionRenglon, type FiltroRenglones } from "@/lib/cartasVista";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { useToast } from "@/components/Toast";
 
@@ -20,9 +20,11 @@ const MINIMO_PARA_BUSCAR = 6;
  * Los comparendos de la carta (hasta 250), por páginas: en la tabla solo están los de la página. El filtro, la búsqueda y la
  * página quedan en la URL para volver igual desde la ficha de un comparendo.
  */
-export function ComparendosCarta({ cartaId, comparendos, enviada }: {
+export function ComparendosCarta({ cartaId, comparendos, argumentos: alegados, enviada }: {
   cartaId: string;
   comparendos: RenglonCarta[];
+  /** Vacío en audiencia, notificación y acto: ese escrito no alega argumentos. */
+  argumentos: CartaDetalle["argumentos"];
   /** Antes de llegar al organismo no hay respuesta que mostrar: todos dirían el estado de la carta. */
   enviada: boolean;
 }) {
@@ -38,7 +40,7 @@ export function ComparendosCarta({ cartaId, comparendos, enviada }: {
   const vigente = filtros.some((f) => f.valor === filtro) ? filtro : "";
   const visibles = useMemo(() => filtrarRenglones(comparendos, vigente, buscar), [comparendos, vigente, buscar]);
   const actual = Math.min(pagina, Math.max(1, Math.ceil(visibles.length / tamano)));
-  const argumentos = useMemo(() => argumentosDeRenglones(comparendos), [comparendos]);
+  const argumentos = useMemo(() => contarArgumentos(alegados, comparendos), [alegados, comparendos]);
 
   const q = new URLSearchParams();
   const volver = params.get("volver");
@@ -62,7 +64,7 @@ export function ComparendosCarta({ cartaId, comparendos, enviada }: {
       header: "Comparendo",
       render: (r) => (
         <span className="flex flex-col gap-0.5">
-          <Link href={rutaDetalle(r.comparendoId, { seccion: "dp", volver: aqui })} prefetch={false} className="self-start whitespace-nowrap font-mono max-lg:self-end text-sm font-semibold text-flit-brand-ink hover:underline">
+          <Link href={rutaDetalle(r.comparendoId, { seccion: "dp", volver: aqui })} prefetch={false} className="inline-flex min-h-6 items-center self-start whitespace-nowrap font-mono max-lg:self-end text-sm font-semibold text-flit-brand-ink hover:underline">
             {r.numero}
           </Link>
           <span className="text-xs text-muted-foreground">N.º {r.orden} en la carta</span>
@@ -74,7 +76,7 @@ export function ComparendosCarta({ cartaId, comparendos, enviada }: {
     { key: "codigo", header: "Infracción", render: (r) => r.codigo ?? "—" },
     { key: "valor", header: "Valor", render: (r) => <span className="whitespace-nowrap tabular-nums">{formatoPesos(r.valor)}</span> },
     ...(argumentos.length > 0
-      ? [{ key: "argumentos", header: "Alega", render: (r: RenglonCarta) => (r.argumentos.length === 0 ? "—" : <span className="block min-w-40">{r.argumentos.map((a) => NOMBRE_ARGUMENTO[a] ?? a).join(", ")}</span>) }]
+      ? [{ key: "argumentos", header: "Alega", render: (r: RenglonCarta) => (r.argumentos.length === 0 ? "—" : <span className="block min-w-40">{r.argumentos.map((letra) => argumentos.find((a) => a.letra === letra)?.nombre ?? letra).join(", ")}</span>) }]
       : []),
   ];
   if (enviada)
