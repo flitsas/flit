@@ -367,12 +367,8 @@ public sealed partial class InsistenciasCarta(
         return suya is null || suya == cartaId ? suya is not null : throw ReglaException.Conflicto("CLAVE_SOLICITUD_USADA", "Esta solicitud ya se usó para insistir en otra carta. Vuelve a armar la insistencia.");
     }
 
-    /// <summary>Alguien pudo reintentar uno de sus correos en el Centro de Mensajes, o falta que salga una copia.</summary>
-    private async Task ExigirSinCorreoEnColaAsync(Guid tenantId, Guid insistenciaId, CancellationToken ct)
-    {
-        if (await db.Comunicaciones.AnyAsync(m => m.TenantId == tenantId && m.CartaInsistenciaId == insistenciaId && m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
-            throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta insistencia por salir. Espera unos minutos y vuelve a intentarlo.");
-    }
+    private Task ExigirSinCorreoEnColaAsync(Guid tenantId, Guid insistenciaId, CancellationToken ct) =>
+        EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaInsistenciaId == insistenciaId), ct, "esta insistencia");
 
     /// <summary>Si el organismo escribió sobre ella, la recibió. Los avisos del servidor de correo no prueban nada.</summary>
     private async Task ExigirSinCorreoDelOrganismoAsync(Guid insistenciaId, CancellationToken ct)
