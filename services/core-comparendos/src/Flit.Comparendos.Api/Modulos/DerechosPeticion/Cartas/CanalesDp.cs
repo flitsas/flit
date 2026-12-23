@@ -16,7 +16,7 @@ public sealed record CanalOrganismo(
     bool SoloJudicial = false)
 {
     /// <summary>El que se escribe en la carta. Por portal no se escribe el judicial: la carta no va para allá.</summary>
-    public string? CorreoEnLaCarta => SoloJudicial && Canal != CanalRadicacionDp.Correo ? null : Destino.FirstOrDefault();
+    public string? CorreoEnLaCarta => (SoloJudicial && Canal != CanalRadicacionDp.Correo) || Destino.Count == 0 ? null : Destino[0];
 }
 
 /// <summary>DP 2.0: el canal de cada organismo. Sin directorio, los correos de radicación del catálogo, como hasta ahora.</summary>
