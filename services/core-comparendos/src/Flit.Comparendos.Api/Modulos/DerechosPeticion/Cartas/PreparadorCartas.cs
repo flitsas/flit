@@ -112,7 +112,7 @@ public sealed class PreparadorCartas(
             fecha, new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.Destino is [var correo, ..] ? correo : null), g.Flota,
             [.. g.Items.Select((x, i) => new RenglonCarta(
                 x.Comparendo.Id, i + 1, x.Comparendo.Numero, x.Comparendo.Placa, x.Comparendo.FechaImposicion, x.Comparendo.CodigoInfraccion, x.Comparendo.ValorTotal,
-                x.Comparendo.FechaNotificacion is not null, AcuerdoPago(x.Comparendo.EstadoCarteraCodigo), [.. x.Argumentos.Select(a => a.Letra)]))]);
+                x.Comparendo.FechaNotificacion is not null, AcuerdoPago.Consta(x.Comparendo.EstadoCarteraCodigo, x.Comparendo.EstadoCartera, x.Comparendo.EstadoFuente), [.. x.Argumentos.Select(a => a.Letra)]))]);
         return (peticionario, datos);
     }
 
@@ -133,9 +133,6 @@ public sealed class PreparadorCartas(
             return new DatosPropietario(p, suyo?.NombreTitular, p == propio ? config.EmpresaNombre : null, suyo?.TipoFlota ?? (p == propio ? config.TipoFlota : null));
         });
     }
-
-    /// <summary>Códigos de cartera del SIMIT con acuerdo de pago: 2, 14 y 19 (el 12 es cobro coactivo).</summary>
-    public static bool AcuerdoPago(string? codigoCartera) => codigoCartera?.Trim().TrimStart('0') is "2" or "14" or "19";
 
     private static bool EsNit(Comparendo c) => Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor ?? c.NitConsultado, c.NitConsultado);
 
