@@ -62,6 +62,11 @@ public sealed class RespuestaCompletaTests
         var impuesto = Publicar(RpcConsultas.Impuesto, Impuesto());
         impuesto.GetProperty("vigencias")[0].GetProperty("pagada").ValueKind.Should().Be(JsonValueKind.False, "un booleano false viaja");
         impuesto.GetProperty("resultado").GetProperty("desde_cache").ValueKind.Should().Be(JsonValueKind.False);
+        // HU #14959 — procesos_fiscales vacío y valor_por_confirmar en false también viajan.
+        impuesto.GetProperty("vigencias")[0].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0, "una lista vacía viaja");
+        impuesto.GetProperty("vigencias")[0].GetProperty("valor_por_confirmar").ValueKind.Should().Be(JsonValueKind.False);
+        impuesto.GetProperty("vigencias")[1].GetProperty("procesos_fiscales")[0].GetProperty("descripcion").GetString().Should().Be("Proceso de prueba");
+        impuesto.GetProperty("vigencias")[1].GetProperty("valor_por_confirmar").GetBoolean().Should().BeTrue();
     }
 
     [Theory]
@@ -184,6 +189,9 @@ public sealed class RespuestaCompletaTests
     {
         var r = new ConsultarImpuestoVehicularResponse { Resultado = Resultado("impuestos_prueba"), MontoTotal = 400_000 };
         r.Vigencias.Add(new VigenciaImpuesto { Anio = 2026, Valor = 190_000, Pagada = false });
+        var porConfirmar = new VigenciaImpuesto { Anio = 2025, Valor = 0, Pagada = false, ValorPorConfirmar = true };
+        porConfirmar.ProcesosFiscales.Add(new ProcesoFiscalImpuesto { Descripcion = "Proceso de prueba", Estado = "EN PROCESO" });
+        r.Vigencias.Add(porConfirmar);
         return r;
     }
 

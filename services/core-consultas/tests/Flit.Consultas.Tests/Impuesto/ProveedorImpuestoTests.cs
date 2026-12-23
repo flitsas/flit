@@ -115,6 +115,64 @@ public sealed class ProveedorImpuestoTests
         respuesta.ToString().Should().NotContain("texto del proveedor");
     }
 
+    // HU #14959 — AProto copia procesos_fiscales (los ausentes sin presencia) y valor_por_confirmar con valor 0 cuando la vigencia
+    // no trae totalToPay.
+    [Fact]
+    public async Task AProto_copia_procesos_fiscales_y_valor_por_confirmar()
+    {
+        var cuerpo = Guion.ConDeuda
+            .Replace("\"totalToPay\":335000,\"appraisal\"", "\"totalToPay\":null,\"appraisal\"", StringComparison.Ordinal)
+            .Replace("\"otherCharges\":[]", "\"otherCharges\":[],\"fiscalProcesses\":[{\"code\":null,\"description\":\"Cobro coactivo de prueba\",\"status\":\"EN PROCESO\",\"resolutionNumber\":\"RES-0001\"}]", StringComparison.Ordinal);
+        var transporte = new TransporteGuionado();
+        transporte.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Exitoso, cuerpo));
+
+        var respuesta = await Proveedor(transporte).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+
+        var vigencia = respuesta.Vigencias.Should().ContainSingle().Subject;
+        (vigencia.Valor, vigencia.ValorPorConfirmar).Should().Be((0L, true));
+        var proceso = vigencia.ProcesosFiscales.Should().ContainSingle().Subject;
+        proceso.HasCodigo.Should().BeFalse("un code null no viaja como texto vacío");
+        (proceso.Descripcion, proceso.Estado, proceso.Resolucion).Should().Be(("Cobro coactivo de prueba", "EN PROCESO", "RES-0001"));
+
+        var sinProcesos = new TransporteGuionado();
+        sinProcesos.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Exitoso, Guion.ConDeuda));
+        var normal = await Proveedor(sinProcesos).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        (normal.Vigencias[0].ProcesosFiscales.Count, normal.Vigencias[0].ValorPorConfirmar).Should().Be((0, false));
+    }
+
+    // HU #14959 (§4.4 y §4.6) — AProto copia documentos (tipo del enum; los campos null sin presencia, también el archivo) y la
+    // constancia de consulta; un aviso viejo deja la lista vacía y la constancia sin presencia.
+    [Fact]
+    public async Task AProto_copia_documentos_del_portal_y_la_constancia()
+    {
+        var cuerpo = Guion.ConDeuda.Replace("\"consolidatedFileId\":\"archivo-consolidado\"",
+            "\"consolidatedFileId\":\"archivo-consolidado\",\"consultationRecordFileId\":\"constancia-1\",\"documents\":["
+            + "{\"type\":\"payment_history\",\"period\":null,\"number\":null,\"date\":null,\"description\":\"Historial de pagos\",\"fileId\":\"archivo-historial\"},"
+            + "{\"type\":\"account_statement\",\"description\":\"Estado de cuenta\",\"fileId\":null},"
+            + "{\"type\":\"notification\",\"period\":2026,\"number\":\"GOB-SINTETICO-1\",\"date\":\"2026-01-26\",\"description\":\"NOTIFICACION FACTURA 2026\",\"fileId\":\"archivo-notif\"}]",
+            StringComparison.Ordinal);
+        var transporte = new TransporteGuionado();
+        transporte.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Exitoso, cuerpo));
+
+        var respuesta = await Proveedor(transporte).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+
+        respuesta.ConstanciaConsultaArchivoId.Should().Be("constancia-1");
+        respuesta.Documentos.Select(d => d.Tipo).Should().Equal(
+            TipoDocumentoPortalImpuesto.HistorialPagos, TipoDocumentoPortalImpuesto.EstadoCuenta, TipoDocumentoPortalImpuesto.Notificacion);
+        var historial = respuesta.Documentos[0];
+        (historial.HasAnio, historial.HasNumero, historial.HasFecha, historial.Descripcion, historial.ArchivoId)
+            .Should().Be((false, false, false, "Historial de pagos", "archivo-historial"));
+        respuesta.Documentos[1].HasArchivoId.Should().BeFalse("un fileId null no viaja como texto vacío");
+        var notificacion = respuesta.Documentos[2];
+        (notificacion.Anio, notificacion.Numero, notificacion.Fecha, notificacion.ArchivoId)
+            .Should().Be((2026, "GOB-SINTETICO-1", "2026-01-26", "archivo-notif"));
+
+        var viejo = new TransporteGuionado();
+        viejo.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Exitoso, Guion.ConDeuda));
+        var normal = await Proveedor(viejo).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        (normal.Documentos.Count, normal.HasConstanciaConsultaArchivoId).Should().Be((0, false));
+    }
+
     [Fact]
     public async Task Parcial_con_deuda_es_FAIL_y_parcial_paz_y_salvo_es_OK_sin_deuda()
     {
