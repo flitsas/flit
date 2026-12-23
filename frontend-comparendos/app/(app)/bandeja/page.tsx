@@ -8,10 +8,10 @@ import { ActionsMenu, Cargador, DataTable, EstadoVacio, InlineAlert, Modal, type
 import { BusquedaRapida } from "@/components/bandeja/BusquedaRapida";
 import { COLUMNAS_BANDEJA } from "@/components/bandeja/columnas";
 import { EnvioMasivoAviso } from "@/components/bandeja/EnvioMasivoAviso";
-import { EnvioMasivoDp } from "@/components/bandeja/EnvioMasivoDp";
 import { EtiquetasFiltros } from "@/components/bandeja/EtiquetasFiltros";
 import { MenuFiltros } from "@/components/bandeja/MenuFiltros";
 import { TarjetasBandeja } from "@/components/bandeja/TarjetasBandeja";
+import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { useSesion } from "@/components/ComparendosShell";
@@ -20,9 +20,9 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { BOTON_PRIMARIO_CLS, controlCls, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
+import { MAXIMO_SELECCION } from "@/lib/armarCarta";
 import { textoCambioOrden, textoOrden } from "@/lib/orden";
 import { COLUMNA_FIJA, guardadas, guardar, ocultasDesde } from "@/lib/columnas";
-import { MAXIMO_LOTE } from "@/lib/dp";
 import { FILAS_POR_PARTE, mensajeExportacion, nombreParte, PARTES_SIN_CONFIRMAR, partesDe } from "@/lib/exportar";
 import { aQuery, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, quitarEtiqueta, type FiltrosBandeja } from "@/lib/filtros";
 import { P } from "@/lib/nav";
@@ -96,9 +96,10 @@ function ContenidoBandeja() {
   const [exportando, setExportando] = useState<string | null>(null);
   const [confirmarPartes, setConfirmarPartes] = useState<number | null>(null);
   const abrir = useAbrirDetalle();
-  // Selección para el envío masivo de DP: se conserva al cambiar de página, se limpia al cambiar los filtros.
+  // Selección para armar cartas o enviar avisos: se conserva al cambiar de página, se limpia al cambiar los filtros.
   const [marcados, setMarcados] = useState<Map<string, FilaBandeja>>(new Map());
-  const [envioMasivo, setEnvioMasivo] = useState(false);
+  // Los comparendos con los que se abrió «Armar cartas»; null = cerrado.
+  const [paraCartas, setParaCartas] = useState<string[] | null>(null);
   const [page, setPage] = useState(inicial.vista.pagina);
   // Epic #14971: llegó desde una cifra de Reportes o del Inicio. El aviso dura mientras los filtros sean los del enlace.
   const [origen, setOrigen] = useState(inicial.vista.origen ?? null);
@@ -123,9 +124,9 @@ function ContenidoBandeja() {
     if (nuevaQuery === new URLSearchParams(window.location.search).toString()) return;
     router.replace(nuevaQuery ? `/bandeja?${nuevaQuery}` : "/bandeja", { scroll: false });
   }, [cargandoSesion, nuevaQuery, router]);
-  const puedeLote = !esSuperAdmin && tienePermiso(sesion, P.dpEnviarMasivo) && capacidades(sesion).derechosPeticion;
+  const puedeCartas = !esSuperAdmin && tienePermiso(sesion, P.dpGenerar) && capacidades(sesion).derechosPeticion;
   const puedeAvisos = !esSuperAdmin && tienePermiso(sesion, P.avisosEnviar);
-  const seleccionable = puedeLote || puedeAvisos;
+  const seleccionable = puedeCartas || puedeAvisos;
   const [envioAviso, setEnvioAviso] = useState(false);
   // Columnas configurables (§7.1): lo elegido en esta pantalla gana; si no, lo guardado para este usuario.
   const usuarioId = sesion?.usuario.id ?? "";
@@ -388,12 +389,12 @@ function ContenidoBandeja() {
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-semibold">
                 {marcados.size} seleccionado{marcados.size === 1 ? "" : "s"}
-                {marcados.size > MAXIMO_LOTE && ` (máximo ${MAXIMO_LOTE} por envío)`}
+                {marcados.size > MAXIMO_SELECCION && ` (máximo ${MAXIMO_SELECCION.toLocaleString("es-CO")} a la vez)`}
               </span>
-              {puedeLote && (
-                <button type="button" className={controlCls(true)} onClick={() => setEnvioMasivo(true)}>
+              {puedeCartas && (
+                <button type="button" className={controlCls(true)} onClick={() => setParaCartas([...marcados.keys()])}>
                   <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-                  Enviar derecho de petición
+                  {marcados.size === 1 ? "Armar la carta" : "Armar cartas"}
                 </button>
               )}
               {puedeAvisos && (
@@ -469,7 +470,18 @@ function ContenidoBandeja() {
           </p>
         </Modal>
       )}
-      {envioMasivo && <EnvioMasivoDp filas={[...marcados.values()]} onCerrar={() => setEnvioMasivo(false)} />}
+      {paraCartas && (
+        <ArmarCartas
+          comparendoIds={paraCartas}
+          onCerrar={(creadas) => {
+            setParaCartas(null);
+            if (!creadas) return;
+            setMarcados(new Map());
+            lista.recargar();
+            contadores.recargar();
+          }}
+        />
+      )}
       {envioAviso && (
         <EnvioMasivoAviso
           filas={[...marcados.values()]}

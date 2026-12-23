@@ -17,23 +17,6 @@ export interface Bloqueo {
   mensaje: string;
 }
 
-export interface VistaPreviaDp {
-  puedeEnviar: boolean;
-  bloqueos: Bloqueo[];
-  advertencias: string[];
-  radicado: string;
-  organismo: string | null;
-  destinatarios: string[];
-  /** Copias que la empresa configuró para los DP (§7.3.1). */
-  cc: string[];
-  bcc: string[];
-  representante: { nombres: string; cargo: string | null; numeroDocumento: string } | null;
-  anexos: string[];
-  estadoLegal: string;
-  /** El correo CorreoDpOt armado con este comparendo; null si no hay plantilla de correo publicada. No se envía. */
-  correo?: { asunto: string | null; html: string } | null;
-}
-
 /** Las que proceden primero (por el estado legal de hoy), luego por código. */
 export function ordenarTipologias<T extends { codigo: string; procede: boolean }>(lista: T[]): T[] {
   return [...lista].sort((a, b) => Number(b.procede) - Number(a.procede) || a.codigo.localeCompare(b.codigo));
@@ -71,42 +54,6 @@ export function armarRespuestaDp(f: FormRespuestaDp): FormData {
   form.append("sentido", f.sentido);
   if (f.archivo) form.append("archivo", f.archivo);
   return form;
-}
-
-export const MAXIMO_LOTE = 500;
-
-/** Lo mínimo de una fila de la bandeja para armar un lote. */
-export interface FilaLote {
-  id: string;
-  numero: string;
-  organismoTransitoId: string | null;
-  organismo: string | null;
-  activo: boolean;
-  pagado: boolean;
-  tieneDp: boolean;
-}
-
-export interface RevisionLote {
-  /** Bloqueantes: la API rechazaría el lote completo. */
-  errores: string[];
-  /** Comparendos que la API omitirá con su motivo (no detienen el lote). */
-  omitiran: { numero: string; motivo: string }[];
-  organismo: string | null;
-}
-
-/** Misma regla que la API: de 1 a 500 comparendos, todos del mismo organismo de tránsito (S-62). */
-export function revisarLote(filas: FilaLote[]): RevisionLote {
-  const errores: string[] = [];
-  if (filas.length === 0) errores.push("Selecciona al menos un comparendo.");
-  if (filas.length > MAXIMO_LOTE) errores.push(`Selecciona como máximo ${MAXIMO_LOTE} comparendos.`);
-  if (filas.some((f) => !f.organismoTransitoId)) errores.push("Hay comparendos sin organismo de tránsito identificado.");
-  if (new Set(filas.map((f) => f.organismoTransitoId).filter(Boolean)).size > 1)
-    errores.push("Todos los comparendos del lote deben ser del mismo organismo de tránsito.");
-  const omitiran = filas.flatMap((f) => {
-    const motivo = !f.activo ? "Está inactivo" : f.pagado ? "Está pagado" : f.tieneDp ? "Ya tiene derecho de petición" : null;
-    return motivo ? [{ numero: f.numero, motivo }] : [];
-  });
-  return { errores, omitiran, organismo: filas.find((f) => f.organismo)?.organismo ?? null };
 }
 
 export const ESTADO_LOTE: Record<string, Etiqueta> = {
