@@ -180,36 +180,55 @@ public static class BuzonEndpoints
     private static async Task<IResult> Asignar(Guid correoId, PedidoAsignarCorreo pedido, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, UsuarioActual usuario, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(pedido);
-        var correo = await db.CorreosEntrantes.FirstOrDefaultAsync(x => x.Id == correoId && x.Estado == EstadoCorreoEntrante.SinAsociar, ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El correo sin asociar");
-        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.Id == pedido.DerechoPeticionId && d.FechaRadicacion != null, ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El derecho de petición enviado");
-        await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
-        auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, correo.DerechoPeticionId), new CambioCampo("cartaId", null, correo.CartaId));
-        // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
-        if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
-            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
-                new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
-        // HU #15049: si el enlace del PDF terminaba en un servidor no confiable, queda como servidor de DESCARGA del organismo
-        // (host exacto) y el PDF se baja ya con la empresa del DP.
-        if (await asociador.AprenderServidorDescargaAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } servidor)
-            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_servidor_descarga",
-                new CambioCampo("dominio", null, servidor), new CambioCampo("correoEntranteId", null, correo.Id));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        (DerechoPeticion Dp, string Host)? porBajar = null;
+        await EnTransaccionAsync(db, async () =>
+        {
+            var (correo, dp) = await asociador.BloquearAsync(correoId, pedido.DerechoPeticionId, ct).ConfigureAwait(false);
+            if (correo is not { Estado: EstadoCorreoEntrante.SinAsociar })
+                throw ReglaException.NoEncontrado("El correo sin asociar");
+            if (dp is not { FechaRadicacion: not null })
+                throw ReglaException.NoEncontrado("El derecho de petición enviado");
+            await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
+            auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, correo.DerechoPeticionId), new CambioCampo("cartaId", null, correo.CartaId));
+            // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
+            if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
+                auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
+                    new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
+            // HU #15049: si el enlace del PDF terminaba en un servidor no confiable, queda como servidor de DESCARGA del organismo
+            // (host exacto) y el PDF se baja, ya con la empresa del DP, al terminar esta transacción.
+            var servidor = await asociador.AprenderServidorDescargaAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false);
+            if (servidor is { Nuevo: true })
+                auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_servidor_descarga",
+                    new CambioCampo("dominio", null, servidor.Value.Host), new CambioCampo("correoEntranteId", null, correo.Id));
+            porBajar = servidor is { Host: var host } ? (dp, host) : null;
+        }, ct).ConfigureAwait(false);
+        // Ya quedó asignado: si quien asigna cierra la página, el PDF se baja igual.
+        if (porBajar is { } b)
+            await asociador.BajarPdfAprendidoAsync(correoId, b.Dp, b.Host, CancellationToken.None).ConfigureAwait(false);
         return Results.NoContent();
     }
 
     /// <summary>El superadmin descarta un correo que no responde ningún DP. Sus archivos siguen sin empresa.</summary>
-    private static async Task<IResult> Descartar(Guid correoId, ComparendosDb db, Auditoria auditoria, CancellationToken ct)
+    private static async Task<IResult> Descartar(Guid correoId, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, CancellationToken ct)
     {
-        var correo = await db.CorreosEntrantes.FirstOrDefaultAsync(x => x.Id == correoId && (x.Estado == EstadoCorreoEntrante.SinAsociar || x.Estado == EstadoCorreoEntrante.Pendiente), ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El correo sin asociar");
-        var anterior = correo.Estado;
-        correo.Estado = EstadoCorreoEntrante.Descartado;
-        auditoria.Registrar(null, "correo_entrante", correo.Id, "descartar", new CambioCampo("estado", anterior.ToString(), nameof(EstadoCorreoEntrante.Descartado)));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await EnTransaccionAsync(db, async () =>
+        {
+            if (await asociador.BloquearCorreoAsync(correoId, ct).ConfigureAwait(false) is not { Estado: EstadoCorreoEntrante.SinAsociar or EstadoCorreoEntrante.Pendiente } correo)
+                throw ReglaException.NoEncontrado("El correo sin asociar");
+            auditoria.Registrar(null, "correo_entrante", correo.Id, "descartar", new CambioCampo("estado", correo.Estado.ToString(), nameof(EstadoCorreoEntrante.Descartado)));
+            correo.Estado = EstadoCorreoEntrante.Descartado;
+        }, ct).ConfigureAwait(false);
         return Results.NoContent();
     }
+
+    private static Task EnTransaccionAsync(ComparendosDb db, Func<Task> cambio, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        db.ChangeTracker.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await cambio().ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    });
 
     private static async Task<Dictionary<Guid, IReadOnlyList<AdjuntoCorreoDto>>> AdjuntosAsync(ComparendosDb db, List<Guid> correos, CancellationToken ct) =>
         (await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => correos.Contains(a.CorreoId)).OrderBy(a => a.Nombre)
