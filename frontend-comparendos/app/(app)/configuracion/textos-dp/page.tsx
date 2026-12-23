@@ -1,16 +1,28 @@
 "use client";
 
-import { InlineAlert } from "@flit/ui";
+import { useState } from "react";
+import { EstadoVacio } from "@flit/ui";
+import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado, Requiere } from "@/components/Pantalla";
+import { SelectorEmpresa } from "@/components/SelectorEmpresa";
+import { TextosDp } from "@/components/textos/TextosDp";
 import { P } from "@/lib/nav";
 
-/** DP 2.0: página reservada en la base del sprint. La hace la pieza S4.6. */
+/** DP 2.0 (S4.6): el texto legal de la empresa, que edita y aprueba su abogado. */
 export default function TextoDeLosDp() {
+  const { sesion } = useSesion();
+  const esSuper = !!sesion?.usuario.esSuperAdmin;
+  const [empresa, setEmpresa] = useState<string | null>(null);
   return (
     <Requiere permiso={P.dpGenerar}>
-      <section className="flex flex-col gap-4">
-        <Encabezado titulo="Texto de los derechos de petición" descripcion="El texto con que salen las cartas de tu empresa." />
-        <InlineAlert tone="info">Esta pantalla todavía no está disponible.</InlineAlert>
+      <section className="flex flex-col gap-6">
+        <Encabezado titulo="Texto de los derechos de petición" descripcion="El texto con que salen las cartas y las insistencias de tu empresa." />
+        {esSuper && <SelectorEmpresa valor={empresa} onCambio={setEmpresa} />}
+        {esSuper && !empresa ? (
+          <EstadoVacio titulo="Elige una empresa" mensaje="Selecciona una empresa para ver con qué texto salen sus cartas. El de FLIT se edita en Administración." />
+        ) : (
+          <TextosDp key={empresa ?? "propia"} alcance="empresa" empresa={empresa} />
+        )}
       </section>
     </Requiere>
   );

@@ -245,6 +245,14 @@ describe("Derechos de petición del gerente (Epic #14971, HU #14980)", () => {
     expect(kpis.textContent).toMatch(/1 favorable de 1 respondido ·/);
   });
 
+  it("DP 2.0: dice en cuántas cartas salieron, solo donde son menos que los enviados", async () => {
+    ruta = "/reportes/dp";
+    respuestas["/reportes/dp"] = () => ({ ...dp, dp: { ...dp.dp, cartas: 5, porOrganismo: [{ ...fila("o1", "Bogotá D.C."), cartas: 3 }, { ...fila("o2", "Cali"), cartas: 14 }] } });
+    render(<DpPage />);
+    expect((await screen.findByTestId("dp-kpis")).textContent).toMatch(/Radicados en 5 cartas /);
+    expect(within(screen.getByTestId("dp-por-organismo")).getAllByText(/^en \d+ cartas?$/).map((e) => e.textContent)).toEqual(["en 3 cartas"]);
+  });
+
   it("AC2: tipologías con cantidad, valor y tasa, SIN enlace (la bandeja no filtra por fecha de radicación)", async () => {
     ruta = "/reportes/dp";
     render(<DpPage />);

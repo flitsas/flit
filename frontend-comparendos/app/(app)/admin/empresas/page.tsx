@@ -14,6 +14,7 @@ import { estadoLegal } from "@/lib/etiquetas";
 import {
   capacidadesDeConfiguracion,
   cambiosDeAuditoria,
+  esRetirada,
   type CapacidadesForm,
 } from "@/lib/parametrizador";
 import { formatoFechaHora } from "@/lib/format/date";
@@ -458,11 +459,12 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
       />
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">Tipologías de derecho de petición habilitadas</h2>
+        <h2 className="text-sm font-semibold">Otros escritos que se envían a mano</h2>
+        <p className="text-xs text-muted-foreground">La carta de derecho de petición no se habilita aquí: la tiene toda empresa con el módulo, y sus argumentos salen del texto aprobado.</p>
         <DataTable
           tarjeta={false}
           ariaLabel="Tipologías por empresa"
-          rows={(tipologias.datos ?? []).filter((t) => t.activo || t.habilitada)}
+          rows={(tipologias.datos ?? []).filter((t) => t.activo || (t.habilitada && !esRetirada(t)))}
           getRowKey={(t) => t.id}
           status={tipologias.estado}
           errorMessage={tipologias.error ?? undefined}

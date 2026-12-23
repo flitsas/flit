@@ -118,7 +118,8 @@ const RUTA = "/textos-dp";
 const alcance = (a: AlcanceTexto) => ({ alcance: a === "flit" ? "flit" : undefined });
 
 export const textosDp = {
-  estado: (a: AlcanceTexto, signal?: AbortSignal) => apiFetch<EstadoTextos>(RUTA, { signal, query: alcance(a) }),
+  /** `empresa`: la que mira el SuperAdmin. Quien es de una empresa siempre ve la suya. */
+  estado: (a: AlcanceTexto, signal?: AbortSignal, empresa?: string) => apiFetch<EstadoTextos>(RUTA, { signal, query: { ...alcance(a), empresa } }),
   version: (id: string, signal?: AbortSignal) => apiFetch<VersionTexto>(`${RUTA}/versiones/${id}`, { signal }),
   crearBorrador: (a: AlcanceTexto, desdeId: string | null) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "POST", query: alcance(a), body: { desdeId } satisfies PedidoBorradorTexto }),
   guardarBorrador: (a: AlcanceTexto, datos: DatosTexto) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "PUT", query: alcance(a), body: datos }),
@@ -127,6 +128,6 @@ export const textosDp = {
   usarFlit: () => apiFetch<EstadoTextos>(`${RUTA}/usar-flit`, { method: "POST" }),
   vistaPrevia: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiGetBlob(`${RUTA}/versiones/${id}/vista-previa.pdf`, { formato }, signal),
   vistaPreviaCorreo: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiFetch<{ asunto: string; html: string }>(`${RUTA}/versiones/${id}/vista-previa-correo`, { signal, query: { formato } }),
-  flotas: (signal?: AbortSignal) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { signal }),
+  flotas: (signal?: AbortSignal, empresa?: string) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { signal, query: { empresa } }),
   guardarFlota: (cambio: CambioFlota) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { method: "PUT", body: cambio }),
 };

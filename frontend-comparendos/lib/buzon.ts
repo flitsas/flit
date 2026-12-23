@@ -39,7 +39,13 @@ export interface CandidatoDp {
   radicadoDp: string;
   placa: string | null;
   numeroComparendo: string;
+  /** Cuántos lleva la carta: cada una es un solo candidato, con los datos de uno de sus comparendos. */
+  comparendos: number;
 }
+
+/** «110…1 y 11 más»: el candidato es la carta entera, no solo el comparendo que se nombra. */
+export const comparendosDeCandidato = (c: Pick<CandidatoDp, "numeroComparendo" | "comparendos">) =>
+  c.comparendos > 1 ? `${c.numeroComparendo} y ${(c.comparendos - 1).toLocaleString("es-CO")} más en la misma carta` : c.numeroComparendo;
 
 /** `GET /buzon/sin-asociar` (solo superadmin). */
 export interface CorreoSinAsociar {
