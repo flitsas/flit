@@ -25,11 +25,17 @@ public sealed class ConsultationProviderChainResolver(
             && chains.TryGetValue(kindKey, out var selection)
             && !string.IsNullOrWhiteSpace(selection.Primary))
         {
-            return [selection.Primary, .. selection.Fallback];
+            var propia = Vigentes([selection.Primary, .. selection.Fallback]);
+            if (propia.Count > 0)
+                return propia;
         }
 
-        return _options.ChainFor(kindKey);
+        return Vigentes(_options.ChainFor(kindKey));
     }
+
+    // Configuraciones guardadas antes del retiro de los overrides manuales pueden traer todavía esa clave.
+    private static IReadOnlyList<string> Vigentes(IReadOnlyList<string> chain) =>
+        [.. chain.Where(p => !ConsultationChainOptions.IsRetired(p))];
 
     public async Task<ConsultationResult> ConsultAsync(
         ConsultationKind kind, ConsultationContext ctx, ConsultationTenantOverride? tenantOverride, CancellationToken ct)
@@ -37,7 +43,11 @@ public sealed class ConsultationProviderChainResolver(
         var chain = ResolveChain(kind, tenantOverride);
         var timeout = tenantOverride?.FailoverTimeoutMs ?? _options.FailoverTimeoutMs;
 
+        // Consulta de persona: «sin datos» de un proveedor no es definitivo, se pregunta al siguiente.
+        // En los demás tipos una respuesta sin error sigue siendo definitiva.
+        var esPersona = kind == ConsultationKind.Conductor;
         ConsultationResult? last = null;
+        ConsultationResult? sinDatos = null;
 
         for (var i = 0; i < chain.Count; i++)
         {
@@ -54,13 +64,28 @@ public sealed class ConsultationProviderChainResolver(
             var applyTimeout = i < chain.Count - 1;
             var result = await RunAsync(provider, ctx, applyTimeout ? timeout : null, ct);
 
+            // Tras un «sin datos» real, un proveedor en modo simulado no puede aportar nada: entregaría
+            // una persona inventada como si fuera del RUNT. Vale en cualquier ambiente.
+            if (sinDatos is not null && result.Simulado)
+                continue;
+
             if (!HasError(result))
-                return result;
+            {
+                if (!esPersona || ConsultaPersonaClasificacion.Clasificar(result) == RespuestaPersona.ConDatos)
+                    return result;
+
+                if (ConsultaPersonaClasificacion.Clasificar(result) == RespuestaPersona.SinDatos)
+                {
+                    sinDatos ??= result;
+                    continue;
+                }
+            }
 
             last = result;
         }
 
-        return last ?? NoProviderAvailable(kind);
+        // Sin nombre en ninguno: pesa más «al menos uno respondió sin datos» que la falla de los otros.
+        return sinDatos ?? last ?? NoProviderAvailable(kind);
     }
 
     private static async Task<ConsultationResult> RunAsync(

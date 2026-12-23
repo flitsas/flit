@@ -142,6 +142,9 @@ public sealed class EnsureIdentityHandler(
         foreach (var v in instance.BiometricValidations.Where(v =>
                      string.Equals(v.PartyRole, normalized, StringComparison.OrdinalIgnoreCase)
                      && v.Status != BiometricEstados.Expirado
+                     // Bug #15224 (A-02) — una aprobada es evidencia de la persona y la conservan sus otros trámites: no se toca.
+                     // En este trámite deja de servir porque el gate y las vistas la filtran por documento.
+                     && v.Status != BiometricEstados.Aprobado
                      && !sujetosVigentesDelRol.Exists(s => DocCoincide(v, s.TipoDocumento!, s.NumeroDocumento!))))
         {
             v.Status = BiometricEstados.Expirado;

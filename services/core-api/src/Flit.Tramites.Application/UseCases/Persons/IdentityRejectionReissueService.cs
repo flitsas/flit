@@ -2,6 +2,7 @@ using Flit.Tramites.Application.Identity;
 using Flit.Tramites.Application.Identity.Events;
 using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Domain.Entities;
+using Flit.Tramites.Domain.Repositories;
 using Flit.Tramites.Domain.Identity;
 using Microsoft.Extensions.Logging;
 
@@ -20,9 +21,10 @@ internal sealed class IdentityRejectionReissueService(
     IIdentityValidationAuditLog audit,
     IIdentityRoundsPolicy? rounds = null,
     ILogger<IdentityRejectionReissueService>? logger = null,
-    IIdentityActorNotifier? actorMail = null) : IIdentityRejectionReissue
+    IIdentityActorNotifier? actorMail = null,
+    IProcedureInstanceRepository? repo = null) : IIdentityRejectionReissue
 {
-    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
+    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
     public async Task TryReissueAsync(ProcedureInstanceBiometricValidation validation, DateTimeOffset now, CancellationToken ct = default)
     {
@@ -50,6 +52,9 @@ internal sealed class IdentityRejectionReissueService(
             // El error (p. ej. limite_rondas_alcanzado) no es una falla: significa que la persona ya no tiene rondas.
             var reenviosAntes = validation.ResendCount;
             var (error, _, _, captureUrl) = await _resend.ResendAsync(validation.TenantId, validation, subject, now, ct);
+            // Bug #15224 — con un enlace manual abierto no se reemite: no es que se hayan agotado las rondas.
+            if (error == PrevalidacionResendService.IdentidadManualError)
+                return;
             if (error is not null)
             {
                 await audit.LogAsync(new IdentityValidationAuditEntry(

@@ -8,11 +8,13 @@ import { tramitesClient } from '@/lib/api/tramites-client';
 import type { IdentityAuditEvent } from '@/lib/api/types/procedure-runtime';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/atom/DataTable';
-import { Pagination } from '@/components/atom/Pagination';
 import { usePaginacion } from '@/components/atom/usePaginacion';
 
 import { formatFechaHora } from '@/lib/format/date';
-import { descripcionRevisor } from '@/lib/tramites/identidad-lectura';
+import {
+  descripcionRevisor,
+} from '@/lib/tramites/identidad-lectura';
+import { SoporteFlitVerify } from '@/components/atom/modules/SoporteFlitVerify';
 /**
 
  * Etiquetas legibles de `stage` (código técnico en BD sin cambiar).
@@ -33,6 +35,17 @@ const STAGE_LABEL: Record<string, string> = {
   expired: 'Enlace vencido',
   contact_edited: 'Datos de contacto editados',
   resend: 'Reenvío',
+  manual_activado: 'Flujo manual activado',
+  manual_enlace_regenerado: 'Enlace manual regenerado',
+  manual_enlace_copiado: 'Enlace manual copiado',
+  manual_correo_fallido: 'Falló el correo del flujo manual',
+  manual_captura_recibida: 'Captura manual recibida',
+  manual_imagenes_consultadas: 'Imágenes consultadas',
+  manual_aprobado: 'Aprobación manual',
+  manual_rechazado: 'Rechazo manual',
+  kyverum_cancelado_por_manual: 'Verify reemplazado por el flujo manual',
+  kyverum_recuperado: 'Aprobación recuperada de Verify',
+  webhook_ignorado_manual: 'Aviso de Verify ignorado (validación manual)',
 };
 
 /**
@@ -210,6 +223,9 @@ export function IdentityValidationTrackingPanel({
   const [open, setOpen] = useState(defaultOpen || embebido);
   const [events, setEvents] = useState<IdentityAuditEvent[] | null>(null);
   const [referenced, setReferenced] = useState(false);
+  // Bug #15224 — solo llega para el Super Admin FLIT: en el detalle del trámite ve la misma vista «Soporte» de Identidad.
+  const [conSoporte, setConSoporte] = useState(false);
+  const [recargas, setRecargas] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // HU #13919 — la bitácora se pagina (10/20/30/50) igual que el resto de tablas; una validación con
@@ -218,16 +234,6 @@ export function IdentityValidationTrackingPanel({
   // Los eventos no traen id: el índice (sobre la lista completa, no sobre la página) hace de clave.
   const filas = (events ?? []).map((e, i) => ({ e, i }));
   const filasVisibles = pg.paginar(filas);
-  const paginacion = (
-    <Pagination
-      page={pg.page}
-      pageSize={pg.pageSize}
-      totalCount={filas.length}
-      onPageChange={pg.setPage}
-      onPageSizeChange={pg.setPageSize}
-      ariaLabel="Paginación de la bitácora"
-    />
-  );
   const columnas: DataTableColumn<{ e: IdentityAuditEvent; i: number }>[] = [
     {
       key: 'fecha',
@@ -281,6 +287,7 @@ export function IdentityValidationTrackingPanel({
         : await tramitesClient.getBiometricAuditByValidation(validationId, tenantId ?? undefined);
       setEvents(masRecientePrimero(res.events));
       setReferenced(res.referencedFromOtherProcedure ?? false);
+      setConSoporte(Boolean(res.soporte));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la bitácora.');
     } finally {
@@ -344,25 +351,9 @@ export function IdentityValidationTrackingPanel({
           {!loading && !error && events && events.length === 0 && (
             <p className="text-xs opacity-60">Sin eventos registrados todavía.</p>
           )}
-          {events && events.length > 0 && compacto && (
-            <ul className="space-y-2" aria-label="Bitácora de la validación">
-              {filasVisibles.map(({ e, i }) => (
-                <li key={i} className="rounded-xl border bg-card px-3 py-2.5 text-xs dark:bg-card" style={{ borderColor: 'var(--border)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <span className="font-semibold">{auditStageLabel(e.stage, true)}</span>
-                    <StatusBadge
-                      label={auditOutcomeLabel(e)}
-                      tone={auditOutcomeTone(e)}
-                      ariaLabel={`Resultado: ${auditOutcomeLabel(e)}`}
-                    />
-                  </div>
-                  <p className="mt-1 opacity-70">{formatFecha(e.occurredAt)}</p>
-                  <p className="mt-1 break-words opacity-70">{auditDetailText(e)}</p>
-                </li>
-              ))}
-            </ul>
+          {events && events.length > 0 && compacto && conSoporte && (
+            <SoporteFlitVerify validationId={validationId} tenantId={tenantId} refreshKey={refreshKey + recargas} />
           )}
-          {events && events.length > 0 && compacto && paginacion}
           {events && events.length > 0 && !compacto && (
             // La referencia del diseño reserva un ancho mínimo y deja que la tabla ruede en
             // horizontal: son cinco columnas y la última es texto largo. Sin el mínimo, «Detalle»
@@ -397,7 +388,10 @@ export function IdentityValidationTrackingPanel({
           {events && events.length > 0 && !embebido && (
             <button
               type="button"
-              onClick={() => void loadAudit()}
+              onClick={() => {
+                setRecargas((n) => n + 1);
+                void loadAudit();
+              }}
               disabled={loading}
               className="flex items-center gap-1 text-xs font-semibold disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{ color: 'var(--di-action)', outlineColor: 'var(--di-action)' }}

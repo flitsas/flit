@@ -41,7 +41,8 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
     [Fact]
     public async Task AC1_LaPaginaRealCumpleElEsquemaConYSinDatosPersonales()
     {
-        _factory.Feed.Entradas = [Entrada(ItemCompleto()), Entrada(Tombstone()), Entrada(ItemConNulos())];
+        _factory.Feed.Entradas = [Entrada(ItemCompleto()), Entrada(Tombstone()), Entrada(ItemConNulos()),
+            Entrada(ItemCompleto() with { Prenda = null }), Entrada(ItemCompleto() with { Prenda = new ProcedureSyncPrenda(null, null) })];
 
         foreach (var scopes in new[] { ExternalScopes.Todos, [ExternalScopes.TramitesRead] })
         {
@@ -140,6 +141,17 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
             .ToHashSet();
 
         marcados.Should().BeEquivalentTo(cambian);
+    }
+
+    [Fact]
+    public void LaPrendaEstaMarcadaComoPersonalYSeEnmascara()
+    {
+        Schemas.GetProperty("TramiteItem").GetProperty("properties").GetProperty("prenda")
+            .TryGetProperty("x-pii", out _).Should().BeTrue();
+
+        var enmascarada = ProcedureSyncPiiMasker.Mask(ItemCompleto()).Prenda!;
+        enmascarada.Referencia.Should().NotBe(ItemCompleto().Prenda!.Referencia);
+        enmascarada.Acreedor.Should().NotBe(ItemCompleto().Prenda!.Acreedor);
     }
 
     [Fact]
@@ -500,12 +512,13 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
         ],
         new ProcedureSyncFactura(Factura, "factura.pdf", DateTimeOffset.Parse("2026-09-02T10:00:00-05:00", CultureInfo.InvariantCulture)),
         new ProcedureSyncCompania(new Guid("0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2"), "901000000", "TRAMITADORA EJEMPLO SAS",
-            "CONCESIONARIO", new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100"), "900000001"));
+            "CONCESIONARIO", new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100"), "900000001"),
+        "GESTORA EJEMPLO", "gestora@ejemplo.test", true, new ProcedureSyncPrenda("900123456-7", "BANCO EJEMPLO SA"));
 
     private static ProcedureSyncItem Tombstone() => ItemCompleto() with
     {
         Id = Guid.CreateVersion7(), SyncVersion = 48214, Eliminado = true, Estado = "anulado", FechaAprobacion = null,
-        Vehiculo = null, Organismo = null, Compradores = [], Factura = null,
+        Vehiculo = null, Organismo = null, Compradores = [], Factura = null, TienePrenda = false, Prenda = null,
     };
 
     private static ProcedureSyncItem ItemConNulos() => ItemCompleto() with

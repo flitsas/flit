@@ -100,6 +100,7 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/tramites/instances/{id}/identity/ensure"),
         ("POST", "/api/v1/tramites/instances/{id}/consultations/RUNT"),
         ("POST", "/api/v1/tramites/instances/{id}/runt-person"),
+        ("POST", "/api/v1/tramites/instances/{id}/runt-person/manual-confirmation"),
         ("POST", "/api/v1/tramites/instances/{id}/soat/validate-runt"),
         ("POST", "/api/v1/tramites/instances/{id}/rues-lookup"),
         ("POST", "/api/v1/tramites/instances/{id}/participants"),

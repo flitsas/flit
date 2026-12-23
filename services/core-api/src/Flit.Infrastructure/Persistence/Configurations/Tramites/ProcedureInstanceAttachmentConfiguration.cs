@@ -40,6 +40,7 @@ internal sealed class ProcedureInstanceAttachmentConfiguration : IEntityTypeConf
         builder.Property(x => x.SourceDeedId).HasColumnName("source_deed_id");
         // HU #11313/#11316 — versión de documento personalizado utilizada (espejo de SourceDeedId).
         builder.Property(x => x.SourcePersonalizedDocumentId).HasColumnName("source_personalized_document_id");
+        builder.Property(x => x.SourceValidationId).HasColumnName("source_validation_id");
         // HU #12166 (Feature #12156) — FUR/certificados marcados como históricos al revocar (OT).
         builder.Property(x => x.IsHistorico).HasColumnName("is_historico").IsRequired().HasDefaultValue(false);
         // HU #13172 (Feature #13118) — formato y versión de plantilla con que se emitió el contrato de mandato.

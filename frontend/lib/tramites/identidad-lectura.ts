@@ -75,6 +75,9 @@ export function resultadoDeEvento(e: IdentityAuditEvent): ResultadoIdentidad | n
   if (e.stage === 'manual_aprobado') return 'aprobado';
   if (e.stage === 'manual_rechazado') return 'rechazado';
   if (e.providerStatus === 'validation.reopened') return 'nueva_validacion';
+  if (e.providerStatus === 'validation.review_requested') return 'solicitud_revision';
+  if (e.providerStatus === 'validation.expired' || (e.stage === 'reconcile' && e.outcome === 'expirado'))
+    return 'expirado';
   if (e.stage === 'webhook_received') return e.outcome === 'pendiente' ? 'intento_rechazado' : null;
   if (e.stage === 'webhook_applied' || e.stage === 'reconcile') {
     return OUTCOMES_CORRECTOS.has(e.outcome) ? 'aprobado' : 'rechazado';
@@ -110,6 +113,10 @@ const ETAPAS_VISIBLES = new Set([
   'manual_captura_recibida',
   'manual_aprobado',
   'manual_rechazado',
+  // Bug #15224 — acciones que cambian qué sirve y qué no: sin ellas el historial quedaba cortado.
+  'vencida_admin',
+  'kyverum_cancelado_por_manual',
+  'kyverum_recuperado',
 ]);
 
 const OUTCOMES_CORRECTOS = new Set(['ok', 'received', 'aprobado']);
@@ -268,7 +275,7 @@ export function hitosDeIdentidad(
     eventos.filter(
       (e) =>
         (ETAPAS_VISIBLES.has(e.stage) ||
-          (e.stage === 'reconcile' && (e.outcome === 'aprobado' || e.outcome === 'rechazado'))) &&
+          (e.stage === 'reconcile' && ['aprobado', 'rechazado', 'expirado'].includes(e.outcome))) &&
         // «Llegó una respuesta» no es un hito: solo cuenta si es un intento rechazado.
         (e.stage !== 'webhook_received' || resultadoDeEvento(e) !== null) &&
         // Un resultado que el backend anuló a propósito (repetido de la ronda) no se narra otra vez.
@@ -307,6 +314,32 @@ export function hitosDeIdentidad(
           ...(e.stage === 'send' || e.stage === 'manual_activado' ? { inicioCiclo: true } : {}),
         };
       }
+
+      case 'vencida_admin': {
+        const autor = e.autor?.trim();
+        return {
+          ...base,
+          titulo: 'Un administrador venció la identidad',
+          detalle: 'Ya no sirve para trámites nuevos.',
+          tono: 'alerta',
+          ...(autor ? { revisadoPor: `Vencida por ${autor}` } : {}),
+        };
+      }
+
+      case 'kyverum_cancelado_por_manual':
+        return e.outcome === 'error'
+          ? {
+              ...base,
+              titulo: 'No se pudo cancelar la validación anterior',
+              detalle: 'La validación manual no se activó.',
+              tono: 'alerta',
+            }
+          : {
+              ...base,
+              titulo: 'Se canceló la validación anterior',
+              detalle: 'Se activó la validación manual y el enlace anterior dejó de servir.',
+              tono: 'neutro',
+            };
 
       case 'send_error':
       case 'manual_correo_fallido':
@@ -364,7 +397,10 @@ export function hitosDeIdentidad(
 
       case 'webhook_received':
         // Solo llega aquí un intento rechazado (el resto se filtró arriba).
-        return { ...resultadoHito(e, 'intento_rechazado', nombre, v, despues()), id: base.id };
+        return {
+          ...resultadoHito(e, resultadoDeEvento(e) ?? 'intento_rechazado', nombre, v, despues()),
+          id: base.id,
+        };
 
       case 'manual_captura_recibida':
         return {
@@ -432,6 +468,23 @@ function resultadoHito(
         ...comun,
         titulo: 'Pidió una nueva validación',
         detalle: v.name?.trim() ? `Lo pidió ${nombre}` : 'Lo pidió la persona',
+        tono: 'pendiente',
+      };
+    case 'expirado':
+      return {
+        ...comun,
+        titulo: 'El enlace venció o se canceló',
+        detalle: null,
+        accion: 'Acción: envía un enlace nuevo o activa la validación manual',
+        tono: 'alerta',
+      };
+    case 'solicitud_revision':
+      return {
+        ...comun,
+        titulo: 'Pidió que revisen su caso',
+        detalle: 'Agotó sus intentos y solicitó una nueva validación',
+        destacado: true,
+        accion: 'Acción: revisar el caso y reenviar el enlace o activar la validación manual',
         tono: 'pendiente',
       };
     case 'intento_rechazado':

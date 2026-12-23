@@ -117,7 +117,15 @@ public sealed class GetPortalByTokenHandler(IProcedureInstanceRepository repo)
 
         // Biométrica del rol: surface del flujo existente. Si no existe, queda pendiente de creación
         // por el admin (NO se auto-crea aquí: requiere tipo_doc/documento que el portal no captura).
-        var bio = FindForRol(instance.BiometricValidations, p.Rol, v => v.PartyRole);
+        // Bug #15224 (A-02) — la aprobada de quien ya no ocupa el rol no cuenta para el participante.
+        var documentosDelRol = instance.Actors
+            .Where(a => string.Equals(a.ActorType, p.Rol, StringComparison.OrdinalIgnoreCase))
+            .Select(IdentitySubjectResolver.For)
+            .ToList();
+        var bio = FindForRol(
+            instance.BiometricValidations.Where(v => documentosDelRol.Count == 0
+                || !documentosDelRol.TrueForAll(s => BiometricRules.EsAprobadaDeOtraPersona(v, s.TipoDocumento, s.NumeroDocumento))),
+            p.Rol, v => v.PartyRole);
         var biometrica = new PortalBiometricaStatus(
             Existe: bio is not null,
             Estado: bio?.Status,

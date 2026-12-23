@@ -146,6 +146,24 @@ internal sealed class ValidacionIdentidadGrpcService(
         };
     }
 
+    public override async Task<AnularEnlaceResponse> AnularEnlace(AnularEnlaceRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(request.VerificationId))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "verification_id es obligatorio."));
+        try
+        {
+            var resultado = await kyverum.AnularEnlaceAsync(request.VerificationId, context.CancellationToken).ConfigureAwait(false);
+            // El enlace nuevo que devuelve Kyverum NO sale de aquí: nadie debe poder usarlo.
+            return new AnularEnlaceResponse { Resultado = resultado.Outcome };
+        }
+        catch (KyverumVerifyException ex)
+        {
+            throw new RpcException(new Status(ex.Transient ? StatusCode.Unavailable : StatusCode.FailedPrecondition, ex.Message));
+        }
+    }
+
     public override async Task<DescargarCertificadoResponse> DescargarCertificado(DescargarCertificadoRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

@@ -70,6 +70,26 @@ public sealed class ExternalAccessLogTests : IClassFixture<ExternalAccessLogTest
     }
 
     [Fact]
+    public async Task UnaPrendaEnClaroSinCompradoresQuedaComoEntregaDeDatosPersonales()
+    {
+        var entrada = Entrada(1, CompaniaA);
+        _factory.Feed.Entradas =
+        [
+            entrada with
+            {
+                Item = entrada.Item with
+                {
+                    Compradores = [], TienePrenda = true, Prenda = new ProcedureSyncPrenda("900123456-7", "BANCO EJEMPLO SA"),
+                },
+            },
+        ];
+
+        await Enviar(Peticion(Url, "bitacora-prenda", ExternalScopes.Todos));
+
+        _factory.Bitacora.Unica("bitacora-prenda").PiiUnmasked.Should().BeTrue("la prenda viajó sin enmascarar");
+    }
+
+    [Fact]
     public async Task AC2_LosRechazos401Y403QuedanRegistrados()
     {
         using var sinPase = new HttpRequestMessage(HttpMethod.Get, Url);

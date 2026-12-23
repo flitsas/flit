@@ -1,7 +1,6 @@
 'use client';
 
-import { etiquetaKit } from "@flit/ui/StatusBadge";
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
@@ -12,9 +11,21 @@ import {
   buildAssociatedProcedures,
 } from '@/components/atom/modules/AssociatedProceduresList';
 import { IdentityManualFlowActions } from '@/components/atom/modules/IdentityManualFlowActions';
-import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
+import { SectionTabs, type SectionTab } from '@/components/atom/SectionTabs';
+import { respuestaDeValidacion } from '@/lib/identity/respuesta-validacion';
+import { vigenciaDeIdentidad } from '@/lib/identity/vigencia';
+import { AnilloVigencia } from '@/components/atom/modules/AnilloVigencia';
+import {
+  MANUAL_ESTADO_META,
+  esperaCapturaManual,
+  puedeActivarFlujoManual,
+  tieneDetalleManual,
+} from '@/lib/identity/manual-flow';
 import { modoReenvio } from '@/lib/identity/reenvio-validacion';
 import { CertificadoIdentidadAccion } from '@/components/atom/modules/CertificadoIdentidadAccion';
+import { SoporteFlitVerify } from '@/components/atom/modules/SoporteFlitVerify';
+import { getToken } from '@/lib/api/client';
+import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
 import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import { ETIQUETA_SOLO_CONSULTA } from '@/lib/tramites/network-scope';
@@ -29,17 +40,16 @@ import type {
 import { formatFechaHora } from '@/lib/format/date';
 import { buttonClass } from '@flit/ui/Button';
 import {
-  DIALOGO_FRANJA_CIRCULO,
   DIALOGO_PANEL,
 } from '@/components/operacion/dialogo-propio';
-import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
+import { MODAL_CERRAR_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
 import { IconoAviso } from "@flit/ui/IconoAviso";
 import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 /**
 
  * Detalle multi-validación por persona (HU #11273 / CF-06 / ADR-0040).
- * Cabecera personal = mismo diseño que PrevalidacionDetailDrawer (develop).
- * Debajo: acordeón con un ítem por validación (Intentos, Score, Trámites, Tracking).
+ * Bug #15224 — cabecera compacta (persona + un chip de estado) y, por validación, las pestañas «Resumen»,
+ * «Soporte» (esta solo para el Super Admin de FLIT). Con varias validaciones, se elige cuál ver.
  */
 
 const ESTADO_META: Record<BiometricEstado, { label: string; tone: StatusTone }> = {
@@ -69,6 +79,15 @@ const ESTADOS_RECONCILIABLES: ReadonlySet<BiometricEstado> = new Set(['enviado',
 function esReconciliable(v: BiometricValidation): boolean {
   return v.provider === 'kyverum' && !isTerminal(v) && ESTADOS_RECONCILIABLES.has(v.status);
 }
+
+/** El único nombre del estado en pantalla: un enlace vencido sin respuesta se lee «Vencido». */
+function estadoDeSesion(v: BiometricValidation): { label: string; tone: StatusTone } {
+  const sinRespuesta = v.status === 'enviado' || v.status === 'en_proceso' || v.status === 'pendiente_envio';
+  if (v.status === 'expirado' || v.vencidaPorAdminAt || (v.expired && sinRespuesta)) return { label: 'Vencido', tone: 'warning' };
+  return ESTADO_META[v.status] ?? ESTADO_META.enviado;
+}
+
+type PestanaId = 'resumen' | 'soporte';
 
 function formatFecha(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -101,6 +120,8 @@ export interface PersonIdentityDetailDrawerProps {
    * En red o mandatario nunca consulta (solo consulta por contrato).
    */
   canManage?: boolean;
+  /** Cambia cuando quien abre el detalle reenvió o editó: el detalle se vuelve a pedir. */
+  recargaTick?: number;
   /**
    * «Reenviar» desde el detalle (la misma acción del menú de Acciones de la lista): el botón sale en la sesión más
    * reciente, al otro lado de «Activar flujo manual». Quien monta el detalle hace el reenvío (mismo modal, mismo
@@ -131,6 +152,7 @@ export function PersonIdentityDetailDrawer({
   canManage = false,
   reenvio,
   tenantId,
+  recargaTick = 0,
 }: PersonIdentityDetailDrawerProps) {
   const esRed = Boolean(networkTenantId);
   const soloConsulta = esRed || mandatario;
@@ -143,6 +165,10 @@ export function PersonIdentityDetailDrawer({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [trackingTick, setTrackingTick] = useState(0);
+  /** `null` = la más reciente (así la sigue si llega una nueva mientras el detalle está abierto). */
+  const [sesionElegida, setSesionElegida] = useState<string | null>(null);
+  const [pestana, setPestana] = useState<PestanaId>('resumen');
+  const [esSuperAdmin] = useState(() => isSuperAdmin(decodeJwtPayload(getToken())));
   const failedRef = useRef(false);
   const allTerminalRef = useRef(false);
   const prevStatusesRef = useRef<string>('');
@@ -193,6 +219,15 @@ export function PersonIdentityDetailDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentType, documentNumber]);
 
+  // Algo cambió fuera del detalle (reenvío o edición): se vuelve a pedir sin cerrar el panel.
+  useEffect(() => {
+    if (recargaTick === 0) return;
+    failedRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch async
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recargaTick]);
+
   useEffect(() => {
     if (!data || data.allTerminal || failedRef.current) return;
     const id = window.setInterval(() => {
@@ -226,14 +261,11 @@ export function PersonIdentityDetailDrawer({
       })()
     : [];
   const latest = validationsDesc[0] ?? null;
-  const latestMeta = latest ? (ESTADO_META[latest.status] ?? ESTADO_META.enviado) : null;
-  const awaiting =
-    latest != null &&
-    !isTerminal(latest) &&
-    (latest.status === 'en_proceso' ||
-      latest.status === 'enviado' ||
-      latest.status === 'pendiente_envio');
+  const sesion = validationsDesc.find((v) => v.id === sesionElegida) ?? latest;
+  const esLaUltima = sesion != null && sesion.id === latest?.id;
+  const estado = sesion ? estadoDeSesion(sesion) : null;
   const personName = data?.name ?? latest?.name ?? 'Persona';
+  const nombreEstado = esLaUltima ? 'Estado de la última validación' : 'Estado de la validación';
   const reconciliables = puedeConsultarProveedor ? validationsDesc.filter(esReconciliable) : [];
   const consultaProveedor = reconciliables.length > 0;
   const ocupado = reconcile.submitting;
@@ -278,48 +310,49 @@ export function PersonIdentityDetailDrawer({
         onClick={onClose}
       />
       <div
-        className={`${DIALOGO_PANEL} z-10 flex max-h-[90dvh] w-full max-w-5xl flex-col`}
+        className={`${DIALOGO_PANEL} z-10 flex max-h-[90dvh] w-full max-w-5xl flex-col sm:h-[44rem]`}
       >
-        <header className={`${MODAL_CABECERA_CLS} mb-4`}>
-          <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <Icono nombre="identidad" disco size={52} />
-          <h2
-            id="person-identity-process-title"
-            className={`${MODAL_TITULO_CLS} truncate`}
-          >
-            Historial y tracking de identidad
-          </h2>
-          {mandatario ? (
-            <span className="relative z-[1] inline-flex rounded-full bg-[var(--di-surface-elevated)]">
+        <header className="relative mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-2 pl-4 pr-14 sm:gap-y-2 sm:py-3 sm:pl-6">
+          <div className="min-w-0 flex-1 basis-56">
+            <h2
+              id="person-identity-process-title"
+              className="break-words text-base font-bold leading-tight text-[color:var(--di-heading)] sm:text-lg"
+            >
+              <span className="sr-only">Historial y tracking de identidad de </span>
+              {personName}
+            </h2>
+            {sesion ? (
+              <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                {sesion.documentType} {sesion.documentNumber}
+                {sesion.email ? ` · ${sesion.email}` : ''}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 max-sm:-mr-10 max-sm:w-[calc(100%+2.5rem)] max-sm:justify-between">
+            {estado ? (
+              <StatusBadge label={estado.label} tone={estado.tone} ariaLabel={`${nombreEstado}: ${estado.label}`} wrap />
+            ) : null}
+            {mandatario ? (
               <StatusBadge label="Mandatario" tone="info" ariaLabel="Validación propia del mandatario" />
-            </span>
-          ) : null}
-          {soloConsulta ? (
-            <span className="relative z-[1] inline-flex rounded-full bg-[var(--di-surface-elevated)]">
+            ) : null}
+            {soloConsulta ? (
               <StatusBadge label={ETIQUETA_SOLO_CONSULTA} tone="neutral" ariaLabel="Detalle en solo consulta" />
-            </span>
-          ) : null}
-          <div className="flex items-center gap-2 shrink-0">
+            ) : null}
             <button
               type="button"
               onClick={() => void handleActualizar()}
               disabled={ocupado}
               aria-busy={ocupado}
-              className={buttonClass({ size: 'sm' })}
+              className={buttonClass({ variant: 'ghost', size: 'sm' })}
               aria-label={consultaProveedor ? 'Actualizar estado consultando al proveedor' : 'Actualizar estado'}
             >
               <Icono nombre="reintento" className={`h-3.5 w-3.5 ${loading || ocupado ? 'animate-spin' : ''}`} />
               Actualizar estado
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar proceso"
-              className={MODAL_CERRAR_CLS}
-            >
-              <Icono nombre="cerrar" className="h-5 w-5" />
-            </button>
           </div>
+          <button type="button" onClick={onClose} aria-label="Cerrar proceso" className={MODAL_CERRAR_CLS}>
+            <Icono nombre="cerrar" className="h-5 w-5" />
+          </button>
         </header>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 pb-5">
@@ -372,65 +405,44 @@ export function PersonIdentityDetailDrawer({
             </div>
           )}
 
-          {data && latest && latestMeta && (
-            <div className="space-y-4 text-xs">
-              <div
-                className="rounded-xl border bg-card px-4 py-3"
-                style={{ borderColor: 'var(--border)' }}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  {awaiting ? (
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Icono nombre="reintento" className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--di-action)' }} />
-                      <p className="text-xs font-semibold" style={{ color: 'var(--di-action)' }}>
-                        Esperando validación de {personName}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-[15px] font-bold uppercase tracking-wide text-foreground">
-                      {personName}
-                    </p>
-                  )}
-                  <span
-                    {...etiquetaKit('info', { className: 'font-mono' })}
+          {sesion && (
+            <div className="space-y-3 text-xs">
+              {validationsDesc.length > 1 ? (
+                <label className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
+                  Validación
+                  <select
+                    value={sesion.id}
+                    onChange={(e) => setSesionElegida(e.target.value === latest?.id ? null : e.target.value)}
+                    className="min-h-11 max-w-full rounded-[9px] border border-border bg-card px-3 text-xs font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
                   >
-                    {latest.documentType} {latest.documentNumber}
-                  </span>
-                  <StatusBadge
-                    label={latestMeta.label}
-                    tone={latestMeta.tone}
-                    ariaLabel={`Estado de la última validación: ${latestMeta.label}`}
-                    wrap
-                  />
-                </div>
-                <p className="mt-1 text-[12px]" style={{ color: 'var(--muted-foreground)' }}>
-                  {latest.email || '—'}
-                </p>
-              </div>
-
-              {/* Acordeón: un ítem por validación (más reciente → más antigua) */}
-              <div className="space-y-2" role="list" aria-label="Historial de validaciones de identidad, de la más reciente a la más antigua">
-                {validationsDesc.map((v, idx) => (
-                  <ValidationAccordionItem
-                    key={v.id}
-                    validation={v}
-                    index={idx}
-                    total={validationsDesc.length}
-                    defaultOpen={idx === 0}
-                    trackingTick={trackingTick}
-                    soloConsulta={soloConsulta}
-                    red={esRed}
-                    tenantId={tenantId}
-                    onManualChanged={() => {
-                      void load();
-                      // La lista de abajo y el contador de «Validaciones manuales» se actualizan al instante.
-                      onStatusChanged?.();
-                    }}
-                    onVerEnManuales={onVerEnManuales}
-                    reenviar={idx === 0 ? reenvioDeLaSesion(v, reenvio) : undefined}
-                  />
-                ))}
-              </div>
+                    {validationsDesc.map((v, idx) => (
+                      <option key={v.id} value={v.id}>
+                        {idx === 0 ? 'Sesión más reciente' : 'Sesión anterior'} · {formatFecha(v.createdAt)} ·{' '}
+                        {estadoDeSesion(v).label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <SesionDeIdentidad
+                key={sesion.id}
+                validation={sesion}
+                pestana={pestana}
+                onPestana={setPestana}
+                trackingTick={trackingTick}
+                soloConsulta={soloConsulta}
+                mandatario={mandatario}
+                red={esRed}
+                esSuperAdmin={esSuperAdmin}
+                tenantId={tenantId}
+                onManualChanged={() => {
+                  void load();
+                  // La lista de abajo y el contador de «Validaciones manuales» se actualizan al instante.
+                  onStatusChanged?.();
+                }}
+                onVerEnManuales={onVerEnManuales}
+                reenviar={esLaUltima ? reenvioDeLaSesion(sesion, reenvio) : undefined}
+              />
             </div>
           )}
         </div>
@@ -448,7 +460,12 @@ function reenvioDeLaSesion(
   v: BiometricValidation,
   reenvio: PersonIdentityDetailDrawerProps['reenvio'],
 ): { onClick: () => void; disabledReason?: string | null } | undefined {
-  if (!reenvio || v.provider === 'manual') return undefined;
+  if (!reenvio) return undefined;
+  // Vencida por un administrador y sin trámite: no hay reenvío sobre una aprobada; se crea una validación nueva.
+  if (v.status === 'aprobado' && v.vencidaPorAdminAt && !v.procedureInstanceId) {
+    return { onClick: () => reenvio.onReenviar(v), disabledReason: null };
+  }
+  if (v.provider === 'manual') return undefined;
   const modo = modoReenvio(
     { status: v.status, expired: v.expired, esTramite: Boolean(v.procedureInstanceId) },
     reenvio.canAdminReenviar,
@@ -463,44 +480,42 @@ function reenvioDeLaSesion(
   return { onClick: () => reenvio.onReenviar(v), disabledReason };
 }
 
-function ValidationAccordionItem({
+function SesionDeIdentidad({
   validation: v,
-  index,
-  defaultOpen,
+  pestana,
+  onPestana,
   trackingTick,
-  soloConsulta = false,
-  red = false,
+  soloConsulta,
+  mandatario,
+  red,
+  esSuperAdmin,
   tenantId,
   onManualChanged,
   onVerEnManuales,
   reenviar,
 }: {
   validation: BiometricValidation;
-  /** «Reenviar» de esta sesión (solo la más reciente lo recibe). */
-  reenviar?: { onClick: () => void; disabledReason?: string | null };
-  /** HU #13288 — recarga el detalle tras activar el flujo manual o regenerar el enlace. */
-  onManualChanged?: () => void;
-  onVerEnManuales?: (validationId: string) => void;
-  /** HU #12709 — persona de una compañía hija vista por la cabeza: sin captura ni enlaces a trámites. */
-  soloConsulta?: boolean;
+  pestana: PestanaId;
+  onPestana: (id: PestanaId) => void;
+  trackingTick: number;
+  /** HU #12709 — persona de una compañía hija vista por la cabeza (o mandatario): sin acciones ni enlaces. */
+  soloConsulta: boolean;
+  mandatario: boolean;
   /** Persona de una compañía hija: la bitácora se lee por la ruta de red (el mandatario es solo consulta, no red). */
-  red?: boolean;
+  red: boolean;
+  esSuperAdmin: boolean;
   /** Compañía de la persona: el enlace a los trámites asociados lleva `?t=` para el Super Admin. */
   tenantId?: string;
-  index: number;
-  total: number;
-  defaultOpen: boolean;
-  trackingTick: number;
+  /** HU #13288 — recarga el detalle tras activar el flujo manual o regenerar el enlace. */
+  onManualChanged: () => void;
+  onVerEnManuales?: (validationId: string) => void;
+  /** «Enviar enlace nuevo» (solo la sesión más reciente lo recibe). */
+  reenviar?: { onClick: () => void; disabledReason?: string | null };
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const panelId = useId();
   // Rechazada del flujo manual: el motivo que eligió el Super Admin (etiqueta homologada); Kyverum/mock, el texto de siempre.
   const motivoManual =
     v.status === 'rechazado' && v.provider === 'manual' ? etiquetaMotivoRechazoManual(v.rejectionReasonCode) : null;
   const motivoRechazo = motivoManual ?? v.rejectionReason;
-  const title = index === 0 ? 'Sesión más reciente' : 'Sesión anterior / Histórica';
-  const enlaceTone: StatusTone = v.expired ? 'warning' : 'success';
-  const enlaceEstado = v.expired ? 'Vencido' : 'Vigente';
 
   const associated = buildAssociatedProcedures({
     instanceId: v.procedureInstanceId,
@@ -509,165 +524,169 @@ function ValidationAccordionItem({
     linkedProcedures: v.linkedProcedures,
   });
 
-  return (
-    <div className="rounded-xl border overflow-hidden" role="listitem" style={{ borderColor: 'var(--border)' }}>
-      <button
-        type="button"
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--badge-info-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-flit-brand"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span className="text-[13px] font-semibold text-foreground">{title}</span>
-        <Icono nombre="abajo" className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} style={{ color: 'var(--di-action)' }} />
-      </button>
+  const gestiona = !soloConsulta && esSuperAdmin;
+  const respuesta = respuestaDeValidacion(v, {
+    enviarEnlace: !soloConsulta && Boolean(reenviar) && !reenviar?.disabledReason,
+    validacionManual: gestiona && puedeActivarFlujoManual(v),
+    regenerarEnlace: gestiona && esperaCapturaManual(v),
+    revisar: gestiona && Boolean(onVerEnManuales) && tieneDetalleManual(v),
+  });
 
-      {open && (
-        <div id={panelId} className="space-y-3 border-t px-3 py-3" style={{ borderColor: 'var(--border)' }}>
-          <div
-            className="grid gap-3 rounded-xl border px-3 py-3 sm:grid-cols-3"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <SessionStat
-              label="Asociado a trámite"
-              value={v.referenceNumber ?? '—'}
-              accent={Boolean(v.referenceNumber)}
-            />
-            <SessionStat label="Fecha de registro" value={formatFecha(v.createdAt)} />
-            {/* El flujo manual no tiene contador de intentos del proveedor (los reenvíos están en la bitácora). */}
-            {v.provider !== 'manual' && (
-              <SessionStat
-                label="Intentos con este enlace"
-                value={`${v.intentos} de ${v.maxIntentos}`}
-              />
-            )}
-            <SessionStat
-              label="Estado del enlace"
-              value={enlaceEstado}
-              badgeTone={enlaceTone}
-            />
-            <SessionStat
-              label="Score biométrico"
-              value={v.score != null ? String(v.score) : '—'}
-            />
-            <SessionStat label="Fecha aprobación" value={formatFecha(v.validatedAt)} />
-            <div
-              className="grid gap-4 border-t pt-3 sm:col-span-3 sm:grid-cols-2"
-              style={{ borderColor: 'var(--border)' }}
-            >
-            <CopiableIdStat
-              label="ID de Verify"
-              descripcion="Identifica esta validación en Verify. Úsalo para buscarla allá."
-              value={v.kyverumVerificationId}
-            />
-            {/* Bug #15020 — flujo manual: el id de la verificación de Kyverum que se canceló al activarlo (ya no se borra). */}
-            {v.provider === 'manual' && v.kyverumVerificationIdPrevious ? (
-              <CopiableIdStat
-                label="ID de Verify (cancelado)"
-                descripcion="Es la verificación de Kyverum que se canceló al activar el flujo manual."
-                value={v.kyverumVerificationIdPrevious}
-              />
-            ) : null}
-            {/* Referencia que FLIT le envió a Kyverum al crear la validación (`externalRef`): el id del trámite. */}
-            <CopiableIdStat
-              label="Referencia en Verify"
-              descripcion="Es el ID del trámite que FLIT envía a Verify al crear la validación. Sin trámite no hay referencia."
-              value={v.kyverumVerificationId ? v.procedureInstanceId : null}
-            />
-            </div>
-            {puedeVerOrigenAprobacion(v.approvalOrigin) && v.approvalOrigin ? (
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide opacity-70">Origen de la aprobación</p>
-                <div className="mt-1">
-                  <ApprovalOriginChip origin={v.approvalOrigin} />
-                </div>
-              </div>
-            ) : null}
-          </div>
+  // Aprobada con fecha de fin: el contador de vigencia reemplaza al aviso.
+  const vigencia = vigenciaDeIdentidad(v);
 
-          {!soloConsulta && onManualChanged && (
-            <IdentityManualFlowActions
-              validation={v}
-              onChanged={onManualChanged}
-              onVerEnManuales={onVerEnManuales}
-              reenviar={reenviar}
-            />
-          )}
+  // Bug #15020 — en el flujo manual, el número que sirve es el de la verificación que hay que cancelar en Verify.
+  const anterior = v.provider === 'manual' ? v.kyverumVerificationIdPrevious : null;
+  const numeroVerify = anterior || v.kyverumVerificationId;
+  const enviado = v.status !== 'pendiente_envio' && v.status !== 'error_envio';
+  const tramite = v.referenceNumber ?? (v.procedureInstanceId ? null : mandatario ? 'Sin trámite' : 'Sin trámite (prevalidación)');
 
-          {/* HU #14303 — carta de la validación manual aprobada; con trámite por instancia, sin trámite por validación. */}
-          {!soloConsulta && v.provider === 'manual' ? (
-            <CertificadoIdentidadAccion validation={v} instanceId={v.procedureInstanceId} />
-          ) : null}
+  const resumen = (
+    <div className="space-y-3 text-xs">
+      {vigencia ? (
+        <AnilloVigencia vigencia={vigencia} respuesta={respuesta} />
+      ) : (
+        <InlineAlert tone={respuesta.tono} title={respuesta.titulo} vivo={false}>
+          {respuesta.texto}
+        </InlineAlert>
+      )}
 
-          {/* HU #14952 — capturas del certificado (rostro, anverso, reverso y firma): solo Super Admin y solo aprobada. */}
-          {v.status === 'aprobado' ? <CapturasIdentidadSuperAdmin validationId={v.id} tenantId={tenantId} /> : null}
+      {v.status === 'rechazado' && motivoRechazo && (
+        <p
+          className="rounded-xl px-3 py-2"
+          style={{ background: 'var(--di-danger-soft)', color: 'var(--destructive)' }}
+        >
+          Motivo del rechazo: {motivoRechazo}
+        </p>
+      )}
 
-          {associated.length > 0 && (
-            <AssociatedProceduresList procedures={associated} collapsible linkable={!soloConsulta} tenantId={tenantId} />
-          )}
-
-          {v.status === 'rechazado' && motivoRechazo && (
-            <p
-              className="rounded-xl px-3 py-2 text-[11px]"
-              style={{ background: 'var(--di-danger-soft)', color: 'var(--destructive)' }}
-            >
-              Motivo del rechazo: {motivoRechazo}
-            </p>
-          )}
-
-          {v.ultimoIntentoMotivo && !isTerminal(v) && (
-            <div
-              className="rounded-xl p-3 text-[11px]"
-              style={{
-                background: 'var(--di-warning-soft)',
-                border: '1px solid color-mix(in srgb, var(--di-warning) 30%, transparent)',
-                color: 'var(--di-warning)',
-              }}
-              role="status"
-              aria-live="polite"
-            >
-              <span className="font-semibold">
-                Intento {v.intentos} de {v.maxIntentos} no pasó.
-              </span>{' '}
-              {v.ultimoIntentoMotivo}{' '}
-              {v.maxIntentos - v.intentos > 0
-                ? `Quedan ${v.maxIntentos - v.intentos} intento(s) en el móvil.`
-                : 'No quedan intentos: el estado pasará a Rechazado al confirmarse.'}
-            </div>
-          )}
-
-          <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
-            <IdentidadTrackingTimeline
-              validation={v}
-              refreshKey={trackingTick}
-              network={red}
-              titulo="Tracking de la validación"
-              subtitulo="Historial del proceso, del más reciente al más antiguo."
-            />
-          </div>
+      {v.ultimoIntentoMotivo && !isTerminal(v) && (
+        <div
+          className="rounded-xl p-3"
+          style={{
+            background: 'var(--di-warning-soft)',
+            border: '1px solid color-mix(in srgb, var(--di-warning) 30%, transparent)',
+            color: 'var(--di-warning)',
+          }}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="font-semibold">
+            Intento {v.intentos} de {v.maxIntentos} no pasó.
+          </span>{' '}
+          {v.ultimoIntentoMotivo}{' '}
+          {v.maxIntentos - v.intentos > 0
+            ? `Quedan ${v.maxIntentos - v.intentos} intento(s) en el móvil.`
+            : 'No quedan intentos: el estado pasará a Rechazado al confirmarse.'}
         </div>
       )}
+
+      {!soloConsulta && (
+        <IdentityManualFlowActions
+          validation={v}
+          onChanged={onManualChanged}
+          onVerEnManuales={onVerEnManuales}
+          reenviar={reenviar}
+        />
+      )}
+
+      {/* HU #14303 — carta de la validación manual aprobada; con trámite por instancia, sin trámite por validación. */}
+      {!soloConsulta && v.provider === 'manual' ? (
+        <CertificadoIdentidadAccion validation={v} instanceId={v.procedureInstanceId} />
+      ) : null}
+
+      <dl className="grid gap-3 rounded-xl border border-border px-3 py-3 sm:grid-cols-3">
+        {v.createdAt ? <Dato label={enviado ? 'Enviado' : 'Registrado'}>{formatFecha(v.createdAt)}</Dato> : null}
+        {tramite ? <Dato label="Trámite">{tramite}</Dato> : null}
+        {/* El flujo manual no tiene contador de intentos del proveedor (los reenvíos están en el historial). */}
+        {v.provider !== 'manual' && v.maxIntentos > 0 ? (
+          <Dato label="Intentos con este enlace">
+            {v.intentos} de {v.maxIntentos}
+          </Dato>
+        ) : null}
+        {v.score != null ? <Dato label="Score biométrico">{v.score}</Dato> : null}
+        {v.validatedAt ? <Dato label="Fecha aprobación">{formatFecha(v.validatedAt)}</Dato> : null}
+        {puedeVerOrigenAprobacion(v.approvalOrigin) && v.approvalOrigin ? (
+          <div className="min-w-0">
+            <dt className="text-xs font-semibold uppercase tracking-wide opacity-70">Origen de la aprobación</dt>
+            <dd className="mt-1">
+              <ApprovalOriginChip origin={v.approvalOrigin} />
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+
+      {numeroVerify ? (
+        <div className="grid gap-3 rounded-xl border border-border px-3 py-3 sm:grid-cols-2">
+          <CopiableIdStat
+            label="Número para buscarla en Verify"
+            descripcion={anterior ? 'Validación anterior de Verify, cancelada al pasar al flujo manual.' : undefined}
+            value={numeroVerify}
+          />
+          {/* Referencia que FLIT le envió a Kyverum al crear la validación (`externalRef`): el id del trámite. */}
+          {v.kyverumVerificationId && v.procedureInstanceId ? (
+            <CopiableIdStat
+              label="Referencia en Verify"
+              descripcion="ID del trámite que FLIT envió a Verify."
+              value={v.procedureInstanceId}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* HU #14952 — capturas del certificado (rostro, anverso, reverso y firma): solo Super Admin y solo aprobada. */}
+      {v.status === 'aprobado' ? <CapturasIdentidadSuperAdmin validationId={v.id} tenantId={tenantId} /> : null}
+
+      {associated.length > 0 && (
+        <AssociatedProceduresList procedures={associated} collapsible linkable={!soloConsulta} tenantId={tenantId} />
+      )}
+
+      <div className="rounded-xl border border-border p-3">
+        <IdentidadTrackingTimeline
+          validation={v}
+          refreshKey={trackingTick}
+          network={red}
+          titulo="Tracking de la validación"
+          subtitulo="Historial del proceso, del más reciente al más antiguo."
+        />
+      </div>
+    </div>
+  );
+
+  const pestanas: SectionTab<PestanaId>[] = [
+    { id: 'resumen', label: 'Resumen', content: resumen },
+  ];
+  // Bug #15224 — lo que pasó entre FLIT y Verify: solo para el Super Admin de FLIT y fuera de la vista de red.
+  if (esSuperAdmin && !red) {
+    pestanas.push({
+      id: 'soporte',
+      label: 'Soporte',
+      content: <SoporteFlitVerify validationId={v.id} tenantId={tenantId} refreshKey={trackingTick} />,
+    });
+  }
+
+  // Con una sola sección no hay nada que escoger.
+  if (pestanas.length === 1) return resumen;
+
+  return (
+    <div className="[&_[role=tab]]:min-h-11">
+      <SectionTabs
+        tabs={pestanas}
+        active={pestanas.some((p) => p.id === pestana) ? pestana : 'resumen'}
+        onChange={onPestana}
+        ariaLabel="Detalle de la validación"
+      />
     </div>
   );
 }
 
 /**
- * Ajustes 2026-11-10 — ids de la verificación en Kyverum Verify, para soporte con el proveedor: el «ID de Verify»
- * (el que asigna Kyverum) y la «Referencia» (el id del trámite que FLIT envía al crearla; sin trámite no hay). Solo
- * lectura: se ven también en solo consulta (red / mandatario). Sin valor → «—» y sin botón.
+ * Número de la verificación en Kyverum Verify (soporte con el proveedor), con botón de copiar. Quien lo usa no lo
+ * monta sin valor. Solo lectura: se ve también en solo consulta (red / mandatario).
  */
-function CopiableIdStat({
-  label,
-  descripcion,
-  value,
-}: {
-  label: string;
-  /** Qué es este id y para qué sirve: soporte lo lee en pantalla, sin tener que preguntar. */
-  descripcion: string;
-  value?: string | null;
-}) {
+function CopiableIdStat({ label, descripcion, value }: { label: string; descripcion?: string; value: string }) {
   const [copied, setCopied] = useState(false);
-  const id = value?.trim() ?? '';
+  const id = value.trim();
 
   useEffect(() => {
     if (!copied) return;
@@ -687,66 +706,37 @@ function CopiableIdStat({
   return (
     <div className="min-w-0">
       <p className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</p>
-      {id ? (
-        <div className="mt-1 flex items-start gap-1.5">
-          <span
-            className="min-w-0 select-all break-all font-mono text-[13px] font-semibold"
-            style={{ color: 'var(--di-action)' }}
-          >
-            {id}
-          </span>
-          <button
-            type="button"
-            onClick={() => void copy()}
-            aria-label={`Copiar ${label}`}
-            title={`Copiar ${label}`}
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full border hover:bg-[var(--badge-info-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
-            style={{ borderColor: 'var(--di-action)', color: 'var(--di-action)' }}
-          >
-            {copied ? <Icono nombre="check" className="h-3 w-3" /> : <Icono nombre="copiar" className="h-3 w-3" />}
-          </button>
-        </div>
-      ) : (
-        <p className="mt-1 text-[13px] font-semibold" style={{ color: 'var(--foreground)' }}>
-          —
-        </p>
-      )}
-      {id ? (
-        <span role="status" aria-live="polite" className="text-[11px] font-semibold" style={{ color: 'var(--foreground)' }}>
-          {copied ? 'Copiado' : ''}
+      <div className="mt-1 flex items-start gap-1.5">
+        <span
+          className="min-w-0 select-all break-all font-mono text-[13px] font-semibold"
+          style={{ color: 'var(--di-action)' }}
+        >
+          {id}
         </span>
-      ) : null}
-      <p className="mt-1 text-xs leading-snug text-muted-foreground">{descripcion}</p>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label={`Copiar ${label}`}
+          title={`Copiar ${label}`}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full border hover:bg-[var(--badge-info-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
+          style={{ borderColor: 'var(--di-action)', color: 'var(--di-action)' }}
+        >
+          {copied ? <Icono nombre="check" className="h-3 w-3" /> : <Icono nombre="copiar" className="h-3 w-3" />}
+        </button>
+      </div>
+      <span role="status" aria-live="polite" className="text-[11px] font-semibold" style={{ color: 'var(--foreground)' }}>
+        {copied ? 'Copiado' : ''}
+      </span>
+      {descripcion ? <p className="mt-1 text-xs leading-snug text-muted-foreground">{descripcion}</p> : null}
     </div>
   );
 }
 
-function SessionStat({
-  label,
-  value,
-  accent = false,
-  badgeTone,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-  badgeTone?: StatusTone;
-}) {
+function Dato({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</p>
-      {badgeTone ? (
-        <div className="mt-1">
-          <StatusBadge label={value} tone={badgeTone} ariaLabel={`${label}: ${value}`} />
-        </div>
-      ) : (
-        <p
-          className={`mt-0.5 truncate text-[12px] font-semibold ${accent ? 'font-mono' : ''}`}
-          style={{ color: accent ? 'var(--di-action)' : 'var(--foreground)' }}
-        >
-          {value}
-        </p>
-      )}
+      <dt className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</dt>
+      <dd className="mt-0.5 break-words text-[13px] font-semibold text-foreground">{children}</dd>
     </div>
   );
 }

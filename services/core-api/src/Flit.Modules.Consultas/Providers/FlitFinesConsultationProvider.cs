@@ -103,7 +103,7 @@ internal sealed class FlitFinesConsultationProvider(
 
     // Caso limpio para DEV: sin multas ni acuerdos → green, con las mismas claves del contrato.
     private static ConsultationResult MockResult() =>
-        FlitFinesResultMapper.Map(new FlitFinesResponse { Multas = [], AcuerdosPago = [] });
+        FlitFinesResultMapper.Map(new FlitFinesResponse { Multas = [], AcuerdosPago = [] }) with { Simulado = true };
 
     private static ConsultationResult NotFound() =>
         new(Key_, "green",
