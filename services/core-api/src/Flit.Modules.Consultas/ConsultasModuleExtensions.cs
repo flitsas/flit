@@ -1,5 +1,6 @@
 using Flit.Infrastructure.Consultations;
 using Flit.Infrastructure.Consultations.Avaluos;
+using Flit.Infrastructure.Consultations.Brain;
 using Flit.Infrastructure.Improntas;
 using Flit.Infrastructure.KyverumRunt;
 using Flit.Infrastructure.Rues;
@@ -169,6 +170,25 @@ public static class ConsultasModuleExtensions
         services.AddTransient<IConsultationProvider>(sp => sp.GetRequiredService<FlitFinesConsultationProvider>());
         services.AddTransient<IConsultationProvider>(sp => sp.GetRequiredService<KyverumFinesConsultationProvider>());
         services.AddSingleton<IConsultationProvider, FlitIntegrationsGatewayProvider>();
+
+        // ADR-0104 — Brain como fuente principal. BRAIN_PROVIDERS lista las claves que pasan por Brain (p. ej.
+        // "verifik_simit"); vacía o sin BRAIN_BASE_URL/BRAIN_API_KEY, todo sigue con los proveedores directos.
+        services.Configure<BrainOptions>(o =>
+        {
+            o.BaseUrl = Cfg("Brain:BaseUrl", "BRAIN_BASE_URL") ?? "";
+            o.ApiKey = Cfg("Brain:ApiKey", "BRAIN_API_KEY") ?? "";
+            o.TimeoutSeconds = int.TryParse(Cfg("Brain:TimeoutSeconds", "BRAIN_TIMEOUT_SECONDS"), out var t) ? t : 30;
+            o.RoutedProviders = Cfg("Brain:Providers", "BRAIN_PROVIDERS") ?? "";
+        });
+        services.AddHttpClient<BrainQueryClient>((sp, c) =>
+        {
+            var o = sp.GetRequiredService<IOptions<BrainOptions>>().Value;
+            if (o.Configured) c.BaseAddress = new Uri(o.BaseUrl.TrimEnd('/') + "/");
+            if (!string.IsNullOrWhiteSpace(o.ApiKey)) c.DefaultRequestHeaders.Add("X-Api-Key", o.ApiKey);
+            c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            c.Timeout = TimeSpan.FromSeconds(o.TimeoutSeconds);
+        });
+        services.AddTransient<IConsultationProvider, BrainSimitConsultationProvider>();
         services.AddScoped<IConsultationProviderRegistry, ConsultationProviderRegistry>();
 
         // Cadena de proveedores Kyverum-first con fallback a Verifik (HU #10478, Fase 3). Defaults en
