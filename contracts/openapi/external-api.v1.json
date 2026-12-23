@@ -464,10 +464,10 @@
                             "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
                             "parentNit": "900000001"
                           },
-                          "nombreGestor": "GESTORA EJEMPLO",
-                          "correoGestor": "gestora@ejemplo.test",
+                          "nombreGestor": "G*** E***",
+                          "correoGestor": "g***@ejemplo.test",
                           "tienePrenda": true,
-                          "prenda": { "referencia": "900123456-7", "acreedor": "BANCO EJEMPLO SA" }
+                          "prenda": { "referencia": "9******56-7", "acreedor": "B*** E*** S***" }
                         }
                       ],
                       "nextCursor": "eyJ2IjoxLCJ4IjoiOTAwIiwic3YiOjQ4MjEzfQ",
