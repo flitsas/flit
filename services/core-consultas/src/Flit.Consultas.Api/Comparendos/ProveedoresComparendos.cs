@@ -114,6 +114,17 @@ internal static class Fuente
     public static string? Hora(string? s) =>
         Instante(s) is { } d && d.TimeOfDay != TimeSpan.Zero ? d.ToString("HH:mm", CultureInfo.InvariantCulture) : null;
 
+    /// <summary>
+    /// DP 2.0: el SIMIT dice si el comparendo lo detectó una cámara («comparendoElectronico»). Solo se guarda el «sí», que es
+    /// lo que habilita los argumentos de cámara. El «no» se deja como dato ausente a propósito: Comparendos cuenta los
+    /// plazos de un comparendo físico desde la imposición, así que guardarlo movería fechas legales ya calculadas.
+    /// </summary>
+    public static void MarcarCamara(ComparendoDeFuente c, bool? electronico)
+    {
+        if (electronico == true)
+            c.EsFotomulta = true;
+    }
+
     /// <summary>S/N, SI/NO, true/false, 1/0. Null si no se entiende.</summary>
     public static bool? SiNo(string? s) => s?.Trim().ToUpperInvariant() switch
     {
@@ -254,6 +265,7 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
             if (!e.HasValorTotal && c.HasValorTotal) e.ValorTotal = c.ValorTotal;
             if (!e.HasNombreInfractor && c.HasNombreInfractor) e.NombreInfractor = c.NombreInfractor;
             if (!e.HasEstadoFuente && c.HasEstadoFuente) e.EstadoFuente = c.EstadoFuente;
+            if (!e.HasEsFotomulta && c.HasEsFotomulta) e.EsFotomulta = c.EsFotomulta;
             e.ListaOrigen = "resoluciones";
         }
 
@@ -288,6 +300,7 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
                 if (r.HasValorTotal) c.ValorTotal = r.ValorTotal;
                 if (r.HasNombreInfractor) c.NombreInfractor = r.NombreInfractor;
                 if (r.HasEstado) c.EstadoFuente = r.Estado;
+                Fuente.MarcarCamara(c, r.HasFotodeteccion ? r.Fotodeteccion : null);
                 Agregar(c);
             }
 
@@ -475,6 +488,7 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         if (Texto(m.EstadoPago) is { } estadoPago) c.EstadoPago = estadoPago;
         if (Texto(m.ReferenciaPago) is { } referencia) c.ReferenciaPago = referencia;
         if (Fuente.SiNo(m.Impreso) is { } impreso) c.LiquidacionImpresa = impreso;
+        Fuente.MarcarCamara(c, Fuente.SiNo(m.ComparendoElectronico));
         if (m.ValorIntereses is { } intereses) c.ValorIntereses = Fuente.Pesos(intereses);
         // El curso: lo que diga la multa y, si no lo dice, un curso de la respuesta con su número (numeroMulta).
         if (Fuente.SiNo(m.PoseeCurso) is { } curso)

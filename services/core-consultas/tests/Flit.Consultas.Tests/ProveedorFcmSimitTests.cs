@@ -10,7 +10,7 @@ public sealed class ProveedorFcmSimitTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Fcm_Placa_MapeaCamposSinInventarFotodeteccionNiPago()
+    public async Task Fcm_Placa_MapeaCamposYLaCamara_SinInventarPago()
     {
         var conexion = new ConexionFcmDePrueba(Fixture("placa-con-datos"));
         var proveedor = new ProveedorFcmSimit(conexion, habilitado: true);
@@ -28,8 +28,9 @@ public sealed class ProveedorFcmSimitTests
             .Should().Be(("580000.00", "604100.00", "Pendiente de pago", "Cobro coactivo", "12"));
         (c.NumeroResolucion, c.NumeroCoactivo, c.EstadoPago, c.ReferenciaPago, c.LiquidacionImpresa, c.PoseeCurso)
             .Should().Be(("R-PRUEBA", "C-PRUEBA", "En proceso", "P-PRUEBA", true, true));
-        (c.HasEsFotomulta, c.HasHoraImposicion, c.HasNumeroDocumentoInfractor, c.HasListaOrigen, c.HasValorIntereses, respuesta.HasRespuestaCruda)
-            .Should().Be((false, false, false, false, false, false));
+        c.EsFotomulta.Should().BeTrue("la fuente dice «comparendoElectronico»: true");
+        (c.HasHoraImposicion, c.HasNumeroDocumentoInfractor, c.HasListaOrigen, c.HasValorIntereses, respuesta.HasRespuestaCruda)
+            .Should().Be((false, false, false, false, false));
     }
 
     [Fact]
@@ -52,6 +53,7 @@ public sealed class ProveedorFcmSimitTests
 
         conexion.Solicitudes.Should().Equal(new SolicitudEstadoCuentaFcm(CanalComparendos.SimitIdentificacion, documento));
         var c = respuesta.Parciales.Single().Comparendos.Should().ContainSingle().Subject;
+        c.HasEsFotomulta.Should().BeFalse("la fuente no trae el dato y no se inventa");
         (c.Numero, c.ValorTotal, c.HasPlaca, c.HasFechaNotificacion, c.HasLiquidacionImpresa, c.LiquidacionImpresa, c.HasPoseeCurso, c.PoseeCurso)
             .Should().Be(("01001000000041234568", "580000.00", false, false, true, false, true, false));
     }

@@ -121,6 +121,7 @@ internal sealed class ProveedorFcmSimit(IConexionEstadoCuentaFcm conexion, bool 
         if (Texto(multa.EstadoPago) is { } pago) c.EstadoPago = pago;
         if (Texto(multa.ReferenciaPago) is { } referencia) c.ReferenciaPago = referencia;
         if (multa.Impreso is { } impreso) c.LiquidacionImpresa = impreso;
+        Fuente.MarcarCamara(c, multa.ComparendoElectronico);
         if (Fuente.SiNo(multa.PoseeCurso) is { } curso) c.PoseeCurso = curso;
         return c;
     }
@@ -135,7 +136,7 @@ internal sealed class ProveedorFcmSimit(IConexionEstadoCuentaFcm conexion, bool 
     private sealed record Multa(string? NumeroComparendo, string? Placa, string? OrganismoTransito, List<Infraccion>? Infracciones, string? FechaComparendo,
         string? FechaNotificacion, string? FechaResolucion, string? FechaCoactivo, decimal? Valor, decimal? ValorPagar, string? EstadoComparendo,
         string? EstadoCartera, int? IdEstadoCartera, string? NumeroResolucion, string? NroCoactivo, string? EstadoPago, string? ReferenciaPago,
-        bool? Impreso, string? PoseeCurso);
+        bool? Impreso, string? PoseeCurso, bool? ComparendoElectronico);
 
     private sealed record Infraccion(string? CodigoInfraccion, string? DescripcionInfraccion);
 }
