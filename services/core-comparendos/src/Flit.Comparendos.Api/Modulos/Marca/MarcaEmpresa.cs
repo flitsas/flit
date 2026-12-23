@@ -10,11 +10,29 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Flit.Comparendos.Api.Modulos.Marca;
 
+internal static class MarcaVigenteExtensiones
+{
+    /// <summary>El membrete de documentos solo si la empresa publicó el suyo; para lo que en Renting no sale igual que la carta (informe y autorización).</summary>
+    public static MembretePdf? DocumentoPropio(this MarcaVigente marca) => marca.MembreteId is null ? null : marca.Documento;
+}
+
+/// <summary>Las imágenes de los membretes en memoria, con su propio tope: son de todas las empresas y no pueden crecer sin límite.</summary>
+internal sealed class CacheMembretes : IDisposable
+{
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 32L * 1024 * 1024 });
+
+    public byte[]? Leer(Guid archivo) => _cache.Get<byte[]>(archivo);
+
+    public void Guardar(Guid archivo, byte[] contenido) => _cache.Set(archivo, contenido, new MemoryCacheEntryOptions { Size = contenido.Length, SlidingExpiration = TimeSpan.FromMinutes(30) });
+
+    public void Dispose() => _cache.Dispose();
+}
+
 /// <summary>
 /// DP 2.0 (S3.1): el membrete publicado de la empresa. Manda sobre el conjunto de plantillas, que depende del canal de correo que la
 /// empresa eligió en Trámites: cambiar de canal no puede cambiarle el membrete. Sin uno publicado, el de FLIT o lo de Renting, como hoy.
 /// </summary>
-internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacidades, RegistroArchivos archivos, IMemoryCache cache, ILogger<MarcaEmpresa> logger) : IMarcaEmpresa
+internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacidades, RegistroArchivos archivos, CacheMembretes cache, ILogger<MarcaEmpresa> logger) : IMarcaEmpresa
 {
     public async Task<MarcaVigente> VigenteAsync(Guid tenantId, CancellationToken ct) =>
         await db.MembretesEmpresa.AsNoTracking().FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Estado == EstadoMembrete.Publicado, ct).ConfigureAwait(false) is { } publicado
@@ -60,7 +78,7 @@ internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacid
     {
         if (archivoId is not { } id)
             return null;
-        if (cache.TryGetValue(("membrete", id), out byte[]? guardada))
+        if (cache.Leer(id) is { } guardada)
             return guardada;
         if (await archivos.LeerAsync(id, ct).ConfigureAwait(false) is not { } leida)
         {
@@ -68,7 +86,10 @@ internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacid
             return null;
         }
 
-        return cache.Set(("membrete", id), leida.Contenido, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(30) });
+        // Un borrador se prueba muchas veces con imágenes distintas: solo se recuerda lo que ya sale en documentos.
+        if (m.Estado != EstadoMembrete.Borrador)
+            cache.Guardar(id, leida.Contenido);
+        return leida.Contenido;
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "La imagen {Archivo} del membrete {Membrete} ya no está en el almacén: el documento sale sin ella.")]

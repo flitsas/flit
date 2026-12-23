@@ -145,10 +145,11 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
     /// <summary>La empresa vuelve al membrete de FLIT. Las cartas que ya salieron conservan el suyo.</summary>
     public Task RetirarAsync(Guid tenant, CancellationToken ct) => EnTransaccionAsync(async () =>
     {
-        var id = await db.MembretesEmpresa.Where(m => m.TenantId == tenant && m.Estado == EstadoMembrete.Publicado).Select(m => (Guid?)m.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (id is null || !await RetirarPublicadoAsync(tenant, ct).ConfigureAwait(false))
-            throw ReglaException.Conflicto("SIN_MEMBRETE_PUBLICADO", "La empresa no tiene un membrete publicado: ya sale con el de FLIT.");
-        auditoria.Registrar(tenant, Entidad, id, "RETIRAR");
+        // Bloqueada: si otra persona publica una nueva en este instante, no se retira esa ni se audita la que no era.
+        var m = await db.MembretesEmpresa.FromSql($"SELECT * FROM comparendos.membrete_empresa WHERE tenant_id = {tenant} AND estado = 'Publicado' FOR UPDATE").SingleOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? throw ReglaException.Conflicto("SIN_MEMBRETE_PUBLICADO", "La empresa no tiene un membrete publicado: ya sale con el de FLIT.");
+        (m.Estado, m.RetiradoEn) = (EstadoMembrete.Retirado, reloj.Ahora);
+        auditoria.Registrar(tenant, Entidad, m.Id, "RETIRAR");
     }, ct);
 
     /// <summary>La imagen de una versión de la empresa; el SuperAdmin, la de cualquiera (queda en la auditoría). Lo ajeno no existe.</summary>
@@ -225,11 +226,11 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
     private Task<MembreteEmpresa?> BloquearBorradorAsync(Guid tenant, CancellationToken ct) =>
         db.MembretesEmpresa.FromSql($"SELECT * FROM comparendos.membrete_empresa WHERE tenant_id = {tenant} AND estado = 'Borrador' FOR UPDATE").SingleOrDefaultAsync(ct);
 
-    private async Task<bool> RetirarPublicadoAsync(Guid tenant, CancellationToken ct)
+    private Task<int> RetirarPublicadoAsync(Guid tenant, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
-        return await db.MembretesEmpresa.Where(m => m.TenantId == tenant && m.Estado == EstadoMembrete.Publicado)
-            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoMembrete.Retirado).SetProperty(m => m.RetiradoEn, ahora), ct).ConfigureAwait(false) > 0;
+        return db.MembretesEmpresa.Where(m => m.TenantId == tenant && m.Estado == EstadoMembrete.Publicado)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoMembrete.Retirado).SetProperty(m => m.RetiradoEn, ahora), ct);
     }
 
     private async Task<MembreteDto> EnBorradorAsync(Guid tenant, Func<MembreteEmpresa, CambioCampo[]> cambiar, CancellationToken ct)

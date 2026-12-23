@@ -6,8 +6,13 @@ using QuestPDF.Infrastructure;
 
 namespace Flit.Comparendos.Api.Modulos.Marca;
 
-/// <summary>Una imagen que sí se puede usar en un membrete: el tipo sale de sus bytes y no de lo que dijo el navegador.</summary>
-internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int Ancho, int Alto)
+/// <summary>
+/// Una imagen que sí se puede usar en un membrete. El tipo y las medidas salen de sus bytes, no de lo que dijo el navegador, y
+/// <see cref="Contenido"/> es una copia limpia: sin ubicación ni otros metadatos de la cámara, sin comentarios y sin nada pegado al
+/// final, porque las imágenes del correo son públicas.
+/// </summary>
+/// <param name="Girada">El JPG pide girarse al mostrarlo. Sin sus metadatos saldría acostado.</param>
+internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int Ancho, int Alto, bool Girada = false)
 {
     public const int MaximoBytes = 400 * 1024;
     public const int MaximoLado = 5000;
@@ -24,37 +29,90 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
         ArgumentNullException.ThrowIfNull(contenido);
         if (contenido.Length is 0 or > MaximoBytes)
             throw new ReglaException("IMAGEN_PESO_INVALIDO", "La imagen debe pesar máximo 400 KB. Redúcela y vuelve a cargarla.");
-        var tipo = TipoDe(contenido) ?? throw new ReglaException("IMAGEN_TIPO_INVALIDO", "La imagen debe ser PNG o JPG.");
-        if (Medidas(contenido, tipo) is not (> 0 and var ancho, > 0 and var alto))
+        if (!EsPng(contenido) && !EsJpg(contenido))
+            throw new ReglaException("IMAGEN_TIPO_INVALIDO", "La imagen debe ser PNG o JPG.");
+        // Las medidas se revisan antes de abrirla: una de pocos KB puede declarar miles de millones de píxeles.
+        if (Leer(contenido) is not { Ancho: > 0, Alto: > 0 } imagen)
             throw Danada();
-        if (ancho > MaximoLado || alto > MaximoLado || (long)ancho * alto > MaximoPixeles)
-            throw new ReglaException("IMAGEN_MEDIDAS_INVALIDAS", $"La imagen mide {ancho} por {alto} píxeles. Redúcela a máximo 5.000 por lado, y que ancho por alto no pase de 6 millones.");
-        if (hojaCompleta && Math.Abs(((double)ancho / alto / ProporcionCarta) - 1) > 0.03)
+        if (imagen.Ancho > MaximoLado || imagen.Alto > MaximoLado || (long)imagen.Ancho * imagen.Alto > MaximoPixeles)
+            throw new ReglaException("IMAGEN_MEDIDAS_INVALIDAS", $"La imagen mide {imagen.Ancho} por {imagen.Alto} píxeles. Redúcela a máximo 5.000 por lado, y que ancho por alto no pase de 6 millones.");
+        if (imagen.Girada)
+            throw new ReglaException("IMAGEN_GIRADA", "La foto está guardada de lado. Ábrela, gírala, guárdala y vuelve a cargarla.");
+        if (hojaCompleta && Math.Abs(((double)imagen.Ancho / imagen.Alto / ProporcionCarta) - 1) > 0.03)
             throw new ReglaException("IMAGEN_PROPORCION_INVALIDA", "La imagen de página completa debe tener la proporción de una hoja carta vertical (21,6 por 27,9 cm).");
-        if (!SePuedeDibujar(contenido))
+        if (!SePuedeDibujar(imagen.Contenido))
             throw Danada();
-        return new ImagenMembrete(contenido, tipo, ancho, alto);
+        return imagen;
     }
 
-    /// <summary>PNG o JPG por sus primeros bytes.</summary>
-    public static string? TipoDe(ReadOnlySpan<byte> contenido) =>
-        contenido.StartsWith(FirmaPng) ? "image/png"
-        : contenido.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "image/jpeg"
-        : null;
+    private static bool EsPng(ReadOnlySpan<byte> d) => d.StartsWith(FirmaPng);
 
-    /// <summary>Ancho y alto declarados en el encabezado; vacío si está incompleto. Se leen antes de abrir la imagen: una de pocos KB puede declarar miles de millones de píxeles.</summary>
-    public static (int Ancho, int Alto)? Medidas(ReadOnlySpan<byte> d, string tipo)
+    private static bool EsJpg(ReadOnlySpan<byte> d) => d.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]);
+
+    /// <summary>
+    /// Recorre el archivo completo y arma la copia limpia. Vacío si algo no cuadra: ante una duda se rechaza, porque el motor que la
+    /// dibuja es más tolerante y podría entender otras medidas.
+    /// </summary>
+    internal static ImagenMembrete? Leer(ReadOnlySpan<byte> d) => EsPng(d) ? LeerPng(d) : EsJpg(d) ? LeerJpg(d) : null;
+
+    private static ImagenMembrete? LeerPng(ReadOnlySpan<byte> d)
     {
-        if (tipo == "image/png")
+        var limpia = new MemoryStream(d.Length);
+        limpia.Write(FirmaPng);
+        var (ancho, alto) = (0u, 0u);
+        for (var i = FirmaPng.Length; i + 12 <= d.Length;)
         {
-            if (d.Length < 24 || !d[12..16].SequenceEqual("IHDR"u8))
+            var largo = BinaryPrimitives.ReadUInt32BigEndian(d[i..]);
+            if (largo > d.Length - i - 12)
                 return null;
-            var (ancho, alto) = (BinaryPrimitives.ReadUInt32BigEndian(d[16..]), BinaryPrimitives.ReadUInt32BigEndian(d[20..]));
-            return ancho > int.MaxValue || alto > int.MaxValue ? null : ((int)ancho, (int)alto);
+            var bloque = d.Slice(i, (int)largo + 12);
+            var tipo = d.Slice(i + 4, 4);
+            var primero = i == FirmaPng.Length;
+            if (primero != tipo.SequenceEqual("IHDR"u8) || (primero && largo != 13))
+                return null;
+            if (primero)
+                (ancho, alto) = (BinaryPrimitives.ReadUInt32BigEndian(bloque[8..]), BinaryPrimitives.ReadUInt32BigEndian(bloque[12..]));
+            if (SeConserva(tipo))
+            {
+                // Con los datos dañados el motor no falla: la dibuja a medias o en blanco, y así saldría en las cartas.
+                if (SumaPng(bloque[4..^4]) != BinaryPrimitives.ReadUInt32BigEndian(bloque[^4..]))
+                    return null;
+                limpia.Write(bloque);
+            }
+
+            if (tipo.SequenceEqual("IEND"u8))
+                return ancho > int.MaxValue || alto > int.MaxValue ? null : new ImagenMembrete(limpia.ToArray(), "image/png", (int)ancho, (int)alto);
+            i += bloque.Length;
         }
 
-        // JPG: se recorren los segmentos hasta el que declara el tamaño del cuadro (SOF).
-        for (var i = 2; i + 9 <= d.Length;)
+        return null;
+
+        // La imagen, su transparencia y su color. Fuera quedan los textos, la fecha, los datos de la cámara y la animación.
+        static bool SeConserva(ReadOnlySpan<byte> t) => t.SequenceEqual("IHDR"u8) || t.SequenceEqual("PLTE"u8) || t.SequenceEqual("tRNS"u8) || t.SequenceEqual("IDAT"u8) || t.SequenceEqual("IEND"u8)
+            || t.SequenceEqual("cHRM"u8) || t.SequenceEqual("gAMA"u8) || t.SequenceEqual("iCCP"u8) || t.SequenceEqual("sBIT"u8) || t.SequenceEqual("sRGB"u8) || t.SequenceEqual("pHYs"u8);
+    }
+
+    /// <summary>La suma de control (CRC-32) que trae cada bloque de un PNG.</summary>
+    internal static uint SumaPng(ReadOnlySpan<byte> datos)
+    {
+        var suma = uint.MaxValue;
+        foreach (var b in datos)
+        {
+            suma ^= b;
+            for (var k = 0; k < 8; k++)
+                suma = (suma & 1) == 0 ? suma >> 1 : (suma >> 1) ^ 0xEDB88320;
+        }
+
+        return ~suma;
+    }
+
+    private static ImagenMembrete? LeerJpg(ReadOnlySpan<byte> d)
+    {
+        var limpia = new MemoryStream(d.Length);
+        limpia.Write(d[..2]);
+        (int Ancho, int Alto)? medidas = null;
+        var girada = false;
+        for (var i = 2; i + 2 <= d.Length;)
         {
             if (d[i] != 0xFF)
                 return null;
@@ -65,12 +123,68 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
                 continue;
             }
 
+            if (marca == 0xD9)
+            {
+                limpia.Write([0xFF, 0xD9]);
+                return medidas is { } m ? new ImagenMembrete(limpia.ToArray(), "image/jpeg", m.Ancho, m.Alto, girada) : null;
+            }
+
+            // Solo los segmentos que traen su largo. Los demás (reinicios, relleno) no van aquí, y tomarlos por uno con largo permitía
+            // esconder unas medidas falsas donde el motor no las lee.
+            if (marca < 0xC0 || marca is >= 0xD0 and <= 0xD8 || i + 4 > d.Length)
+                return null;
+            var largo = 2 + BinaryPrimitives.ReadUInt16BigEndian(d[(i + 2)..]);
+            if (largo < 4 || i + largo > d.Length)
+                return null;
+            var segmento = d.Slice(i, largo);
             if (marca is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC))
-                return (BinaryPrimitives.ReadUInt16BigEndian(d[(i + 7)..]), BinaryPrimitives.ReadUInt16BigEndian(d[(i + 5)..]));
-            i += 2 + BinaryPrimitives.ReadUInt16BigEndian(d[(i + 2)..]);
+            {
+                if (medidas is not null || largo < 10)
+                    return null;
+                medidas = (BinaryPrimitives.ReadUInt16BigEndian(segmento[7..]), BinaryPrimitives.ReadUInt16BigEndian(segmento[5..]));
+            }
+
+            girada |= marca == 0xE1 && PideGiro(segmento[4..]);
+            // Tablas, medidas y datos; de los de aplicación, solo los que cambian el color (JFIF, perfil ICC y Adobe).
+            var datos = segmento[4..];
+            if (marca < 0xE0 || (marca == 0xE0 && datos.StartsWith("JFIF\0"u8)) || (marca == 0xE2 && datos.StartsWith("ICC_PROFILE\0"u8)) || (marca == 0xEE && datos.StartsWith("Adobe"u8)))
+                limpia.Write(segmento);
+            i += largo;
+            if (marca != 0xDA)
+                continue;
+
+            // Después de este segmento vienen los datos de la imagen, hasta la siguiente marca que no sea un reinicio.
+            var fin = i;
+            while (fin + 1 < d.Length && (d[fin] != 0xFF || d[fin + 1] is 0x00 or (>= 0xD0 and <= 0xD7)))
+                fin++;
+            limpia.Write(d[i..fin]);
+            i = fin;
         }
 
         return null;
+    }
+
+    /// <summary>La orientación del EXIF (etiqueta 0x0112) es distinta de la normal.</summary>
+    private static bool PideGiro(ReadOnlySpan<byte> exif)
+    {
+        if (!exif.StartsWith("Exif\0\0"u8) || exif.Length < 14)
+            return false;
+        var t = exif[6..];
+        var intel = t.StartsWith("II"u8);
+        var inicio = Entero(t[4..], intel);
+        if (inicio > t.Length - 2)
+            return false;
+        var tabla = t[(int)inicio..];
+        for (var (n, i) = (Corto(tabla, intel), 2); n > 0 && i + 12 <= tabla.Length; n--, i += 12)
+        {
+            if (Corto(tabla[i..], intel) == 0x0112)
+                return Corto(tabla[(i + 8)..], intel) is > 1 and <= 8;
+        }
+
+        return false;
+
+        static ushort Corto(ReadOnlySpan<byte> x, bool intel) => intel ? BinaryPrimitives.ReadUInt16LittleEndian(x) : BinaryPrimitives.ReadUInt16BigEndian(x);
+        static uint Entero(ReadOnlySpan<byte> x, bool intel) => intel ? BinaryPrimitives.ReadUInt32LittleEndian(x) : BinaryPrimitives.ReadUInt32BigEndian(x);
     }
 
     /// <summary>La dibuja una vez en una hoja pequeña: lo que falla aquí habría tumbado todos los documentos de la empresa.</summary>

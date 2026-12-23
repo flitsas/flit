@@ -78,6 +78,7 @@ public static class Modulos
         services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
         services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
         services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorProvisional>(); // provisional: S2.2 y S2.3
+        services.AddSingleton<Marca.CacheMembretes>();
         services.AddScoped<Marca.MarcaEmpresa>();
         services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());
         services.AddScoped<Marca.ServicioMembrete>();

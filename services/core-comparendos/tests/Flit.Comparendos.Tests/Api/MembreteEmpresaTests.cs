@@ -145,6 +145,33 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     }
 
     [Fact]
+    public async Task RetirarMientrasOtroPublica_NoTocaLaNueva()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, cliente) = await EmpresaEditoraAsync();
+        await PublicarAsync(cliente, Imagen(1200, 140));
+        (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
+
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>();
+        Task<HttpResponseMessage> retirar = Task.FromResult(new HttpResponseMessage());
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            await db.MembretesEmpresa.Where(m => m.TenantId == empresa && m.Estado == EstadoMembrete.Publicado).ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoMembrete.Retirado), Ct);
+            await db.MembretesEmpresa.Where(m => m.TenantId == empresa && m.Estado == EstadoMembrete.Borrador).ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoMembrete.Publicado), Ct);
+            retirar = cliente.PostAsync($"{Ruta}/retirar", null, Ct);
+            (await Task.WhenAny(retirar, Task.Delay(700, Ct))).Should().NotBe(retirar);
+            await tx.CommitAsync(Ct);
+        });
+
+        (await retirar).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await api.EnDbAsync(d => d.MembretesEmpresa.Where(m => m.TenantId == empresa).OrderBy(m => m.NumeroVersion).Select(m => m.Estado).ToListAsync(Ct)))
+            .Should().Equal(EstadoMembrete.Retirado, EstadoMembrete.Publicado);
+        (await api.EnDbAsync(d => d.AuditoriasConfiguracion.AnyAsync(a => a.TenantId == empresa && a.Accion == "RETIRAR", Ct))).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task OtraEmpresaNoLoVe_YElSuperAdminSoloLoMira()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -163,6 +190,9 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await MarcaAsync(otra, publicado.GetProperty("id").GetGuid())).Documento.Should().BeSameAs(MembretePdf.Flit, "el membrete de otra empresa no se usa ni pidiéndolo por su id");
 
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+        (await super.GetAsync($"/api/v1/comparendos/archivos/{publicado.GetProperty("imagenes")[0].GetProperty("archivoId").GetGuid()}", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == empresa && a.Accion == "LEER" && a.EntidadId.Contains("/archivos/"), Ct)))
+            .Should().Be(1, "bajar un archivo de una empresa también es leerla");
         (await super.GetAsync(ruta, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await JsonAsync(await super.GetAsync($"{Ruta}?empresa={empresa}", Ct))).GetProperty("puedeEditar").GetBoolean().Should().BeFalse();
         (await super.PostAsync($"{Ruta}/borrador", null, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -278,9 +308,82 @@ public sealed class MembreteImagenTests
         Codigo("GIF89a"u8.ToArray()).Should().Be("IMAGEN_TIPO_INVALIDO");
         Codigo(png[..20]).Should().Be("IMAGEN_DANADA");
         Codigo([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]).Should().Be("IMAGEN_DANADA");
-        // El encabezado está completo y el resto es basura: el tipo y las medidas pasan, dibujarla no.
         Codigo([.. png[..33], .. new byte[500]]).Should().Be("IMAGEN_DANADA");
+        byte[] cambiado = [.. png];
+        cambiado[^20] ^= 0xFF;
+        Codigo(cambiado).Should().Be("IMAGEN_DANADA", "el motor la dibujaría a medias o en blanco");
+        // La estructura está completa y con sus sumas bien, pero pide 3 bits por color, que no existe: solo se nota al dibujarla.
+        Codigo([.. png[..8], .. Bloque("IHDR", [.. png[16..24], 3, .. png[25..29]]), .. png[33..]]).Should().Be("IMAGEN_DANADA");
+        var jpg = MembreteEmpresaTests.Imagen(1200, 140, jpg: true);
+        Codigo(jpg[..^40]).Should().Be("IMAGEN_DANADA", "un JPG cortado saldría a medias");
         Codigo(MembreteEmpresaTests.Imagen(1000, 1000), hoja: true).Should().Be("IMAGEN_PROPORCION_INVALIDA");
+    }
+
+    private static byte[] Bloque(string tipo, byte[] datos)
+    {
+        var largo = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(largo, datos.Length);
+        byte[] contenido = [.. System.Text.Encoding.ASCII.GetBytes(tipo), .. datos];
+        var suma = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(suma, ImagenMembrete.SumaPng(contenido));
+        return [.. largo, .. contenido, .. suma];
+    }
+
+    private static byte[] Segmento(byte marca, byte[] datos) => [0xFF, marca, (byte)((datos.Length + 2) >> 8), (byte)(datos.Length + 2), .. datos];
+
+    /// <summary>
+    /// Auditoría de S3.1: estas marcas no traen largo. Si se toman por un segmento, el validador salta a unas medidas pequeñas escondidas
+    /// en un comentario y el motor abre las de verdad.
+    /// </summary>
+    [Theory]
+    [InlineData(0x00)]
+    [InlineData(0x01)]
+    [InlineData(0xD0)]
+    [InlineData(0xD7)]
+    [InlineData(0xD8)]
+    public void UnJpgQueEscondeSusMedidas_SeRechaza(byte marca)
+    {
+        var jpg = MembreteEmpresaTests.Imagen(1200, 140, jpg: true);
+        // Tras la marca viene un comentario (FF FE): leído como largo, salta 65.536 bytes y cae en estas medidas falsas de 100 por 100.
+        byte[] falsas = [.. Segmento(0xC0, [8, 0, 100, 0, 100, 1, 1, 0x11, 0]), .. Segmento(0xDA, [1, 1, 0, 0, 63, 0]), 0xFF, 0xD9];
+        const int primero = 60_000, destino = 2 + 65_536;
+        var hastaFalsas = destino - (2 + 2 + primero + 4) - 4;
+        byte[] ataque = [.. jpg[..2], 0xFF, marca, .. Segmento(0xFE, new byte[primero]), .. Segmento(0xFE, [.. new byte[hastaFalsas], .. falsas]), .. jpg[2..]];
+        ataque.AsSpan(destino, 2).ToArray().Should().Equal((byte)0xFF, (byte)0xC0);
+
+        ImagenMembrete.Leer(ataque).Should().BeNull();
+        Codigo(ataque).Should().Be("IMAGEN_DANADA");
+        var sinMarca = ImagenMembrete.Leer([.. ataque[..2], .. ataque[4..]])!;
+        (sinMarca.Ancho, sinMarca.Alto).Should().Be((1200, 140));
+    }
+
+    [Fact]
+    public void SeGuardaUnaCopiaLimpia_SinMetadatosNiNadaPegadoAlFinal()
+    {
+        var secreto = "GPS 4.7110,-74.0721"u8.ToArray();
+        var (jpg, png) = (MembreteEmpresaTests.Imagen(1200, 140, jpg: true), MembreteEmpresaTests.Imagen(1200, 140));
+        byte[][] sucias =
+        [
+            [.. jpg[..2], .. Segmento(0xE1, [.. "Exif\0\0"u8, .. secreto]), .. Segmento(0xED, secreto), .. Segmento(0xE2, [.. "MPF\0"u8, .. secreto]), .. Segmento(0xFE, secreto), .. jpg[2..], .. secreto],
+            [.. png[..33], .. Bloque("tEXt", secreto), .. Bloque("eXIf", secreto), .. png[33..], .. secreto],
+        ];
+        foreach (var sucia in sucias)
+        {
+            var limpia = ImagenMembrete.Validar(sucia, false);
+            limpia.Contenido.AsSpan().IndexOf(secreto).Should().Be(-1);
+            limpia.Contenido.Length.Should().BeLessThan(sucia.Length);
+            (limpia.Ancho, limpia.Alto).Should().Be((1200, 140));
+        }
+    }
+
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(6, "IMAGEN_GIRADA")]
+    public void UnaFotoGuardadaDeLado_SeAvisa(byte orientacion, string? codigo)
+    {
+        var jpg = MembreteEmpresaTests.Imagen(1200, 140, jpg: true);
+        byte[] exif = [.. "Exif\0\0II*\0"u8, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientacion, 0, 0, 0, 0, 0, 0, 0];
+        Codigo([.. jpg[..2], .. Segmento(0xE1, exif), .. jpg[2..]]).Should().Be(codigo);
     }
 
     [Theory]
@@ -292,6 +395,6 @@ public sealed class MembreteImagenTests
         var png = MembreteEmpresaTests.Imagen(100, 100);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(16), ancho);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20), alto);
-        Codigo(png).Should().Be("IMAGEN_MEDIDAS_INVALIDAS");
+        Codigo([.. png[..8], .. Bloque("IHDR", png[16..29]), .. png[33..]]).Should().Be("IMAGEN_MEDIDAS_INVALIDAS");
     }
 }
