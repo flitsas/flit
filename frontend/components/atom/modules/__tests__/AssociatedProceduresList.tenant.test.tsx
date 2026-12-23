@@ -60,6 +60,7 @@ function validacion(): BiometricValidation {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.superAdmin = true;
+  mocks.getPrevalidacionDetail.mockResolvedValue(validacion());
   mocks.getBiometricAuditByValidation.mockResolvedValue({ validationId: 'v-1', events: [], referencedFromOtherProcedure: false });
 });
 

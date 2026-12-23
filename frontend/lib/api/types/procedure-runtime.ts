@@ -1859,6 +1859,10 @@ export interface BiometricValidation {
   kyverumVerificationIdPrevious?: string | null;
   /** Bug #15020 — true si el Super Admin puede pulsar «Actualizar desde Kyverum» (hay verificación previa por consultar). */
   kyverumRecuperable?: boolean;
+  /** Bug #15224 — un administrador venció a mano esta aprobación. */
+  vencidaPorAdminAt?: string | null;
+  /** Bug #15224 — fin de la vigencia de una aprobación (medianoche de Colombia). */
+  vigenciaHasta?: string | null;
   /**
    * HU #14952 (backend #14951) — estado de las 4 capturas del certificado. Ausente en respuestas anteriores.
    * Abrir el detalle (`GET .../biometric-validations/{id}`) dispara el backfill en el backend.
@@ -1955,7 +1959,7 @@ export interface IdentityAuditEvent {
    * Épica #14913 — qué significa este evento para el gestor. Opcional: una respuesta vieja no lo trae y la
    * lectura lo deriva de stage/outcome/providerStatus (`resultadoDeEvento`).
    */
-  resultado?: 'aprobado' | 'rechazado' | 'intento_rechazado' | 'nueva_validacion' | null;
+  resultado?: 'aprobado' | 'rechazado' | 'intento_rechazado' | 'nueva_validacion' | 'solicitud_revision' | 'expirado' | null;
   /** Quién reenvió el enlace; solo llega al Super Admin FLIT. Sin él no se muestra autor. */
   autor?: string | null;
   /** Qué hacer ante el rechazo, redactado por el backend (ahora también para Kyverum). */
@@ -1972,6 +1976,36 @@ export interface IdentityAuditResponse {
    * explica en vez de mostrar un error.
    */
   referencedFromOtherProcedure?: boolean;
+  /** Bug #15224 — vista de soporte; solo llega al Super Admin FLIT. */
+  soporte?: IdentityAuditSoporte | null;
+}
+
+export type SoporteTono = 'ok' | 'info' | 'atencion' | 'fallo';
+export type SoporteAccion = 'enviar_enlace' | 'activar_manual' | 'regenerar_manual' | 'actualizar_estado';
+export type SoporteEstadoPaso = 'bien' | 'esperando' | 'atencion' | 'fallo';
+
+export interface SoporteDiagnostico {
+  titulo: string;
+  explicacion: string;
+  responsable: string | null;
+  tono: SoporteTono;
+  acciones: SoporteAccion[];
+}
+
+export interface SoportePaso {
+  desde: string;
+  hasta: string;
+  veces: number;
+  quien: string;
+  descripcion: string;
+  estado: SoporteEstadoPaso;
+  detalleTecnico: string | null;
+}
+
+/** Textos ya redactados por el backend (los mismos del PDF): la pantalla solo los muestra. `pasos`: más reciente primero. */
+export interface IdentityAuditSoporte {
+  diagnostico: SoporteDiagnostico;
+  pasos: SoportePaso[];
 }
 
 /**

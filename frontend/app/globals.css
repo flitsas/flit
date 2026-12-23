@@ -78,9 +78,12 @@
 }
 
 /* Épica #14416 — objetivo táctil mínimo de 24 px en botones (WCAG 2.5.8). Sólo sube la altura de los que miden menos. */
-button {
-  min-height: 1.5rem;
-  min-width: 1.5rem;
+/* En la capa base: fuera de capas le ganaba a todo `min-h-*` y a `.suite-buscar` (44 px quedaban en 24). */
+@layer base {
+  button {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+  }
 }
 
 /* Épica #14416 — en celular y tableta las pestañas se envuelven en varias líneas (sin barra horizontal). */

@@ -126,7 +126,7 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
     /// </summary>
     private const string RevocadoPendienteHu12165 = "revocado";
 
-    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
+    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
     /// <summary>
     /// HU #14937 — <c>; usuario=&lt;guid&gt;</c> al final del Detail: quién envió/reenvió (solo el guid, sin PII; el nombre se
@@ -337,6 +337,7 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
         var activa = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, subject.NumeroDocumento))
+            && !BiometricRules.EsAprobadaDeOtraPersona(v, subject.TipoDocumento, subject.NumeroDocumento)
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso
                 or BiometricEstados.Aprobado or BiometricEstados.PendienteEnvio
             && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now)));
@@ -352,6 +353,11 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
         if (string.IsNullOrWhiteSpace(subject.Nombre) || string.IsNullOrWhiteSpace(subject.TipoDocumento)
             || string.IsNullOrWhiteSpace(subject.NumeroDocumento) || string.IsNullOrWhiteSpace(emailDestino))
             return (null, "datos_incompletos", null, null);
+
+        // Bug #15224 — con un flujo manual abierto para esta persona (en otro trámite o prevalidación) no sale un segundo enlace.
+        if (await repo.FindFlujoManualAbiertoAsync(command.TenantId, subject.TipoDocumento!, subject.NumeroDocumento!,
+                mandateSignerId: null, exceptoValidationId: null, ct).ConfigureAwait(false) is not null)
+            return (null, "identidad_manual", null, null);
 
         // Núcleo COMPARTIDO con el wizard (llamada a Kyverum + creación/encolado de la fila): HU #14627 no
         // duplica esa integración, solo decide a quién y cuándo se le dispara.

@@ -95,6 +95,13 @@ public interface IKyverumVerifyClient
     /// verifica en pruebas). Devuelve el resultado; nunca lanza por 404 ni por 409.
     /// </summary>
     Task<KyverumReissueResult> ReissueAsync(string verificationId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bug #15224 — cancela la validación en Kyverum (<c>POST /v1/validations/{id}/cancel</c>). No se puede deshacer.
+    /// <c>Reemitido</c> = el enlace quedó sin efecto; <c>Aprobada</c> = ya no hay nada que cancelar; <c>NoExiste</c> = Kyverum no la conoce.
+    /// Lanza <see cref="KyverumVerifyException"/> si no se pudo confirmar (incluye fotos en análisis).
+    /// </summary>
+    Task<KyverumReissueResult> AnularEnlaceAsync(string verificationId, CancellationToken ct = default);
 }
 
 /// <summary>Resultado de <see cref="IKyverumVerifyClient.ReissueAsync"/>.</summary>

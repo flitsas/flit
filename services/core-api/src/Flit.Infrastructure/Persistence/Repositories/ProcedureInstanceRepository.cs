@@ -619,6 +619,7 @@ internal sealed partial class ProcedureInstanceRepository(
     public Task<ProcedureInstance?> GetByIdWithBiometricsAndActorsAsync(Guid id, Guid tenantId, CancellationToken ct) =>
         db.ProcedureInstances
             .Include(x => x.ProcedureType)
+            .Include(x => x.Attachments) // Bug #15224 — al cambiar un actor se retira su certificado
             .Include(x => x.BiometricValidations)
             .Include(x => x.Actors)
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId && x.DeletedAt == null, ct);
@@ -2169,15 +2170,47 @@ internal sealed partial class ProcedureInstanceRepository(
         return affected > 0;
     }
 
-    // Bug #15020 — reencola el evento 'completed' ya existente (índice único uq_identity_validation_outbox_completed: uno por validación).
+    // Bug #15020 — reencola el ÚLTIMO 'completed' si es el de la aprobación. Si el último lleva otro resultado (o no hay),
+    // devuelve false y el llamador publica uno nuevo (Bug #15224: uno por ciclo).
     public async Task<bool> RequeueCompletedIdentityEventAsync(Guid validationId, DateTimeOffset now, CancellationToken ct)
     {
-        var afectadas = await db.IdentityValidationOutbox
+        var ultimo = await db.IdentityValidationOutbox
+            .AsNoTracking()
             .Where(x => x.ValidationId == validationId && x.EventType == IdentityValidationEventTypes.Completed)
+            .OrderByDescending(x => x.Cycle)
+            .FirstOrDefaultAsync(ct);
+        if (ultimo is null
+            || Messaging.IdentityValidationOutboxWriter.EstadoDe(ultimo.Payload) != BiometricEstados.Aprobado)
+            return false;
+
+        var afectadas = await db.IdentityValidationOutbox
+            .Where(x => x.Id == ultimo.Id)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.PublishedAt, (DateTimeOffset?)null)
-                .SetProperty(x => x.Attempts, 0), ct);
+                .SetProperty(x => x.Attempts, 0)
+                .SetProperty(x => x.NextAttemptAt, (DateTimeOffset?)null), ct);
         return afectadas > 0;
+    }
+
+    public Task<ProcedureInstanceBiometricValidation?> FindFlujoManualAbiertoAsync(
+        Guid tenantId, string tipoDoc, string documento, Guid? mandateSignerId, Guid? exceptoValidationId,
+        CancellationToken ct)
+    {
+        var tipo = (tipoDoc ?? string.Empty).Trim().ToUpperInvariant();
+        var numero = (documento ?? string.Empty).Trim().ToUpperInvariant();
+        return db.ProcedureInstanceBiometricValidations
+            .Include(x => x.ProcedureInstance)
+            .Where(x => x.TenantId == tenantId && x.Id != exceptoValidationId && x.MandateSignerId == mandateSignerId
+                && x.DocumentType.Trim().ToUpper() == tipo && x.DocumentNumber.Trim().ToUpper() == numero
+                && x.Provider == BiometricProviders.Manual
+                && (x.Status == BiometricEstados.ManualActivo || x.Status == BiometricEstados.PendienteRevisionManual
+                    || (x.Status == BiometricEstados.Rechazado && x.RejectionReasonCode != null))
+                && (x.ProcedureInstanceId == null
+                    || (x.ProcedureInstance!.DeletedAt == null
+                        && x.ProcedureInstance.Status != TramiteEstado.Anulado
+                        && x.ProcedureInstance.Status != TramiteEstado.Revocado)))
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(ct);
     }
 
     public Task ReloadBiometricAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct) =>
@@ -2191,6 +2224,7 @@ internal sealed partial class ProcedureInstanceRepository(
 
     public Task<ProcedureInstanceParticipant?> GetParticipantByTokenHashAsync(string tokenHash, CancellationToken ct) =>
         db.ProcedureInstanceParticipants
+            .Include(x => x.ProcedureInstance!).ThenInclude(i => i.Actors)
             .Include(x => x.ProcedureInstance!).ThenInclude(i => i.BiometricValidations)
             .Include(x => x.ProcedureInstance!).ThenInclude(i => i.Signatures)
             .Include(x => x.ProcedureInstance!).ThenInclude(i => i.Attachments)

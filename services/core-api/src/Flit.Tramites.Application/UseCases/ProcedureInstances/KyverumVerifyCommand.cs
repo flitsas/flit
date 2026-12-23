@@ -147,6 +147,7 @@ public sealed class IniciarKyverumVerifyHandler(
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, tipoDoc, documento))
+            && !BiometricRules.EsAprobadaDeOtraPersona(v, tipoDoc, documento)
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso
                 or BiometricEstados.Aprobado or BiometricEstados.PendienteEnvio
             // HU #13824 — una aprobada que un Super Admin venció a mano ya no bloquea: es justo lo que se revalida.
@@ -392,12 +393,23 @@ public sealed class KyverumWebhookHandler(
     IIdentityValidationAuditLog audit,
     ILogger<KyverumWebhookHandler> logger,
     IIdentityRoundsPolicy? rondas = null,
-    RecuperarAprobacionKyverumHandler? recuperacion = null,
-    IIdentityActorNotifier? actorMail = null)
+    IIdentityActorNotifier? actorMail = null,
+    IBiometricRowLock? rowLock = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<(string? Result, string? Error)> HandleAsync(KyverumWebhookInput input, CancellationToken ct = default)
+    /// <summary>
+    /// Bug #15224 — el aviso lee y escribe la fila bajo su bloqueo: si se cruza con la activación del flujo manual, uno de los dos
+    /// espera y vuelve a leer. Sin esto el aviso guardaba sobre una copia vieja y dejaba la fila manual aprobada y sin firma.
+    /// </summary>
+    private Task<(string? Result, string? Error)> BajoBloqueoAsync(
+        Guid validationId, Func<CancellationToken, Task<(string? Result, string? Error)>> accion, CancellationToken ct) =>
+        rowLock is null ? accion(ct) : rowLock.RunLockedAsync(validationId, accion, ct);
+
+    public Task<(string? Result, string? Error)> HandleAsync(KyverumWebhookInput input, CancellationToken ct = default) =>
+        BajoBloqueoAsync(input.ValidationId, c => ProcesarDirectoAsync(input, c), ct);
+
+    private async Task<(string? Result, string? Error)> ProcesarDirectoAsync(KyverumWebhookInput input, CancellationToken ct)
     {
         var signaturePresent = !string.IsNullOrWhiteSpace(input.Signature);
 
@@ -496,6 +508,9 @@ public sealed class KyverumWebhookHandler(
             return (null, "firma_invalida");
         }
 
+        if (await TryRegistrarSolicitudRevisionAsync(v, input.RawBody, ct))
+            return ("ok", null);
+
         // La persona pidió reintentar el registro desde la pantalla de captura (validation.reopened).
         if (await TryReabrirAsync(v, input.RawBody, ct))
             return ("ok", null);
@@ -514,7 +529,10 @@ public sealed class KyverumWebhookHandler(
     /// Consultas, y que llega aquí por el bus. Mismo tratamiento que <see cref="HandleAsync"/> después de la firma:
     /// trámite congelado, estados terminales idempotentes, conteo de intentos y aplicación del resultado.
     /// </summary>
-    public async Task<(string? Result, string? Error)> HandleVerifiedAsync(Guid validationId, byte[] rawBody, CancellationToken ct = default)
+    public Task<(string? Result, string? Error)> HandleVerifiedAsync(Guid validationId, byte[] rawBody, CancellationToken ct = default) =>
+        BajoBloqueoAsync(validationId, c => ProcesarVerificadoAsync(validationId, rawBody, c), ct);
+
+    private async Task<(string? Result, string? Error)> ProcesarVerificadoAsync(Guid validationId, byte[] rawBody, CancellationToken ct)
     {
         if (rawBody is null || rawBody.Length == 0)
             return (null, "cuerpo_invalido");
@@ -550,6 +568,9 @@ public sealed class KyverumWebhookHandler(
         if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase))
             return await ManejarFilaManualAsync(v, signaturePresent: true, httpStatus: null, ct);
 
+        if (await TryRegistrarSolicitudRevisionAsync(v, rawBody, ct))
+            return ("ok", null);
+
         if (await TryReabrirAsync(v, rawBody, ct))
             return ("ok", null);
 
@@ -557,6 +578,21 @@ public sealed class KyverumWebhookHandler(
             return ("ok", null);
 
         return await ApplyFromBodyAsync(v, rawBody, ct);
+    }
+
+    /// <summary>
+    /// Aviso de Kyverum sobre una validación que ya es del flujo manual: se ignora. Bug #15224 (regla del PO 22/12/2026): al
+    /// activar la manual el enlace de Kyverum se anula allá, así que no quedan dos validaciones vivas.
+    /// </summary>
+    private async Task<(string? Result, string? Error)> ManejarFilaManualAsync(
+        ProcedureInstanceBiometricValidation v, bool signaturePresent, int? httpStatus, CancellationToken ct)
+    {
+        await audit.LogAsync(new IdentityValidationAuditEntry(
+            IdentityValidationAuditStages.WebhookIgnoradoManual, IdentityValidationAuditOutcomes.Ok,
+            TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
+            PartyRole: v.PartyRole, SignaturePresent: signaturePresent, HttpStatus: httpStatus,
+            Message: "Webhook de Kyverum ignorado: la validación está en el flujo manual."), ct);
+        return ("ok", null);
     }
 
     /// <summary>Evento de Kyverum Verify cuando la persona, tras agotar los intentos, pulsa «Reintentar registro».</summary>
@@ -569,6 +605,51 @@ public sealed class KyverumWebhookHandler(
     /// vigencia renovada, para que el resultado de los intentos nuevos se aplique como el de cualquier intento.
     /// Devuelve <c>true</c> si el aviso era de reapertura (aplicado o no); <c>false</c> para cualquier otro evento.
     /// </summary>
+    public const string EventoSolicitudRevision = "validation.review_requested";
+
+    /// <summary>
+    /// Bug #15224 — aviso <c>validation.review_requested</c> (guía Verify 29/10/2026): la persona agotó sus intentos y pide una
+    /// nueva validación. No cambia el estado ni cuenta como intento; queda en el historial para que la empresa decida si
+    /// reenvía el enlace (los intentos son el freno contra la suplantación: nunca se reenvía solo por este aviso).
+    /// </summary>
+    private async Task<bool> TryRegistrarSolicitudRevisionAsync(ProcedureInstanceBiometricValidation v, byte[] rawBody, CancellationToken ct)
+    {
+        string? requestId, detalle;
+        try
+        {
+            using var doc = JsonDocument.Parse(rawBody);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || Texto(root, "evento") != EventoSolicitudRevision)
+                return false;
+            requestId = Texto(root, "requestId");
+            detalle = root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("subject", out var s) && s.ValueKind == JsonValueKind.Object
+                    ? $"intentos={Numero(s, "intentos")}/{Numero(s, "maxIntentos")}; score_facial={Numero(s, "scoreFacial")}; motivo={Texto(s, "motivo")?.Replace(';', ',')}"
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        var aplica = string.Equals(v.KyverumVerificationId, requestId, StringComparison.OrdinalIgnoreCase);
+        await audit.LogAsync(new IdentityValidationAuditEntry(
+            IdentityValidationAuditStages.WebhookReceived, IdentityValidationAuditOutcomes.Ok,
+            TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
+            KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
+            SecretPresent: true, DecryptOk: true, ProviderStatus: aplica ? EventoSolicitudRevision : null, HttpStatus: 200,
+            Message: aplica
+                ? "La persona agotó sus intentos y pidió una nueva validación: falta decidir si se le reenvía el enlace."
+                : "Solicitud de revisión de una verificación que ya no es la vigente: sin efecto.",
+            Detail: detalle), ct);
+        return true;
+
+        static string? Texto(JsonElement e, string nombre) =>
+            e.TryGetProperty(nombre, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+        static string Numero(JsonElement e, string nombre) =>
+            e.TryGetProperty(nombre, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetRawText() : "-";
+    }
+
     private async Task<bool> TryReabrirAsync(ProcedureInstanceBiometricValidation v, byte[] rawBody, CancellationToken ct)
     {
         KyverumWebhookPayload? payload;
@@ -650,33 +731,6 @@ public sealed class KyverumWebhookHandler(
     }
 
     /// <summary>
-    /// Bug #15020 — aviso de Kyverum sobre una validación que ya es del flujo manual. Con <c>manual_activo</c> intenta recuperar la
-    /// aprobación (<see cref="RecuperarAprobacionKyverumHandler"/>: consulta a Kyverum, no usa el cuerpo); si Kyverum no responde
-    /// devuelve <c>reintentar</c> (el bus reintenta y Kyverum reenvía el webhook). En cualquier otro caso (captura en revisión,
-    /// aprobada/rechazada por revisión manual, sin la recuperación registrada) el aviso se ignora, como desde la HU #13286.
-    /// </summary>
-    private async Task<(string? Result, string? Error)> ManejarFilaManualAsync(
-        ProcedureInstanceBiometricValidation v, bool signaturePresent, int? httpStatus, CancellationToken ct)
-    {
-        if (recuperacion is not null && v.Status == BiometricEstados.ManualActivo)
-        {
-            var (_, error) = await recuperacion.HandleAsync(new RecuperarAprobacionKyverumCommand(v.Id), ct);
-            if (error is null)
-                return ("ok", null);
-            if (error == RecuperarAprobacionKyverumHandler.KyverumNoDisponible)
-                return (null, "reintentar");
-            // Cualquier otro código (sin id que consultar, trámite inactivo, la fila cambió) → se ignora el aviso.
-        }
-
-        await audit.LogAsync(new IdentityValidationAuditEntry(
-            IdentityValidationAuditStages.WebhookIgnoradoManual, IdentityValidationAuditOutcomes.Ok,
-            TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
-            PartyRole: v.PartyRole, SignaturePresent: signaturePresent, HttpStatus: httpStatus,
-            Message: "Webhook de Kyverum ignorado: la validación está en el flujo manual."), ct);
-        return ("ok", null);
-    }
-
-    /// <summary>
     /// Bug #13885 — una validación en vuelo de un trámite anulado o revocado se cierra como <c>expirado</c> al recibir el
     /// aviso: no se aplica el veredicto (Bug #13055 se respeta), solo se libera el documento. Si ya era terminal no cambia.
     /// </summary>
@@ -714,6 +768,10 @@ public sealed class KyverumWebhookHandler(
         // Cubre `data.aprobado` y el evento `validation.approved` aunque el cuerpo no traiga `data`.
         if (EsAvisoAprobado(payload))
             return await AplicarAprobadoDesdeAvisoAsync(v, payload, ct);
+
+        // Bug #15224 — `validation.expired` no es un intento: no se cuenta. El estado se confirma consultando a Kyverum.
+        if (string.Equals(payload.Evento, "validation.expired", StringComparison.OrdinalIgnoreCase))
+            return await ReconcileFromKyverumAsync(v, ct);
 
         if (payload.Data is null)
             return (null, "cuerpo_invalido");
