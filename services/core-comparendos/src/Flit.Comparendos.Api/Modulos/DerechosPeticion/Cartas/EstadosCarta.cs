@@ -69,10 +69,21 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
             await tx.CommitAsync(ct).ConfigureAwait(false);
         });
 
-    /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
-    internal static void EnPreparacion(CartaAbierta x)
+    /// <summary>
+    /// Falló con el organismo, pero puede quedar una copia en cola, o uno que alguien acaba de reintentar en el Centro de Mensajes: si
+    /// además se reintenta la carta salen los dos, y si se descarta sale el de una carta que ya no existe. Con la carta bloqueada.
+    /// </summary>
+    internal static async Task ExigirSinCorreoEnColaAsync(IQueryable<ComunicacionSaliente> suyos, CancellationToken ct)
     {
-        (x.Carta.Intentos, x.Carta.TomadaEn, x.Carta.MotivoFallo) = (0, null, null);
+        if (await suyos.AnyAsync(m => m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
+            throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta carta por salir. Espera unos minutos y vuelve a intentarlo.");
+    }
+
+    /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
+    /// <param name="tomadaEn">Con valor = la arma ya quien llama: la cola solo la retoma si no termina.</param>
+    internal static void EnPreparacion(CartaAbierta x, DateTimeOffset? tomadaEn = null)
+    {
+        (x.Carta.Intentos, x.Carta.TomadaEn, x.Carta.MotivoFallo) = ((short)(tomadaEn is null ? 0 : 1), tomadaEn, null);
         Mover(x, EstadoCartaDp.EnPreparacion);
     }
 

@@ -51,9 +51,9 @@ public static class EscenarioGerente
     }
 
     /// <summary>Envía el DP con la tipología dada y, si llega <paramref name="sentido"/>, registra la respuesta del organismo en <paramref name="fecha"/>.</summary>
-    public static async Task DpAsync(HttpClient cliente, Guid comparendo, Guid tipologia, string? sentido, string fecha, CancellationToken ct)
+    public static async Task DpAsync(ApiConFuente api, HttpClient cliente, Guid comparendo, Guid tipologia, string? sentido, string fecha, CancellationToken ct)
     {
-        (await cliente.PostAsJsonAsync($"{Base}/comparendos/{comparendo}/dp", new { tipologiaId = tipologia }, ct)).EnsureSuccessStatusCode();
+        (await EnviarDpAsync(api, cliente, comparendo, tipologia, ct)).EnsureSuccessStatusCode();
         if (sentido is null)
             return;
         using var respuesta = new MultipartFormDataContent

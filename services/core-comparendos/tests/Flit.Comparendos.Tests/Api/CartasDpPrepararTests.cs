@@ -249,7 +249,7 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         }
 
         (await ErrorAsync(ids, da, HttpStatusCode.UnprocessableEntity)).Should().Be("TIPOLOGIA_DE_A_UNO");
-        (await ErrorAsync(ids[..1], await HabilitarAsync(empresa, "DBN"), HttpStatusCode.UnprocessableEntity)).Should().Be("TIPOLOGIA_NO_DISPONIBLE");
+        (await ErrorAsync(ids[..1], await ConTesisRetiradaAsync(empresa, "DBN"), HttpStatusCode.UnprocessableEntity)).Should().Be("TIPOLOGIA_NO_DISPONIBLE");
         var (_, _, ajenos) = await ListaAsync("REGLASAJENA", 1);
         (await ErrorAsync(ajenos, da, HttpStatusCode.NotFound)).Should().Be("NO_ENCONTRADO");
         Codigos(await UnaAsync(cliente, ids[..1], await TipologiaAsync("AA")), "bloqueos").Should().Contain("TIPOLOGIA_NO_HABILITADA");
@@ -380,21 +380,6 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         public void Dispose() => _suscripciones.ForEach(s => s.Dispose());
     }
 
-    /// <summary>Todas las versiones quedan en borrador mientras corre <paramref name="algo"/>.</summary>
-    private async Task SinTextoAprobadoAsync(Func<Task> algo)
-    {
-        Task PonerAsync(EstadoTextoDp de, EstadoTextoDp a) => Api.EnDbAsync(db => db.TextosDpVersion.Where(v => v.TenantId == null && v.Estado == de).ExecuteUpdateAsync(u => u.SetProperty(v => v.Estado, a), Ct));
-        await PonerAsync(EstadoTextoDp.Aprobada, EstadoTextoDp.Borrador);
-        try
-        {
-            await algo();
-        }
-        finally
-        {
-            await PonerAsync(EstadoTextoDp.Borrador, EstadoTextoDp.Aprobada);
-        }
-    }
-
     private Task<Guid> TipologiaAsync(string codigo) => Api.EnDbAsync(db => db.Tipologias.Where(t => t.Codigo == codigo).Select(t => t.Id).SingleAsync(Ct));
 
     private async Task<Guid> HabilitarAsync(Guid empresa, string codigo)
@@ -403,6 +388,15 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         (await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/tipologias/{id}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
         return id;
     }
+
+    /// <summary>Una empresa que tenía habilitada una tesis que ya no se ofrece.</summary>
+    private Task<Guid> ConTesisRetiradaAsync(Guid empresa, string codigo) => Api.EnDbAsync(async db =>
+    {
+        var id = await db.Tipologias.Where(t => t.Codigo == codigo).Select(t => t.Id).SingleAsync(Ct);
+        db.TipologiasEmpresa.Add(new TipologiaEmpresa { TenantId = empresa, TipologiaId = id, Habilitada = true, CreadoEn = Api.Reloj.Ahora });
+        await db.SaveChangesAsync(Ct);
+        return id;
+    });
 
     private async Task SubirAsync(HttpClient cliente, Guid empresa, string tipo)
     {

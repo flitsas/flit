@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Correo;
@@ -10,64 +9,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
-/// <summary>Enviar, reintentar y marcar el rebote del correo al organismo.</summary>
+/// <summary>Reintentar los de antes de las cartas y marcar el rebote del correo al organismo.</summary>
 public sealed partial class ServicioDp
 {
-    /// <summary>
-    /// Envía el DP (RN-142): radicado, PDF definitivo con la versión vigente, correo al OT con los anexos y el DP en
-    /// ENVIANDO; pasa a ENVIADO cuando la plataforma acepta el correo (<see cref="ReaccionDp"/>). Sin representante
-    /// cuando se exige: no se envía, queda en el timeline y se alerta a la empresa (RN-137).
-    /// </summary>
-    public async Task<DerechoPeticion> EnviarAsync(Comparendo c, Guid tipologiaId, Actor actor, Guid? loteId, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(c);
-        ArgumentNullException.ThrowIfNull(actor);
-        var p = await PrepararAsync(c, tipologiaId, loteId is not null, reintento: false, ct).ConfigureAwait(false);
-        if (p.Bloqueos.Count > 0)
-        {
-            if (p.Bloqueos.Any(b => b.Codigo == "SIN_REPRESENTANTE_LEGAL"))
-                await BloqueoSinRepresentanteAsync([c], actor, ct).ConfigureAwait(false);
-            throw new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
-        }
-
-        var radicado = await AsignarRadicadoAsync(p.Tipologia, ct).ConfigureAwait(false);
-        var (pdf, versionId, _) = await DocumentoAsync(c, p, radicado, vistaPrevia: false, ct).ConfigureAwait(false);
-        var documentoId = await archivos.GuardarAsync(c.TenantId, "derecho_peticion", $"{radicado}.pdf", "application/pdf", pdf, ct, actor.UsuarioId).ConfigureAwait(false);
-        var dp = new DerechoPeticion
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = c.TenantId,
-            ComparendoId = c.Id,
-            TipologiaId = p.Tipologia.Id,
-            PlantillaVersionId = versionId,
-            Radicado = radicado,
-            OrganismoTransitoId = p.Organismo!.Id,
-            CorreosDestino = [.. p.Organismo.CorreosRadicacion],
-            RepresentanteLegalId = p.Representante?.Id,
-            PeticionarioSnapshot = JsonSerializer.Serialize(new
-            {
-                peticionario = c.NombreInfractor,
-                documento = c.NumeroDocumentoInfractor,
-                representante = p.Representante?.Nombres,
-                cargo = p.Representante?.Cargo,
-            }, Json),
-            EstadoLegalAlRadicar = p.EstadoLegal.ToString(),
-            ValorAlRadicar = c.ValorTotal,
-            DocumentoArchivoId = documentoId,
-            LoteId = loteId,
-            EnviadoPor = actor.UsuarioId ?? Guid.Empty,
-            EnvioAutomatico = actor.Tipo == ActorTipo.Scheduler,
-            CreadoEn = reloj.Ahora,
-            CreadoPor = actor.UsuarioId,
-        };
-        db.DerechosPeticion.Add(dp);
-        dp.ComunicacionIds = await CorreoAlOtAsync(c, dp, p, pdf, actor, ct).ConfigureAwait(false);
-        dp.ComunicacionId = dp.ComunicacionIds[0];
-        c.TieneDp = true;
-        c.Gestionado = true;
-        return dp;
-    }
-
     /// <summary>
     /// Ronda 7 de s7 (autorizado por la coordinadora): el buzón recibió un REBOTE del correo de este DP (el organismo no lo
     /// recibió). Solo si el DP está Enviado y sin respuesta (ni automática ni de una persona): pasa a envío fallido con el
@@ -121,22 +65,31 @@ public sealed partial class ServicioDp
         }
     }
 
-    /// <summary>Reintenta un DP con envío fallido: mismo radicado y PDF; vuelve a validar los bloqueos salvo «ya tiene DP» (S-30).</summary>
+    /// <summary>
+    /// Reintenta uno de antes de las cartas: mismo radicado y PDF, a los correos que tenga puestos; vuelve a validar los bloqueos salvo
+    /// «ya tiene DP» (S-30). Con la transacción y el candado de quien llama. No guarda.
+    /// </summary>
     public async Task ReintentarAsync(Comparendo c, DerechoPeticion dp, Actor actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dp);
         if (dp.Estado != EstadoDp.EnvioFallido)
             throw ReglaException.Conflicto("DP_NO_REINTENTABLE", "Solo se reintenta un derecho de petición cuyo envío falló.");
-        // Este camino es el del envío de a uno: una carta con argumentos se reintenta entera, desde la carta.
         if (dp.TipologiaId is not { } tipologiaId || dp.DocumentoArchivoId is not { } documentoId)
-            throw ReglaException.Conflicto("DP_NO_REINTENTABLE", "Este derecho de petición va en una carta: reinténtalo desde la carta.");
-        var p = await PrepararAsync(c, tipologiaId, masivo: false, reintento: true, ct).ConfigureAwait(false);
+            throw ReglaException.Conflicto("DP_NO_REINTENTABLE", "Este derecho de petición es anterior y no guarda los datos para volver a enviarlo.");
+        // DP 2.0: los que ya existían tienen su carta; las dos filas cambian juntas.
+        var carta = dp.CartaId is { } cartaId ? await estadosCarta.AbrirAsync(dp.TenantId, cartaId, ct).ConfigureAwait(false) : null;
+        if (carta is null)
+        {
+            var anteriores = dp.ComunicacionIds;
+            await Cartas.EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == dp.TenantId && anteriores.Contains(m.Id)), ct).ConfigureAwait(false);
+        }
+
+        var p = await PrepararAsync(c, tipologiaId, reintento: true, ct).ConfigureAwait(false);
         if (p.Bloqueos.Count > 0)
             throw new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
         var pdf = (await archivos.LeerAsync(documentoId, ct).ConfigureAwait(false))?.Contenido ?? throw ReglaException.NoEncontrado("El documento del DP");
-        var correos = await CorreoAlOtAsync(c, dp, p, pdf, actor, ct).ConfigureAwait(false);
-        // DP 2.0: los que ya existían tienen su carta; las dos filas cambian juntas.
-        if (dp.CartaId is { } cartaId && await estadosCarta.AbrirAsync(dp.TenantId, cartaId, ct).ConfigureAwait(false) is { } carta)
+        var correos = await CorreoAlOtAsync(c, dp, carta?.Carta.CorreosCopia ?? [], p, pdf, actor, ct).ConfigureAwait(false);
+        if (carta is not null)
         {
             Cartas.EstadosCarta.Enviando(carta, correos);
             return;
@@ -147,7 +100,7 @@ public sealed partial class ServicioDp
         dp.ComunicacionId = correos[0];
     }
 
-    private async Task<List<Guid>> CorreoAlOtAsync(Comparendo c, DerechoPeticion dp, PreparacionDp p, byte[] pdf, Actor actor, CancellationToken ct)
+    private async Task<List<Guid>> CorreoAlOtAsync(Comparendo c, DerechoPeticion dp, IReadOnlyList<string> copias, PreparacionDp p, byte[] pdf, Actor actor, CancellationToken ct)
     {
         var cuerpo = await CuerpoAlOtAsync(c, p, dp.Radicado, ct).ConfigureAwait(false);
         var adjuntos = new List<AdjuntoCorreo> { new($"{dp.Radicado}.pdf", "application/pdf", pdf, dp.DocumentoArchivoId) };
@@ -166,7 +119,7 @@ public sealed partial class ServicioDp
             Plantilla = "comparendos.dp_ot",
             PlantillaVersionId = cuerpo.VersionId,
             Para = dp.CorreosDestino.Select(x => new Destinatario(x, p.Organismo?.Nombre)).ToList(),
-            Cc = EmpresasEndpoints.CopiasPara(p.Config.Cc, TipoComunicacion.DpOt),
+            Cc = [.. copias, .. EmpresasEndpoints.CopiasPara(p.Config.Cc, TipoComunicacion.DpOt)],
             Bcc = EmpresasEndpoints.CopiasPara(p.Config.Bcc, TipoComunicacion.DpOt),
             Asunto = cuerpo.Asunto!,
             Html = cuerpo.Html,
@@ -206,7 +159,7 @@ public sealed partial class ServicioDp
         }
 
         var valores = await contexto.DeAsync(c, null, ct).ConfigureAwait(false);
-        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoAlertaSinRl, null, valores, ct).ConfigureAwait(false);
+        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoAlertaSinRl, null, valores, ct, (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
         await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = c.TenantId,

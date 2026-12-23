@@ -83,13 +83,13 @@ public sealed class PropietarioEnPlantillasTests(ApiConFuente api) : IClassFixtu
         await TitularAsync(null);
         await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.NombreInfractor, (string?)null), Ct));
 
-        var sin = await cliente.PostAsJsonAsync($"{Raiz}/comparendos/{id}/dp", new { tipologiaId = da }, Ct);
+        var sin = await EnviarDpAsync(api, cliente, id, da, Ct);
         sin.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await sin.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString().Should().Be("SIN_NOMBRE_PROPIETARIO");
         (await api.EnDbAsync(db => db.DerechosPeticion.AnyAsync(d => d.ComparendoId == id, Ct))).Should().BeFalse("no queda nada a medias");
 
         await TitularAsync("Titular Vigilado S.A.S.");
-        var con = await cliente.PostAsJsonAsync($"{Raiz}/comparendos/{id}/dp", new { tipologiaId = da }, Ct);
-        con.StatusCode.Should().Be(HttpStatusCode.OK, await con.Content.ReadAsStringAsync(Ct));
+        var con = await EnviarDpAsync(api, cliente, id, da, Ct);
+        con.StatusCode.Should().Be(HttpStatusCode.Accepted, await con.Content.ReadAsStringAsync(Ct));
     }
 }

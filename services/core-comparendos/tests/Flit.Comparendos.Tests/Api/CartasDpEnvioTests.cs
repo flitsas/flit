@@ -467,6 +467,25 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         (await LeerAsync(sana)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
     }
 
+    [Fact]
+    public async Task SiElAlmacenSeDemoraDemasiado_LaCartaQuedaFallida_YSePuedeReintentar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (_, cliente, ids) = await ListaAsync("DEMORA", 1);
+        var (id, radicado) = await CrearAsync(cliente, ids);
+        // Así avisa HttpClient que se venció su plazo: parece una cancelación, pero nadie canceló.
+        Api.AlArmar[radicado] = () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing.");
+
+        await ProcesarAsync();
+
+        var carta = (await LeerAsync(id)).Carta;
+        carta.Should().BeEquivalentTo(new { Estado = EstadoCartaDp.EnvioFallido, MotivoFallo = "No se pudo preparar el documento" });
+        Api.AlArmar.TryRemove(radicado, out _);
+        (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        await ProcesarAsync();
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
     // ── Reintentar ──
 
     [Fact]
@@ -544,6 +563,125 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         carta.MotivoFallo.Should().BeNull();
         carta.FechaLimiteRespuestaOt.Should().Be(new DateOnly(2026, 11, 3));
         dps.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Estado = EstadoDp.Enviado, carta.FechaRadicacion, carta.FechaLimiteRespuestaOt });
+    }
+
+    /// <summary>Tres clics seguidos en el detalle del comparendo. El que no tiene carta es de los que creó la versión anterior mientras se desplegaba esta.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reintentar_DesdeElComparendo_VariasVecesALaVez_LoMandaUnaSola(bool conCarta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync(conCarta ? "CLICSC" : "CLICSD", 1, viejos: true);
+        var id = await AnteriorFallidaAsync(empresa, cliente, ids[0]);
+        if (!conCarta)
+        {
+            await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.CartaId, (Guid?)null), Ct));
+            await Api.EnDbAsync(db => db.CartasDp.Where(c => c.Id == id).ExecuteDeleteAsync(Ct));
+        }
+
+        var r = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => cliente.PostAsync($"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)));
+
+        r.Select(x => x.StatusCode).Order().Should().Equal(HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.Conflict);
+        (await Api.EnDbAsync(db => db.Comunicaciones.CountAsync(m => m.ComparendoId == ids[0] && m.Tipo == TipoComunicacion.DpOt, Ct))).Should().Be(1);
+        (await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).Select(d => d.Estado).SingleAsync(Ct))).Should().Be(EstadoDp.Enviado);
+    }
+
+    [Theory]
+    [InlineData("nueva")]
+    [InlineData("anterior")]
+    [InlineData("sin carta")]
+    public async Task Reintentar_ConUnCorreoDeVueltaEnLaCola_Espera_ParaQueNoSalganLosDos(string cual)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync($"ENCOLA{cual[..1].ToUpperInvariant()}{cual.Length}", 1, viejos: cual != "nueva");
+        Guid id;
+        Api.Fallan[Buzon] = "ERROR";
+        if (cual == "nueva")
+        {
+            (id, _) = await CrearAsync(cliente, ids);
+            await ProcesarAsync();
+        }
+        else
+        {
+            id = await AnteriorFallidaAsync(empresa, cliente, ids[0]);
+            (await cliente.PostAsync($"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        }
+
+        Api.Fallan.Clear();
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        if (cual == "sin carta")
+        {
+            await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.CartaId, (Guid?)null), Ct));
+            await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(m => m.CartaId, (Guid?)null), Ct));
+            await Api.EnDbAsync(db => db.CartasDp.Where(c => c.Id == id).ExecuteDeleteAsync(Ct));
+        }
+
+        // Alguien lo reintentó en el Centro de Mensajes y todavía no sale.
+        Task<int> PonerAsync(EstadoComunicacion estado) => Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.ComparendoId == ids[0] && m.Tipo == TipoComunicacion.DpOt)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, estado).SetProperty(m => m.ProximoIntentoEn, Api.Reloj.Ahora.AddMinutes(5)), Ct));
+        (await PonerAsync(EstadoComunicacion.Pendiente)).Should().Be(1);
+        var ruta = cual == "nueva" ? $"{Raiz}/cartas-dp/{id}/reintentar" : $"{Raiz}/comparendos/{ids[0]}/dp/reintentar";
+
+        var r = await cliente.PostAsync(ruta, null, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CodigoAsync(r)).Should().Be("CORREO_EN_COLA");
+        (await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id || d.CartaId == id).Select(d => d.Estado).SingleAsync(Ct))).Should().Be(EstadoDp.EnvioFallido);
+
+        // Si ese correo también falla, ya se puede.
+        await PonerAsync(EstadoComunicacion.Fallido);
+        (await cliente.PostAsync(ruta, null, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reintentar_UnaAnterior_SaleALosCorreosDeHoy(bool desdeLaCarta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync(desdeLaCarta ? "HOYC" : "HOYD", 1, viejos: true);
+        var id = await AnteriorFallidaAsync(empresa, cliente, ids[0]);
+        var pdf = (await LeerAsync(id)).Carta.DocumentoArchivoId;
+        await CanalAsync(CanalRadicacionDp.Correo, ("nuevo@movilidad.test", "Peticiones"), (Copia, "CobroCoactivo"));
+
+        (await cliente.PostAsync(desdeLaCarta ? $"{Raiz}/cartas-dp/{id}/reintentar" : $"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharPendientesAsync(Ct);
+
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        carta.CorreosDestino.Should().Equal("nuevo@movilidad.test");
+        carta.CorreosCopia.Should().Equal(Copia);
+        carta.DocumentoArchivoId.Should().Be(pdf, "su PDF no se puede rehacer: sale el mismo");
+        dps.Should().ContainSingle().Which.CorreosDestino.Should().Equal("nuevo@movilidad.test");
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).Select(m => m.Destinatarios).ToListAsync(Ct))).SelectMany(ServicioCorreo.Para).Should().BeEquivalentTo(["nuevo@movilidad.test", Copia]);
+    }
+
+    /// <summary>§6.17: un envío masivo de antes de las cartas sigue contando bien cuando uno de los suyos se reintenta.</summary>
+    [Fact]
+    public async Task UnLoteDeAntes_SigueLoQuePasaConSuCarta()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync("LOTE", 1, viejos: true);
+        var id = await AnteriorFallidaAsync(empresa, cliente, ids[0]);
+        var lote = Guid.CreateVersion7();
+        await Api.EnDbAsync(async db =>
+        {
+            var dp = await db.DerechosPeticion.SingleAsync(d => d.Id == id, Ct);
+            dp.LoteId = lote;
+            db.LotesDp.Add(new LoteDp { Id = lote, TenantId = empresa, TipologiaId = dp.TipologiaId!.Value, OrganismoTransitoId = dp.OrganismoTransitoId, Estado = EstadoLoteDp.Completado, Total = 1, Enviados = 1, CreadoPor = Guid.NewGuid(), CreadoEn = Api.Reloj.Ahora });
+            db.LoteDpItems.Add(new LoteDpItem { Id = Guid.CreateVersion7(), LoteId = lote, ComparendoId = ids[0], DerechoPeticionId = id, Estado = EstadoItemLote.Enviado });
+            return await db.SaveChangesAsync(Ct);
+        });
+        Task<LoteDp> LoteAsync() => Api.EnDbAsync(db => db.LotesDp.AsNoTracking().SingleAsync(l => l.Id == lote, Ct));
+
+        Api.Fallan[Buzon] = "ERROR";
+        (await cliente.PostAsync($"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await LoteAsync()).Should().BeEquivalentTo(new { Estado = EstadoLoteDp.CompletadoConErrores, Enviados = 0, Fallidos = 1 });
+
+        Api.Fallan.Clear();
+        (await cliente.PostAsync($"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await LoteAsync()).Should().BeEquivalentTo(new { Estado = EstadoLoteDp.Completado, Enviados = 1, Fallidos = 0 });
     }
 
     // ── Quién puede y qué no entra ──

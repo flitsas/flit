@@ -115,9 +115,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         {
             if (x.Carta.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
                 throw ReglaException.Conflicto("CARTA_NO_DESCARTABLE", "Solo se descarta una carta que no llegó al organismo: con el envío fallido o por radicar.");
-            // Falló con el organismo, pero puede quedar una copia en cola, o uno que alguien acaba de reintentar en el Centro de Mensajes.
-            if (await db.Comunicaciones.AnyAsync(m => m.TenantId == tenantId && m.CartaId == cartaId && m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
-                throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta carta por salir. Espera unos minutos y vuelve a intentarlo.");
+            await EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaId == cartaId), ct).ConfigureAwait(false);
             var recibidos = await ExigirSinCorreoDelOrganismoAsync(x, ct).ConfigureAwait(false);
 
             // Los avisos del servidor de correo (rebotes y acuses) se quedan con la carta: sus derechos de petición se borran.

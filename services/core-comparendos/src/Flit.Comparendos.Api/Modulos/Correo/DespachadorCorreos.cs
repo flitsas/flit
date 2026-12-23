@@ -41,7 +41,8 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
                 {
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // Si vence el plazo del almacén también llega como cancelación, y dejarla salir detiene la API entera.
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 LogFallo(logger, ex);
             }
