@@ -67,7 +67,10 @@ export function DialogoAprobar({ titulo, descripcion, aviso, accion, accionOcupa
       }
     >
       <div className="flex min-w-0 flex-col gap-4">
-        <InlineAlert tone="info" compact>{aviso}</InlineAlert>
+        {/* Se empieza por leer qué cambia: sin esto el foco va a la nota y el diálogo abre desplazado hasta ella. */}
+        <div data-autofocus tabIndex={-1} className="outline-none">
+          <InlineAlert tone="info" compact>{aviso}</InlineAlert>
+        </div>
         {children}
         {pideNota && (
           <label className={ETIQUETA_CLS}>

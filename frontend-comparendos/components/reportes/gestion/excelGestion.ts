@@ -60,8 +60,9 @@ export function hojasGestion(r: RespuestaGestion, ventana: string): XlsxSheet[] 
         { header: "Favorables", width: 12 },
         { header: "Con respuesta", width: 14 },
         { header: "Días hasta la respuesta", width: 22 },
+        { header: "Cartas", width: 12 },
       ],
-      rows: o.dpPorOrganismo.map((d) => [d.nombre, d.enviados, d.favorables, d.respondidos, d.diasPromedio]),
+      rows: o.dpPorOrganismo.map((d) => [d.nombre, d.enviados, d.favorables, d.respondidos, d.diasPromedio, d.cartas ?? null]),
       notes: ["Agrupado por el organismo del comparendo."],
     },
     {

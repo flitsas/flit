@@ -8,8 +8,8 @@ import { Icono } from "@flit/ui/Icono";
 import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import { AvisoDesactualizado } from "@/components/cartas/AvisoDesactualizado";
 import { ComparendosCarta } from "@/components/cartas/ComparendosCarta";
-import { DescartarEnvio } from "@/components/cartas/DescartarEnvio";
-import { CorreosCarta, InsistenciasCarta } from "@/components/cartas/EnviosCarta";
+import { AnularRadicacion, DescartarEnvio } from "@/components/cartas/PedirMotivo";
+import { ANULAR_CLS, CorreosCarta, InsistenciasCarta } from "@/components/cartas/EnviosCarta";
 import { InsistirCarta } from "@/components/cartas/InsistirCarta";
 import { RadicarEnvio } from "@/components/cartas/RadicarEnvio";
 import { accionReintento, ReintentarEnvio } from "@/components/cartas/ReintentarEnvio";
@@ -82,7 +82,7 @@ function Archivo({ id, nombre, children }: { id: string; nombre: string; childre
   );
 }
 
-function datosDe(d: CartaDetalle, conEmpresa: boolean): ItemDefinicion[] {
+function datosDe(d: CartaDetalle, conEmpresa: boolean, onAnular: (() => void) | null): ItemDefinicion[] {
   const { carta } = d;
   const porCorreo = carta.canal === "Correo";
   const correos = (lista: string[]) => (lista.length > 0 ? <span className="wrap-anywhere">{lista.join(", ")}</span> : null);
@@ -93,7 +93,20 @@ function datosDe(d: CartaDetalle, conEmpresa: boolean): ItemDefinicion[] {
     ...(porCorreo ? [{ termino: "Se envía a", valor: correos(d.correosDestino) }] : []),
     ...(d.correosCopia.length > 0 ? [{ termino: "Con copia a", valor: correos(d.correosCopia) }] : []),
     { termino: "Firma", valor: d.representante },
-    { termino: porCorreo ? "Enviada el" : "Radicada el", valor: carta.fechaRadicacion && formatoFecha(carta.fechaRadicacion), vacio: "Todavía no" },
+    {
+      termino: porCorreo ? "Enviada el" : "Radicada el",
+      valor: carta.fechaRadicacion && (
+        <span className="flex flex-col items-start">
+          {formatoFecha(carta.fechaRadicacion)}
+          {onAnular && (
+            <button type="button" className={ANULAR_CLS} onClick={onAnular}>
+              Anular la radicación
+            </button>
+          )}
+        </span>
+      ),
+      vacio: "Todavía no",
+    },
     { termino: "Radicado del organismo", valor: d.radicadoOrganismo },
     ...(d.soporteRadicacionId ? [{ termino: "Soporte de radicación", valor: <Archivo id={d.soporteRadicacionId} nombre={`soporte-${carta.radicado}.pdf`}>Descargar el soporte</Archivo> }] : []),
     ...(d.tipologia ? [{ termino: "Escrito", valor: d.tipologia }] : []),
@@ -122,9 +135,10 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   const [reintentando, setReintentando] = useState(false);
   const [radicando, setRadicando] = useState(false);
   const [descartando, setDescartando] = useState(false);
+  const [anulando, setAnulando] = useState(false);
   const [insistiendo, setInsistiendo] = useState(false);
   // Lo que se hace con una insistencia que no llegó: se guarda cuál, porque la ficha se refresca con el diálogo abierto.
-  const [deInsistencia, setDeInsistencia] = useState<{ que: "reintentar" | "radicar" | "ver" | "descartar"; i: Insistencia } | null>(null);
+  const [deInsistencia, setDeInsistencia] = useState<{ que: "reintentar" | "radicar" | "ver" | "descartar" | "anular"; i: Insistencia } | null>(null);
   // No se dejó descartar: puede haber llegado un correo después de abrir la ficha, y hay que mostrarlo.
   const [rechazos, setRechazos] = useState(0);
   // true = formulario en blanco; un correo = con el PDF que llegó al buzón.
@@ -329,11 +343,11 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       )}
       {d.insistencias.length > 0 && (
         <Seccion titulo="Insistencias">
-          <InsistenciasCarta cartaId={id} insistencias={d.insistencias} />
+          <InsistenciasCarta cartaId={id} insistencias={d.insistencias} onAnularRadicacion={puede(P.dpEnviar) ? (i) => setDeInsistencia({ que: "anular", i }) : undefined} />
         </Seccion>
       )}
       <Seccion titulo="Datos de la carta">
-        <ListaDefinicion columnas={2} className="xl:grid-cols-3" items={datosDe(d, superAdmin)} />
+        <ListaDefinicion columnas={2} className="xl:grid-cols-3" items={datosDe(d, superAdmin, d.puedeAnularRadicacion && puede(P.dpEnviar) ? () => setAnulando(true) : null)} />
       </Seccion>
       {d.correos.length > 0 && (
         <Seccion titulo="Correos enviados al organismo">
@@ -371,6 +385,21 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
           descartar={(motivo) => cartasDp.descartarInsistencia(id, deInsistencia.i.id, motivo)}
           onHecho={recargar}
           onCerrar={() => setDeInsistencia(null)}
+        />
+      )}
+      {deInsistencia?.que === "anular" && (
+        <AnularRadicacion radicado={deInsistencia.i.radicado} anular={(motivo) => cartasDp.anularRadicacionInsistencia(id, deInsistencia.i.id, motivo)} onHecho={recargar} onCerrar={() => setDeInsistencia(null)} />
+      )}
+      {anulando && (
+        <AnularRadicacion
+          radicado={carta.radicado}
+          anular={(motivo) => cartasDp.anularRadicacion(id, motivo)}
+          onHecho={(anulada) => {
+            // Puede haberlo impedido un correo del organismo que llegó después de abrir la ficha.
+            if (!anulada) setRechazos((n) => n + 1);
+            recargar();
+          }}
+          onCerrar={() => setAnulando(false)}
         />
       )}
       {deInsistencia?.que === "radicar" && (

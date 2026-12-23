@@ -26,7 +26,7 @@ export function VisorPdf({ clave, cargar, titulo = "Vista previa del documento",
     <>
       <iframe title={titulo} src={url} className={className} />
       {/* En iPhone el PDF incrustado solo muestra la primera página. */}
-      <a href={url} target="_blank" rel="noreferrer" className="self-start text-sm font-semibold text-flit-brand-ink underline">
+      <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center self-start text-sm font-semibold text-flit-brand-ink underline max-sm:min-h-11">
         Abrir el PDF en otra pestaña
       </a>
     </>

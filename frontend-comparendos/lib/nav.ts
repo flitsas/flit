@@ -106,7 +106,7 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
     ...(caps.derechosPeticion
       ? [
           { key: "cartas", label: "Cartas a organismos", href: "/cartas", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.bandejaVer },
-          { key: "dp-lotes", label: "Envíos masivos de DP", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo },
+          { key: "dp-lotes", label: "Envíos masivos anteriores", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo },
         ]
       : []),
     { key: "pagos", label: "Carga de pagos", href: "/pagos", section: "operacion", icon: iconoComo("pago"), permission: P.pagosCargarMasivo },

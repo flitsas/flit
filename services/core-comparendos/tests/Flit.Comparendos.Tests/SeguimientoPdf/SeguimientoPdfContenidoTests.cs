@@ -149,6 +149,7 @@ public sealed class SeguimientoPdfContenidoTests
         EtiquetasSeguimiento.Canal.Should().BeEquivalentTo(Bloque(texto, "CANAL", "texto"));
         EtiquetasSeguimiento.EstadoSolicitud.Should().BeEquivalentTo(Bloque(texto, "ESTADO_SOLICITUD", "texto"));
         EtiquetasSeguimiento.EstadoProceso.Should().BeEquivalentTo(Bloque(texto, "ESTADO_PROCESO", "texto"));
+        Bloque(texto, "TIPO_COMUNICACION").Keys.Should().BeEquivalentTo(Enum.GetNames<TipoComunicacion>(), "sin etiqueta, el Centro de Mensajes muestra el nombre interno");
     }
 
     /// <summary>Lee <c>export const NOMBRE… = { Clave: "texto", … }</c> o <c>{ Clave: { texto: "…" } }</c> del etiquetas.ts.</summary>

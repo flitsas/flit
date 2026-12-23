@@ -134,6 +134,20 @@ describe("Productividad", () => {
     expect(await screen.findByText("Pagos registrados · Ana Gestora")).toBeInTheDocument();
   });
 
+  it("al lado de los DP enviados dice en cuántas cartas salieron", async () => {
+    const normal = apiFetch.getMockImplementation()!;
+    const fila = { gestionados: 9, contraventoresAsignados: 0, pagos: 0, avisosManuales: 0, ocrRegistrados: 0, respuestasOt: 0 };
+    apiFetch.mockImplementation((r: string) =>
+      r === "/reportes/productividad"
+        ? Promise.resolve({ filas: [{ ...fila, usuarioId: "u1", usuario: "Ana Gestora", dpEnviados: 9, cartasEnviadas: 2 }, { ...fila, usuarioId: "u2", usuario: "Luis Gestor", dpEnviados: 1, cartasEnviadas: 1 }] })
+        : normal(r),
+    );
+    await act(async () => render(<ToastProvider><Productividad /></ToastProvider>));
+    expect(await screen.findByText("en 2 cartas")).toBeInTheDocument();
+    expect(screen.queryByText("en 1 carta")).toBeNull();
+    expect(screen.getByRole("group", { name: "Totales del periodo" })).toHaveTextContent("en 3 cartas · 0 respuestas del organismo registradas");
+  });
+
   it("ver un comparendo de la cifra vuelve con el periodo y la cifra abierta", async () => {
     qs = "desde=2026-10-01&hasta=2026-10-31&usuario=u1&metrica=pagos";
     await act(async () => render(<ToastProvider><Productividad /></ToastProvider>));

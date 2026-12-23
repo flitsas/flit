@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, ListaDefinicion, Modal } from "@flit/ui";
 import { Estado } from "@/components/detalle/EstadoTexto";
@@ -164,6 +165,7 @@ export function CorreosOrganismo({
   origen,
   puedeRegistrar,
   puedeDesasociar,
+  hrefCarta,
   soloSiHay = false,
   onConfirmar,
   onConfirmable,
@@ -173,6 +175,8 @@ export function CorreosOrganismo({
   /** Hay permiso y el DP admite registrar la respuesta (sin respuesta o con una automática). */
   puedeRegistrar: boolean;
   puedeDesasociar: boolean;
+  /** El correo es de una carta con varios comparendos: quitarlo los cambia a todos, así que se hace en su ficha. */
+  hrefCarta?: string;
   /** Sin correos no se muestra nada: antes de llegar al organismo no se espera ninguno. */
   soloSiHay?: boolean;
   onConfirmar: (correo: CorreoOrganismo) => void;
@@ -214,7 +218,12 @@ export function CorreosOrganismo({
               <Icono nombre="log-mensajes" className="h-3.5 w-3.5" />
               Ver correo
             </button>
-            {puedeDesasociar && (
+            {puedeDesasociar && hrefCarta && (
+              <Link href={hrefCarta} className={controlCls(false)}>
+                Quitarlo desde la carta
+              </Link>
+            )}
+            {puedeDesasociar && !hrefCarta && (
               <button type="button" className={controlCls(false)} onClick={() => setQuitando(c)}>
                 No es {DE_ESTE[origen.tipo]}
               </button>

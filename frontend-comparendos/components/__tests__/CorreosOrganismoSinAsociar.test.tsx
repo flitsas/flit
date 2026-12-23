@@ -12,7 +12,7 @@ vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: { usuario: { esSuperAdmin: esSuperAdmin.valor }, permisos: [], empresa: null }, cargando: false, error: null }),
 }));
 
-const candidato = (n: number) => ({ derechoPeticionId: `dp${n}`, comparendoId: `c${n}`, empresa: `Empresa ${n}`, radicadoDp: `DA-${n}`, placa: `ABC12${n}`, numeroComparendo: `0500100000000${n}` });
+const candidato = (n: number) => ({ derechoPeticionId: `dp${n}`, comparendoId: `c${n}`, empresa: `Empresa ${n}`, radicadoDp: `DA-${n}`, placa: `ABC12${n}`, numeroComparendo: `0500100000000${n}`, comparendos: n === 2 ? 12 : 1 });
 const lista: CorreoSinAsociar[] = [
   { id: "m1", remitente: "Alcaldía", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", motivo: null, candidatos: [candidato(1), candidato(2)], adjuntos: [{ archivoId: "a1", nombre: "resp.pdf" }], cuerpo: "Señores FLIT:\nAdjuntamos la respuesta.", remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
   { id: "m2", remitente: "Secretaría", asunto: "", recibidoEn: "2026-12-07T21:02:00Z", clasificacion: "Otro", motivo: "Sin pistas", candidatos: [], adjuntos: [], cuerpo: null, remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
@@ -52,6 +52,9 @@ describe("Correos del organismo sin asociar", () => {
     const dialogo = await screen.findByRole("dialog");
     const asignar = within(dialogo).getByRole("button", { name: "Asignar" });
     expect(asignar).toBeDisabled();
+    // El segundo es una carta de 12: se asigna la carta entera, no solo el comparendo que se nombra.
+    expect(within(dialogo).getByRole("radio", { name: /DA-1/ }).closest("label")).toHaveTextContent(/05001000000001$/);
+    expect(within(dialogo).getByRole("radio", { name: /DA-2/ }).closest("label")).toHaveTextContent("05001000000002 y 11 más en la misma carta");
     fireEvent.click(within(dialogo).getByRole("radio", { name: /DA-2/ }));
     fireEvent.click(asignar);
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2", aprenderDominio: false } }));
