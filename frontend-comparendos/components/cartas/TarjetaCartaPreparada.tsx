@@ -5,7 +5,7 @@ import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui";
 import { ListaBloqueos } from "@/components/cartas/ListaBloqueos";
 import { Datos } from "@/components/ui/Acordeon";
-import { argumentosDe, textoComparendos } from "@/lib/armarCarta";
+import { argumentosDe, sinValorDe, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CartaPreparada } from "@/lib/cartasDp";
 import type { Bloqueo } from "@/lib/dp";
 import { MEDIO_RADICACION } from "@/lib/etiquetas";
@@ -64,7 +64,7 @@ export function TarjetaCartaPreparada({ carta, elegible, incluida, onIncluir, bl
           </div>
           <p className="shrink-0 text-sm font-semibold tabular-nums sm:text-right">
             {textoComparendos(carta.total)}
-            <span className="font-normal text-muted-foreground"> · {formatoPesos(carta.valorTotal)}</span>
+            <span className="font-normal text-muted-foreground"> · {textoValor({ valor: carta.valorTotal, sinValor: sinValorDe(carta), total: carta.total })}</span>
           </p>
         </div>
       </div>
