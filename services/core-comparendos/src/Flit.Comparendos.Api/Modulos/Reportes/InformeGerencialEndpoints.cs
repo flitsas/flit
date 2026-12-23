@@ -1,4 +1,5 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
 
@@ -18,14 +19,14 @@ public static partial class InformeGerencialEndpoints
         g.MapGet("/informe-gerencial.pdf", Pdf).RequirePermiso(Permisos.ReportesVer).DescargaSegura();
 
     private static async Task<IResult> Pdf(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
-        ComparendosDb db, ServicioReportes reportes, Bandeja.ConsultaBandeja bandeja, Reloj reloj, ILoggerFactory loggers, CancellationToken ct)
+        ComparendosDb db, ServicioReportes reportes, Bandeja.ConsultaBandeja bandeja, IMarcaEmpresa marca, Reloj reloj, ILoggerFactory loggers, CancellationToken ct)
     {
         if (usuario.EsSuperAdmin && empresa is null)
             throw new ReglaException("EMPRESA_REQUERIDA", "Elige una empresa para generar el informe gerencial.", StatusCodes.Status400BadRequest);
         var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
         try
         {
-            var (pdf, archivo) = await new InformeGerencialServicio(db, reportes, bandeja, reloj).GenerarAsync(a, ct).ConfigureAwait(false);
+            var (pdf, archivo) = await new InformeGerencialServicio(db, reportes, bandeja, marca, reloj).GenerarAsync(a, ct).ConfigureAwait(false);
             return Results.File(pdf, "application/pdf", archivo);
         }
         catch (ReglaException)

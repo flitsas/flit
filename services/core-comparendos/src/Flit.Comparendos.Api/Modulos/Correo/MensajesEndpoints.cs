@@ -1,6 +1,7 @@
 using System.Text;
 using Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
@@ -153,7 +154,7 @@ public static class MensajesEndpoints
     /// que sale del sistema), los intentos en el orden de la pantalla (por número) y el número del comparendo buscado con el filtro de
     /// la empresa del mensaje. Sin el cuerpo ni datos técnicos (<see cref="MensajePdfMapper"/>).
     /// </summary>
-    private static Task<IResult> Pdf(Guid id, UsuarioActual usuario, ComparendosDb db, IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+    private static Task<IResult> Pdf(Guid id, UsuarioActual usuario, ComparendosDb db, IDocumentoPdfGenerador generador, IMarcaEmpresa marca, ILoggerFactory loggers, CancellationToken ct) =>
         DocumentoPdfRespuestas.EjecutarAsync(async () =>
         {
             var c = await VisibleAsync(db, usuario, id, ct).ConfigureAwait(false);
@@ -167,7 +168,8 @@ public static class MensajesEndpoints
             var numero = c.ComparendoId is { } cid && c.TenantId is { } tid
                 ? await db.Comparendos.AsNoTracking().Where(x => x.Id == cid && x.TenantId == tid).Select(x => x.Numero).FirstOrDefaultAsync(ct).ConfigureAwait(false)
                 : null;
-            return (MensajePdfMapper.Mapear(c, intentos, adjuntos, numero), MensajePdfMapper.NombreArchivo(id));
+            var membrete = c.TenantId is { } dueno ? (await marca.VigenteAsync(dueno, ct).ConfigureAwait(false)).Documento : null;
+            return (MensajePdfMapper.Mapear(c, intentos, adjuntos, numero) with { Membrete = membrete }, MensajePdfMapper.NombreArchivo(id));
         }, generador, DocumentoPdfMensajes.MensajeFallo, DocumentoPdfMensajes.MensajeFuera, loggers.CreateLogger("MensajePdf"), ct);
 
     /// <summary>Vuelve a poner en cola un correo FALLIDO (no un rebote: el destinatario no existe y hay que corregirlo).</summary>

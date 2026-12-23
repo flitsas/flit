@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Flit.Comparendos.Api.Modulos.Bandeja;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
@@ -13,12 +14,14 @@ namespace Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
 /// <see cref="ServicioReportes"/> que pinta la pantalla (regla «cifra = pantalla»). Las consultas van en serie porque comparten el
 /// DbContext. Lo usan la descarga (<c>GET /reportes/informe-gerencial.pdf</c>) y el cierre semanal y mensual.
 /// </summary>
-public sealed partial class InformeGerencialServicio(ComparendosDb db, ServicioReportes reportes, ConsultaBandeja bandeja, Reloj reloj)
+public sealed partial class InformeGerencialServicio(ComparendosDb db, ServicioReportes reportes, ConsultaBandeja bandeja, IMarcaEmpresa marca, Reloj reloj)
 {
     public async Task<(byte[] Pdf, string Archivo)> GenerarAsync(Alcance a, CancellationToken ct)
     {
         var datos = await LeerAsync(a, ct).ConfigureAwait(false);
-        var pdf = new InformeGerencialPdfGenerador().Generar(InformeGerencialConstructor.Construir(datos));
+        // LeerAsync ya exigió la empresa. En Renting viene vacío y el generador pone el suyo.
+        var membrete = (await marca.VigenteAsync(a.Tenant!.Value, ct).ConfigureAwait(false)).Documento;
+        var pdf = new InformeGerencialPdfGenerador().Generar(InformeGerencialConstructor.Construir(datos) with { Membrete = membrete });
         return (pdf, NombreArchivo(datos.Empresa, a.Desde, a.Hasta));
     }
 

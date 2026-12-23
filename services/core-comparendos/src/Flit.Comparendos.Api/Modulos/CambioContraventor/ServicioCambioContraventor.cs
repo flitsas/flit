@@ -4,6 +4,7 @@ using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -35,6 +36,7 @@ public sealed class ServicioCambioContraventor(
     CalendarioService calendario,
     Timeline timeline,
     Avisos.AdjuntosAviso adjuntos,
+    IMarcaEmpresa marca,
     Reloj reloj)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -80,7 +82,7 @@ public sealed class ServicioCambioContraventor(
         var firma = rl?.FirmaArchivoId is { } f ? (await archivos.LeerAsync(f, ct).ConfigureAwait(false))?.Contenido : null;
         var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: rl, FirmaPng: firma), ct).ConfigureAwait(false);
         var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.FormatoCambioContraventor, null, valores, ct).ConfigureAwait(false);
-        return ServicioPlantillas.Pdf(armado, marcaDeAgua, $"Formato de cambio de contraventor — {c.Numero}", ServicioPlantillas.MembreteDeDocumento(config.ConjuntoPlantillas));
+        return ServicioPlantillas.Pdf(armado, marcaDeAgua, $"Formato de cambio de contraventor — {c.Numero}", (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Documento);
     }
 
     /// <summary>La carta del aviso 4 al conductor tal como saldría, para revisarla antes de solicitar (§7.4).</summary>
@@ -89,7 +91,7 @@ public sealed class ServicioCambioContraventor(
         var config = await capacidades.DeAsync(c.TenantId, ct).ConfigureAwait(false);
         var valores = await contexto.DeAsync(c, null, ct).ConfigureAwait(false);
         return ServicioPlantillas.Pdf(await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CartaCambioContraventor, null, valores, ct).ConfigureAwait(false), marcaDeAgua, $"Carta al conductor — {c.Numero}",
-            ServicioPlantillas.MembreteDeDocumento(config.ConjuntoPlantillas));
+            (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Documento);
     }
 
     public async Task<CambioContraventorSolicitud> SolicitarAsync(Comparendo c, Actor actor, CancellationToken ct)
@@ -104,7 +106,7 @@ public sealed class ServicioCambioContraventor(
         var firma = rl?.FirmaArchivoId is { } f ? (await archivos.LeerAsync(f, ct).ConfigureAwait(false))?.Contenido : null;
         var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: rl, FirmaPng: firma), ct).ConfigureAwait(false);
         var formato = ServicioPlantillas.Pdf(await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.FormatoCambioContraventor, null, valores, ct).ConfigureAwait(false),
-            membrete: ServicioPlantillas.MembreteDeDocumento(config.ConjuntoPlantillas));
+            membrete: (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Documento);
         var formatoId = await archivos.GuardarAsync(c.TenantId, "formato_cambio_contraventor", $"cambio-contraventor-{c.Numero}.pdf", "application/pdf", formato, ct, actor.UsuarioId).ConfigureAwait(false);
 
         // Anexos: formato, cédula y licencia vigentes del conductor y certificado de representación del RL.

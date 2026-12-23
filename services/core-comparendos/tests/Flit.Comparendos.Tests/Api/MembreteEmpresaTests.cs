@@ -67,6 +67,10 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         return version is null ? await marca.VigenteAsync(empresa, Ct) : await marca.DeVersionAsync(empresa, version, Ct);
     }
 
+    /// <summary>Publica en la empresa una banda en JPG: en los bytes de un PDF se distingue (<c>/DCTDecode</c>) de las de FLIT (<c>/ShadingType</c>).</summary>
+    internal static Task<JsonElement> PublicarBandaAsync(ApiDePrueba api, Guid empresa) =>
+        PublicarAsync(api.Cliente(new UsuarioDePrueba(empresa, Editor)), Imagen(2550, 300, jpg: true));
+
     private static async Task<JsonElement> PublicarAsync(HttpClient cliente, byte[] encabezado)
     {
         (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
@@ -247,7 +251,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     [Theory]
     [InlineData("""{"colorCorreo":"rojo"}""", "COLOR_INVALIDO")]
     [InlineData("""{"colorCorreo":"#fff;background:url(x)"}""", "COLOR_INVALIDO")]
-    [InlineData("""{"margenSuperiorMm":91}""", "MARGEN_INVALIDO")]
+    [InlineData("""{"margenSuperiorMm":71}""", "MARGEN_INVALIDO")]
     [InlineData("""{"margenInferiorMm":-1}""", "MARGEN_INVALIDO")]
     public async Task DatosQueNoSirven_NoSeGuardan(string datos, string codigo)
     {

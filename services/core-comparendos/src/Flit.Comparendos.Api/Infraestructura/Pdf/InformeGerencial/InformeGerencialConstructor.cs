@@ -38,7 +38,11 @@ public sealed record InformeGerencialContenido(
     string LecturaJuridica,
     TablaInforme Tipologias,
     TablaInforme Placas,
-    TablaInforme Infracciones);
+    TablaInforme Infracciones)
+{
+    /// <summary>DP 2.0: el membrete propio de la empresa. Vacío = el de FLIT o el de Renting.</summary>
+    public MembretePdf? Membrete { get; init; }
+}
 
 /// <summary>
 /// Redacta el informe a partir de <see cref="InformeGerencialDatos"/>: función pura, sin base de datos (se prueba sin Postgres).
