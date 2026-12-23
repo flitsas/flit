@@ -1,8 +1,8 @@
 /**
- * HU #13288 (Feature #13280, Épica #13202) — «Activar flujo manual» y «Regenerar enlace» para el Super Admin
+ * HU #13288 (Feature #13280, Épica #13202) — «Hacer validación manual» y «Regenerar enlace» para el Super Admin
  * en el detalle de una validación de identidad.
  *
- * AC1 — Super Admin con validación no aprobada/vencida ve «Activar flujo manual».
+ * AC1 — Super Admin con validación no aprobada/vencida ve «Hacer validación manual».
  * AC2 — Otros roles no ven el botón.
  * AC3 — Aprobada y vigente: no se muestra.
  * AC4 — Confirmar en el modal llama al endpoint y el detalle pasa a manual_activo con la caducidad + «Regenerar enlace».
@@ -34,8 +34,8 @@ vi.mock('@/lib/api/tramites-client', () => ({
     listNetworkPersonIdentityValidations: mocks.listNetworkPersonIdentityValidations,
   },
 }));
-vi.mock('@/components/atom/IdentityValidationTrackingPanel', () => ({
-  IdentityValidationTrackingPanel: () => <div data-testid="tracking" />,
+vi.mock('@/components/atom/modules/SoporteFlitVerify', () => ({
+  SoporteFlitVerify: () => <div data-testid="tracking" />,
 }));
 
 import { IdentityManualFlowActions } from '@/components/atom/modules/IdentityManualFlowActions';
@@ -88,9 +88,9 @@ beforeEach(() => {
 });
 
 describe('visibilidad del botón (AC1-AC3)', () => {
-  it('Super Admin con validación vencida ve «Activar flujo manual»', () => {
+  it('Super Admin con validación vencida ve «Hacer validación manual»', () => {
     render(<IdentityManualFlowActions validation={validation()} onChanged={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Activar flujo manual' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hacer validación manual' })).toBeInTheDocument();
   });
 
   it('un usuario que no es Super Admin no ve nada', () => {
@@ -116,7 +116,7 @@ describe('visibilidad del botón (AC1-AC3)', () => {
     render(
       <IdentityManualFlowActions validation={validation({ status: 'aprobado', validatedAt: vieja })} onChanged={vi.fn()} />,
     );
-    expect(screen.getByRole('button', { name: 'Activar flujo manual' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hacer validación manual' })).toBeInTheDocument();
   });
 
   it('en pendiente de revisión manual no se ofrece activar de nuevo', () => {
@@ -134,11 +134,11 @@ describe('modal de activación (AC4)', () => {
   it('sin Kyverum en curso muestra el texto corto y no el aviso de cancelación', async () => {
     const user = userEvent.setup();
     render(<IdentityManualFlowActions validation={validation()} onChanged={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
-    const dialog = screen.getByRole('dialog', { name: 'Activar flujo manual' });
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
+    const dialog = screen.getByRole('dialog', { name: 'Hacer validación manual' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByText('Se enviará al cliente un enlace de captura por correo. El enlace caduca en 30 días.')).toBeInTheDocument();
-    expect(within(dialog).queryByText(/Se cancelará la validación de Kyverum/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Se reemplazará la validación de Kyverum/)).not.toBeInTheDocument();
   });
 
   it.each(['enviado', 'en_proceso', 'pendiente_envio'] as const)(
@@ -148,8 +148,8 @@ describe('modal de activación (AC4)', () => {
       render(
         <IdentityManualFlowActions validation={validation({ status, expired: false })} onChanged={vi.fn()} />,
       );
-      await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
-      expect(screen.getByText('Se cancelará la validación de Kyverum en curso')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
+      expect(screen.getByText(/Se cancelará la validación de Kyverum en curso/)).toBeInTheDocument();
     },
   );
 
@@ -158,7 +158,7 @@ describe('modal de activación (AC4)', () => {
     const onChanged = vi.fn();
     mocks.activateManualIdentity.mockResolvedValue(okActivation);
     render(<IdentityManualFlowActions validation={validation()} onChanged={onChanged} />);
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(mocks.activateManualIdentity).toHaveBeenCalledWith('val-1');
@@ -171,7 +171,7 @@ describe('modal de activación (AC4)', () => {
     const onChanged = vi.fn();
     mocks.activateManualIdentity.mockResolvedValue({ ...okActivation, emailEnviado: false });
     render(<IdentityManualFlowActions validation={validation()} onChanged={onChanged} />);
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(
       await screen.findByText('No se pudo enviar el correo al titular. Regenera el enlace cuando tenga un correo válido, o cópialo y envíalo por otro canal.'),
@@ -184,7 +184,7 @@ describe('modal de activación (AC4)', () => {
     let resolver: (v: unknown) => void = () => {};
     mocks.activateManualIdentity.mockReturnValue(new Promise((r) => (resolver = r)));
     render(<IdentityManualFlowActions validation={validation()} onChanged={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(screen.getByRole('button', { name: 'Enviando…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
@@ -206,7 +206,7 @@ describe('errores (AC5)', () => {
     const onChanged = vi.fn();
     mocks.activateManualIdentity.mockRejectedValue(problem(status, title));
     render(<IdentityManualFlowActions validation={validation()} onChanged={onChanged} />);
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(mensaje);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe('flujo manual activo: chip y regenerar', () => {
     expect(screen.getByRole('status', { name: 'Flujo manual activo' })).toBeInTheDocument();
     expect(screen.getByText(/^06\/10\/2026 10:30$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Regenerar enlace' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Activar flujo manual' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hacer validación manual' })).not.toBeInTheDocument();
   });
 
   it('regenerar pide confirmación, llama al endpoint y recarga', async () => {
@@ -276,16 +276,16 @@ describe('validación manual rechazada: esperando nueva captura', () => {
     expect(screen.queryByText('Flujo manual activo')).not.toBeInTheDocument();
     expect(screen.getByText(/El enlace vence:/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Regenerar enlace' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Activar flujo manual' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hacer validación manual' })).not.toBeInTheDocument();
   });
 
-  it('con enlace vencido ofrece «Regenerar enlace» y también «Activar flujo manual»', async () => {
+  it('con enlace vencido ofrece «Regenerar enlace» y también «Hacer validación manual»', async () => {
     const user = userEvent.setup();
     render(<IdentityManualFlowActions validation={rechazada(pasado())} onChanged={vi.fn()} />);
     expect(screen.getByRole('status', { name: 'Rechazada · esperando nueva captura' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Acciones del flujo manual de identidad' }));
     expect(screen.getByRole('menuitem', { name: 'Regenerar enlace' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Activar flujo manual' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Hacer validación manual' })).toBeInTheDocument();
   });
 
   it('rechazada con Kyverum (no manual) sigue sin chip ni «Regenerar enlace»', () => {
@@ -297,7 +297,7 @@ describe('validación manual rechazada: esperando nueva captura', () => {
     );
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Regenerar enlace' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Activar flujo manual' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hacer validación manual' })).toBeInTheDocument();
   });
 });
 
@@ -305,7 +305,7 @@ describe('accesibilidad del modal', () => {
   it('foco inicial dentro, trampa de Tab, Escape cierra y el foco vuelve al disparador', async () => {
     const user = userEvent.setup();
     render(<IdentityManualFlowActions validation={validation()} onChanged={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: 'Activar flujo manual' });
+    const trigger = screen.getByRole('button', { name: 'Hacer validación manual' });
     await user.click(trigger);
     const dialog = screen.getByRole('dialog');
     const cancelar = within(dialog).getByRole('button', { name: 'Cancelar' });
@@ -340,19 +340,19 @@ describe('integración con el detalle de la persona', () => {
     mocks.activateManualIdentity.mockResolvedValue(okActivation);
 
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1020304050" onClose={onClose} />);
-    const activar = await screen.findByRole('button', { name: 'Activar flujo manual' });
+    const activar = await screen.findByRole('button', { name: 'Hacer validación manual' });
 
     // Escape sobre el modal cierra solo el modal, no el panel de detalle.
     await user.click(activar);
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Activar flujo manual' }));
+    await user.click(screen.getByRole('button', { name: 'Hacer validación manual' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByRole('button', { name: 'Regenerar enlace' })).toBeInTheDocument();
     expect(screen.getByText('Flujo manual activo')).toBeInTheDocument();
     expect(screen.getAllByText('Esperando captura del cliente').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'Activar flujo manual' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hacer validación manual' })).not.toBeInTheDocument();
   });
 
   it('un usuario sin rol Super Admin no ve el botón en el detalle', async () => {
@@ -363,8 +363,8 @@ describe('integración con el detalle de la persona', () => {
       allTerminal: true,
     });
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1020304050" onClose={vi.fn()} />);
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: 'Activar flujo manual' })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: 'Hacer validación manual' })).not.toBeInTheDocument();
   });
 
   it('en solo consulta (compañía hija de la red) no se ofrece', async () => {
@@ -381,7 +381,7 @@ describe('integración con el detalle de la persona', () => {
         onClose={vi.fn()}
       />,
     );
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: 'Activar flujo manual' })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: 'Hacer validación manual' })).not.toBeInTheDocument();
   });
 });

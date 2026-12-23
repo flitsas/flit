@@ -48,6 +48,18 @@ public sealed class KyverumCertificateClientTests
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task Bug15224_CertificadoEnPreparacion_EsTransitorio(HttpStatusCode codigo)
+    {
+        var handler = new MockHttpMessageHandler((_, _) => new HttpResponseMessage(codigo));
+
+        var act = () => Client(handler).DownloadCertificateAsync("kyv_1", TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<KyverumCertificateException>()).Which.Transient.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Download_4xx_ThrowsDefinitiveWithoutApiKey()
     {

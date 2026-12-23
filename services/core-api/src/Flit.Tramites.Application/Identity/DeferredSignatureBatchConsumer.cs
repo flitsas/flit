@@ -16,7 +16,8 @@ public sealed record DeferredSignatureBatchResult(
     int Firmados,
     int Descartados,
     IReadOnlyList<string> Omitidos,
-    int DirectorioActualizado);
+    int DirectorioActualizado,
+    int Fallidos = 0);
 
 /// <summary>
 /// HU #11196 (AC2–AC6) — cuando la validación de identidad de una persona se aprueba, firma de una todos
@@ -68,6 +69,7 @@ public sealed class DeferredSignatureBatchConsumer(
         var now = DateTimeOffset.UtcNow;
         var firmados = 0;
         var descartados = 0;
+        var fallidos = 0;
         var omitidos = new List<string>();
 
         foreach (var mark in pendientes)
@@ -95,6 +97,8 @@ public sealed class DeferredSignatureBatchConsumer(
                 // El trámite sigue marcado: no es elegible AHORA (p.ej. le falta un gate), pero puede
                 // serlo cuando se corrija. Descartarlo aquí perdería la marca sin que nadie lo pida.
                 omitidos.Add($"{instance.ReferenceNumber}:{error}");
+                if (IdentityValidationCompletedConsumer.EsReintentable(error))
+                    fallidos++;
                 continue;
             }
 
@@ -113,7 +117,7 @@ public sealed class DeferredSignatureBatchConsumer(
                 validation.TenantId, validation.DocumentType, validation.DocumentNumber, evt.ValidationId, ct);
 
         return new DeferredSignatureBatchResult(
-            evt.ValidationId, pendientes.Count, firmados, descartados, omitidos, actualizados);
+            evt.ValidationId, pendientes.Count, firmados, descartados, omitidos, actualizados, fallidos);
     }
 
     /// <summary>AC6 — traza por trámite: se firmó (o se descartó) por la aplicación diferida y con qué validación.</summary>

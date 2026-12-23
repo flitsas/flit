@@ -620,6 +620,16 @@ public interface IProcedureInstanceRepository
     /// ambos (el segundo afecta 0 filas y no pisa las rutas del primero). Devuelve <c>false</c> si otro envío ya consumió el
     /// enlace; la entidad queda sin cambios pendientes en el change tracker (el UPDATE ya escribió sus valores).
     /// </summary>
+    /// <summary>
+    /// Bug #15224 — la validación manual ABIERTA (con enlace vivo o por revisar) de una persona en el tenant: en captura,
+    /// pendiente de revisión o rechazada con motivo (conserva enlace). <c>null</c> si no hay. No cuenta las de trámites
+    /// anulados, revocados o borrados. Mientras exista, no se crea ni se activa otro enlace para esa persona.
+    /// </summary>
+    Task<Entities.ProcedureInstanceBiometricValidation?> FindFlujoManualAbiertoAsync(
+        Guid tenantId, string tipoDoc, string documento, Guid? mandateSignerId, Guid? exceptoValidationId,
+        CancellationToken ct = default) =>
+        Task.FromResult<Entities.ProcedureInstanceBiometricValidation?>(null);
+
     Task<bool> TryPersistManualCaptureAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default);
 
     /// <summary>

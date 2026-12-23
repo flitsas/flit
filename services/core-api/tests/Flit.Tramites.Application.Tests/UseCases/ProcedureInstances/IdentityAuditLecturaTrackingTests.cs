@@ -170,6 +170,17 @@ public sealed class IdentityAuditLecturaTrackingTests
     }
 
     [Fact]
+    public void Bug15224_La_aprobacion_que_solo_llego_por_consulta_se_narra()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.Reconcile, "pendiente", "sondeo=1"),
+            Ev(IdentityValidationAuditStages.Reconcile, "aprobado", "sondeo=2"));
+
+        e[^1].Resultado.Should().Be("aprobado");
+    }
+
+    [Fact]
     public void Dos_rechazos_en_rondas_distintas_se_conservan()
     {
         var e = Leer(

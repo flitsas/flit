@@ -179,6 +179,10 @@ internal sealed class KyverumVerifyClient(
             string effectiveStatus;
             if (payload.Result?.Aprobado == true)
                 effectiveStatus = "aprobado";
+            // Bug #15224 — un enlace vencido (o cancelado en el panel de Verify) llega como «expirado» con aprobado=false:
+            // no es un intento fallido de la persona.
+            else if (string.Equals(payload.Status, "expirado", StringComparison.OrdinalIgnoreCase))
+                effectiveStatus = "expirado";
             else if (isRechazo)
                 effectiveStatus = hasClosedSignal ? "rechazado" : "rechazado_intento";
             else
@@ -234,7 +238,78 @@ internal sealed class KyverumVerifyClient(
     /// actual (si ya quedó aprobada no se reenvía), y luego el POST de reissue. Un 409 también significa aprobada.
     /// El enlace anterior deja de funcionar en Kyverum; el secreto del webhook no viene en la respuesta y no se toca.
     /// </remarks>
-    public async Task<KyverumReissueResult> ReissueAsync(string verificationId, CancellationToken ct)
+    public Task<KyverumReissueResult> ReissueAsync(string verificationId, CancellationToken ct) =>
+        ReemitirAsync(verificationId, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>POST /v1/validations/{id}/cancel</c> (contrato 22/12/2026). Un 409 significa que ya estaba cerrada, aprobada o con fotos en
+    /// análisis: se consulta para saber cuál. Solo en el último caso el enlace sigue vivo y se informa como fallo reintentable.
+    /// </remarks>
+    public async Task<KyverumReissueResult> AnularEnlaceAsync(string verificationId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(verificationId))
+            throw new KyverumVerifyException("Falta el id de la validación de Kyverum.", transient: false);
+
+        var idEscapado = Uri.EscapeDataString(verificationId);
+        try
+        {
+            using var cancel = new HttpRequestMessage(HttpMethod.Post, $"/v1/validations/{idEscapado}/cancel")
+            {
+                Content = JsonContent.Create(new KyverumCancelBody(MotivoCancelacion), options: JsonOptions),
+            };
+            AplicarCabeceras(cancel);
+            using var response = await http.SendAsync(cancel, ct);
+            if (response.IsSuccessStatusCode)
+                return Anulado();
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return KyverumReissueResult.NoExiste();
+            if (response.StatusCode != HttpStatusCode.Conflict)
+                throw await ErrorDeProveedorAsync(response, "cancelar la validación", ct);
+
+            using var getMessage = new HttpRequestMessage(HttpMethod.Get, $"/v1/validations/{idEscapado}");
+            AplicarCabeceras(getMessage);
+            using var getResponse = await http.SendAsync(getMessage, ct);
+            if (!getResponse.IsSuccessStatusCode)
+                throw await ErrorDeProveedorAsync(getResponse, "consultar la validación que no se pudo cancelar", ct);
+            var estado = await getResponse.Content.ReadFromJsonAsync<KyverumStatusResponse>(JsonOptions, ct)
+                ?? throw new KyverumVerifyException("Respuesta de estado inválida de Kyverum.", transient: false);
+            if (EstaAprobada(estado))
+                return KyverumReissueResult.Aprobada();
+            // Cerrada sin aprobar (vencida, cancelada, reemplazada o rechazada): el enlace ya no sirve.
+            if (string.Equals(estado.Status, "expirado", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(estado.Status, "rechazado", StringComparison.OrdinalIgnoreCase))
+                return Anulado();
+            throw new KyverumVerifyException("Kyverum está analizando las fotos; repite en unos minutos.", transient: true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TaskCanceledException)
+        {
+            throw new KyverumVerifyException("Timeout cancelando la validación en Kyverum.", transient: true);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new KyverumVerifyException($"Error de red cancelando la validación en Kyverum: {ex.Message}", transient: true);
+        }
+        catch (JsonException)
+        {
+            throw new KyverumVerifyException("No se pudo interpretar la respuesta de Kyverum.", transient: false);
+        }
+    }
+
+    private const string MotivoCancelacion = "FLIT activó la validación manual";
+
+    private static KyverumReissueResult Anulado() => KyverumReissueResult.Reemitido(string.Empty, false);
+
+    private static bool EstaAprobada(KyverumStatusResponse estado) =>
+        estado.Result?.Aprobado == true
+        || string.Equals(estado.Status, "aprobado", StringComparison.OrdinalIgnoreCase)
+        || estado.Subjects?.Any(s => string.Equals(s.Status, "aprobado", StringComparison.OrdinalIgnoreCase)) == true;
+
+    private async Task<KyverumReissueResult> ReemitirAsync(string verificationId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(verificationId))
             throw new KyverumVerifyException("Falta el id de la validación de Kyverum.", transient: false);
@@ -253,10 +328,11 @@ internal sealed class KyverumVerifyClient(
             var estado = await getResponse.Content.ReadFromJsonAsync<KyverumStatusResponse>(JsonOptions, ct);
             if (estado is null)
                 throw new KyverumVerifyException("Respuesta de estado inválida de Kyverum.", transient: false);
-            if (estado.Result?.Aprobado == true
-                || string.Equals(estado.Status, "aprobado", StringComparison.OrdinalIgnoreCase)
-                || estado.Subjects?.Any(s => string.Equals(s.Status, "aprobado", StringComparison.OrdinalIgnoreCase)) == true)
+            if (EstaAprobada(estado))
                 return KyverumReissueResult.Aprobada();
+            // Una cancelada o reemplazada no admite reenvío (409): para quien reenvía ya no existe y debe crear otra.
+            if (estado.Result?.Cancelada == true || estado.Result?.Reemplazada == true)
+                return KyverumReissueResult.NoExiste();
 
             // Una validación creada por FLIT tiene un solo sujeto: se toma el primero con id.
             var subjectId = estado.Subjects?.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Id))?.Id;
@@ -397,6 +473,8 @@ internal sealed class KyverumVerifyClient(
     // cierre real es `result.closedAt` (no-null solo cuando la validación CERRÓ: aprobó o agotó reintentos).
     // Los `subjects` top-level reflejan el ÚLTIMO intento (puede ser rechazado aunque la validación no haya
     // cerrado).
+    private sealed record KyverumCancelBody([property: JsonPropertyName("motivo")] string Motivo);
+
     private sealed record KyverumStatusResponse(
         [property: JsonPropertyName("status")] string? Status,
         [property: JsonPropertyName("result")] KyverumStatusResult? Result,
@@ -406,7 +484,9 @@ internal sealed class KyverumVerifyClient(
         [property: JsonPropertyName("aprobado")] bool? Aprobado,
         // Discriminante de cierre real (ver nota arriba): presente ⇒ la validación CERRÓ en Kyverum.
         [property: JsonPropertyName("closedAt")] string? ClosedAt,
-        [property: JsonPropertyName("subjects")] IReadOnlyList<KyverumStatusSubject>? Subjects);
+        [property: JsonPropertyName("subjects")] IReadOnlyList<KyverumStatusSubject>? Subjects,
+        [property: JsonPropertyName("cancelada")] bool? Cancelada = null,
+        [property: JsonPropertyName("reemplazada")] bool? Reemplazada = null);
 
     private sealed record KyverumStatusSubject(
         [property: JsonPropertyName("rol")] string? Rol,

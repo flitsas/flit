@@ -358,6 +358,7 @@ public sealed class PutActorsHandler(
 
         foreach (var actor in toRemove)
             instance.Actors.Remove(actor);
+
         await repo.SaveChangesAsync(ct);
 
         // ADR-0053 §4.1/§4.5 — cuántos actores efectivos tendrá cada rol tras este PUT: si el rol viene
@@ -406,6 +407,27 @@ public sealed class PutActorsHandler(
                 newActorsByRol[rol] = list;
             }
             list.Add(actor);
+        }
+
+        // Bug #15224 — si cambia la persona que firma un puesto, el certificado de identidad de la anterior deja el expediente.
+        foreach (var ((rol, ordinal), previo) in previousSubjectsByRolOrdinal)
+        {
+            var nuevo = newActorsByRol.GetValueOrDefault(rol)?.FirstOrDefault(a => a.Ordinal == ordinal);
+            if (nuevo is not null && string.Equals(
+                    IdentitySubjectResolver.For(nuevo).NumeroDocumento?.Trim(), previo.NumeroDocumento?.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var tipo = IdentityCertificateAttachmentTipo.For(RolToCode(rol), ordinal);
+            foreach (var adjunto in instance.Attachments
+                         .Where(a => string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase)
+                                     && !string.Equals(a.Source, "user", StringComparison.OrdinalIgnoreCase)
+                                     && !string.Equals(a.Source, "admin", StringComparison.OrdinalIgnoreCase))
+                         .ToList())
+            {
+                instance.Attachments.Remove(adjunto);
+                repo.RemoveAttachment(adjunto);
+            }
         }
 
         // HU #14172 — bitácora de cambios de actores: compara el snapshot previo contra los nuevos.

@@ -40,6 +40,23 @@ public static class KyverumIdPrevioResolver
             .FirstOrDefault();
     }
 
+    /// <summary>Marca en la auditoría de las activaciones con la regla «solo queda la manual» (Bug #15224).</summary>
+    public const string MarcaSoloManual = "regla=solo_manual";
+
+    /// <summary>
+    /// ¿La fila pasó a manual ya con la regla nueva? Entonces no se recupera la aprobación de Kyverum: «Actualizar desde Kyverum»
+    /// queda solo para reparar las activaciones anteriores.
+    /// </summary>
+    public static async Task<bool> EsSoloManualAsync(
+        IProcedureInstanceRepository repo, ProcedureInstanceBiometricValidation v, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(repo);
+        ArgumentNullException.ThrowIfNull(v);
+        var auditoria = await repo.ListIdentityAuditByValidationAsync(v.Id, ct).ConfigureAwait(false);
+        return auditoria?.Any(e => e.Stage == IdentityValidationAuditStages.KyverumCanceladoPorManual
+            && e.Detail?.Contains(MarcaSoloManual, StringComparison.Ordinal) == true) == true;
+    }
+
     /// <summary>¿El estado de la fila permite la recuperación (sin mirar el trámite ni el id)?</summary>
     public static bool EstadoPermite(ProcedureInstanceBiometricValidation v) =>
         v.EvaluarRecuperacionKyverum() is RecuperacionKyverumElegibilidad.Elegible or RecuperacionKyverumElegibilidad.ElegibleMezclada;
@@ -97,6 +114,11 @@ public sealed class RecuperarAprobacionKyverumHandler(
         var verificationId = await KyverumIdPrevioResolver.ResolveAsync(repo, v, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(verificationId))
             return (null, SinVerificacionKyverum);
+
+        // Una fila «mezclada» (manual, aprobada y sin revisión) siempre se puede reparar.
+        if (v.EvaluarRecuperacionKyverum() != RecuperacionKyverumElegibilidad.ElegibleMezclada
+            && await KyverumIdPrevioResolver.EsSoloManualAsync(repo, v, ct).ConfigureAwait(false))
+            return (null, NoAplica);
 
         // Consulta autoritativa FUERA del bloqueo (no se sostiene una transacción durante una llamada HTTP).
         KyverumVerifyStatus? status;

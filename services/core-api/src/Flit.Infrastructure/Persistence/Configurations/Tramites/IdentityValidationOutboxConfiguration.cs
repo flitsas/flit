@@ -27,9 +27,12 @@ internal sealed class IdentityValidationOutboxConfiguration
         builder.HasIndex(x => x.ValidationId)
             .HasDatabaseName("ix_identity_validation_outbox_validation");
 
-        // Índice único parcial (AC8): a lo sumo un evento 'completed' por validación ⇒ idempotencia
-        // del webhook garantizada a nivel BD.
-        builder.HasIndex(x => x.ValidationId)
+        builder.Property(x => x.Cycle).HasColumnName("cycle").IsRequired().HasDefaultValue(1);
+        builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
+
+        // Índice único parcial (AC8, Bug #15224): un evento 'completed' por validación y ciclo ⇒ dos aplicaciones
+        // simultáneas del mismo resultado chocan, y un resultado posterior sobre la misma fila sí se encola.
+        builder.HasIndex(x => new { x.ValidationId, x.Cycle })
             .IsUnique()
             .HasDatabaseName("uq_identity_validation_outbox_completed")
             .HasFilter("event_type = 'identity_validation.completed'");

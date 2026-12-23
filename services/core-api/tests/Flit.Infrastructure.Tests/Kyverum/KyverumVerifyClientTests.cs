@@ -241,6 +241,69 @@ public sealed class KyverumVerifyClientTests
     }
 
     [Fact]
+    public async Task Bug15224_EnlaceVencidoOCancelado_EsExpirado_NoUnIntentoRechazado()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new MockHttpMessageHandler((_, _) => Json(HttpStatusCode.OK,
+            """{"status":"expirado","result":{"aprobado":false,"closedAt":"2026-12-23T13:10:23Z"},"subjects":[{"id":"sub_1","status":"expirado"}]}"""));
+
+        var result = await Client(handler).GetStatusAsync("kyv_1", "comprador", ct);
+
+        result!.Status.Should().Be("expirado");
+    }
+
+    [Fact]
+    public async Task Bug15224_AnularEnlace_CancelaLaValidacionConMotivo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new MockHttpMessageHandler((_, _) => Json(HttpStatusCode.OK, """{"id":"kyv_1","status":"expirado","cancelada":true}"""));
+
+        var result = await Client(handler).AnularEnlaceAsync("kyv_1", ct);
+
+        result.Outcome.Should().Be(KyverumReissueOutcome.Reemitido);
+        handler.LastRequest!.Method.Should().Be(HttpMethod.Post);
+        handler.LastRequest.RequestUri!.AbsolutePath.Should().Be("/v1/validations/kyv_1/cancel");
+        handler.LastBody.Should().Contain("\"motivo\"");
+    }
+
+    [Theory]
+    [InlineData("""{"status":"aprobado","result":{"aprobado":true},"subjects":[]}""", KyverumReissueOutcome.Aprobada)]
+    [InlineData("""{"status":"expirado","result":{"cancelada":true},"subjects":[]}""", KyverumReissueOutcome.Reemitido)]
+    [InlineData("""{"status":"rechazado","result":{"aprobado":false},"subjects":[]}""", KyverumReissueOutcome.Reemitido)]
+    public async Task Bug15224_AnularEnlace_409_SeAclaraConLaConsulta(string estado, string esperado)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new MockHttpMessageHandler((req, _) => req.Method == HttpMethod.Get
+            ? Json(HttpStatusCode.OK, estado)
+            : Json(HttpStatusCode.Conflict, "{}"));
+
+        (await Client(handler).AnularEnlaceAsync("kyv_1", ct)).Outcome.Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task Bug15224_AnularEnlace_ConFotosEnAnalisis_EsFalloReintentable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new MockHttpMessageHandler((req, _) => req.Method == HttpMethod.Get
+            ? Json(HttpStatusCode.OK, """{"status":"en_proceso","subjects":[]}""")
+            : Json(HttpStatusCode.Conflict, "{}"));
+
+        var act = () => Client(handler).AnularEnlaceAsync("kyv_1", ct);
+
+        (await act.Should().ThrowAsync<KyverumVerifyException>()).Which.Transient.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Bug15224_Reenviar_UnaCancelada_SeTrataComoInexistente()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new MockHttpMessageHandler((_, _) => Json(HttpStatusCode.OK,
+            """{"status":"expirado","result":{"cancelada":true},"subjects":[{"id":"sub_1","status":"expirado"}]}"""));
+
+        (await Client(handler).ReissueAsync("kyv_1", ct)).Outcome.Should().Be(KyverumReissueOutcome.NoExiste);
+    }
+
+    [Fact]
     public async Task Reissue_SinCorreoEnviado_DevuelveEnlacePeroNoConfirmaElEnvio()
     {
         var ct = TestContext.Current.CancellationToken;

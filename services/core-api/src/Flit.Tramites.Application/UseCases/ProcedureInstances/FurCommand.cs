@@ -23,7 +23,14 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// <summary>Un documento generado (FUR / compraventa), referenciado al adjunto persistido.</summary>
 public sealed record FurDocumentDto(Guid AttachmentId, string Tipo, string Filename, string Sha256);
 
-public sealed record GenerarFurResult(IReadOnlyList<FurDocumentDto> Documents);
+/// <summary>
+/// Bug #15224 — certificado (o carta) de identidad que correspondía y no se obtuvo. <paramref name="ConservaPrevio"/>: en el
+/// expediente sigue el que ya estaba.
+/// </summary>
+public sealed record CertificadoPendiente(string Tipo, bool ConservaPrevio);
+
+public sealed record GenerarFurResult(
+    IReadOnlyList<FurDocumentDto> Documents, IReadOnlyList<CertificadoPendiente>? CertificadosPendientes = null);
 
 /// <summary>
 /// Genera el FUR (y, en traspaso, el contrato de compraventa) con los datos reales de la instancia.
@@ -67,6 +74,9 @@ public sealed class GenerarFurHandler(
     IIdentityLetterService? identityLetterService = null)
     : IExpedienteHotDocumentsRegenerator, IMandatoRegenerador
 {
+    /// <summary>Bug #15224 — evento de bitácora: faltó un certificado de identidad al generar.</summary>
+    public const string EventoCertificadoPendiente = "certificado_identidad_pendiente";
+
     // Bug #11613 — respaldo del gate de organismo: resuelve el OT habilitado por id para rellenar los
     // field_values `transit_office_*` cuando el trámite solo trae la COLUMNA transit_office_id. Default
     // inerte (NUNCA resuelve) en tests/DI que no lo ejercitan ⇒ el gate se comporta como antes.
@@ -449,65 +459,98 @@ public sealed class GenerarFurHandler(
                 a => string.Equals(a.Tipo, "mandato", StringComparison.OrdinalIgnoreCase));
         }
 
-        if (identidadValidada)
+        // Bug #15224 (F-01/F-07) — certificados de identidad. Nunca se borra uno cargado por una persona (Source user/admin) ni
+        // uno del sistema cuyo reemplazo no se obtuvo. Lo obtenido sustituye a su tipo en el bucle de persistencia.
+        var sinCertificado = new List<string>();
+        var sujetoPorTipo = new Dictionary<string, IdentitySubject?>(StringComparer.OrdinalIgnoreCase);
+        var rolPorTipo = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var origenPorTipo = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        foreach (var role in signatureRoles)
         {
-            // Certificado de identidad: PDF REAL de Kyverum (best-effort) POR ACTOR (ADR-0053).
-            // Traspaso: cada comprador y cada vendedor; matrícula: cada comprador. Un solo actor por
-            // lado conserva los tipos históricos (certificado_identidad / _vendedor). Si falla la
-            // descarga de un actor, warning + omitir ese actor (sin mock).
-            // ADR-0051 — mismo conjunto de roles que los sellos de identidad.
-            // Retira TODOS los certificados previos del sistema antes de reemitir: si el reparto baja
-            // de 3 a 1, los sufijos _2/_3 no deben quedar huérfanos en el expediente/consolidado.
-            foreach (var prev in instance.Attachments
-                         .Where(a => IdentityCertificateAttachmentTipo.IsIdentityCertificate(a.Tipo)
-                                     && (string.Equals(a.Source, "system", StringComparison.OrdinalIgnoreCase)
-                                         || string.Equals(a.Source, "company", StringComparison.OrdinalIgnoreCase)))
-                         .ToList())
-            {
-                storage.Delete(prev.StoragePath);
-                instance.Attachments.Remove(prev);
-                repo.RemoveAttachment(prev);
-            }
+            // ADR-0053 — uno por actor; legacy sin actores cargados: uno por rol (ordinal 1).
+            var actors = instance.Actors
+                .Where(a => string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(a => a.Ordinal)
+                .Cast<ProcedureInstanceActor?>()
+                .DefaultIfEmpty(null)
+                .ToList();
 
-            foreach (var role in signatureRoles)
+            foreach (var actor in actors)
             {
-                var actors = instance.Actors
-                    .Where(a => string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(a => a.Ordinal)
-                    .ToList();
+                var ordinal = actor is { Ordinal: > 0 } ? actor.Ordinal : 1;
+                var tipo = IdentityCertificateAttachmentTipo.For(role, ordinal);
+                sujetoPorTipo[tipo] = actor is null ? null : IdentitySubjectResolver.For(actor);
+                rolPorTipo[tipo] = role;
 
-                if (actors.Count == 0)
-                {
-                    // Legacy / sin actores cargados: un certificado por rol (ordinal 1).
-                    var unico = await TryDownloadIdentityCertificateAsync(instance, role, ordinal: 1, actor: null, ct);
-                    if (unico is not null)
-                        generated.Add(unico);
+                // Sin identidad completa no se emite ninguno (#10463 AC5).
+                if (!identidadValidada)
                     continue;
-                }
 
-                foreach (var actor in actors)
+                var (certificado, esperado, validacionId) = await TryDownloadIdentityCertificateAsync(
+                    instance, role, ordinal, actor, ct);
+                if (certificado is not null)
                 {
-                    var ordinal = actor.Ordinal > 0 ? actor.Ordinal : 1;
-                    var certificado = await TryDownloadIdentityCertificateAsync(
-                        instance, role, ordinal, actor, ct);
-                    if (certificado is not null)
-                        generated.Add(certificado);
+                    generated.Add(certificado);
+                    if (validacionId is { } origen)
+                        origenPorTipo[certificado.Tipo] = origen;
+                }
+                else if (esperado)
+                {
+                    sinCertificado.Add(tipo);
                 }
             }
         }
-        else
+
+        var obtenidos = generated
+            .Select(d => d.Tipo)
+            .Where(IdentityCertificateAttachmentTipo.IsIdentityCertificate)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var conservados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var prev in instance.Attachments
+                     .Where(a => IdentityCertificateAttachmentTipo.IsIdentityCertificate(a.Tipo)
+                                 && (string.Equals(a.Source, "system", StringComparison.OrdinalIgnoreCase)
+                                     || string.Equals(a.Source, "company", StringComparison.OrdinalIgnoreCase)))
+                     .ToList())
         {
-            // Sin validación de identidad, retirar cualquier certificado previo (regeneración): el
-            // consolidado no debe incluir un certificado de identidad obsoleto (#10463 AC5). StartsWith
-            // cubre base + sufijos de ordinal (certificado_identidad, _vendedor, _2, _vendedor_2, …).
-            foreach (var prev in instance.Attachments
-                         .Where(a => IdentityCertificateAttachmentTipo.IsIdentityCertificate(a.Tipo))
-                         .ToList())
+            if (obtenidos.Contains(prev.Tipo))
+                continue; // lo reemplaza el bucle de persistencia
+
+            // Se conserva solo si sigue representando a alguien: el tipo aún existe, es de la persona actual y su parte sigue
+            // acreditada (una identidad que dejó de acreditar retira su certificado, como antes).
+            if (sujetoPorTipo.TryGetValue(prev.Tipo, out var sujeto)
+                && identidadAprobada.Contains(rolPorTipo[prev.Tipo])
+                && !await EsDeOtraPersonaAsync(instance, prev, rolPorTipo[prev.Tipo], sujeto, ct)
+                && await EsAtribuibleAlSujetoAsync(instance, prev, rolPorTipo[prev.Tipo], sujeto, ct))
             {
-                storage.Delete(prev.StoragePath);
-                instance.Attachments.Remove(prev);
-                repo.RemoveAttachment(prev);
+                conservados.Add(prev.Tipo);
+                continue;
             }
+
+            storage.Delete(prev.StoragePath);
+            instance.Attachments.Remove(prev);
+            repo.RemoveAttachment(prev);
+        }
+
+        var certificadosPendientes = sinCertificado
+            .Select(t => new CertificadoPendiente(t, conservados.Contains(t)))
+            .ToList();
+        if (certificadosPendientes.Count > 0)
+        {
+            // Aviso visible y registrado: el expediente quedó sin el certificado nuevo (solo tipos, sin PII).
+            var aviso = new ProcedureInstanceEvent
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                ProcedureInstanceId = id,
+                Tipo = EventoCertificadoPendiente,
+                Payload = JsonSerializer.Serialize(new
+                {
+                    certificados = certificadosPendientes.Select(c => new { tipo = c.Tipo, conserva_previo = c.ConservaPrevio }),
+                }),
+                CreatedAt = DateTimeOffset.UtcNow,
+            };
+            instance.Events.Add(aviso);
+            repo.Add(aviso);
         }
 
         // HU #10589 — Certificado RUES por cada actor persona jurídica (NIT), Source=system, para que
@@ -749,6 +792,8 @@ public sealed class GenerarFurHandler(
                 SourceDeedId = deedIdPorTipo.TryGetValue(doc.Tipo, out var deedId) ? deedId : null,
                 // HU #11316 — traza la versión personalizada usada; null en cualquier otro adjunto.
                 SourcePersonalizedDocumentId = esPersonalizado ? personalizado!.PersonalizedDocumentId : null,
+                // Bug #15224 — de qué validación salió el certificado, para saber luego de quién es.
+                SourceValidationId = origenPorTipo.TryGetValue(doc.Tipo, out var validacionOrigen) ? validacionOrigen : null,
             };
             // HU #13172 — el contrato de mandato del sistema registra con qué formato y versión de plantilla se emitió,
             // para que regenerarlo reproduzca esa versión y publicar una nueva no altere lo ya emitido.
@@ -814,7 +859,7 @@ public sealed class GenerarFurHandler(
 
         await repo.SaveChangesAsync(ct);
 
-        return (new GenerarFurResult(docs), null, null);
+        return (new GenerarFurResult(docs, certificadosPendientes.Count > 0 ? certificadosPendientes : null), null, null);
     }
 
     /// <summary>
@@ -1438,10 +1483,14 @@ public sealed class GenerarFurHandler(
         // PARIDAD EXACTA con el gate (IdentityApprovalResolver.HasLocalVigente): sin él, una fila propia con
         // documento desfasado (documento editado tras validar) haría que el gate aprobara por la identidad
         // referenciada mientras el sello estamparía otro documento/certificado — inconsistencia en el FUR.
-        var own = instance.BiometricValidations.FirstOrDefault(v =>
-            string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
-            && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, hitos.Salida, hitos.Aprobacion)
-            && BiometricRules.DocumentoCoincide(v, subject?.TipoDocumento, subject?.NumeroDocumento));
+        var own = instance.BiometricValidations
+            .Where(v =>
+                string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
+                && BiometricRules.EsAprobadaVigenteParaTramite(v, instance.Status, now, hitos.Salida, hitos.Aprobacion)
+                && BiometricRules.DocumentoCoincide(v, subject?.TipoDocumento, subject?.NumeroDocumento))
+            .OrderByDescending(v => hitos.Aprobacion is { } aprobado && v.ValidatedAt <= aprobado)
+            .ThenByDescending(v => v.ValidatedAt)
+            .FirstOrDefault();
         if (own is not null)
             return own;
 
@@ -1876,37 +1925,29 @@ public sealed class GenerarFurHandler(
         ProcedureInstanceActor? actor,
         CancellationToken ct)
     {
+        // Bug #15224 — el documento sale de la misma validación que sella el FUR (vigente o conservada por el trámite).
         var sujetoActor = actor ?? instance.Actors
             .Where(a => string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase))
             .OrderBy(a => a.Ordinal)
             .FirstOrDefault();
-        var subject = sujetoActor is null ? null : IdentitySubjectResolver.For(sujetoActor);
-        if (subject is null
-            || string.IsNullOrWhiteSpace(subject.TipoDocumento)
-            || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+        if (sujetoActor is null)
             return null;
 
-        var doc = subject.NumeroDocumento.Trim();
-        var bio = instance.BiometricValidations.FirstOrDefault(v =>
-            string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
-            && EsKyverumConId(v)
-            && BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, doc));
+        var subject = IdentitySubjectResolver.For(sujetoActor);
+        if (string.IsNullOrWhiteSpace(subject.TipoDocumento) || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+            return null;
 
-        if (bio is not null)
-            return bio;
-
-        var source = await IdentityApprovalResolver.ReferenciadaParaTramiteAsync(
-            repo, instance, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
-        return source is not null && EsKyverumConId(source) ? source : null;
+        var bio = await ResolveApprovedValidationAsync(instance, sujetoActor, role, DateTimeOffset.UtcNow, ct);
+        return bio is not null && EsKyverumConId(bio) ? bio : null;
     }
 
     /// <summary>
     /// Descarga el certificado Kyverum de un actor. Tipo de adjunto vía
     /// <see cref="IdentityCertificateAttachmentTipo"/> (base histórica + sufijo de ordinal).
-    /// Devuelve null (sin bloquear el FUR) si no hay validación Kyverum con id, si Kyverum no tiene
+    /// Devuelve documento null (sin bloquear el FUR) si no hay validación Kyverum con id, si Kyverum no tiene
     /// certificado, o si la descarga falla — en los dos últimos casos registra un warning.
     /// </summary>
-    private async Task<GeneratedDocument?> TryDownloadIdentityCertificateAsync(
+    private async Task<(GeneratedDocument? Documento, bool Esperado, Guid? ValidacionId)> TryDownloadIdentityCertificateAsync(
         ProcedureInstance instance,
         string role,
         int ordinal,
@@ -1918,7 +1959,10 @@ public sealed class GenerarFurHandler(
         {
             // Sin certificado de Kyverum para este actor: si su identidad es MANUAL, su documento es la carta de FLIT
             // (HU #14302). Provider mock / sin identidad: no hay documento que adjuntar.
-            return await TryLetterDocumentAsync(instance, role, ordinal, actor, ct);
+            var manual = await ResolveManualBioForActorAsync(instance, role, actor, ct);
+            if (manual is null)
+                return (null, false, null);
+            return (await TryLetterDocumentAsync(instance, role, ordinal, manual, ct), true, manual.Id);
         }
 
         try
@@ -1927,21 +1971,67 @@ public sealed class GenerarFurHandler(
             if (cert is null)
             {
                 GenerarFurLog.CertificadoNoDisponible(logger, bio.Id, instance.Id);
-                return null;
+                return (null, true, bio.Id);
             }
 
             if (identitySignatureCapture is not null)
                 await identitySignatureCapture.EnsureFromPdfAsync(bio, cert.Content, ct).ConfigureAwait(false);
 
             var tipo = IdentityCertificateAttachmentTipo.For(role, ordinal);
-            return new GeneratedDocument(
-                tipo, NombreDocumentoTramite.Generar(tipo, instance), cert.ContentType, cert.Content);
+            return (new GeneratedDocument(
+                tipo, NombreDocumentoTramite.Generar(tipo, instance), cert.ContentType, cert.Content), true, bio.Id);
         }
         catch (KyverumCertificateException ex)
         {
             GenerarFurLog.CertificadoDescargaFallo(logger, ex, instance.Id);
-            return null;
+            return (null, true, bio.Id);
         }
+    }
+
+    /// <summary>
+    /// Bug #15224 — un adjunto anterior a <c>SourceValidationId</c> solo se atribuye al sujeto actual si su aprobación ya existía
+    /// cuando se cargó. Sin poder demostrarlo se retira: nunca queda el certificado de otra persona.
+    /// </summary>
+    private async Task<bool> EsAtribuibleAlSujetoAsync(
+        ProcedureInstance instance, ProcedureInstanceAttachment prev, string role, IdentitySubject? sujeto, CancellationToken ct)
+    {
+        if (prev.SourceValidationId is not null)
+            return true; // ya lo comparó EsDeOtraPersonaAsync por documento
+
+        var actor = sujeto is null ? null : instance.Actors.FirstOrDefault(a =>
+            string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase)
+            && IdentitySubjectResolver.For(a).NumeroDocumento == sujeto.NumeroDocumento);
+        if (actor is null)
+            return false;
+
+        var vigente = await ResolveApprovedValidationAsync(instance, actor, role, DateTimeOffset.UtcNow, ct);
+        return vigente?.ValidatedAt is { } aprobada && aprobada <= prev.UploadedAt;
+    }
+
+    /// <summary>
+    /// Bug #15224 — ¿el certificado que ya está es de alguien que ya no ocupa ese puesto? Con la validación de origen se compara
+    /// su documento; en adjuntos anteriores, solo si el trámite tiene una aprobada de ese rol de una persona que ya no está.
+    /// </summary>
+    private async Task<bool> EsDeOtraPersonaAsync(
+        ProcedureInstance instance, ProcedureInstanceAttachment prev, string role, IdentitySubject? sujeto, CancellationToken ct)
+    {
+        if (sujeto is null || string.IsNullOrWhiteSpace(sujeto.NumeroDocumento))
+            return false;
+
+        if (prev.SourceValidationId is { } origenId)
+        {
+            var origen = instance.BiometricValidations.FirstOrDefault(v => v.Id == origenId)
+                ?? await repo.GetBiometricByIdAsync(origenId, ct);
+            return origen is not null && !BiometricRules.DocumentoCoincide(origen, sujeto.TipoDocumento, sujeto.NumeroDocumento);
+        }
+
+        var delRol = instance.Actors
+            .Where(a => string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase))
+            .Select(IdentitySubjectResolver.For)
+            .ToList();
+        return instance.BiometricValidations.Any(v =>
+            string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
+            && delRol.TrueForAll(s => BiometricRules.EsAprobadaDeOtraPersona(v, s.TipoDocumento, s.NumeroDocumento)));
     }
 
     /// <summary>
@@ -1956,27 +2046,20 @@ public sealed class GenerarFurHandler(
         ProcedureInstanceActor? actor,
         CancellationToken ct)
     {
+        // Bug #15224 — el documento sale de la misma validación que sella el FUR (vigente o conservada por el trámite).
         var sujetoActor = actor ?? instance.Actors
             .Where(a => string.Equals(a.ActorType, role, StringComparison.OrdinalIgnoreCase))
             .OrderBy(a => a.Ordinal)
             .FirstOrDefault();
-        var subject = sujetoActor is null ? null : IdentitySubjectResolver.For(sujetoActor);
-        if (subject is null
-            || string.IsNullOrWhiteSpace(subject.TipoDocumento)
-            || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+        if (sujetoActor is null)
             return null;
 
-        var doc = subject.NumeroDocumento.Trim();
-        var bio = instance.BiometricValidations.FirstOrDefault(v =>
-            string.Equals(v.PartyRole, role, StringComparison.OrdinalIgnoreCase)
-            && v.CorrespondeCartaIdentidad
-            && BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, doc));
-        if (bio is not null)
-            return bio;
+        var subject = IdentitySubjectResolver.For(sujetoActor);
+        if (string.IsNullOrWhiteSpace(subject.TipoDocumento) || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+            return null;
 
-        var source = await IdentityApprovalResolver.ReferenciadaParaTramiteAsync(
-            repo, instance, subject.TipoDocumento.Trim(), doc, DateTimeOffset.UtcNow, ct);
-        return source is { CorrespondeCartaIdentidad: true } ? source : null;
+        var bio = await ResolveApprovedValidationAsync(instance, sujetoActor, role, DateTimeOffset.UtcNow, ct);
+        return bio is { CorrespondeCartaIdentidad: true } ? bio : null;
     }
 
     /// <summary>
@@ -1997,13 +2080,9 @@ public sealed class GenerarFurHandler(
         ProcedureInstance instance,
         string role,
         int ordinal,
-        ProcedureInstanceActor? actor,
+        ProcedureInstanceBiometricValidation manual,
         CancellationToken ct)
     {
-        var manual = await ResolveManualBioForActorAsync(instance, role, actor, ct);
-        if (manual is null)
-            return null;
-
         try
         {
             var conCarta = await EnsureCartaDeValidacionManualAsync(manual, ct);

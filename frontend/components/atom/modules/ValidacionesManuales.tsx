@@ -253,7 +253,7 @@ export function ValidacionesManuales({
           }}
         >
           <IconoAviso tipo="info" className="mt-0.5 h-4 w-4 shrink-0" />
-          <p className="flex-1">No encontramos esa validación manual.</p>
+          <p className="flex-1">Esa validación ya no está en el flujo manual. Búscala en la pestaña Validaciones.</p>
           <button
             type="button"
             onClick={() => setNoEncontrado(false)}

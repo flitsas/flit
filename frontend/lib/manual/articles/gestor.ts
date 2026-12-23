@@ -301,7 +301,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
-          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», dentro del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
+          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Enviar enlace nuevo», en la pestaña «Resumen» del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
           "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
           "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
           "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
@@ -690,7 +690,9 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "«Nueva» crea una prevalidación de persona natural: se envía un enlace de captura al correo indicado y el resultado queda disponible para trámites posteriores.",
           "Abre una fila para ver el detalle en un panel lateral (drawer): proceso ante el proveedor, reintentos y línea de tiempo del registro.",
-          "«Ver alertas de validación» abre el panel de validaciones atascadas (sin respuesta del proveedor), agrupadas por persona, con opción de reintentar todas de una vez o una por una.",
+          "La campana «Ver alertas de validación» se pone en rojo y muestra un número cuando hay algo por atender. Al abrirla, las incidencias van en pestañas según su tipo: «Por revisar», «Rechazadas», «Error de envío», «Enlaces vencidos» y «Sin procesar» (validaciones sin respuesta del proveedor, con opción de reintentar una por una o todas). Solo aparecen las pestañas que tienen casos, y «Ver» abre el detalle de la persona. Los enlaces vencidos no suman al número de la campana.",
+          "En el detalle de una identidad aprobada, un círculo muestra cuántos días de vigencia le quedan. En la tabla, cuando faltan 7 días o menos la columna Vigencia dice «Por vencer».",
+          "Cada persona tiene un solo enlace a la vez dentro de tu compañía. Si está en validación manual (esperando fotos, en revisión o rechazada con motivo), no se crea ni se reenvía otro enlace: hay que continuar con ese. El mandatario se cuenta aparte.",
           "«Vencer» (solo Super Admin de FLIT, en el menú «Acciones» de una validación aprobada y vigente): termina la vigencia en ese momento para que la persona repita la validación. En el mismo paso se le envía un enlace nuevo por correo. El certificado anterior se conserva en el historial.",
         ],
         callouts: [
@@ -709,7 +711,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         id: "historial",
         title: "4. Leer el historial de la validación",
         paragraphs: [
-          "Al abrir una fila, el panel «Historial y tracking de identidad» cuenta lo que pasó con la validación, del evento más reciente al más antiguo.",
+          "Al abrir una fila se ve el detalle de la persona. Arriba dice qué pasa y qué hacer; debajo están los datos, el número de Verify, las fotos si ya se aprobó y, al final, el tracking: lo que pasó, del evento más reciente al más antiguo. Si la persona tiene varias validaciones, eliges cuál ver en «Validación».",
         ],
         bullets: [
           "«Identidad aprobada» (en verde) o «Identidad rechazada» (en rojo) es el resultado real. Un rechazo nunca se presenta como una validación completada.",
@@ -721,8 +723,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Al reenviar, el aviso «Validación reenviada» muestra «Rondas: N de M» con el mismo número de esa columna.",
           "Cuando se agotan los intentos, la persona recibe un correo de FLIT. Si queda otra ronda, el correo trae el enlace nuevo. Si no queda, el correo lo dice y no adjunta enlace.",
           "Cuando se agotan los intentos de una ronda, el historial lo muestra una sola vez como «Identidad rechazada», con su motivo. Si ya salió el enlace nuevo, ese rechazo queda antes del reenvío y la acción dice que el enlace ya se envió. El aviso tardío de ese mismo cierre no aparece encima como otro rechazo ni como «Intento rechazado».",
-          "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
-          "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
+          "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», en el tracking, guarda el historial completo.",
+          "«Actualizar estado», arriba del detalle, vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
         ],
         callouts: [
           {
