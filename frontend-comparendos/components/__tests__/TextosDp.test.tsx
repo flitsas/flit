@@ -195,6 +195,8 @@ describe("el texto de la empresa", () => {
     await tocar("Guardar cambios");
     expect(screen.getByText(/Lo que escribiste sigue aquí/)).toBeInTheDocument();
     expect(caja("Petición").value).toBe("Lo mío en A.");
+    // En la misma barra de los botones: suelto encima de ella quedaba tapado.
+    expect(boton("Traer lo último y conservar lo mío").closest(".sticky")).toBe(boton("Guardar cambios").closest(".sticky"));
     await tocar("Traer lo último y conservar lo mío");
     expect(screen.getByText(/Otra persona también cambió esta parte.*A · Prescripción/)).toBeInTheDocument();
     expect(caja("Petición").value).toBe("Lo mío en A.");

@@ -8,8 +8,7 @@ import { AprobarTexto } from "@/components/textos/AprobarTexto";
 import { ParteTexto } from "@/components/textos/ParteTexto";
 import { VerTexto } from "@/components/textos/VistaTexto";
 import { useToast } from "@/components/Toast";
-import { AvisoVisible } from "@/components/ui/AvisoVisible";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { AVISO_CON_BOTON_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { SalidaConCambios } from "@/components/ui/SalidaConCambios";
 import { ApiError } from "@/lib/api";
 import { textosDp, type AlcanceTexto, type EstadoTextos, type VersionTexto } from "@/lib/textosDp";
@@ -48,7 +47,6 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
   const [clave, setClave] = useState("A");
   const [ocupado, setOcupado] = useState<"guardar" | "traer" | null>(null);
   const [fallo, setFallo] = useState<Fallo | null>(null);
-  const [intentos, setIntentos] = useState(0);
   const [chocan, setChocan] = useState<Parte[]>([]);
   const [abierto, setAbierto] = useState<"ver" | "aprobar" | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -84,10 +82,7 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
     return base && !igualParte(form, base, p.clave) ? { texto: "Cambiada", cls: TONO_MARCA.gris } : null;
   };
 
-  const fallar = (e: unknown) => {
-    setFallo(falloDe(e));
-    setIntentos((n) => n + 1);
-  };
+  const fallar = (e: unknown) => setFallo(falloDe(e));
   const guardar = async (): Promise<boolean> => {
     if (!sucio) return true;
     const enviado = form;
@@ -179,7 +174,7 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
             ))}
           </select>
         </label>
-        <nav aria-label="Partes del texto" className="hidden max-h-[calc(100dvh-7rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 lg:sticky lg:top-4 lg:flex">
+        <nav aria-label="Partes del texto" className="hidden max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 lg:sticky lg:top-4 lg:flex">
           {grupos.map((g) => (
             <div key={g} className="flex flex-col gap-0.5">
               <p className="px-2 text-xs font-semibold text-muted-foreground">{g}</p>
@@ -220,13 +215,15 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
         </section>
       </div>
 
-      {fallo && (
-        <AvisoVisible vez={intentos}>
+      {/* Los avisos van en la misma barra: debajo de ella no se veían. Antes de `lg` no hay menú inferior y baja hasta el borde. */}
+      <div className="sticky -bottom-24 z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
+        {fallo && (
           <InlineAlert
             tone="error"
+            className={`${AVISO_CON_BOTON_CLS} max-h-[35dvh] overflow-y-auto`}
             action={
               fallo.cambio ? (
-                <button type="button" className={controlCls(false)} disabled={ocupado !== null} onClick={traerUltimo}>
+                <button type="button" className={`${controlCls(false)} max-sm:h-11`} disabled={ocupado !== null} onClick={traerUltimo}>
                   {ocupado === "traer" ? "Un momento…" : "Traer lo último y conservar lo mío"}
                 </button>
               ) : undefined
@@ -247,49 +244,45 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
               <span className="wrap-anywhere">{fallo.mensaje}</span>
             )}
           </InlineAlert>
-        </AvisoVisible>
-      )}
-
-      {chocan.length > 0 && (
-        <AvisoVisible>
+        )}
+        {chocan.length > 0 && (
           <InlineAlert tone="warning">
             Otra persona también cambió {chocan.length === 1 ? "esta parte" : "estas partes"}, y aquí quedó lo tuyo: {chocan.map(nombreDeParte).join(", ")}.
           </InlineAlert>
-        </AvisoVisible>
-      )}
-
-      <div className="sticky bottom-3 z-10 flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] sm:flex-row sm:flex-wrap sm:items-center">
-        <p className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-muted-foreground sm:mr-auto">
-          <span id="estado-texto" role="status">{estadoTexto}</span>
-          {porCorregir.length > 0 && !(porCorregir.length === 1 && porCorregir[0].clave === clave) && (
-            <button type="button" className="min-h-6 font-semibold text-flit-brand-ink underline" onClick={() => ir((porCorregir.find((p) => p.clave !== clave) ?? porCorregir[0]).clave)}>
-              Ir a {porCorregir.length === 1 ? "corregirla" : "la siguiente"}
+        )}
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <p className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-muted-foreground sm:mr-auto">
+            <span id="estado-texto" role="status">{estadoTexto}</span>
+            {porCorregir.length > 0 && !(porCorregir.length === 1 && porCorregir[0].clave === clave) && (
+              <button type="button" className="min-h-6 font-semibold text-flit-brand-ink underline" onClick={() => ir((porCorregir.find((p) => p.clave !== clave) ?? porCorregir[0]).clave)}>
+                Ir a {porCorregir.length === 1 ? "corregirla" : "la siguiente"}
+              </button>
+            )}
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <button type="button" className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`} disabled={ocupado !== null} onClick={() => void abrir("ver")}>
+              {sucio ? "Guardar y ver" : "Ver cómo queda"}
             </button>
-          )}
-        </p>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button type="button" className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`} disabled={ocupado !== null} onClick={() => void abrir("ver")}>
-            {sucio ? "Guardar y ver" : "Ver cómo queda"}
-          </button>
-          <button
-            type="button"
-            className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
-            disabled={!sucio || ocupado !== null}
-            onClick={async () => {
-              if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
-            }}
-          >
-            {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
-          </button>
-          <button
-            type="button"
-            className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:col-span-2 max-sm:h-11`}
-            disabled={ocupado !== null || porCorregir.length > 0 || nadaQueAprobar}
-            aria-describedby="estado-texto"
-            onClick={() => void abrir("aprobar")}
-          >
-            Revisar y aprobar
-          </button>
+            <button
+              type="button"
+              className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
+              disabled={!sucio || ocupado !== null}
+              onClick={async () => {
+                if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
+              }}
+            >
+              {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
+            </button>
+            <button
+              type="button"
+              className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:col-span-2 max-sm:h-11`}
+              disabled={ocupado !== null || porCorregir.length > 0 || nadaQueAprobar}
+              aria-describedby="estado-texto"
+              onClick={() => void abrir("aprobar")}
+            >
+              Revisar y aprobar
+            </button>
+          </div>
         </div>
       </div>
 

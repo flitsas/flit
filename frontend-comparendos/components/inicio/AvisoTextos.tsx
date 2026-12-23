@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { InlineAlert } from "@flit/ui";
-import { controlCls } from "@/components/ui/estilos";
+import { AVISO_CON_BOTON_CLS, controlCls } from "@/components/ui/estilos";
 import { textosDp } from "@/lib/textosDp";
 import { useCarga } from "@/lib/useCarga";
 
@@ -16,11 +16,11 @@ export function AvisoTextos() {
     </Link>
   );
   return datos.vigente ? (
-    <InlineAlert tone="info" title="FLIT mejoró su texto de los derechos de petición" action={accion}>
+    <InlineAlert tone="info" title="FLIT mejoró su texto de los derechos de petición" action={accion} className={AVISO_CON_BOTON_CLS}>
       El de tu empresa sigue saliendo igual. Compáralos y decide qué tomar.
     </InlineAlert>
   ) : (
-    <InlineAlert tone="warning" title="Hoy no puede salir ninguna carta" action={accion}>
+    <InlineAlert tone="warning" title="Hoy no puede salir ninguna carta" action={accion} className={AVISO_CON_BOTON_CLS}>
       No hay un texto aprobado para los derechos de petición de tu empresa.
     </InlineAlert>
   );

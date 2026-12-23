@@ -9,7 +9,7 @@ import { EditorTexto } from "@/components/textos/EditorTexto";
 import { TipoDeFlota } from "@/components/textos/TipoDeFlota";
 import { VerTexto } from "@/components/textos/VistaTexto";
 import { useToast } from "@/components/Toast";
-import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
+import { AVISO_CON_BOTON_CLS, BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { formatoFecha } from "@/lib/format/date";
 import { textosDp, type AlcanceTexto, type EstadoTextos, type VersionTextoResumen } from "@/lib/textosDp";
 import { anteriores, aprobada, nombreDeVersion } from "@/lib/textosVista";
@@ -20,12 +20,12 @@ const BOTON_CLS = `${controlCls(false)} max-sm:h-11`;
 
 function Titulo({ children, detalle, acciones }: { children: ReactNode; detalle?: ReactNode; acciones?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
         <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">{children}</h2>
         {detalle && <div className="wrap-anywhere text-sm text-muted-foreground">{detalle}</div>}
       </div>
-      {acciones && <div className="flex shrink-0 flex-wrap gap-2">{acciones}</div>}
+      {acciones && <div className="flex flex-wrap gap-2">{acciones}</div>}
     </div>
   );
 }
@@ -129,6 +129,7 @@ export function TextosDp({ alcance, empresa = null }: { alcance: AlcanceTexto; e
         <InlineAlert
           tone="info"
           title="FLIT mejoró su texto"
+          className={AVISO_CON_BOTON_CLS}
           action={
             <span className="flex flex-wrap gap-2">
               {ver(flit, "Ver el de FLIT")}
