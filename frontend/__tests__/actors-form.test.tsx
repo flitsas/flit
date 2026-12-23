@@ -346,7 +346,7 @@ describe('ActorsForm — submit', () => {
 
     await user.type(await screen.findByLabelText(/Número de documento/), '12345');
     await user.click(screen.getByRole('button', { name: 'Consultar RUNT' }));
-    expect(await screen.findByText(/No se pudo consultar RUNT/i)).toBeInTheDocument();
+    expect(await screen.findByText('El RUNT no está respondiendo')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Nombres y apellidos/), 'Juan Perez');
     await user.type(screen.getByLabelText(/Correo electrónico/), 'juan@example.com');
@@ -737,6 +737,9 @@ describe('ActorsForm — prefill documento del propietario (paso vendedor)', () 
         { fieldKey: 'owner_document_number', valueText: '1090123456' },
       ],
     });
+
+    // Con la consulta resuelta no hay botón: solo aparece si hay que repetirla.
+    mocks.runtPersonLookup.mockResolvedValue({ ...RUNT_FOUND, documentNumber: '1090123456' });
 
     renderVendedor();
 

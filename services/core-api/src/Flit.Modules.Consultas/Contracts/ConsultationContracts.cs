@@ -40,7 +40,8 @@ public sealed record ConsultationResult(
     DateTimeOffset? QueriedAt = null,
     CertificationBundle? Certifications = null,
     [property: JsonIgnore] RawProviderPayload? RawPayload = null,
-    [property: JsonIgnore] FalloProveedor? Fallo = null);
+    [property: JsonIgnore] FalloProveedor? Fallo = null,
+    [property: JsonIgnore] bool Simulado = false);
 
 /// <summary>
 /// Por qué no respondió el proveedor (resolvedor de errores del Diagnóstico). Lo llenan los proveedores HTTP en cada

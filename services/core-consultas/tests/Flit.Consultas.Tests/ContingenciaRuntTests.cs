@@ -147,7 +147,8 @@ public sealed class ContingenciaRuntTests : IAsyncLifetime
             Empresa(_empresaKyverum), cancellationToken: TestContext.Current.CancellationToken);
 
         respuesta.Resultado.Proveedor.Should().Be("verifik_conductor");
-        Llamadas().Should().Equal("verifik_conductor");
+        // El falso no entrega nombre: «sin datos» no es definitivo y se pregunta también a Kyverum.
+        Llamadas().Should().Equal("verifik_conductor", "kyverum_runt_conductor");
     }
 
     [Fact]

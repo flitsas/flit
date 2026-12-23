@@ -912,11 +912,18 @@ export interface ActorsResponse {
 
 // ── Autopopulado desde RUNT (Slice M3) ─────────────────────────────
 // POST /instances/{id}/runt-person  body { documentType, documentNumber }
-// Siempre 200 ante una petición válida; `found` indica si RUNT halló a la
-// persona. Si no, el usuario completa los datos manualmente (fallback).
+// Siempre 200 ante una petición válida. `found` indica si RUNT entregó a la persona;
+// `providerUnavailable` separa la falla del proveedor del "sin datos" (confirmación manual).
 export interface RuntPersonLookupInput {
   documentType: ActorDocumentType;
   documentNumber: string;
+}
+
+// POST /instances/{id}/runt-person/manual-confirmation — 200 con el shape de RuntPersonLookupResult
+// (found=true, mode='manual'); 409 `manual_confirmation_not_allowed` si hay que volver a consultar.
+export interface RuntPersonManualConfirmationInput extends RuntPersonLookupInput {
+  nombres: string;
+  apellidos: string;
 }
 
 export interface RuntPersonLookupResult {
@@ -933,11 +940,14 @@ export interface RuntPersonLookupResult {
   documentType: string;
   documentNumber: string;
   licenseStatus: string | null;    // driverStatus del conductor
-  source: 'RUNT';
+  source: 'RUNT' | 'MANUAL_CONFIRMATION';
   // HU #10885 (Feature #10862, CF-04) — 'cache' cuando el dato se reutilizó de una consulta previa
   // vigente del mismo tenant (AC1, ADR-0030/ADR-0031), sin llamar al proveedor externo. El backend
   // NO expone `queriedAt` para este lookup (gap de contrato documentado, HU #10885): solo el origen.
-  mode: 'real' | 'mock' | 'cache';
+  // 'manual' = nombres y apellidos confirmados por el gestor porque el RUNT no entregó datos.
+  mode: 'real' | 'mock' | 'cache' | 'manual';
+  // true = ningún proveedor respondió (no se sabe si la persona existe). No habilita captura manual.
+  providerUnavailable?: boolean;
   // Campos enriquecidos (presentes cuando found=true)
   citizenStatus?: string | null;    // Estado del ciudadano (ACTIVA/INACTIVA)
   hasPendingFines?: boolean;        // true si tieneMultas == "SI"
@@ -947,6 +957,8 @@ export interface RuntPersonLookupResult {
   // Detalle de comparendos del SIMIT (best-effort), presente cuando hasPendingFines=true y el SIMIT
   // respondió. El RUNT conductor solo trae el flag; el detalle viene del SIMIT del mismo documento.
   fines?: FineDetail[] | null;
+  // true = no se pudo consultar el SIMIT: `hasPendingFines` no dice nada y no hay paz y salvo.
+  finesUnavailable?: boolean;
 }
 
 // HU #10611 (Feature #10587) — validación en línea del SOAT (re-consulta RUNT) en estado 'asignado'.
