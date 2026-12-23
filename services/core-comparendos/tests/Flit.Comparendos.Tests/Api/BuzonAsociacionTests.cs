@@ -1031,7 +1031,9 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             var asociador = new Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta(sp.GetRequiredService<ComparendosDb>(), sp.GetRequiredService<ILectorRespuestaDp>(),
                 sp.GetRequiredService<RegistroArchivos>(), sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Comparendos.Timeline>(), sp.GetRequiredService<Reloj>(),
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.OpcionesAsociacion>>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>>(), null, opciones);
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas.EstadosCarta>(), sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas.IRespuestasCarta>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.ServicioDp>(), null, opciones);
 
             // El ensayo respeta la misma lista: lo real sale como ruido y no se lee.
             var reporte = await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon,

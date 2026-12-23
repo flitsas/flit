@@ -196,7 +196,7 @@ public static class DpEndpoints
     /// Cambia un derecho de petición con candado sobre él y su comparendo: compiten quien responde (de a uno o por la carta), quien
     /// confirma o anula, el confirmador y la reconciliación. Gana el primero y el siguiente ve lo que quedó.
     /// </summary>
-    private static async Task ConCandadoAsync(Guid id, AccesoComparendo acceso, ComparendosDb db, Func<Comparendo, DerechoPeticion, Task> cambio, CancellationToken ct)
+    internal static async Task ConCandadoAsync(Guid id, AccesoComparendo acceso, ComparendosDb db, Func<Comparendo, DerechoPeticion, Task> cambio, CancellationToken ct)
     {
         await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

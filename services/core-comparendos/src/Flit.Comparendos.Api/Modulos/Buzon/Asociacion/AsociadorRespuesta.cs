@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -97,6 +98,10 @@ public sealed record EvaluacionCorreo(
 /// lectura ni del correo); con 0 o más de un candidato, dos empresas o pistas que se contradicen, queda sin asociar con el
 /// motivo y los candidatos; una lectura fuera del esquema deja el correo sin asociar.
 /// </summary>
+/// <remarks>
+/// DP 2.0 (S3.6): se decide por carta. Los comparendos de una misma carta son un solo candidato (<see cref="UnoPorCartaAsync"/>), y el correo
+/// queda en la carta: qué dice de cada comparendo lo confirma una persona.
+/// </remarks>
 public sealed partial class AsociadorRespuesta(
     ComparendosDb db,
     ILectorRespuestaDp lector,
@@ -105,9 +110,11 @@ public sealed partial class AsociadorRespuesta(
     Reloj reloj,
     Microsoft.Extensions.Options.IOptions<OpcionesAsociacion> opciones,
     ILogger<AsociadorRespuesta> logger,
+    EstadosCarta cartas,
+    IRespuestasCarta respuestas,
+    DerechosPeticion.ServicioDp servicioDp,
     DescargaPdfEnlace? descargaEnlace = null,
-    OpcionesBuzon? opcionesBuzon = null,
-    DerechosPeticion.ServicioDp? servicioDp = null) : IAsociadorRespuesta
+    OpcionesBuzon? opcionesBuzon = null) : IAsociadorRespuesta
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan Colombia = TimeSpan.FromHours(-5);
@@ -171,24 +178,53 @@ public sealed partial class AsociadorRespuesta(
                 return await SinAsociarAsync(correo, e.PistasValidadas, e.Lectura, e.Motivo!, e.Candidatos.ToHashSet(), ct, e.HostDescargaNoConfiable).ConfigureAwait(false);
         }
 
-        var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == e.DerechoPeticionId, ct).ConfigureAwait(false);
-        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
-            correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
-        correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
-        // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
-        var radOrg = dp.RadicadoOrganismo is null ? e.RadicadoOrganismoAcuse : null;
-        if (radOrg is not null)
-            dp.RadicadoOrganismo = radOrg;
-        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radOrg, detalleTecnico: e.MotivoTecnico);
-        await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
-        // Ronda 7: el rebote de todos los buzones de un DP enviado y sin respuesta lo deja en envío fallido (ServicioDp
-        // vuelve a comprobar el estado con la fila con seguimiento).
-        if (e.RebotePasaAEnvioFallido && servicioDp is not null)
-            await servicioDp.MarcarReboteAsync(dp, e.DestinatarioFallido ?? "buzón del organismo", e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo", correo.RecibidoEn, ct).ConfigureAwait(false);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
-        return Resultado(correo, null);
+        return await AplicarAsync(correoId, e, ct).ConfigureAwait(false);
     }
+
+    /// <summary>La lectura pudo tardar minutos: aquí se vuelve a leer todo, con la carta y el correo bloqueados, y se escribe junto.</summary>
+    private Task<ResultadoAsociacion> AplicarAsync(Guid correoId, EvaluacionCorreo e, CancellationToken ct) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            // Si la carta se descartó mientras se leía, falla aquí y el correo se vuelve a evaluar en la próxima lectura.
+            var dp = await db.DerechosPeticion.AsNoTracking().FirstAsync(d => d.Id == e.DerechoPeticionId, ct).ConfigureAwait(false);
+            // Con sus filas: si se cargan antes de bloquearlas, no se ve lo que acaba de registrar otro.
+            if (dp.CartaId is { } cartaId)
+                await cartas.AbrirAsync(dp.TenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
+            var correo = (await db.CorreosEntrantes.FromSqlInterpolated($"SELECT * FROM comparendos.correo_entrante WHERE id = {correoId} FOR UPDATE").ToListAsync(ct).ConfigureAwait(false)).Single();
+            if (correo.Estado != EstadoCorreoEntrante.Pendiente)
+                return Resultado(correo, null);
+            dp = await db.DerechosPeticion.FirstAsync(d => d.Id == dp.Id, ct).ConfigureAwait(false);
+
+            string Extraidos(string? nota, string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, nota, [], radicado, detalleTecnico: e.MotivoTecnico);
+            if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
+                correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
+            correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
+            correo.DatosExtraidos = Extraidos(e.NotaAcuse, null);
+            await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
+            // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
+            if (e.RadicadoOrganismoAcuse is { } radicado && await CambiarRadicadoOrganismoAsync(correo, null, radicado, ct).ConfigureAwait(false))
+                correo.DatosExtraidos = Extraidos(e.NotaAcuse, radicado);
+            // Ronda 7: el rebote de todos los buzones de un DP enviado y sin respuesta lo deja en envío fallido (se vuelve a comprobar al aplicar).
+            if (e.RebotePasaAEnvioFallido)
+            {
+                var (destinatario, motivo) = (e.DestinatarioFallido ?? "buzón del organismo", e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo");
+                var fallo = dp.CartaId is { } carta
+                    ? await respuestas.MarcarReboteAsync(dp.TenantId, carta, correo.CartaInsistenciaId, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false)
+                    : await servicioDp.MarcarReboteAsync(dp, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false);
+                if (!fallo)
+                    correo.DatosExtraidos = Extraidos(NotaReboteSinEfecto, null);
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
+            return Resultado(correo, null);
+        });
+
+    public const string NotaReboteSinEfecto = "Rebote: solo se asocia, el envío no cambia.";
+    public const string MotivoReboteDesconocido = "Rebote de un servidor que no es el nuestro ni el del organismo: lo revisa el superadmin.";
 
     /// <summary>
     /// HU #15048: decide qué haría la asociación con el correo SIN escribir nada (ni base ni almacén): solo lee la base, lee
@@ -327,14 +363,20 @@ public sealed partial class AsociadorRespuesta(
         var correos = AcusesEntrega.Correos(texto);
         var rebote = AcusesEntrega.EsRebote(correo.Asunto, correo.Cuerpo);
         var fallidos = rebote ? AcusesEntrega.DestinatariosFallidos(correo.Cuerpo) : [];
-        var coinciden = new List<(DerechoPeticion Dp, List<string> Destinos)>();
+        var coinciden = new List<(DerechoPeticion Dp, CartaDpInsistencia? Insistencia, HashSet<string> Buzones, List<string> Destinos)>();
         if (radicados.Count > 0)
         {
-            foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => radicados.Contains(d.Radicado)).Take(10).ToListAsync(ct).ConfigureAwait(false))
+            var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => radicados.Contains(i.Radicado)).Take(10).ToListAsync(ct).ConfigureAwait(false);
+            var deInsistencias = insistencias.Select(i => i.CartaId).ToList();
+            var ids = await UnoPorCartaAsync(db.DerechosPeticion.Where(d => radicados.Contains(d.Radicado) || (d.CartaId != null && deInsistencias.Contains(d.CartaId.Value))), 10, ct).ConfigureAwait(false);
+            foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => ids.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false))
             {
-                var destinos = dp.CorreosDestino.Select(c => c.Trim().ToLowerInvariant()).Where(correos.Contains).ToList();
+                // La insistencia cita también el radicado de su carta: si está la insistencia, el acuse es de ella.
+                var insistencia = insistencias.Where(i => i.CartaId == dp.CartaId).MaxBy(i => i.Numero);
+                var buzones = (insistencia?.CorreosDestino ?? dp.CorreosDestino).Select(c => c.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+                var destinos = buzones.Where(correos.Contains).ToList();
                 if (destinos.Count > 0)
-                    coinciden.Add((dp, destinos));
+                    coinciden.Add((dp, insistencia, buzones, destinos));
             }
         }
 
@@ -343,33 +385,35 @@ public sealed partial class AsociadorRespuesta(
         if (coinciden.Count > 1)
             return Evaluacion(DecisionAsociacion.SinAsociar, "El acuse cita más de un derecho de petición.") with { Candidatos = coinciden.Select(x => x.Dp.Id).ToList() };
 
-        var (elegido, citados) = coinciden[0];
-        // REX (ronda 8): un acuse que no viene de un servidor de correo ni de un remitente verificado (DMARC) no pasa solo a la
-        // empresa: queda para el superadmin con el candidato (y sus PDF siguen sin empresa).
-        if (!AcusesEntrega.RemitenteDeServidor(correo.Remitente) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Pasa)
-            return Evaluacion(DecisionAsociacion.SinAsociar, "Acuse de un remitente no verificado: lo revisa el superadmin.") with { Candidatos = [elegido.Id] };
-        var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, elegido.Radicado, "texto");
-        var destinosDp = elegido.CorreosDestino.Select(c => c.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        var (elegido, deInsistencia, destinosDp, citados) = coinciden[0];
+        // JULES (S3.6): «postmaster@» lo puede usar cualquiera. Solo cuenta el servidor nuestro, que es el que envía, o el del organismo
+        // con DMARC en regla. Lo demás queda para el superadmin con el candidato (y sus PDF siguen sin empresa).
+        var dmarc = ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente);
+        var servidorNuestro = AcusesEntrega.RemitenteDeServidor(correo.Remitente) && Lectura.ClasificadorReglas.EsDominioPropio(correo.Remitente);
+        if (!(servidorNuestro && dmarc != Dmarc.Falla) && !(dmarc == Dmarc.Pasa && await RemitenteVerificadoAsync(correo.Remitente, elegido, ct).ConfigureAwait(false)))
+            return Evaluacion(DecisionAsociacion.SinAsociar, rebote ? MotivoReboteDesconocido : "Acuse de un remitente no verificado: lo revisa el superadmin.") with { Candidatos = [elegido.Id] };
+        var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, deInsistencia?.Radicado ?? elegido.Radicado, "texto");
         var rebotados = fallidos.Where(destinosDp.Contains).ToList();
         var esReboteDelDp = rebote && rebotados.Count > 0;
-        // Envío fallido solo si rebotaron TODOS los buzones del DP (como el envío: fallido solo si fallaron todos), el DP está
-        // Enviado y sin respuesta, y el servidor no dijo que el remitente falló DMARC.
+        // Envío fallido solo si rebotaron TODOS los buzones del DP (como el envío: fallido solo si fallaron todos) y el DP está
+        // Enviado y sin respuesta.
         var todos = esReboteDelDp && destinosDp.All(rebotados.Contains);
         // JULES: además, quien envía el rebote debe ser una cuenta de servidor (mailer-daemon, postmaster…).
         var deServidor = AcusesEntrega.RemitenteDeServidor(correo.Remitente);
         // REX (ronda 8): un rebote que llega ANTES del último envío (o reenvío) del DP es de un envío anterior: no lo toca.
-        var ultimoEnvio = await UltimoEnvioAsync(elegido, ct).ConfigureAwait(false);
+        var ultimoEnvio = deInsistencia is null ? await UltimoEnvioAsync(elegido, ct).ConfigureAwait(false) : deInsistencia.EnviadaEn;
         var tardio = ultimoEnvio is { } ue && correo.RecibidoEn <= ue;
-        var pasa = todos && deServidor && !tardio && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
-                   && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla;
+        var espera = deInsistencia is null
+            ? await db.DerechosPeticion.AnyAsync(d => (d.Id == elegido.Id || (elegido.CartaId != null && d.CartaId == elegido.CartaId)) && d.Estado == EstadoDp.Enviado && d.RespuestaOrigen == null, ct).ConfigureAwait(false)
+            : deInsistencia.Estado == EstadoCartaDp.Enviada;
+        var pasa = todos && deServidor && !tardio && espera;
         var motivo = esReboteDelDp ? AcusesEntrega.MotivoCliente(correo.Cuerpo) : null;
         var nota = !esReboteDelDp ? "Confirmación de entrega o de lectura: el DP no cambia."
-            : pasa ? "Rebote: el DP pasa a envío fallido para reenviarlo."
+            : pasa ? $"Rebote: {(deInsistencia is null ? "el DP" : "la insistencia")} pasa a envío fallido para reenviar."
             : !todos ? $"Rebote de {rebotados.Count} de {destinosDp.Count} buzones del organismo: el DP llegó a los demás y no cambia."
-            : elegido.Estado != EstadoDp.Enviado || elegido.RespuestaOrigen is not null ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
+            : !espera ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
             : tardio ? "Rebote de un envío anterior al último: el DP no cambia."
-            : !deServidor ? "Rebote que no viene de un servidor de correo: solo se asocia."
-            : "Rebote con remitente no verificado: solo se asocia.";
+            : "Rebote que no viene de un servidor de correo: solo se asocia.";
         return new EvaluacionCorreo(DecisionAsociacion.Asociar, elegido.Id, MetodoAsociacionCorreo.RadicadoDp, ConfianzaBase(MetodoAsociacionCorreo.RadicadoDp),
             null, [pista], 0, [elegido.Id], null, null, 0, null, null, null)
         {
@@ -404,16 +448,57 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
         ArgumentNullException.ThrowIfNull(actor);
-        (correo.Estado, correo.TenantId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.Asociado, dp.TenantId, dp.Id, dp.ComparendoId);
+        var carta = dp.CartaId is { } id ? await cartas.AbrirAsync(dp.TenantId, id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta") : null;
+        var renglones = carta?.Renglones ?? [new RenglonAbierto(dp, await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false))];
+        // Con varios comparendos no se dice de cuál es: lo confirma una persona, uno por uno.
+        var unico = renglones.Count == 1 ? renglones[0] : null;
+        (correo.Estado, correo.TenantId, correo.CartaId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.Asociado, dp.TenantId, dp.CartaId, unico?.Dp.Id, unico?.Comparendo.Id);
+        correo.CartaInsistenciaId = carta is null ? null : await InsistenciaCitadaAsync(correo, carta.Carta.Id, ct).ConfigureAwait(false);
         (correo.MetodoAsociacion, correo.Confianza, correo.AsociadoEn, correo.AsociadoPor) = (metodo, confianza, reloj.Ahora, actor.UsuarioId);
         correo.UltimoError = null;
         var ids = await db.CorreoEntranteAdjuntos.Where(a => a.CorreoId == correo.Id).Select(a => a.ArchivoId).ToListAsync(ct).ConfigureAwait(false);
         foreach (var a in await db.Archivos.Where(a => ids.Contains(a.Id)).ToListAsync(ct).ConfigureAwait(false))
             a.TenantId = dp.TenantId;
-        var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
-        timeline.Agregar(c, TipoEventoTimeline.CorreoOrganismoAsociado,
-            $"Llegó un correo del organismo ({TextoClasificacion(correo.Clasificacion)}) y quedó asociado al DP {dp.Radicado} {(metodo == MetodoAsociacionCorreo.Manual ? "a mano" : $"por {Texto(metodo)}")}.",
-            actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
+        foreach (var (_, c) in renglones)
+            timeline.Agregar(c, TipoEventoTimeline.CorreoOrganismoAsociado,
+                $"Llegó un correo del organismo ({TextoClasificacion(correo.Clasificacion)}) y quedó asociado {(unico is null ? "a la carta" : "al DP")} {dp.Radicado} {(metodo == MetodoAsociacionCorreo.Manual ? "a mano" : $"por {Texto(metodo)}")}.",
+                actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
+    }
+
+    /// <summary>La última insistencia de la carta que nombra el correo (o su adjunto), por su radicado o por el que le dio el organismo.</summary>
+    private async Task<Guid?> InsistenciaCitadaAsync(CorreoEntrante correo, Guid cartaId, CancellationToken ct)
+    {
+        var texto = $"{correo.Asunto}\n{correo.Cuerpo}\n{correo.DatosExtraidos}";
+        bool Cita(string? radicado) => radicado is not null && System.Text.RegularExpressions.Regex.IsMatch(texto, $"(?<![A-Z0-9]){System.Text.RegularExpressions.Regex.Escape(radicado)}(?![A-Z0-9])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        var suyas = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.CartaId == cartaId).OrderByDescending(i => i.Numero)
+            .Select(i => new { i.Id, i.Radicado, i.RadicadoOrganismo }).ToListAsync(ct).ConfigureAwait(false);
+        return suyas.FirstOrDefault(i => Cita(i.Radicado) || Cita(i.RadicadoOrganismo))?.Id;
+    }
+
+    /// <summary>
+    /// El radicado que dio el organismo, solo si hoy es <paramref name="actual"/>. Va en la insistencia, si el correo es de una; si no, en la
+    /// carta y en cada comparendo, que lo repite. Devuelve si cambió algo. No guarda.
+    /// </summary>
+    private async Task<bool> CambiarRadicadoOrganismoAsync(CorreoEntrante correo, string? actual, string? nuevo, CancellationToken ct)
+    {
+        if (correo.CartaInsistenciaId is { } insistenciaId)
+        {
+            var insistencia = await db.CartaDpInsistencias.FirstOrDefaultAsync(i => i.Id == insistenciaId && i.RadicadoOrganismo == actual, ct).ConfigureAwait(false);
+            if (insistencia is null)
+                return false;
+            insistencia.RadicadoOrganismo = nuevo;
+            return true;
+        }
+
+        var carta = await db.CartasDp.FirstOrDefaultAsync(c => c.Id == correo.CartaId && c.TenantId == correo.TenantId && c.RadicadoOrganismo == actual, ct).ConfigureAwait(false);
+        var dps = await db.DerechosPeticion.Where(d => d.TenantId == correo.TenantId && (d.Id == correo.DerechoPeticionId || (d.CartaId != null && d.CartaId == correo.CartaId)) && d.RadicadoOrganismo == actual)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (carta is not null)
+            carta.RadicadoOrganismo = nuevo;
+        foreach (var dp in dps)
+            dp.RadicadoOrganismo = nuevo;
+        return carta is not null || dps.Count > 0;
     }
 
     /// <summary>
@@ -435,14 +520,11 @@ public sealed partial class AsociadorRespuesta(
     public async Task QuitarAsociacionAsync(CorreoEntrante correo, string motivo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
-        if (RadicadoGuardado(correo.DatosExtraidos) is { } guardado && correo.DerechoPeticionId is { } dpId)
-        {
-            var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.Id == dpId, ct).ConfigureAwait(false);
-            if (dp?.RadicadoOrganismo == guardado)
-                dp.RadicadoOrganismo = null;
-        }
+        if (RadicadoGuardado(correo.DatosExtraidos) is { } guardado)
+            await CambiarRadicadoOrganismoAsync(correo, guardado, null, ct).ConfigureAwait(false);
 
         (correo.Estado, correo.TenantId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.SinAsociar, null, null, null);
+        (correo.CartaId, correo.CartaInsistenciaId) = (null, null);
         (correo.MetodoAsociacion, correo.Confianza, correo.AsociadoEn, correo.AsociadoPor, correo.SentidoSugerido) = (null, null, null, null, null);
         correo.DatosExtraidos = ConMotivo(correo.DatosExtraidos, motivo);
         var ids = await db.CorreoEntranteAdjuntos.Where(a => a.CorreoId == correo.Id).Select(a => a.ArchivoId).ToListAsync(ct).ConfigureAwait(false);
@@ -494,26 +576,42 @@ public sealed partial class AsociadorRespuesta(
         return delAdjunto.Count == 0 && delTexto.Count == 1 && delTexto[0].Length <= 60 ? delTexto[0] : null;
     }
 
-    /// <summary>DP que corresponden a una pista. Las fuertes valen con cualquier estado ya enviado; las débiles solo con el DP esperando respuesta y dentro de la ventana.</summary>
+    /// <summary>
+    /// Un candidato por carta: la representa su primer comparendo, sea cual sea la pista. Sin esto, una carta de 250 parecería 250 posibles y
+    /// ningún correo suyo se asociaría solo.
+    /// </summary>
+    private async Task<HashSet<Guid>> UnoPorCartaAsync(IQueryable<DerechoPeticion> dps, int tope, CancellationToken ct)
+    {
+        var claves = await dps.Select(d => d.CartaId ?? d.Id).Distinct().Take(tope).ToListAsync(ct).ConfigureAwait(false);
+        if (claves.Count == 0)
+            return [];
+        return (await db.DerechosPeticion.AsNoTracking()
+            .Where(d => (d.CartaId == null && claves.Contains(d.Id))
+                || (d.CartaId != null && claves.Contains(d.CartaId.Value) && !db.DerechosPeticion.Any(x => x.CartaId == d.CartaId && x.Orden < d.Orden)))
+            .Select(d => d.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+    }
+
+    /// <summary>DP que corresponden a una pista, uno por carta. Las fuertes valen con cualquier estado ya enviado; las débiles solo con el DP esperando respuesta y dentro de la ventana.</summary>
     private async Task<HashSet<Guid>> CandidatosAsync(Pista p, DateTimeOffset recibido, CancellationToken ct)
     {
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
-        var enviados = db.DerechosPeticion.AsNoTracking().Where(d => d.FechaRadicacion != null && d.FechaRadicacion <= dia);
+        // Al insistir, los comparendos toman la fecha nueva: un correo de antes se compara con la de la carta.
+        var enviados = db.DerechosPeticion.AsNoTracking().Where(d => d.FechaRadicacion <= dia || db.CartasDp.Any(k => k.Id == d.CartaId && k.FechaRadicacion <= dia));
         // «Esperando» = sin respuesta real del organismo: enviado, o con la respuesta automática por desaparición (por
         // confirmar o confirmada), que el correo del organismo viene justo a confirmar o reemplazar.
         var esperando = enviados.Where(d => d.FechaRadicacion >= desde
             && (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion));
-        IQueryable<Guid> q = p.Metodo switch
+        IQueryable<DerechoPeticion>? q = p.Metodo switch
         {
-            MetodoAsociacionCorreo.RadicadoOrganismo => enviados.Where(d => d.RadicadoOrganismo == p.Valor).Select(d => d.Id),
-            MetodoAsociacionCorreo.RadicadoDp => enviados.Where(d => d.Radicado == p.Valor).Select(d => d.Id),
-            MetodoAsociacionCorreo.NumeroComparendo => from d in enviados join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroNormalizado == p.Valor select d.Id,
-            MetodoAsociacionCorreo.Placa => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa == p.Valor select d.Id,
-            MetodoAsociacionCorreo.DocumentoPeticionario => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroDocumentoInfractor == p.Valor select d.Id,
-            _ => Enumerable.Empty<Guid>().AsQueryable(),
+            MetodoAsociacionCorreo.RadicadoOrganismo => enviados.Where(d => d.RadicadoOrganismo == p.Valor || db.CartaDpInsistencias.Any(i => i.CartaId == d.CartaId && i.RadicadoOrganismo == p.Valor)),
+            MetodoAsociacionCorreo.RadicadoDp => enviados.Where(d => d.Radicado == p.Valor || db.CartaDpInsistencias.Any(i => i.CartaId == d.CartaId && i.Radicado == p.Valor)),
+            MetodoAsociacionCorreo.NumeroComparendo => from d in enviados join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroNormalizado == p.Valor select d,
+            MetodoAsociacionCorreo.Placa => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa == p.Valor select d,
+            MetodoAsociacionCorreo.DocumentoPeticionario => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroDocumentoInfractor == p.Valor select d,
+            _ => null,
         };
-        return (await q.Take(200).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        return q is null ? [] : await UnoPorCartaAsync(q, 200, ct).ConfigureAwait(false);
     }
 
     /// <summary>DP sin respuesta real del organismo (enviado o con respuesta automática), dentro de la ventana, enviados a un buzón del mismo dominio que el remitente.</summary>
@@ -524,11 +622,11 @@ public sealed partial class AsociadorRespuesta(
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
         var organismos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Dominio == dominio && o.Origen != OrigenDescarga).Select(o => o.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
-        var filas = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion)
-                && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde)
-            .Select(d => new { d.Id, d.CorreosDestino, d.OrganismoTransitoId }).Take(5000).ToListAsync(ct).ConfigureAwait(false);
-        return filas.Where(f => organismos.Contains(f.OrganismoTransitoId) || f.CorreosDestino.Any(c => Dominio(c) == dominio)).Select(f => f.Id).ToHashSet();
+        var ids = await UnoPorCartaAsync(db.DerechosPeticion.Where(d => (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion)
+            && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde), 5000, ct).ConfigureAwait(false);
+        var filas = await db.DerechosPeticion.AsNoTracking().Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.CorreosDestino, d.OrganismoTransitoId, Copia = db.CartasDp.Where(k => k.Id == d.CartaId).Select(k => k.CorreosCopia).FirstOrDefault() }).ToListAsync(ct).ConfigureAwait(false);
+        return filas.Where(f => organismos.Contains(f.OrganismoTransitoId) || f.CorreosDestino.Concat(f.Copia ?? []).Any(c => Dominio(c) == dominio)).Select(f => f.Id).ToHashSet();
     }
 
     /// <summary>
@@ -623,12 +721,22 @@ public sealed partial class AsociadorRespuesta(
     public async Task<HashSet<string>> DominiosDelDpAsync(DerechoPeticion dp, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dp);
-        var dominios = dp.CorreosDestino.Select(Dominio).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var dominios = (await BuzonesAsync(dp, ct).ConfigureAwait(false)).Select(Dominio).OfType<string>().ToHashSet(StringComparer.Ordinal);
         // Un servidor de descarga (DESCARGA) NO es un dominio del organismo: no verifica remitentes ni candidatos.
         dominios.UnionWith(await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.OrganismoTransitoId == dp.OrganismoTransitoId && o.Origen != OrigenDescarga)
             .Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false));
         dominios.ExceptWith(DominiosGenericos);
         return dominios;
+    }
+
+    /// <summary>Los correos del organismo a los que se escribió, también en copia: con la carta y con sus insistencias.</summary>
+    private async Task<List<string>> BuzonesAsync(DerechoPeticion dp, CancellationToken ct)
+    {
+        if (dp.CartaId is not { } cartaId)
+            return dp.CorreosDestino;
+        var copias = await db.CartasDp.AsNoTracking().Where(k => k.Id == cartaId).Select(k => k.CorreosCopia).ToListAsync(ct).ConfigureAwait(false);
+        var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.CartaId == cartaId && i.EnviadaEn != null).Select(i => new { i.CorreosDestino, i.CorreosCopia }).ToListAsync(ct).ConfigureAwait(false);
+        return [.. dp.CorreosDestino, .. copias.SelectMany(x => x), .. insistencias.SelectMany(i => i.CorreosDestino.Concat(i.CorreosCopia))];
     }
 
     /// <summary>
@@ -642,7 +750,7 @@ public sealed partial class AsociadorRespuesta(
             return false;
         // QA/DEV (SoloRemitentes): un probador vale como del organismo solo si es EXACTAMENTE un buzón de destino del DP.
         if (DominiosGenericos.Contains(dominio) || EsProbador(remitente))
-            return dp.CorreosDestino.Any(c => string.Equals(c.Trim(), remitente!.Trim().Trim('<', '>'), StringComparison.OrdinalIgnoreCase));
+            return (await BuzonesAsync(dp, ct).ConfigureAwait(false)).Any(c => string.Equals(c.Trim(), remitente!.Trim().Trim('<', '>'), StringComparison.OrdinalIgnoreCase));
         return (await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio);
     }
 
