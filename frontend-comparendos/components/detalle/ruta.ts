@@ -20,6 +20,16 @@ export function rutaCarta(id: string, volver?: string | null): string {
   return `/cartas/${encodeURIComponent(id)}${volver ? `?${new URLSearchParams({ volver })}` : ""}`;
 }
 
+/**
+ * De un comparendo a su carta. Si ya se venía de ella se vuelve tal como estaba, sin encadenar regresos; si no, al volver se
+ * llega otra vez al derecho de petición.
+ */
+export function rutaCartaDelComparendo(cartaId: string, comparendoId: string): string {
+  const volver = new URLSearchParams(window.location.search).get("volver");
+  const carta = rutaCarta(cartaId);
+  return volver === carta || volver?.startsWith(`${carta}?`) ? volver : rutaCarta(cartaId, rutaDetalle(comparendoId, { seccion: "dp", volver }));
+}
+
 /** La ruta actual del navegador con su query, para usarla como `volver`. */
 export function rutaActual(): string {
   return `${window.location.pathname}${window.location.search}`;

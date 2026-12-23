@@ -113,6 +113,13 @@ export function elegirTarjeta(e: EstadoListaCartas, id: TarjetaCartas): EstadoLi
   return { ...e, ...SIN_TARJETA, ...filtro, pagina: 1 };
 }
 
+/** La lista desde otra pantalla, con el filtro de una tarjeta puesto. */
+export function hrefCartas(empresa: string | null, id?: TarjetaCartas): string {
+  const e = { ...LISTA_POR_DEFECTO, empresa };
+  const query = listaAParams(id ? elegirTarjeta(e, id) : e).toString();
+  return query ? `/cartas?${query}` : "/cartas";
+}
+
 export const cuentaDeTarjeta = (r: ResumenCartas | null, id: TarjetaCartas): number | null => r?.[id] ?? null;
 
 /** Opciones del filtro «Estado»; las dos en curso van juntas, como en su tarjeta. */

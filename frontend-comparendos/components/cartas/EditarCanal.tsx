@@ -112,16 +112,16 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
               {destino.length > 0 ? (
                 <>
                   La carta sale a <span className="wrap-anywhere font-semibold">{destino.join(", ")}</span>
+                  {copia.length > 0 && (
+                    <>
+                      , con copia a <span className="wrap-anywhere">{copia.join(", ")}</span>
+                    </>
+                  )}
+                  .{sobran > 0 && ` ${sobran === 1 ? "Un correo más no recibe" : `Otros ${sobran} no reciben`} copia: van hasta seis.`}
                 </>
               ) : (
-                "No hay un correo de peticiones: la carta sale al correo de radicación del catálogo de organismos"
+                "Falta un correo de peticiones: la carta sale al de radicación del catálogo. Si el organismo no tiene ninguno que las reciba, no se puede guardar."
               )}
-              {copia.length > 0 && (
-                <>
-                  , con copia a <span className="wrap-anywhere">{copia.join(", ")}</span>
-                </>
-              )}
-              .{sobran > 0 && ` ${sobran === 1 ? "Un correo más no recibe" : `Otros ${sobran} no reciben`} copia: van hasta seis.`}
             </p>
           )}
         </fieldset>

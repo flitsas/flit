@@ -659,4 +659,65 @@ describe("Frente 4: qué conviene hacer", () => {
     expect(r2).toHaveTextContent("Favorable por confirmar");
     expect(r2).not.toHaveTextContent("Ahorro");
   });
+
+  it("DP 2.0: una respuesta sin fondo se cuenta como lo que es en la línea de tiempo y en el derecho de petición", async () => {
+    conSesion([]);
+    const respuesta = { sentido: "SinFondo", origen: "Operador", respuestaRadicadoOt: "R-1", respuestaFecha: "2026-11-20", respuestaArchivoId: null };
+    servir({ ...detalle, dp: { id: "d1", radicado: "DP-1", tipologia: null, estado: "Enviado", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: null, correosDestino: [], documentoArchivoId: "a1", valorAlRadicar: 633232, respuesta } });
+    montar();
+    const r = await screen.findByTestId("timeline-resultado");
+    expect(r).toHaveTextContent("Sin respuesta de fondo");
+    expect(r).toHaveTextContent("se sigue esperando su respuesta");
+    expect(r).not.toHaveTextContent("Ahorro");
+    const dp = document.getElementById("detalle-dp")!;
+    expect(dp).toHaveTextContent("el comparendo sigue esperando respuesta y no cuenta en la tasa de éxito");
+    // Una carta no tiene tipología: la fila no se muestra vacía.
+    expect(dp).not.toHaveTextContent("Tipología");
+  });
+
+  describe("DP 2.0: en qué carta va", () => {
+    const conCarta = async (carta: object, dp: object = {}) => {
+      conSesion([]);
+      servir({ ...detalle, dp: { id: "d1", radicado: "DP-1", tipologia: null, estado: "Enviado", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: "2026-11-26", correosDestino: ["peticiones@ejemplo.test"], documentoArchivoId: "a1", valorAlRadicar: 1, respuesta: null, ...dp,
+        carta: { id: "k1", estado: "Enviada", canal: "Correo", total: 12, reintentable: false, limiteVigente: "2026-11-26", argumentos: [{ letra: "C", nombre: "Caducidad" }, { letra: "G", nombre: "Notificación tardía" }], insistencias: 0, ...carta } } });
+      montar();
+      await screen.findAllByText("DP-1");
+      return document.getElementById("detalle-dp")!;
+    };
+    const dato = (dp: HTMLElement, termino: string) => within(dp).queryByText(termino, { selector: "dt" })?.nextElementSibling ?? null;
+
+    it("con cuántos comparendos más, qué se alega por este y el enlace a su ficha", async () => {
+      const dp = await conCarta({});
+      expect(dato(dp, "Carta")).toHaveTextContent("Va con otros 11 comparendos");
+      expect(dato(dp, "Qué se alega")).toHaveTextContent("Caducidad, Notificación tardía");
+      expect(within(dp).getByRole("link", { name: "Ver la carta" })).toHaveAttribute("href", expect.stringMatching(/^\/cartas\/k1\?volver=.*seccion%3Ddp/));
+      expect(dato(dp, "Fecha de radicación")).not.toBeNull();
+      expect(dato(dp, "Insistencias")).toBeNull();
+    });
+
+    it("la que lleva solo este comparendo no habla de otros, pero también se abre", async () => {
+      expect(dato(await conCarta({ total: 1 }), "Carta")?.textContent).toBe("Ver la carta");
+    });
+
+    it("un derecho de petición de antes, con su tipología, se ve como siempre", async () => {
+      const dp = await conCarta({ total: 1, argumentos: [] }, { tipologia: { codigo: "DA", nombre: "Audiencia" } });
+      expect(dato(dp, "Carta")).toBeNull();
+      expect(dato(dp, "Qué se alega")).toBeNull();
+      expect(dato(dp, "Tipología")).toHaveTextContent("DA — Audiencia");
+    });
+
+    it("tras insistir muestra el plazo que cuenta hoy y no llama radicación de la carta a la de la insistencia", async () => {
+      const dp = await conCarta({ insistencias: 1, limiteVigente: "2026-12-18" });
+      expect(dato(dp, "Insistencias")).toHaveTextContent("1");
+      expect(dato(dp, "Última radicación")).not.toBeNull();
+      expect(dato(dp, "Plazo de respuesta del OT (informativo)")).toHaveTextContent("18 de dic de 2026");
+    });
+
+    it("por portal dice por dónde se radica en vez de unos correos vacíos, y el documento todavía no se envió", async () => {
+      const dp = await conCarta({ canal: "Portal", estado: "PorRadicar", limiteVigente: null }, { estado: "PorRadicar", fechaRadicacion: null, fechaLimiteRespuestaOt: null, correosDestino: [] });
+      expect(dato(dp, "Por dónde se radica")).toHaveTextContent("Portal del organismo");
+      expect(dato(dp, "Enviado a") ?? dato(dp, "Se envía a")).toBeNull();
+      expect(dato(dp, "Documento")).not.toBeNull();
+    });
+  });
 });

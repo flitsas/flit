@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeVuelve, hayCapaAbierta, nombreOrigen, rutaCarta, rutaDetalle, volverSeguro } from "@/components/detalle/ruta";
+import { escapeVuelve, hayCapaAbierta, nombreOrigen, rutaCarta, rutaCartaDelComparendo, rutaDetalle, volverSeguro } from "@/components/detalle/ruta";
 
 describe("ruta del detalle y «volver» (rediseño S1)", () => {
   it("arma la ruta con sección y origen", () => {
@@ -32,6 +32,21 @@ describe("ruta del detalle y «volver» (rediseño S1)", () => {
     // La ficha vuelve a la lista de cartas, no a la bandeja de comparendos.
     expect(volverSeguro("https://evil.test", "/cartas")).toBe("/cartas");
     expect(volverSeguro("/", "/cartas")).toBe("/");
+  });
+
+  it("DP 2.0: del comparendo a su carta; si venía de ella, vuelve sin encadenar regresos", () => {
+    const en = (url: string) => window.history.replaceState(null, "", url);
+    en("/comparendos/c1?volver=%2Fbandeja%3Fpagina%3D2");
+    expect(rutaCartaDelComparendo("k1", "c1")).toBe(rutaCarta("k1", "/comparendos/c1?seccion=dp&volver=%2Fbandeja%3Fpagina%3D2"));
+    const carta = "/cartas/k1?volver=%2Fcartas&respuesta=pendientes";
+    en(rutaDetalle("c1", { seccion: "dp", volver: carta }));
+    expect(rutaCartaDelComparendo("k1", "c1")).toBe(carta);
+    en(rutaDetalle("c1", { volver: "/cartas/k1" }));
+    expect(rutaCartaDelComparendo("k1", "c1")).toBe("/cartas/k1");
+    // Otra carta con un id que empieza igual no es la misma.
+    en(rutaDetalle("c1", { volver: "/cartas/k10" }));
+    expect(rutaCartaDelComparendo("k1", "c1")).toContain("/cartas/k1?volver=");
+    en("/");
   });
 
   it("Escape vuelve solo sin capa abierta al pulsarlo y sin estar escribiendo", () => {

@@ -164,6 +164,7 @@ export function CorreosOrganismo({
   origen,
   puedeRegistrar,
   puedeDesasociar,
+  soloSiHay = false,
   onConfirmar,
   onConfirmable,
   onDesasociado,
@@ -172,6 +173,8 @@ export function CorreosOrganismo({
   /** Hay permiso y el DP admite registrar la respuesta (sin respuesta o con una automática). */
   puedeRegistrar: boolean;
   puedeDesasociar: boolean;
+  /** Sin correos no se muestra nada: antes de llegar al organismo no se espera ninguno. */
+  soloSiHay?: boolean;
   onConfirmar: (correo: CorreoOrganismo) => void;
   /** El primer correo que se puede confirmar con un clic (o ninguno): quien llama decide su acción principal. */
   onConfirmable?: (correo: CorreoOrganismo | null) => void;
@@ -184,7 +187,7 @@ export function CorreosOrganismo({
   const r = carga.datos;
   const confirmable = (puedeRegistrar && r && ordenarCorreos(r.correos).find(puedeConfirmarDesdeCorreo)) || null;
   useEffect(() => onConfirmable?.(confirmable), [confirmable, onConfirmable]);
-  if (!r || (r.correos.length === 0 && !r.buzonConectado)) return null;
+  if (!r || (r.correos.length === 0 && (soloSiHay || !r.buzonConectado))) return null;
   const correos = ordenarCorreos(r.correos);
   const lectura = r.ultimaLecturaBuzon ? `Última lectura del buzón: ${formatoFechaHora(r.ultimaLecturaBuzon)}` : null;
 
