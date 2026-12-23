@@ -95,6 +95,9 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         (await ConCompositorAsync(c => c.InsistenciaAsync(i, Ct))).Pdf.Take(4).Should().Equal("%PDF"u8.ToArray());
 
         await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(x => x.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(x => x.ConjuntoPlantillas, ConjuntoPlantillas.Renting), Ct));
+        // Los canales se guardan unos minutos: si otra prueba ya los leyó, esta empresa no estaría.
+        api.Empresas.Agregar(empresa, "Gestora de prueba", canal: CanalCorreo.EmpresaApi);
+        api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
         (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner");
 
         // El membrete de correo que publicó la empresa manda sobre los dos marcos, y con el canal de Renting no se menciona a FLIT.
