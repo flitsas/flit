@@ -105,7 +105,7 @@ public sealed partial class CicloDeIngesta(
         {
             await CorrerAsync(ciclo, proveedores, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFalloCiclo(logger, canal, ex);
             ciclo.Resultado = ResultadoCiclo.Fallido;
@@ -203,7 +203,7 @@ public sealed partial class CicloDeIngesta(
                     catch (DbUpdateException ex) when (intento == 1 && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
                     {
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
                         LogFalloReparto(logger, ciclo.Canal, m.EtiquetaLog, ex);
                         ciclo.ClavesError++;
@@ -269,7 +269,7 @@ public sealed partial class CicloDeIngesta(
                 else
                     LogResolucionesSinDatos(logger, m.EtiquetaLog, r.Mensaje);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 LogResolucionesSinDatos(logger, m.EtiquetaLog, ex.Message);
             }
