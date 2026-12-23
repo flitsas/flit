@@ -86,7 +86,10 @@ public static class Modulos
         services.AddScoped<Marca.MarcaEmpresa>();
         services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());
         services.AddScoped<Marca.ServicioMembrete>();
-        services.AddScoped<Camaras.IVeredictoCamaras, Camaras.SinRegistroDeCamaras>(); // provisional: S3.5
+        services.AddScoped<Camaras.IVeredictoCamaras, Camaras.VeredictoCamaras>();
+        services.AddScoped<Trabajos.IEjecutorTrabajo, Camaras.CargaRegistroCamaras>();
+        // El archivo pesa 5 MB; el tope y el tiempo cubren la descarga completa.
+        services.AddHttpClient(Camaras.CargaRegistroCamaras.ClienteHttp, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromMinutes(2), 40 * 1024 * 1024));
         services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
         services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
