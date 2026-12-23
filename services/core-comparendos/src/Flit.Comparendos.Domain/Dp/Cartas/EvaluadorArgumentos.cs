@@ -74,7 +74,7 @@ public static class EvaluadorArgumentos
     /// <summary>Desde este día la caducidad es de un año; antes era de seis meses (Ley 1843 de 2017, artículo 11).</summary>
     private static readonly DateOnly Ley1843 = new(2017, 7, 14);
 
-    /// <summary>Una infracción anterior es relleno de la fuente, no una fecha.</summary>
+    /// <summary>Una fecha anterior es relleno de la fuente.</summary>
     private static readonly DateOnly PrimeraFechaCreible = new(1990, 1, 1);
 
     private const int AniosPrescripcion = 3;
@@ -95,6 +95,8 @@ public static class EvaluadorArgumentos
         {
             // Una infracción imposible (relleno de la fuente o futura) no sirve para contar plazos.
             Fecha = datos.Fecha is { } f && f >= PrimeraFechaCreible && f <= hoy ? f : null,
+            // Un mandamiento de antes de 1990 es relleno: con él la carta afirmaría que pasaron tres años desde algo que no ocurrió.
+            FechaCoactivo = datos.FechaCoactivo >= PrimeraFechaCreible ? datos.FechaCoactivo : null,
             Codigo = (datos.Codigo ?? string.Empty).Trim().ToUpperInvariant(),
         };
 
@@ -190,5 +192,5 @@ public static class EvaluadorArgumentos
     /// </summary>
     private static DateOnly Desbordar(DateOnly primeroDelMes, int dia) => primeroDelMes.AddDays(dia - 1);
 
-    private static string Dia(DateOnly f) => f.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string Dia(DateOnly f) => f.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 }

@@ -8,7 +8,7 @@ namespace Flit.Comparendos.Tests.Dp;
 
 /// <summary>
 /// Bordes que la rejilla de <see cref="ExamenArgumentosTests"/> no toca. Lo esperado salió de ejecutar las reglas de referencia con estos
-/// mismos datos, no de leer nuestro código.
+/// mismos datos, no de leer nuestro código. La única diferencia acordada es <see cref="MandamientoDeRelleno"/>.
 /// </summary>
 public sealed class ExamenArgumentosBordesTests
 {
@@ -49,6 +49,12 @@ public sealed class ExamenArgumentosBordesTests
     public void FechaImposible_NoCuentaPlazos(string fecha, string letras) =>
         Letras(new DatosArgumentos(Dia(fecha), null, null, null, null, null, null), "2026-12-23").Should().Be(letras);
 
+    [Theory(DisplayName = "Un mandamiento de antes de 1990 es relleno: cuenta como si no tuviera fecha (aquí nos apartamos de la referencia)")]
+    [InlineData("1989-12-31", "A")]
+    [InlineData("1990-01-01", "B")]
+    public void MandamientoDeRelleno(string mandamiento, string letras) =>
+        Letras(new DatosArgumentos(Dia("2022-01-01"), null, null, "R-1", null, "M-1", Dia(mandamiento)), "2026-12-23").Should().Be(letras);
+
     [Fact(DisplayName = "Un número vacío es como no tenerlo")]
     public void NumerosVacios()
     {
@@ -80,8 +86,8 @@ public sealed class ExamenArgumentosBordesTests
         var a = EvaluadorArgumentos.Evaluar(new DatosArgumentos(Dia("2023-03-14"), "C02", null, "R-1", Dia("2024-06-10"), null, null), Dia("2026-12-23")!.Value);
 
         a.Select(x => (x.Letra, x.Razon)).Should().Equal(
-            (LetraArgumento.A, "Pasaron más de tres años desde la infracción (2023-03-14) sin un mandamiento de pago dentro de ese plazo."),
-            (LetraArgumento.C, "La resolución (2024-06-10) salió más de un año después de la infracción (2023-03-14)."));
+            (LetraArgumento.A, "Pasaron más de tres años desde la infracción (14/03/2023) sin un mandamiento de pago dentro de ese plazo."),
+            (LetraArgumento.C, "La resolución (10/06/2024) salió más de un año después de la infracción (14/03/2023)."));
     }
 
     private static string Letras(DatosArgumentos datos, string hoy) => string.Concat(EvaluadorArgumentos.Evaluar(datos, Dia(hoy)!.Value).Select(a => a.Letra));
