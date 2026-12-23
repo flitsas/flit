@@ -90,11 +90,11 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
             </select>
           </label>
           <div className={ETIQUETA_CLS}>
-            Constancia (PDF o imagen, opcional)
+            Constancia (PDF o imagen)
             <SelectorArchivo archivo={f.soporte} accept={SOPORTE_ACCEPT} texto="Elegir archivo" onCambio={(soporte) => setF({ ...f, soporte })} />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Desde esa fecha corre el plazo para que el organismo responda.</p>
+        <p className="text-xs text-muted-foreground">Desde esa fecha corre el plazo para que el organismo responda, y la constancia lo prueba.</p>
         {intento && errores.length > 0 && (
           <InlineAlert tone="warning" compact>
             {errores.join(" ")}

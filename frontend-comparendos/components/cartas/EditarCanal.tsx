@@ -114,7 +114,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
                   La carta sale a <span className="wrap-anywhere font-semibold">{destino.join(", ")}</span>
                 </>
               ) : (
-                "No hay un correo de peticiones: la carta sale al correo de radicación del catálogo de organismos"
+                "Falta un correo de peticiones: la carta sale al de radicación del catálogo. Si el organismo no tiene ninguno que las reciba, no se puede guardar"
               )}
               {copia.length > 0 && (
                 <>

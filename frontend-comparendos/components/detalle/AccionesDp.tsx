@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, Modal } from "@flit/ui";
@@ -7,14 +8,15 @@ import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
 import { CorreosOrganismo } from "@/components/detalle/CorreosOrganismo";
 import { PanelAlegar } from "@/components/detalle/PanelAlegar";
+import { rutaCartaDelComparendo } from "@/components/detalle/ruta";
 import { useToast } from "@/components/Toast";
 import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
-import { ESCRITOS_A_MANO } from "@/lib/armarCarta";
+import { ESCRITOS_A_MANO, permisoDeEnvio } from "@/lib/armarCarta";
 import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
 import {
-  armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO, SENTIDOS_RESPUESTA,
+  armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, respuestaDesde, seGestionaEnLaCarta, SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO, SENTIDOS_RESPUESTA,
   type FormRespuestaDp, type TipologiaComparendo,
 } from "@/lib/dp";
 import { diaColombia } from "@/lib/format/date";
@@ -87,6 +89,7 @@ function ArmarDesdeDetalle({ ctx }: { ctx: ContextoDetalle }) {
 function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?: CorreoOrganismo; onCerrar: () => void }) {
   const toast = useToast();
   const dp = ctx.detalle.dp!;
+  const desde = respuestaDesde(dp);
   const hoy = diaColombia();
   const delCorreo = correo?.sentidoSugerido;
   const sugerido = esSentidoRespuesta(delCorreo) ? delCorreo : "";
@@ -95,7 +98,7 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
   const [archivoId, setArchivoId] = useState(correo?.adjuntos[0]?.archivoId ?? "");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const errores = [...erroresRespuestaDp(f, dp.fechaRadicacion, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
+  const errores = [...erroresRespuestaDp(f, desde, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
   // Solo al intentar guardar. Al salir de un campo, el aviso movía el diálogo a mitad del clic y el sentido no quedaba marcado.
   const [mostrarErrores, setMostrarErrores] = useState(false);
 
@@ -158,7 +161,7 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
         </label>
         <label className={ETIQUETA_CLS}>
           Fecha de la respuesta
-          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+          <input className={FECHA_CLS} type="date" max={hoy} min={desde?.slice(0, 10)} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </label>
         <fieldset className="flex flex-col gap-1 md:col-span-2">
           <legend className="text-[11px] font-semibold text-muted-foreground">Sentido</legend>
@@ -204,6 +207,15 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
         {correo && sugerido && (
           <p className="text-xs text-muted-foreground md:col-span-2">
             El sentido viene marcado con la sugerencia automática. Revísalo con el PDF antes de guardar.
+          </p>
+        )}
+        {dp.carta && dp.carta.total > 1 && (
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            Queda solo en este comparendo. Si el organismo respondió por varios de la carta,{" "}
+            <Link href={rutaCartaDelComparendo(dp.carta.id, ctx.detalle.id)} prefetch={false} className="font-semibold text-flit-brand-ink underline">
+              regístrala desde la carta
+            </Link>
+            .
           </p>
         )}
       </div>
@@ -393,7 +405,20 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
     }
   };
 
-  const puedeReintentar = d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
+  const { carta } = d.dp;
+  const enLaCarta = seGestionaEnLaCarta(d.dp);
+  const puedeReintentar = !enLaCarta && d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
+  // La carta sale entera: lo que le falte se hace en su ficha.
+  const pendienteDeCarta =
+    !carta || !enLaCarta
+      ? null
+      : d.dp.estado === "PorRadicar" && tienePermiso(ctx.sesion, P.dpEnviar)
+        ? "Radicar la carta"
+        : d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, carta.reintentable ? permisoDeEnvio(carta.total) : P.dpEnviar)
+          ? carta.reintentable
+            ? "Reintentar desde la carta"
+            : "Descartar la carta y armar otra"
+          : null;
   // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
   const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
   const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
@@ -402,7 +427,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const anulador = !ctx.soloLectura && tienePermiso(ctx.sesion, P.dpAnular);
   const puedeAnularRespuesta = anulador && !!d.dp.puedeAnularRespuesta;
   const puedeAnularConfirmacion = anulador && !!d.dp.puedeAnularConfirmacion;
-  const hayBotones = puedeReintentar || puedeResponder || puedeConfirmar || puedeAnularRespuesta || puedeAnularConfirmacion;
+  const hayBotones = puedeReintentar || !!pendienteDeCarta || puedeResponder || puedeConfirmar || puedeAnularRespuesta || puedeAnularConfirmacion;
   const conCorreos = d.dp.estado === "Enviado" || d.dp.estado === "Respondido";
   if (!hayBotones && !conCorreos) return null;
 
@@ -424,6 +449,11 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
               <Icono nombre="reintento" className="h-3.5 w-3.5" />
               {reintentando ? "Reintentando…" : "Reintentar envío"}
             </button>
+          )}
+          {carta && pendienteDeCarta && (
+            <Link href={rutaCartaDelComparendo(carta.id, d.id)} prefetch={false} className={BOTON_PRIMARIO_CLS}>
+              {pendienteDeCarta}
+            </Link>
           )}
           {puedeResponder && (
             <button type="button" className={d.dp.respuesta?.origen === ORIGEN_AUTOMATICO && !correoConfirmable ? BOTON_PRIMARIO_CLS : controlCls(false)} onClick={() => setResponder(true)}>

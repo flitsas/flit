@@ -96,7 +96,8 @@ export function erroresRadicacion(d: DatosRadicacion, desde: string, hoy: string
   if (!radicado || radicado.length > RADICADO_MAXIMO) errores.push(`Escribe el número de radicado que dio el organismo (hasta ${RADICADO_MAXIMO} caracteres).`);
   if (!d.fecha) errores.push("Escribe la fecha en que la radicaste.");
   else if (d.fecha > hoy || d.fecha < desde) errores.push("La fecha debe estar entre el día en que se creó la carta y hoy.");
-  if (d.soporte && !SOPORTE_ACCEPT.split(",").includes(d.soporte.type)) errores.push("El soporte debe ser un PDF o una imagen (PNG o JPG).");
+  if (!d.soporte) errores.push("Adjunta la constancia de la radicación.");
+  else if (!SOPORTE_ACCEPT.split(",").includes(d.soporte.type)) errores.push("La constancia debe ser un PDF o una imagen (PNG o JPG).");
   return errores;
 }
 

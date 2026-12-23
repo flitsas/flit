@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { AccionesDp } from "@/components/detalle/AccionesDp";
+import type { ContextoDetalle } from "@/components/detalle/extensiones";
+import { ToastProvider } from "@/components/Toast";
+import { apiFetch } from "@/lib/api";
+
+// DP 2.0 (S4.4): lo que se hace desde el comparendo y lo que se hace en la ficha de su carta. API simulada; datos inventados.
+vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn() }));
+
+const TODOS = ["comparendos.dp.responder", "comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
+const montar = (dp: object, carta: object | null, permisos = TODOS) =>
+  render(
+    <ToastProvider>
+      <AccionesDp
+        ctx={
+          {
+            detalle: {
+              id: "c1", activo: true, pagado: false, pago: null, fuentes: [],
+              dp: {
+                id: "d1", radicado: "DP-1", tipologia: null, estado: "EnvioFallido", fechaRadicacion: "2026-11-04T15:00:00Z", respuesta: null, ...dp,
+                carta: carta && { id: "k1", estado: "EnvioFallido", canal: "Correo", total: 12, reintentable: true, limiteVigente: null, argumentos: [], insistencias: 0, ...carta },
+              },
+            },
+            sesion: { usuario: { id: "u1", esSuperAdmin: false }, permisos, empresa: { capacidades: { derechosPeticion: true } } },
+            recargar: vi.fn(),
+          } as unknown as ContextoDetalle
+        }
+      />
+    </ToastProvider>,
+  );
+const enlace = () => screen.queryByRole("link");
+const reintentarAqui = () => screen.queryByRole("button", { name: "Reintentar envío" });
+
+beforeEach(() => void vi.mocked(apiFetch).mockReset().mockResolvedValue({ correos: [], buzonActivo: true }));
+afterEach(cleanup);
+
+describe("el derecho de petición va en una carta", () => {
+  it("si falló, se reintenta desde la carta: también la que lleva un solo comparendo", () => {
+    montar({}, {});
+    expect(enlace()).toHaveTextContent("Reintentar desde la carta");
+    expect(enlace()?.getAttribute("href")).toMatch(/^\/cartas\/k1\?volver=/);
+    expect(reintentarAqui()).toBeNull();
+    cleanup();
+    montar({}, { total: 1 }, ["comparendos.dp.enviar"]);
+    expect(enlace()).toHaveTextContent("Reintentar desde la carta");
+  });
+
+  it("si volver a enviarla fallaría igual, lo que queda es descartarla", () => {
+    montar({}, { reintentable: false }, ["comparendos.dp.enviar"]);
+    expect(enlace()).toHaveTextContent("Descartar la carta y armar otra");
+  });
+
+  it("la de portal se radica desde la carta, aunque sea un escrito a mano", () => {
+    montar({ estado: "PorRadicar" }, { estado: "PorRadicar", canal: "Portal" });
+    expect(enlace()).toHaveTextContent("Radicar la carta");
+    cleanup();
+    montar({ estado: "PorRadicar", tipologia: { codigo: "DA", nombre: "Audiencia" } }, { estado: "PorRadicar", canal: "Portal", total: 1 });
+    expect(enlace()).toHaveTextContent("Radicar la carta");
+  });
+
+  it("los de antes, con tipología y su carta de uno, se reintentan aquí", () => {
+    montar({ tipologia: { codigo: "DA", nombre: "Audiencia" } }, { total: 1 });
+    expect(reintentarAqui()).toBeInTheDocument();
+    expect(enlace()).toBeNull();
+    cleanup();
+    montar({}, null);
+    expect(reintentarAqui()).toBeInTheDocument();
+  });
+
+  it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {
+    montar({}, {}, ["comparendos.dp.enviar"]);
+    expect(enlace()).toBeNull();
+    cleanup();
+    montar({ estado: "PorRadicar" }, { estado: "PorRadicar" }, []);
+    expect(enlace()).toBeNull();
+  });
+});
+
+describe("registrar la respuesta de un comparendo que va con otros", () => {
+  const abrir = () => {
+    fireEvent.click(screen.getByRole("button", { name: /Registrar respuesta del organismo/ }));
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("dice que queda solo en este y lleva a la carta para registrar varios", () => {
+    montar({ estado: "Enviado" }, { estado: "Enviada" });
+    expect(abrir().getByRole("link", { name: "regístrala desde la carta" })).toHaveAttribute("href", expect.stringMatching(/^\/cartas\/k1/));
+    cleanup();
+    montar({ estado: "Enviado" }, { estado: "Enviada", total: 1 });
+    expect(abrir().queryByRole("link")).toBeNull();
+  });
+
+  it("tras insistir acepta una respuesta anterior a la insistencia: se responde desde la carta", () => {
+    montar({ estado: "Enviado" }, { estado: "Enviada" });
+    expect(abrir().getByLabelText("Fecha de la respuesta")).toHaveAttribute("min", "2026-11-04");
+    cleanup();
+    montar({ estado: "Enviado" }, { estado: "Enviada", insistencias: 1 });
+    expect(abrir().getByLabelText("Fecha de la respuesta")).not.toHaveAttribute("min");
+  });
+});

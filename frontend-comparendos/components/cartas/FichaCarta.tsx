@@ -121,6 +121,8 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
   const [reintentando, setReintentando] = useState(false);
   const [radicando, setRadicando] = useState(false);
   const [descartando, setDescartando] = useState(false);
+  // No se dejó descartar: puede haber llegado un correo después de abrir la ficha, y hay que mostrarlo.
+  const [rechazos, setRechazos] = useState(0);
   // true = formulario en blanco; un correo = con el PDF que llegó al buzón.
   const [respondiendo, setRespondiendo] = useState<boolean | CorreoOrganismo>(false);
   const [correo, setCorreo] = useState<CorreoOrganismo | null>(null);
@@ -264,12 +266,14 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         )}
       </div>
 
-      {enviada && (
+      {/* Un correo asociado a una carta que falló o sigue por radicar impide descartarla: hay que verlo para poder quitarlo. */}
+      {(enviada || seDescarta(carta.estado)) && (
         <CorreosOrganismo
-          key={`${carta.respondidos}:${carta.porConfirmar}`}
+          key={`${carta.respondidos}:${carta.porConfirmar}:${rechazos}`}
           origen={{ tipo: "carta", id }}
           puedeRegistrar={puedeResponder}
           puedeDesasociar={puede(P.dpResponder)}
+          soloSiHay={!enviada}
           onConfirmar={setRespondiendo}
           onConfirmable={setCorreo}
           onDesasociado={recargar}
@@ -304,6 +308,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
           carta={carta}
           onHecho={(descartada) => {
             if (descartada) setSueltos(d.comparendos.map((r) => r.comparendoId));
+            else setRechazos((n) => n + 1);
             recargar();
           }}
           onCerrar={() => setDescartando(false)}

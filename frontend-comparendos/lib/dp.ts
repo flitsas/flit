@@ -1,5 +1,6 @@
 // Lógica pura del derecho de petición (HU #13491, §7.3) y del envío masivo (§6.17). La API vuelve a validar todo.
 import type { Etiqueta } from "@/lib/etiquetas";
+import type { DetalleComparendo } from "@/lib/tipos";
 import { bogotaClock, type XlsxSheet } from "@/lib/xlsx";
 
 export interface TipologiaComparendo {
@@ -56,6 +57,24 @@ export function erroresRespuestaDp(f: FormRespuestaDp, radicacion: string | null
   else if (f.archivo.type !== "application/pdf") errores.push("La respuesta debe ser un PDF.");
   return errores;
 }
+
+type DpDelDetalle = NonNullable<DetalleComparendo["dp"]>;
+
+/**
+ * El derecho de petición se gestiona en la ficha de su carta: va con otros comparendos o se armó con argumentos. Los de antes
+ * también tienen carta, de un comparendo y con tipología: esos se siguen gestionando desde el detalle.
+ */
+export const seGestionaEnLaCarta = (dp: DpDelDetalle): boolean => !!dp.carta && (dp.carta.total > 1 || !dp.tipologia || dp.estado === "PorRadicar");
+
+/** Con quién va en la carta. null = va solo. */
+export function acompanantesDeCarta(dp: DpDelDetalle): string | null {
+  const otros = (dp.carta?.total ?? 1) - 1;
+  if (otros < 1) return null;
+  return otros === 1 ? "Va con otro comparendo" : `Va con otros ${otros.toLocaleString("es-CO")} comparendos`;
+}
+
+/** Desde cuándo pudo responder el organismo. La insistencia corre la fecha de radicación, pero se responde desde la carta. */
+export const respuestaDesde = (dp: DpDelDetalle): string | null => (dp.carta?.insistencias ? null : dp.fechaRadicacion);
 
 /** Cuerpo multipart de POST /comparendos/{id}/dp/respuesta. */
 export function armarRespuestaDp(f: FormRespuestaDp): FormData {
