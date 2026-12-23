@@ -44,6 +44,9 @@ describe("el derecho de petición va en una carta", () => {
     cleanup();
     montar({}, { total: 1 }, ["comparendos.dp.enviar"]);
     expect(enlace()).toHaveTextContent("Reintentar desde la carta");
+    cleanup();
+    montar({ tipologia: { codigo: "DA", nombre: "Audiencia" } }, { total: 2 });
+    expect(reintentarAqui()).toBeNull();
   });
 
   it("si volver a enviarla fallaría igual, lo que queda es descartarla", () => {
