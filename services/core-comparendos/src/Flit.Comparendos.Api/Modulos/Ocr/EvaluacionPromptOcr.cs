@@ -291,7 +291,7 @@ public sealed partial class EvaluadorPromptOcr(IServiceScopeFactory scopes, Time
                 {
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 LogFallo(logger, ex);
             }
@@ -319,7 +319,7 @@ public sealed partial class EvaluadorPromptOcr(IServiceScopeFactory scopes, Time
         {
             await scope.ServiceProvider.GetRequiredService<ServicioEvaluacionPrompt>().EvaluarAsync(ids[0], ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFallo(logger, ex);
             db.ChangeTracker.Clear();

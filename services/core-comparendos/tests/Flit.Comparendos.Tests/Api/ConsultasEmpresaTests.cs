@@ -186,11 +186,11 @@ public sealed class ConsultasEmpresaTests(ApiConProductos api) : IClassFixture<A
         (await Super.PatchAsJsonAsync("/api/v1/comparendos/admin/organismos/aaaaaaaa-0001-4000-8000-000000000001", new { correosRadicacion = new[] { "radicacion@movilidad.test" } }, Ct)).EnsureSuccessStatusCode();
         var empresa = await ComparendosDePrueba.EmpresaAsync(api, dp: true, requiereRl: true);
         api.Usuarios.PorEmpresa[empresa] = [new UsuarioConPermiso("admin@gestora.test", "Admin de la gestora")];
-        var dc = (await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/tipologias", Ct)).EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == "DC").GetProperty("id").GetGuid();
-        (await Super.PutAsJsonAsync($"/api/v1/comparendos/admin/empresas/{empresa}/tipologias/{dc}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
-        var id = (await ComparendosDePrueba.IngresarAsync(api, empresa, ComparendosDePrueba.Item("RL-1", notificacion: new DateOnly(2025, 9, 1)))).Values.Single();
+        var da = (await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/tipologias", Ct)).EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == "DA").GetProperty("id").GetGuid();
+        (await Super.PutAsJsonAsync($"/api/v1/comparendos/admin/empresas/{empresa}/tipologias/{da}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
+        var id = (await ComparendosDePrueba.IngresarAsync(api, empresa, ComparendosDePrueba.Item("RL-1"))).Values.Single();
 
-        var r = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer, Permisos.DpEnviar])).PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = dc }, Ct);
+        var r = await ComparendosDePrueba.EnviarDpAsync(api, api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer, Permisos.DpEnviar])), id, da, Ct);
         (await r.Content.ReadAsStringAsync(Ct)).Should().Contain("SIN_REPRESENTANTE_LEGAL");
         var alerta = await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.AlertaSinRepresentante, Ct));
         alerta.Destinatarios.Should().Contain("admin@gestora.test");

@@ -43,8 +43,8 @@ public sealed class FiltrosGerenteTests(ApiConFuente api) : IClassFixture<ApiCon
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.FechaCaducidad, caducidad).SetProperty(c => c.FechaPrescripcion, prescripcion), ct));
         }
 
-        await DpAsync(cliente, ids["G1"], da, "Favorable", "2026-10-09", ct);
-        await DpAsync(cliente, ids["G2"], da, "Desfavorable", "2026-10-09", ct);
+        await DpAsync(api, cliente, ids["G1"], da, "Favorable", "2026-10-09", ct);
+        await DpAsync(api, cliente, ids["G2"], da, "Desfavorable", "2026-10-09", ct);
         return (empresa, cliente, ids);
     }
 

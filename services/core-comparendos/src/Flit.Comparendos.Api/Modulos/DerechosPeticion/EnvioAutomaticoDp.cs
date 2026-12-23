@@ -1,39 +1,43 @@
 using System.Net;
+using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Marca;
-using Flit.Comparendos.Api.Modulos.Plantillas;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Plazos;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
 /// <summary>
-/// Envío automático de derechos de petición (Epic #14606, HU #14609). Una corrida por día hábil (y «Ejecutar ahora» del
-/// SuperAdmin, que SÍ envía correos): para cada empresa que lo tiene encendido, decide la tipología de cada comparendo con
-/// <see cref="ServicioDp.DecidirAsync"/> (solo tipologías automatizables con revisión jurídica) y lo envía con
-/// <see cref="ServicioDp.EnviarAsync"/>. Apagado por defecto: sin <c>DpAutomaticoActivo</c> no toca nada.
+/// Envío automático de derechos de petición (Epic #14606; en cartas desde DP 2.0). Una corrida por día hábil (y «Ejecutar ahora» del
+/// SuperAdmin, que SÍ envía correos): en cada empresa que lo tiene encendido y con un texto aprobado, arma las cartas de sus comparendos
+/// pendientes con <see cref="PreparadorCartas"/> y las envía por correo. Apagado por defecto: sin <c>DpAutomaticoActivo</c> no toca nada.
 /// </summary>
 /// <remarks>
-/// <para>No duplica: cada comparendo se reclama con <c>FOR UPDATE SKIP LOCKED</c> dentro de una transacción ANTES de
-/// reservar radicado, generar el PDF o registrar el correo. Si otra corrida (u otra réplica) lo tiene, se salta; si ya
-/// quedó con DP al obtener el candado, se salta; y si una persona lo envía a la vez, la violación del índice único
-/// <c>ix_derecho_peticion_comparendo_id</c> se trata como regla de negocio («ya tiene DP»): la transacción se revierte
-/// completa, sin radicados reservados ni filas de archivo huérfanas.</para>
-/// <para>El tope diario se cuenta sobre los DP automáticos de hoy dentro de la misma transacción, bajo un candado
-/// consultivo por empresa, así que dos corridas simultáneas no lo sobrepasan. Lo que no cabe queda para el siguiente día
-/// hábil (los candidatos se recorren siempre en el mismo orden: el más antiguo primero).</para>
+/// <para>Es más estricto que una persona: espera mientras una fotomulta tenga el 50 % de descuento (todavía se puede trasladar al
+/// conductor), exige representante con firma, y solo escribe a organismos marcados que reciben por correo.</para>
+/// <para>No duplica: los comparendos de cada carta se reclaman con <c>FOR UPDATE SKIP LOCKED</c>; si otro tiene alguno, la carta se arma
+/// en la siguiente corrida. El tope diario cuenta cartas y se mira en la misma transacción, con un candado por empresa: dos corridas a la
+/// vez no lo pasan. Lo que no cabe queda para el siguiente día hábil, empezando por los comparendos más antiguos.</para>
 /// </remarks>
 public sealed partial class EnvioAutomaticoDp(
     ComparendosDb db,
-    ServicioDp servicio,
-    ServicioPlantillas plantillas,
+    PreparadorCartas preparador,
+    EnvioCartas envio,
+    ProcesadorCartas procesador,
+    CanalesDp canales,
+    ITextosDp textos,
+    CalendarioService calendario,
     Capacidades capacidades,
     ServicioCorreo correo,
     IUsuariosEmpresa usuarios,
@@ -44,11 +48,17 @@ public sealed partial class EnvioAutomaticoDp(
     Reloj reloj,
     ILogger<EnvioAutomaticoDp> logger) : IEjecutorTrabajo
 {
-    /// <summary>Un DP en «Enviando» más de este tiempo sin que el correo reaccione se marca para revisión.</summary>
+    /// <summary>Una carta en «Enviando» más de este tiempo sin que el correo reaccione se marca para revisión.</summary>
     public static readonly TimeSpan EsperaReaccion = TimeSpan.FromHours(2);
 
-    /// <summary>Errores seguidos (sin ningún envío exitoso en medio) tras los cuales se corta la corrida de la empresa: casi seguro es un servicio caído.</summary>
+    /// <summary>Cartas seguidas sin salir tras las cuales se corta la corrida de la empresa: casi seguro es un servicio caído.</summary>
     public const int MaxErroresConsecutivos = 5;
+
+    private const string SinCupo = "TOPE_DIARIO";
+    private const string Apagado = "ENVIO_AUTOMATICO_APAGADO";
+
+    /// <summary>No son para avisar: no hay nada que corregir, o alguien ya se encargó.</summary>
+    private static readonly string[] EnSilencio = ["SIN_ARGUMENTOS", "YA_TIENE_DP", "COMPARENDO_PAGADO", "COMPARENDO_INACTIVO"];
 
     /// <summary>
     /// ¿Es la carrera esperada con otro envío del mismo comparendo? Solo la violación del índice único DEL COMPARENDO, o el aborto
@@ -84,8 +94,8 @@ public sealed partial class EnvioAutomaticoDp(
                 }
 
                 var r = await EmpresaAsync(tenant, ct).ConfigureAwait(false);
-                LogResumen(logger, tenant, r.Enviados, r.Omitidos.Count, r.Rescatados, r.TopeAlcanzado);
-                if (r.Detenido)
+                LogResumen(logger, tenant, r.Enviadas, r.SinSalir.Count, r.Omitidos.Count, r.Rescatadas, r.TopeAlcanzado);
+                if (r.Detenida)
                     mal++;
                 else
                     bien++;
@@ -108,360 +118,321 @@ public sealed partial class EnvioAutomaticoDp(
         }
     }
 
-    /// <summary>Lo que pasó en una empresa en esta corrida.</summary>
-    public sealed record ResultadoEmpresa(int Enviados, IReadOnlyList<Omision> Omitidos, int Rescatados, bool TopeAlcanzado, bool Detenido = false);
-
     /// <summary>Un comparendo que no se envió y por qué (queda en su línea de tiempo).</summary>
-    public sealed record Omision(Guid ComparendoId, string Numero, string Codigo, string Motivo);
+    private sealed record Omision(Guid ComparendoId, string Numero, string Codigo, string Motivo);
 
     /// <summary>Comparendos pendientes cuyo organismo no recibe DP por correo (o no tiene correo de radicación), por organismo.</summary>
     private sealed record OrganismoBloqueado(string Nombre, int Comparendos, string Correccion);
 
-    internal async Task<ResultadoEmpresa> EmpresaAsync(Guid tenant, CancellationToken ct)
+    /// <summary>Lo que va pasando en una empresa durante la corrida.</summary>
+    private sealed class Corrida(Guid tenant)
     {
-        var rescatados = await RescatarSinReaccionAsync(tenant, ct).ConfigureAwait(false);
-        var omitidos = new List<Omision>();
+        private int _erroresSeguidos;
 
-        // Sin ninguna tipología habilitada, automatizable y con texto publicado y aprobado por el abogado no hay nada que decidir.
-        if (!await HayTipologiaAutomaticaAsync(tenant, ct).ConfigureAwait(false))
-        {
-            await AvisarOmisionesAsync(tenant, omitidos, [], rescatados, detenido: false, ct).ConfigureAwait(false);
-            return new ResultadoEmpresa(0, omitidos, rescatados, false);
-        }
+        public Guid Tenant { get; } = tenant;
+        public int Enviadas { get; private set; }
+        public List<Omision> Omitidos { get; } = [];
+        public List<(string Radicado, string Motivo)> SinSalir { get; } = [];
+        public List<OrganismoBloqueado> Bloqueados { get; } = [];
 
-        var inicioHoy = new DateTimeOffset(reloj.Hoy.ToDateTime(TimeOnly.MinValue), Domain.Tiempo.ColombiaTime.Offset).ToUniversalTime();
-        var admitidos = await (from o in db.OrganismosTransito.AsNoTracking()
-                               join d in db.OrganismosTransitoDp.AsNoTracking() on o.Id equals d.OrganismoTransitoId
-                               where d.AdmiteDpPorCorreo && o.CorreosRadicacion.Count > 0
-                                   && !db.OrganismosCanalDp.Any(k => k.OrganismoTransitoId == o.Id && k.Canal != CanalRadicacionDp.Correo)
-                               select o.Id).ToListAsync(ct).ConfigureAwait(false);
-        var pendientes = db.Comparendos.AsNoTracking().Where(c => c.TenantId == tenant && c.Activo && !c.Pagado && !c.TieneDp);
-        var candidatos = await pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value))
-            .OrderBy(c => c.CreadoEn).ThenBy(c => c.Id).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false);
-        var bloqueados = await OrganismosBloqueadosAsync(pendientes, admitidos, ct).ConfigureAwait(false);
+        /// <summary>Comparendos que esperan porque la empresa no tiene un texto aprobado.</summary>
+        public int SinTexto { get; set; }
+        public int Rescatadas { get; set; }
+        public bool TopeAlcanzado { get; set; }
+        public bool Detenida { get; private set; }
 
-        var enviados = 0;
-        var topeAlcanzado = false;
-        var detenido = false;
-        var erroresSeguidos = 0;
-        foreach (var id in candidatos)
-        {
-            Proceso resultado;
-            try
-            {
-                resultado = await ProcesarComparendoAsync(tenant, id, inicioHoy, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                // Un comparendo que falla no frena a los demás ni deja la corrida muda cada día: queda anotado y sigue el siguiente.
-                db.ChangeTracker.Clear();
-                LogComparendo(logger, id, ex);
-                var detalle = ex is ReglaException r ? $" ({r.Message})" : string.Empty;
-                var numero = await db.Comparendos.AsNoTracking().Where(x => x.Id == id).Select(x => x.Numero).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? string.Empty;
-                erroresSeguidos++;
-                resultado = new Proceso(EstadoProceso.Omitido, [], new Omision(id, numero, "ERROR_ENVIO", $"ocurrió un error al preparar o enviar el documento{detalle}; el equipo técnico lo revisará."));
-                await RegistrarOmisionAsync(resultado.Omision!, ct).ConfigureAwait(false);
-                if (erroresSeguidos >= MaxErroresConsecutivos)
-                {
-                    // Falla sistémica (almacén de archivos, PDF, correo...): no se sigue golpeando comparendo por comparendo.
-                    omitidos.Add(resultado.Omision!);
-                    detenido = true;
-                    break;
-                }
-            }
+        public void Bien() => (Enviadas, _erroresSeguidos) = (Enviadas + 1, 0);
 
-            if (resultado.Estado is EstadoProceso.TopeAlcanzado or EstadoProceso.Apagado)
-            {
-                topeAlcanzado = resultado.Estado == EstadoProceso.TopeAlcanzado;
-                break;
-            }
-
-            if (resultado.Estado == EstadoProceso.Enviado)
-            {
-                enviados++;
-                erroresSeguidos = 0;
-                await DespacharAsync(resultado.Comunicaciones, ct).ConfigureAwait(false);
-            }
-            else if (resultado.Omision is not null)
-            {
-                omitidos.Add(resultado.Omision);
-            }
-        }
-
-        await AvisarOmisionesAsync(tenant, omitidos, bloqueados, rescatados, detenido, ct).ConfigureAwait(false);
-        return new ResultadoEmpresa(enviados, omitidos, rescatados, topeAlcanzado, detenido);
+        /// <summary>Falso = van demasiados seguidos: no se sigue golpeando un servicio caído.</summary>
+        public bool Fallo() => !(Detenida = ++_erroresSeguidos >= MaxErroresConsecutivos);
     }
 
-    private async Task<bool> HayTipologiaAutomaticaAsync(Guid tenant, CancellationToken ct)
+    private async Task<Corrida> EmpresaAsync(Guid tenant, CancellationToken ct)
     {
-        var conjunto = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant).Select(e => e.ConjuntoPlantillas).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var automatizables = await db.TipologiasEmpresa.AsNoTracking().Where(h => h.TenantId == tenant && h.Habilitada && h.Automatizable)
-            .Select(h => h.TipologiaId).ToListAsync(ct).ConfigureAwait(false);
-        foreach (var id in automatizables)
+        var r = new Corrida(tenant) { Rescatadas = await RescatarSinReaccionAsync(tenant, ct).ConfigureAwait(false) };
+        // Una carta por radicar o fallida todavía no marca el comparendo; una petición de antes de FLIT lo marca sin tener fila aquí.
+        var pendientes = db.Comparendos.AsNoTracking()
+            .Where(c => c.TenantId == tenant && c.Activo && !c.Pagado && !c.TieneDp && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id));
+        if (await textos.VigenteAsync(tenant, ct).ConfigureAwait(false) is null)
         {
-            if ((await plantillas.PublicadaAsync(conjunto, TipoPlantilla.DpDocumento, id, ct).ConfigureAwait(false))?.RevisadaJuridicamenteEn is not null)
-                return true;
+            r.SinTexto = await pendientes.CountAsync(ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var admitidos = await OrganismosAsync(r, pendientes, ct).ConfigureAwait(false);
+            if (await ReintentarAsync(r, ct).ConfigureAwait(false))
+                await EnviarAsync(r, pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value)), ct).ConfigureAwait(false);
         }
 
-        return false;
+        await AvisarAsync(r, ct).ConfigureAwait(false);
+        return r;
     }
 
-    private async Task<List<OrganismoBloqueado>> OrganismosBloqueadosAsync(IQueryable<Comparendo> pendientes, List<Guid> admitidos, CancellationToken ct)
+    /// <summary>Los organismos a los que se les puede escribir. Los demás quedan en el resumen, con lo que hay que corregir.</summary>
+    private async Task<List<Guid>> OrganismosAsync(Corrida r, IQueryable<Comparendo> pendientes, CancellationToken ct)
     {
-        var porOrganismo = await pendientes.Where(c => c.OrganismoTransitoId == null || !admitidos.Contains(c.OrganismoTransitoId.Value))
-            .GroupBy(c => c.OrganismoTransitoId).Select(g => new { Id = g.Key, N = g.Count() }).ToListAsync(ct).ConfigureAwait(false);
-        var ids = porOrganismo.Where(x => x.Id != null).Select(x => x.Id!.Value).ToList();
-        var nombres = await db.OrganismosTransito.AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
-        var conMarca = await db.OrganismosTransitoDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.AdmiteDpPorCorreo).Select(x => x.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
-        var aMano = await db.OrganismosCanalDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.Canal != CanalRadicacionDp.Correo).ToDictionaryAsync(x => x.OrganismoTransitoId, x => x.Canal, ct).ConfigureAwait(false);
-        return [.. porOrganismo.OrderByDescending(x => x.N).Select(x =>
+        var porOrganismo = await pendientes.GroupBy(c => c.OrganismoTransitoId).Select(g => new { Id = g.Key, N = g.Count() }).ToListAsync(ct).ConfigureAwait(false);
+        var correcciones = await CorreccionesAsync([.. porOrganismo.Select(x => x.Id).OfType<Guid>()], ct).ConfigureAwait(false);
+        var admitidos = new List<Guid>();
+        foreach (var x in porOrganismo.OrderByDescending(x => x.N))
         {
             if (x.Id is not { } id)
-                return new OrganismoBloqueado("Sin organismo identificado", x.N, "identifica el organismo de tránsito de esos comparendos");
-            var nombre = nombres.GetValueOrDefault(id, "Organismo sin nombre");
-            // DP 2.0: aunque esté marcado y tenga correo, este organismo no recibe peticiones por ahí.
-            if (aMano.TryGetValue(id, out var canal))
-                return new OrganismoBloqueado(nombre, x.N, canal == CanalRadicacionDp.Portal ? "arma la carta desde la bandeja y radícala en el portal del organismo" : "arma la carta desde la bandeja y radícala ante el organismo");
-            return conMarca.Contains(id)
-                ? new OrganismoBloqueado(nombre, x.N, $"carga el correo de radicación del organismo «{nombre}»")
-                : new OrganismoBloqueado(nombre, x.N, $"marca el organismo «{nombre}» como que admite derechos de petición por correo");
-        })];
+            {
+                r.Bloqueados.Add(new OrganismoBloqueado("Sin organismo identificado", x.N, "identifica el organismo de tránsito de esos comparendos"));
+                continue;
+            }
+
+            var (nombre, correccion) = correcciones[id];
+            if (correccion is null)
+                admitidos.Add(id);
+            else
+                r.Bloqueados.Add(new OrganismoBloqueado(nombre, x.N, correccion));
+        }
+
+        return admitidos;
     }
 
-    private enum EstadoProceso { Enviado, Saltado, Omitido, TopeAlcanzado, Apagado }
-
-    private sealed record Proceso(EstadoProceso Estado, IReadOnlyList<Guid> Comunicaciones, Omision? Omision)
+    /// <summary>Lo que hay que corregir para que cada organismo reciba cartas automáticas. Vacío = ya las recibe.</summary>
+    private async Task<Dictionary<Guid, (string Nombre, string? Correccion)>> CorreccionesAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
     {
-        public static readonly Proceso Saltado = new(EstadoProceso.Saltado, [], null);
-        public static readonly Proceso Tope = new(EstadoProceso.TopeAlcanzado, [], null);
-        public static readonly Proceso Apagado = new(EstadoProceso.Apagado, [], null);
+        var conMarca = await db.OrganismosTransitoDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.AdmiteDpPorCorreo).Select(x => x.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
+        return (await canales.DeAsync(ids, ct).ConfigureAwait(false)).ToDictionary(x => x.Key, x => (x.Value.Organismo.Nombre,
+            x.Value.Canal == CanalRadicacionDp.Portal ? "arma la carta desde la bandeja y radícala en el portal del organismo"
+            : x.Value.Canal != CanalRadicacionDp.Correo ? "arma la carta desde la bandeja y radícala ante el organismo"
+            : !conMarca.Contains(x.Key) ? $"marca el organismo «{x.Value.Organismo.Nombre}» como que admite derechos de petición por correo"
+            : x.Value.Destino.Count == 0 ? $"carga el correo de radicación del organismo «{x.Value.Organismo.Nombre}»"
+            : null));
     }
 
     /// <summary>
-    /// Un comparendo. Primero se evalúa SIN candado ni transacción (la mayoría no es elegible o se omite: es lo barato); solo si
-    /// va a enviarse se abre la transacción con el candado, que vuelve a validar todo antes de generar nada.
+    /// Las cartas automáticas de otra corrida que no llegaron a tener correo (falló el PDF o el almacén): nadie las recibió. Salen con su
+    /// mismo radicado y ya contaron en el tope del día en que se crearon. Falso = hay que detenerse.
     /// </summary>
-    private async Task<Proceso> ProcesarComparendoAsync(Guid tenant, Guid comparendoId, DateTimeOffset inicioHoy, CancellationToken ct)
+    private async Task<bool> ReintentarAsync(Corrida r, CancellationToken ct)
     {
-        var previo = await db.Comparendos.AsNoTracking().FirstOrDefaultAsync(x => x.Id == comparendoId, ct).ConfigureAwait(false);
-        if (previo is null || previo.TieneDp || !previo.Activo || previo.Pagado)
-            return Proceso.Saltado;
-        var evaluacion = await EvaluarAsync(previo, ct).ConfigureAwait(false);
-        if (evaluacion.Omision is { } o)
+        var fallidas = await db.CartasDp.AsNoTracking()
+            .Where(c => c.TenantId == r.Tenant && c.EnvioAutomatico && c.Estado == EstadoCartaDp.EnvioFallido && c.DatosDocumento != null
+                && !db.Comunicaciones.Any(m => m.TenantId == r.Tenant && m.CartaId == c.Id && m.Tipo == TipoComunicacion.DpOt))
+            .OrderBy(c => c.CreadoEn).ToListAsync(ct).ConfigureAwait(false);
+        var correcciones = await CorreccionesAsync([.. fallidas.Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
+        foreach (var carta in fallidas.Where(EstadosCarta.Reintentable))
         {
-            await RegistrarOmisionAsync(o, ct).ConfigureAwait(false);
-            return new Proceso(EstadoProceso.Omitido, [], o);
-        }
-
-        if (evaluacion.TipologiaId is null)
-            return Proceso.Saltado;
-        return await EnviarConCandadoAsync(tenant, comparendoId, inicioHoy, ct).ConfigureAwait(false);
-    }
-
-    private sealed record Evaluacion(Guid? TipologiaId, Omision? Omision, PreparacionDp? Preparado);
-
-    /// <summary>Decide la tipología y revisa si se puede enviar solo. Sin efectos: solo lecturas.</summary>
-    private async Task<Evaluacion> EvaluarAsync(Comparendo c, CancellationToken ct)
-    {
-        var decision = await servicio.DecidirAsync(c, soloAutomatizables: true, ct).ConfigureAwait(false);
-        if (!decision.EsElegible || decision.Elegida is not { } codigo)
-            return new Evaluacion(null, null, null);
-        var tipologia = await db.Tipologias.AsNoTracking().FirstAsync(t => t.Codigo == codigo, ct).ConfigureAwait(false);
-        var preparado = await servicio.PrepararAsync(c, tipologia.Id, masivo: false, reintento: false, ct).ConfigureAwait(false);
-        // Lo que ya no corresponde (otra persona acaba de enviarlo, lo pagaron o lo inactivaron) no es una omisión que avisar.
-        if (preparado.Bloqueos.Any(b => b.Codigo is "YA_TIENE_DP" or "COMPARENDO_PAGADO" or "COMPARENDO_INACTIVO"))
-            return new Evaluacion(null, null, null);
-        var admiteDp = c.OrganismoTransitoId is { } otId
-            && await db.OrganismosTransitoDp.AsNoTracking().AnyAsync(x => x.OrganismoTransitoId == otId && x.AdmiteDpPorCorreo, ct).ConfigureAwait(false);
-        return ValidarOmision(preparado, admiteDp) is { } bloqueo
-            ? new Evaluacion(tipologia.Id, new Omision(c.Id, c.Numero, bloqueo.Codigo, bloqueo.Mensaje), preparado)
-            : new Evaluacion(tipologia.Id, null, preparado);
-    }
-
-    /// <summary>Candado, decisión, envío y confirmación en una sola transacción.</summary>
-    private async Task<Proceso> EnviarConCandadoAsync(Guid tenant, Guid comparendoId, DateTimeOffset inicioHoy, CancellationToken ct)
-    {
-        Omision? omision = null;
-        var proceso = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-            // Serializa a la empresa: el conteo del tope y el envío no se pisan entre corridas.
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 14606))", ct).ConfigureAwait(false);
-
-            // Apagar el interruptor, el módulo de DP o bajar el tope a mitad de una corrida la corta en el siguiente comparendo.
-            var cfg = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant)
-                .Select(e => new { e.DpAutomaticoActivo, e.HasRightPetitionModule, e.DpAutomaticoTopeDiario }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            if (cfg is not { DpAutomaticoActivo: true, HasRightPetitionModule: true })
-                return Proceso.Apagado;
-            if (await db.DerechosPeticion.CountAsync(d => d.TenantId == tenant && d.EnvioAutomatico && d.CreadoEn >= inicioHoy, ct).ConfigureAwait(false) >= cfg.DpAutomaticoTopeDiario)
-                return Proceso.Tope;
-
-            // Reclamo atómico ANTES de generar nada: quien ya lo tiene bloqueado (otra corrida) lo hace; yo paso al siguiente.
-            var reclamado = await db.Database.SqlQuery<Guid>($"""
-                SELECT id AS "Value" FROM comparendos.comparendo WHERE id = {comparendoId} AND NOT tiene_dp FOR UPDATE SKIP LOCKED
-                """).ToListAsync(ct).ConfigureAwait(false);
-            if (reclamado.Count == 0)
-                return Proceso.Saltado;
-
-            var c = await db.Comparendos.Include(x => x.Contraventor).FirstAsync(x => x.Id == comparendoId, ct).ConfigureAwait(false);
-            if (c.TieneDp || !c.Activo || c.Pagado || await db.DerechosPeticion.AnyAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false))
-                return Proceso.Saltado;
-
-            // Re-valida con el candado puesto: tipología aplicable, automatizable y con la revisión jurídica de hoy.
-            var evaluacion = await EvaluarAsync(c, ct).ConfigureAwait(false);
-            if (evaluacion.Omision is { } o)
+            if (correcciones[carta.OrganismoTransitoId].Correccion is { } correccion)
             {
-                omision = o;
-                return new Proceso(EstadoProceso.Omitido, [], o);
+                r.SinSalir.Add((carta.Radicado, $"El organismo ya no recibe cartas automáticas: {correccion}."));
+                continue;
             }
-
-            if (evaluacion.TipologiaId is not { } tipologiaId)
-                return Proceso.Saltado;
 
             try
             {
-                var dp = await servicio.EnviarAsync(c, tipologiaId, Actor.Scheduler, loteId: null, ct).ConfigureAwait(false);
-
-                // El texto con el que realmente se armó el PDF debe tener la aprobación del abogado: si la versión publicada
-                // cambió entre la decisión y el envío, no sale (se descarta la transacción entera).
-                var revisada = await db.PlantillaVersiones.AsNoTracking().Where(v => v.Id == dp.PlantillaVersionId).Select(v => v.RevisadaJuridicamenteEn).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-                if (revisada is null)
-                {
-                    LogTextoSinRevisar(logger, comparendoId, dp.PlantillaVersionId ?? Guid.Empty);
-                    return Proceso.Saltado;
-                }
-
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                await tx.CommitAsync(ct).ConfigureAwait(false);
-                return new Proceso(EstadoProceso.Enviado, dp.ComunicacionIds, null);
+                await envio.ReintentarAsync(r.Tenant, carta.Id, Actor.Scheduler, ct).ConfigureAwait(false);
             }
-            catch (ReglaException ex) when (ex.Codigo is "YA_TIENE_DP" or "COMPARENDO_PAGADO" or "COMPARENDO_INACTIVO")
+            catch (ReglaException ex)
             {
-                // Entre la evaluación y el envío alguien lo envió, lo pagó o lo inactivó: ya no corresponde, no es un error.
-                return Proceso.Saltado;
+                // Algo cambió desde que se armó: la revisa una persona, que puede descartarla.
+                r.SinSalir.Add((carta.Radicado, ex.Message));
+                continue;
             }
-            catch (Exception ex) when (EsCarreraDeComparendo(ex))
-            {
-                // Una persona lo envió a la vez (índice único) o Postgres abortó a uno de los dos en el cruce de candados: regla de
-                // negocio, no un fallo. La transacción se descarta entera y el comparendo se revisa en la siguiente corrida.
-                return Proceso.Saltado;
-            }
-        }).ConfigureAwait(false);
 
-        db.ChangeTracker.Clear();
-        if (proceso.Estado == EstadoProceso.Omitido && omision is not null)
-            await RegistrarOmisionAsync(omision, ct).ConfigureAwait(false);
-        return proceso;
+            if (!await ProcesarAsync(r, carta.Id, ct).ConfigureAwait(false))
+                return false;
+        }
+
+        return true;
+    }
+
+    private async Task EnviarAsync(Corrida r, IQueryable<Comparendo> pendientes, CancellationToken ct)
+    {
+        var motor = await calendario.MotorAsync(ct).ConfigureAwait(false);
+        // «No sé si es fotomulta» se trata como fotomulta, igual que en los plazos.
+        bool Espera(Comparendo c) => c.EsFotomulta != false && motor.Evaluar(Plazos.Fechas(c), reloj.Hoy).DescuentoVigente == Descuento.Cincuenta;
+
+        // Los de un mismo propietario y organismo van juntos, para que queden en la misma carta; primero quien tenga el más antiguo.
+        var candidatos = (await pendientes.OrderBy(c => c.CreadoEn).ThenBy(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).Where(c => !Espera(c))
+            .GroupBy(c => (PropietarioCarta.Documento(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado), c.OrganismoTransitoId)).SelectMany(g => g).Select(c => c.Id).ToList();
+        foreach (var bloque in candidatos.Chunk(PreparadorCartas.MaximoSeleccion))
+        {
+            var (grupos, fuera) = await preparador.AgruparAsync(r.Tenant, new PedidoPreparar(bloque), ct).ConfigureAwait(false);
+            var revisados = grupos.Select(g => (Grupo: g, Impedimento: Impedimento(g))).ToList();
+            await OmitirAsync(r,
+                [.. fuera.Where(f => !EnSilencio.Contains(f.Codigo)).Select(f => new Omision(f.ComparendoId, f.Numero, f.Codigo, f.Motivo)),
+                    .. revisados.Where(x => x.Impedimento is not null).SelectMany(x => DeLaCarta(x.Grupo, x.Impedimento!))], ct).ConfigureAwait(false);
+            foreach (var (g, _) in revisados.Where(x => x.Impedimento is null).OrderBy(x => x.Grupo.Items.Min(i => i.Comparendo.CreadoEn)))
+            {
+                if (!await EnviarAsync(r, g, Espera, ct).ConfigureAwait(false))
+                    return;
+            }
+        }
+    }
+
+    /// <summary>Una carta. Falso = no hay que seguir: se llegó al tope, lo apagaron o van demasiados errores.</summary>
+    private async Task<bool> EnviarAsync(Corrida r, GrupoCarta g, Func<Comparendo, bool> espera, CancellationToken ct)
+    {
+        Guid carta;
+        try
+        {
+            // El bloque pudo prepararse hace minutos: se mira todo otra vez justo antes. Si algo cambió, va en la siguiente corrida.
+            var (ahora, _) = await preparador.AgruparAsync(r.Tenant, new PedidoPreparar([.. g.Items.Select(x => x.Comparendo.Id)]), ct).ConfigureAwait(false);
+            if (ahora is not [var actual] || actual.Carta.Clave != g.Carta.Clave || Impedimento(actual) is not null || actual.Items.Any(x => espera(x.Comparendo)))
+                return true;
+            carta = (await envio.CrearAsync(r.Tenant, [actual], [], Guid.CreateVersion7(), Actor.Scheduler, () => ExigirCupoAsync(r.Tenant, ct), ct).ConfigureAwait(false)).Cartas[0].Id;
+        }
+        catch (ReglaException ex) when (ex.Codigo is SinCupo or Apagado)
+        {
+            r.TopeAlcanzado = ex.Codigo == SinCupo;
+            return false;
+        }
+        catch (ReglaException ex) when (ex.Codigo is "YA_TIENE_DP" or "CARTA_CAMBIO")
+        {
+            // Otra persona lo está enviando, lo pagaron o lo inactivaron en este momento: no es un error.
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Una carta que falla no frena a las demás ni deja la corrida muda cada día: queda anotado y sigue la siguiente.
+            db.ChangeTracker.Clear();
+            LogCarta(logger, g.Carta.OrganismoId, ex);
+            await OmitirAsync(r, [.. DeLaCarta(g, new Bloqueo("ERROR_ENVIO", "ocurrió un error al preparar la carta; el equipo técnico lo revisará."))], ct).ConfigureAwait(false);
+            return r.Fallo();
+        }
+
+        return await ProcesarAsync(r, carta, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Arma y despacha una carta que ya está creada. Falso = hay que detenerse.</summary>
+    private async Task<bool> ProcesarAsync(Corrida r, Guid cartaId, CancellationToken ct)
+    {
+        var termino = true;
+        try
+        {
+            await procesador.ProcesarAsync(cartaId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Ya está guardada: la retoma la cola de cartas o la de correos.
+            termino = false;
+            LogProceso(logger, cartaId, ex);
+        }
+
+        var x = await db.CartasDp.AsNoTracking().Where(c => c.TenantId == r.Tenant && c.Id == cartaId).Select(c => new { c.Estado, c.Radicado, c.MotivoFallo }).FirstAsync(ct).ConfigureAwait(false);
+        if (x.Estado == EstadoCartaDp.EnvioFallido)
+        {
+            r.SinSalir.Add((x.Radicado, $"{x.MotivoFallo}."));
+            return r.Fallo();
+        }
+
+        if (!termino)
+            return r.Fallo();
+        r.Bien();
+        return true;
     }
 
     /// <summary>
-    /// Por qué un comparendo decidido NO se puede enviar solo, o <c>null</c> si va. Con cualquier bloqueo de la preparación
-    /// (sin correo de radicación, propietario ajeno, sin plantilla...) se omite en vez de dejar que el envío falle.
+    /// Con la transacción de la carta abierta: el candado por empresa hace que el conteo y la carta nueva no se pisen entre corridas, y
+    /// apagar el interruptor, el módulo o bajar el tope a mitad de una corrida la corta en la siguiente carta.
     /// </summary>
-    private static Bloqueo? ValidarOmision(PreparacionDp p, bool organismoAdmiteDp)
+    private async Task ExigirCupoAsync(Guid tenant, CancellationToken ct)
     {
-        // HU #14610: el automático solo habla con organismos que aceptan DP por correo y solo con un representante que firma.
-        if (!organismoAdmiteDp)
-            return new Bloqueo("ORGANISMO_NO_ADMITE_DP_CORREO", "el organismo de tránsito no está marcado como que recibe derechos de petición por correo.");
-        if (p.Representante is null)
-            return new Bloqueo("SIN_REPRESENTANTE_LEGAL", "no hay un representante legal activo con permiso para firmar derechos de petición.");
-        if (p.Representante.FirmaArchivoId is null)
-            return new Bloqueo("SIN_FIRMA_REPRESENTANTE", "el representante legal no tiene su firma cargada.");
-        return p.Bloqueos.Count > 0 ? p.Bloqueos[0] : null;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 14606))", ct).ConfigureAwait(false);
+        var cfg = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant)
+            .Select(e => new { e.DpAutomaticoActivo, e.HasRightPetitionModule, e.DpAutomaticoTopeDiario }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (cfg is not { DpAutomaticoActivo: true, HasRightPetitionModule: true })
+            throw ReglaException.Conflicto(Apagado, "El envío automático se apagó.");
+        var inicioHoy = InicioDeHoy();
+        if (await db.CartasDp.CountAsync(c => c.TenantId == tenant && c.EnvioAutomatico && c.CreadoEn >= inicioHoy, ct).ConfigureAwait(false) >= cfg.DpAutomaticoTopeDiario)
+            throw ReglaException.Conflicto(SinCupo, "Se llegó al tope de cartas de hoy.");
     }
 
-    /// <summary>Deja el motivo en la línea de tiempo del comparendo, una vez por motivo (no repite cada día lo mismo).</summary>
-    private async Task RegistrarOmisionAsync(Omision o, CancellationToken ct)
+    private DateTimeOffset InicioDeHoy() => new DateTimeOffset(reloj.Hoy.ToDateTime(TimeOnly.MinValue), Domain.Tiempo.ColombiaTime.Offset).ToUniversalTime();
+
+    /// <summary>Por qué una carta NO puede salir sola, o vacío si va. HU #14610: solo con un representante que firma.</summary>
+    private static Bloqueo? Impedimento(GrupoCarta g) =>
+        g.Representante is null ? new Bloqueo("SIN_REPRESENTANTE_LEGAL", "no hay un representante legal activo con permiso para firmar derechos de petición.")
+        : g.Representante.FirmaArchivoId is null ? new Bloqueo("SIN_FIRMA_REPRESENTANTE", "el representante legal no tiene su firma cargada.")
+        : g.Carta.Bloqueos is [var primero, ..] ? primero : null;
+
+    private static IEnumerable<Omision> DeLaCarta(GrupoCarta g, Bloqueo b) => g.Items.Select(x => new Omision(x.Comparendo.Id, x.Comparendo.Numero, b.Codigo, b.Mensaje));
+
+    /// <summary>Deja el motivo en la línea de tiempo de cada comparendo, una vez por motivo (no repite cada día lo mismo).</summary>
+    private async Task OmitirAsync(Corrida r, IReadOnlyList<Omision> omisiones, CancellationToken ct)
     {
-        var c = await db.Comparendos.FirstAsync(x => x.Id == o.ComparendoId, ct).ConfigureAwait(false);
-        var descripcion = $"No se envió el derecho de petición automático: {o.Motivo}";
-        var ultima = await db.Timeline.AsNoTracking().Where(t => t.ComparendoId == c.Id && t.Tipo == TipoEventoTimeline.DpAutomaticoOmitido)
-            .OrderByDescending(t => t.OcurridoEn).Select(t => t.Descripcion).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (ultima == descripcion)
+        if (omisiones.Count == 0)
             return;
-        timeline.Agregar(c, TipoEventoTimeline.DpAutomaticoOmitido, descripcion, Actor.Scheduler, new { motivo = o.Codigo });
+        r.Omitidos.AddRange(omisiones);
+        var ids = omisiones.Select(o => o.ComparendoId).ToList();
+        var ultimas = (await db.Timeline.AsNoTracking().Where(t => t.TenantId == r.Tenant && ids.Contains(t.ComparendoId) && t.Tipo == TipoEventoTimeline.DpAutomaticoOmitido)
+                .Select(t => new { t.ComparendoId, t.OcurridoEn, t.Descripcion }).ToListAsync(ct).ConfigureAwait(false))
+            .GroupBy(t => t.ComparendoId).ToDictionary(g => g.Key, g => g.MaxBy(t => t.OcurridoEn)!.Descripcion);
+        var nuevas = omisiones.Select(o => (Omision: o, Descripcion: $"No se envió el derecho de petición automático: {o.Motivo}")).Where(x => ultimas.GetValueOrDefault(x.Omision.ComparendoId) != x.Descripcion).ToList();
+        ids = [.. nuevas.Select(x => x.Omision.ComparendoId)];
+        var comparendos = await db.Comparendos.Where(c => c.TenantId == r.Tenant && ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct).ConfigureAwait(false);
+        foreach (var (o, descripcion) in nuevas)
+            timeline.Agregar(comparendos[o.ComparendoId], TipoEventoTimeline.DpAutomaticoOmitido, descripcion, Actor.Scheduler, new { motivo = o.Codigo });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.ChangeTracker.Clear();
     }
 
     /// <summary>
-    /// DP automáticos que siguen en «Enviando» pasado el plazo sin que el correo reaccione: no se reenvían (podrían haber
-    /// salido); se marcan para revisión en la línea de tiempo, una sola vez cada uno.
+    /// Cartas automáticas que siguen en «Enviando» pasado el plazo sin que el correo reaccione: no se reenvían (podrían haber salido);
+    /// se marcan para revisión en la línea de tiempo, una sola vez cada una. Devuelve cuántas cartas son.
     /// </summary>
     private async Task<int> RescatarSinReaccionAsync(Guid tenant, CancellationToken ct)
     {
         var limite = reloj.Ahora - EsperaReaccion;
-        var colgados = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => d.TenantId == tenant && d.EnvioAutomatico && d.Estado == EstadoDp.Enviando && d.CreadoEn < limite)
-            .Where(d => !db.Timeline.Any(t => t.RelacionadoId == d.Id && t.Tipo == TipoEventoTimeline.DpEnviandoSinReaccion))
-            .Select(d => new { d.Id, d.ComparendoId, d.Radicado }).ToListAsync(ct).ConfigureAwait(false);
+        // La que sigue «En preparación» no tiene correo todavía: la retoma la cola de cartas.
+        var colgados = await (from d in db.DerechosPeticion
+                              join c in db.Comparendos on d.ComparendoId equals c.Id
+                              where d.TenantId == tenant && c.TenantId == tenant && d.EnvioAutomatico && d.Estado == EstadoDp.Enviando && d.CreadoEn < limite
+                                  && (d.CartaId == null || db.CartasDp.Any(k => k.Id == d.CartaId && k.Estado == EstadoCartaDp.Enviando))
+                                  && !db.Timeline.Any(t => t.RelacionadoId == d.Id && t.Tipo == TipoEventoTimeline.DpEnviandoSinReaccion)
+                              select new { d.Id, d.Radicado, Comparendo = c }).ToListAsync(ct).ConfigureAwait(false);
         foreach (var d in colgados)
         {
-            var c = await db.Comparendos.FirstAsync(x => x.Id == d.ComparendoId, ct).ConfigureAwait(false);
-            timeline.Agregar(c, TipoEventoTimeline.DpEnviandoSinReaccion,
+            timeline.Agregar(d.Comparendo, TipoEventoTimeline.DpEnviandoSinReaccion,
                 $"El derecho de petición {d.Radicado} lleva más de {(int)EsperaReaccion.TotalHours} horas en «Enviando» sin confirmación del correo. No se reenvía solo: revisa en el Centro de Mensajes si salió antes de reintentar.",
                 Actor.Scheduler, new { d.Radicado }, "derecho_peticion", d.Id);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            db.ChangeTracker.Clear();
         }
 
-        return colgados.Count;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.ChangeTracker.Clear();
+        return colgados.Select(d => d.Radicado).Distinct().Count();
     }
 
     /// <summary>
-    /// Resumen de lo omitido (y de los DP sin reacción) para los encargados de la empresa: a sus correos de alerta operativa
-    /// o, si no tiene, a quienes gestionan representantes. Máximo uno por empresa y día, aunque el trabajo corra varias veces.
+    /// Resumen de lo que no salió para los encargados de la empresa: a sus correos de alerta operativa o, si no tiene, a quienes gestionan
+    /// representantes. Máximo uno por empresa y día, aunque el trabajo corra varias veces.
     /// </summary>
-    private async Task AvisarOmisionesAsync(Guid tenant, List<Omision> omitidos, List<OrganismoBloqueado> bloqueados, int rescatados, bool detenido, CancellationToken ct)
+    private async Task AvisarAsync(Corrida r, CancellationToken ct)
     {
-        if (omitidos.Count == 0 && rescatados == 0 && bloqueados.Count == 0 && !detenido)
+        if (r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, Rescatadas: 0, SinTexto: 0, Detenida: false })
             return;
-        var inicioHoy = new DateTimeOffset(reloj.Hoy.ToDateTime(TimeOnly.MinValue), Domain.Tiempo.ColombiaTime.Offset).ToUniversalTime();
-        if (await db.Comunicaciones.AnyAsync(x => x.TenantId == tenant && x.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp && x.CreadoEn >= inicioHoy, ct).ConfigureAwait(false))
+        var inicioHoy = InicioDeHoy();
+        if (await db.Comunicaciones.AnyAsync(x => x.TenantId == r.Tenant && x.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp && x.CreadoEn >= inicioHoy, ct).ConfigureAwait(false))
             return;
 
-        var config = await capacidades.DeAsync(tenant, ct).ConfigureAwait(false);
+        var config = await capacidades.DeAsync(r.Tenant, ct).ConfigureAwait(false);
         var para = config.CorreosAlertaOperativa.Count > 0
             ? config.CorreosAlertaOperativa.Select(x => new Destinatario(x)).ToList()
-            : (await usuarios.ConPermisoAsync(tenant, Permisos.RepresentantesGestionar, ct).ConfigureAwait(false)).Select(u => new Destinatario(u.Correo, u.Nombre)).ToList();
+            : (await usuarios.ConPermisoAsync(r.Tenant, Permisos.RepresentantesGestionar, ct).ConfigureAwait(false)).Select(u => new Destinatario(u.Correo, u.Nombre)).ToList();
         if (para.Count == 0)
             return;
 
-        var porMotivo = omitidos.GroupBy(o => o.Motivo).OrderByDescending(g => g.Count()).ToList();
-        var filas = string.Concat(porMotivo.Select(g =>
-            $"<li><b>{g.Count()}</b> comparendo(s): {WebUtility.HtmlEncode(g.Key)} <span style=\"color:#5B6B82\">({WebUtility.HtmlEncode(string.Join(", ", g.Take(5).Select(o => o.Numero)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span></li>"));
-        var intro = omitidos.Count > 0
-            ? $"<p>El envío automático de derechos de petición de hoy no pudo enviar {omitidos.Count} comparendo(s):</p><ul>{filas}</ul><p>Cada uno quedó anotado en la línea de tiempo del comparendo. Cuando se corrija el motivo, saldrá en la siguiente corrida.</p>"
-            : string.Empty;
-        var sinCanal = bloqueados.Count > 0
-            ? $"<p>Hay {bloqueados.Sum(b => b.Comparendos)} comparendo(s) pendientes que el envío automático no toca porque su organismo no puede recibir derechos de petición por correo:</p><ul>"
-                + string.Concat(bloqueados.Take(5).Select(b => $"<li><b>{b.Comparendos}</b> en {WebUtility.HtmlEncode(b.Nombre)}: para que salgan, {WebUtility.HtmlEncode(b.Correccion)}.</li>")) + (bloqueados.Count > 5 ? "<li>…</li>" : string.Empty) + "</ul>"
-            : string.Empty;
-        var rescate = rescatados > 0 ? $"<p>Además, {rescatados} derecho(s) de petición llevan horas sin confirmación de envío; revísalos en el Centro de Mensajes antes de reintentar.</p>" : string.Empty;
-        var parada = detenido ? "<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>" : string.Empty;
         var marcaFlit = config.ConjuntoPlantillas == ConjuntoPlantillas.Flit;
-        var propia = (await marca.VigenteAsync(tenant, ct).ConfigureAwait(false)).Correo;
+        var propia = (await marca.VigenteAsync(r.Tenant, ct).ConfigureAwait(false)).Correo;
         var enlace = marcaFlit || propia is not null ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
-        var cuerpo = $"{parada}{intro}{sinCanal}{rescate}{enlace}";
-        var enviados = await correo.RegistrarAsync(new CorreoNuevo
+        var registrados = await correo.RegistrarAsync(new CorreoNuevo
         {
-            TenantId = tenant,
+            TenantId = r.Tenant,
             Tipo = TipoComunicacion.ResumenEnvioAutomaticoDp,
             Plantilla = "comparendos.resumen_envio_automatico_dp",
             Para = para,
             Asunto = "Derechos de petición automáticos: hay comparendos sin enviar",
-            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", cuerpo, config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
+            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", $"{Cuerpo(r)}{enlace}", config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
             Canal = CanalCorreo.FlitSmtp,
             RemitenteNombre = marcaFlit ? "FLIT Comparendos" : config.RemitenteNombre ?? config.EmpresaNombre,
         }, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await DespacharAsync([.. enviados.Select(e => e.Id)], ct).ConfigureAwait(false);
-    }
-
-    private async Task DespacharAsync(IReadOnlyList<Guid> comunicaciones, CancellationToken ct)
-    {
-        foreach (var id in comunicaciones)
+        foreach (var id in registrados.Select(e => e.Id))
         {
             try
             {
@@ -469,14 +440,44 @@ public sealed partial class EnvioAutomaticoDp(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                // El ciclo del despachador lo reintenta; el DP ya quedó registrado.
+                // El ciclo del despachador lo reintenta.
                 LogDespacho(logger, id, ex);
             }
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Envío automático de DP, empresa {Empresa}: {Enviados} enviados, {Omitidos} omitidos, {Rescatados} sin reacción; tope alcanzado: {Tope}.")]
-    private static partial void LogResumen(ILogger logger, Guid empresa, int enviados, int omitidos, int rescatados, bool tope);
+    private static string Cuerpo(Corrida r)
+    {
+        static string E(string texto) => WebUtility.HtmlEncode(texto);
+        static string Lista(IEnumerable<string> filas, int total) => $"<ul>{string.Concat(filas.Take(5).Select(f => $"<li>{f}</li>"))}{(total > 5 ? "<li>…</li>" : string.Empty)}</ul>";
+
+        var partes = new List<string>();
+        if (r.Detenida)
+            partes.Add("<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>");
+        if (r.SinTexto > 0)
+            partes.Add($"<p>Hay {r.SinTexto} comparendo(s) pendientes y no salió ninguna carta porque <b>no hay un texto aprobado</b> para los derechos de petición. Cuando se apruebe, saldrán en la siguiente corrida.</p>");
+        if (r.Omitidos.Count > 0)
+        {
+            var filas = r.Omitidos.GroupBy(o => o.Motivo).OrderByDescending(g => g.Count()).Select(g =>
+                $"<li><b>{g.Count()}</b> comparendo(s): {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(o => o.Numero)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span></li>");
+            partes.Add($"<p>El envío automático de derechos de petición de hoy no pudo enviar {r.Omitidos.Count} comparendo(s):</p><ul>{string.Concat(filas)}</ul><p>Cada uno quedó anotado en la línea de tiempo del comparendo. Cuando se corrija el motivo, saldrá en la siguiente corrida.</p>");
+        }
+
+        if (r.SinSalir.Count > 0)
+            partes.Add($"<p>{r.SinSalir.Count} carta(s) no salieron. Revísalas en Cartas, donde se pueden reintentar o descartar:</p>{Lista(r.SinSalir.Select(x => $"<b>{E(x.Radicado)}</b>: {E(x.Motivo)}"), r.SinSalir.Count)}");
+        if (r.Bloqueados.Count > 0)
+        {
+            partes.Add($"<p>Hay {r.Bloqueados.Sum(b => b.Comparendos)} comparendo(s) pendientes que el envío automático no toca porque su organismo no puede recibir derechos de petición por correo:</p>"
+                + Lista(r.Bloqueados.Select(b => $"<b>{b.Comparendos}</b> en {E(b.Nombre)}: para que salgan, {E(b.Correccion)}."), r.Bloqueados.Count));
+        }
+
+        if (r.Rescatadas > 0)
+            partes.Add($"<p>Además, {r.Rescatadas} carta(s) llevan horas sin confirmación de envío; revísalas en el Centro de Mensajes antes de reintentar.</p>");
+        return string.Concat(partes);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Envío automático de DP, empresa {Empresa}: {Enviadas} cartas enviadas, {SinSalir} sin salir, {Omitidos} comparendos omitidos, {Rescatadas} sin reacción; tope alcanzado: {Tope}.")]
+    private static partial void LogResumen(ILogger logger, Guid empresa, int enviadas, int sinSalir, int omitidos, int rescatadas, bool tope);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Envío automático de DP: la empresa {Empresa} se saltó porque su producto Comparendos no está habilitado o Identidad no respondió.")]
     private static partial void LogProductoNoHabilitado(ILogger logger, Guid empresa);
@@ -484,12 +485,12 @@ public sealed partial class EnvioAutomaticoDp(
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló el envío automático de DP de la empresa {Empresa}.")]
     private static partial void LogFallo(ILogger logger, Guid empresa, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Falló el envío automático del comparendo {Comparendo}; se anota y se sigue con el siguiente.")]
-    private static partial void LogComparendo(ILogger logger, Guid comparendo, Exception ex);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Falló una carta automática al organismo {Organismo}; se anota y se sigue con la siguiente.")]
+    private static partial void LogCarta(ILogger logger, Guid organismo, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "El comparendo {Comparendo} no se envió: la versión de texto {Version} usada para el PDF no tiene revisión jurídica.")]
-    private static partial void LogTextoSinRevisar(ILogger logger, Guid comparendo, Guid version);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No se terminó de procesar la carta automática {Carta}; la retoma su cola.")]
+    private static partial void LogProceso(ILogger logger, Guid carta, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No se pudo despachar el correo {Comunicacion} del DP automático; lo reintenta el despachador.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No se pudo despachar el correo {Comunicacion} del resumen automático; lo reintenta el despachador.")]
     private static partial void LogDespacho(ILogger logger, Guid comunicacion, Exception ex);
 }

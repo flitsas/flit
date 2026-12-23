@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Catalogos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -149,14 +150,14 @@ public static partial class EmpresasEndpoints
             monitoreo = db.IdentificacionesMonitoreadas.Any(i => i.TenantId == c.TenantId && i.Activo) || db.PlacasMonitoreadas.Any(p => p.TenantId == c.TenantId && p.Activo),
             consultas = db.ConfiguracionesConsultas.Where(k => k.TenantId == c.TenantId).Select(k => (EstadoConfiguracionConsultas?)k.Estado).FirstOrDefault(),
             representante = db.RepresentantesLegales.Any(r => r.TenantId == c.TenantId && r.Activo),
-            tipologias = db.TipologiasEmpresa.Any(t => t.TenantId == c.TenantId && t.Habilitada),
             c.CorreoRespuesta,
         }).ToListAsync(ct).ConfigureAwait(false);
+        var textos = await TextosAprobados.LeerAsync(db, ct).ConfigureAwait(false);
         // Estado de configuración (Epic GDC-3): azul activa, gris inactiva (consultas pausadas), naranja pendiente de
         // configuración, con lo que le falta para operar. La regla vive en FaltantesEmpresa (también la usa /admin/resumen).
         return Results.Ok(filas.Select(f =>
         {
-            var faltantes = FaltantesEmpresa.Calcular(f.monitoreo, f.consultas, f.HasRightPetitionModule, f.AllowsContravenerChange, f.representante, f.tipologias);
+            var faltantes = FaltantesEmpresa.Calcular(f.monitoreo, f.consultas, f.HasRightPetitionModule, f.AllowsContravenerChange, f.representante, textos.Tiene(f.id));
             return new
             {
                 f.id, f.nombre, f.HasRightPetitionModule, f.HasOcrAccess, f.HasReportesModule, f.AllowsContravenerChange, f.AllowsContravenerConsultation,
@@ -261,7 +262,7 @@ public static partial class EmpresasEndpoints
     {
         var c = await db.ConfiguracionesEmpresa.FirstOrDefaultAsync(x => x.TenantId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La empresa");
         if (pedido.TopeDiario is < 1 or > TopeDiarioMaximo)
-            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} derechos de petición.");
+            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} cartas.");
         if (pedido.Activo && !c.HasRightPetitionModule)
             throw ReglaException.Conflicto("CAPACIDAD_DP_INACTIVA", "La empresa no tiene habilitados los derechos de petición: habilítalos antes de encender el envío automático.");
 

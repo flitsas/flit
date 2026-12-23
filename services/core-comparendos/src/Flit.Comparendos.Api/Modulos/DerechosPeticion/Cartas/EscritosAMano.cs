@@ -25,7 +25,7 @@ public sealed class EscritosAMano(ComparendosDb db, ServicioDp servicio, Canales
     {
         if (comparendos is not [var c])
             throw new ReglaException("TIPOLOGIA_DE_A_UNO", "Este escrito se envía de a un comparendo.");
-        var p = await servicio.PrepararAsync(c, tipologiaId, masivo: false, reintento: false, ct).ConfigureAwait(false);
+        var p = await servicio.PrepararAsync(c, tipologiaId, reintento: false, ct).ConfigureAwait(false);
         if (!Codigos.Contains(p.Tipologia.Codigo))
             throw new ReglaException("TIPOLOGIA_NO_DISPONIBLE", $"«{p.Tipologia.Nombre}» ya no se envía sola: va como argumento en la carta.");
         var propietario = PropietarioCarta.Documento(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado);
@@ -45,7 +45,7 @@ public sealed class EscritosAMano(ComparendosDb db, ServicioDp servicio, Canales
 
     /// <summary>Por qué el comparendo de un escrito ya hecho no se puede volver a enviar igual. Vacío = sí se puede.</summary>
     internal async Task<FueraDto?> YaNoAplicaAsync(Comparendo c, Guid tipologiaId, CancellationToken ct) =>
-        Fuera(c, await servicio.PrepararAsync(c, tipologiaId, masivo: false, reintento: true, ct).ConfigureAwait(false));
+        Fuera(c, await servicio.PrepararAsync(c, tipologiaId, reintento: true, ct).ConfigureAwait(false));
 
     /// <summary>El PDF, con el membrete publicado de la empresa.</summary>
     internal Task<DocumentoDp> DocumentoAsync(GrupoCarta g, string radicado, bool vistaPrevia, CancellationToken ct) =>
@@ -60,7 +60,7 @@ public sealed class EscritosAMano(ComparendosDb db, ServicioDp servicio, Canales
                        join x in db.Comparendos on d.ComparendoId equals x.Id
                        where d.TenantId == carta.TenantId && d.CartaId == carta.Id && x.TenantId == carta.TenantId
                        select x).AsNoTracking().FirstAsync(ct).ConfigureAwait(false);
-        var p = await servicio.PrepararAsync(c, carta.TipologiaId!.Value, masivo: false, reintento: true, ct).ConfigureAwait(false);
+        var p = await servicio.PrepararAsync(c, carta.TipologiaId!.Value, reintento: true, ct).ConfigureAwait(false);
         return await servicio.CuerpoAlOtAsync(c, p, carta.Radicado, ct).ConfigureAwait(false);
     }
 

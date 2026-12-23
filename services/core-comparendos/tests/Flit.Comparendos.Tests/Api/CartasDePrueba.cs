@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -20,7 +22,7 @@ using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 namespace Flit.Comparendos.Tests.Api;
 
 /// <summary>Correo y compositor de mentira: qué se les pidió y qué responden. Así las pruebas no dependen del PDF de verdad (S2.2).</summary>
-public sealed class ApiConCartas : ApiConFuente
+public sealed class ApiConCartas : ApiConProductos
 {
     public ConcurrentQueue<CorreoParaEnviar> Enviados { get; } = new();
 
@@ -31,8 +33,14 @@ public sealed class ApiConCartas : ApiConFuente
     /// <summary>Lo que pasa mientras se arma el PDF, por radicado.</summary>
     public ConcurrentDictionary<string, Func<Task>> AlArmar { get; } = new();
 
+    /// <summary>Lo mismo para todas, sin saber antes el radicado (el envío automático lo asigna solo).</summary>
+    public Func<SolicitudCarta, Task>? AlArmarTodas { get; set; }
+
     /// <summary>Lo que pasa una sola vez, justo cuando la API va a leer el texto aprobado.</summary>
     public Func<Task>? AlLeerTexto { get; set; }
+
+    /// <summary>Lo que pasa una sola vez, justo cuando la API va a leer el membrete: ya revisó los comparendos y todavía no crea la carta.</summary>
+    public Func<Task>? AlLeerMarca { get; set; }
 
     /// <summary>Radicados que se arman con el compositor de verdad.</summary>
     public ConcurrentDictionary<string, bool> DeVerdad { get; } = new();
@@ -42,6 +50,7 @@ public sealed class ApiConCartas : ApiConFuente
         base.Reemplazar(services);
         services.AddScoped<IEnvioCorreo>(_ => new Envio(this));
         services.AddScoped<ITextosDp>(s => new Textos(this, ActivatorUtilities.CreateInstance<ServicioTextosDp>(s)));
+        services.AddScoped<IMarcaEmpresa>(s => new Marca(this, s.GetRequiredService<MarcaEmpresa>()));
         services.AddScoped<ICompositorCarta>(s => new Compositor(this, s.GetRequiredService<ITextosDp>(), ActivatorUtilities.CreateInstance<CompositorCarta>(s)));
     }
 
@@ -70,11 +79,29 @@ public sealed class ApiConCartas : ApiConFuente
         }
     }
 
+    private sealed class Marca(ApiConCartas api, IMarcaEmpresa real) : IMarcaEmpresa
+    {
+        public async Task<MarcaVigente> VigenteAsync(Guid tenantId, CancellationToken ct)
+        {
+            if (api.AlLeerMarca is { } algo)
+            {
+                api.AlLeerMarca = null;
+                await algo();
+            }
+
+            return await real.VigenteAsync(tenantId, ct);
+        }
+
+        public Task<MarcaVigente> DeVersionAsync(Guid tenantId, Guid? membreteId, CancellationToken ct) => real.DeVersionAsync(tenantId, membreteId, ct);
+    }
+
     private sealed class Compositor(ApiConCartas api, ITextosDp textos, ICompositorCarta real) : ICompositorCarta
     {
         public async Task<DocumentoCarta> CartaAsync(SolicitudCarta solicitud, CancellationToken ct)
         {
             api.Armadas.Enqueue(solicitud);
+            if (api.AlArmarTodas is { } siempre)
+                await siempre(solicitud);
             if (api.AlArmar.TryGetValue(solicitud.Radicado, out var algo))
                 await algo();
             if (api.DeVerdad.ContainsKey(solicitud.Radicado))
@@ -146,27 +173,32 @@ public abstract class PruebasDeCartas(ApiConCartas api)
     /// <summary>Un derecho de petición de antes de DP 2.0 cuyo correo falló, con la carta que le puso la migración.</summary>
     private protected async Task<Guid> AnteriorFallidaAsync(Guid empresa, HttpClient cliente, Guid comparendo)
     {
-        var dci = await Api.EnDbAsync(db => db.Tipologias.Where(t => t.Codigo == "DCI").Select(t => t.Id).SingleAsync(Ct));
-        (await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/tipologias/{dci}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
         (await Super.PatchAsJsonAsync($"{Raiz}/admin/organismos/aaaaaaaa-0001-4000-8000-000000000001", new { correosRadicacion = new[] { Buzon } }, Ct)).EnsureSuccessStatusCode();
-        Api.Fallan[Buzon] = "ERROR";
-        var enviado = await cliente.PostAsJsonAsync($"{Raiz}/comparendos/{comparendo}/dp", new { tipologiaId = dci }, Ct);
-        enviado.IsSuccessStatusCode.Should().BeTrue(await enviado.Content.ReadAsStringAsync(Ct));
-        Api.Fallan.TryRemove(Buzon, out string? _);
-        // Como lo dejó la migración: una carta de un comparendo con el mismo id.
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var pdf = await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().GuardarAsync(empresa, "derecho_peticion", "anterior.pdf", "application/pdf", "%PDF-1.4"u8.ToArray(), Ct, null);
+        await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
+        // Su tipología ya no se ofrece: así quedó en la base, y así se reintenta.
         return await Api.EnDbAsync(async db =>
         {
-            var d = await db.DerechosPeticion.SingleAsync(x => x.ComparendoId == comparendo, Ct);
-            d.Estado.Should().Be(EstadoDp.EnvioFallido);
+            var dci = await db.Tipologias.Where(t => t.Codigo == "DCI").Select(t => t.Id).SingleAsync(Ct);
+            db.TipologiasEmpresa.Add(new TipologiaEmpresa { TenantId = empresa, TipologiaId = dci, Habilitada = true, CreadoEn = Api.Reloj.Ahora });
+            var c = await db.Comparendos.SingleAsync(x => x.Id == comparendo, Ct);
+            (c.TieneDp, c.Gestionado) = (true, true);
+            var (id, radicado, creado) = (Guid.CreateVersion7(), $"DCI-{Guid.NewGuid():N}"[..20], Api.Reloj.Ahora.AddDays(-1));
+            // Como lo dejó la migración: una carta de un comparendo con el mismo id.
             db.CartasDp.Add(new CartaDp
             {
-                Id = d.Id, TenantId = empresa, Radicado = d.Radicado, PropietarioDocumento = NitGestora, OrganismoTransitoId = d.OrganismoTransitoId, TipologiaId = dci, Total = 1,
-                Estado = EstadoCartaDp.EnvioFallido, MotivoFallo = "Falló", CorreosDestino = [.. d.CorreosDestino], DocumentoArchivoId = d.DocumentoArchivoId, CreadoEn = d.CreadoEn,
+                Id = id, TenantId = empresa, Radicado = radicado, PropietarioDocumento = NitGestora, OrganismoTransitoId = c.OrganismoTransitoId!.Value, TipologiaId = dci, Total = 1,
+                Estado = EstadoCartaDp.EnvioFallido, MotivoFallo = "Falló", CorreosDestino = [Buzon], DocumentoArchivoId = pdf, CreadoEn = creado,
             });
             await db.SaveChangesAsync(Ct);
-            d.CartaId = d.Id;
+            db.DerechosPeticion.Add(new DerechoPeticion
+            {
+                Id = id, CartaId = id, Orden = 1, TenantId = empresa, ComparendoId = comparendo, TipologiaId = dci, Radicado = radicado, OrganismoTransitoId = c.OrganismoTransitoId!.Value, DocumentoArchivoId = pdf,
+                Estado = EstadoDp.EnvioFallido, CorreosDestino = [Buzon], EnviadoPor = Guid.NewGuid(), CreadoEn = creado,
+            });
             await db.SaveChangesAsync(Ct);
-            return d.Id;
+            return id;
         });
     }
 
@@ -180,6 +212,21 @@ public abstract class PruebasDeCartas(ApiConCartas api)
         fila.Correos = JsonSerializer.Serialize(correos.Select(c => new { correo = c.Correo, uso = c.Uso }));
         await db.SaveChangesAsync(Ct);
     });
+
+    /// <summary>Mientras corre <paramref name="algo"/>, el texto de FLIT está sin aprobar.</summary>
+    private protected async Task SinTextoAprobadoAsync(Func<Task> algo)
+    {
+        Task PonerAsync(EstadoTextoDp de, EstadoTextoDp a) => Api.EnDbAsync(db => db.TextosDpVersion.Where(v => v.TenantId == null && v.Estado == de).ExecuteUpdateAsync(u => u.SetProperty(v => v.Estado, a), Ct));
+        await PonerAsync(EstadoTextoDp.Aprobada, EstadoTextoDp.Borrador);
+        try
+        {
+            await algo();
+        }
+        finally
+        {
+            await PonerAsync(EstadoTextoDp.Borrador, EstadoTextoDp.Aprobada);
+        }
+    }
 
     private protected static Task<HttpResponseMessage> EnviarAsync(HttpClient cliente, Guid[] ids, Guid? solicitud = null, string[]? claves = null, Guid? tipologia = null) =>
         cliente.PostAsJsonAsync($"{Raiz}/cartas-dp", new { claveSolicitud = solicitud ?? Guid.NewGuid(), comparendoIds = ids, claves, tipologiaId = tipologia }, Ct);
