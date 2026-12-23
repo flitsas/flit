@@ -73,6 +73,16 @@ public static class Modulos
             services.AddScoped<Contraventor.IApiContratos, Contraventor.ApiContratosNoConectada>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
+
+        // DP 2.0 (épicas #15228 a #15232). Los contratos entre piezas; lo PROVISIONAL se reemplaza al integrar cada una.
+        services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
+        services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
+        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorProvisional>(); // provisional: S2.2 y S2.3
+        services.AddScoped<Marca.IMarcaEmpresa, Marca.MarcaDelConjunto>(); // provisional: S3.1
+        services.AddScoped<Camaras.IVeredictoCamaras, Camaras.SinRegistroDeCamaras>(); // provisional: S3.5
+        services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
+        services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
         services.AddScoped<DerechosPeticion.ConfirmacionDp>();
         services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<DerechosPeticion.ConfirmacionDp>());
@@ -219,6 +229,9 @@ public static class Modulos
         CambioContraventor.CambioContraventorEndpoints.Map(api);
         DerechosPeticion.DpEndpoints.Map(api);
         DerechosPeticion.LotesDpEndpoints.Map(api);
+        DerechosPeticion.Cartas.CartasDpEndpoints.Map(api);
+        TextosDp.TextosDpEndpoints.Map(api);
+        Marca.MembreteEndpoints.Map(api);
         Pagos.PagosEndpoints.Map(api);
         Ocr.OcrEndpoints.Map(api);
         Ocr.PromptsOcrEndpoints.Map(api);

@@ -18,7 +18,7 @@ public static class Semillas
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static async Task SembrarAsync(ComparendosDb db, TimeProvider time, CancellationToken ct)
+    public static async Task SembrarAsync(ComparendosDb db, TimeProvider time, CancellationToken ct, bool simulacion = false)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(time);
@@ -32,6 +32,7 @@ public static class Semillas
         await Modulos.ConsultasPersonalizadas.SiembraConsultasFabrica.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await PlantillasSemilla.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
+        await TextosDpSemilla.SembrarAsync(db, ahora, simulacion, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

@@ -22,6 +22,8 @@ public static class Permisos
     public const string DpResponder = "comparendos.dp.responder";
     /// <summary>HU #15207: anular una respuesta del OT registrada o la confirmación del favorable. Solo administración.</summary>
     public const string DpAnular = "comparendos.dp.anular";
+    /// <summary>DP 2.0 (épica #15231): hacer y aprobar la versión del texto legal de la empresa. Es del abogado de la empresa.</summary>
+    public const string DpTextos = "comparendos.dp.textos";
     public const string PagosRegistrar = "comparendos.pagos.registrar";
     public const string PagosCargarMasivo = "comparendos.pagos.cargar_masivo";
     public const string OcrVer = "comparendos.ocr.ver";
@@ -33,6 +35,8 @@ public static class Permisos
     public const string OtsGestionar = "comparendos.ots.gestionar";
     public const string ConfiguracionVer = "comparendos.configuracion.ver";
     public const string ConfiguracionEditar = "comparendos.configuracion.editar";
+    /// <summary>DP 2.0 (épica #15232): subir y publicar el membrete de la empresa.</summary>
+    public const string MembreteEditar = "comparendos.membrete.editar";
     public const string PlantillasVer = "comparendos.plantillas.ver";
     public const string MensajesVer = "comparendos.mensajes.ver";
     public const string ReportesVer = "comparendos.reportes.ver";
@@ -55,7 +59,7 @@ public static class Permisos
         [
             (DpGenerar, "Previsualizar derechos de petición"), (DpEnviar, "Enviar derechos de petición"),
             (DpEnviarMasivo, "Enviar derechos de petición en lote"), (DpResponder, "Registrar la respuesta del OT"),
-            (DpAnular, "Anular una respuesta del OT o la confirmación del favorable"),
+            (DpAnular, "Anular una respuesta del OT o la confirmación del favorable"), (DpTextos, "Editar y aprobar el texto de los derechos de petición"),
         ]),
         ("comparendos_pagos", "Comparendos · Pagos", [(PagosRegistrar, "Registrar pagos"), (PagosCargarMasivo, "Cargar pagos por Excel")]),
         ("comparendos_ocr", "Comparendos · OCR", [(OcrVer, "Ver paquetes OCR"), (OcrGestionar, "Cargar, revisar y registrar documentos OCR")]),
@@ -65,6 +69,7 @@ public static class Permisos
             (RepresentantesVer, "Ver representantes legales"), (RepresentantesGestionar, "Gestionar representantes legales"),
             (OtsGestionar, "Gestionar permisos por organismo de tránsito"), (ConfiguracionVer, "Ver la configuración de la empresa"),
             (ConfiguracionEditar, "Editar remitente, copias y destinatarios"), (PlantillasVer, "Ver las plantillas"),
+            (MembreteEditar, "Editar y publicar el membrete de la empresa"),
         ]),
         ("comparendos_reportes", "Comparendos · Reportes",
             [
@@ -83,7 +88,7 @@ public static class Permisos
         PagosRegistrar, PagosCargarMasivo, OcrGestionar,
     ];
 
-    private static readonly string[] Administracion = [MonitoreoGestionar, RepresentantesGestionar, OtsGestionar, ConfiguracionEditar, ReportesProgramar, DpAnular];
+    private static readonly string[] Administracion = [MonitoreoGestionar, RepresentantesGestionar, OtsGestionar, ConfiguracionEditar, ReportesProgramar, DpAnular, DpTextos, MembreteEditar];
 
     /// <summary>
     /// Roles sugeridos (§2.3). <c>admin_comparendos</c> es el rol de sistema que la plataforma ya asigna a todo

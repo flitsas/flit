@@ -1,0 +1,218 @@
+using Flit.Comparendos.Domain.Dp.Cartas;
+
+namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+
+// DP 2.0 (épicas #15228 y #15230): lo que viaja por /cartas-dp. Es el contrato con la pantalla
+// (frontend-comparendos/lib/cartasDp.ts): un cambio aquí se hace también allá, y lo pide quien lo necesite a la coordinación.
+// Las enumeraciones viajan como texto con su nombre de C#; las fechas, aaaa-mm-dd.
+
+// ── Armar ────────────────────────────────────────────────────────────────
+
+/// <param name="ComparendoIds">Los elegidos en la bandeja o uno solo desde el detalle.</param>
+/// <param name="TipologiaId">Solo para las tipologías que siguen a mano (audiencia, notificación, acto), de a un comparendo.</param>
+public sealed record PedidoPreparar(IReadOnlyList<Guid> ComparendoIds, Guid? TipologiaId = null);
+
+/// <param name="Letra">A a J.</param>
+public sealed record ArgumentoDto(LetraArgumento Letra, string Nombre, string Razon);
+
+public sealed record RenglonPreparadoDto(
+    Guid ComparendoId,
+    int Orden,
+    string Numero,
+    string? Placa,
+    DateOnly? Fecha,
+    string? Codigo,
+    decimal? Valor,
+    IReadOnlyList<ArgumentoDto> Argumentos);
+
+/// <summary>Un comparendo que no entra a ninguna carta, y por qué.</summary>
+/// <param name="Codigo">El mismo código de bloqueo del derecho de petición de a uno; <c>SIN_ARGUMENTOS</c> si ninguno aplica.</param>
+public sealed record FueraDto(Guid ComparendoId, string Numero, string? Placa, string Codigo, string Motivo);
+
+/// <summary>Una carta que saldría: un propietario, un organismo y hasta 250 comparendos.</summary>
+/// <param name="Clave">La identifica al enviarla: propietario, organismo y parte. Cambia si cambian los comparendos.</param>
+/// <param name="Parte">Desde 1. Más de 250 comparendos del mismo propietario y organismo dan varias.</param>
+/// <param name="CanalComprobado">Falso = nadie ha verificado por dónde recibe peticiones ese organismo: se avisa antes de enviar.</param>
+/// <param name="Bloqueos">Lo que impide enviar ESTA carta (sin representante, sin correo del organismo, sin texto aprobado).</param>
+public sealed record CartaPreparadaDto(
+    string Clave,
+    string PropietarioDocumento,
+    string? PropietarioNombre,
+    Guid OrganismoId,
+    string Organismo,
+    int Parte,
+    int Partes,
+    string Canal,
+    bool CanalComprobado,
+    string? EnlacePortal,
+    string? Instrucciones,
+    IReadOnlyList<string> CorreosDestino,
+    IReadOnlyList<string> CorreosCopia,
+    string? Representante,
+    IReadOnlyList<string> Anexos,
+    int Total,
+    decimal ValorTotal,
+    IReadOnlyList<RenglonPreparadoDto> Comparendos,
+    IReadOnlyList<Bloqueo> Bloqueos,
+    IReadOnlyList<string> Advertencias);
+
+public sealed record PreparacionCartasDto(IReadOnlyList<CartaPreparadaDto> Cartas, IReadOnlyList<FueraDto> Fuera);
+
+/// <summary>Vista previa del PDF o del correo de una de las cartas preparadas.</summary>
+public sealed record PedidoVistaPrevia(IReadOnlyList<Guid> ComparendoIds, string Clave, Guid? TipologiaId = null);
+
+/// <param name="ClaveSolicitud">La pone la pantalla, una por intento de envío: repetirla devuelve lo ya creado y no envía dos veces.</param>
+/// <param name="Claves">Cuáles de las preparadas salen. Vacío = todas las que no tengan bloqueos.</param>
+public sealed record PedidoEnviarCartas(Guid ClaveSolicitud, IReadOnlyList<Guid> ComparendoIds, IReadOnlyList<string>? Claves = null, Guid? TipologiaId = null);
+
+public sealed record CartaCreadaDto(Guid Id, string Radicado, string Estado, int Total);
+
+/// <summary>202: las cartas quedan creadas y un trabajo de fondo arma el PDF y las envía.</summary>
+/// <param name="Fuera">Lo que cambió entre la vista previa y el envío (alguien envió uno, se pagó otro).</param>
+public sealed record EnvioCartasDto(IReadOnlyList<CartaCreadaDto> Cartas, IReadOnlyList<FueraDto> Fuera);
+
+// ── Bandeja de cartas ────────────────────────────────────────────────────
+
+/// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo sin respuesta.</param>
+/// <param name="PuedeInsistir">Vencida o con respuestas sin fondo, y sin una insistencia en camino.</param>
+public sealed record CartaFilaDto(
+    Guid Id,
+    Guid TenantId,
+    string? Empresa,
+    string Radicado,
+    string PropietarioDocumento,
+    string? PropietarioNombre,
+    Guid OrganismoId,
+    string Organismo,
+    string Canal,
+    string Estado,
+    int Total,
+    decimal? ValorTotal,
+    DateTimeOffset CreadaEn,
+    DateOnly? FechaRadicacion,
+    DateOnly? FechaLimiteRespuesta,
+    bool PlazoVencido,
+    int Respondidos,
+    int Favorables,
+    int Desfavorables,
+    int SinFondo,
+    int Insistencias,
+    bool PuedeInsistir,
+    bool EnvioAutomatico);
+
+/// <summary>Para Inicio: lo que pide atención hoy.</summary>
+public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Vencidas, int PorInsistir, int EnCurso);
+
+// ── Ficha de la carta ────────────────────────────────────────────────────
+
+public sealed record RenglonCartaDto(
+    Guid DerechoPeticionId,
+    Guid ComparendoId,
+    int Orden,
+    string Numero,
+    string? Placa,
+    DateOnly? Fecha,
+    string? Codigo,
+    decimal? Valor,
+    IReadOnlyList<string> Argumentos,
+    string Estado,
+    string? Sentido,
+    DateOnly? FechaRespuesta,
+    string? RadicadoRespuesta,
+    Guid? SoporteRespuestaId);
+
+public sealed record AnexoDto(string Nombre, Guid ArchivoId);
+
+public sealed record CorreoEnviadoDto(Guid Id, string Asunto, IReadOnlyList<string> Destinatarios, string Estado, DateTimeOffset? EnviadoEn, string? Error);
+
+public sealed record InsistenciaDto(
+    Guid Id,
+    short Numero,
+    string Radicado,
+    string Canal,
+    string Estado,
+    int Total,
+    DateTimeOffset CreadaEn,
+    DateOnly? FechaRadicacion,
+    DateOnly? FechaLimiteRespuesta,
+    string? RadicadoOrganismo,
+    Guid? DocumentoId,
+    Guid? SoporteRadicacionId,
+    string? MotivoFallo,
+    IReadOnlyList<Guid> ComparendoIds);
+
+/// <param name="TextoVersion">«FLIT · versión 3» o «Propia · versión 2». Vacío en las cartas anteriores.</param>
+/// <param name="Tipologia">Solo en las cartas de una tipología que sigue a mano y en las anteriores.</param>
+public sealed record CartaDetalleDto(
+    CartaFilaDto Carta,
+    string? EnlacePortal,
+    string? Instrucciones,
+    IReadOnlyList<string> CorreosDestino,
+    IReadOnlyList<string> CorreosCopia,
+    string? Representante,
+    string? TextoVersion,
+    string? Tipologia,
+    string? RadicadoOrganismo,
+    Guid? DocumentoId,
+    Guid? SoporteRadicacionId,
+    string? MotivoFallo,
+    IReadOnlyList<AnexoDto> Anexos,
+    IReadOnlyList<RenglonCartaDto> Comparendos,
+    IReadOnlyList<InsistenciaDto> Insistencias,
+    IReadOnlyList<CorreoEnviadoDto> Correos);
+
+// ── Radicar en portal, responder e insistir ──────────────────────────────
+
+/// <summary>Una respuesta del organismo para uno o varios comparendos de la carta. Viaja en el campo <c>renglones</c> del formulario.</summary>
+/// <param name="Sentido"><c>Favorable</c>, <c>Desfavorable</c> o <c>SinFondo</c>.</param>
+public sealed record RespuestaRenglon(Guid ComparendoId, string Sentido);
+
+/// <summary>Con qué saldría la insistencia. Los comparendos ya resueltos no entran.</summary>
+public sealed record PreparacionInsistenciaDto(
+    short Numero,
+    string Canal,
+    string? EnlacePortal,
+    string? Instrucciones,
+    IReadOnlyList<string> CorreosDestino,
+    IReadOnlyList<string> CorreosCopia,
+    DateOnly VencioEl,
+    int HabilesVencidos,
+    IReadOnlyList<RenglonCartaDto> Comparendos,
+    IReadOnlyList<Bloqueo> Bloqueos,
+    IReadOnlyList<string> Advertencias);
+
+/// <param name="ComparendoIds">Vacío = todos los que siguen pendientes.</param>
+public sealed record PedidoInsistir(Guid ClaveSolicitud, IReadOnlyList<Guid>? ComparendoIds = null);
+
+// ── Canal por organismo (SuperAdmin) ─────────────────────────────────────
+
+/// <param name="Uso">Para qué usa el organismo ese correo; el de peticiones es el destino y los demás pueden ir en copia.</param>
+public sealed record CorreoOrganismoDto(string Correo, string Uso);
+
+public sealed record CanalOrganismoDto(
+    Guid OrganismoId,
+    string Codigo,
+    string Organismo,
+    string? Municipio,
+    string? Departamento,
+    string Canal,
+    IReadOnlyList<CorreoOrganismoDto> Correos,
+    string? EnlacePortal,
+    string? Instrucciones,
+    string? SitioOficial,
+    string? NombreOficial,
+    string? Direccion,
+    bool Comprobado,
+    DateOnly? ComprobadoEn,
+    bool TieneDirectorio);
+
+public sealed record DatosCanalOrganismo(
+    string Canal,
+    IReadOnlyList<CorreoOrganismoDto> Correos,
+    string? EnlacePortal,
+    string? Instrucciones,
+    string? SitioOficial,
+    string? NombreOficial,
+    string? Direccion,
+    bool Comprobado);
+
