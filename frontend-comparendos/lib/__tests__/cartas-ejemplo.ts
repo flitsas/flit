@@ -55,7 +55,7 @@ export const renglonCarta = (n: number, extra: Partial<RenglonCarta> = {}): Reng
 
 export const insistencia = (numero: number, extra: Partial<Insistencia> = {}): Insistencia => ({
   id: `i${numero}`, numero, radicado: `IDP-20261211-000${numero}`, canal: "Correo", estado: "Enviada", total: 1, creadaEn: "2026-12-11T10:00:00Z", fechaRadicacion: "2026-12-11", fechaLimiteRespuesta: "2027-01-05",
-  radicadoOrganismo: null, documentoId: null, soporteRadicacionId: null, motivoFallo: null, comparendoIds: ["c1"],
+  radicadoOrganismo: null, documentoId: null, soporteRadicacionId: null, motivoFallo: null, reintentable: extra.estado === "EnvioFallido", comparendoIds: ["c1"],
   ...extra,
 });
 

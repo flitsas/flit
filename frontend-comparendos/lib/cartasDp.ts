@@ -196,6 +196,8 @@ export interface Insistencia {
   documentoId: string | null;
   soporteRadicacionId: string | null;
   motivoFallo: string | null;
+  /** Falló y volver a enviarla puede servir. false en una fallida = se descarta y se puede armar otra. */
+  reintentable: boolean;
   comparendoIds: string[];
 }
 
@@ -404,6 +406,7 @@ export const cartasDp = {
   vistaPreviaInsistencia: (id: string, pedido: PedidoPrepararInsistencia, signal?: AbortSignal) => apiPostBlob(`${RUTA}/${id}/insistencias/vista-previa.pdf`, pedido, signal),
   insistir: (id: string, pedido: PedidoInsistir) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias`, { method: "POST", body: pedido }),
   reintentarInsistencia: (id: string, insistencia: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/reintentar`, { method: "POST" }),
+  descartarInsistencia: (id: string, insistencia: string, motivo: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/descartar`, { method: "POST", body: { motivo } satisfies PedidoDescartarCarta }),
   radicarInsistencia: (id: string, insistencia: string, datos: DatosRadicacion) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/radicar`, { method: "POST", body: formRadicacion(datos) }),
   documentoInsistencia: (id: string, insistencia: string, signal?: AbortSignal) => apiGetBlob(`${RUTA}/${id}/insistencias/${insistencia}/documento.pdf`, undefined, signal),
 };
