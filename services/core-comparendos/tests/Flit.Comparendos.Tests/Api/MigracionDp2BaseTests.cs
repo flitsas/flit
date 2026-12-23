@@ -112,6 +112,54 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(6, "devolver la migración no pierde DP");
     }
 
+    [Fact]
+    public async Task ElAutomatico_QuedaApagado_YLosLotesPendientesSeCierran()
+    {
+        Assert.SkipWhen(_omitir is not null, _omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        await using var conexion = new NpgsqlConnection(_database);
+        await conexion.OpenAsync(ct);
+        await using var db = new ComparendosDb(new DbContextOptionsBuilder<ComparendosDb>()
+            .UseNpgsql(conexion, n => n.MigrationsHistoryTable("__EFMigrationsHistory", ComparendosDb.Schema)).UseSnakeCaseNamingConvention().Options);
+        var migrador = db.GetService<IMigrator>();
+        await migrador.MigrateAsync(Anterior, cancellationToken: ct);
+        var (apagada, abierto, conFallos, cerrado) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await EjecutarAsync(conexion, """
+            INSERT INTO comparendos.configuracion_empresa (tenant_id, has_right_petition_module, allows_contravener_consultation, allows_contravener_change, has_ocr_access,
+                has_reportes_module, notification_channel, canal_correo, cc, bcc, tipo_integracion_conductor, conjunto_plantillas, requiere_representante_legal,
+                destinatarios_reportes, correos_alerta_operativa, creado_en, dp_automatico_activo)
+            SELECT e.id, true, false, false, false, false, 'Email', 'Flit', '[]', '[]', 'Ninguna', 'Flit', false, '{}', '{}', now(), e.activo
+            FROM (VALUES (@tenant, true), (@apagada, false)) e (id, activo);
+            INSERT INTO comparendos.lote_dp (id, tenant_id, tipologia_id, organismo_transito_id, estado, total, enviados, omitidos, fallidos, creado_por, creado_en, terminado_en)
+            VALUES (@abierto, @tenant, @tipologia, @organismo, 'EnCurso', 3, 1, 1, 0, @tenant, now(), NULL),
+                (@fallos, @tenant, @tipologia, @organismo, 'EnCurso', 2, 0, 0, 1, @tenant, now(), NULL),
+                (@cerrado, @tenant, @tipologia, @organismo, 'Completado', 1, 1, 0, 0, @tenant, now(), '2026-12-01');
+            INSERT INTO comparendos.lote_dp_item (id, lote_id, comparendo_id, estado, motivo)
+            VALUES (gen_random_uuid(), @abierto, gen_random_uuid(), 'Enviado', NULL), (gen_random_uuid(), @abierto, gen_random_uuid(), 'Omitido', 'Ya tenía DP'),
+                (gen_random_uuid(), @abierto, gen_random_uuid(), 'Pendiente', NULL), (gen_random_uuid(), @fallos, gen_random_uuid(), 'Fallido', 'Rebotó'),
+                (gen_random_uuid(), @fallos, gen_random_uuid(), 'Pendiente', NULL), (gen_random_uuid(), @cerrado, gen_random_uuid(), 'Enviado', NULL);
+            """, ct, ("apagada", apagada), ("abierto", abierto), ("fallos", conFallos), ("cerrado", cerrado));
+
+        await migrador.MigrateAsync(Objetivo, cancellationToken: ct);
+
+        var empresas = await LeerAsync(conexion, """
+            SELECT e.tenant_id::text, e.dp_automatico_activo, (SELECT count(*) FROM comparendos.auditoria_configuracion a
+                WHERE a.tenant_id = e.tenant_id AND a.entidad = 'configuracion_empresa' AND a.entidad_id = e.tenant_id::text AND a.accion = 'DESACTIVAR')::text
+            FROM comparendos.configuracion_empresa e
+            """, ct);
+        empresas[Tenant.ToString()].Should().Equal(["False", "1"], "nadie empieza a enviar cartas sin que lo enciendan, y queda dicho que lo tenía encendido");
+        empresas[apagada.ToString()].Should().Equal(["False", "0"], "la que ya estaba apagada no cambia");
+
+        var lotes = await LeerAsync(conexion, """
+            SELECT l.id::text, l.estado, l.omitidos::text, l.terminado_en IS NOT NULL,
+                (SELECT count(*) FROM comparendos.lote_dp_item i WHERE i.lote_id = l.id AND i.motivo LIKE 'El envío masivo ahora%')::text
+            FROM comparendos.lote_dp l
+            """, ct);
+        lotes[abierto.ToString()].Should().Equal(["Completado", "2", "True", "1"], "solo lo pendiente cambia de motivo");
+        lotes[conFallos.ToString()].Should().Equal("CompletadoConErrores", "1", "True", "1");
+        lotes[cerrado.ToString()].Should().Equal("Completado", "0", "True", "0");
+    }
+
     private static async Task<string> SembrarAsync(NpgsqlConnection conexion, string sufijo, string estado, string? tipo, string? documento, string? nit, Guid organismo, CancellationToken ct)
     {
         var (dp, comparendo) = (Guid.NewGuid(), Guid.NewGuid());
