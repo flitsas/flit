@@ -26,8 +26,6 @@ internal static class SuperAdminEndpointExtensions
         ConsultasConsumoEndpoints.Map(group);
         // Epic #13316 (HU #13357) — mensajes muertos de Notificaciones (correos y webhooks que no salieron).
         MensajesMuertosEndpoints.Map(group);
-        // HU #14642 — overrides manuales de persona RUNT por tenant (cortocircuito RUNT).
-        TenantRuntPersonOverrideEndpoints.Map(group);
         // Épica #14775 (HU 1.2 y HU 2.1) — configuración general y muro de mensajes por trámite.
         SuperAdminProcedureMessageSettingsEndpoints.Map(group);
         SuperAdminProcedureMessagesEndpoints.Map(group);

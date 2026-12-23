@@ -2260,15 +2260,37 @@ internal sealed partial class ProcedureInstanceRepository(
             .Select(e => (DateTimeOffset?)e.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
-    public async Task<IReadOnlySet<string>> ListRuntConsultedDocumentKeysAsync(
+    public Task<IReadOnlySet<string>> ListRuntConsultedDocumentKeysAsync(
+        Guid id, Guid tenantId, CancellationToken ct) =>
+        ListRuntDocumentKeysAsync(
+            id, tenantId, [RuntPersonaConsultada.Tipo, RuntPersonaConsultada.TipoConfirmadaManual], ct);
+
+    public async Task<IReadOnlySet<string>> ListRuntNoDataDocumentKeysAsync(
         Guid id, Guid tenantId, CancellationToken ct)
+    {
+        string[] tipos = [RuntPersonaConsultada.Tipo, RuntPersonaConsultada.TipoSinDatos];
+        var eventos = await db.ProcedureInstanceEvents.AsNoTracking()
+            .Where(e => e.ProcedureInstanceId == id
+                && e.TenantId == tenantId
+                && tipos.Contains(e.Tipo))
+            .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id)
+            .Select(e => new { e.Tipo, e.Payload })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return RuntPersonaConsultada.ClavesSinDatosVigentes(eventos.Select(e => (e.Tipo, (string?)e.Payload)));
+    }
+
+    private async Task<IReadOnlySet<string>> ListRuntDocumentKeysAsync(
+        Guid id, Guid tenantId, string[] tipos, CancellationToken ct)
     {
         // El payload es jsonb: se traen los eventos del tipo y la clave se arma en memoria (mismo
         // motivo que GetLatestSubsanacionMetadataAsync — no se puede parsear jsonb desde LINQ).
         var payloads = await db.ProcedureInstanceEvents.AsNoTracking()
             .Where(e => e.ProcedureInstanceId == id
                 && e.TenantId == tenantId
-                && e.Tipo == RuntPersonaConsultada.Tipo)
+                && tipos.Contains(e.Tipo))
             .Select(e => e.Payload)
             .ToListAsync(ct)
             .ConfigureAwait(false);

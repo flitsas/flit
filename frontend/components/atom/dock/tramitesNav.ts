@@ -164,8 +164,6 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
         superAdmin("admin-descarga-masiva", "Descarga masiva", "/admin/plataforma/descarga-masiva", iconoComo("archivo")),
         // HU #14835 (Épica #14492) — minutos de inactividad y de aviso de la sesión (solo SuperAdmin).
         superAdmin("admin-sesion", "Sesión", "/admin/plataforma/sesion", iconoComo("reloj")),
-        // HU #14642 — overrides de persona RUNT por tenant (solo SuperAdmin).
-        superAdmin("admin-runt-persona-overrides", "Overrides persona RUNT", "/admin/plataforma/runt-persona-overrides", iconoComo("persona")),
         // Configuración GLOBAL de rondas de validación de identidad y alerta a operación (solo SuperAdmin de FLIT).
         superAdmin("admin-rondas-identidad", "Rondas de identidad", "/admin/plataforma/rondas-identidad", iconoComo("identidad")),
         superAdmin("admin-banners", "Banners", "/admin/banners", iconoComo("megafono")),

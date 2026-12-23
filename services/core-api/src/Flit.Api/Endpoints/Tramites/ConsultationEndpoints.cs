@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Flit.Tramites.Application.UseCases.Consultations;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -62,6 +63,39 @@ internal static class ConsultationEndpoints
             };
         }).WithName("RuntPersonLookup");
 
+        // Persona sin datos en el RUNT: el usuario confirma nombres y apellidos bajo su responsabilidad.
+        group.MapPost("/instances/{id:guid}/runt-person/manual-confirmation", async (
+            Guid id,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            RuntPersonManualConfirmationRequest request,
+            RuntPersonManualConfirmationHandler handler,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (tenantId is null || tenantId == Guid.Empty)
+                return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
+
+            var rawUserId = http.User.FindFirst("sub")?.Value
+                ?? http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var actorUserId = Guid.TryParse(rawUserId, out var uid) ? uid : (Guid?)null;
+
+            var (result, error) = await handler.HandleAsync(
+                id, tenantId.Value, request.DocumentType, request.DocumentNumber,
+                request.Nombres, request.Apellidos, actorUserId, ct);
+
+            return error switch
+            {
+                "invalid_request" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Se requiere documentType, documentNumber, nombres y apellidos. Nombres y apellidos admiten solo letras, espacios, apóstrofo, guion y punto (máximo 100 caracteres)."),
+                "instance_not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
+                RuntPersonManualConfirmationHandler.NotAllowedError => Results.Problem(
+                    statusCode: 409,
+                    title: "Conflict",
+                    detail: "Solo se puede confirmar manualmente una persona que el RUNT respondió sin datos en este trámite.",
+                    extensions: new Dictionary<string, object?> { ["code"] = RuntPersonManualConfirmationHandler.NotAllowedError }),
+                _ => Results.Ok(result)
+            };
+        }).WithName("RuntPersonManualConfirmation");
+
         // HU #10611 (Feature #10587) — la compañía valida el SOAT re-consultando el RUNT del vehículo
         // con el trámite en 'asignado'. Marca soat_estado (vigente/vencido/unknown) sin cambiar de estado.
         group.MapPost("/instances/{id:guid}/soat/validate-runt", async (
@@ -117,6 +151,10 @@ internal static class ConsultationEndpoints
 
 /// <summary>Body de POST /instances/{id}/runt-person — documento a consultar en RUNT.</summary>
 internal sealed record RuntPersonLookupRequest(string? DocumentType, string? DocumentNumber);
+
+/// <summary>Body de POST /instances/{id}/runt-person/manual-confirmation.</summary>
+internal sealed record RuntPersonManualConfirmationRequest(
+    string? DocumentType, string? DocumentNumber, string? Nombres, string? Apellidos);
 
 /// <summary>Body de POST /instances/{id}/rues-lookup — NIT de la persona jurídica a consultar en RUES.</summary>
 internal sealed record RuesPersonLookupRequest(string? DocumentNumber);
