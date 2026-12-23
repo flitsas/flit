@@ -132,7 +132,10 @@ internal sealed class ProcedureSyncReadRepository(FlitDbContext context) : IProc
                padre.id AS padre_tenant_id,
                padre.tax_id AS padre_nit,
                gu.display_name AS gestor_nombre,
-               gu.email AS gestor_correo
+               gu.email AS gestor_correo,
+               COALESCE(pr.tiene, false) AS tiene_prenda,
+               pr.acreedor_documento AS prenda_referencia,
+               pr.acreedor_nombre AS prenda_acreedor
           FROM page p
           JOIN tramites.procedure_instances pi ON pi.id = p.id
           JOIN tramites.procedure_types pt     ON pt.id = pi.procedure_type_id
@@ -182,6 +185,16 @@ internal sealed class ProcedureSyncReadRepository(FlitDbContext context) : IProc
                        max(fv.value_text) FILTER (WHERE fv.field_key = 'vehicle_service')             AS tipo_servicio
                   FROM tramites.procedure_instance_field_values fv
                  WHERE fv.procedure_instance_id = pi.id AND fv.field_key = ANY(@vehicle_keys)) v ON true
+          LEFT JOIN LATERAL (
+                SELECT true AS tiene,
+                       x.acreedor_documento,
+                       x.acreedor_nombre
+                  FROM tramites.procedure_instance_prenda x
+                 WHERE x.procedure_instance_id = pi.id
+                   AND x.estado = 'vigente'
+                   AND x.decision NOT IN ('sin_prenda', 'omitir')
+                 ORDER BY CASE WHEN x.accion_familia = 'constitucion' THEN 0 ELSE 1 END, x.created_at DESC
+                 LIMIT 1) pr ON true
          ORDER BY p.sync_xact_order, p.sync_version
         """;
 
@@ -390,7 +403,10 @@ internal sealed class ProcedureSyncReadRepository(FlitDbContext context) : IProc
         ManagerEmail: Str(r, "gestor_correo"),
         TenantType: Str(r, "compania_tipo"),
         ParentTenantId: r.IsDBNull(r.GetOrdinal("padre_tenant_id")) ? null : r.GetGuid(r.GetOrdinal("padre_tenant_id")),
-        ParentTaxId: Str(r, "padre_nit"));
+        ParentTaxId: Str(r, "padre_nit"),
+        TienePrenda: !r.IsDBNull(r.GetOrdinal("tiene_prenda")) && r.GetBoolean(r.GetOrdinal("tiene_prenda")),
+        PrendaReferencia: Str(r, "prenda_referencia"),
+        PrendaAcreedor: Str(r, "prenda_acreedor"));
 
     private static List<ProcedureSyncActorRow> ReadActors(string? json)
     {

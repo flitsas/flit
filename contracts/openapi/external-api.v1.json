@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "FLIT — API externa de sincronización de trámites",
-    "version": "3.5.0",
+    "version": "3.6.0",
     "description": "Contrato para clientes de integración externos (primer consumidor: Flito), Épicas #12737 y #12741. Lectura por pull: el consumidor recorre el feed por cursor al recibir un aviso de FLIT 2 (webhook firmado, §8 de la guía y AsyncAPI flito-webhook/tramite.cambio), periódicamente como respaldo y a demanda. Escritura: el consumidor adjunta al trámite el comprobante de pago del impuesto departamental (v3.2). Todos los ejemplos usan datos ficticios. La guía de consumo (orden de llamadas, arranque sin histórico, reintentos, envío de adjuntos) está en docs/integraciones/external-api-tramites-sync.md §5 y §7.",
     "contact": {
       "name": "Equipo FLIT"
@@ -347,7 +347,9 @@
                             "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
-                          "correoGestor": "gestora@ejemplo.test"
+                          "correoGestor": "gestora@ejemplo.test",
+                          "tienePrenda": true,
+                          "prenda": { "referencia": "900123456-7", "acreedor": "BANCO EJEMPLO SA" }
                         },
                         {
                           "id": "0192b7c4-5e6a-7d10-9f21-3a4b5c6d7e90",
@@ -378,7 +380,9 @@
                             "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
-                          "correoGestor": "gestora@ejemplo.test"
+                          "correoGestor": "gestora@ejemplo.test",
+                          "tienePrenda": false,
+                          "prenda": null
                         }
                       ],
                       "nextCursor": "eyJ2IjoxLCJ4IjoiOTAwIiwic3YiOjQ4MjE0fQ",
@@ -461,7 +465,9 @@
                             "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
-                          "correoGestor": "gestora@ejemplo.test"
+                          "correoGestor": "gestora@ejemplo.test",
+                          "tienePrenda": true,
+                          "prenda": { "referencia": "900123456-7", "acreedor": "BANCO EJEMPLO SA" }
                         }
                       ],
                       "nextCursor": "eyJ2IjoxLCJ4IjoiOTAwIiwic3YiOjQ4MjEzfQ",
@@ -1347,7 +1353,9 @@
           "factura",
           "companiaGestora",
           "nombreGestor",
-          "correoGestor"
+          "correoGestor",
+          "tienePrenda",
+          "prenda"
         ],
         "properties": {
           "id": {
@@ -1449,6 +1457,21 @@
             "nullable": true,
             "x-pii": "alta",
             "description": "v3.4. Correo de la persona que gestiona el trámite (misma persona que nombreGestor). null si no se puede resolver. Dato personal (alta). Sin external.tramites.pii.read llega enmascarado: primera letra y dominio (g***@ejemplo.test)."
+          },
+          "tienePrenda": {
+            "type": "boolean",
+            "description": "v3.6. true si hay una decisión de prenda vigente distinta de omitir/sin_prenda. No considera RUNT ni el tipo de trámite. false en tombstone."
+          },
+          "prenda": {
+            "type": "object",
+            "nullable": true,
+            "x-pii": "media",
+            "description": "v3.6. Detalle solo con tienePrenda true. referencia = documento del acreedor; acreedor = nombre. Sin external.tramites.pii.read llegan enmascarados. null si no hay detalle o sin prenda.",
+            "required": ["referencia", "acreedor"],
+            "properties": {
+              "referencia": { "type": "string", "nullable": true },
+              "acreedor": { "type": "string", "nullable": true }
+            }
           }
         }
       },
