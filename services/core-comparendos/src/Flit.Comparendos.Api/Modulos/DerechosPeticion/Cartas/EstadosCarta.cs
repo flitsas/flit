@@ -116,9 +116,11 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     private const string Descartar = ". Descarta esta carta y ármala de nuevo";
 
     /// <summary>Volver a enviarla puede servir: falló por algo pasajero o que se corrige por fuera, y guarda con qué hacerlo.</summary>
-    internal static bool Reintentable(CartaDp carta) =>
-        carta.Estado == EstadoCartaDp.EnvioFallido && (carta.TipologiaId is not null || carta.DatosDocumento is not null)
-        && carta.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
+    internal static bool Reintentable(CartaDp carta) => (carta.TipologiaId is not null || carta.DatosDocumento is not null) && ReintentoPuedeServir(carta);
+
+    /// <summary>Lo mismo para una insistencia.</summary>
+    internal static bool ReintentoPuedeServir(EnvioCartaDp envio) =>
+        envio.Estado == EstadoCartaDp.EnvioFallido && envio.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>

@@ -35,6 +35,7 @@ public static class CartasDpEndpoints
         g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/{id:guid}/insistencias", (Guid id, PedidoInsistir p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/reintentar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/descartar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         g.MapGet("/{id:guid}/insistencias/{insistencia:guid}/documento.pdf", DocumentoInsistencia).RequirePermiso(Permisos.BandejaVer);
 
