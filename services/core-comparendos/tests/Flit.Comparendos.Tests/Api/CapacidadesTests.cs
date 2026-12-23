@@ -30,8 +30,8 @@ public sealed class CapacidadesTests(ApiConFuente api) : IClassFixture<ApiConFue
         var llamadas = new (string Nombre, Func<Task<HttpResponseMessage>> Llamada)[]
         {
             ("tipologias", () => cliente.GetAsync($"/api/v1/comparendos/comparendos/{id}/dp/tipologias", ct)),
-            ("vista previa", () => cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp/vista-previa", new { tipologiaId = Guid.NewGuid() }, ct)),
-            ("enviar DP", () => cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = Guid.NewGuid() }, ct)),
+            ("preparar la carta", () => cliente.PostAsJsonAsync("/api/v1/comparendos/cartas-dp/preparar", new { comparendoIds = new[] { id } }, ct)),
+            ("enviar la carta", () => cliente.PostAsJsonAsync("/api/v1/comparendos/cartas-dp", new { claveSolicitud = Guid.NewGuid(), comparendoIds = new[] { id } }, ct)),
             ("respuesta del OT", () => cliente.PostAsync($"/api/v1/comparendos/comparendos/{id}/dp/respuesta", new MultipartFormDataContent(), ct)),
             ("solicitar cambio", () => cliente.PostAsync($"/api/v1/comparendos/comparendos/{id}/cambio-contraventor", null, ct)),
             ("aviso 4", () => cliente.PostAsync($"/api/v1/comparendos/comparendos/{id}/cambio-contraventor/aviso4", null, ct)),

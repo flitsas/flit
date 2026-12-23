@@ -3,66 +3,31 @@ using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
-using Flit.Comparendos.Domain.Dp;
 using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
-/// <summary>Qué tipología procede, qué bloquea el envío y qué se adjuntaría.</summary>
+/// <summary>Qué escrito a mano procede, qué bloquea el envío y qué se adjuntaría.</summary>
 public sealed partial class ServicioDp
 {
-    /// <summary>Tipologías habilitadas para la empresa, marcando las que proceden hoy (las procedentes primero).</summary>
+    /// <summary>
+    /// Los escritos que se eligen a mano y la empresa tiene habilitados, marcando los que proceden hoy (esos primero). Lo demás va como
+    /// argumento en la carta.
+    /// </summary>
     public async Task<IReadOnlyList<(TipologiaDp Tipologia, bool Procede)>> TipologiasAsync(Comparendo c, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
         var estado = (await calendario.MotorAsync(ct).ConfigureAwait(false)).Evaluar(Plazos.Fechas(c), reloj.Hoy).Estado.ToString();
         var habilitadas = await (from t in db.Tipologias.AsNoTracking()
                                  join h in db.TipologiasEmpresa.AsNoTracking() on t.Id equals h.TipologiaId
-                                 where h.TenantId == c.TenantId && h.Habilitada
+                                 where h.TenantId == c.TenantId && h.Habilitada && Cartas.EscritosAMano.Codigos.Contains(t.Codigo)
                                  select t).ToListAsync(ct).ConfigureAwait(false);
         return habilitadas.Select(t => (t, t.EstadosLegalesPermitidos.Contains(estado))).OrderByDescending(x => x.Item2).ThenBy(x => x.t.Codigo).ToList();
     }
 
-    /// <summary>
-    /// HU #14608 (Epic #14606): qué tipología de derecho de petición aplica a un comparendo según las reglas de V1 y cuál se
-    /// elegiría. Una tipología solo está disponible si la empresa la tiene habilitada y procede en el estado legal de hoy;
-    /// con <paramref name="soloAutomatizables"/> (lo que haría el envío automático) además debe estar marcada como
-    /// automatizable y su plantilla publicada tener revisión jurídica de un abogado. No envía ni guarda nada.
-    /// </summary>
-    public async Task<DecisionDp> DecidirAsync(Comparendo c, bool soloAutomatizables, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(c);
-        var hoy = reloj.Hoy;
-        var situacion = (await calendario.MotorAsync(ct).ConfigureAwait(false)).Evaluar(Plazos.Fechas(c), hoy);
-        var candidatas = (await TipologiasAsync(c, ct).ConfigureAwait(false)).Where(x => x.Procede).Select(x => x.Tipologia).ToList();
-
-        if (soloAutomatizables && candidatas.Count > 0)
-        {
-            var conjunto = (await capacidades.DeAsync(c.TenantId, ct).ConfigureAwait(false)).ConjuntoPlantillas;
-            var automatizables = await db.TipologiasEmpresa.AsNoTracking()
-                .Where(h => h.TenantId == c.TenantId && h.Habilitada && h.Automatizable)
-                .Select(h => h.TipologiaId).ToListAsync(ct).ConfigureAwait(false);
-            var revisadas = new List<TipologiaDp>();
-            foreach (var t in candidatas.Where(t => automatizables.Contains(t.Id)))
-            {
-                var version = await plantillas.PublicadaAsync(conjunto, TipoPlantilla.DpDocumento, t.Id, ct).ConfigureAwait(false);
-                if (version?.RevisadaJuridicamenteEn is not null)
-                    revisadas.Add(t);
-            }
-
-            candidatas = revisadas;
-        }
-
-        var datos = new DatosDeSeleccion(
-            c.CodigoInfraccion, c.FechaImposicion, c.FechaNotificacion, c.EsFotomulta, c.Activo, c.Pagado, c.TieneDp,
-            PropietarioEsPersonaJuridica: PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado), situacion.DescuentoVigente);
-        var disponibles = candidatas.Select(t => t.Codigo).ToHashSet(StringComparer.Ordinal);
-        return new SelectorTipologiaDp(ReglasDpAutomatico.V1).Decidir(datos, hoy, disponibles);
-    }
-
     /// <summary>Bloqueos de §6.8 en su orden, advertencias que no bloquean (S-54) y lo que se adjuntaría.</summary>
-    public async Task<PreparacionDp> PrepararAsync(Comparendo c, Guid tipologiaId, bool masivo, bool reintento, CancellationToken ct)
+    public async Task<PreparacionDp> PrepararAsync(Comparendo c, Guid tipologiaId, bool reintento, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
         var config = await capacidades.DeAsync(c.TenantId, ct).ConfigureAwait(false);
@@ -87,7 +52,6 @@ public sealed partial class ServicioDp
         // Epic #12977: desactivar una tesis del catálogo respeta a las empresas que ya la tenían; solo deja de ofrecerse.
         Si(!habilitada, "TIPOLOGIA_NO_HABILITADA", "La tipología no está habilitada para tu empresa.");
         Si(!t.EstadosLegalesPermitidos.Contains(estado.ToString()), "ESTADO_LEGAL_NO_PERMITIDO", $"«{t.Nombre}» no procede cuando el comparendo está {Formato.EstadoLegal(estado).ToLowerInvariant()}.");
-        Si(masivo && !t.PermiteMasivo, "TIPOLOGIA_SIN_MASIVO", "La tipología no admite envío masivo.");
         Si(ot is null, "OT_SIN_MAPEAR", "El comparendo no tiene organismo de tránsito identificado.");
         Si(ot is { CorreosRadicacion.Count: 0 }, "OT_SIN_CORREO", "El organismo de tránsito no tiene correo de radicación.");
         // Hallazgo B9-1: el DP va a nombre del propietario y lo firma su representante; un propietario ajeno no se representa.

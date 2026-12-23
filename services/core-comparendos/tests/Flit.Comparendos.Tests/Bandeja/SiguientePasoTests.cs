@@ -71,7 +71,7 @@ public sealed class SiguientePasoTests(ApiConFuente api) : IClassFixture<ApiConF
     {
         var (empresa, cliente, da) = await EmpresaConDpAsync(api, ct);
         var id = (await IngresarAsync(api, empresa, Item(numero)))[numero.Replace("-", "")];
-        await DpAsync(cliente, id, da, null, "2026-10-09", ct);
+        await DpAsync(api, cliente, id, da, null, "2026-10-09", ct);
         var dp = await api.EnDbAsync(db => Task.FromResult(db.DerechosPeticion.Where(d => d.ComparendoId == id).Select(d => d.Id).Single()));
         return (empresa, cliente, id, dp);
     }

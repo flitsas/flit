@@ -9,9 +9,8 @@ using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 namespace Flit.Comparendos.Tests.Api;
 
 /// <summary>
-/// HU #14614 (configuración del envío automático de derechos de petición) y la parte de #14612 que lo gobierna: sin una
-/// versión de plantilla aprobada por un abogado, ninguna tipología se automatiza. Cada prueba usa una tipología distinta
-/// porque el fixture (y sus plantillas publicadas) es compartido entre las pruebas de la clase.
+/// HU #14614: el interruptor y el tope diario (en cartas) del envío automático de derechos de petición. Desde DP 2.0 ya no se elige qué
+/// tipologías salen solas: lo que decide es el texto aprobado de la carta (EnvioAutomaticoDpTests).
 /// </summary>
 public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : IClassFixture<ApiConFuente>
 {
@@ -28,10 +27,6 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
 
     private async Task<HttpResponseMessage> AutomatizarAsync(Guid empresa, string codigo, bool valor, HttpClient? cliente = null) =>
         await (cliente ?? Super).PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/tipologias/{await TipologiaAsync(codigo)}/automatizable", new { automatizable = valor }, TestContext.Current.CancellationToken);
-
-    private async Task<bool> EsAutomatizableAsync(Guid empresa, string codigo) =>
-        (await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/tipologias?empresa={empresa}", TestContext.Current.CancellationToken))
-        .EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == codigo).GetProperty("automatizable").GetBoolean();
 
     /// <summary>La plantilla del documento de una tipología en el conjunto Flit y su versión publicada.</summary>
     private async Task<(Guid Plantilla, Guid Version)> DocumentoAsync(string codigo)
@@ -51,17 +46,15 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
     // ---------- AC1: apagado por defecto ----------
 
     [Fact]
-    public async Task AC1_Una_empresa_nace_con_el_envio_automatico_apagado_y_ninguna_tipologia_automatizable()
+    public async Task AC1_Una_empresa_nace_con_el_envio_automatico_apagado()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DCI");
 
         var config = await ConfiguracionAsync(empresa);
 
         config.GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
         config.GetProperty("dpAutomaticoTopeDiario").GetInt32().Should().Be(50);
-        (await EsAutomatizableAsync(empresa, "DCI")).Should().BeFalse();
     }
 
     // ---------- Encender y fijar el tope ----------
@@ -92,6 +85,7 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
         var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = tope }, TestContext.Current.CancellationToken);
 
         r.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("TOPE_INVALIDO").And.Contain("cartas", "el tope cuenta cartas, no comparendos");
         (await ConfiguracionAsync(empresa)).GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
     }
 
@@ -131,66 +125,14 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DCI");
         var operador = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionEditar, Permisos.ConfiguracionVer]));
 
         (await operador.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 50 }, TestContext.Current.CancellationToken))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await AutomatizarAsync(empresa, "DCI", true, operador)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await AutomatizarAsync(empresa, "DA", true, operador)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await operador.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{Guid.NewGuid()}/revision-juridica", new { nota = "x" }, TestContext.Current.CancellationToken))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await ConfiguracionAsync(empresa)).GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
-    }
-
-    // ---------- AC4: solo con versión aprobada ----------
-
-    [Fact]
-    public async Task AC4_Sin_revision_juridica_la_tipologia_no_se_automatiza()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DBN");
-
-        var r = await AutomatizarAsync(empresa, "DBN", true);
-
-        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("TIPOLOGIA_SIN_REVISION_JURIDICA");
-        (await EsAutomatizableAsync(empresa, "DBN")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task AC4_Con_la_version_publicada_aprobada_la_tipologia_se_automatiza_y_se_puede_apagar()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DCI");
-        var (_, version) = await DocumentoAsync("DCI");
-        (await AprobarAsync(version)).EnsureSuccessStatusCode();
-
-        (await AutomatizarAsync(empresa, "DCI", true)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await EsAutomatizableAsync(empresa, "DCI")).Should().BeTrue();
-
-        (await AutomatizarAsync(empresa, "DCI", false)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await EsAutomatizableAsync(empresa, "DCI")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Publicar_una_version_nueva_apaga_la_marca_porque_el_texto_nuevo_no_esta_revisado()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var ct = TestContext.Current.CancellationToken;
-        var empresa = await EmpresaAsync(api, dp: true);
-        await HabilitarAsync(empresa, "DPR");
-        var (plantilla, version) = await DocumentoAsync("DPR");
-        (await AprobarAsync(version)).EnsureSuccessStatusCode();
-        (await AutomatizarAsync(empresa, "DPR", true)).EnsureSuccessStatusCode();
-        (await EsAutomatizableAsync(empresa, "DPR")).Should().BeTrue();
-
-        var nueva = await (await Super.PostAsJsonAsync($"{Base}/admin/plantillas/{plantilla}/versiones", new { asunto = "DP", cuerpoHtml = "<p>{{comparendo.numero}}</p>" }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        (await Super.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{nueva.GetProperty("id").GetGuid()}/publicar", new { nota = "Texto nuevo" }, ct)).EnsureSuccessStatusCode();
-
-        (await EsAutomatizableAsync(empresa, "DPR")).Should().BeFalse("el texto nuevo nace sin revisión jurídica");
-        (await AutomatizarAsync(empresa, "DPR", true)).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -227,8 +169,8 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var (plantilla, publicada) = await DocumentoAsync("DC");
-        var borrador = await (await Super.PostAsJsonAsync($"{Base}/admin/plantillas/{plantilla}/versiones", new { asunto = "DC", cuerpoHtml = "<p>{{comparendo.numero}}</p>" }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+        var (plantilla, publicada) = await DocumentoAsync("AN");
+        var borrador = await (await Super.PostAsJsonAsync($"{Base}/admin/plantillas/{plantilla}/versiones", new { asunto = "AN", cuerpoHtml = "<p>{{comparendo.numero}}</p>" }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
 
         (await AprobarAsync(publicada, "   ")).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await AprobarAsync(borrador.GetProperty("id").GetGuid())).StatusCode.Should().Be(HttpStatusCode.Conflict);

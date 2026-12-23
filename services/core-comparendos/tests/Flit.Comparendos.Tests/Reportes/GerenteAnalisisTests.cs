@@ -34,10 +34,11 @@ public sealed class GerenteAnalisisTests(ApiConFuente api) : IClassFixture<ApiCo
         await Poner("O3", u => u.SetProperty(c => c.FechaLimiteGestion, (DateOnly?)null));
         await Poner("O6", u => u.SetProperty(c => c.Pagado, true).SetProperty(c => c.HoraImposicion, new TimeOnly(7, 0)));
 
-        await DpAsync(cliente, ids["O4"], da, "Favorable", "2026-10-09", ct);
-        await DpAsync(cliente, ids["O5"], da, "Desfavorable", "2026-10-09", ct);
+        await DpAsync(api, cliente, ids["O4"], da, "Favorable", "2026-10-09", ct);
+        await DpAsync(api, cliente, ids["O5"], da, "Desfavorable", "2026-10-09", ct);
         var o5 = ids["O5"];
         await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.ComparendoId == o5).ExecuteUpdateAsync(u => u.SetProperty(d => d.FechaLimiteRespuestaOt, new DateOnly(2026, 10, 8)), ct));
+        await api.EnDbAsync(db => db.CartasDp.Where(c => db.DerechosPeticion.Any(d => d.CartaId == c.Id && d.ComparendoId == o5)).ExecuteUpdateAsync(u => u.SetProperty(c => c.FechaLimiteRespuestaOt, new DateOnly(2026, 10, 8)), ct));
         await Poner("O5", u => u.SetProperty(c => c.FechaImposicion, new DateOnly(2025, 6, 1)));
         return (empresa, cliente, ids);
     }

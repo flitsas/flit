@@ -25,7 +25,8 @@ public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimePr
                 {
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // Si vence el plazo de otro servicio también llega como cancelación, y dejarla salir detiene la API entera.
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 LogFallo(logger, ex, null);
             }
@@ -49,8 +50,21 @@ public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimePr
             """).ToListAsync(ct).ConfigureAwait(false);
         if (tomadas is not [var id])
             return false;
+        await ProcesarAsync(scope.ServiceProvider, id, ct).ConfigureAwait(false);
+        return true;
+    }
 
-        var envio = scope.ServiceProvider.GetRequiredService<EnvioCartas>();
+    /// <summary>Arma y despacha una carta que quien llama ya tomó al crearla.</summary>
+    public async Task ProcesarAsync(Guid id, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await ProcesarAsync(scope.ServiceProvider, id, ct).ConfigureAwait(false);
+    }
+
+    private async Task ProcesarAsync(IServiceProvider servicios, Guid id, CancellationToken ct)
+    {
+        var db = servicios.GetRequiredService<ComparendosDb>();
+        var envio = servicios.GetRequiredService<EnvioCartas>();
         IReadOnlyList<Guid> correos = [];
         try
         {
@@ -64,17 +78,16 @@ public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimePr
             // La carta ya guardó su texto, sus anexos y su firma: con lo mismo volvería a fallar.
             await envio.FallarAsync(id, ex.Message.TrimEnd('.'), reintentable: false, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFallo(logger, ex, id);
             await envio.FallarAsync(id, "No se pudo preparar el documento", reintentable: true, ct).ConfigureAwait(false);
         }
 
         // Ya están guardados: si uno falla aquí, los retoma el ciclo de correos.
-        var despachador = scope.ServiceProvider.GetRequiredService<DespachadorCorreos>();
+        var despachador = servicios.GetRequiredService<DespachadorCorreos>();
         foreach (var correo in correos)
             await despachador.DespacharAsync(correo, ct).ConfigureAwait(false);
-        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló la preparación de una carta de derecho de petición ({Carta}).")]

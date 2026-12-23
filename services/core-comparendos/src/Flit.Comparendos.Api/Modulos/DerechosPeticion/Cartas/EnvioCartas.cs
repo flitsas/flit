@@ -56,6 +56,13 @@ public sealed class EnvioCartas(
         fuera = [.. fuera, .. grupos.Except(elegidas).Where(g => g.Carta.Bloqueos.Count > 0 && pedido.Claves is not { Count: > 0 })
             .SelectMany(g => g.Items.Select(x => new FueraDto(x.Comparendo.Id, x.Comparendo.Numero, x.Comparendo.Placa, g.Carta.Bloqueos[0].Codigo, g.Carta.Bloqueos[0].Mensaje)))];
 
+        return await CrearAsync(tenantId, elegidas, fuera, pedido.ClaveSolicitud, actor, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Crea esas cartas, todas o ninguna.</summary>
+    /// <param name="antes">Se revisa con la transacción abierta y antes de tomar candados. Si lanza, no se crea nada.</param>
+    internal async Task<EnvioCartasDto> CrearAsync(Guid tenantId, IReadOnlyList<GrupoCarta> elegidas, IReadOnlyList<FueraDto> fuera, Guid clave, Actor actor, Func<Task>? antes, CancellationToken ct)
+    {
         // Lo que se congela se calcula antes de la transacción; el radicado también se reserva por fuera, como en el envío de a uno.
         var membrete = (await marca.VigenteAsync(tenantId, ct).ConfigureAwait(false)).MembreteId;
         var motor = await calendario.MotorAsync(ct).ConfigureAwait(false);
@@ -72,16 +79,18 @@ public sealed class EnvioCartas(
             {
                 db.ChangeTracker.Clear();
                 await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-                var comparendos = await BloquearAsync(tenantId, elegidas, ct).ConfigureAwait(false);
+                if (antes is not null)
+                    await antes().ConfigureAwait(false);
+                var comparendos = await BloquearAsync(tenantId, elegidas, EsAutomatico(actor), ct).ConfigureAwait(false);
                 // La misma solicitud a la vez: la segunda esperó el candado y aquí ya ve lo que creó la primera.
-                if (await CreadasAsync(tenantId, pedido.ClaveSolicitud, ct).ConfigureAwait(false) is { Count: > 0 } ya)
+                if (await CreadasAsync(tenantId, clave, ct).ConfigureAwait(false) is { Count: > 0 } ya)
                     return new EnvioCartasDto(ya, []);
                 await ExigirSinCambiosAsync(tenantId, elegidas, comparendos, ct).ConfigureAwait(false);
 
                 var creadas = new List<CartaCreadaDto>();
                 for (var i = 0; i < nuevas.Count; i++)
                 {
-                    var carta = Crear(tenantId, nuevas[i], pedido.ClaveSolicitud, (short)(i + 1), actor,
+                    var carta = Crear(tenantId, nuevas[i], clave, (short)(i + 1), actor,
                         comparendos, c => motor.Evaluar(Plazos.Fechas(c), reloj.Hoy).Estado.ToString());
                     creadas.Add(Dto(carta));
                 }
@@ -94,7 +103,7 @@ public sealed class EnvioCartas(
         catch (Exception ex) when (EnvioAutomaticoDp.EsCarreraDeComparendo(ex) || EsMismaSolicitud(ex))
         {
             db.ChangeTracker.Clear();
-            if (await CreadasAsync(tenantId, pedido.ClaveSolicitud, ct).ConfigureAwait(false) is { Count: > 0 } ya)
+            if (await CreadasAsync(tenantId, clave, ct).ConfigureAwait(false) is { Count: > 0 } ya)
                 return new EnvioCartasDto(ya, []);
             throw ReglaException.Conflicto("YA_TIENE_DP", "Uno de los comparendos acaba de quedar con derecho de petición: solo admite uno. Vuelve a armar la carta.");
         }
@@ -128,19 +137,20 @@ public sealed class EnvioCartas(
             var x = await estados.AbrirAsync(tenantId, cartaId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
             // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces.
             ExigirFallida(x.Carta);
+            await EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaId == cartaId), ct).ConfigureAwait(false);
             (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
+            PonerCanal(x, canal);
             if (anterior)
             {
                 // Su texto sale de una plantilla y su PDF ya existe: es el reintento de a uno, que también deja al día la carta.
                 if (canal.Canal == CanalRadicacionDp.Correo)
                     await servicio.ReintentarAsync(x.Renglones[0].Comparendo, x.Renglones[0].Dp, actor, ct).ConfigureAwait(false);
                 else
-                    await RadicarAnteriorAsync(x, canal, ct).ConfigureAwait(false);
+                    await RadicarAnteriorAsync(x, ct).ConfigureAwait(false);
             }
             else
             {
-                PonerCanal(x, canal);
-                EstadosCarta.EnPreparacion(x);
+                EstadosCarta.EnPreparacion(x, Tomada(actor));
             }
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -237,12 +247,20 @@ public sealed class EnvioCartas(
             : new ReglaException(fuera[0].Codigo, fuera[0].Motivo);
     }
 
+    private static bool EsAutomatico(Actor actor) => actor.Tipo == ActorTipo.Scheduler;
+
+    /// <summary>El envío automático arma su carta enseguida, para saber si salió; las de una persona van a la cola.</summary>
+    private DateTimeOffset? Tomada(Actor actor) => EsAutomatico(actor) ? reloj.Ahora : null;
+
     /// <summary>Los comparendos con el candado puesto, siempre en el mismo orden para que dos envíos no se crucen.</summary>
-    private async Task<Dictionary<Guid, Comparendo>> BloquearAsync(Guid tenantId, IReadOnlyList<GrupoCarta> cartas, CancellationToken ct)
+    /// <param name="sinEsperar">No espera al que otro tiene tomado: queda por fuera y la carta no se crea.</param>
+    private async Task<Dictionary<Guid, Comparendo>> BloquearAsync(Guid tenantId, IReadOnlyList<GrupoCarta> cartas, bool sinEsperar, CancellationToken ct)
     {
         var ids = cartas.SelectMany(g => g.Items.Select(x => x.Comparendo.Id)).ToArray();
-        return (await db.Comparendos.FromSqlInterpolated($"SELECT * FROM comparendos.comparendo WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE").ToListAsync(ct).ConfigureAwait(false))
-            .ToDictionary(c => c.Id);
+        var consulta = sinEsperar
+            ? db.Comparendos.FromSqlInterpolated($"SELECT * FROM comparendos.comparendo WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE SKIP LOCKED")
+            : db.Comparendos.FromSqlInterpolated($"SELECT * FROM comparendos.comparendo WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE");
+        return (await consulta.ToListAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Id);
     }
 
     /// <summary>Entre que se preparó y se bloqueó pasan milisegundos, pero alguien pudo pagarlo o enviarlo por otro lado.</summary>
@@ -299,7 +317,7 @@ public sealed class EnvioCartas(
             PropietarioNombre = g.Carta.PropietarioNombre is { Length: > 200 } n ? n[..200] : g.Carta.PropietarioNombre,
             OrganismoTransitoId = g.Canal.Organismo.Id,
             ValorTotal = g.Carta.ValorTotal,
-            EnvioAutomatico = actor.Tipo == ActorTipo.Scheduler,
+            EnvioAutomatico = EsAutomatico(actor),
             CreadoEn = reloj.Ahora,
             CreadoPor = actor.UsuarioId,
         };
@@ -333,42 +351,41 @@ public sealed class EnvioCartas(
             }, c));
         }
 
-        EstadosCarta.EnPreparacion(new CartaAbierta(carta, renglones));
+        EstadosCarta.EnPreparacion(new CartaAbierta(carta, renglones), Tomada(actor));
         db.CartasDp.Add(carta);
         db.DerechosPeticion.AddRange(renglones.Select(r => r.Dp));
         return carta;
     }
 
     /// <summary>Una carta anterior a DP 2.0 cuyo organismo ya no recibe por correo: el mismo PDF, para que alguien lo radique.</summary>
-    private async Task RadicarAnteriorAsync(CartaAbierta x, CanalOrganismo canal, CancellationToken ct)
+    private async Task RadicarAnteriorAsync(CartaAbierta x, CancellationToken ct)
     {
         var (dp, comparendo) = x.Renglones[0];
         if (x.Carta.DocumentoArchivoId is null)
             throw ReglaException.Conflicto("CARTA_NO_REINTENTABLE", "Esta carta es anterior y no guarda los datos para volver a enviarla.");
-        var p = await servicio.PrepararAsync(comparendo, dp.TipologiaId!.Value, masivo: false, reintento: true, ct).ConfigureAwait(false);
+        var p = await servicio.PrepararAsync(comparendo, dp.TipologiaId!.Value, reintento: true, ct).ConfigureAwait(false);
         if (p.Bloqueos.FirstOrDefault(b => b.Codigo != "OT_SIN_CORREO") is { } bloqueo)
             throw new ReglaException(bloqueo.Codigo, bloqueo.Mensaje);
-        (x.Carta.Canal, x.Carta.CorreosDestino, x.Carta.CorreosCopia) = (canal.Canal, [.. canal.Destino], [.. canal.Copia]);
-        dp.CorreosDestino = [.. canal.Destino];
         estados.PorRadicar(x);
     }
 
+    /// <summary>A dónde va hoy, en la carta y en sus renglones.</summary>
     private static void PonerCanal(CartaAbierta x, CanalOrganismo canal)
     {
-        if (x.Carta.Canal == canal.Canal && x.Carta.CorreosDestino.SequenceEqual(canal.Destino))
-        {
-            x.Carta.CorreosCopia = [.. canal.Copia];
-            return;
-        }
-
+        var cambio = x.Carta.Canal != canal.Canal || !x.Carta.CorreosDestino.SequenceEqual(canal.Destino);
         (x.Carta.Canal, x.Carta.CorreosDestino, x.Carta.CorreosCopia) = (canal.Canal, [.. canal.Destino], [.. canal.Copia]);
-        var datos = DatosCongelados.Leer<DatosDocumentoCarta>(x.Carta.DatosDocumento!);
+        foreach (var (dp, _) in x.Renglones)
+            dp.CorreosDestino = [.. canal.Destino];
+        // Las anteriores a DP 2.0 no guardan con qué rehacer su PDF: sale el mismo.
+        if (!cambio || x.Carta.DatosDocumento is null)
+            return;
+        var datos = DatosCongelados.Leer<DatosDocumentoCarta>(x.Carta.DatosDocumento);
         x.Carta.DatosDocumento = DatosCongelados.AJson(datos with { Destinatario = datos.Destinatario with { Correo = canal.CorreoEnLaCarta } });
         // El PDF de un escrito a mano no se rehace: su plantilla y sus datos pudieron cambiar.
         if (x.Carta.TipologiaId is null)
             x.Carta.DocumentoArchivoId = null;
         foreach (var (dp, _) in x.Renglones)
-            (dp.CorreosDestino, dp.DocumentoArchivoId) = ([.. canal.Destino], x.Carta.DocumentoArchivoId);
+            dp.DocumentoArchivoId = x.Carta.DocumentoArchivoId;
     }
 
     private async Task<CorreoNuevo> CorreoAsync(CartaDp carta, SolicitudCarta solicitud, Guid documentoId, CancellationToken ct)
