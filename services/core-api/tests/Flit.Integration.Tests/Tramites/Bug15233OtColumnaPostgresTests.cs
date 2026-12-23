@@ -70,6 +70,14 @@ public sealed class Bug15233OtColumnaPostgresTests(PostgresDatabaseFixture fixtu
         var borradorVacio = await ConCampoAsync(tipo, "borrador", columna: null, campo: OtB.ToString());
         var borradorDistinto = await ConCampoAsync(tipo, "borrador", columna: OtA, campo: OtB.ToString());
         var anulado = await ConCampoAsync(tipo, "anulado", columna: OtA, campo: OtB.ToString().ToUpperInvariant());
+        var anuladoRadicado = await ConCampoAsync(tipo, "anulado", columna: OtA, campo: OtB.ToString());
+        await using (var ctx = NewContext())
+        {
+            await ctx.Database.ExecuteSqlAsync($"""
+                INSERT INTO tramites.procedure_instance_status_history (tenant_id, procedure_instance_id, from_status, to_status)
+                VALUES ({HierarchyScenario.C1}, {anuladoRadicado}, 'preparado', 'preasignacion')
+                """, Ct);
+        }
         var entregado = await ConCampoAsync(tipo, "entregado", columna: null, campo: OtB.ToString());
         var rechazado = await ConCampoAsync(tipo, "rechazado", columna: OtA, campo: OtB.ToString());
         var fueraDeCatalogo = await ConCampoAsync(tipo, "borrador", columna: OtA, campo: Guid.NewGuid().ToString());
@@ -90,6 +98,7 @@ public sealed class Bug15233OtColumnaPostgresTests(PostgresDatabaseFixture fixtu
         (await ColumnaAsync(borradorVacio)).Should().Be(OtB);
         (await ColumnaAsync(borradorDistinto)).Should().Be(OtB);
         (await ColumnaAsync(anulado)).Should().Be(OtB);
+        (await ColumnaAsync(anuladoRadicado)).Should().Be(OtA, "ya lo había recibido un organismo");
         (await ColumnaAsync(entregado)).Should().BeNull();
         (await ColumnaAsync(rechazado)).Should().Be(OtA);
         (await ColumnaAsync(fueraDeCatalogo)).Should().Be(OtA);

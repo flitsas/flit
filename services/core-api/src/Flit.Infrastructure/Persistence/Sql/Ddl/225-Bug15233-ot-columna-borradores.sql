@@ -1,7 +1,8 @@
 -- Bug #15233 — la columna del organismo (transit_office_id) de borradores y anulados se alinea con el
 -- field_value transit_office_id, que es lo que muestran listado, detalle y FUR. Los reportes leen la columna.
 --
--- Solo estados 'borrador' y 'anulado', sin borrado lógico, con un field_value que sea un uuid del catálogo.
+-- Solo borradores, y anulados que NUNCA se radicaron (sin submitted_at ni paso por un estado del organismo:
+-- la columna de un anulado radicado conserva el organismo que lo recibió). Sin borrado lógico, con un field_value que sea un uuid del catálogo.
 -- No toca las claves transit_office_actual_* ni _destino_*, ni ningún otro estado, ni los field_values, ni
 -- updated_at (no reordena listados).
 --
@@ -22,6 +23,16 @@ UPDATE tramites.procedure_instances pi
    SET transit_office_id = c.transit_office_id
   FROM candidatos c
  WHERE pi.id = c.id
-   AND pi.status IN ('borrador', 'anulado')
+   AND (
+        pi.status = 'borrador'
+        OR (
+            pi.status = 'anulado'
+            AND pi.submitted_at IS NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM tramites.procedure_instance_status_history h
+                 WHERE h.procedure_instance_id = pi.id
+                   AND h.to_status IN ('preasignacion', 'asignado', 'entregado', 'aprobado', 'rechazado', 'revocado'))
+        )
+       )
    AND pi.deleted_at IS NULL
    AND pi.transit_office_id IS DISTINCT FROM c.transit_office_id;
