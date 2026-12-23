@@ -138,7 +138,7 @@ public sealed class CartasDpTextoTests
 
     private static SolicitudInsistencia Insistencia(RenglonCarta[] pendientes, int habiles = 2, params int[] sinFondo) => new(
         Solicitud(pendientes) with { Anexos = ["Constancia de su presentación"] }, "IDP-270120-1", 1, new DateOnly(2027, 1, 20), "Correo electrónico", new DateOnly(2026, 12, 23), "OT-998877", new DateOnly(2027, 1, 18), habiles,
-        [.. pendientes.Where(r => sinFondo.Contains(r.Orden)).Select(r => r.ComparendoId)]);
+        [.. pendientes.Where(r => sinFondo.Contains(r.Orden)).Select(r => r.ComparendoId)], pendientes.Length);
 
     [Theory(DisplayName = "La insistencia dice palabra por palabra lo de la referencia; solo cambia la lista de anexos")]
     [InlineData("insistencia-uno")]
@@ -155,14 +155,34 @@ public sealed class CartasDpTextoTests
             "Copia del derecho de petición DP-2026-000001 con su relación de comparendos.", "Constancia de su presentación.");
     }
 
-    [Fact(DisplayName = "La insistencia nombra solo los pendientes, con el número que tienen en la carta")]
-    public void Insistencia_SoloLosPendientes()
+    [Fact(DisplayName = "Si el organismo ya resolvió una parte, la insistencia lo reconoce y se limita a los pendientes")]
+    public void Insistencia_Parcial()
     {
-        var d = RedactorDp.Insistencia(Texto, Insistencia([Renglon(3, "FG", "C35", "2026-10-09"), Renglon(7, "FG", "C35", "2026-10-09"), Renglon(12, "FG", "C35", "2026-10-09")], sinFondo: 7));
+        var i = Insistencia([Renglon(3, "FG", "C35", "2026-10-09"), Renglon(7, "FG", "C35", "2026-10-09"), Renglon(12, "FG", "C35", "2026-10-09")], sinFondo: 7) with { TotalCarta = 12 };
+        var d = RedactorDp.Insistencia(Texto, i);
+        const string ellos = "los 3 comparendos relacionados en el anexo de este escrito";
 
-        d.Referencia.Should().Contain("sobre 3 comparendos");
+        d.Referencia.Should().Contain("sobre 12 comparendos a nombre de").And.EndWith($"Se insiste respecto de {ellos}.");
+        d.Apertura.Should().EndWith($"no ha sido resuelta respecto de {ellos}.");
+        Plano(d).Should().Contain($"haya recibido respuesta de fondo respecto de {ellos}.").And.Contain($"el derecho de petición DP-2026-000001 respecto de {ellos}, cuyo texto y anexo se adjuntan de nuevo.")
+            .And.Contain($"Entregar las copias de los documentos solicitados en esa petición para {ellos}.").And.NotContain("operó la aceptación").And.Contain("De persistir la falta de respuesta de fondo,");
         d.Anexo!.Filas.Select(f => (f[0], f[^1])).Should().Equal(("3", "Sin respuesta"), ("7", "Sin resolver de fondo"), ("12", "Sin respuesta"));
         d.Pie.Should().Be("Insistencia IDP-270120-1 del derecho de petición DP-2026-000001");
+
+        var uno = Plano(RedactorDp.Insistencia(Texto, Insistencia(Uno) with { TotalCarta = 12 }));
+        uno.Should().Contain("sobre 12 comparendos").And.Contain("no ha sido resuelta respecto del comparendo relacionado en el anexo de este escrito.")
+            .And.Contain("ni los motivos de la demora en lo que sigue pendiente.").And.NotContain("operó la aceptación").And.NotContain("de el ");
+    }
+
+    [Fact(DisplayName = "Sobre una carta sin anexo no se dice que lo llevaba ni que pedía documentos")]
+    public void Insistencia_CartaSinAnexo()
+    {
+        var d = RedactorDp.Insistencia(Texto, Insistencia(Uno) with { CartaConAnexo = false });
+
+        Plano(d).Should().Contain("cuyo texto se adjunta de nuevo.").And.Contain("1. Relación del comparendo pendiente").And.Contain("2. Copia del derecho de petición DP-2026-000001.")
+            .And.NotContain("documentos solicitados").And.NotContain("Entregar").And.NotContain("con su relación");
+        d.Anexo!.Notas.Should().ContainSingle();
+        d.Secciones[2].Partes.OfType<PuntosLegal>().Single().Puntos.Should().HaveCount(2);
     }
 
     [Fact(DisplayName = "Si el organismo contestó sin resolver, la insistencia no dice que guardó silencio")]
@@ -171,7 +191,8 @@ public sealed class CartasDpTextoTests
         var parte = Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: 2)));
         parte.Should().Contain("Lo que esa autoridad comunicó respecto del comparendo 2 del anexo no resuelve de fondo lo pedido.")
             .And.NotContain("Tampoco se ha informado").And.NotContain("operó la aceptación").And.Contain("Entregar las copias de los documentos solicitados en esa petición.");
-        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: [1, 2, 3, 4]))).Should().Contain("respecto de los comparendos del anexo no resuelve");
+        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: [1, 2, 3, 4]))).Should().Contain("respecto de los comparendos del anexo no resuelve").And.Contain("De persistir la falta de respuesta de fondo,");
+        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos))).Should().Contain("De persistir la falta de respuesta,", "sin ninguna respuesta queda como la referencia");
     }
 
     [Theory(DisplayName = "Los días hábiles vencidos concuerdan, y con cero no se cuentan")]

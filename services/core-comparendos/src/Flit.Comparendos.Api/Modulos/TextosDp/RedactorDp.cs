@@ -85,7 +85,7 @@ internal static partial class RedactorDp
             new("V. Notificaciones", [new ParrafoLegal(T("insistencia.notificaciones"))]),
             Firma(p, T("insistencia.despedida")),
             Anexo(s, i.Radicado, "Anexo. Comparendos pendientes de respuesta",
-                [$"Insistencia {i.Radicado} del derecho de petición {s.Radicado} ante {organismo}. {Cuantos(s.Renglones.Count)}.", "El número de la primera columna es el del anexo del derecho de petición."],
+                [$"Insistencia {i.Radicado} del derecho de petición {s.Radicado} ante {organismo}. {Cuantos(s.Renglones.Count)}.", .. i.CartaConAnexo ? ["El número de la primera columna es el del anexo del derecho de petición."] : Array.Empty<string>()],
                 "Respuesta", r => i.SinFondo.Contains(r.ComparendoId) ? "Sin resolver de fondo" : "Sin respuesta"),
             Limpio(p.Nombre), Limpio(p.Documento), $"Insistencia {i.Radicado} del derecho de petición {s.Radicado}", s.VistaPrevia);
     }
@@ -122,6 +122,12 @@ internal static partial class RedactorDp
         ["insistencia.vencio"] = Fecha(i.VencioEl),
         ["insistencia.habiles"] = i.HabilesVencidos > 0 ? i.HabilesVencidos.ToString(CultureInfo.InvariantCulture) : null,
         ["insistencia.sin_fondo"] = Cuales(i.Original.Renglones, r => i.SinFondo.Contains(r.ComparendoId), i.Original.Renglones.Count == 1 ? "el comparendo del anexo" : "los comparendos del anexo"),
+        ["insistencia.total_carta"] = Math.Max(i.TotalCarta, i.Original.Renglones.Count).ToString(CultureInfo.InvariantCulture),
+        ["insistencia.parcial"] = i.TotalCarta <= i.Original.Renglones.Count ? null
+            : i.Original.Renglones.Count == 1 ? "el comparendo relacionado en el anexo de este escrito" : $"los {i.Original.Renglones.Count} comparendos relacionados en el anexo de este escrito",
+        // Ningún comparendo tuvo respuesta. Solo entonces se afirma el silencio total y sus efectos.
+        ["insistencia.silencio"] = i.TotalCarta <= i.Original.Renglones.Count && !i.Original.Renglones.Any(r => i.SinFondo.Contains(r.ComparendoId)) ? "sí" : null,
+        ["insistencia.con_anexo"] = i.CartaConAnexo ? "sí" : null,
     };
 
     /// <summary>Lo que se puede insertar en cualquier bloque (<see cref="CatalogoTextoDp"/>).</summary>

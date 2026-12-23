@@ -228,7 +228,7 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
         await using var scope = api.App.Services.CreateAsyncScope();
         var compositor = ActivatorUtilities.CreateInstance<CompositorCarta>(scope.ServiceProvider, marca);
         var solicitud = new SolicitudCarta(Guid.NewGuid(), "DP-1", new DateOnly(2026, 10, 9), new PeticionarioCarta("Empresa", "900123456", null, null, null, "a@b.test", null, null, null),
-            new DestinatarioCarta("Organismo", null, null, null), [], null, []);
+            new DestinatarioCarta("Organismo", null, null, null), [new RenglonCarta(Guid.NewGuid(), 1, "1", null, null, null, null, false, false, [LetraArgumento.A])], null, []);
 
         (await compositor.CartaAsync(solicitud, Ct)).MembreteId.Should().Be(marca.Vigente);
         (await compositor.CartaAsync(solicitud with { Marca = new MarcaCongelada(membreteDeLaCarta) }, Ct)).MembreteId.Should().Be(membreteDeLaCarta);

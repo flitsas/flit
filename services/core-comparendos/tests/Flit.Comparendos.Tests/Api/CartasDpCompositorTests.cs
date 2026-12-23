@@ -86,7 +86,7 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = await EmpresaAsync(api, dp: true);
         var s = Solicitud(empresa);
-        var i = new SolicitudInsistencia(s, "IDP-1", 1, new DateOnly(2027, 1, 20), "Correo electrónico", new DateOnly(2026, 12, 23), null, new DateOnly(2027, 1, 18), 2, []);
+        var i = new SolicitudInsistencia(s, "IDP-1", 1, new DateOnly(2027, 1, 20), "Correo electrónico", new DateOnly(2026, 12, 23), null, new DateOnly(2027, 1, 18), 2, [], 1);
 
         var correo = await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct));
         correo.Asunto.Should().StartWith("Derecho de petición DP-2026-000001");
