@@ -350,6 +350,10 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
             (await CodigoAsync(r)).Should().Be(codigo);
         }
 
+        // El judicial del catálogo tampoco sirve al guardar el canal a mano: hay que decir dónde reciben peticiones.
+        await Api.EnDbAsync(db => db.OrganismosTransito.Where(o => o.Id == Guid.Parse(Organismo)).ExecuteUpdateAsync(u => u.SetProperty(o => o.CorreosRadicacion, new List<string> { "judicial@movilidad.test" }), Ct));
+        (await CodigoAsync(await GuardarAsync(Datos()))).Should().Be("CANAL_SIN_CORREO");
+
         (await FilaAsync()).Should().BeEquivalentTo(antes);
         (await GuardarAsync(Datos(correos: [("PQR@movilidad.test ", "Peticiones")]))).StatusCode.Should().Be(HttpStatusCode.OK);
         (await FilaAsync()).Correos.Should().Contain("pqr@movilidad.test");

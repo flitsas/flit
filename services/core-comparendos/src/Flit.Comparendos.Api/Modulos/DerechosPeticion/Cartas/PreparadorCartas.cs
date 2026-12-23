@@ -109,7 +109,7 @@ public sealed class PreparadorCartas(
             EsNit(g.Items[0].Comparendo) ? Nit.ConDigito(g.Carta.PropietarioDocumento) ?? g.Carta.PropietarioDocumento : g.Carta.PropietarioDocumento,
             rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, g.Config.CorreoRespuesta ?? rl?.Correo ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
         var datos = new DatosDocumentoCarta(
-            fecha, new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.Destino is [var correo, ..] ? correo : null), g.Flota,
+            fecha, new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.CorreoEnLaCarta), g.Flota,
             [.. g.Items.Select((x, i) => new RenglonCarta(
                 x.Comparendo.Id, i + 1, x.Comparendo.Numero, x.Comparendo.Placa, x.Comparendo.FechaImposicion, x.Comparendo.CodigoInfraccion, x.Comparendo.ValorTotal,
                 x.Comparendo.FechaNotificacion is not null, AcuerdoPago.Consta(x.Comparendo.EstadoCarteraCodigo, x.Comparendo.EstadoCartera, x.Comparendo.EstadoFuente), [.. x.Argumentos.Select(a => a.Letra)]))]);
@@ -277,6 +277,10 @@ public sealed class PreparadorCartas(
         var nombre = posibles.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
         if (nombre is null)
             bloqueos = [.. bloqueos, new Bloqueo("SIN_NOMBRE_PROPIETARIO", $"No sabemos el nombre del propietario con NIT {Nit.ConDigito(propietario.Documento) ?? propietario.Documento}: agrégalo en los NITs vigilados.")];
+        if (canal is { SoloJudicial: true, Canal: CanalRadicacionDp.Correo })
+            advertencias = [.. advertencias, "De este organismo solo tenemos el correo de notificaciones judiciales: puede que ahí no reciba peticiones."];
+        else if (!canal.Comprobado)
+            advertencias = [.. advertencias, "Nadie ha comprobado por dónde recibe peticiones este organismo."];
         var conDescuento = items.Count(x => x.ConDescuento);
         if (conDescuento > 0)
             advertencias = [.. advertencias, conDescuento == 1 ? "1 comparendo todavía tiene descuento por pago." : $"{conDescuento} comparendos todavía tienen descuento por pago."];

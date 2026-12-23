@@ -363,7 +363,7 @@ public sealed class EnvioCartas(
 
         (x.Carta.Canal, x.Carta.CorreosDestino, x.Carta.CorreosCopia) = (canal.Canal, [.. canal.Destino], [.. canal.Copia]);
         var datos = DatosCongelados.Leer<DatosDocumentoCarta>(x.Carta.DatosDocumento!);
-        x.Carta.DatosDocumento = DatosCongelados.AJson(datos with { Destinatario = datos.Destinatario with { Correo = canal.Destino is [var primero, ..] ? primero : null } });
+        x.Carta.DatosDocumento = DatosCongelados.AJson(datos with { Destinatario = datos.Destinatario with { Correo = canal.CorreoEnLaCarta } });
         // El PDF de un escrito a mano no se rehace: su plantilla y sus datos pudieron cambiar.
         if (x.Carta.TipologiaId is null)
             x.Carta.DocumentoArchivoId = null;
