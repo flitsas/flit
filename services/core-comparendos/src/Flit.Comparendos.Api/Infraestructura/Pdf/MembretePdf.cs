@@ -1,4 +1,6 @@
+using Flit.Comparendos.Api.Modulos.Marca;
 using QuestPDF.Fluent;
+using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 
 namespace Flit.Comparendos.Api.Infraestructura.Pdf;
@@ -34,7 +36,7 @@ public sealed record MembretePdf(byte[]? Fondo, string? BandaSuperiorSvg, string
     public void PintarSuperior(IContainer c)
     {
         if (BandaSuperior is { Length: > 0 } imagen)
-            c.AlignTop().Image(imagen).FitArea();
+            Banda(c.AlignTop(), imagen, x => x.PaddingTop(AireLogoCm, Unit.Centimetre).AlignLeft());
         else if (BandaSuperiorSvg is { } svg)
             c.AlignTop().Svg(svg);
     }
@@ -43,10 +45,68 @@ public sealed record MembretePdf(byte[]? Fondo, string? BandaSuperiorSvg, string
     public void PintarInferior(IContainer c)
     {
         if (BandaInferior is { Length: > 0 } imagen)
-            c.AlignBottom().Image(imagen).FitArea();
+            Banda(c.AlignBottom(), imagen, x => x.PaddingBottom(AireLogoCm, Unit.Centimetre).AlignCenter());
         else if (BandaInferiorSvg is { } svg)
             c.AlignBottom().Svg(svg);
     }
+
+    /// <summary>
+    /// Arma la hoja con este membrete y devuelve dónde va el contenido: bandas de borde a borde en carta, o la imagen de página
+    /// completa con sus márgenes. El encabezado y el pie del documento van dentro, sin pisar el membrete.
+    /// </summary>
+    public IContainer Hoja(PageDescriptor page, Action<IContainer> encabezado, Action<IContainer> pie)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (Fondo is { Length: > 0 } fondo)
+        {
+            page.Size(FondoEnCarta ? PageSizes.Letter : PageSizes.A4);
+            page.MarginHorizontal(2.4f, Unit.Centimetre);
+            page.MarginTop(MargenSuperiorCm ?? 4f, Unit.Centimetre);
+            page.MarginBottom(MargenInferiorCm ?? 4.2f, Unit.Centimetre);
+            page.Background().Image(fondo).FitUnproportionally();
+            page.Header().Element(encabezado);
+            page.Footer().Element(pie);
+            return page.Content().PaddingVertical(8);
+        }
+
+        // Las bandas van de borde a borde: la hoja no tiene margen y el cuerpo se separa con su propio relleno.
+        const float margen = HtmlAPdf.MargenMembreteCm;
+        page.Size(PageSizes.Letter);
+        page.Margin(0);
+        page.Header().Column(h =>
+        {
+            PintarSuperior(h.Item().Height(margen, Unit.Centimetre));
+            // Las bandas de FLIT ya traen su aire abajo; la imagen de una empresa puede llegar hasta el borde.
+            h.Item().PaddingHorizontal(margen, Unit.Centimetre).PaddingTop(BandaSuperior is null ? 0 : 8).Element(encabezado);
+        });
+        page.Footer().Column(p =>
+        {
+            p.Item().PaddingHorizontal(margen, Unit.Centimetre).PaddingBottom(4).Element(pie);
+            if (TextoPie is { Length: > 0 } texto)
+                p.Item().PaddingHorizontal(margen, Unit.Centimetre).PaddingBottom(4).AlignCenter().Text(texto).FontSize(8).FontColor("#5B6B82");
+            PintarInferior(p.Item().Height(margen, Unit.Centimetre));
+        });
+        return page.Content().PaddingHorizontal(margen, Unit.Centimetre).PaddingVertical(8);
+    }
+
+    /// <summary>Lo que un logo se separa del borde de la hoja.</summary>
+    private const float AireLogoCm = 0.6f;
+
+    /// <summary>
+    /// Una imagen tan ancha como la hoja va de borde a borde. Una más corta es un logo: pegada al borde se vería cortada, así que va
+    /// dentro de los márgenes del texto.
+    /// </summary>
+    private static void Banda(IContainer c, byte[] imagen, Func<IContainer, IContainer> logo)
+    {
+        if (CubreElAncho(imagen))
+            c.Image(imagen).FitArea();
+        else
+            logo(c.PaddingHorizontal(HtmlAPdf.MargenMembreteCm, Unit.Centimetre)).Image(imagen).FitArea();
+    }
+
+    /// <summary>La banda mide 21,59 por 2,54 cm: con esa proporción o una más alargada, la imagen llena el ancho.</summary>
+    internal static bool CubreElAncho(byte[] imagen) =>
+        ImagenMembrete.Leer(imagen) is { Alto: > 0 } i && (double)i.Ancho / i.Alto >= 8.4;
 
     /// <summary>Las bandas del membrete FLIT.</summary>
     public static MembretePdf Flit => FlitCargado.Value;

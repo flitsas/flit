@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Infraestructura.Excel;
 using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -27,7 +28,7 @@ namespace Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 /// envío se pierde y no se duplica.</para>
 /// </summary>
 public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, ConsultaBandeja bandeja, ServicioCorreo correo, Reloj reloj, IProductosHabilitados productos,
-    IUsuariosEmpresa usuarios, ILogger logger)
+    IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILogger logger)
 {
     /// <summary>Largo de <c>consulta_programada.ultimo_resultado</c>.</summary>
     private const int MaxResultado = 300;
@@ -36,7 +37,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
     {
         await EjecutarConsultasAsync(soloEmpresa, ct).ConfigureAwait(false);
         // Frente 6: el mismo trabajo manda los informes gerenciales programados. Va aparte: lo que corte la pasada de consultas no lo salta.
-        await new InformesProgramados.EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, logger).EjecutarAsync(soloEmpresa, ct).ConfigureAwait(false);
+        await new InformesProgramados.EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, marca, logger).EjecutarAsync(soloEmpresa, ct).ConfigureAwait(false);
     }
 
     private async Task EjecutarConsultasAsync(Guid? soloEmpresa, CancellationToken ct)

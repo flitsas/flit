@@ -16,7 +16,8 @@ namespace Flit.Comparendos.Api.Modulos.Marca;
 internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades capacidades, RegistroArchivos archivos, Auditoria auditoria, UsuarioActual usuario, Reloj reloj)
 {
     /// <summary>Entre los dos márgenes queda siempre espacio para el texto (una hoja carta mide 279 mm).</summary>
-    private const int MargenMinimoMm = 5, MargenMaximoMm = 90;
+    /// <summary>Con más de 70 mm arriba y abajo no queda hoja: hay bloques que no se parten (una tarjeta del seguimiento, el cierre con la firma).</summary>
+    internal const int MargenMinimoMm = 5, MargenMaximoMm = 70;
 
     private const string Entidad = "membrete_empresa";
 
