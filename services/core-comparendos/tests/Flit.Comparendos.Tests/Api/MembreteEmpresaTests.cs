@@ -231,6 +231,15 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         var publicado = (await PublicarAsync(cliente, Imagen(1200, 140))).GetProperty("publicado").GetProperty("id").GetGuid();
         PasarAlCanalDeRenting(api, empresa);
         (await MarcaAsync(empresa)).MembreteId.Should().Be(publicado);
+        await PublicarAsync(cliente, Imagen(1200, 150)); // Ya tenía uno: lo puede cambiar.
+
+        // Un borrador de antes de cambiar de canal no es una salida: publicarlo le pondría membrete a su carta.
+        var (tarde, clienteTarde) = await EmpresaEditoraAsync();
+        (await clienteTarde.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
+        (await SubirAsync(clienteTarde, "encabezado", Imagen(1200, 140))).EnsureSuccessStatusCode();
+        PasarAlCanalDeRenting(api, tarde);
+        (await CodigoAsync(await clienteTarde.PostAsync($"{Ruta}/borrador/publicar", null, Ct))).Should().Be("MEMBRETE_RENTING");
+        (await MarcaAsync(tarde)).Should().Be(new MarcaVigente(null, null, null));
     }
 
     [Fact]
