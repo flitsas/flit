@@ -32,7 +32,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     }
 
     /// <summary>El conjunto sale del canal que la empresa eligió en Trámites: «API Renting cliente» es Renting.</summary>
-    private void PasarAlCanalDeRenting(Guid empresa)
+    internal static void PasarAlCanalDeRenting(ApiConFuente api, Guid empresa)
     {
         api.Empresas.Agregar(empresa, "Gestora de prueba", NitGestora, CanalCorreo.EmpresaApi);
         api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
@@ -70,6 +70,18 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     /// <summary>Publica en la empresa una banda en JPG: en los bytes de un PDF se distingue (<c>/DCTDecode</c>) de las de FLIT (<c>/ShadingType</c>).</summary>
     internal static Task<JsonElement> PublicarBandaAsync(ApiDePrueba api, Guid empresa) =>
         PublicarAsync(api.Cliente(new UsuarioDePrueba(empresa, Editor)), Imagen(2550, 300, jpg: true));
+
+    /// <summary>Publica en la empresa las piezas de correo (y ninguna de documento) y devuelve la clave de sus imágenes.</summary>
+    internal static async Task<Guid> PublicarCorreoAsync(ApiConFuente api, Guid empresa)
+    {
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, Editor));
+        (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
+        (await SubirAsync(cliente, "encabezado-correo", Imagen(1280, 240))).EnsureSuccessStatusCode();
+        (await SubirAsync(cliente, "pie-correo", Imagen(1280, 120, jpg: true), "pie.jpg", "image/jpeg")).EnsureSuccessStatusCode();
+        (await cliente.PutAsJsonAsync($"{Ruta}/borrador", new { colorCorreo = "#8A1538", textoPieCorreo = "Carrera 7 # 1-23" }, Ct)).EnsureSuccessStatusCode();
+        (await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+        return await api.EnDbAsync(db => db.MembretesEmpresa.Where(m => m.TenantId == empresa && m.Estado == EstadoMembrete.Publicado).Select(m => m.ClavePublica).SingleAsync(Ct));
+    }
 
     private static async Task<JsonElement> PublicarAsync(HttpClient cliente, byte[] encabezado)
     {
@@ -210,14 +222,14 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (renting, clienteRenting) = await EmpresaEditoraAsync();
-        PasarAlCanalDeRenting(renting);
+        PasarAlCanalDeRenting(api, renting);
         (await MarcaAsync(renting)).Should().Be(new MarcaVigente(null, null, null), "la carta de Renting sale sin membrete, como hoy");
         (await JsonAsync(await clienteRenting.GetAsync(Ruta, Ct))).GetProperty("esRenting").GetBoolean().Should().BeTrue();
         (await CodigoAsync(await clienteRenting.PostAsync($"{Ruta}/borrador", null, Ct))).Should().Be("MEMBRETE_RENTING");
 
         var (empresa, cliente) = await EmpresaEditoraAsync();
         var publicado = (await PublicarAsync(cliente, Imagen(1200, 140))).GetProperty("publicado").GetProperty("id").GetGuid();
-        PasarAlCanalDeRenting(empresa);
+        PasarAlCanalDeRenting(api, empresa);
         (await MarcaAsync(empresa)).MembreteId.Should().Be(publicado);
     }
 

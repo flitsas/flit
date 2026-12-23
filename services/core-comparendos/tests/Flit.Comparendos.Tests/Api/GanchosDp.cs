@@ -21,7 +21,7 @@ public sealed class GanchosPlantillas
 
 public sealed class PlantillasConGancho(ComparendosDb db, IConfiguration configuration, GanchosPlantillas ganchos) : ServicioPlantillas(db, configuration)
 {
-    public override async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct)
+    public override async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct, Flit.Comparendos.Api.Modulos.Marca.MarcaCorreo? marca = null)
     {
         if (tipo == TipoPlantilla.DpDocumento)
         {
@@ -35,11 +35,11 @@ public sealed class PlantillasConGancho(ComparendosDb db, IConfiguration configu
                     Id = Guid.NewGuid(), PlantillaId = v.PlantillaId, NumeroVersion = v.NumeroVersion + 1, Estado = EstadoPlantillaVersion.Publicada,
                     Asunto = v.Asunto, CuerpoHtml = v.CuerpoHtml, VariablesUsadas = v.VariablesUsadas, RevisadaJuridicamenteEn = null,
                 };
-                return Armar(sinRevisar, tipo, valores, conjunto, Recursos);
+                return Armar(sinRevisar, tipo, valores, conjunto, Recursos, marca);
             }
         }
 
-        return await base.ArmarAsync(conjunto, tipo, tipologiaId, valores, ct).ConfigureAwait(false);
+        return await base.ArmarAsync(conjunto, tipo, tipologiaId, valores, ct, marca).ConfigureAwait(false);
     }
 }
 

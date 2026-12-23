@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Flit.Comparendos.Api.Modulos.Marca;
@@ -73,16 +74,19 @@ public static class HtmlCorreo
     /// </summary>
     /// <param name="cierre">false cuando la plantilla trae su propia firma (el correo al organismo, firmado por el representante).</param>
     /// <param name="marca">DP 2.0: el membrete de correo de la empresa. Vacío = el de FLIT, como siempre.</param>
-    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true, MarcaCorreo? marca = null)
+    /// <param name="conFlit">false con el membrete propio de una empresa del canal de Renting: el pie no menciona a FLIT (D9).</param>
+    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true, MarcaCorreo? marca = null, bool conFlit = true)
     {
         // Correos 2.0: banner nuevo, logo de firma centrado, divisor azul, soporte y política de privacidad (mismo texto).
         var sb = new StringBuilder();
         AbrirFlit(sb);
-        if (marca?.EncabezadoUrl is { } encabezado)
-            Imagen(sb, encabezado, empresa ?? string.Empty);
-        else
+        if (marca is null)
             Imagen(sb, $"{recursos}/flit-banner-correo.png", "FLIT Versión 2.0");
-        sb.Append("<tr><td style=\"padding:28px 32px 8px\">").Append(cuerpoHtml);
+        else if (marca.EncabezadoUrl is { } encabezado)
+            Imagen(sb, encabezado, empresa ?? string.Empty);
+        else if (empresa is { Length: > 0 })
+            Franja(sb, empresa, marca.Color ?? Tinta);
+        sb.Append("<tr><td style=\"padding:28px 32px ").Append(marca?.PieUrl is null ? "8px" : "24px").Append("\">").Append(cuerpoHtml);
         if (cierre)
         {
             sb.Append("<p style=\"margin:20px 0 4px\">Cordialmente,</p>");
@@ -98,11 +102,19 @@ public static class HtmlCorreo
             Logo(sb, recursos);
         if (marca?.TextoPie is { Length: > 0 } textoPie)
             sb.Append("<p style=\"margin:0 0 14px;font-size:12px;line-height:1.5;color:").Append(Gris).Append("\">").Append(WebUtility.HtmlEncode(textoPie)).Append("</p>");
-        sb.Append("<hr style=\"border:none;border-top:1px solid ").Append(Azul).Append(";margin:0 0 14px\"/>");
+        sb.Append("<hr style=\"border:none;border-top:1px solid ").Append(marca?.Color ?? Azul).Append(";margin:0 0 14px\"/>");
+        if (!conFlit)
+        {
+            sb.Append("<p style=\"margin:0;font-size:12px;line-height:1.5;color:").Append(Gris).Append("\">")
+                .Append(empresa is { Length: > 0 } ? $"{WebUtility.HtmlEncode(empresa)} · " : string.Empty).Append("Correo automático, no lo respondas.</p></td></tr>");
+            CerrarFlit(sb);
+            return sb.ToString();
+        }
+
         sb.Append("<p style=\"margin:0 0 10px;font-size:12px;line-height:1.5;color:").Append(Gris).Append(";text-align:center\">");
         sb.Append(empresa is { Length: > 0 } ? $"Este correo lo envía {WebUtility.HtmlEncode(empresa)} con FLIT. " : string.Empty);
         sb.Append("Si necesitas ayuda escribe a <strong style=\"color:").Append(Tinta).Append("\">soporte@flitsas.com</strong>.</p>");
-        sb.Append("<p style=\"margin:0;text-align:center\"><a href=\"https://flitsas.com.co/privacy-policy/\" style=\"color:").Append(Azul)
+        sb.Append("<p style=\"margin:0;text-align:center\"><a href=\"https://flitsas.com.co/privacy-policy/\" style=\"color:").Append(Legible(marca?.Color))
             .Append(";font-size:11px;font-weight:600;letter-spacing:0.02em;text-decoration:none\">POLÍTICA DE PRIVACIDAD</a></p>");
         sb.Append("</td></tr>");
         CerrarFlit(sb);
@@ -114,12 +126,13 @@ public static class HtmlCorreo
     /// FlitSmtp/Renting solo es el transporte): con la cabecera de FLIT, o el marco neutro sin rastro de FLIT en Renting (su cabecera
     /// es la de los avisos al conductor y no sirve para esto).
     /// </summary>
-    /// <param name="marca">DP 2.0: el membrete de correo de la empresa. Renting no lo usa: conserva el suyo.</param>
+    /// <param name="marca">DP 2.0: el membrete de correo que la empresa publicó. Manda sobre el conjunto; Renting sin uno propio queda igual.</param>
     public static string DeEmpresa(ConjuntoPlantillas conjunto, string titulo, string cuerpoHtml, string? empresa, string recursos, MarcaCorreo? marca = null)
     {
-        if (conjunto == ConjuntoPlantillas.Renting)
+        var renting = conjunto == ConjuntoPlantillas.Renting;
+        if (renting && marca is null)
             return RentingSistema($"<h2 style=\"margin:0 0 12px;font-size:17px\">{WebUtility.HtmlEncode(titulo)}</h2>{cuerpoHtml}", empresa, recursos);
-        return Flit($"{Titulo(titulo)}{cuerpoHtml}", empresa, recursos, cierre: false, marca);
+        return Flit($"{Titulo(titulo, marca?.Color)}{cuerpoHtml}", empresa, recursos, cierre: false, marca, conFlit: !renting);
     }
 
     /// <summary>
@@ -188,7 +201,13 @@ public static class HtmlCorreo
     /// Correos 2.0: botón «a prueba de balas» en HTML/CSS (no imagen, para que el texto sea el del código): degradado de la marca
     /// con color sólido de respaldo para Outlook, que no pinta degradados.
     /// </summary>
-    public static string Boton(string texto, string url) =>
+    /// <param name="color">DP 2.0: el de la empresa, liso y con el texto que mejor se lea encima. Vacío = el degradado de FLIT.</param>
+    public static string Boton(string texto, string url, string? color = null) => color is null ? BotonFlit(texto, url) :
+        $"<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:16px auto\"><tr><td align=\"center\" bgcolor=\"{color}\" style=\"border-radius:22px;background:{color};mso-padding-alt:11px 24px\">"
+        + $"<a href=\"{WebUtility.HtmlEncode(url)}\" target=\"_blank\" style=\"display:inline-block;padding:11px 24px;font-family:Poppins,Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;"
+        + $"color:{Encima(color)};text-decoration:none;border-radius:22px\">{WebUtility.HtmlEncode(texto)}</a></td></tr></table>";
+
+    private static string BotonFlit(string texto, string url) =>
         "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:16px auto\"><tr><td align=\"center\" bgcolor=\"" + Azul
         + "\" style=\"border-radius:22px;background:" + Azul + ";background-image:linear-gradient(90deg," + Turquesa + "," + Azul + ");mso-padding-alt:11px 24px\"><a href=\""
         + WebUtility.HtmlEncode(url) + "\" target=\"_blank\" style=\"display:inline-block;padding:11px 24px;font-family:Poppins,Arial,Helvetica,sans-serif;font-size:14px;"
@@ -202,6 +221,7 @@ public static class HtmlCorreo
     private const string Tinta = "#162744";
     private const string Gris = "#6B778C";
     private const string Borde = "#E5EAF2";
+    private const string Blanco = "#FFFFFF";
 
     private static void AbrirFlit(StringBuilder sb)
     {
@@ -216,8 +236,48 @@ public static class HtmlCorreo
     private static void CerrarFlit(StringBuilder sb) => sb.Append("</table><!--[if mso]></td></tr></table><![endif]--></body></html>");
 
     /// <summary>Título azul, centrado y en mayúsculas por CSS: el texto sigue siendo el mismo.</summary>
-    private static string Titulo(string titulo) =>
-        $"<h1 style=\"margin:0 0 20px;font-size:19px;line-height:1.3;font-weight:700;color:{Azul};text-align:center;text-transform:uppercase;letter-spacing:0.02em\">{WebUtility.HtmlEncode(titulo)}</h1>";
+    private static string Titulo(string titulo, string? color = null) =>
+        $"<h1 style=\"margin:0 0 20px;font-size:19px;line-height:1.3;font-weight:700;color:{Legible(color)};text-align:center;text-transform:uppercase;letter-spacing:0.02em\">{WebUtility.HtmlEncode(titulo)}</h1>";
+
+    /// <summary>Sin imagen de encabezado: el nombre de la empresa sobre su color. El banner de FLIT no se mezcla con lo propio.</summary>
+    private static void Franja(StringBuilder sb, string empresa, string color) =>
+        sb.Append("<tr><td bgcolor=\"").Append(color).Append("\" style=\"padding:18px 32px;background:").Append(color).Append(";color:").Append(Encima(color))
+            .Append(";font-size:18px;line-height:1.3;font-weight:700\">").Append(WebUtility.HtmlEncode(empresa)).Append("</td></tr>");
+
+    // ── El color de la empresa ──────────────────────────────────────────────────────────────────────────────────────────
+    /// <summary>El azul de las etiquetas y enlaces de las plantillas de FLIT.</summary>
+    private const string AzulPlantillas = "#2F6FED";
+
+    /// <summary>El cuerpo de una plantilla con el color de la empresa en vez del azul de FLIT.</summary>
+    public static string ConColor(string cuerpoHtml, string? color)
+    {
+        ArgumentNullException.ThrowIfNull(cuerpoHtml);
+        return color is null ? cuerpoHtml : cuerpoHtml.Replace(AzulPlantillas, Legible(color), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>El color para texto sobre blanco. Uno muy claro no se leería: en ese caso, la tinta oscura del marco.</summary>
+    private static string Legible(string? color) => color is null ? Azul : Contraste(color, Blanco) >= 4.5 ? color : Tinta;
+
+    /// <summary>Blanco o tinta oscura: lo que mejor se lea encima del color.</summary>
+    private static string Encima(string color) => Contraste(color, Blanco) >= Contraste(color, Tinta) ? Blanco : Tinta;
+
+    /// <summary>Contraste entre dos colores <c>#RRGGBB</c> según WCAG: de 1 a 21.</summary>
+    private static double Contraste(string a, string b)
+    {
+        var (x, y) = (Luminancia(a), Luminancia(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+
+        static double Luminancia(string color)
+        {
+            double Canal(int i)
+            {
+                var v = int.Parse(color.AsSpan(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255d;
+                return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            }
+
+            return (0.2126 * Canal(1)) + (0.7152 * Canal(3)) + (0.0722 * Canal(5));
+        }
+    }
 
     private static void Logo(StringBuilder sb, string recursos) =>
         sb.Append("<img src=\"").Append(WebUtility.HtmlEncode($"{recursos}/flit-logo-firma.png")).Append("\" alt=\"FLIT\" width=\"120\" height=\"37\"")

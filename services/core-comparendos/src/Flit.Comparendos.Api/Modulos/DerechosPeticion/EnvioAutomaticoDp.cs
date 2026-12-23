@@ -2,6 +2,7 @@ using System.Net;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -39,6 +40,7 @@ public sealed partial class EnvioAutomaticoDp(
     IProductosHabilitados productos,
     Timeline timeline,
     DespachadorCorreos despachador,
+    IMarcaEmpresa marca,
     Reloj reloj,
     ILogger<EnvioAutomaticoDp> logger) : IEjecutorTrabajo
 {
@@ -434,7 +436,8 @@ public sealed partial class EnvioAutomaticoDp(
         var rescate = rescatados > 0 ? $"<p>Además, {rescatados} derecho(s) de petición llevan horas sin confirmación de envío; revísalos en el Centro de Mensajes antes de reintentar.</p>" : string.Empty;
         var parada = detenido ? "<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>" : string.Empty;
         var marcaFlit = config.ConjuntoPlantillas == ConjuntoPlantillas.Flit;
-        var enlace = marcaFlit ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos") : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
+        var propia = (await marca.VigenteAsync(tenant, ct).ConfigureAwait(false)).Correo;
+        var enlace = marcaFlit || propia is not null ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
         var cuerpo = $"{parada}{intro}{sinCanal}{rescate}{enlace}";
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
         {
@@ -443,7 +446,7 @@ public sealed partial class EnvioAutomaticoDp(
             Plantilla = "comparendos.resumen_envio_automatico_dp",
             Para = para,
             Asunto = "Derechos de petición automáticos: hay comparendos sin enviar",
-            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", cuerpo, config.EmpresaNombre, $"{correo.AppUrl}/assets/correo"),
+            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", cuerpo, config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
             Canal = CanalCorreo.FlitSmtp,
             RemitenteNombre = marcaFlit ? "FLIT Comparendos" : config.RemitenteNombre ?? config.EmpresaNombre,
         }, ct).ConfigureAwait(false);

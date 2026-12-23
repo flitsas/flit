@@ -1,5 +1,7 @@
+using System.Threading.RateLimiting;
 using Flit.Comparendos.Api.Plataforma;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Flit.Comparendos.Api.Modulos.Marca;
 
@@ -22,6 +24,8 @@ public static class MembreteEndpoints
 {
     /// <summary>La imagen más el sobre del formulario. Lo que pase de ahí ni se lee.</summary>
     private const long MaximoPeticion = 2L * 1024 * 1024;
+
+    private const string PoliticaLimite = "membrete";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -69,10 +73,30 @@ public static class MembreteEndpoints
             respuesta.Headers.CacheControl = "private, no-store";
             return Results.File(EjemploMembrete.Pdf(version.Documento), "application/pdf");
         }).RequirePermiso(Permisos.ConfiguracionVer);
-        g.MapGet("/{id:guid}/vista-previa-correo", (Guid id) => Pendiente("S3.3")).RequirePermiso(Permisos.ConfiguracionVer);
+        g.MapGet("/{id:guid}/vista-previa-correo", async (Guid id, ServicioMembrete membrete, MarcaEmpresa marca, Capacidades capacidades, Correo.ServicioCorreo correo, CancellationToken ct) =>
+        {
+            var version = await membrete.VersionAsync(id, ct).ConfigureAwait(false);
+            var empresa = await capacidades.DeAsync(version.TenantId, ct).ConfigureAwait(false);
+            return Results.Ok(new { asunto = EjemploMembrete.Asunto, html = EjemploMembrete.Correo(empresa, await marca.CorreoIncrustadoAsync(version, ct).ConfigureAwait(false), correo.AppUrl) });
+        }).RequirePermiso(Permisos.ConfiguracionVer);
         // Pública y sin sesión: la imagen de un correo ya enviado. Solo por la clave aleatoria de su versión.
-        api.MapGet("/publico/membrete/{clave:guid}/{pieza}", (Guid clave, string pieza) => Pendiente("S3.3")).AllowAnonymous();
+        api.MapGet("/publico/membrete/{clave:guid}/{pieza}", async (Guid clave, string pieza, HttpResponse respuesta, MarcaEmpresa marca, CancellationToken ct) =>
+        {
+            var imagen = await marca.PublicaAsync(clave, pieza, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La imagen");
+            // Lo publicado no cambia: una versión nueva trae otra clave. Solo en el equipo de quien mira: el proxy de la aplicación puede
+            // renovar ahí mismo la sesión, y esa cookie no puede quedar en una caché compartida.
+            respuesta.Headers.CacheControl = "private, max-age=31536000, immutable";
+            respuesta.Headers.XContentTypeOptions = "nosniff";
+            respuesta.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+            return Results.File(imagen, ImagenMembrete.TipoDe(imagen));
+        }).AllowAnonymous().RequireRateLimiting(PoliticaLimite);
     }
 
-    private static IResult Pendiente(string pieza) => throw ReglaException.EnConstruccion(pieza);
+    /// <summary>
+    /// Límite propio y amplio: los lectores de correo piden las imágenes desde pocas direcciones que comparten miles de personas, y con el
+    /// del portal (30 por minuto) los correos se verían sin membrete.
+    /// </summary>
+    public static IServiceCollection AddLimiteMembrete(this IServiceCollection services) =>
+        services.Configure<RateLimiterOptions>(o => o.AddPolicy(PoliticaLimite, http => RateLimitPartition.GetFixedWindowLimiter(
+            Portal.PortalEndpoints.IpDe(http), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
 }

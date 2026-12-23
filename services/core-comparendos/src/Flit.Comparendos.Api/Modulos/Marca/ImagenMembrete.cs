@@ -45,6 +45,9 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
         return imagen;
     }
 
+    /// <summary>El tipo de una imagen que ya pasó por <see cref="Validar"/>.</summary>
+    internal static string TipoDe(ReadOnlySpan<byte> guardada) => EsPng(guardada) ? "image/png" : "image/jpeg";
+
     private static bool EsPng(ReadOnlySpan<byte> d) => d.StartsWith(FirmaPng);
 
     private static bool EsJpg(ReadOnlySpan<byte> d) => d.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]);
