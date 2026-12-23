@@ -508,6 +508,7 @@ export interface Representante {
   correo: string | null;
   telefono: string | null;
   direccionNotificacion: string | null;
+  ciudadNotificacion: string | null;
   firmaArchivoId: string | null;
   cedulaArchivoId: string | null;
   certificadoArchivoId: string | null;

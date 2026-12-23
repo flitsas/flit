@@ -11,6 +11,7 @@ using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 
@@ -119,6 +120,37 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
         var ficha = await JsonAsync(await cliente.GetAsync($"{Raiz}/cartas-dp/{carta}", Ct));
         ficha.GetProperty("comparendos").EnumerateArray().Select(c => c.GetProperty("orden").GetInt32()).Should().Equal(1, 2, 3);
         ficha.GetProperty("comparendos")[1].GetProperty("argumentos").EnumerateArray().Select(a => a.GetString()).Should().Equal("F", "G");
+    }
+
+    [Fact]
+    public async Task LaCarta_LlevaLaCiudadDelRepresentante_YLaDireccionDelOrganismo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, cliente) = await EmpresaConRepresentanteAsync();
+        var rl = await api.EnDbAsync(db => db.RepresentantesLegales.Where(r => r.TenantId == empresa).Select(r => r.Id).SingleAsync(Ct));
+        object Datos(string ciudad) => new
+        {
+            alcance = "Empresa", tipoDocumento = "CC", numeroDocumento = "52123456", nombres = "Persona de Prueba", cargo = "Representante legal",
+            direccionNotificacion = "Calle 100 # 9A-45", ciudadNotificacion = ciudad, permisoEnvioDp = true, permisoCambioContraventor = true,
+        };
+        var ruta = $"{Raiz}/representantes/{rl}";
+        (await cliente.PutAsJsonAsync(ruta, Datos(new string('x', 101)), Ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await JsonAsync(await cliente.PutAsJsonAsync(ruta, Datos(" Medellín "), Ct))).GetProperty("ciudadNotificacion").GetString().Should().Be("Medellín");
+        var ids = (await IngresarAsync(api, empresa, Item("CIUDAD-1"))).Values.ToList();
+        var organismo = await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids[0]).Select(c => c.OrganismoTransitoId!.Value).SingleAsync(Ct));
+
+        var canal = await api.EnDbAsync(async db =>
+        {
+            // Sin guardar: el organismo es de todas las empresas y lo usan otras pruebas.
+            var ot = await db.OrganismosTransito.AsNoTracking().SingleAsync(o => o.Id == organismo, Ct);
+            return CanalesDp.Resolver(ot, new OrganismoCanalDp { OrganismoTransitoId = organismo, Direccion = "Carrera 1 # 2-3" });
+        });
+        canal.Direccion.Should().Be("Carrera 1 # 2-3");
+
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var preparador = scope.ServiceProvider.GetRequiredService<PreparadorCartas>();
+        var clave = (await preparador.PrepararAsync(empresa, new PedidoPreparar(ids), Ct)).Cartas[0].Clave;
+        (await preparador.VistaPreviaAsync(empresa, new PedidoVistaPrevia(ids, clave), Ct)).Peticionario.Ciudad.Should().Be("Medellín");
     }
 
     [Fact]

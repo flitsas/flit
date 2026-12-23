@@ -11,7 +11,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 /// <param name="Copia">Otros correos del organismo; que lleguen no cuenta como enviada.</param>
 /// <param name="Nombre">Como se escribe en la carta.</param>
 public sealed record CanalOrganismo(
-    OrganismoTransito Organismo, CanalRadicacionDp Canal, IReadOnlyList<string> Destino, IReadOnlyList<string> Copia, string? EnlacePortal, string? Instrucciones, string Nombre, bool Comprobado);
+    OrganismoTransito Organismo, CanalRadicacionDp Canal, IReadOnlyList<string> Destino, IReadOnlyList<string> Copia, string? EnlacePortal, string? Instrucciones, string Nombre, bool Comprobado, string? Direccion = null);
 
 /// <summary>DP 2.0: el canal de cada organismo. Sin directorio, los correos de radicación del catálogo, como hasta ahora.</summary>
 public sealed class CanalesDp(ComparendosDb db)
@@ -47,7 +47,7 @@ public sealed class CanalesDp(ComparendosDb db)
             destino = [.. correos.Where(c => c.Uso != nameof(UsoCorreoOrganismo.NotificacionesJudiciales)).Select(c => c.Correo).Take(1)];
         destino = [.. destino.Distinct(StringComparer.OrdinalIgnoreCase)];
         var copia = correos.Select(c => c.Correo).Except(destino, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaximoCopias).ToList();
-        return new CanalOrganismo(organismo, directorio.Canal, destino, copia, directorio.EnlacePortal, directorio.Instrucciones, directorio.NombreOficial ?? organismo.Nombre, directorio.Comprobado);
+        return new CanalOrganismo(organismo, directorio.Canal, destino, copia, directorio.EnlacePortal, directorio.Instrucciones, directorio.NombreOficial ?? organismo.Nombre, directorio.Comprobado, directorio.Direccion);
     }
 
     public static IReadOnlyList<CorreoOrganismoDto> Correos(string json) => JsonSerializer.Deserialize<List<CorreoOrganismoDto>>(json, Json) ?? [];

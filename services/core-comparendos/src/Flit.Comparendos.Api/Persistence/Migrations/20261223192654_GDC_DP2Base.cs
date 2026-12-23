@@ -75,6 +75,14 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
+                name: "ciudad_notificacion",
+                schema: "comparendos",
+                table: "representante_legal",
+                type: "character varying(100)",
+                maxLength: 100,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "tipo_flota",
                 schema: "comparendos",
                 table: "configuracion_empresa",
@@ -187,6 +195,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     instrucciones = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
                     sitio_oficial = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     nombre_oficial = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    direccion = table.Column<string>(type: "character varying(250)", maxLength: 250, nullable: true),
                     comprobado = table.Column<bool>(type: "boolean", nullable: false),
                     comprobado_en = table.Column<DateOnly>(type: "date", nullable: true),
                     origen = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -830,6 +839,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 name: "ix_comunicacion_saliente_carta_insistencia_id",
                 schema: "comparendos",
                 table: "comunicacion_saliente");
+
+            migrationBuilder.DropColumn(
+                name: "ciudad_notificacion",
+                schema: "comparendos",
+                table: "representante_legal");
 
             migrationBuilder.DropColumn(
                 name: "argumentos",

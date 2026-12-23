@@ -305,6 +305,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Correo).HasMaxLength(254);
             e.Property(x => x.Telefono).HasMaxLength(30);
             e.Property(x => x.DireccionNotificacion).HasMaxLength(250);
+            e.Property(x => x.CiudadNotificacion).HasMaxLength(100);
             e.HasIndex(x => x.TenantId).IsUnique().HasFilter("alcance = 'Empresa' AND activo").HasDatabaseName("ux_representante_legal_empresa_activo");
             e.HasIndex(x => new { x.TenantId, x.IdentificacionMonitoreadaId }).IsUnique()
                 .HasFilter("alcance = 'Identificacion' AND activo").HasDatabaseName("ux_representante_legal_nit_activo");
@@ -819,6 +820,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Instrucciones).HasMaxLength(1000);
             e.Property(x => x.SitioOficial).HasMaxLength(500);
             e.Property(x => x.NombreOficial).HasMaxLength(200);
+            e.Property(x => x.Direccion).HasMaxLength(250);
             e.Property(x => x.Origen).HasMaxLength(20);
             e.HasOne<OrganismoTransito>().WithOne().HasForeignKey<OrganismoCanalDp>(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
         });

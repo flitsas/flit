@@ -35,6 +35,7 @@ interface FormRl {
   correo: string;
   telefono: string;
   direccionNotificacion: string;
+  ciudadNotificacion: string;
   fechaExpedicionCertificado: string;
   permisoEnvioDp: boolean;
   permisoCambioContraventor: boolean;
@@ -52,6 +53,7 @@ function aForm(r: Representante | null): FormRl {
     correo: r?.correo ?? "",
     telefono: r?.telefono ?? "",
     direccionNotificacion: r?.direccionNotificacion ?? "",
+    ciudadNotificacion: r?.ciudadNotificacion ?? "",
     fechaExpedicionCertificado: r?.fechaExpedicionCertificado ?? "",
     permisoEnvioDp: r?.permisoEnvioDp ?? true,
     permisoCambioContraventor: r?.permisoCambioContraventor ?? true,
@@ -197,6 +199,10 @@ function Formulario({ rl, nits, onCerrar, onGuardado }: { rl: Representante | nu
         <label className={`${ETIQUETA_CLS} md:col-span-2`}>
           Dirección de notificación (va en el DP)
           <input className={INPUT_CLS} value={f.direccionNotificacion} onChange={(e) => setF({ ...f, direccionNotificacion: e.target.value })} />
+        </label>
+        <label className={ETIQUETA_CLS}>
+          Ciudad (va en el DP)
+          <input className={INPUT_CLS} maxLength={100} value={f.ciudadNotificacion} onChange={(e) => setF({ ...f, ciudadNotificacion: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
           Expedición del certificado

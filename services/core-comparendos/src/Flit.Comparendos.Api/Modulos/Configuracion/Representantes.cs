@@ -109,11 +109,11 @@ public sealed class PermisosOt(ComparendosDb db)
 public static class RepresentantesEndpoints
 {
     public sealed record RepresentanteDto(Guid Id, string Alcance, Guid? IdentificacionMonitoreadaId, string? Nit, string TipoDocumento, string NumeroDocumento, string Nombres,
-        string? Cargo, string? Correo, string? Telefono, string? DireccionNotificacion, Guid? FirmaArchivoId, Guid? CedulaArchivoId, Guid? CertificadoArchivoId,
+        string? Cargo, string? Correo, string? Telefono, string? DireccionNotificacion, string? CiudadNotificacion, Guid? FirmaArchivoId, Guid? CedulaArchivoId, Guid? CertificadoArchivoId,
         Guid? EscrituraArchivoId, DateOnly? FechaExpedicionCertificado, bool CertificadoVencido, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool Activo);
 
     public sealed record DatosRepresentante(string Alcance, Guid? IdentificacionMonitoreadaId, string TipoDocumento, string NumeroDocumento, string Nombres, string? Cargo,
-        string? Correo, string? Telefono, string? DireccionNotificacion, DateOnly? FechaExpedicionCertificado, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool? Activo);
+        string? Correo, string? Telefono, string? DireccionNotificacion, DateOnly? FechaExpedicionCertificado, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool? Activo, string? CiudadNotificacion = null);
 
     public sealed record PermisoOtDto(Guid OrganismoTransitoId, string Organismo, string? Municipio, Guid? RepresentanteLegalId, string? Representante,
         bool PermiteConsultaContraventor, bool PermiteCambioContraventor, bool CambioBloqueadoGlobal, int ComparendosActivos);
@@ -145,7 +145,7 @@ public static class RepresentantesEndpoints
     /// <summary>El certificado se marca «vencido» a los 30 días de expedido, solo como aviso: no bloquea [Excel J7].</summary>
     private static RepresentanteDto Dto(RepresentanteLegal r, string? nit, DateOnly hoy) => new(
         r.Id, r.Alcance.ToString(), r.IdentificacionMonitoreadaId, nit, r.TipoDocumento.ToString(), r.NumeroDocumento, r.Nombres, r.Cargo, r.Correo, r.Telefono,
-        r.DireccionNotificacion, r.FirmaArchivoId, r.CedulaArchivoId, r.CertificadoArchivoId, r.EscrituraArchivoId, r.FechaExpedicionCertificado,
+        r.DireccionNotificacion, r.CiudadNotificacion, r.FirmaArchivoId, r.CedulaArchivoId, r.CertificadoArchivoId, r.EscrituraArchivoId, r.FechaExpedicionCertificado,
         r.FechaExpedicionCertificado is { } f && f.AddDays(30) < hoy, r.PermisoEnvioDp, r.PermisoCambioContraventor, r.Activo);
 
     private static async Task<(AlcanceRepresentante Alcance, TipoDocumento Tipo, Guid? Nit)> ValidarAsync(DatosRepresentante d, Guid tenant, ComparendosDb db, CancellationToken ct)
@@ -156,6 +156,8 @@ public static class RepresentantesEndpoints
             throw new ReglaException("TIPO_DOCUMENTO_INVALIDO", "Tipo de documento inválido.");
         if (string.IsNullOrWhiteSpace(d.NumeroDocumento) || d.NumeroDocumento.Trim().Length > 20 || string.IsNullOrWhiteSpace(d.Nombres))
             throw new ReglaException("REPRESENTANTE_INCOMPLETO", "El documento (hasta 20 caracteres) y el nombre son obligatorios.");
+        if (d.CiudadNotificacion?.Trim().Length > 100)
+            throw new ReglaException("CIUDAD_INVALIDA", "La ciudad va hasta 100 caracteres.");
         if (!string.IsNullOrWhiteSpace(d.Correo))
             _ = CatalogosEndpoints.NormalizarCorreos([d.Correo]);
 
@@ -203,6 +205,7 @@ public static class RepresentantesEndpoints
     {
         (r.Alcance, r.IdentificacionMonitoreadaId, r.TipoDocumento, r.NumeroDocumento, r.Nombres) = (alcance, nit, tipo, d.NumeroDocumento.Trim(), d.Nombres.Trim());
         (r.Cargo, r.Correo, r.Telefono, r.DireccionNotificacion) = (d.Cargo?.Trim(), d.Correo?.Trim().ToLowerInvariant(), d.Telefono?.Trim(), d.DireccionNotificacion?.Trim());
+        r.CiudadNotificacion = string.IsNullOrWhiteSpace(d.CiudadNotificacion) ? null : d.CiudadNotificacion.Trim();
         (r.FechaExpedicionCertificado, r.PermisoEnvioDp, r.PermisoCambioContraventor, r.Activo) = (d.FechaExpedicionCertificado, d.PermisoEnvioDp, d.PermisoCambioContraventor, d.Activo ?? r.Activo);
     }
 

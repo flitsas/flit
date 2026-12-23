@@ -94,6 +94,9 @@ public sealed class RepresentanteLegal : Auditada
     public string? Correo { get; set; }
     public string? Telefono { get; set; }
     public string? DireccionNotificacion { get; set; }
+
+    /// <summary>DP 2.0: desde dónde se firma la carta («Medellín, 23 de diciembre…»).</summary>
+    public string? CiudadNotificacion { get; set; }
     public Guid? FirmaArchivoId { get; set; }
     public Guid? CedulaArchivoId { get; set; }
     public Guid? CertificadoArchivoId { get; set; }

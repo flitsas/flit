@@ -110,7 +110,7 @@ public static class CartasDpEndpoints
         return Results.Ok(new Pagina<CanalOrganismoDto>([.. filas.Select(x => new CanalOrganismoDto(
             x.O.Id, x.O.Codigo, x.O.Nombre, x.O.Municipio, x.O.Departamento, (x.D?.Canal ?? Domain.Modelo.CanalRadicacionDp.Correo).ToString(),
             x.D is null ? [.. x.O.CorreosRadicacion.Select(c => new CorreoOrganismoDto(c, nameof(Domain.Modelo.UsoCorreoOrganismo.Peticiones)))] : CanalesDp.Correos(x.D.Correos),
-            x.D?.EnlacePortal, x.D?.Instrucciones, x.D?.SitioOficial, x.D?.NombreOficial, null, x.D?.Comprobado ?? false, x.D?.ComprobadoEn, x.D is not null))], total, p, t));
+            x.D?.EnlacePortal, x.D?.Instrucciones, x.D?.SitioOficial, x.D?.NombreOficial, x.D?.Direccion, x.D?.Comprobado ?? false, x.D?.ComprobadoEn, x.D is not null))], total, p, t));
     }
 
     /// <summary>La carta con la regla de empresa: un usuario solo la de la suya; el SuperAdmin cualquiera, y queda anotado.</summary>

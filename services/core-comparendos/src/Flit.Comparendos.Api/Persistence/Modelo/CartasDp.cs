@@ -196,6 +196,9 @@ public sealed class OrganismoCanalDp : Auditada
     /// <summary>Cómo se llama el organismo en la carta; vacío = el nombre del catálogo.</summary>
     public string? NombreOficial { get; set; }
 
+    /// <summary>Va en el encabezado de la carta; vacío = la carta sale sin dirección del organismo.</summary>
+    public string? Direccion { get; set; }
+
     /// <summary>Alguien verificó estos datos en la fuente oficial. Lo no comprobado se avisa antes de enviar.</summary>
     public bool Comprobado { get; set; }
     public DateOnly? ComprobadoEn { get; set; }

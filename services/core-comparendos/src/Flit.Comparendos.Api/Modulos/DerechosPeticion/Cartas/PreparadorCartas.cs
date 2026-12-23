@@ -54,8 +54,8 @@ public sealed class PreparadorCartas(
             new PeticionarioCarta(
                 g.Carta.PropietarioNombre ?? g.Config.EmpresaNombre ?? string.Empty,
                 EsNit(c) ? Nit.ConDigito(g.Carta.PropietarioDocumento) ?? g.Carta.PropietarioDocumento : g.Carta.PropietarioDocumento,
-                rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, g.Config.CorreoRespuesta ?? rl?.Correo ?? string.Empty, rl?.DireccionNotificacion, null, firma),
-            new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, null, g.Canal.Destino is [var correo, ..] ? correo : null),
+                rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, g.Config.CorreoRespuesta ?? rl?.Correo ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, firma),
+            new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.Destino is [var correo, ..] ? correo : null),
             [.. g.Items.Select((x, i) => new RenglonCarta(
                 x.Comparendo.Id, i + 1, x.Comparendo.Numero, x.Comparendo.Placa, x.Comparendo.FechaImposicion, x.Comparendo.CodigoInfraccion, x.Comparendo.ValorTotal,
                 x.Comparendo.FechaNotificacion is not null, AcuerdoPago(x.Comparendo.EstadoCarteraCodigo), [.. x.Argumentos.Select(a => a.Letra)]))],

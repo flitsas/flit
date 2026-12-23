@@ -4347,6 +4347,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("creado_por");
 
+                    b.Property<string>("Direccion")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("direccion");
+
                     b.Property<string>("EnlacePortal")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -5236,6 +5241,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<Guid?>("CertificadoArchivoId")
                         .HasColumnType("uuid")
                         .HasColumnName("certificado_archivo_id");
+
+                    b.Property<string>("CiudadNotificacion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ciudad_notificacion");
 
                     b.Property<string>("Correo")
                         .HasMaxLength(254)
