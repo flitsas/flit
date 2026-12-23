@@ -52,7 +52,7 @@ public static class CanalesDpEndpoints
         var nuevo = Leer(organismo, d);
         if (nuevo.Canal == CanalRadicacionDp.Portal && nuevo.EnlacePortal is null)
             throw new ReglaException("PORTAL_SIN_ENLACE", "Escribe el enlace del portal donde se radica.");
-        if (nuevo.Canal == CanalRadicacionDp.Correo && CanalesDp.Resolver(ot, nuevo).Destino.Count == 0)
+        if (nuevo.Canal == CanalRadicacionDp.Correo && CanalesDp.Resolver(ot, nuevo) is { Destino.Count: 0 } or { SoloJudicial: true })
             throw new ReglaException("CANAL_SIN_CORREO", "Escribe un correo donde el organismo reciba peticiones. El de notificaciones judiciales no sirve para eso.");
 
         var cambios = Auditoria.Diferencias(
@@ -122,6 +122,6 @@ public static class CanalesDpEndpoints
 
     private static CanalOrganismoDto Dto(OrganismoTransito o, OrganismoCanalDp? d) => new(
         o.Id, o.Codigo, o.Nombre, o.Municipio, o.Departamento, (d?.Canal ?? CanalRadicacionDp.Correo).ToString(),
-        d is null ? [.. o.CorreosRadicacion.Select(c => new CorreoOrganismoDto(c, nameof(UsoCorreoOrganismo.Peticiones)))] : CanalesDp.Correos(d.Correos),
+        d is null ? [.. o.CorreosRadicacion.Select(c => new CorreoOrganismoDto(c, CanalesDp.EsJudicial(c) ? nameof(UsoCorreoOrganismo.NotificacionesJudiciales) : nameof(UsoCorreoOrganismo.Peticiones)))] : CanalesDp.Correos(d.Correos),
         d?.EnlacePortal, d?.Instrucciones, d?.SitioOficial, d?.NombreOficial, d?.Direccion, d?.Comprobado ?? false, d?.ComprobadoEn, d is not null);
 }

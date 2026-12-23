@@ -113,6 +113,10 @@ public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Venc
 
 // ── Ficha de la carta ────────────────────────────────────────────────────
 
+/// <param name="RespuestaAutomatica">
+/// La dedujo FLIT porque dejó de aparecer en la fuente, esté o no confirmada: la del organismo la reemplaza. La que registró una persona, no,
+/// salvo que sea «sin respuesta de fondo».
+/// </param>
 public sealed record RenglonCartaDto(
     Guid DerechoPeticionId,
     Guid ComparendoId,
@@ -127,12 +131,14 @@ public sealed record RenglonCartaDto(
     string? Sentido,
     DateOnly? FechaRespuesta,
     string? RadicadoRespuesta,
-    Guid? SoporteRespuestaId);
+    Guid? SoporteRespuestaId,
+    bool RespuestaAutomatica);
 
 public sealed record AnexoDto(string Nombre, Guid ArchivoId);
 
 public sealed record CorreoEnviadoDto(Guid Id, string Asunto, IReadOnlyList<string> Destinatarios, string Estado, DateTimeOffset? EnviadoEn, string? Error);
 
+/// <param name="Reintentable">Falló y volver a enviarla puede servir. Falso en una insistencia fallida = se descarta y se puede armar otra.</param>
 public sealed record InsistenciaDto(
     Guid Id,
     short Numero,
@@ -147,6 +153,7 @@ public sealed record InsistenciaDto(
     Guid? DocumentoId,
     Guid? SoporteRadicacionId,
     string? MotivoFallo,
+    bool Reintentable,
     IReadOnlyList<Guid> ComparendoIds);
 
 /// <summary>Un argumento que la carta alega, con el nombre que tenía en el texto con que salió.</summary>

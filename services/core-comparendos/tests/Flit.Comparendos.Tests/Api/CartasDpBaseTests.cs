@@ -248,7 +248,7 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
     }
 
     [Fact]
-    public void Canal_ElCorreoJudicialNuncaEsDestino()
+    public void Canal_ElCorreoJudicialSoloSiElCatalogoNoTieneOtro()
     {
         var ot = new OrganismoTransito { Id = Guid.NewGuid(), Nombre = "TRÁNSITO DE PRUEBA" };
         var soloJudicial = CanalesDp.Resolver(ot, new OrganismoCanalDp { Correos = """[{"correo":"judicial@ot.test","uso":"NotificacionesJudiciales"}]""" });
@@ -258,6 +258,23 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
         var completo = CanalesDp.Resolver(ot, new OrganismoCanalDp { Correos = """[{"correo":"pqr@ot.test","uso":"Peticiones"},{"correo":"PQR@ot.test","uso":"Comparendos"},{"correo":"cobro@ot.test","uso":"CobroCoactivo"}]""" });
         completo.Destino.Should().Equal("pqr@ot.test");
         completo.Copia.Should().Equal("cobro@ot.test");
+
+        // Sin directorio: el judicial del catálogo es el último recurso y queda dicho.
+        static OrganismoTransito Con(params string[] correos) => new() { Id = Guid.NewGuid(), Nombre = "TRÁNSITO DE PRUEBA", CorreosRadicacion = [.. correos] };
+        CanalesDp.Resolver(Con("notificacionesJudiciales@ot.test"), null).Should().BeEquivalentTo(new { Destino = new[] { "notificacionesJudiciales@ot.test" }, SoloJudicial = true, CorreoEnLaCarta = "notificacionesJudiciales@ot.test" });
+        CanalesDp.Resolver(Con("judicial@ot.test", "pqr@ot.test"), null).Should().BeEquivalentTo(new { Destino = new[] { "pqr@ot.test" }, Copia = new[] { "judicial@ot.test" }, SoloJudicial = false });
+        CanalesDp.Resolver(Con("contactenos@judicial.test"), null).SoloJudicial.Should().BeFalse("cuenta el nombre del buzón, no su dominio");
+        CanalesDp.Resolver(Con(), null).Should().BeEquivalentTo(new { Destino = Array.Empty<string>(), SoloJudicial = false });
+
+        // Con directorio: antes que el judicial del catálogo, otro correo del organismo; y el que el directorio marca como judicial lo es aunque no lo diga su nombre.
+        const string transito = """[{"correo":"juridico@ot.test","uso":"NotificacionesJudiciales"},{"correo":"transito@ot.test","uso":"OficinaTransito"}]""";
+        CanalesDp.Resolver(Con("judicial@ot.test"), new OrganismoCanalDp { Correos = transito }).Destino.Should().Equal("transito@ot.test");
+        CanalesDp.Resolver(Con("juridico@ot.test"), new OrganismoCanalDp { Correos = transito }).Destino.Should().Equal("transito@ot.test");
+
+        // Por portal no se escribe en la carta, pero se guarda: con su dominio se reconoce la respuesta.
+        var portal = CanalesDp.Resolver(Con("judicial@ot.test"), new OrganismoCanalDp { Canal = CanalRadicacionDp.Portal, Correos = "[]" });
+        portal.Destino.Should().Equal("judicial@ot.test");
+        portal.CorreoEnLaCarta.Should().BeNull();
     }
 
     [Fact]

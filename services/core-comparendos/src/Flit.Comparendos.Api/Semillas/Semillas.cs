@@ -147,6 +147,8 @@ public static class Semillas
             (TipoTrabajo.ConfirmacionDp, "30 7 * * *", false),
             // Épica #14915: lectura del buzón de respuestas de los organismos.
             (TipoTrabajo.LecturaBuzonDp, "*/10 * * * *", false),
+            // DP 2.0: después de la réplica de organismos y antes del envío automático.
+            (TipoTrabajo.RegistroCamaras, "30 4 * * *", false),
         ];
         var existentes = await db.TrabajosProgramados.Select(t => t.Tipo).ToListAsync(ct).ConfigureAwait(false);
         foreach (var (tipo, cron, soloHabiles) in trabajos.Where(t => !existentes.Contains(t.Tipo)))

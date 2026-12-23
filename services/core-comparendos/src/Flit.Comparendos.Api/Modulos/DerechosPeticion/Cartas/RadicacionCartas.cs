@@ -66,7 +66,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         d.ExigirFecha(carta.CreadoEn, reloj.Hoy);
         var soporte = await archivos.SubirAsync(tenantId, "radicacion_dp", d.Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await ConLaCartaAsync(tenantId, cartaId, async x =>
+        await estados.CambiarAsync(tenantId, cartaId, async x =>
         {
             // Con el candado puesto: dos personas no la radican dos veces.
             ExigirPorRadicar(x.Carta);
@@ -89,7 +89,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         motivo = motivo?.Trim();
         if (string.IsNullOrEmpty(motivo) || motivo.Length > MaximoMotivo)
             throw new ReglaException("MOTIVO_REQUERIDO", $"Escribe por qué se descarta (hasta {MaximoMotivo} caracteres).");
-        return ConLaCartaAsync(tenantId, cartaId, async x =>
+        return estados.CambiarAsync(tenantId, cartaId, async x =>
         {
             if (x.Carta.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
                 throw ReglaException.Conflicto("CARTA_NO_DESCARTABLE", "Solo se descarta una carta que no llegó al organismo: con el envío fallido o por radicar.");
@@ -97,8 +97,13 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             if (await db.Comunicaciones.AnyAsync(m => m.TenantId == tenantId && m.CartaId == cartaId && m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
                 throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta carta por salir. Espera unos minutos y vuelve a intentarlo.");
             var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
-            if (await db.CorreosEntrantes.AnyAsync(m => m.CartaId == cartaId || (m.DerechoPeticionId != null && suyos.Contains(m.DerechoPeticionId.Value)), ct).ConfigureAwait(false))
+            var recibidos = await db.CorreosEntrantes.Where(m => m.CartaId == cartaId || (m.DerechoPeticionId != null && suyos.Contains(m.DerechoPeticionId.Value))).ToListAsync(ct).ConfigureAwait(false);
+            if (recibidos.Any(m => m.Clasificacion != ClasificacionCorreo.AcuseEntrega))
                 throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Hay un correo del organismo asociado a esta carta: puede que sí la haya recibido. Si no es de esta carta, quítale la asociación y vuelve a intentarlo.");
+
+            // Los avisos del servidor de correo (rebotes y acuses) se quedan con la carta: sus derechos de petición se borran.
+            foreach (var m in recibidos)
+                (m.CartaId, m.DerechoPeticionId, m.ComparendoId) = (cartaId, null, null);
 
             auditoria.Registrar(tenantId, "carta_dp", cartaId, "DESCARTAR",
                 new CambioCampo("estado", x.Carta.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", x.Carta.MotivoFallo, motivo),
@@ -106,19 +111,6 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             estados.Descartada(x, motivo, actor);
         }, actor, ct);
     }
-
-    /// <summary>Abre la carta con candado, hace el cambio y guarda, todo junto.</summary>
-    private Task ConLaCartaAsync(Guid tenantId, Guid cartaId, Func<CartaAbierta, Task> cambio, Actor actor, CancellationToken ct) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var x = await estados.AbrirAsync(tenantId, cartaId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
-            await cambio(x).ConfigureAwait(false);
-            (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-        });
 
     private static void ExigirPorRadicar(CartaDp carta)
     {

@@ -442,7 +442,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         }
 
         // Frente 2 (HU #15030): si vuelve a aparecer, la respuesta automática (por confirmar o confirmada) era falsa.
-        if (reaparece && await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false) is { } dp)
+        if (reaparece && await DpConCandadoAsync(c.Id, ct).ConfigureAwait(false) is { } dp)
             DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
 
         if (!c.Activo && reaparece)
@@ -563,7 +563,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 }
 
                 // Frente 2 (HU #15030): queda «favorable por confirmar», salvo que esté pagado o trasladado (entonces sigue Enviado).
-                var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false);
+                var dp = await DpConCandadoAsync(c.Id, ct).ConfigureAwait(false);
                 if (dp is { Estado: EstadoDp.Enviado }
                     && !DerechosPeticion.RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
                 {
@@ -587,6 +587,20 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                     $"{Etiqueta(anterior!.Value)} dejó de reportarlo; ahora sus datos vienen de {Etiqueta(nueva.Canal)}.", Actor.Sistema);
             }
         }
+    }
+
+    /// <summary>
+    /// El derecho de petición, con candado sobre él y su comparendo (los mismos que toma quien responde, confirma o anula): entre leerlo y
+    /// guardar el ciclo, una persona puede registrar lo que contestó el organismo, y eso no se pisa.
+    /// </summary>
+    private async Task<DerechoPeticion?> DpConCandadoAsync(Guid comparendoId, CancellationToken ct)
+    {
+        await db.Database.SqlQuery<Guid>($"""
+            SELECT c.id AS "Value" FROM comparendos.comparendo c
+            JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
+            WHERE c.id = {comparendoId} FOR UPDATE OF c, d
+            """).ToListAsync(ct).ConfigureAwait(false);
+        return await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == comparendoId, ct).ConfigureAwait(false);
     }
 
     private static ComparendoFuente NuevaFoto(Comparendo c, ClaveEmpresa clave, Guid cicloId, ItemFuente item, DateTimeOffset ahora) => new()

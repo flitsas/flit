@@ -123,6 +123,50 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await EventosAsync(e)).Should().Contain(TipoEventoTimeline.DpRevertidoReaparicion);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SiUnaPersonaRegistraLaRespuestaDuranteLaConsulta_LaConsultaNoLaPisa(bool desaparece)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var numero = desaparece ? "FH-0051" : "FH-0052";
+        var e = await PrepararAsync(numero);
+        if (!desaparece)
+        {
+            await DesaparecerAsync(e);
+            Presente(e.Nit, numero);
+        }
+        else
+        {
+            Ausente(e.Nit);
+        }
+
+        Task? ciclo = null;
+        await api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.comparendo c JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id WHERE c.id = {e.ComparendoId} FOR UPDATE OF c, d", ct);
+            ciclo = CicloAsync(e);
+            var esperando = 0;
+            for (var i = 0; i < 200 && esperando == 0; i++)
+            {
+                await Task.Delay(50, ct);
+                esperando = await api.EnDbAsync(otra => otra.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync(ct));
+            }
+
+            esperando.Should().BePositive("la consulta llegó a este comparendo mientras la persona guardaba");
+            await db.DerechosPeticion.Where(d => d.Id == e.DpId).ExecuteUpdateAsync(u => u.SetProperty(d => d.Estado, EstadoDp.Respondido).SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.Desfavorable)
+                .SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.Operador).SetProperty(d => d.RespuestaRadicadoOt, "OT-9"), ct);
+            await tx.CommitAsync(ct);
+            return true;
+        }));
+        await ciclo!;
+
+        (await DpAsync(e)).Should().BeEquivalentTo(new { Estado = EstadoDp.Respondido, RespuestaSentido = SentidoRespuestaOt.Desfavorable, RespuestaOrigen = OrigenRespuestaOt.Operador, RespuestaRadicadoOt = "OT-9" });
+        (await ComparendoAsync(e)).Activo.Should().Be(!desaparece, "lo demás de la consulta sí se guarda");
+    }
+
     [Fact]
     public async Task AC2_Excepcion_ConPagoRegistrado_DesapareceYElDpSigueEnviado()
     {

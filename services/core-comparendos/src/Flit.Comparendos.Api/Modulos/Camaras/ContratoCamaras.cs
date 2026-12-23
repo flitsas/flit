@@ -20,12 +20,3 @@ public interface IVeredictoCamaras
     /// <summary>Fecha de corte del registro en uso, para citarla en la carta. Vacío = no hay una copia que se pueda usar.</summary>
     Task<DateOnly?> CorteAsync(CancellationToken ct);
 }
-
-/// <summary>PROVISIONAL (base del sprint): sin registro cargado, I y J no se usan. Lo reemplaza la pieza S3.5.</summary>
-internal sealed class SinRegistroDeCamaras : IVeredictoCamaras
-{
-    public Task<IReadOnlyDictionary<Guid, VeredictoCamara>> DeAsync(IReadOnlyCollection<HechoCamara> hechos, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<Guid, VeredictoCamara>>(new Dictionary<Guid, VeredictoCamara>());
-
-    public Task<DateOnly?> CorteAsync(CancellationToken ct) => Task.FromResult<DateOnly?>(null);
-}
