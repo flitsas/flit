@@ -375,7 +375,7 @@ function AnularDp({ ctx, que, onCerrar }: { ctx: ContextoDetalle; que: QueAnular
 function pendienteDeCarta(dp: NonNullable<ContextoDetalle["detalle"]["dp"]>, puede: (permiso: string) => boolean, llegoRespuesta: boolean): string | null {
   const { carta } = dp;
   if (!carta) return null;
-  if (venceSinRespuesta(dp, diaColombia())) return !llegoRespuesta && puede(permisoDeEnvio(carta.total)) ? "Insistir desde la carta" : null;
+  if (venceSinRespuesta(dp, diaColombia())) return !llegoRespuesta && puede(permisoDeEnvio(carta.total)) ? "Ver la carta vencida" : null;
   if (!seGestionaEnLaCarta(dp)) return null;
   if (dp.estado === "PorRadicar") return puede(P.dpEnviar) ? "Radicar la carta" : null;
   if (dp.estado !== "EnvioFallido") return null;
@@ -440,8 +440,8 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
         <CorreosOrganismo
           origen={{ tipo: "comparendo", id: d.id }}
           puedeRegistrar={puedeResponder}
-          // El correo es de la carta: con varios comparendos se quita desde su ficha.
-          puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder) && !(carta && carta.total > 1)}
+          puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}
+          hrefCarta={carta && carta.total > 1 ? rutaCartaDelComparendo(carta.id, d.id) : undefined}
           onConfirmar={(correo) => setResponder(correo)}
           onConfirmable={setCorreoConfirmable}
         />
