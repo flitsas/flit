@@ -27,7 +27,7 @@ export function agruparEventos(eventos: readonly EventoTimeline[]): GrupoEventos
 }
 
 export interface ResultadoDp {
-  /** «Favorable», «Favorable por confirmar», «Desfavorable», «Enviado, sin respuesta»… */
+  /** «Favorable», «Favorable por confirmar», «Desfavorable», «Esperando respuesta»… */
   estado: string;
   tono: StatusTone;
   radicadoEn: string | null;
@@ -66,7 +66,7 @@ export function resultadoDelDp(d: DetalleParaResultado): ResultadoDp | null {
     else [estado, tono] = ["Respondido", "success"];
   } else if (dp.estado === "EnvioFallido") [estado, tono] = ["No se pudo enviar", "danger"];
   else if (dp.estado === "Enviando") [estado, tono] = ["Enviándose", "info"];
-  else if (dp.estado === "Enviado") [estado, tono] = ["Enviado, sin respuesta", "info"];
+  else if (dp.estado === "Enviado") [estado, tono] = ["Esperando respuesta", "info"];
   else {
     // Un estado no previsto se muestra tal cual lo dice el servidor, sin forzarlo a «Enviado».
     const e = estadoDp(dp.estado);

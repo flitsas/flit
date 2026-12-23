@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  haceHabiles,
   admiteRespuesta, buscarRenglones, erroresRadicacion, erroresRespuestaCarta, marcar, marcasIniciales, medioInicial, respuestasMarcadas, resumenMarcas, seDescarta, textoQuedanLibres,
 } from "@/lib/gestionCarta";
 import { renglonCarta } from "./cartas-ejemplo";
@@ -11,7 +12,9 @@ describe("registrar la respuesta por comparendo", () => {
   it("admiten respuesta los que esperan, los que contestaron sin resolver y los que dejaron de aparecer", () => {
     expect(admiteRespuesta(renglonCarta(1))).toBe(true);
     expect(admiteRespuesta(renglonCarta(1, { sentido: "SinFondo" }))).toBe(true);
-    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "FavorablePorConfirmar" }))).toBe(true);
+    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "FavorablePorConfirmar", respuestaAutomatica: true }))).toBe(true);
+    // La dedujo FLIT y ya se confirmó: lo que diga el organismo la reemplaza.
+    expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "Favorable", respuestaAutomatica: true }))).toBe(true);
     expect(admiteRespuesta(renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }))).toBe(false);
     expect(admiteRespuesta(renglonCarta(1, { estado: "PorRadicar" }))).toBe(false);
   });
@@ -73,4 +76,8 @@ describe("radicar y descartar", () => {
     expect(textoQuedanLibres(1)).toBe("Su comparendo queda libre");
     expect(textoQuedanLibres(12)).toBe("Sus 12 comparendos quedan libres");
   });
+});
+
+it("cuánto hace que venció el plazo, en días hábiles", () => {
+  expect([0, 1, 3].map(haceHabiles)).toEqual(["", ", hace 1 día hábil", ", hace 3 días hábiles"]);
 });

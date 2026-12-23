@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
 import { Icono } from "@flit/ui/Icono";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { Interruptor } from "@/components/ui/Interruptor";
 import { ApiError } from "@/lib/api";
@@ -16,7 +17,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
   const [original] = useState(() => datosDeCanal(canal));
   const [f, setF] = useState<DatosCanalOrganismo>(original);
   const [ocupado, setOcupado] = useState(false);
-  const [intento, setIntento] = useState(false);
+  const [intentos, setIntentos] = useState(0);
   const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
   const errores = erroresCanal(f);
   const porCorreo = f.canal === "Correo";
@@ -30,7 +31,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
   const correo = (i: number, c: Partial<CorreoOrganismo>) => setF({ ...f, correos: f.correos.map((x, j) => (j === i ? { ...x, ...c } : x)) });
 
   const guardar = async () => {
-    setIntento(true);
+    setIntentos((n) => n + 1);
     if (errores.length > 0) return;
     setOcupado(true);
     setError(null);
@@ -154,15 +155,19 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
               : "Actívalo solo si alguien verificó con el organismo por dónde recibe peticiones. Sin comprobar, se avisa antes de enviar cada carta."
           }
         />
-        {intento && errores.length > 0 && (
-          <InlineAlert tone="warning" compact>
-            <span className="wrap-anywhere">{errores.join(" ")}</span>
-          </InlineAlert>
+        {intentos > 0 && errores.length > 0 && (
+          <AvisoVisible vez={intentos}>
+            <InlineAlert tone="warning" compact>
+              <span className="wrap-anywhere">{errores.join(" ")}</span>
+            </InlineAlert>
+          </AvisoVisible>
         )}
         {error && (
-          <InlineAlert tone="error" compact>
-            <span className="break-words">{error.mensaje}</span>
-          </InlineAlert>
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              <span className="break-words">{error.mensaje}</span>
+            </InlineAlert>
+          </AvisoVisible>
         )}
       </div>
     </Modal>

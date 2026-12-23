@@ -4,7 +4,7 @@ import Link from "next/link";
 import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { cartasDp } from "@/lib/cartasDp";
-import { cuentaDeTarjeta, hrefCartas, TARJETAS_CARTAS, type TarjetaCartas } from "@/lib/cartasVista";
+import { cuentaDeTarjeta, hrefCartas, pieDeVencidas, TARJETAS_CARTAS, type TarjetaCartas } from "@/lib/cartasVista";
 import { useCarga } from "@/lib/useCarga";
 
 /** Qué se hace en cada una. «En curso» no va: sale sola y no pide nada. */
@@ -58,6 +58,7 @@ export function CartasInicio({ empresa }: { empresa: string | null }) {
         {AVISOS.map((t) => {
           const n = cuentaDeTarjeta(datos, t.id);
           const enlaza = n !== null && n > 0;
+          const pie = t.id === "vencidas" ? pieDeVencidas(datos) : QUE_HACER[t.id];
           return (
             <TarjetaMetrica
               key={t.id}
@@ -65,10 +66,10 @@ export function CartasInicio({ empresa }: { empresa: string | null }) {
               etiqueta={t.texto}
               cifra={n === null ? "—" : n.toLocaleString("es-CO")}
               colorCifra={n === 0 ? "var(--di-text-tertiary)" : enlaza && EN_RIESGO.includes(t.id) ? "var(--badge-warning-fg)" : undefined}
-              pie={QUE_HACER[t.id]}
+              pie={pie}
               href={enlaza ? hrefCartas(empresa, t.id) : undefined}
               enlace={Link}
-              aria-label={enlaza ? `${t.texto}: ${cartas(n)}. ${QUE_HACER[t.id]}` : undefined}
+              aria-label={enlaza ? `${t.texto}: ${cartas(n)}. ${pie}` : undefined}
             />
           );
         })}

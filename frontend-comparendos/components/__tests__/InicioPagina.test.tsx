@@ -275,11 +275,11 @@ describe("Inicio de Comparendos", () => {
 
     it("cada cifra abre la lista con su filtro; la que está en cero no enlaza", async () => {
       sesion = gestora(false);
-      cartas = { ...SIN_CARTAS, porRadicar: 1, vencidas: 31, enCurso: 4 };
+      cartas = { ...SIN_CARTAS, porRadicar: 1, vencidas: 31, porInsistir: 30, enCurso: 4 };
       render(<Inicio />);
       const panel = await screen.findByTestId("cartas-inicio");
       expect(await within(panel).findByRole("link", { name: "Por radicar: 1 carta. Radicar y registrar el radicado" })).toHaveAttribute("href", "/cartas?estado=PorRadicar");
-      expect(within(panel).getByRole("link", { name: "Plazo vencido: 31 cartas. Sin respuesta en el plazo" })).toHaveAttribute("href", "/cartas?vencidas=true");
+      expect(within(panel).getByRole("link", { name: "Plazo vencido: 31 cartas. Falta insistir en 30" })).toHaveAttribute("href", "/cartas?vencidas=true");
       expect(within(panel).getByTestId("cartas-envioFallido").closest("a")).toBeNull();
       // «En curso» sale sola: no pide nada.
       expect(within(panel).queryByText("En curso")).toBeNull();
