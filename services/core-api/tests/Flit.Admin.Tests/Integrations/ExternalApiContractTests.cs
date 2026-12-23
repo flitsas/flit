@@ -500,12 +500,13 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
         ],
         new ProcedureSyncFactura(Factura, "factura.pdf", DateTimeOffset.Parse("2026-09-02T10:00:00-05:00", CultureInfo.InvariantCulture)),
         new ProcedureSyncCompania(new Guid("0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2"), "901000000", "TRAMITADORA EJEMPLO SAS",
-            "CONCESIONARIO", new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100"), "900000001"));
+            "CONCESIONARIO", new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100"), "900000001"),
+        "GESTORA EJEMPLO", "gestora@ejemplo.test", true, new ProcedureSyncPrenda("900123456-7", "BANCO EJEMPLO SA"));
 
     private static ProcedureSyncItem Tombstone() => ItemCompleto() with
     {
         Id = Guid.CreateVersion7(), SyncVersion = 48214, Eliminado = true, Estado = "anulado", FechaAprobacion = null,
-        Vehiculo = null, Organismo = null, Compradores = [], Factura = null,
+        Vehiculo = null, Organismo = null, Compradores = [], Factura = null, TienePrenda = false, Prenda = null,
     };
 
     private static ProcedureSyncItem ItemConNulos() => ItemCompleto() with
