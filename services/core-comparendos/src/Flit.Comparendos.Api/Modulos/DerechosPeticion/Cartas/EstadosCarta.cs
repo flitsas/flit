@@ -23,6 +23,7 @@ internal sealed record CartaAbierta(CartaDp Carta, IReadOnlyList<RenglonAbierto>
 /// <item>Por radicar: el comparendo todavía no cuenta (sus alertas de vencimiento siguen).</item>
 /// <item>Enviada: cuenta, y desde ese día corre el plazo.</item>
 /// <item>Envío fallido: queda como estaba; se reintenta o se descarta.</item>
+/// <item>Descartada: sus derechos de petición se borran y los comparendos quedan libres.</item>
 /// </list>
 /// </remarks>
 public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj)
@@ -105,6 +106,21 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         x.Carta.MotivoFallo = motivo;
         Mover(x, EstadoCartaDp.EnvioFallido);
         Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+    }
+
+    /// <summary>Nunca llegó al organismo: sus comparendos pueden ir en otra carta.</summary>
+    internal void Descartada(CartaAbierta x, string motivo, Actor actor)
+    {
+        (x.Carta.Estado, x.Carta.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+        foreach (var (dp, c) in x.Renglones)
+        {
+            timeline.Agregar(c, TipoEventoTimeline.DpDescartado, $"Se descartó la carta {x.Carta.Radicado}, que no llegó al organismo: {motivo}. El comparendo puede ir en otra carta.",
+                actor, new { x.Carta.Radicado, motivo }, "carta_dp", x.Carta.Id);
+            c.TieneDp = false;
+            if (c.EstadoGestion == EstadoGestion.DpEnviado)
+                c.EstadoGestion = EstadoGestion.SinGestion;
+            db.DerechosPeticion.Remove(dp);
+        }
     }
 
     private static void Mover(CartaAbierta x, EstadoCartaDp estado)

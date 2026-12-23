@@ -202,7 +202,6 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
     }
 
     [Theory]
-    [InlineData("descartar", """{"motivo":"x"}""", "S1.3")]
     [InlineData("insistencias/preparar", """{"comparendoIds":[]}""", "S1.6")]
     [InlineData("insistencias/vista-previa.pdf", "{}", "S1.6")]
     [InlineData("respuesta-desde-correo", """{"correoId":"00000000-0000-0000-0000-000000000001","archivoId":"00000000-0000-0000-0000-000000000001","radicadoOt":"1","fecha":"2026-10-09","renglones":[]}""", "S3.6")]

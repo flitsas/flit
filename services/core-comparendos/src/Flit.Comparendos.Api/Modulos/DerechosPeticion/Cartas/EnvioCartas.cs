@@ -132,7 +132,10 @@ public sealed class EnvioCartas(
             if (anterior)
             {
                 // Su texto sale de una plantilla y su PDF ya existe: es el reintento de a uno, que también deja al día la carta.
-                await servicio.ReintentarAsync(x.Renglones[0].Comparendo, x.Renglones[0].Dp, actor, ct).ConfigureAwait(false);
+                if (canal.Canal == CanalRadicacionDp.Correo)
+                    await servicio.ReintentarAsync(x.Renglones[0].Comparendo, x.Renglones[0].Dp, actor, ct).ConfigureAwait(false);
+                else
+                    await RadicarAnteriorAsync(x, canal, ct).ConfigureAwait(false);
             }
             else
             {
@@ -334,6 +337,20 @@ public sealed class EnvioCartas(
         db.CartasDp.Add(carta);
         db.DerechosPeticion.AddRange(renglones.Select(r => r.Dp));
         return carta;
+    }
+
+    /// <summary>Una carta anterior a DP 2.0 cuyo organismo ya no recibe por correo: el mismo PDF, para que alguien lo radique.</summary>
+    private async Task RadicarAnteriorAsync(CartaAbierta x, CanalOrganismo canal, CancellationToken ct)
+    {
+        var (dp, comparendo) = x.Renglones[0];
+        if (x.Carta.DocumentoArchivoId is null)
+            throw ReglaException.Conflicto("CARTA_NO_REINTENTABLE", "Esta carta es anterior y no guarda los datos para volver a enviarla.");
+        var p = await servicio.PrepararAsync(comparendo, dp.TipologiaId!.Value, masivo: false, reintento: true, ct).ConfigureAwait(false);
+        if (p.Bloqueos.FirstOrDefault(b => b.Codigo != "OT_SIN_CORREO") is { } bloqueo)
+            throw new ReglaException(bloqueo.Codigo, bloqueo.Mensaje);
+        (x.Carta.Canal, x.Carta.CorreosDestino, x.Carta.CorreosCopia) = (canal.Canal, [.. canal.Destino], [.. canal.Copia]);
+        dp.CorreosDestino = [.. canal.Destino];
+        estados.PorRadicar(x);
     }
 
     private static void PonerCanal(CartaAbierta x, CanalOrganismo canal)

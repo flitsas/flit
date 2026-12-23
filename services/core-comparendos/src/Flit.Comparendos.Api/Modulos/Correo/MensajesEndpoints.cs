@@ -179,11 +179,22 @@ public static class MensajesEndpoints
     private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, CancellationToken ct)
     {
         var tenant = usuario.EmpresaOperacion();
-        var c = await db.Comunicaciones.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El mensaje");
-        if (c.Estado != EstadoComunicacion.Fallido)
-            throw ReglaException.Conflicto("NO_REINTENTABLE", c.Estado == EstadoComunicacion.Rebotado ? "El correo rebotó: corrige el destinatario y vuelve a enviarlo desde el comparendo." : "Solo se reintenta un correo fallido.");
-        (c.Estado, c.CantidadReintentos, c.ProximoIntentoEn, c.MotivoFallo) = (EstadoComunicacion.Pendiente, 0, null, null);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var c = await db.Comunicaciones.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El mensaje");
+            // DP 2.0: con el candado de la carta, para que nadie la descarte mientras este correo vuelve a la cola.
+            if (c.CartaId is { } cartaId
+                && (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE").AsNoTracking().ToListAsync(ct).ConfigureAwait(false))
+                    is [{ Estado: EstadoCartaDp.Descartada }])
+                throw ReglaException.Conflicto("CARTA_DESCARTADA", "La carta de este correo se descartó: ya no se puede enviar al organismo.");
+            if (c.Estado != EstadoComunicacion.Fallido)
+                throw ReglaException.Conflicto("NO_REINTENTABLE", c.Estado == EstadoComunicacion.Rebotado ? "El correo rebotó: corrige el destinatario y vuelve a enviarlo desde el comparendo." : "Solo se reintenta un correo fallido.");
+            (c.Estado, c.CantidadReintentos, c.ProximoIntentoEn, c.MotivoFallo) = (EstadoComunicacion.Pendiente, 0, null, null);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
         var estado = await despachador.DespacharAsync(id, ct).ConfigureAwait(false);
         return Results.Ok(new { estado = estado.ToString() });
     }
