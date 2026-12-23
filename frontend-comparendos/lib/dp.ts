@@ -73,6 +73,10 @@ export function acompanantesDeCarta(dp: DpDelDetalle): string | null {
   return otros === 1 ? "Va con otro comparendo" : `Va con otros ${otros.toLocaleString("es-CO")} comparendos`;
 }
 
+/** Venció el plazo y el organismo no ha respondido de fondo: se insiste desde la carta, también en las de un solo comparendo. */
+export const venceSinRespuesta = (dp: DpDelDetalle, hoy: string): boolean =>
+  dp.estado === "Enviado" && (!dp.respuesta || dp.respuesta.sentido === SENTIDO_SIN_FONDO) && !!dp.carta?.limiteVigente && dp.carta.limiteVigente < hoy;
+
 /** Desde cuándo pudo responder el organismo. La insistencia corre la fecha de radicación, pero se responde desde la carta. */
 export const respuestaDesde = (dp: DpDelDetalle): string | null => (dp.carta?.insistencias ? null : dp.fechaRadicacion);
 

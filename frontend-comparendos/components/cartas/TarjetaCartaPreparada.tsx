@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Icono } from "@flit/ui/Icono";
-import { InlineAlert } from "@flit/ui";
+import { Advertencias } from "@/components/cartas/Advertencias";
 import { ListaBloqueos } from "@/components/cartas/ListaBloqueos";
 import { Datos } from "@/components/ui/Acordeon";
 import { argumentosDe, sinValorDe, textoComparendos, textoValor } from "@/lib/armarCarta";
@@ -70,11 +70,7 @@ export function TarjetaCartaPreparada({ carta, elegible, incluida, onIncluir, bl
       </div>
 
       <ListaBloqueos titulo="Esta carta no puede salir todavía" bloqueos={propios} onRevisar={onRevisar} />
-      {carta.advertencias.length > 0 && (
-        <InlineAlert tone="warning" compact vivo={false}>
-          {carta.advertencias.join(" ")}
-        </InlineAlert>
-      )}
+      <Advertencias textos={carta.advertencias} />
 
       {argumentos.length > 0 && (
         <p className="break-words text-sm">

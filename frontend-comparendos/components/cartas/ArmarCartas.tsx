@@ -9,6 +9,7 @@ import { TarjetaCartaPreparada } from "@/components/cartas/TarjetaCartaPreparada
 import { VistaPreviaCarta } from "@/components/cartas/VistaPreviaCarta";
 import { useSesion } from "@/components/ComparendosShell";
 import { Chip } from "@/components/ui/Chip";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
 import { accionEnvio, bloqueosComunes, crearClaveDeSolicitud, MAXIMO_SELECCION, permisoDeEnvio, resumirEnvio, textoCartas, textoComparendos, textoValor } from "@/lib/armarCarta";
@@ -246,7 +247,13 @@ function Confirmar({ cartas, zClassName, onEnviar, onRevisar, onCerrar }: {
         <p>
           Cada comparendo admite un solo derecho de petición. Después de este paso no podrás armar otro para {r.comparendos === 1 ? "este comparendo" : `estos ${textoComparendos(r.comparendos)}`}.
         </p>
-        {error && <InlineAlert tone={error.disponible ? "error" : "info"} compact>{error.mensaje}</InlineAlert>}
+        {error && (
+          <AvisoVisible>
+            <InlineAlert tone={error.disponible ? "error" : "info"} compact>
+              {error.mensaje}
+            </InlineAlert>
+          </AvisoVisible>
+        )}
       </div>
     </Modal>
   );

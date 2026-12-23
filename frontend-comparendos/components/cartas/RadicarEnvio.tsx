@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
 import { useToast } from "@/components/Toast";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { ApiError } from "@/lib/api";
@@ -27,12 +28,12 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
   const desde = diaColombia(envio.creadaEn);
   const [f, setF] = useState<DatosRadicacion>({ fecha: hoy, radicadoOrganismo: "", medio: medioInicial(envio.canal), soporte: null });
   const [ocupado, setOcupado] = useState(false);
-  const [intento, setIntento] = useState(false);
+  const [intentos, setIntentos] = useState(0);
   const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
   const errores = erroresRadicacion(f, desde, hoy);
 
   const guardar = async () => {
-    setIntento(true);
+    setIntentos((n) => n + 1);
     if (errores.length > 0) return;
     setOcupado(true);
     setError(null);
@@ -95,15 +96,19 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">Desde esa fecha corre el plazo para que el organismo responda, y la constancia lo prueba.</p>
-        {intento && errores.length > 0 && (
-          <InlineAlert tone="warning" compact>
-            {errores.join(" ")}
-          </InlineAlert>
+        {intentos > 0 && errores.length > 0 && (
+          <AvisoVisible vez={intentos}>
+            <InlineAlert tone="warning" compact>
+              {errores.join(" ")}
+            </InlineAlert>
+          </AvisoVisible>
         )}
         {error && (
-          <InlineAlert tone="error" compact>
-            <span className="break-words">{error.mensaje}</span>
-          </InlineAlert>
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              <span className="break-words">{error.mensaje}</span>
+            </InlineAlert>
+          </AvisoVisible>
         )}
       </div>
     </Modal>
