@@ -26,7 +26,7 @@ public sealed partial class ServicioDp
         if (p.Bloqueos.Count > 0)
         {
             if (p.Bloqueos.Any(b => b.Codigo == "SIN_REPRESENTANTE_LEGAL"))
-                await BloqueoSinRepresentanteAsync(c, actor, ct).ConfigureAwait(false);
+                await BloqueoSinRepresentanteAsync([c], actor, ct).ConfigureAwait(false);
             throw new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
         }
 
@@ -118,9 +118,17 @@ public sealed partial class ServicioDp
         if (p.Bloqueos.Count > 0)
             throw new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
         var pdf = (await archivos.LeerAsync(documentoId, ct).ConfigureAwait(false))?.Contenido ?? throw ReglaException.NoEncontrado("El documento del DP");
+        var correos = await CorreoAlOtAsync(c, dp, p, pdf, actor, ct).ConfigureAwait(false);
+        // DP 2.0: los que ya existían tienen su carta; las dos filas cambian juntas.
+        if (dp.CartaId is { } cartaId && await estadosCarta.AbrirAsync(dp.TenantId, cartaId, ct).ConfigureAwait(false) is { } carta)
+        {
+            Cartas.EstadosCarta.Enviando(carta, correos);
+            return;
+        }
+
         dp.Estado = EstadoDp.Enviando;
-        dp.ComunicacionIds = await CorreoAlOtAsync(c, dp, p, pdf, actor, ct).ConfigureAwait(false);
-        dp.ComunicacionId = dp.ComunicacionIds[0];
+        dp.ComunicacionIds = correos;
+        dp.ComunicacionId = correos[0];
     }
 
     private async Task<List<Guid>> CorreoAlOtAsync(Comparendo c, DerechoPeticion dp, PreparacionDp p, byte[] pdf, Actor actor, CancellationToken ct)
@@ -138,6 +146,7 @@ public sealed partial class ServicioDp
         {
             TenantId = c.TenantId,
             ComparendoId = c.Id,
+            CartaId = dp.CartaId,
             Tipo = TipoComunicacion.DpOt,
             Plantilla = "comparendos.dp_ot",
             PlantillaVersionId = cuerpo.VersionId,
@@ -158,9 +167,12 @@ public sealed partial class ServicioDp
     /// Timeline DP_BLOQUEADO_SIN_RL y alerta a la empresa, como máximo una por día (S-12): a sus correos de alerta
     /// operativa o, si no configuró ninguno, a los usuarios que pueden gestionar representantes (Identidad).
     /// </summary>
-    private async Task BloqueoSinRepresentanteAsync(Comparendo c, Actor actor, CancellationToken ct)
+    /// <param name="comparendos">De la misma empresa; al menos uno.</param>
+    internal async Task BloqueoSinRepresentanteAsync(IReadOnlyList<Comparendo> comparendos, Actor actor, CancellationToken ct)
     {
-        timeline.Agregar(c, TipoEventoTimeline.DpBloqueadoSinRl, "No se envió el derecho de petición: la empresa exige representante legal y no hay uno con permiso para firmar.", actor);
+        foreach (var x in comparendos)
+            timeline.Agregar(x, TipoEventoTimeline.DpBloqueadoSinRl, "No se envió el derecho de petición: la empresa exige representante legal y no hay uno con permiso para firmar.", actor);
+        var c = comparendos[0];
         var config = await capacidades.DeAsync(c.TenantId, ct).ConfigureAwait(false);
         var inicio = new DateTimeOffset(reloj.Hoy.ToDateTime(TimeOnly.MinValue), Domain.Tiempo.ColombiaTime.Offset).ToUniversalTime();
         if (await db.Comunicaciones.AnyAsync(x => x.TenantId == c.TenantId && x.Tipo == TipoComunicacion.AlertaSinRepresentante && x.CreadoEn >= inicio, ct).ConfigureAwait(false))

@@ -86,6 +86,9 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
         services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
+        services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
         services.AddScoped<DerechosPeticion.ConfirmacionDp>();
@@ -200,6 +203,7 @@ public static class Modulos
             services.AddHostedService<Trabajos.ProcesadorTrabajos>();
             services.AddHostedService(sp => sp.GetRequiredService<Correo.DespachadorCorreos>());
             services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.ProcesadorLotesDp>());
+            services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.Cartas.ProcesadorCartas>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorOcr>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorAsociacionLote>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.EvaluadorPromptOcr>());

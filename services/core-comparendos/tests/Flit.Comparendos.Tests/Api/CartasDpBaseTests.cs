@@ -154,20 +154,6 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
     }
 
     [Fact]
-    public async Task LoQueNoEstaHecho_Responde501_YNoGuardaNada()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var (empresa, cliente) = await EmpresaConRepresentanteAsync();
-        var ids = (await IngresarAsync(api, empresa, Item("NOHECHO-1"))).Values.ToList();
-
-        var r = await cliente.PostAsJsonAsync($"{Raiz}/cartas-dp", new { claveSolicitud = Guid.NewGuid(), comparendoIds = ids }, Ct);
-
-        r.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
-        (await JsonAsync(r)).GetProperty("code").GetString().Should().Be("EN_CONSTRUCCION");
-        (await api.EnDbAsync(db => db.CartasDp.CountAsync(c => c.TenantId == empresa, Ct))).Should().Be(0);
-    }
-
-    [Fact]
     public async Task Textos_LaEmpresaUsaElDeFlit_HastaTenerUnoPropioAprobado()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);

@@ -43,7 +43,8 @@ public sealed partial class ServicioDp(
     Timeline timeline,
     Reloj reloj,
     IUsuariosEmpresa usuarios,
-    Auditoria auditoria)
+    Auditoria auditoria,
+    Cartas.EstadosCarta estadosCarta)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 }

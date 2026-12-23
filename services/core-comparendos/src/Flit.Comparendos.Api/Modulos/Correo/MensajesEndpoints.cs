@@ -77,7 +77,10 @@ public static class MensajesEndpoints
         {
             var numero = Domain.Identificadores.NumeroComparendo.Normalizar(comparendo);
             var laPlaca = Domain.Identificadores.Placa.Normalizar(placa);
-            q = q.Where(c => db.Comparendos.Any(x => x.Id == c.ComparendoId && (numero == null || x.NumeroNormalizado.Contains(numero)) && (laPlaca == null || x.Placa == laPlaca)));
+            var buscados = db.Comparendos.Where(x => (numero == null || x.NumeroNormalizado.Contains(numero)) && (laPlaca == null || x.Placa == laPlaca));
+            // El correo de una carta con varios comparendos no es de uno solo: se encuentra por cualquiera de los que lleva.
+            var cartas = db.DerechosPeticion.Where(d => d.CartaId != null && buscados.Any(x => x.Id == d.ComparendoId)).Select(d => d.CartaId);
+            q = q.Where(c => buscados.Any(x => x.Id == c.ComparendoId) || (c.CartaId != null && cartas.Contains(c.CartaId)));
         }
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);
