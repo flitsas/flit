@@ -146,6 +146,14 @@ describe("el diálogo", () => {
     expect(boton("Ver cómo llegaría", dialogo())).toBeDisabled();
   });
 
+  it("sin ningún comparendo marcado no se envía, aunque nada más lo impida", async () => {
+    await abrirInsistir();
+    await tocar("Ver o quitar comparendos", dialogo());
+    for (const n of [1, 2, 3]) await quitar(n);
+    expect(dialogo().getByText("Marca al menos un comparendo.")).toBeInTheDocument();
+    expect(boton("Enviar la insistencia", dialogo())).toBeDisabled();
+  });
+
   it("si algo cambió mientras tanto, se vuelve a revisar antes de enviar", async () => {
     alGuardar = () => Promise.reject(new ApiError(409, "El comparendo 3 ya tiene respuesta."));
     await abrirInsistir();
