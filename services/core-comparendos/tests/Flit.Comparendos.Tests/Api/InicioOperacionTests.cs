@@ -196,9 +196,9 @@ public sealed class InicioOperacionTests(ApiConFuente api) : IClassFixture<ApiCo
         var r = await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/resumen", ct);
         r.GetProperty("empresas").GetProperty("total").GetInt32().Should().BeGreaterThanOrEqualTo(1);
         var mia = r.GetProperty("necesitanAlgo").EnumerateArray().Single(e => e.GetProperty("empresaId").GetGuid() == empresa);
-        // EmpresaAsync activa las consultas pero no habilita tipologías: con DP, también falta eso (REX: verificar el supuesto).
+        // No le falta el texto de las cartas: aquí el de FLIT está aprobado (FaltanteTextoDpTests prueba lo contrario).
         mia.GetProperty("motivos").EnumerateArray().Select(m => m.GetString()).Should().BeEquivalentTo(
-            ["Sin NIT ni placa monitoreados", "Sin representante legal", "Sin tipologías de DP habilitadas", "Sin correo para respuestas"]);
+            ["Sin NIT ni placa monitoreados", "Sin representante legal", "Sin correo para respuestas"]);
         // La tarjeta de correos cuenta desde la medianoche de Colombia de hace 7 días, como /mensajes?desde=.
         DateOnly.Parse(r.GetProperty("correosDesde").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
             .Should().Be(DateOnly.Parse(r.GetProperty("hoy").GetString()!, System.Globalization.CultureInfo.InvariantCulture).AddDays(-7));

@@ -20,6 +20,21 @@ internal sealed class ServicioTextosDp(ComparendosDb db) : ITextosDp
     }
 }
 
+/// <summary>
+/// Qué empresas tienen con qué enviar cartas: las de texto propio aprobado, o todas si el de FLIT lo está. La misma regla de
+/// <see cref="ServicioTextosDp.VigenteAsync"/>, leída una vez para las pantallas que listan empresas.
+/// </summary>
+internal sealed record TextosAprobados(bool DeFlit, IReadOnlySet<Guid> Propios)
+{
+    public bool Tiene(Guid empresa) => DeFlit || Propios.Contains(empresa);
+
+    public static async Task<TextosAprobados> LeerAsync(ComparendosDb db, CancellationToken ct)
+    {
+        var duenos = await db.TextosDpVersion.AsNoTracking().Where(x => x.Estado == EstadoTextoDp.Aprobada).Select(x => x.TenantId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return new(duenos.Contains(null), duenos.OfType<Guid>().ToHashSet());
+    }
+}
+
 /// <summary>Junta los hechos de cada comparendo, el registro de cámaras y lo que el abogado apagó.</summary>
 internal sealed class ServicioArgumentosDp(ComparendosDb db, ITextosDp textos, IVeredictoCamaras camaras) : IArgumentosDp
 {

@@ -8,7 +8,7 @@ namespace Flit.Comparendos.Api.Modulos.Configuracion;
 /// </summary>
 public static class FaltantesEmpresa
 {
-    public static List<string> Calcular(bool monitoreo, EstadoConfiguracionConsultas? consultas, bool derechosPeticion, bool cambioContraventor, bool representante, bool tipologias)
+    public static List<string> Calcular(bool monitoreo, EstadoConfiguracionConsultas? consultas, bool derechosPeticion, bool cambioContraventor, bool representante, bool textoAprobado)
     {
         var faltantes = new List<string>();
         if (!monitoreo)
@@ -17,8 +17,8 @@ public static class FaltantesEmpresa
             faltantes.Add("Consultas sin activar");
         if ((derechosPeticion || cambioContraventor) && !representante)
             faltantes.Add("Sin representante legal");
-        if (derechosPeticion && !tipologias)
-            faltantes.Add("Sin tipologías de DP habilitadas");
+        if (derechosPeticion && !textoAprobado)
+            faltantes.Add("Sin texto aprobado para las cartas");
         return faltantes;
     }
 
