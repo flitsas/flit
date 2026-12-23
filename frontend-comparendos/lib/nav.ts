@@ -27,6 +27,8 @@ export const P = {
   dpResponder: "comparendos.dp.responder",
   /** HU #15207: anular respuesta del OT o confirmación del favorable (solo administración). */
   dpAnular: "comparendos.dp.anular",
+  /** DP 2.0: hacer y aprobar el texto de los derechos de petición de la empresa. */
+  dpTextos: "comparendos.dp.textos",
   pagosRegistrar: "comparendos.pagos.registrar",
   pagosCargarMasivo: "comparendos.pagos.cargar_masivo",
   ocrVer: "comparendos.ocr.ver",
@@ -39,6 +41,8 @@ export const P = {
   configuracionVer: "comparendos.configuracion.ver",
   configuracionEditar: "comparendos.configuracion.editar",
   plantillasVer: "comparendos.plantillas.ver",
+  /** DP 2.0: subir y publicar el membrete de la empresa. */
+  membreteEditar: "comparendos.membrete.editar",
   mensajesVer: "comparendos.mensajes.ver",
   reportesVer: "comparendos.reportes.ver",
   productividadVer: "comparendos.productividad.ver",
@@ -57,6 +61,7 @@ const ILUSTRACION: Record<string, Ilustracion> = {
   administracion: "seguridad",
   bandeja: "comparendos",
   ocr: "documentos",
+  cartas: "generacion-documental",
   "dp-lotes": "notificaciones",
   pagos: "pagos",
   mensajes: "notificaciones",
@@ -66,10 +71,14 @@ const ILUSTRACION: Record<string, Ilustracion> = {
   ots: "organismos",
   correo: "empresas",
   plantillas: "generacion-documental",
+  "textos-dp": "causales",
+  membrete: "firmas",
   flit: "seguridad",
   "adm-empresas": "empresas",
   "adm-tipologias": "causales",
   "adm-envio-dp": "causales",
+  "adm-textos-dp": "causales",
+  "adm-canales-dp": "organismos",
   "adm-plantillas": "generacion-documental",
   "adm-ingesta": "integraciones",
   "adm-log": "auditoria",
@@ -95,7 +104,10 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
     { key: "bandeja", label: "Bandeja", href: "/bandeja", section: "operacion", icon: iconoComo("radicacion"), permission: P.bandejaVer },
     ...(caps.ocr ? [{ key: "ocr", label: "Paquetes OCR", href: "/ocr", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.ocrVer }] : []),
     ...(caps.derechosPeticion
-      ? [{ key: "dp-lotes", label: "Envíos masivos de DP", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo }]
+      ? [
+          { key: "cartas", label: "Cartas a organismos", href: "/cartas", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.bandejaVer },
+          { key: "dp-lotes", label: "Envíos masivos de DP", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo },
+        ]
       : []),
     { key: "pagos", label: "Carga de pagos", href: "/pagos", section: "operacion", icon: iconoComo("pago"), permission: P.pagosCargarMasivo },
     { key: "mensajes", label: "Centro de mensajes", href: "/mensajes", section: "operacion", icon: iconoComo("correo"), permission: P.mensajesVer },
@@ -110,6 +122,10 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
     { key: "ots", label: "Organismos de tránsito", href: "/configuracion/organismos", section: "configuracion", icon: iconoComo("banco"), permission: P.otsGestionar },
     { key: "correo", label: "Empresa y correo", href: "/configuracion/empresa", section: "configuracion", icon: iconoComo("ajustes"), permission: P.configuracionVer },
     { key: "plantillas", label: "Plantillas", href: "/configuracion/plantillas", section: "configuracion", icon: iconoComo("documento"), permission: P.plantillasVer },
+    ...(caps.derechosPeticion
+      ? [{ key: "textos-dp", label: "Texto de los derechos de petición", href: "/configuracion/textos-dp", section: "configuracion", icon: ICONO_DOCUMENTO, permission: P.dpGenerar }]
+      : []),
+    { key: "membrete", label: "Membrete", href: "/configuracion/membrete", section: "configuracion", icon: iconoComo("escudo"), permission: P.configuracionVer },
     {
       key: "flit",
       label: "Administración FLIT",
@@ -121,6 +137,8 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
         { key: "adm-empresas", label: "Parametrizador por empresa", href: "/admin/empresas", section: "administracion", icon: iconoComo("rol"), superAdminOnly: true },
         { key: "adm-tipologias", label: "Tipologías de DP", href: "/admin/tipologias", section: "administracion", icon: iconoComo("ayuda"), superAdminOnly: true },
         { key: "adm-envio-dp", label: "Envío automático de DP", href: "/admin/envio-automatico-dp", section: "administracion", icon: iconoComo("radicacion"), superAdminOnly: true },
+        { key: "adm-textos-dp", label: "Texto de FLIT para los DP", href: "/admin/textos-dp", section: "administracion", icon: ICONO_DOCUMENTO, superAdminOnly: true },
+        { key: "adm-canales-dp", label: "Canal de cada organismo", href: "/admin/canales-dp", section: "administracion", icon: ICONO_BANCO, superAdminOnly: true },
         { key: "adm-correos-org", label: "Correos del organismo sin asociar", href: "/admin/correos-organismo", section: "administracion", icon: iconoComo("log-mensajes"), superAdminOnly: true },
         { key: "adm-plantillas", label: "Editor de plantillas", href: "/admin/plantillas", section: "administracion", icon: iconoComo("archivo"), superAdminOnly: true },
         { key: "adm-ingesta", label: "Trabajos e ingesta", href: "/admin/ingesta", section: "administracion", icon: iconoComo("integraciones"), superAdminOnly: true },

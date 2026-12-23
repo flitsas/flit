@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
+import { VisorCorreo, VisorPdf } from "@/components/documentos/Visores";
 import { Datos } from "@/components/ui/Acordeon";
 import { BOTON_PRIMARIO_CLS } from "@/components/ui/estilos";
 import { apiGetBlob } from "@/lib/api";
 import type { VistaPreviaDp } from "@/lib/dp";
-import { useCarga } from "@/lib/useCarga";
 
 /**
  * «Ver cómo llegaría» (HU #14619): el derecho de petición y el correo que lo acompaña, tal como saldrían con este
@@ -22,12 +21,6 @@ export function VistaPreviaDpModal({ comparendoId, tipologiaId, vista, sinPdf, o
   onCerrar: () => void;
   zClassName?: string;
 }) {
-  const pdf = useCarga(sinPdf ? null : `dp-pdf:${comparendoId}:${tipologiaId}`, async (signal) =>
-    URL.createObjectURL(await apiGetBlob(`/comparendos/${comparendoId}/dp/vista-previa.pdf`, { tipologiaId }, signal)),
-  );
-  const url = pdf.datos;
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-
   return (
     <Modal
       icono="documento"
@@ -75,25 +68,17 @@ export function VistaPreviaDpModal({ comparendoId, tipologiaId, vista, sinPdf, o
             <h4 className="text-xs font-semibold">Documento (PDF)</h4>
             {sinPdf ? (
               <InlineAlert tone="warning" compact>No se puede armar el documento mientras exista el bloqueo de arriba.</InlineAlert>
-            ) : pdf.estado === "loading" ? (
-              <p className="text-xs opacity-60">Armando el documento…</p>
-            ) : pdf.estado === "error" ? (
-              <InlineAlert tone="error" compact>{pdf.error}</InlineAlert>
             ) : (
-              url && <iframe title="Vista previa del documento" src={url} className="h-[440px] w-full rounded-xl border border-border" />
+              <VisorPdf
+                clave={`dp-pdf:${comparendoId}:${tipologiaId}`}
+                cargar={(signal) => apiGetBlob(`/comparendos/${comparendoId}/dp/vista-previa.pdf`, { tipologiaId }, signal)}
+              />
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <h4 className="text-xs font-semibold">Correo que lo acompaña</h4>
             {vista.correo ? (
-              <>
-                {vista.correo.asunto && (
-                  <p className="break-words text-xs">
-                    <span className="font-semibold">Asunto:</span> {vista.correo.asunto}
-                  </p>
-                )}
-                <iframe title="Vista previa del correo" sandbox="" srcDoc={vista.correo.html} className="h-[440px] w-full rounded-xl border border-border bg-card" />
-              </>
+              <VisorCorreo asunto={vista.correo.asunto} html={vista.correo.html} />
             ) : (
               <InlineAlert tone="warning" compact>Todavía no hay un correo publicado para los derechos de petición. Pídelo al administrador de FLIT.</InlineAlert>
             )}

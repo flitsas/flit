@@ -1,0 +1,98 @@
+// DP 2.0: el contrato con /textos-dp (services/core-comparendos/…/TextosDpEndpoints.cs). Si un campo cambia allá, cambia aquí: lo comprueba
+// ContratoPantallaDp2Tests. Fechas como aaaa-mm-dd; las enumeraciones, con su nombre de la API (etiquetas en lib/etiquetas.ts).
+import { apiFetch, apiGetBlob } from "@/lib/api";
+
+/** Los argumentos, en el orden en que salen en la carta. */
+export type Letra = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J";
+
+export interface BloqueTexto {
+  clave: string;
+  grupo: string;
+  nombre: string;
+  ayuda: string | null;
+  texto: string;
+  /** El texto vigente de FLIT, para comparar y para restaurarlo. */
+  textoFlit: string | null;
+  /** Lo que se puede insertar en ese bloque (`{{empresa.nombre}}`). */
+  variables: string[];
+}
+
+export interface ArgumentoTexto {
+  letra: Letra;
+  activo: boolean;
+  corto: string;
+  titulo: string;
+  norma: string;
+  /** Cuándo aplica: lo decide FLIT y no se edita. */
+  condicion: string;
+  fundamento: string[];
+  peticion: string;
+  pruebas: string[];
+  igualAFlit: boolean;
+}
+
+export interface VersionTextoResumen {
+  id: string;
+  numero: number;
+  estado: string;
+  esDeFlit: boolean;
+  nota: string | null;
+  creadaEn: string;
+  aprobadaEn: string | null;
+  aprobadaPor: string | null;
+  retiradaEn: string | null;
+}
+
+export interface VersionTexto {
+  version: VersionTextoResumen;
+  argumentos: ArgumentoTexto[];
+  bloques: BloqueTexto[];
+}
+
+export interface EstadoTextos {
+  /** Con lo que salen hoy las cartas. Vacío = no sale ninguna. */
+  vigente: VersionTextoResumen | null;
+  borrador: VersionTextoResumen | null;
+  /** La empresa tiene versión propia y FLIT aprobó después una más nueva que la que le sirvió de base. */
+  flitMejoro: boolean;
+  historial: VersionTextoResumen[];
+  puedeAprobar: boolean;
+}
+
+export interface PedidoBorradorTexto {
+  /** De qué versión copiar. Vacío = de la vigente. */
+  desdeId: string | null;
+}
+
+export interface DatosTexto {
+  contenido: ContenidoTexto;
+  nota: string | null;
+}
+
+export interface PedidoAprobarTexto {
+  nota: string;
+}
+/** Lo que se guarda en un borrador: los argumentos sin su condición, que no se edita, y los bloques por clave. */
+export interface ContenidoTexto {
+  argumentos: Omit<ArgumentoTexto, "condicion" | "igualAFlit">[];
+  bloques: Record<string, string>;
+}
+
+/** `empresa`: la propia. `flit`: la de FLIT, solo para el SuperAdmin. */
+export type AlcanceTexto = "empresa" | "flit";
+export type FormatoTexto = "carta" | "insistencia";
+
+const RUTA = "/textos-dp";
+const alcance = (a: AlcanceTexto) => ({ alcance: a === "flit" ? "flit" : undefined });
+
+export const textosDp = {
+  estado: (a: AlcanceTexto, signal?: AbortSignal) => apiFetch<EstadoTextos>(RUTA, { signal, query: alcance(a) }),
+  version: (id: string, signal?: AbortSignal) => apiFetch<VersionTexto>(`${RUTA}/versiones/${id}`, { signal }),
+  crearBorrador: (a: AlcanceTexto, desdeId: string | null) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "POST", query: alcance(a), body: { desdeId } satisfies PedidoBorradorTexto }),
+  guardarBorrador: (a: AlcanceTexto, datos: DatosTexto) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "PUT", query: alcance(a), body: datos }),
+  descartarBorrador: (a: AlcanceTexto) => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE", query: alcance(a) }),
+  aprobar: (a: AlcanceTexto, nota: string) => apiFetch<EstadoTextos>(`${RUTA}/borrador/aprobar`, { method: "POST", query: alcance(a), body: { nota } satisfies PedidoAprobarTexto }),
+  usarFlit: () => apiFetch<EstadoTextos>(`${RUTA}/usar-flit`, { method: "POST" }),
+  vistaPrevia: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiGetBlob(`${RUTA}/versiones/${id}/vista-previa.pdf`, { formato }, signal),
+  vistaPreviaCorreo: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiFetch<{ asunto: string; html: string }>(`${RUTA}/versiones/${id}/vista-previa-correo`, { signal, query: { formato } }),
+};
