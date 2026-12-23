@@ -190,6 +190,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
             Modulos.Modulos.SimulacionHabilitada(app.Configuration, app.Environment)).ConfigureAwait(false);
         await Modulos.Comparendos.CorreccionFechaVacia.AplicarAsync(db, scope.ServiceProvider.GetRequiredService<Modulos.Calendario.CalendarioService>(),
             scope.ServiceProvider.GetRequiredService<Modulos.Comparendos.Timeline>(), scope.ServiceProvider.GetRequiredService<Reloj>(), CancellationToken.None).ConfigureAwait(false);
+        await Modulos.DerechosPeticion.Cartas.DatosAnteriores.CompletarAsync(db, app.Logger, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Tokens de servicio de svc-comparendos (mismo registro que hace el SDK para sus clientes gRPC).</summary>
