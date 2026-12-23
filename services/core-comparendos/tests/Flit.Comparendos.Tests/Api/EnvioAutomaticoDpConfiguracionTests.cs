@@ -108,4 +108,5 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
         (await operador.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 50 }, TestContext.Current.CancellationToken))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await ConfiguracionAsync(empresa)).GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
-    }}
+    }
+}

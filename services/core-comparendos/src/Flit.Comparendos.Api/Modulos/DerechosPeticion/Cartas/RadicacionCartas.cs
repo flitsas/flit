@@ -150,7 +150,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             auditoria.Registrar(tenantId, "carta_dp", cartaId, "DESCARTAR",
                 new CambioCampo("estado", x.Carta.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", x.Carta.MotivoFallo, motivo),
                 new CambioCampo("comparendos", string.Join(", ", x.Renglones.Select(r => r.Comparendo.Numero)), null));
-            estados.Descartada(x, motivo, actor);
+            await estados.DescartadaAsync(x, motivo, actor, ct).ConfigureAwait(false);
         }, actor, ct);
     }
 

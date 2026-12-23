@@ -169,7 +169,15 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Nunca le llegó al organismo. Los plazos no se tocan: todavía no los había movido.</summary>
-    internal static void Descartada(InsistenciaAbierta x, string motivo) => (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+    internal void Descartada(InsistenciaAbierta x, string motivo, Actor actor)
+    {
+        (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+        Contar(x, TipoEventoTimeline.DpInsistenciaFallida, $"Se descartó la insistencia {x.Insistencia.Radicado} del derecho de petición {x.Carta.Radicado}, que no llegó al organismo: {motivo}.",
+            actor, new { x.Insistencia.Radicado, motivo });
+    }
+
+    /// <inheritdoc cref="LecturaCartas.ContestadaDespues"/>
+    internal bool ContestadaDespues(InsistenciaAbierta x) => x.Renglones.Exists(r => lectura.ContestadaDespues(x.Insistencia, r.Dp));
 
     /// <summary>
     /// Terminó uno de sus correos. Como en la carta, deciden solo los buzones del organismo y solo los del último intento. Va dentro de la

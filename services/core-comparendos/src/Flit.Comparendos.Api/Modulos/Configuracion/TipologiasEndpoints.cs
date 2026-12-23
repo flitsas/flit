@@ -159,4 +159,5 @@ public static class TipologiasEndpoints
         auditoria.Registrar(empresa, "tipologia_empresa", $"{t.Codigo}", pedido.Habilitada ? "ACTIVAR" : "DESACTIVAR", new CambioCampo("habilitada", antes, pedido.Habilitada));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { habilitada = pedido.Habilitada });
-    }}
+    }
+}

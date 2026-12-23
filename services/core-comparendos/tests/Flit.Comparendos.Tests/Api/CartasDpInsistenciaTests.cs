@@ -451,6 +451,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         Api.AlArmar[otro] = () => ResponderAsync(suEmpresa, todos, [(suyos[0], Favorable)]);
         await ProcesarAsync();
         (await InsistenciaAsync(todos)).Estado.Should().Be(EstadoCartaDp.Descartada);
+        (await EventosAsync(suyos, TipoEventoTimeline.DpInsistenciaFallida)).Should().ContainSingle().Which.Should().Contain("Se descartó la insistencia").And.Contain("dejaron de esperar");
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {otro}");
     }
 
@@ -768,7 +769,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     public async Task Descartar_DejaArmarOtra_YSuCorreoYaNoSale()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (id, cliente, _, empresa, i) = await FallidaInsistenciaAsync("DESCARTA", 2);
+        var (id, cliente, ids, empresa, i) = await FallidaInsistenciaAsync("DESCARTA", 2);
         (await CodigoAsync(await DescartarAsync(cliente, id, i.Id, "  "))).Should().Be("MOTIVO_REQUERIDO");
 
         var r = await DescartarAsync(cliente, id, i.Id, " La dirección estaba mal ");
@@ -780,6 +781,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Descartada, MotivoFallo = "La dirección estaba mal" });
         (await LeerAsync(id)).Dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt == Vence);
         (await Api.EnDbAsync(db => db.AuditoriasConfiguracion.SingleAsync(a => a.Entidad == "carta_dp_insistencia" && a.EntidadId == i.Id.ToString(), Ct))).Accion.Should().Be("DESCARTAR");
+        (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaFallida)).Where(e => e.Contains("Se descartó")).Should().HaveCount(2).And.OnlyContain(e => e.Contains(i.Radicado) && e.EndsWith("La dirección estaba mal."));
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id).Select(m => m.Id).SingleAsync(Ct));
         (await CodigoAsync(await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct))).Should().Be("INSISTENCIA_DESCARTADA");
 
@@ -940,6 +942,85 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         await ResponderAsync(empresa, id, [(ids[1], SinFondo)]);
         (await PuedeAsync()).Should().BeFalse();
         (await CodigoAsync(await AnularAsync(cliente, id, i.Id))).Should().Be("INSISTENCIA_CON_RESPUESTA");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueUnComparendoDejeDeAparecer_NoImpideAnularLaRadicacion_SalvoQueAntesHayanContestado(bool contestaron)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync("DESAPARECE", 2);
+        await ResponderAsync(empresa, id, [(ids[0], SinFondo)]);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        (await RadicarAsync(cliente, id, i.Id, "2026-11-04")).EnsureSuccessStatusCode();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
+        if (contestaron)
+            await ResponderAsync(empresa, id, [(ids[0], SinFondo)], "OT-2");
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
+        await using (var scope = Api.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+            RespuestaAutomaticaDp.MarcarPorConfirmar(await db.Comparendos.SingleAsync(c => c.Id == ids[0], Ct), await db.DerechosPeticion.SingleAsync(d => d.ComparendoId == ids[0], Ct),
+                Vencida, Api.Reloj.Ahora, scope.ServiceProvider.GetRequiredService<Timeline>());
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(!contestaron);
+        var r = await AnularAsync(cliente, id, i.Id);
+
+        if (contestaron)
+        {
+            (await CodigoAsync(r)).Should().Be("INSISTENCIA_CON_RESPUESTA");
+            return;
+        }
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.PorRadicar);
+        (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[0]).Should().BeEquivalentTo(new { Estado = EstadoDp.Respondido, RespuestaSentido = SentidoRespuestaOt.FavorablePorConfirmar, FechaLimiteRespuestaOt = Vence });
+    }
+
+    [Theory]
+    [InlineData(true)] // radicada a mano, y se anula esa radicación
+    [InlineData(false)] // por correo, y rebota
+    public async Task UnaCartaQueTuvoUnaInsistenciaDescartada_TambienSePuedeDescartar(bool aMano)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync($"SOLTAR{aMano}", 2);
+        if (aMano)
+            await CanalAsync(CanalRadicacionDp.Portal);
+        var (id, _) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+        if (aMano)
+        {
+            using var form = Radicacion("2026-10-09");
+            (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/radicar", form, Ct)).EnsureSuccessStatusCode();
+        }
+
+        Api.Reloj.Hoy(Vencida);
+        Api.Fallan[Buzon] = "ERROR";
+        await InsistidaAsync(cliente, id);
+        Api.Fallan.Clear();
+        var i = await InsistenciaAsync(id);
+        (await DescartarAsync(cliente, id, i.Id)).EnsureSuccessStatusCode();
+        if (aMano)
+            (await cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{id}/radicacion/anular", new { motivo = "Era de otra carta" }, Ct)).EnsureSuccessStatusCode();
+        else
+            (await RebotarAsync(empresa, id, null)).Should().BeTrue();
+
+        var r = await cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{id}/descartar", new { motivo = "Nunca llegó" }, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Estado.Should().Be(EstadoCartaDp.Descartada);
+        dps.Should().BeEmpty();
+        (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { i.Radicado, Total = 2, i.DocumentoArchivoId, Estado = EstadoCartaDp.Descartada, MotivoFallo = "Ya no va" });
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("total").GetInt32().Should().Be(2);
+        (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaFallida)).Should().Contain(e => e.Contains($"Se descartó la insistencia {i.Radicado}"), "la historia del comparendo se queda");
+        (await CrearAsync(cliente, ids)).Id.Should().NotBe(id, "sus comparendos pueden ir en otra carta");
     }
 
     [Fact]

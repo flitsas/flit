@@ -214,9 +214,12 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     }
 
     /// <summary>Nunca llegó al organismo: sus comparendos pueden ir en otra carta.</summary>
-    internal void Descartada(CartaAbierta x, string motivo, Actor actor)
+    internal async Task DescartadaAsync(CartaAbierta x, string motivo, Actor actor, CancellationToken ct)
     {
         (x.Carta.Estado, x.Carta.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+        // Pudo tener insistencias, ya descartadas. Conservan su total, su PDF y su motivo, pero sus renglones señalan lo que aquí se borra.
+        var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
+        db.CartaDpInsistenciaItems.RemoveRange(await db.CartaDpInsistenciaItems.Where(i => suyos.Contains(i.DerechoPeticionId)).ToListAsync(ct).ConfigureAwait(false));
         foreach (var (dp, c) in x.Renglones)
         {
             timeline.Agregar(c, TipoEventoTimeline.DpDescartado, $"Se descartó la carta {x.Carta.Radicado}, que no llegó al organismo: {motivo}. El comparendo puede ir en otra carta.",
