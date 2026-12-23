@@ -292,6 +292,7 @@ public sealed class IniciarBiometriaHandler(
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, tipoDoc, documento))
+            && !BiometricRules.EsAprobadaDeOtraPersona(v, tipoDoc, documento)
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso or BiometricEstados.Aprobado
             // HU #13824 — una aprobada que un Super Admin venció a mano ya no bloquea: es justo lo que se revalida.
             && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now)));
@@ -715,6 +716,14 @@ public sealed class ListBiometriaHandler(
                     : dto)
             .ToList();
 
+        // Bug #15224 (A-02) — la aprobación de quien ya no ocupa el rol sigue intacta en BD (la conservan sus otros trámites),
+        // pero en ESTE trámite se muestra como expirada: no representa a la persona actual.
+        dtos = dtos
+            .Select(dto => EsAprobadaDeQuienYaNoOcupaElRol(dto, instance)
+                ? dto with { Status = BiometricEstados.Expirado }
+                : dto)
+            .ToList();
+
         // Bug #11615 — la entrada aprobada y vigente de cada clave prevalece sobre sus intentos
         // rechazados / expirados / en vuelo, que pasan a `supersededValidations`.
         var (validations, superseded) = BiometricListPrevalence.Apply(
@@ -727,6 +736,21 @@ public sealed class ListBiometriaHandler(
             superseded.Count > 0 ? superseded : null,
             motivosNoEnvio.Count > 0 ? motivosNoEnvio : null,
             firmaBaulActores.Count > 0 ? firmaBaulActores : null), null);
+    }
+
+    private static bool EsAprobadaDeQuienYaNoOcupaElRol(BiometricValidationDto dto, ProcedureInstance instance)
+    {
+        if (dto.Status != BiometricEstados.Aprobado || dto.PartyRole is null
+            || TramiteEstado.CongelaValidacionIdentidad(instance.Status) || instance.Status == TramiteEstado.Aprobado)
+            return false;
+
+        var sujetos = instance.Actors
+            .Where(a => string.Equals(a.ActorType, dto.PartyRole, StringComparison.OrdinalIgnoreCase))
+            .Select(IdentitySubjectResolver.For)
+            .Where(s => !string.IsNullOrWhiteSpace(s.NumeroDocumento))
+            .ToList();
+        return sujetos.Count > 0 && !sujetos.Exists(s =>
+            string.Equals(s.NumeroDocumento!.Trim(), dto.DocumentNumber?.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>¿La clave (rol, o "rol#ordinal") pertenece al rol dado?</summary>
@@ -835,7 +859,8 @@ public sealed class GetBiometriaByTokenHandler(IProcedureInstanceRepository repo
 public sealed class CompletarBiometriaHandler(
     IProcedureInstanceRepository repo,
     IAttachmentStorage storage,
-    IBiometricScorer scorer)
+    IBiometricScorer scorer,
+    BiometricsProviderOptions? proveedor = null)
 {
     public async Task<(CompletarBiometriaResult? Result, string? Error)> HandleAsync(
         string token,
@@ -858,6 +883,10 @@ public sealed class CompletarBiometriaHandler(
         // (3 fotos + scorer mock) NO puede completar ni aprobar una validación manual; la captura manual y su
         // revisión humana son otro flujo (Feature B/C).
         if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal))
+            return (null, "estado_invalido");
+
+        // Bug #15224 — con un proveedor real, el scorer de pruebas no puede aprobar un enlace antiguo.
+        if (proveedor is not null && !string.Equals(proveedor.Provider, BiometricProviders.Mock, StringComparison.OrdinalIgnoreCase))
             return (null, "estado_invalido");
 
         var now = DateTimeOffset.UtcNow;
@@ -947,9 +976,13 @@ public sealed class CompletarBiometriaHandler(
 public sealed class SimularBiometriaHandler(
     IProcedureInstanceRepository repo,
     IdentityValidationResultApplier? bitacora = null,
-    IIdentityRoundsPolicy? rondas = null)
+    IIdentityRoundsPolicy? rondas = null,
+    BiometricsProviderOptions? proveedor = null)
 {
     private const int MockScore = 95;
+
+    /// <summary>Bug #15224 — con un proveedor real no se puede aprobar por simulación.</summary>
+    public const string ProveedorNoPermiteSimular = "proveedor_no_permite_simular";
 
     public async Task<(BiometricValidationDto? Result, string? Error)> HandleAsync(
         Guid id,
@@ -963,6 +996,10 @@ public sealed class SimularBiometriaHandler(
             : parte.Trim().ToLowerInvariant();
         if (normalized is not (BiometricRules.ParteComprador or BiometricRules.ParteVendedor))
             return (null, "parte_invalida");
+
+        // Bug #15224 (K-10) — aprobar sin verificar solo existe para el proveedor de pruebas; con uno real se rechaza en servidor.
+        if (proveedor is not null && !string.Equals(proveedor.Provider, BiometricProviders.Mock, StringComparison.OrdinalIgnoreCase))
+            return (null, ProveedorNoPermiteSimular);
 
         var instance = await repo.GetByIdWithBiometricsAndActorsAsync(id, tenantId, ct);
         if (instance is null)
@@ -995,7 +1032,8 @@ public sealed class SimularBiometriaHandler(
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, normalized, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1
-                || BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, subject.NumeroDocumento)));
+                || BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, subject.NumeroDocumento))
+            && !BiometricRules.EsAprobadaDeOtraPersona(v, subject.TipoDocumento, subject.NumeroDocumento));
         if (existing is { Status: BiometricEstados.Aprobado })
             return (IniciarBiometriaHandler.ToDto(existing, now, actor.Ordinal), null);
 

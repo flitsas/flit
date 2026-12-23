@@ -34,7 +34,16 @@ const BASE = '/assets/loading';
  * favor. Si alguno de los SVG no carga, cae a una órbita dibujada con bordes y el icono de
  * vehículo — la espera se sigue comunicando aunque falten los recursos estáticos.
  */
-export function CarLoader({ mode = 'runt', label }: { mode?: CarLoaderMode; label?: string }) {
+export function CarLoader({
+  mode = 'runt',
+  label,
+  grande = false,
+}: {
+  mode?: CarLoaderMode;
+  label?: string;
+  /** Escena más grande, para cuando la espera ocupa sola un panel o una ventana. */
+  grande?: boolean;
+}) {
   const [sinRecursos, setSinRecursos] = useState(false);
   const mensaje = label ?? MENSAJES[mode];
 
@@ -54,7 +63,7 @@ export function CarLoader({ mode = 'runt', label }: { mode?: CarLoaderMode; labe
           siguen siendo `<image>` externas (no `<path>` inline) para no duplicar el dibujo del
           carro, y conservan `onError` — la espera se sigue comunicando aunque falten los recursos
           estáticos. */}
-      <div className="relative flex h-32 w-32 items-center justify-center">
+      <div className={`relative flex items-center justify-center ${grande ? 'h-52 w-52' : 'h-32 w-32'}`}>
         {sinRecursos ? (
           <div className="flit-loader">
             <div className="flit-vehicle">

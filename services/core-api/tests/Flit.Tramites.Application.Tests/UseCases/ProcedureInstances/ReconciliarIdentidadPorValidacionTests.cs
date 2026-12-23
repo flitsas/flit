@@ -73,6 +73,44 @@ public sealed class ReconciliarIdentidadPorValidacionTests
         _kyverum.GetStatusAsync("kyv-1", partyRole, Arg.Any<CancellationToken>())
             .Returns(new KyverumVerifyStatus(status, 90, "{\"status\":\"" + status + "\"}", FirmaSerie: firmaSerie));
 
+    // ── Bug #15224 ───────────────────────────────────────────────────────────
+
+    private sealed class BloqueoDirecto : IBiometricRowLock
+    {
+        public Task<T> RunLockedAsync<T>(Guid validationId, Func<CancellationToken, Task<T>> action, CancellationToken ct = default) =>
+            action(ct);
+    }
+
+    [Fact]
+    public async Task Bug15224_SiActivanElManualMientrasSeConsulta_NoPisaLaFila()
+    {
+        var antes = Seed(procedureInstanceId: null, partyRole: null);
+        var manual = new ProcedureInstanceBiometricValidation
+        {
+            Id = _validation,
+            TenantId = _tenant,
+            Status = BiometricEstados.ManualActivo,
+            Provider = BiometricProviders.Manual,
+            Name = "X",
+            DocumentType = "CC",
+            DocumentNumber = "1",
+            Email = "x@y.com",
+            TokenHash = "h",
+        };
+        // La primera lectura es la fila de Kyverum; la segunda, ya bajo el bloqueo, la que dejó la activación manual.
+        _repo.GetBiometricByIdAsync(_validation, Arg.Any<CancellationToken>()).Returns(antes, manual);
+        KyverumResponde("rechazado", partyRole: null);
+        var handler = new ReconciliarIdentidadHandler(
+            _repo, _kyverum, new IdentityValidationResultApplier(_events, _repo), _audit, new BloqueoDirecto());
+
+        var (result, error) = await handler.HandleByValidationAsync(_tenant, _validation, Ct);
+
+        error.Should().BeNull();
+        result.Should().Be(new ReconciliarIdentidadResult(BiometricEstados.ManualActivo, false));
+        manual.Status.Should().Be(BiometricEstados.ManualActivo);
+        await _repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     // ── L1 ─────────────────────────────────────────────────────────────────────────────────────────────
 
     [Fact]

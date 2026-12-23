@@ -90,6 +90,7 @@ internal sealed class IdentityValidationOutboxRepository(FlitDbContext db) : IId
         if (outboxRow is not null)
         {
             outboxRow.Attempts = 0;
+            outboxRow.NextAttemptAt = null;
             await db.SaveChangesAsync(ct);
             return true;
         }
@@ -120,7 +121,9 @@ internal sealed class IdentityValidationOutboxRepository(FlitDbContext db) : IId
             .Where(o => o.TenantId == tenantId
                 && o.PublishedAt == null
                 && o.Attempts >= IdentityValidationOutbox.MaxDeliveryAttempts)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Attempts, 0), ct);
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Attempts, 0)
+                .SetProperty(o => o.NextAttemptAt, (DateTimeOffset?)null), ct);
 
         var envioRequeued = await db.ProcedureInstanceBiometricValidations
             .Where(v => v.TenantId == tenantId && v.Status == BiometricEstados.ErrorEnvio

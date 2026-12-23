@@ -27,7 +27,12 @@ public sealed record TrackingPdfContent(
     TrackingPdfHeader Header,
     IReadOnlyList<TrackingPdfRow> Rows,
     // Base del nombre del archivo cuando no hay radicado (validación de identidad sin trámite); null = el radicado.
-    string? NombreArchivoBase = null);
+    string? NombreArchivoBase = null,
+    // Bug #15224 — vista de soporte (solo Super Admin): aviso de diagnóstico y textos propios que no pasan por el saneo.
+    TrackingPdfAviso? Aviso = null,
+    bool TextoSinSaneo = false);
+
+public sealed record TrackingPdfAviso(string Titulo, string Explicacion, string Responsable);
 
 /// <summary>Textos exactos del contrato (ProblemDetails.detail).</summary>
 public static class TrackingPdfMensajes

@@ -40,10 +40,14 @@ internal sealed class KyverumCertificateClient(
 
             if (!response.IsSuccessStatusCode)
             {
-                var transient = (int)response.StatusCode >= 500;
+                // Contrato Verify §10: 409 en el certificado = aún se está preparando (o quedan verificaciones): se reintenta.
+                var enPreparacion = response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests;
+                var transient = enPreparacion || (int)response.StatusCode >= 500;
                 KyverumCertificateLog.DownloadError(logger, (int)response.StatusCode);
                 throw new KyverumCertificateException(
-                    transient
+                    enPreparacion
+                        ? $"El certificado de Kyverum aún no está listo ({(int)response.StatusCode}); se reintenta."
+                        : transient
                         ? $"Kyverum no disponible al descargar el certificado ({(int)response.StatusCode})."
                         : $"Kyverum rechazó la descarga del certificado ({(int)response.StatusCode}).",
                     transient);

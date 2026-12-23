@@ -1143,7 +1143,7 @@ describe('Validaciones — eventos atascados (dead-letter, HU #10349 / #11268)',
       // Usuario de compañía: la compañía no viaja (el backend impone la suya), igual que antes.
       expect(mocks.requeueStuckIdentityValidation).toHaveBeenCalledWith('evt-1', undefined),
     );
-    expect(await screen.findByText(/no hay validaciones de identidad atascadas/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /sin procesar/i })).not.toBeInTheDocument());
   });
 
   it('no muestra el banner cuando no hay atascados', async () => {
@@ -1190,7 +1190,7 @@ describe('Validaciones — eventos atascados (dead-letter, HU #10349 / #11268)',
     await user.click(btn);
 
     await waitFor(() => expect(mocks.requeueAllStuckIdentityValidations).toHaveBeenCalled());
-    expect(await screen.findByText(/no hay validaciones de identidad atascadas/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /sin procesar/i })).not.toBeInTheDocument());
   });
 
   // HU #11268 — acordeón por persona
@@ -1750,7 +1750,7 @@ describe('Validaciones — proceso de identidad (HU #11007/#11008)', () => {
     await user.click(screen.getByRole('menuitem', { name: /ver proceso/i }));
 
     expect(await screen.findByRole('dialog', { name: /historial y tracking de identidad/i })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /sesión más reciente/i })).toBeInTheDocument();
+    expect(await screen.findByText('Tracking de la validación')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /actualizar estado/i })).toBeInTheDocument();
     await waitFor(() =>
       expect(mocks.listPersonBiometricValidations).toHaveBeenCalledWith(

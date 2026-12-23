@@ -12,8 +12,17 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// </summary>
 public sealed class GetIdentityAuditByValidationHandler(IProcedureInstanceRepository repo)
 {
-    public async Task<(IdentityAuditResponse? Result, string? Error)> HandleAsync(
-        Guid tenantId, Guid validationId, CancellationToken ct = default)
+    public Task<(IdentityAuditResponse? Result, string? Error)> HandleAsync(
+        Guid tenantId, Guid validationId, CancellationToken ct = default) =>
+        LeerAsync(tenantId, validationId, conSoporte: false, ct);
+
+    /// <summary>Bug #15224 — además de la bitácora, la vista de soporte. El llamador DEBE haber verificado que es Super Admin.</summary>
+    public Task<(IdentityAuditResponse? Result, string? Error)> HandleConSoporteAsync(
+        Guid tenantId, Guid validationId, CancellationToken ct = default) =>
+        LeerAsync(tenantId, validationId, conSoporte: true, ct);
+
+    private async Task<(IdentityAuditResponse? Result, string? Error)> LeerAsync(
+        Guid tenantId, Guid validationId, bool conSoporte, CancellationToken ct)
     {
         var v = await repo.GetBiometricByIdAsync(validationId, ct);
         if (v is null || v.TenantId != tenantId)
@@ -24,6 +33,7 @@ public sealed class GetIdentityAuditByValidationHandler(IProcedureInstanceReposi
 
         // Sin instanceId no aplica el concepto de "referenciada desde OTRO trámite" (eso solo tiene
         // sentido cuando se consulta relativo a una instancia concreta): siempre false aquí.
-        return (new IdentityAuditResponse(validationId, dtos), null);
+        var soporte = conSoporte ? IdentitySoporteMapper.Crear(v, events) : null;
+        return (new IdentityAuditResponse(validationId, dtos, Soporte: soporte), null);
     }
 }

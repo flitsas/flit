@@ -38,3 +38,24 @@ Con solo tapar el hueco, la persona que sí aprobó en Kyverum tendría que repe
 - **Positivas:** no vuelven a salir documentos sin firma por esta carrera; la persona no repite la validación; el Super Admin repara casos viejos sin scripts en PDN.
 - **Negativas / riesgos:** una columna nueva en `procedure_instance_biometric_validations`; una consulta extra a Kyverum por cada aviso tardío; la regla de la HU #13286 cambia y el manual del Super Admin debe explicarla.
 - **Operación:** la consulta de la bitácora (`manual_activado` seguido de `webhook_applied`) localiza en PDN las filas afectadas antes de este cambio; se reparan con el botón.
+
+---
+
+## Cambio propuesto el 2026-12-22 (Bug #15224) — reemplaza las decisiones 2 y 4
+
+Regla del Líder Técnico: **no pueden existir dos validaciones vivas**. Sigue en estado Propuesto.
+
+- Al activar el manual, FLIT cancela primero la validación en Kyverum (`POST /v1/validations/{id}/cancel`). Si Kyverum ya aprobó, aplica la aprobación y no
+  activa; si no lo confirma, no activa (se pierde la contingencia mientras Kyverum no responda).
+- Los avisos sobre una fila manual se ignoran. «Actualizar desde Kyverum» queda solo para activaciones anteriores y filas mezcladas.
+- El aviso y la activación se serializan con el bloqueo de la fila.
+- **Cancelación por API (contrato de Kyverum del 2026-12-22):** reemplaza la reemisión sin correo, que no cortaba una captura
+  ya abierta. Un 409 se aclara consultando: aprobada → se aplica; cerrada → nada que cancelar; fotos en análisis → no se activa.
+  Una validación cancelada o reemplazada no admite reenvío: FLIT crea una nueva. No se usa `cancel-open` (cancelaría las de otros
+  trámites de la misma persona).
+- **Un solo enlace por persona:** con un flujo manual abierto (en captura, por revisar o rechazado con motivo) no se activa otro ni se inicia o reenvía una verificación de Kyverum para la misma persona en la compañía. El mandatario se cuenta aparte.
+- **Reintentos tras la aprobación:** solo las fallas pasajeras (certificado aún no disponible, almacenamiento o mandato no disponible, excepciones). Lo que requiere una acción de una persona no se reintenta.
+- **Despliegue:** `core-consultas` sale antes o a la vez que `core-api` (RPC `AnularEnlace`).
+- **Comprobado el 2026-12-23:** «Cancelar validación» en el panel de Verify sí cierra el enlace (ya no deja entrar a los pasos) y
+  Verify avisa con `validation.expired`. FLIT lo registra como enlace vencido o cancelado, sin contar intento. No se probó con las
+  fotos ya a punto de enviarse.

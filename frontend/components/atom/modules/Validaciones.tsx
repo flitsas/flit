@@ -15,6 +15,8 @@ import { ActionsMenu, type ActionsMenuItem } from '@/components/atom/ActionsMenu
 import { ModuleTitle } from './ModuleTitle';
 import { SectionTabs } from '@/components/atom/SectionTabs';
 import { ValidacionesManuales } from './ValidacionesManuales';
+import { NovedadesValidaciones } from './NovedadesValidaciones';
+import { CampanaIncidencias } from './CampanaIncidencias';
 import { getManualReviewClient } from '@/lib/api/manual-review-client';
 import { COPY } from '@/lib/copy/copy-catalog';
 
@@ -34,7 +36,7 @@ import {
 import { FiltrosChipsTira, rangoDePeriodo } from '@/components/operacion/TramitesFiltrosBar';
 import { controlCls } from '@/components/operacion/tramites-control-styles';
 import { Pagination } from '@/components/atom/Pagination';
-import { CarLoaderModal } from '@/components/atom/CarLoader';
+import { CarLoader, CarLoaderModal } from '@/components/atom/CarLoader';
 import {
   TABLA_HEADER_BG,
   TABLA_HEADER_CELL_CLS,
@@ -113,9 +115,10 @@ import {
   DIALOGO_FRANJA_CIRCULO,
   DIALOGO_PANEL,
 } from '@/components/operacion/dialogo-propio';
-import { MODAL_CABECERA_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
+import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
 import { IconoAviso } from "@flit/ui/IconoAviso";
 import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+import { useTrampaFoco } from "@flit/ui/useTrampaFoco";
 
 const ICONO_VENCIDO = iconoComo("vencido");
 const ICONO_RUTA = iconoComo("ruta");
@@ -198,7 +201,8 @@ function vigenciaBadge(dias: number | null): { label: string; color: string; bg:
   if (dias <= 0) return { label: 'Vencida', color: 'var(--badge-danger-fg)', bg: 'var(--badge-danger-bg)', tono: 'danger' };
   if (dias <= 7) {
     return {
-      label: `Por vencer (≤${dias} día${dias === 1 ? '' : 's'})`,
+      // Sin los días: no caben en la columna y se montan sobre la siguiente (se ven en el detalle).
+      label: 'Por vencer',
       color: 'var(--badge-warning-fg)',
       bg: 'var(--badge-warning-bg)',
       tono: 'warning',
@@ -279,6 +283,7 @@ interface PrefillNueva {
   documentType?: string;
   documentNumber?: string;
   name?: string;
+  email?: string;
 }
 
 /** Resultado de un reenvío (manual, automático al editar el correo, o por documento ya existente). */
@@ -981,8 +986,14 @@ function ValidacionesLista({
       documentType: row.documentType,
       documentNumber: row.documentNumber,
       name: row.name,
+      // Bug #15224 — el correo que ya tiene la persona; se puede cambiar antes de crear.
+      email: row.email ?? undefined,
     });
   };
+
+  // Bug #15224 — tras un reenvío, el detalle abierto se recarga solo (antes había que pulsar «Actualizar estado»).
+  const [recargaDetalle, setRecargaDetalle] = useState(0);
+  const recargarDetalle = () => setRecargaDetalle((n) => n + 1);
 
   const handleEditSaved = (row: TenantBiometricValidation, result: EditarPrevalidacionResult) => {
     setEditingRow(null);
@@ -998,6 +1009,7 @@ function ValidacionesLista({
       setLiveMessage('Datos de la validación actualizados. No hubo cambio de correo, no se reenvió.');
     }
     void load(appliedRef.current);
+    recargarDetalle();
   };
 
   /** Compañía con la que sale una acción directa sobre la fila (solo el admin FLIT la envía). */
@@ -1051,6 +1063,7 @@ function ValidacionesLista({
       else await confirmarReenvio(row);
       setConfirmAction(null);
       void load(appliedRef.current);
+      recargarDetalle();
     } catch (err) {
       if (err instanceof TramitesApiError) {
         // 409 del trámite: el gate real es de negocio (radicado ⇒ congelado), no un fallo técnico.
@@ -1076,6 +1089,7 @@ function ValidacionesLista({
   const handleAdminReenviarSuccess = (message: string) => {
     showToast(message, 'success');
     void load(appliedRef.current);
+    recargarDetalle();
   };
   const handleAdminReenviarError = (message: string) => {
     showToast(message, 'error');
@@ -1110,6 +1124,12 @@ function ValidacionesLista({
   });
   const reenviarDesdeDetalle = (v: BiometricValidation) => {
     const row = filaDesdeDetalle(v);
+    if (v.status === 'aprobado' && v.vencidaPorAdminAt && !row.instanceId) {
+      setPersonDetail(null);
+      closeTenantScope();
+      handleNewFor(row);
+      return;
+    }
     const modo = modoReenvio(
       { status: row.status, expired: row.expired, esTramite: row.instanceId !== null },
       puedeReenviarValidacionAdmin,
@@ -1181,22 +1201,13 @@ function ValidacionesLista({
         right={
           <div className="flex items-center gap-2">
             {hasLoadedOnce ? <LiveIndicator at={lastUpdatedAt} /> : null}
-            <button
-              type="button"
+            <CampanaIncidencias
+              tenantId={listTenantRef.current}
+              atascadas={stuck?.total ?? 0}
+              cargando={stuckLoading}
+              actualizado={lastUpdatedAt}
               onClick={() => setIncidenciasOpen(true)}
-              aria-label="Ver alertas de validación"
-              aria-busy={stuckLoading}
-              className="relative grid h-7 w-7 place-items-center rounded-lg border border-border bg-card transition hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
-            >
-              <Icono nombre="campana" className="h-3.5 w-3.5" />
-              {!stuckLoading && stuck && stuck.total > 0 ? (
-                <span
-                  className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white bg-flit-alert"
-                >
-                  {stuck.total > 99 ? '99+' : stuck.total}
-                </span>
-              ) : null}
-            </button>
+            />
           </div>
         }
       />
@@ -1311,6 +1322,24 @@ function ValidacionesLista({
           companyName={(e) => companyLabel(e.tenantId, e.tenantName).nombre}
           onRetryLoad={() => void refreshStuck()}
           onClose={() => setIncidenciasOpen(false)}
+          novedades={(atascadas) => (
+            <NovedadesValidaciones
+              atascadas={atascadas}
+              tenantId={listTenantRef.current}
+              companyName={viendoTodas ? (p) => companyLabel(p.tenantId, p.tenantName).nombre : undefined}
+              onVer={(p) => {
+                setIncidenciasOpen(false);
+                openForTenant(p.tenantId);
+                setPersonDetail({
+                  documentType: p.documentType,
+                  documentNumber: p.documentNumber,
+                  tenantId: p.tenantId,
+                  soloConsulta: esSoloConsulta(p.tenantId),
+                  mandatario: Boolean(p.esMandatario),
+                });
+              }}
+            />
+          )}
         />
       ) : null}
 
@@ -1449,6 +1478,7 @@ function ValidacionesLista({
               : undefined
           }
           tenantId={personDetail.tenantId}
+          recargaTick={recargaDetalle}
           onClose={() => {
             setPersonDetail(null);
             closeTenantScope();
@@ -1764,6 +1794,7 @@ export function groupStuckByPerson(events: StuckIdentityValidation[]): StuckPers
  * de la pantalla.
  */
 function StuckIncidenciasDialog({
+  novedades,
   stuck,
   stuckLoading,
   stuckError,
@@ -1777,6 +1808,8 @@ function StuckIncidenciasDialog({
   onRetryLoad,
   onClose,
 }: {
+  /** Bug #15224 — personas cuya validación necesita una acción. */
+  novedades: (atascadas: { total: number; pendiente: boolean; content: ReactNode }) => ReactNode;
   stuck: StuckIdentityValidationsResponse | null;
   stuckLoading: boolean;
   stuckError: string | null;
@@ -1794,17 +1827,22 @@ function StuckIncidenciasDialog({
 }) {
   const total = stuck?.total ?? 0;
   useBloqueoScroll(true);
+  // Escape cierra y el foco no se sale del diálogo (regla de modales).
+  const panelRef = useRef<HTMLDivElement>(null);
+  useTrampaFoco({ activa: true, contenedor: panelRef, onEscape: onClose, focoInicial: () => panelRef.current });
   return (
     <div
-      className={`fixed inset-0 z-50 grid place-items-center p-6 ${MODAL_VELO_CLS}`}
+      className={`fixed inset-0 z-50 grid place-items-center p-2 sm:p-6 ${MODAL_VELO_CLS}`}
       role="presentation"
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="incidencias-title"
-        className={`${DIALOGO_PANEL} flex max-h-[88dvh] w-full max-w-5xl flex-col`}
+        className={`${DIALOGO_PANEL} flex h-[88dvh] w-full max-w-3xl flex-col outline-none sm:h-[40rem] sm:max-h-[88dvh]`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* La X sigue primera en el orden de foco; se pinta sobre la franja, arriba a la derecha. */}
@@ -1812,7 +1850,7 @@ function StuckIncidenciasDialog({
           type="button"
           onClick={onClose}
           aria-label="Cerrar"
-          className="absolute right-4 top-3 z-[2] grid h-10 w-10 place-items-center rounded-full bg-[color-mix(in_srgb,var(--di-on-accent)_18%,transparent)] text-[color:var(--di-on-accent)] transition hover:bg-[color-mix(in_srgb,var(--di-on-accent)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--di-on-accent)] sm:right-5 sm:top-4"
+          className={`${MODAL_CERRAR_CLS} z-[2]`}
         >
           <Icono nombre="cerrar" className="h-5 w-5" />
         </button>
@@ -1823,7 +1861,9 @@ function StuckIncidenciasDialog({
             Gestión de incidencias en validaciones
           </h2>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        {novedades({ total, pendiente: stuckLoading || Boolean(stuckError), content: (
+          <>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-[13px] leading-snug opacity-70">
@@ -1856,9 +1896,9 @@ function StuckIncidenciasDialog({
         </div>
 
         {stuckLoading ? (
-          <p className="mt-4 text-sm" role="status">
-            Cargando incidencias…
-          </p>
+          <div className="grid min-h-[20rem] place-items-center">
+            <CarLoader grande label="Cargando incidencias…" />
+          </div>
         ) : null}
 
         {stuckError ? (
@@ -1894,6 +1934,8 @@ function StuckIncidenciasDialog({
             />
           </div>
         ) : null}
+          </>
+        ) })}
         </div>
       </div>
     </div>
