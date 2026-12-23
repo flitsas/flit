@@ -434,28 +434,7 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var (empresa, cliente, ids) = await ListaAsync(desdeLaCarta ? "VIEJAC" : "VIEJAD", 1, viejos: true);
-        var dci = await Api.EnDbAsync(db => db.Tipologias.Where(t => t.Codigo == "DCI").Select(t => t.Id).SingleAsync(Ct));
-        (await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/tipologias/{dci}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
-        (await Super.PatchAsJsonAsync($"{Raiz}/admin/organismos/aaaaaaaa-0001-4000-8000-000000000001", new { correosRadicacion = new[] { Buzon } }, Ct)).EnsureSuccessStatusCode();
-        Api.Fallan[Buzon] = "ERROR";
-        var enviado = await cliente.PostAsJsonAsync($"{Raiz}/comparendos/{ids[0]}/dp", new { tipologiaId = dci }, Ct);
-        enviado.IsSuccessStatusCode.Should().BeTrue(await enviado.Content.ReadAsStringAsync(Ct));
-        Api.Fallan.TryRemove(Buzon, out string? _);
-        // Como lo dejó la migración: una carta de un comparendo con el mismo id.
-        var id = await Api.EnDbAsync(async db =>
-        {
-            var d = await db.DerechosPeticion.SingleAsync(x => x.ComparendoId == ids[0], Ct);
-            d.Estado.Should().Be(EstadoDp.EnvioFallido);
-            db.CartasDp.Add(new CartaDp
-            {
-                Id = d.Id, TenantId = empresa, Radicado = d.Radicado, PropietarioDocumento = NitGestora, OrganismoTransitoId = d.OrganismoTransitoId, TipologiaId = dci, Total = 1,
-                Estado = EstadoCartaDp.EnvioFallido, MotivoFallo = "Falló", CorreosDestino = [.. d.CorreosDestino], DocumentoArchivoId = d.DocumentoArchivoId, CreadoEn = d.CreadoEn,
-            });
-            await db.SaveChangesAsync(Ct);
-            d.CartaId = d.Id;
-            await db.SaveChangesAsync(Ct);
-            return d.Id;
-        });
+        var id = await AnteriorFallidaAsync(empresa, cliente, ids[0]);
 
         (await cliente.PostAsync(desdeLaCarta ? $"{Raiz}/cartas-dp/{id}/reintentar" : $"{Raiz}/comparendos/{ids[0]}/dp/reintentar", null, Ct)).EnsureSuccessStatusCode();
         if (desdeLaCarta)

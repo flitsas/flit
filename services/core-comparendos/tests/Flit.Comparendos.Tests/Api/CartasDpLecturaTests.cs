@@ -108,6 +108,42 @@ public sealed class CartasDpLecturaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await NombresAsync(cliente, carta)).Should().Equal(("C", "Pérdida de competencia"), ("F", "Notificación"));
     }
 
+    [Fact]
+    public async Task ElDetalleDelComparendo_DiceEnQueCartaVa_YSoloLoSuyo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, cliente, carta) = await CartaAsync("DETALLE", 3);
+        await RenglonAsync(carta, 1, d => d.Argumentos = ["F", "C"]);
+        await RenglonAsync(carta, 2, d => d.Argumentos = ["A"]);
+        // La insistencia enviada llevó solo al 1; la descartada y la que llevó al 2 no son suyas.
+        await RenglonAsync(carta, 1, d => (d.RespuestaSentido, d.FechaLimiteRespuestaOt) = (SentidoRespuestaOt.SinFondo, DeLaInsistencia));
+        await api.EnDbAsync(async db =>
+        {
+            var dps = await db.DerechosPeticion.Where(d => d.CartaId == carta).OrderBy(d => d.Orden).Select(d => d.Id).ToListAsync(Ct);
+            foreach (var (numero, estado, dp) in new[] { (1, EstadoCartaDp.Descartada, dps[0]), (2, EstadoCartaDp.Enviada, dps[0]), (3, EstadoCartaDp.Enviada, dps[1]) })
+            {
+                var i = Insistencia(empresa, carta, (short)numero, estado);
+                db.CartaDpInsistencias.Add(i);
+                db.CartaDpInsistenciaItems.Add(new CartaDpInsistenciaItem { InsistenciaId = i.Id, DerechoPeticionId = dp });
+            }
+
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        var suya = await DelComparendoAsync(cliente, carta, 1);
+        suya.GetProperty("id").GetGuid().Should().Be(carta);
+        (suya.GetProperty("estado").GetString(), suya.GetProperty("canal").GetString(), suya.GetProperty("total").GetInt32()).Should().Be(("Enviada", "Correo", 3));
+        suya.GetProperty("argumentos").EnumerateArray().Select(a => a.GetProperty("letra").GetString()).Should().Equal("C", "F");
+        suya.GetProperty("argumentos")[0].GetProperty("nombre").GetString().Should().Be("Caducidad");
+        suya.GetProperty("limiteVigente").GetString().Should().Be("2026-11-25", "la insistencia movió su plazo, no el de los demás");
+        suya.GetProperty("insistencias").GetInt32().Should().Be(1);
+
+        (await DelComparendoAsync(cliente, carta, 3)).GetProperty("limiteVigente").GetString().Should().Be("2026-11-03");
+        (await DelComparendoAsync(cliente, carta, 3)).GetProperty("insistencias").GetInt32().Should().Be(0);
+        await RenglonAsync(carta, 3, d => (d.Estado, d.RespuestaSentido) = (EstadoDp.Respondido, SentidoRespuestaOt.Favorable));
+        (await DelComparendoAsync(cliente, carta, 3)).GetProperty("limiteVigente").ValueKind.Should().Be(JsonValueKind.Null, "ya le respondieron");
+    }
+
     private TextoDpVersion Texto(Guid empresa, Guid id, int numero, EstadoTextoDp estado, string caducidad)
     {
         var flit = TextosDpSemilla.Contenido();
@@ -158,6 +194,12 @@ public sealed class CartasDpLecturaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/cartas-dp", Ct)).GetProperty("items").EnumerateArray().Single();
 
     private static Task<JsonElement> DetalleAsync(HttpClient cliente, Guid carta) => cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/cartas-dp/{carta}", Ct);
+
+    private async Task<JsonElement> DelComparendoAsync(HttpClient cliente, Guid carta, int orden)
+    {
+        var comparendo = await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.CartaId == carta && d.Orden == orden).Select(d => d.ComparendoId).SingleAsync(Ct));
+        return (await cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/comparendos/{comparendo}", Ct)).GetProperty("dp").GetProperty("carta");
+    }
 
     private static async Task<List<(string, string)>> NombresAsync(HttpClient cliente, Guid carta) =>
         [.. (await DetalleAsync(cliente, carta)).GetProperty("argumentos").EnumerateArray().Select(a => (a.GetProperty("letra").GetString()!, a.GetProperty("nombre").GetString()!))];

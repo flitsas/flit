@@ -1,9 +1,11 @@
 using System.Globalization;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Identificadores;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Domain.Plantillas;
@@ -86,10 +88,14 @@ public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calend
         var conductor = c.Contraventor ?? await db.Contraventores.AsNoTracking().FirstOrDefaultAsync(k => k.ComparendoId == c.Id, ct).ConfigureAwait(false);
         var rl = extras.Representante;
 
-        var peticionarioDocumento = c.NumeroDocumentoInfractor ?? nit?.NumeroBase;
-        var peticionarioTipo = c.TipoDocumentoInfractor ?? nit?.TipoDocumento ?? TipoDocumento.NIT;
+        // El tipo y el número salen del mismo sitio: los del comparendo o, si no trae número, los del NIT consultado.
+        var (peticionarioDocumento, peticionarioTipo) = string.IsNullOrWhiteSpace(c.NumeroDocumentoInfractor) && nit is not null
+            ? (nit.NumeroBase, nit.TipoDocumento)
+            : (c.NumeroDocumentoInfractor, c.TipoDocumentoInfractor ?? nit?.TipoDocumento ?? TipoDocumento.NIT);
         if (peticionarioTipo == TipoDocumento.NIT)
             peticionarioDocumento = Nit.ConDigito(peticionarioDocumento, nit?.NumeroBase, config?.EmpresaNit);
+
+        var peticionarioNombre = await NombreDelPropietarioAsync(c, nit, config, ct).ConfigureAwait(false);
 
         var porcentaje = s.DescuentoVigente switch { Descuento.Cincuenta => 50, Descuento.Veinticinco => 25, _ => 0 };
         return new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -116,8 +122,7 @@ public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calend
             ["ot.codigo"] = ot?.Codigo,
             ["ot.municipio"] = ot?.Municipio,
             ["ot.departamento"] = ot?.Departamento,
-            // Hallazgo del 22-oct (HU #13883): el SIMIT corta el nombre («RENTING COLOMBIA S»); primero el titular del NIT registrado.
-            ["peticionario.nombre"] = Formato.NombrePropio(nit?.NombreTitular ?? c.NombreInfractor ?? config?.EmpresaNombre),
+            ["peticionario.nombre"] = Formato.NombrePropio(peticionarioNombre),
             ["peticionario.tipo_documento"] = peticionarioTipo.ToString(),
             ["peticionario.numero_documento"] = peticionarioDocumento,
             ["peticionario.direccion"] = rl?.DireccionNotificacion,
@@ -149,6 +154,24 @@ public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calend
             ["anio"] = hoy.Year.ToString(CultureInfo.InvariantCulture),
         };
     }
+
+    /// <summary>
+    /// El nombre de quien es dueño del documento que se escribe a su lado, con la misma regla de la carta: el titular registrado de ESE NIT
+    /// (HU #13883: el SIMIT corta los nombres), el que trae el comparendo y el de la empresa solo si el NIT es el suyo. El titular del NIT
+    /// consultado puede ser otro. Vacío = no se sabe, y un escrito que lo necesita no sale (<see cref="ServicioPlantillas.ArmarAsync"/>).
+    /// </summary>
+    private async Task<string?> NombreDelPropietarioAsync(Comparendo c, IdentificacionMonitoreada? nit, ConfiguracionEmpresa? config, CancellationToken ct)
+    {
+        var documento = PropietarioCarta.Documento(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado ?? nit?.NumeroBase);
+        // Sin ningún documento no hay con qué mezclarlo: se nombra a la empresa que gestiona el comparendo.
+        if (documento is null)
+            return Primero(c.NombreInfractor, config?.EmpresaNombre);
+        var suyo = (await PreparadorCartas.PropietariosAsync(db, c.TenantId, [documento], config ?? new ConfiguracionEmpresa { TenantId = c.TenantId }, ct).ConfigureAwait(false))[documento];
+        // El NIT consultado puede haberse dejado de vigilar; si es el del propietario, su titular sigue siendo el bueno.
+        return Primero(suyo.Titular, nit?.NumeroBase == documento ? nit.NombreTitular : null, c.NombreInfractor, suyo.NombreEmpresa);
+    }
+
+    private static string? Primero(params string?[] nombres) => nombres.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
 
     public static Dictionary<string, string?> Ejemplo() =>
         VariablesPlantilla.Todas.ToDictionary(v => v.Nombre, v => v.Nombre == "rl.firma_imagen" ? string.Empty : (string?)v.Ejemplo, StringComparer.Ordinal);

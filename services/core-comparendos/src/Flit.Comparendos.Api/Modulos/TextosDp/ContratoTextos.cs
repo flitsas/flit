@@ -75,10 +75,22 @@ public sealed record SolicitudCarta(
 /// <param name="MembreteId">El de la carta que ya salió. Vacío = salió con el de FLIT o el de Renting, y así se vuelve a armar.</param>
 public sealed record MarcaCongelada(Guid? MembreteId);
 
-/// <param name="Original">La carta sobre la que se insiste, con SOLO los comparendos que siguen pendientes.</param>
+/// <remarks>
+/// Es un escrito nuevo: <paramref name="Original"/> se arma con el texto, el membrete y el firmante vigentes (<c>TextoVersionId</c> y
+/// <c>Marca</c> vacíos) y con los anexos de la insistencia. Solo al reintentarla lleva los que se congelaron con ella.
+/// </remarks>
+/// <param name="Original">
+/// La carta sobre la que se insiste, con SOLO los comparendos que siguen pendientes. Cada uno conserva el <c>Orden</c> que tenía en la carta.
+/// </param>
 /// <param name="RadicadoOrganismo">El que dio el organismo a la carta original, si lo dio.</param>
+/// <param name="VencioEl">El vencimiento de la carta, aunque una insistencia anterior le haya dado otro plazo al comparendo.</param>
 /// <param name="HabilesVencidos">Días hábiles desde que venció el plazo.</param>
-/// <param name="SinFondo">Comparendos que el organismo contestó sin resolver; el resto no tuvo respuesta.</param>
+/// <param name="SinFondo">
+/// Comparendos que el organismo contestó sin resolver; el resto no tuvo respuesta. Incluye los que ya la tenían en una insistencia anterior
+/// (<c>RespuestaAnterior</c>), aunque hoy vuelvan a esperar.
+/// </param>
+/// <param name="TotalCarta">Cuántos comparendos tenía la carta. Si son más que los pendientes, el escrito no dice que nada se resolvió.</param>
+/// <param name="CartaConAnexo">Falso en las cartas anteriores a DP 2.0 y en las de tipología (DA, AN, AA): no llevaban relación de comparendos ni pedían los mismos documentos.</param>
 public sealed record SolicitudInsistencia(
     SolicitudCarta Original,
     string Radicado,
@@ -89,7 +101,9 @@ public sealed record SolicitudInsistencia(
     string? RadicadoOrganismo,
     DateOnly VencioEl,
     int HabilesVencidos,
-    IReadOnlyList<Guid> SinFondo);
+    IReadOnlyList<Guid> SinFondo,
+    int TotalCarta,
+    bool CartaConAnexo = true);
 
 public sealed record DocumentoCarta(byte[] Pdf, Guid TextoVersionId, Guid? MembreteId);
 

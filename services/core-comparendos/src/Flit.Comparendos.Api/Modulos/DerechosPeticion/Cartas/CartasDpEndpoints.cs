@@ -27,10 +27,10 @@ public static class CartasDpEndpoints
         g.MapGet("/{id:guid}/documento.pdf", Documento).RequirePermiso(Permisos.BandejaVer);
         g.MapPost("/{id:guid}/reintentar", Reintentar).RequirePermiso(Permisos.DpEnviar);
         // Formulario: fecha, radicadoOrganismo, medio (Portal | Presencial | CorreoCertificado), soporte.
-        g.MapPost("/{id:guid}/radicar", (Guid id) => Pendiente("S1.3")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
+        g.MapPost("/{id:guid}/radicar", Radicar).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
         g.MapPost("/{id:guid}/respuestas", (Guid id) => Pendiente("S1.4")).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
-        g.MapPost("/{id:guid}/descartar", (Guid id, PedidoDescartarCarta p) => Pendiente("S1.3")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/descartar", Descartar).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/preparar", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/{id:guid}/insistencias", (Guid id, PedidoInsistir p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
@@ -42,11 +42,6 @@ public static class CartasDpEndpoints
         g.MapGet("/{id:guid}/correos-organismo", (Guid id) => Pendiente("S3.6")).RequirePermiso(Permisos.BandejaVer);
         g.MapPost("/{id:guid}/respuesta-desde-correo", (Guid id, PedidoRespuestaCartaDesdeCorreo p) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
         g.MapPost("/{id:guid}/correos-organismo/{correo:guid}/desasociar", (Guid id, Guid correo) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
-
-        // Por dónde recibe peticiones cada organismo: dato global, solo del SuperAdmin.
-        var admin = api.MapGroup("/admin/canales-dp").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
-        admin.MapGet("", Canales);
-        admin.MapPut("/{organismo:guid}", (Guid organismo, DatosCanalOrganismo d) => Pendiente("S1.3"));
     }
 
     private static async Task<IResult> Preparar(PedidoPreparar pedido, UsuarioActual usuario, PreparadorCartas preparador, CancellationToken ct) =>
@@ -84,7 +79,20 @@ public static class CartasDpEndpoints
         var tenant = usuario.EmpresaOperacion();
         ExigirMasivo(usuario, (await ParaLeerAsync(id, usuario, db, ct).ConfigureAwait(false)).Total);
         await envio.ReintentarAsync(tenant, id, Actor.De(usuario), ct).ConfigureAwait(false);
-        return Results.Ok(await lectura.DetalleAsync(await ParaLeerAsync(id, usuario, db, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> Radicar(Guid id, HttpRequest request, UsuarioActual usuario, ComparendosDb db, RadicacionCartas radicacion, LecturaCartas lectura, CancellationToken ct)
+    {
+        var tenant = usuario.EmpresaOperacion();
+        await radicacion.RadicarAsync(tenant, id, await DatosRadicacion.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> Descartar(Guid id, PedidoDescartarCarta pedido, UsuarioActual usuario, ComparendosDb db, RadicacionCartas radicacion, LecturaCartas lectura, CancellationToken ct)
+    {
+        await radicacion.DescartarAsync(usuario.EmpresaOperacion(), id, pedido.Motivo, Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
     }
 
     private static void ExigirMasivo(UsuarioActual usuario, int comparendos)
@@ -124,29 +132,6 @@ public static class CartasDpEndpoints
             throw ReglaException.Conflicto("DOCUMENTO_EN_PREPARACION", "El documento todavía se está generando.");
         var leido = await archivos.LeerAsync(archivo, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El documento");
         return Results.File(leido.Contenido, "application/pdf");
-    }
-
-    private static async Task<IResult> Canales(string? buscar, bool? sinComprobar, int? pagina, int? tamano, ComparendosDb db, CancellationToken ct)
-    {
-        var (p, t) = Paginacion.Normalizar(pagina, tamano);
-        var q = from o in db.OrganismosTransito.AsNoTracking()
-                join d in db.OrganismosCanalDp.AsNoTracking() on o.Id equals d.OrganismoTransitoId into ds
-                from d in ds.DefaultIfEmpty()
-                select new { O = o, D = d };
-        if (!string.IsNullOrWhiteSpace(buscar))
-        {
-            var texto = $"%{buscar.Trim()}%";
-            q = q.Where(x => EF.Functions.ILike(x.O.Nombre, texto) || EF.Functions.ILike(x.O.Codigo, texto) || (x.O.Municipio != null && EF.Functions.ILike(x.O.Municipio, texto)));
-        }
-
-        if (sinComprobar == true)
-            q = q.Where(x => x.D == null || !x.D.Comprobado);
-        var total = await q.CountAsync(ct).ConfigureAwait(false);
-        var filas = await q.OrderBy(x => x.O.Nombre).ThenBy(x => x.O.Id).Skip((p - 1) * t).Take(t).ToListAsync(ct).ConfigureAwait(false);
-        return Results.Ok(new Pagina<CanalOrganismoDto>([.. filas.Select(x => new CanalOrganismoDto(
-            x.O.Id, x.O.Codigo, x.O.Nombre, x.O.Municipio, x.O.Departamento, (x.D?.Canal ?? Domain.Modelo.CanalRadicacionDp.Correo).ToString(),
-            x.D is null ? [.. x.O.CorreosRadicacion.Select(c => new CorreoOrganismoDto(c, nameof(Domain.Modelo.UsoCorreoOrganismo.Peticiones)))] : CanalesDp.Correos(x.D.Correos),
-            x.D?.EnlacePortal, x.D?.Instrucciones, x.D?.SitioOficial, x.D?.NombreOficial, x.D?.Direccion, x.D?.Comprobado ?? false, x.D?.ComprobadoEn, x.D is not null))], total, p, t));
     }
 
     /// <summary>La carta con la regla de empresa: un usuario solo la de la suya; el SuperAdmin cualquiera, y queda anotado.</summary>

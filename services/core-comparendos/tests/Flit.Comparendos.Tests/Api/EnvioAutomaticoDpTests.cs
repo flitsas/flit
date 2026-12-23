@@ -52,6 +52,9 @@ public sealed class EnvioAutomaticoDpTests(ApiConGanchosDp api) : IClassFixture<
         FechaImposicion = new DateOnly(2025, 6, 1), FechaNotificacion = new DateOnly(2025, 6, 5), CodigoInfraccion = "C29",
     };
 
+    private Task<int> CanalAsync(CanalRadicacionDp canal) =>
+        api.EnDbAsync(db => db.OrganismosCanalDp.Where(x => x.OrganismoTransitoId == Guid.Parse(Organismo)).ExecuteUpdateAsync(u => u.SetProperty(x => x.Canal, canal), TestContext.Current.CancellationToken));
+
     /// <summary>
     /// Empresa con DP, DCI habilitada, versión publicada aprobada por el abogado y marcada automatizable, el organismo con su
     /// correo de radicación, un representante con firma y el envío automático encendido con el tope dado.
@@ -61,6 +64,8 @@ public sealed class EnvioAutomaticoDpTests(ApiConGanchosDp api) : IClassFixture<
         var ct = TestContext.Current.CancellationToken;
         api.Reloj.Hoy(Hoy);
         (await Super.PatchAsJsonAsync($"{Base}/admin/organismos/{Organismo}", new { correosRadicacion = new[] { "radicacion@movilidad.test" }, admiteDpPorCorreo = admiteOrganismo }, ct)).EnsureSuccessStatusCode();
+        // Bogotá recibe por portal desde DP 2.0; aquí se prueba el envío por correo.
+        await CanalAsync(CanalRadicacionDp.Correo);
         var empresa = await EmpresaAsync(api, dp: true, conjunto: conjunto);
         var dci = await TipologiaAsync("DCI");
         (await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/tipologias/{dci}", new { habilitada = true }, ct)).EnsureSuccessStatusCode();
@@ -771,6 +776,27 @@ public sealed class EnvioAutomaticoDpTests(ApiConGanchosDp api) : IClassFixture<
         api.Reloj.Hoy(Hoy.AddDays(1));
         await CorrerAsync(empresa);
         (await ResumenesAsync(empresa)).Should().Be(2, "un aviso por día mientras siga igual");
+    }
+
+    [Theory]
+    [InlineData(CanalRadicacionDp.Portal, "rad&#237;cala en el portal del organismo")]
+    [InlineData(CanalRadicacionDp.Presencial, "rad&#237;cala ante el organismo")]
+    public async Task Un_organismo_que_no_recibe_por_correo_no_se_le_escribe_aunque_este_marcado_y_el_resumen_lo_dice(CanalRadicacionDp canal, string salida)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = await EmpresaListaAsync();
+        await AlertasAsync(empresa);
+        await ComparendosAsync(empresa, $"AUTO-{canal}", 2);
+        await CanalAsync(canal);
+
+        await CorrerAsync(empresa);
+
+        (await DpsAsync(empresa)).Should().BeEmpty();
+        var resumen = await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().SingleAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp, ct));
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var cuerpo = await scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.Comun.RegistroArchivos>().LeerAsync(resumen.CuerpoHtmlArchivoId, ct);
+        System.Text.Encoding.UTF8.GetString(cuerpo!.Value.Contenido).Should().Contain("<b>2</b> en ").And.Contain(salida).And.NotContain("marca el organismo");
     }
 
     [Fact]

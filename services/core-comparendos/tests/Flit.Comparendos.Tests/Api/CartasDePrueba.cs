@@ -143,6 +143,33 @@ public abstract class PruebasDeCartas(ApiConCartas api)
         return (id, cliente, ids);
     }
 
+    /// <summary>Un derecho de petición de antes de DP 2.0 cuyo correo falló, con la carta que le puso la migración.</summary>
+    private protected async Task<Guid> AnteriorFallidaAsync(Guid empresa, HttpClient cliente, Guid comparendo)
+    {
+        var dci = await Api.EnDbAsync(db => db.Tipologias.Where(t => t.Codigo == "DCI").Select(t => t.Id).SingleAsync(Ct));
+        (await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/tipologias/{dci}", new { habilitada = true }, Ct)).EnsureSuccessStatusCode();
+        (await Super.PatchAsJsonAsync($"{Raiz}/admin/organismos/aaaaaaaa-0001-4000-8000-000000000001", new { correosRadicacion = new[] { Buzon } }, Ct)).EnsureSuccessStatusCode();
+        Api.Fallan[Buzon] = "ERROR";
+        var enviado = await cliente.PostAsJsonAsync($"{Raiz}/comparendos/{comparendo}/dp", new { tipologiaId = dci }, Ct);
+        enviado.IsSuccessStatusCode.Should().BeTrue(await enviado.Content.ReadAsStringAsync(Ct));
+        Api.Fallan.TryRemove(Buzon, out string? _);
+        // Como lo dejó la migración: una carta de un comparendo con el mismo id.
+        return await Api.EnDbAsync(async db =>
+        {
+            var d = await db.DerechosPeticion.SingleAsync(x => x.ComparendoId == comparendo, Ct);
+            d.Estado.Should().Be(EstadoDp.EnvioFallido);
+            db.CartasDp.Add(new CartaDp
+            {
+                Id = d.Id, TenantId = empresa, Radicado = d.Radicado, PropietarioDocumento = NitGestora, OrganismoTransitoId = d.OrganismoTransitoId, TipologiaId = dci, Total = 1,
+                Estado = EstadoCartaDp.EnvioFallido, MotivoFallo = "Falló", CorreosDestino = [.. d.CorreosDestino], DocumentoArchivoId = d.DocumentoArchivoId, CreadoEn = d.CreadoEn,
+            });
+            await db.SaveChangesAsync(Ct);
+            d.CartaId = d.Id;
+            await db.SaveChangesAsync(Ct);
+            return d.Id;
+        });
+    }
+
     private protected Task CanalAsync(CanalRadicacionDp canal, params (string Correo, string Uso)[] correos) => Api.EnDbAsync(async db =>
     {
         var bogota = Guid.Parse("aaaaaaaa-0001-4000-8000-000000000001");

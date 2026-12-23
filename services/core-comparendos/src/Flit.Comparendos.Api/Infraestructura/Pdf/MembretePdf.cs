@@ -104,9 +104,8 @@ public sealed record MembretePdf(byte[]? Fondo, string? BandaSuperiorSvg, string
             logo(c.PaddingHorizontal(HtmlAPdf.MargenMembreteCm, Unit.Centimetre)).Image(imagen).FitArea();
     }
 
-    /// <summary>La banda mide 21,59 por 2,54 cm: con esa proporción o una más alargada, la imagen llena el ancho.</summary>
-    internal static bool CubreElAncho(byte[] imagen) =>
-        ImagenMembrete.Leer(imagen) is { Alto: > 0 } i && (double)i.Ancho / i.Alto >= 8.4;
+    /// <summary>La banda mide 21,59 por 2,54 cm, el ancho de una hoja carta por su margen.</summary>
+    internal static bool CubreElAncho(byte[] imagen) => ImagenMembrete.Leer(imagen)?.CubreElAncho(21.59, HtmlAPdf.MargenMembreteCm) == true;
 
     /// <summary>Las bandas del membrete FLIT.</summary>
     public static MembretePdf Flit => FlitCargado.Value;

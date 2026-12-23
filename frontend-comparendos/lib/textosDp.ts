@@ -41,18 +41,24 @@ export interface VersionTextoResumen {
   aprobadaEn: string | null;
   aprobadaPor: string | null;
   retiradaEn: string | null;
+  /** Cambia cada vez que se guarda el borrador. Se devuelve al guardar y al aprobar: nadie pisa ni aprueba lo que no leyó. */
+  revision: string;
 }
 
 export interface VersionTexto {
   version: VersionTextoResumen;
   argumentos: ArgumentoTexto[];
   bloques: BloqueTexto[];
+  /** Lo que se puede insertar en el fundamento, la petición y las pruebas de un argumento. */
+  variablesArgumento: string[];
 }
 
 export interface EstadoTextos {
   /** Con lo que salen hoy las cartas. Vacío = no sale ninguna. */
   vigente: VersionTextoResumen | null;
   borrador: VersionTextoResumen | null;
+  /** La aprobada de FLIT, para comparar con ella o partir de ella. */
+  flit: VersionTextoResumen | null;
   /** La empresa tiene versión propia y FLIT aprobó después una más nueva que la que le sirvió de base. */
   flitMejoro: boolean;
   historial: VersionTextoResumen[];
@@ -67,16 +73,38 @@ export interface PedidoBorradorTexto {
 export interface DatosTexto {
   contenido: ContenidoTexto;
   nota: string | null;
+  /** La del borrador que se leyó. Si otra persona lo cambió, responde 409. */
+  revision: string;
 }
 
 export interface PedidoAprobarTexto {
   nota: string;
+  /** La del borrador que se leyó. Si otra persona lo cambió, responde 409. */
+  revision: string;
 }
 /** Lo que se guarda en un borrador: los argumentos sin su condición, que no se edita, y los bloques por clave. */
 export interface ContenidoTexto {
   argumentos: Omit<ArgumentoTexto, "condicion" | "igualAFlit">[];
   bloques: Record<string, string>;
 }
+
+/** Un propietario de la empresa y si entrega sus vehículos a terceros. Es el valor con el que sale la carta. */
+export interface FlotaPropietario {
+  /** Solo dígitos y sin el de verificación: con él se guarda el cambio. */
+  nit: string;
+  nombre: string | null;
+  /** Es el NIT de la propia empresa. */
+  esLaEmpresa: boolean;
+  /** Vacío = no se sabe, y la carta no dice quién tenía los vehículos. */
+  tipoFlota: TipoFlota | null;
+}
+
+export interface CambioFlota {
+  nit: string;
+  tipoFlota: TipoFlota | null;
+}
+
+export type TipoFlota = "Arrendada" | "Propia";
 
 /** `empresa`: la propia. `flit`: la de FLIT, solo para el SuperAdmin. */
 export type AlcanceTexto = "empresa" | "flit";
@@ -91,8 +119,10 @@ export const textosDp = {
   crearBorrador: (a: AlcanceTexto, desdeId: string | null) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "POST", query: alcance(a), body: { desdeId } satisfies PedidoBorradorTexto }),
   guardarBorrador: (a: AlcanceTexto, datos: DatosTexto) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "PUT", query: alcance(a), body: datos }),
   descartarBorrador: (a: AlcanceTexto) => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE", query: alcance(a) }),
-  aprobar: (a: AlcanceTexto, nota: string) => apiFetch<EstadoTextos>(`${RUTA}/borrador/aprobar`, { method: "POST", query: alcance(a), body: { nota } satisfies PedidoAprobarTexto }),
+  aprobar: (a: AlcanceTexto, nota: string, revision: string) => apiFetch<EstadoTextos>(`${RUTA}/borrador/aprobar`, { method: "POST", query: alcance(a), body: { nota, revision } satisfies PedidoAprobarTexto }),
   usarFlit: () => apiFetch<EstadoTextos>(`${RUTA}/usar-flit`, { method: "POST" }),
   vistaPrevia: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiGetBlob(`${RUTA}/versiones/${id}/vista-previa.pdf`, { formato }, signal),
   vistaPreviaCorreo: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiFetch<{ asunto: string; html: string }>(`${RUTA}/versiones/${id}/vista-previa-correo`, { signal, query: { formato } }),
+  flotas: (signal?: AbortSignal) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { signal }),
+  guardarFlota: (cambio: CambioFlota) => apiFetch<FlotaPropietario[]>(`${RUTA}/tipo-flota`, { method: "PUT", body: cambio }),
 };

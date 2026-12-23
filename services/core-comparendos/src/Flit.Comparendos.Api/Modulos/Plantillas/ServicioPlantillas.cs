@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -37,11 +38,15 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
         return null;
     }
 
-    public virtual async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct)
+    public virtual async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct,
+        MarcaCorreo? marca = null)
     {
         var version = await PublicadaAsync(conjunto, tipo, tipologiaId, ct).ConfigureAwait(false)
             ?? throw new ReglaException("SIN_PLANTILLA", $"No hay una plantilla publicada de «{tipo}» para el conjunto de la empresa.");
-        return Armar(version, tipo, valores, conjunto, Recursos);
+        // Lo que va al organismo a nombre del propietario no sale sin su nombre.
+        if (tipo is TipoPlantilla.DpDocumento or TipoPlantilla.CorreoDpOt or TipoPlantilla.FormatoCambioContraventor && string.IsNullOrWhiteSpace(valores?.GetValueOrDefault("peticionario.nombre")))
+            throw new ReglaException("SIN_NOMBRE_PROPIETARIO", $"No sabemos el nombre del propietario con documento {valores?.GetValueOrDefault("peticionario.numero_documento")}: agrégalo en los NITs vigilados.");
+        return Armar(version, tipo, valores!, conjunto, Recursos, marca);
     }
 
     /// <summary>
@@ -57,8 +62,9 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
     /// </summary>
     public static bool ConCabeceraSistema(TipoPlantilla tipo) => tipo is TipoPlantilla.CorreoDpOt or TipoPlantilla.CorreoAlertaSinRl;
 
+    /// <param name="marca">DP 2.0: el membrete de correo que publicó la empresa; manda sobre el marco del conjunto. Los documentos no lo usan.</param>
     public static Armado Armar(PlantillaVersion version, TipoPlantilla tipo, IReadOnlyDictionary<string, string?> valores, ConjuntoPlantillas conjunto = ConjuntoPlantillas.Flit,
-        string recursos = "http://127.0.0.1:4023/assets/correo")
+        string recursos = "http://127.0.0.1:4023/assets/correo", MarcaCorreo? marca = null)
     {
         ArgumentNullException.ThrowIfNull(version);
         var cuerpo = MotorPlantillas.Renderizar(version.CuerpoHtml, valores);
@@ -67,6 +73,14 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
             return new Armado(version.Id, asunto, cuerpo);
         var empresa = valores.GetValueOrDefault("empresa.razon_social") is { Length: > 0 } e ? e : null;
         var flit = conjunto == ConjuntoPlantillas.Flit;
+        if (marca is not null)
+        {
+            var propio = HtmlCorreo.ConColor(cuerpo, marca.Color);
+            return new Armado(version.Id, asunto, ConMarca(tipo) || ConCabeceraSistema(tipo)
+                ? HtmlCorreo.Flit(propio, empresa, recursos, cierre: flit && ConMarca(tipo) && tipo != TipoPlantilla.CorreoCambioContraventorOt, marca, conFlit: flit)
+                : HtmlCorreo.DeEmpresa(conjunto, asunto ?? empresa ?? "Comparendos", propio, empresa, recursos, marca));
+        }
+
         if (ConMarca(tipo))
             return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: tipo != TipoPlantilla.CorreoCambioContraventorOt) : HtmlCorreo.Renting(cuerpo, recursos));
         // El DP lo firma el representante y el aviso es del sistema: el marco no agrega «Cordialmente».

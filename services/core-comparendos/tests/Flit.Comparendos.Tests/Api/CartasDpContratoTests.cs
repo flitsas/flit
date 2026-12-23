@@ -9,6 +9,7 @@ using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -202,7 +203,6 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
     }
 
     [Theory]
-    [InlineData("descartar", """{"motivo":"x"}""", "S1.3")]
     [InlineData("insistencias/preparar", """{"comparendoIds":[]}""", "S1.6")]
     [InlineData("insistencias/vista-previa.pdf", "{}", "S1.6")]
     [InlineData("respuesta-desde-correo", """{"correoId":"00000000-0000-0000-0000-000000000001","archivoId":"00000000-0000-0000-0000-000000000001","radicadoOt":"1","fecha":"2026-10-09","renglones":[]}""", "S3.6")]
@@ -228,7 +228,7 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
         await using var scope = api.App.Services.CreateAsyncScope();
         var compositor = ActivatorUtilities.CreateInstance<CompositorCarta>(scope.ServiceProvider, marca);
         var solicitud = new SolicitudCarta(Guid.NewGuid(), "DP-1", new DateOnly(2026, 10, 9), new PeticionarioCarta("Empresa", "900123456", null, null, null, "a@b.test", null, null, null),
-            new DestinatarioCarta("Organismo", null, null, null), [], null, []);
+            new DestinatarioCarta("Organismo", null, null, null), [new RenglonCarta(Guid.NewGuid(), 1, "1", null, null, null, null, false, false, [LetraArgumento.A])], null, []);
 
         (await compositor.CartaAsync(solicitud, Ct)).MembreteId.Should().Be(marca.Vigente);
         (await compositor.CartaAsync(solicitud with { Marca = new MarcaCongelada(membreteDeLaCarta) }, Ct)).MembreteId.Should().Be(membreteDeLaCarta);
@@ -246,8 +246,10 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
 
         conMarca.Should().Contain(marca.EncabezadoUrl).And.Contain(marca.PieUrl).And.Contain("Carrera 1 &lt;b&gt;").And.NotContain("flit-banner-correo.png").And.NotContain("flit-logo-firma.png");
         hoy.Should().Contain("flit-banner-correo.png").And.Contain("flit-logo-firma.png");
-        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos, marca)
-            .Should().Be(HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos), "Renting conserva su correo");
+        // S3.3: lo publicado manda también en el canal de Renting, y ahí no se menciona a FLIT. Sin membrete propio, Renting queda igual.
+        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", "https://ejemplo.test/correo", marca with { EncabezadoUrl = "https://ejemplo.test/e.png", PieUrl = null })
+            .Should().Contain("https://ejemplo.test/e.png").And.NotContain("renting-cabecera").And.NotContainEquivalentOf("flit");
+        HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Renting, "Título", "<p>Cuerpo</p>", "Empresa", recursos).Should().Contain("renting-cabecera-dp.jpg");
     }
 
     private async Task<Guid> PdfAsync(Guid empresa)

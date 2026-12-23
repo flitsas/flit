@@ -2,6 +2,7 @@ using System.Net;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -39,6 +40,7 @@ public sealed partial class EnvioAutomaticoDp(
     IProductosHabilitados productos,
     Timeline timeline,
     DespachadorCorreos despachador,
+    IMarcaEmpresa marca,
     Reloj reloj,
     ILogger<EnvioAutomaticoDp> logger) : IEjecutorTrabajo
 {
@@ -131,6 +133,7 @@ public sealed partial class EnvioAutomaticoDp(
         var admitidos = await (from o in db.OrganismosTransito.AsNoTracking()
                                join d in db.OrganismosTransitoDp.AsNoTracking() on o.Id equals d.OrganismoTransitoId
                                where d.AdmiteDpPorCorreo && o.CorreosRadicacion.Count > 0
+                                   && !db.OrganismosCanalDp.Any(k => k.OrganismoTransitoId == o.Id && k.Canal != CanalRadicacionDp.Correo)
                                select o.Id).ToListAsync(ct).ConfigureAwait(false);
         var pendientes = db.Comparendos.AsNoTracking().Where(c => c.TenantId == tenant && c.Activo && !c.Pagado && !c.TieneDp);
         var candidatos = await pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value))
@@ -210,11 +213,15 @@ public sealed partial class EnvioAutomaticoDp(
         var ids = porOrganismo.Where(x => x.Id != null).Select(x => x.Id!.Value).ToList();
         var nombres = await db.OrganismosTransito.AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var conMarca = await db.OrganismosTransitoDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.AdmiteDpPorCorreo).Select(x => x.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
+        var aMano = await db.OrganismosCanalDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.Canal != CanalRadicacionDp.Correo).ToDictionaryAsync(x => x.OrganismoTransitoId, x => x.Canal, ct).ConfigureAwait(false);
         return [.. porOrganismo.OrderByDescending(x => x.N).Select(x =>
         {
             if (x.Id is not { } id)
                 return new OrganismoBloqueado("Sin organismo identificado", x.N, "identifica el organismo de tránsito de esos comparendos");
             var nombre = nombres.GetValueOrDefault(id, "Organismo sin nombre");
+            // DP 2.0: aunque esté marcado y tenga correo, este organismo no recibe peticiones por ahí.
+            if (aMano.TryGetValue(id, out var canal))
+                return new OrganismoBloqueado(nombre, x.N, canal == CanalRadicacionDp.Portal ? "arma la carta desde la bandeja y radícala en el portal del organismo" : "arma la carta desde la bandeja y radícala ante el organismo");
             return conMarca.Contains(id)
                 ? new OrganismoBloqueado(nombre, x.N, $"carga el correo de radicación del organismo «{nombre}»")
                 : new OrganismoBloqueado(nombre, x.N, $"marca el organismo «{nombre}» como que admite derechos de petición por correo");
@@ -434,7 +441,8 @@ public sealed partial class EnvioAutomaticoDp(
         var rescate = rescatados > 0 ? $"<p>Además, {rescatados} derecho(s) de petición llevan horas sin confirmación de envío; revísalos en el Centro de Mensajes antes de reintentar.</p>" : string.Empty;
         var parada = detenido ? "<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>" : string.Empty;
         var marcaFlit = config.ConjuntoPlantillas == ConjuntoPlantillas.Flit;
-        var enlace = marcaFlit ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos") : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
+        var propia = (await marca.VigenteAsync(tenant, ct).ConfigureAwait(false)).Correo;
+        var enlace = marcaFlit || propia is not null ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
         var cuerpo = $"{parada}{intro}{sinCanal}{rescate}{enlace}";
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
         {
@@ -443,7 +451,7 @@ public sealed partial class EnvioAutomaticoDp(
             Plantilla = "comparendos.resumen_envio_automatico_dp",
             Para = para,
             Asunto = "Derechos de petición automáticos: hay comparendos sin enviar",
-            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", cuerpo, config.EmpresaNombre, $"{correo.AppUrl}/assets/correo"),
+            Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", cuerpo, config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
             Canal = CanalCorreo.FlitSmtp,
             RemitenteNombre = marcaFlit ? "FLIT Comparendos" : config.RemitenteNombre ?? config.EmpresaNombre,
         }, ct).ConfigureAwait(false);
