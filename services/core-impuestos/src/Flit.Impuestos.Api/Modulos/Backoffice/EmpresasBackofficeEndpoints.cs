@@ -80,6 +80,8 @@ internal static class EmpresasBackofficeEndpoints
         grupo.MapGet(string.Empty, ListarAsync).RequirePermiso(Permisos.BackofficeVer).WithName("ListarEmpresasBackofficeImpuestos");
         grupo.MapGet("/{tenantId}/aprovisionamiento", DetalleAsync).RequirePermiso(Permisos.BackofficeVer).ConEmpresaExplicita(RecursoAprovisionamiento)
             .WithName("ObtenerAprovisionamientoBackofficeImpuestos");
+        // Feature B (Oleada 4): PDF del aprovisionamiento, en el mismo grupo (política, sin caché), permiso y empresa explícita.
+        AprovisionamientoPdf.Map(grupo);
     }
 
     /// <summary>La acción del Super Admin para el estado (plan §3.1); null si no hay ninguna.</summary>

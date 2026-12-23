@@ -78,6 +78,50 @@ function friendlyMessage(status: number, data: { code?: string; error?: string; 
   return "No se pudo completar la acción.";
 }
 
+/**
+ * Feature B (oleada 4) — GET de un archivo (PDF) con el nombre que dice el servidor (`Content-Disposition`) o
+ * `porDefecto`. No lo entrega al navegador: quien llama decide (y muestra el nombre). En un error, el mensaje es el texto
+ * del servidor (`detail`, `message`, `title`, `error`) si es una frase y no un código; si no hay, va vacío y el botón usa
+ * su texto («No se pudo generar el PDF…», «No tienes permiso…»). A diferencia de `apiFetch`, un 500 con `detail`
+ * (H-1) se muestra: lo redactó el servidor para el usuario.
+ */
+export async function apiGetArchivo(
+  path: string,
+  porDefecto: string,
+  options: { empresa?: string | null; signal?: AbortSignal } = {},
+): Promise<{ blob: Blob; filename: string }> {
+  if (isReauthenticating()) return waitForReload();
+  const response = await fetch(`${API_PREFIX}${conEmpresa(path, options.empresa)}`, { method: "GET", cache: "no-store", signal: options.signal });
+  if (!response.ok) {
+    if (response.status === 401) {
+      reauthenticate({ silent: true });
+      if (isReauthenticating()) return waitForReload();
+    }
+    const data = (await safeJson(response)) as Record<string, unknown> | null;
+    const frase = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v !== data?.code && !pareceCodigo(v);
+    // Con 5xx solo vale `detail` (el H-1 del PDF): un 502 del gateway o un ProblemDetails genérico traen `title` en inglés
+    // («Bad Gateway», «Internal Server Error»), que no se le muestra a nadie; sin detail, el botón pone su texto.
+    const candidatos = response.status >= 500 ? [data?.detail] : [data?.detail, data?.message, data?.title, data?.error];
+    const texto = candidatos.find(frase) ?? "";
+    throw new ApiError(response.status, texto, typeof data?.code === "string" ? data.code : undefined, data ?? undefined);
+  }
+  const blob = await response.blob();
+  return { blob, filename: nombreDeDisposicion(response.headers.get("Content-Disposition")) ?? porDefecto };
+}
+
+function nombreDeDisposicion(cabecera: string | null): string | null {
+  if (!cabecera) return null;
+  const extendido = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(cabecera);
+  if (extendido) {
+    try {
+      return decodeURIComponent(extendido[1].trim());
+    } catch {
+      /* cae al filename simple */
+    }
+  }
+  return /filename\s*=\s*"?([^";]+)"?/i.exec(cabecera)?.[1].trim() || null;
+}
+
 async function safeJson(response: Response): Promise<unknown> {
   const text = await response.text();
   if (!text) return null;

@@ -20,6 +20,7 @@ import {
   TABLA_MOVIL_THEAD_CLS,
 } from "@flit/ui/table-styles";
 import { useSesion } from "@/components/ImpuestosShell";
+import { PestanasBackoffice } from "@/components/backoffice/CatalogoTarifas";
 import {
   BOTON_REINTENTAR_CLS,
   BOTON_SECUNDARIO_CLS,
@@ -266,6 +267,7 @@ export function EmpresasAprovisionamiento() {
   return (
     <>
       <CabeceraModulo titulo="Compañías con Impuestos" icono="empresas" descripcion="Estado de la conexión de cada compañía con el proveedor" />
+      <PestanasBackoffice />
       <InlineAlert tone="info" vivo={false}>
         Estás en el backoffice de FLIT: ves todas las compañías, incluidas las suspendidas.
       </InlineAlert>

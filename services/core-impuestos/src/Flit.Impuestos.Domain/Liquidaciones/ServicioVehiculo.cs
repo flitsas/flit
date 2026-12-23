@@ -28,12 +28,16 @@ public static class ServicioVehiculo
     /// el servicio corre con globalización invariante (<c>System.Globalization.Invariant</c>, donde <c>Normalize</c> no descompone),
     /// las vocales precompuestas que queden se cambian por su base.
     /// </summary>
-    public static bool EsPublico(string? tipoServicio)
+    public static bool EsPublico(string? tipoServicio) =>
+        !string.IsNullOrWhiteSpace(tipoServicio) && string.Equals(Normalizar(tipoServicio), Publico, StringComparison.Ordinal);
+
+    /// <summary>El texto sin espacios a los lados, sin diacríticos y en mayúsculas (null o vacío: cadena vacía).</summary>
+    public static string Normalizar(string? texto)
     {
-        if (string.IsNullOrWhiteSpace(tipoServicio))
-            return false;
-        var sinTildes = new StringBuilder(tipoServicio.Length);
-        foreach (var c in tipoServicio.Trim().Normalize(NormalizationForm.FormD))
+        if (string.IsNullOrWhiteSpace(texto))
+            return string.Empty;
+        var sinTildes = new StringBuilder(texto.Length);
+        foreach (var c in texto.Trim().Normalize(NormalizationForm.FormD))
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
                 continue;
@@ -41,6 +45,6 @@ public static class ServicioVehiculo
             sinTildes.Append(i < 0 ? c : SinDiacritico[i]);
         }
 
-        return string.Equals(sinTildes.ToString().ToUpperInvariant(), Publico, StringComparison.Ordinal);
+        return sinTildes.ToString().ToUpperInvariant();
     }
 }

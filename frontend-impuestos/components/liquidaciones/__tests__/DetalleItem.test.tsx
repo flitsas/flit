@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup as cleanupPdf, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DetalleItem } from "@/components/liquidaciones/DetalleItem";
 import { detalle, errorRegla, fetchPorRuta, periodo } from "./fixtures";
 
@@ -50,6 +50,55 @@ describe("DetalleItem — montos (F2b-CF7: null ≠ 0)", () => {
   it("un período no liquidable lleva el literal del contrato", async () => {
     montar(detalle({ periodos: [periodo({ noLiquidable: true, totalAPagar: null })] }));
     expect(await screen.findByText("El portal no permite liquidar esta vigencia")).toBeInTheDocument();
+  });
+
+  // 1.6.0: motivo del portal por vigencia no liquidable («proceso fiscal») y total «Por confirmar».
+  it("no liquidable sin total: «Por confirmar» en vez de «Sin dato»; columna «Proceso fiscal» con el motivo o «Ninguno»", async () => {
+    montar(
+      detalle({
+        periodos: [periodo({ periodo: "2023", noLiquidable: true, totalAPagar: null, motivoNoLiquidable: "Proceso de cobro coactivo" }), periodo({ periodo: "2024" })],
+      }),
+    );
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).getByRole("columnheader", { name: "Proceso fiscal" })).toBeInTheDocument();
+    const [, f2023, f2024] = within(tabla).getAllByRole("row");
+    expect(within(f2023).getByText((_, el) => el?.getAttribute("data-label") === "Total a pagar")).toHaveTextContent("Por confirmar");
+    expect(within(f2023).getByText((_, el) => el?.getAttribute("data-label") === "Proceso fiscal")).toHaveTextContent("Proceso de cobro coactivo");
+    expect(within(f2024).getByText((_, el) => el?.getAttribute("data-label") === "Proceso fiscal")).toHaveTextContent("Ninguno");
+  });
+
+  it("sin motivo en ninguna vigencia: no hay columna «Proceso fiscal»; un null liquidable sigue «Sin dato»", async () => {
+    montar(detalle({ periodos: [periodo({ totalAPagar: null })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).queryByRole("columnheader", { name: "Proceso fiscal" })).toBeNull();
+    expect(within(tabla).getAllByRole("row")[1].querySelector("[data-label='Total a pagar']")).toHaveTextContent("Sin dato");
+  });
+
+  // 1.6.0: procesosFiscales por vigencia (contrato del webhook §4.2.1); el backend viejo no los manda.
+  it("con procesos fiscales: columna «Proceso fiscal» con la lista; null sin no liquidable → «Por confirmar»", async () => {
+    const pf = (n: number) => ({ codigo: `PF-${n}`, descripcion: `Proceso ${n}`, estado: n === 1 ? "Abierto" : null, resolucion: null });
+    montar(detalle({ periodos: [periodo({ periodo: "2020", totalAPagar: null, procesosFiscales: [1, 2, 3, 4].map(pf) }), periodo({ periodo: "2024" })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).getByRole("columnheader", { name: "Proceso fiscal" })).toBeInTheDocument();
+    const [, f2020, f2024] = within(tabla).getAllByRole("row");
+    expect(f2020.querySelector("[data-label='Total a pagar']")).toHaveTextContent("Por confirmar");
+    const celda = f2020.querySelector("[data-label='Proceso fiscal']") as HTMLElement;
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(celda).getByText("Estado: Abierto · Código: PF-1")).toBeInTheDocument();
+    const boton = within(celda).getByRole("button", { name: "Ver 1 más" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(boton);
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(celda).getByRole("button", { name: "Ver menos" })).toHaveAttribute("aria-expanded", "true");
+    expect(f2024.querySelector("[data-label='Proceso fiscal']")).toHaveTextContent("Ninguno");
+  });
+
+  it("texto del portal en un proceso fiscal: se pinta como texto, nunca como HTML", async () => {
+    montar(detalle({ periodos: [periodo({ procesosFiscales: [{ codigo: null, descripcion: "<script>x</script>", estado: null, resolucion: null }] })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    const celda = tabla.querySelector("[data-label='Proceso fiscal']") as HTMLElement;
+    expect(celda.querySelector("script")).toBeNull();
+    expect(within(celda).getByText("<script>x</script>")).toBeInTheDocument();
   });
 
   it("sin vigencias: «Sin vigencias pendientes»", async () => {
@@ -213,6 +262,51 @@ describe("DetalleItem — recibos por el proxy BFF", () => {
     montar(detalle({ estado: "EXITOSO", resultadoStatus: "paz_y_salvo", recibos: [], periodos: [], totalAPagar: 0 }));
     expect(await screen.findByText("Al día. El portal no entregó documento de paz y salvo.")).toBeInTheDocument();
     expect(screen.queryByText("Esta liquidación no tiene recibos.")).toBeNull();
+  });
+});
+
+// Uso de ejemplo: un ítem con HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION y CONSTANCIA_CONSULTA muestra, aparte de los
+// recibos de pago, el bloque «Documentos del portal» con sus aclaraciones (HU14960, impuestos.v1 1.8.0).
+describe("HU14960 — documentos del portal y constancia de consulta", () => {
+  const PORTAL = [
+    { id: "R-1", tipo: "VIGENCIA", periodos: ["2025"], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-1", tipo: "HISTORIAL_PAGOS", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-2", tipo: "ESTADO_CUENTA", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-3", tipo: "NOTIFICACION", periodos: ["2024"], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-4", tipo: "CONSTANCIA_CONSULTA", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+  ];
+
+  it("los 4 tipos nuevos van en «Documentos del portal», aparte de los recibos, con etiquetas y aclaraciones", async () => {
+    montar(detalle({ recibos: PORTAL }));
+    const bloque = await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(within(bloque).getByText("Historial de pagos")).toBeInTheDocument();
+    expect(within(bloque).getByText("Estado de cuenta")).toBeInTheDocument();
+    expect(within(bloque).getByText("No es paz y salvo")).toBeInTheDocument();
+    expect(within(bloque).getByText("Notificación 2024")).toBeInTheDocument();
+    expect(within(bloque).getByText("Constancia de consulta (no es un documento oficial)")).toBeInTheDocument();
+    expect(within(bloque).queryByText("Recibo de vigencia 2025")).toBeNull();
+    expect(within(bloque).getAllByRole("button", { name: /^Descargar recibo: / })).toHaveLength(4);
+    // El recibo de pago sigue en su lista, fuera del bloque.
+    expect(screen.getByRole("button", { name: "Descargar recibo: Recibo de vigencia 2025" })).toBeInTheDocument();
+  });
+
+  it("estado de cuenta y constancia nunca se rotulan «Paz y salvo»", async () => {
+    montar(detalle({ recibos: PORTAL }));
+    await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(screen.queryByText("Paz y salvo")).toBeNull();
+    expect(screen.queryByText("Al día. El portal no entregó documento de paz y salvo.")).toBeNull();
+  });
+
+  it("solo documentos del portal: los recibos dicen lo mismo que sin recibos (la constancia no acredita la vigencia)", async () => {
+    montar(detalle({ estado: "EXITOSO", resultadoStatus: "con_deuda", recibos: PORTAL.slice(1) }));
+    await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(screen.getByText("Esta liquidación no tiene recibos.")).toBeInTheDocument();
+  });
+
+  it("un ítem sin los tipos nuevos se ve como antes: sin el bloque", async () => {
+    montar(detalle({ recibos: [{ id: "R-1", tipo: "VIGENCIA", periodos: ["2025"], estado: "GUARDADO", motivo: null, razon: null }] }));
+    expect(await screen.findByRole("button", { name: "Descargar recibo: Recibo de vigencia 2025" })).toBeInTheDocument();
+    expect(screen.queryByText("Documentos del portal")).toBeNull();
   });
 });
 
@@ -422,5 +516,54 @@ describe("DetalleItem — contrato 1.3.0: NO_APLICA, intentos y relanzar en el m
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => /\/items\/I(\?|$)/.test(String(u))).length).toBeGreaterThan(lecturasAntes));
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+const guardarBlobPdf = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/guardar-blob", () => ({ guardarBlob: guardarBlobPdf }));
+
+describe("DetalleItem — PDF del historial de intentos (Feature B, oleada 4)", () => {
+  const UN_INTENTO = [{ numero: 1, estado: "ERROR", errorCodigo: "timeout", errorMensaje: null, totalAPagar: null, registradoEn: "2026-11-25T15:30:00Z", relanzadoPor: null }];
+  const RUTA_PDF = /^GET \/api\/v1\/impuestos\/liquidaciones\/L\/items\/I\/intentos\/pdf(\?|$)/;
+
+  it("el botón va en el encabezado del historial y pide el PDF de esa placa con la compañía elegida", async () => {
+    busqueda = new URLSearchParams("empresa=e-9");
+    const f = montar(detalle({ numeroIntento: 2, intentos: UN_INTENTO }), { esSuperAdmin: true }, [
+      [RUTA_PDF, () => new Response(new Blob(["%PDF"]), { headers: { "Content-Disposition": 'attachment; filename="intentos-ABC123.pdf"' } })],
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/L(\?|$)/, () => Response.json(null)],
+    ]);
+    const region = await screen.findByRole("region", { name: "Historial de intentos" });
+    fireEvent.click(within(region).getByRole("button", { name: /descargar pdf/i }));
+    expect(await within(region).findByText("Descarga iniciada: intentos-ABC123.pdf")).toBeInTheDocument();
+    const llamada = f.mock.calls.map(([u]) => String(u)).find((u) => u.includes("/intentos/pdf"));
+    expect(llamada).toBe("/api/v1/impuestos/liquidaciones/L/items/I/intentos/pdf?empresa=e-9");
+    expect(guardarBlobPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin intentos no hay historial ni botón; un 500 con detail (H-1) sale tal cual", async () => {
+    montar(detalle({ numeroIntento: 1, intentos: [] }));
+    await screen.findByRole("region", { name: "Totales" });
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    cleanupPdf();
+    montar(detalle({ numeroIntento: 2, intentos: UN_INTENTO }), {}, [
+      [RUTA_PDF, () => Response.json({ detail: "No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo." }, { status: 500 })],
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/L(\?|$)/, () => Response.json(null)],
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo."); // el del servidor, no el genérico
+  });
+});
+
+// Contrato 1.4.0: `capa` reemplaza a `capaFallo` (deprecado) y la omisión por la regla del mismo día trae su literal.
+describe("DetalleItem — contrato 1.4.0: capa y omisión", () => {
+  it("lee la capa de `capa`, no de `capaFallo`", async () => {
+    montar(detalle({ estado: "ERROR", errorCodigo: "captcha_blocked", errorClase: "REINTENTABLE", capa: "RUNT", capaFallo: "IMPUESTO" }));
+    expect(await screen.findByText("Capa: RUNT")).toBeInTheDocument();
+    expect(screen.queryByText("Capa: Impuesto")).toBeNull();
+  });
+
+  it("OMITIDA: aviso informativo con el literal «ya se consultó hoy y no tiene obligación»", async () => {
+    montar(detalle({ estado: "OMITIDA", resultadoStatus: null, totalAPagar: null, periodos: [], errorMensaje: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento" }));
+    expect(await screen.findByText("Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento")).toBeInTheDocument();
   });
 });

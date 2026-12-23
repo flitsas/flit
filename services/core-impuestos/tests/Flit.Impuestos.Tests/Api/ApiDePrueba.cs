@@ -119,6 +119,10 @@ public sealed class ApiDePrueba : IAsyncDisposable
         ["Impuestos:Api:IntegrationToken"] = "token-integracion-de-prueba-no-real",
         // El trabajador de aprovisionamiento no corre solo en las pruebas: cada una llama la ronda o el aprovisionador a mano.
         ["Impuestos:Aprovisionamiento:TrabajadorActivo"] = "false",
+        // E3: el backfill del libro mayor no corre al arrancar en las pruebas (la base es compartida); cada prueba lo llama a mano.
+        [Flit.Impuestos.Api.Modulos.Libro.BackfillLibroMayor.AlArrancarKey] = "false",
+        // G5/G7: el trabajador de avisos de flota no corre solo en las pruebas.
+        [Flit.Impuestos.Api.Modulos.Alertas.TrabajadorAvisosFlota.ActivoKey] = "false",
         // M11: sin file-manager en las pruebas, los recibos quedan en el almacén en memoria (solo con esta bandera).
         [Flit.Impuestos.Api.Infraestructura.Archivos.OpcionesAlmacen.GuardarEnMemoria] = "true",
     };

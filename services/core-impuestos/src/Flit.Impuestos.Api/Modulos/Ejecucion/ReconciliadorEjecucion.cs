@@ -74,7 +74,10 @@ public sealed partial class ReconciliadorEjecucion(
         }
 
         var vuelta = new VueltaEjecucion(empresas.Count, reprogramados, republicados, liberados);
-        if (reprogramados + republicados + liberados > 0)
+        int enviados;
+        await using (var scope = scopes.CreateAsyncScope())
+            enviados = await scope.ServiceProvider.GetRequiredService<DespachadorEnvio>().LlenarAsync(ct).ConfigureAwait(false);
+        if (reprogramados + republicados + liberados + enviados > 0)
             Vuelta(log, vuelta.Empresas, reprogramados, republicados, liberados);
         return vuelta;
     }

@@ -24,7 +24,7 @@ namespace Flit.Impuestos.Api.Modulos.Configuracion;
 /// </code>
 /// </example>
 public sealed record CopiaConfiguracion(
-    [property: JsonPropertyName("maxRegistros")] int MaxRegistros,
+    [property: JsonPropertyName("maxRegistros")] int? MaxRegistros,
     [property: JsonPropertyName("departamentosHabilitados")] IReadOnlyList<string>? DepartamentosHabilitados,
     [property: JsonPropertyName("concurrencia")] int Concurrencia)
 {
@@ -34,8 +34,11 @@ public sealed record CopiaConfiguracion(
     public static CopiaConfiguracion De(ConfiguracionEmpresa? configuracion, int concurrencia)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(concurrencia, 1);
-        var contractual = configuracion?.MaxRegistrosLoteContractual ?? ConfiguracionPorDefecto.MaxRegistrosLoteContractual;
-        var maximo = Math.Min(configuracion?.MaxRegistrosLoteOperativo ?? contractual, contractual);
+        int? contractual = configuracion?.MaxRegistrosLoteContractual;
+        int? operativo = configuracion?.MaxRegistrosLoteOperativo;
+        var maximo = operativo ?? contractual;
+        if (operativo is int pedido && contractual is int tope && pedido > tope)
+            maximo = tope;
         string[]? departamentos = configuracion?.DepartamentosHabilitados is { } lista ? [.. lista] : null;
         return new CopiaConfiguracion(maximo, departamentos, concurrencia);
     }

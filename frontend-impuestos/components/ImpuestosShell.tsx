@@ -14,7 +14,7 @@ import { ApiError, RUTAS, apiFetch } from "@/lib/api";
 import { obtenerAprovisionamiento, type AprovisionamientoDetalle } from "@/lib/backoffice/api";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { PERMISOS, bannersDeAprovisionamiento, bannersDeSesion, type BannerEstado, type SesionImpuestos } from "@/lib/sesion";
+import { PERMISOS, bannersDeAprovisionamiento, bannersDeSesion, tienePermiso, type BannerEstado, type SesionImpuestos } from "@/lib/sesion";
 
 export interface UsuarioShell extends ShellUser {
   permissions: string[];
@@ -61,6 +61,7 @@ export const NAV: NavCatalog = {
       permission: PERMISOS.liquidacionesVer,
     },
     { key: "reportes", label: "Reportes", href: "/reportes", section: "reportes", icon: iconoComo("reportes"), ilustracion: rutaKit("modulo/reportes"), permission: PERMISOS.reportesVer },
+    // D13/G6: «Gerencial» es una pestaña de Reportes y «Alertas» se abre desde la campana; ya no son entradas del menú.
     {
       key: "backoffice",
       label: "Backoffice",
@@ -189,7 +190,7 @@ export function ImpuestosShell({ user, tramitesUrl, children }: { user: UsuarioS
           sesion ? (
             <>
               {sesion.esSuperAdmin && <SelectorEmpresa />}
-              <CampanaAvisos />
+              <CampanaAvisos verAlertas={tienePermiso(sesion, PERMISOS.alertasVer)} />
             </>
           ) : undefined
         }

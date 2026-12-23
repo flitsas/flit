@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { notFound, useRouter } from "next/navigation";
+import { notFound, useRouter, useSearchParams } from "next/navigation";
 import { BarraProgreso } from "@flit/ui/BarraProgreso";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
@@ -17,6 +17,7 @@ import { DialogoCerrarLote } from "@/components/liquidaciones/DialogoCerrarLote"
 import { EligeCompania } from "@/components/liquidaciones/EligeCompania";
 import { DialogoRelanzar } from "@/components/liquidaciones/DialogoRelanzar";
 import { GridItems } from "@/components/liquidaciones/GridItems";
+import { ProgresoCarga } from "@/components/liquidaciones/ProgresoCarga";
 import { ApiError } from "@/lib/api";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { esErrorDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
@@ -65,7 +66,11 @@ const SOLO_CIFRA: Array<keyof Contadores> = ["conDeuda", "pazYSalvo", "incierto"
  */
 export function DetalleLote(props: Props) {
   const { empresa } = useEmpresaSeleccionada();
+  const trabajo = useSearchParams().get("trabajo");
+  const [cargaLista, setCargaLista] = useState(false);
   if (props.esSuperAdmin && !empresa) return <EligeCompania />;
+  // A5: una carga recién encolada muestra su progreso hasta que el trabajo queda LISTA; luego, el lote de siempre.
+  if (trabajo && !cargaLista) return <ProgresoCarga trabajoId={trabajo} empresa={empresa} onLista={() => setCargaLista(true)} />;
   return <VistaLote {...props} />;
 }
 

@@ -35,10 +35,15 @@ import { DialogoRelanzar } from "@/components/liquidaciones/DialogoRelanzar";
 import { EligeCompania } from "@/components/liquidaciones/EligeCompania";
 import { ListaRecibos } from "@/components/liquidaciones/ListaRecibos";
 import { Monto, TablaVigencias } from "@/components/liquidaciones/TablaVigencias";
-import { ApiError } from "@/lib/api";
+import { VisorRunt } from "@/components/liquidaciones/VisorRunt";
+import { useBanderas } from "@/lib/banderas";
+import { ApiError, apiGetArchivo } from "@/lib/api";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { esErrorDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
-import { obtenerItem, obtenerLiquidacion, useCargaConSondeo } from "@/lib/liquidaciones/api";
+import { textoOmision } from "@/lib/flota/textos";
+import { obtenerItem, obtenerLiquidacion, RUTAS_LIQUIDACIONES, useCargaConSondeo } from "@/lib/liquidaciones/api";
 import {
   ERRORES_LIQUIDACIONES,
   PANTALLA,
@@ -139,6 +144,8 @@ function avisos(item: ItemDetalle, empresa: string | null): Array<{ tono: Inline
   if (item.estado === "DATOS_INCOMPLETOS") lista.push({ tono: "warning", texto: `Faltan datos del RUNT para liquidar: ${nombreCampoFaltante(item.campoFaltante)}.` });
   if (item.estado === "DEPARTAMENTO_NO_HABILITADO")
     lista.push({ tono: "info", texto: `El departamento ${item.departamento?.nombre ?? ""} no está habilitado en el contrato de tu compañía.`.replace("  ", " ") });
+  // Regla del mismo día (1.4.0): el literal del motivo de la omisión, nunca otro texto del servidor.
+  if (item.estado === "OMITIDA") lista.push({ tono: "info", texto: textoOmision(item) });
   if (item.estado === "NO_APLICA") lista.push({ tono: "info", titulo: AVISO_NO_APLICA.titulo, texto: AVISO_NO_APLICA.texto });
   if (item.estado === "SIN_RESULTADO_LOTE_CERRADO") lista.push({ tono: "info", texto: "El lote se cerró antes de recibir el resultado de esta placa." });
   if (item.parcial) lista.push({ tono: "pending", texto: "Resultado parcial: el proveedor no pudo liquidar todas las vigencias." });
@@ -177,12 +184,39 @@ function mensajeIntento(intento: IntentoItem, departamento: Departamento | null)
  * el más reciente primero. Una fila por intento con su número, el chip del estado en que quedó, el mensaje, el total
  * («Sin dato» si es null), cuándo se relanzó y quién. Sin datos del propietario.
  */
-function HistorialIntentos({ intentos, departamento }: { intentos: IntentoItem[]; departamento: Departamento | null }) {
+function HistorialIntentos({
+  intentos,
+  departamento,
+  liquidacionId,
+  itemId,
+  empresa,
+}: {
+  intentos: IntentoItem[];
+  departamento: Departamento | null;
+  liquidacionId: string;
+  itemId: string;
+  empresa: string | null;
+}) {
   return (
     <section aria-labelledby="item-intentos" className={`${TARJETA_CLS} flex flex-col gap-3`}>
-      <h2 id="item-intentos" className={TITULO_CLS}>
-        Historial de intentos
-      </h2>
+      {/* Feature B (oleada 4) — PDF del historial de intentos, en una celda de tamaño reservado junto al título. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 id="item-intentos" className={TITULO_CLS}>
+          Historial de intentos
+        </h2>
+        <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+          <BotonDescargarPdf
+            aviso="izquierda"
+            objeto="del historial de intentos"
+            ariaLabel="Descargar PDF del historial de intentos"
+            onDescargar={async () => {
+              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), `historial-intentos-${liquidacionId.slice(0, 8)}-${itemId.slice(0, 8)}.pdf`, { empresa });
+              guardarBlob(blob, filename);
+              return filename;
+            }}
+          />
+        </div>
+      </div>
       <div className={CONTENEDOR_TABLA_CLS}>
         <table aria-label="Historial de intentos" className={`w-full min-w-[760px] border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
           <thead className={TABLA_MOVIL_THEAD_CLS}>
@@ -242,7 +276,9 @@ export function DetalleItem(props: Props) {
 
 function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSuperAdmin }: Props) {
   const { empresa } = useEmpresaSeleccionada();
+  const { visorRunt } = useBanderas();
   const [relanzando, setRelanzando] = useState(false);
+  const [runtAbierto, setRuntAbierto] = useState(false);
   const { carga, reintentar } = useCargaConSondeo<Vista>(
     `${liquidacionId}/${itemId}/${empresa ?? ""}`,
     async (signal) => {
@@ -328,6 +364,19 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
           {a.texto}
         </InlineAlert>
       ))}
+      {item.capa ? <p className={TEXTO_SECUNDARIO_CLS}>{`Capa: ${item.capa === "RUNT" ? "RUNT" : "Impuesto"}`}</p> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* B6: todas las ejecuciones de la placa; C8: el RUNT completo, para quien ya ve al propietario (D14). */}
+        <Link href={hrefConEmpresa(`/liquidaciones/placas/${encodeURIComponent(item.placa)}`, empresa)} className={ENLACE_ACCION_CLS}>
+          Ver todas las ejecuciones de la placa
+        </Link>
+        {visorRunt ? (
+          <Button variant="secondary" size="sm" onClick={() => setRuntAbierto(true)}>
+            Ver respuesta RUNT completa
+          </Button>
+        ) : null}
+      </div>
+      {runtAbierto ? <VisorRunt abierto onCerrar={() => setRuntAbierto(false)} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} /> : null}
       {esSuperAdmin && item.errorCodigo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Código: ${item.errorCodigo}`}</p> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-labelledby="item-vehiculo" className={`${TARJETA_CLS} flex flex-col gap-3`}>
@@ -384,7 +433,7 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
           resultadoStatus={item.resultadoStatus}
         />
       </section>
-      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} /> : null}
+      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} /> : null}
       {obs.hay ? (
         <TarjetaPlegable titulo="Observaciones del proveedor" nivelTitulo={2}>
           <div className="flex flex-col gap-3 px-4 pb-4">

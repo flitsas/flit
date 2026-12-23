@@ -34,6 +34,12 @@ public interface IAlmacenArchivos
 
     /// <summary>Los bytes del archivo, o null si ya no existe.</summary>
     Task<byte[]?> LeerAsync(string referencia, CancellationToken ct);
+
+    /// <summary>
+    /// Borra el archivo (A3). El file-manager corporativo no expone borrado (igual que en core-api, V-g): ahí es un no-op y la
+    /// referencia se olvida en la base; el objeto queda a cargo de la retención del bucket.
+    /// </summary>
+    Task BorrarAsync(string referencia, CancellationToken ct);
 }
 
 public sealed class FileManagerOptions
@@ -117,6 +123,8 @@ internal sealed class FileManagerAlmacen(HttpClient http, IOptions<FileManagerOp
         archivo.EnsureSuccessStatusCode();
         return await archivo.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
+
+    public Task BorrarAsync(string referencia, CancellationToken ct) => Task.CompletedTask;
 
     private async Task SubirAsync(UrlFirmada firmada, string url, byte[] contenido, string nombre, CancellationToken ct)
     {
@@ -213,6 +221,13 @@ internal sealed class AlmacenEnMemoria : IAlmacenArchivos
 
     public Task<byte[]?> LeerAsync(string referencia, CancellationToken ct) =>
         Task.FromResult(referencia is not null && _archivos.TryGetValue(referencia, out var bytes) ? (byte[]?)[.. bytes] : null);
+
+    public Task BorrarAsync(string referencia, CancellationToken ct)
+    {
+        if (referencia is not null)
+            _archivos.TryRemove(referencia, out _);
+        return Task.CompletedTask;
+    }
 }
 
 public static class AlmacenArchivosExtensions

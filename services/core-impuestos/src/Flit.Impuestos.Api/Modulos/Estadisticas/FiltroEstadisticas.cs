@@ -54,7 +54,9 @@ internal sealed class FuenteLiquidaciones : IAsyncDisposable
         if (alcance.Global)
             return new FuenteLiquidaciones(lectura.Contexto, lectura.LiquidacionesDe(alcance.Empresas), lectura.ItemsDe(alcance.Empresas), lectura.PeriodosDe(alcance.Empresas), false);
         var db = almacen.ContextoDe(alcance.Empresas[0]);
-        return new FuenteLiquidaciones(db, db.Set<Liquidacion>().AsQueryable(), db.Set<LiquidacionItem>().AsQueryable(), db.Set<LiquidacionPeriodo>().AsQueryable(), true);
+        // C.0: las estadísticas y reportes leen las vigencias del intento en curso de cada ítem.
+        var periodos = db.Set<LiquidacionPeriodo>().Where(p => db.Set<LiquidacionItem>().Any(i => i.Id == p.ItemId && i.NumeroIntento == p.IntentoNumero));
+        return new FuenteLiquidaciones(db, db.Set<Liquidacion>().AsQueryable(), db.Set<LiquidacionItem>().AsQueryable(), periodos, true);
     }
 
     public ValueTask DisposeAsync() => _propio?.DisposeAsync() ?? ValueTask.CompletedTask;

@@ -8,6 +8,7 @@ import { ERRORES_CONFIGURACION } from "@/lib/configuracion/api";
 import { ERRORES_DASHBOARD } from "@/lib/estadisticas/api";
 import { ERRORES_REPORTES, mensajeExportacion } from "@/lib/reportes/api";
 import { ERRORES_USUARIOS } from "@/lib/usuarios/api";
+import { ERRORES_PAGOS } from "@/lib/flota/api";
 import * as estados from "@/lib/liquidaciones/estados";
 import * as catalogo from "@/lib/reportes/catalogo";
 
@@ -60,6 +61,7 @@ describe("ERRORES_EMPRESA — códigos de ?empresa del contrato 1.1.0", () => {
     ["usuarios", ERRORES_USUARIOS],
     ["backoffice", ERRORES_BACKOFFICE],
     ["liquidaciones", estados.ERRORES_LIQUIDACIONES],
+    ["pagos", ERRORES_PAGOS],
   ])("cada código del mapa de %s lleva el literal exacto de x-flit-literales.errores (contrato 1.1.0)", (_nombre, mapa) => {
     const contrato = literalesDelContrato();
     for (const [codigo, texto] of Object.entries(mapa)) {
@@ -143,21 +145,19 @@ describe("Catálogo de reportes — una sola fuente de etiquetas (estados.ts)", 
     expect(catalogo.ETIQUETA_CAMPO_FALTANTE).toBe(estados.CAMPOS_FALTANTES);
   });
 
-  it("el orden de EstadoItem (filtro «Estado») se conserva", () => {
-    expect(Object.keys(catalogo.ETIQUETA_ESTADO_ITEM)).toEqual([
-      "PENDIENTE",
-      "CONSULTANDO_RUNT",
-      "REINTENTO_PROGRAMADO",
-      "ENVIANDO",
-      "ENVIADO",
-      "INCIERTO",
-      "INCIERTO_REQUIERE_DECISION",
-      "DATOS_INCOMPLETOS",
-      "DEPARTAMENTO_NO_HABILITADO",
-      "EXITOSO",
-      "ERROR",
-      "SIN_RESULTADO_LOTE_CERRADO",
-    ]);
+  it("el orden de EstadoItem (filtro «Estado») es el del enum del contrato 1.4.0", () => {
+    const yaml = contratoYaml();
+    const decl = yaml.indexOf("\n    EstadoItem:\n");
+    expect(decl).toBeGreaterThanOrEqual(0);
+    const enumInicio = yaml.indexOf("      enum:\n", decl);
+    const orden: string[] = [];
+    for (const linea of yaml.slice(enumInicio).split("\n").slice(1)) {
+      const m = /^ {8}- ([A-Z_]+)$/.exec(linea);
+      if (!m) break;
+      orden.push(m[1]);
+    }
+    expect(orden).toContain("NO_APLICA");
+    expect(Object.keys(catalogo.ETIQUETA_ESTADO_ITEM)).toEqual(orden);
   });
 
   it("rotuloDeColumna sigue dando el literal del contrato y «Sin clasificar» para lo desconocido", () => {
@@ -241,5 +241,24 @@ describe("ERRORES_COMUNES — códigos transversales del contrato 1.2.2", () => 
     expect(mensajeErrorFijo(new ApiError(409, "x", "CONFLICTO_CONCURRENCIA"), "respaldo", { CONFLICTO_CONCURRENCIA: "propio" })).toBe("propio");
     expect(mensajeErrorFijo(new ApiError(400, "x", "OTRO_CODIGO"), "respaldo")).toBe("respaldo");
     expect(mensajeErrorFijo(new ApiError(403, "x", "OTRO_CODIGO"), "respaldo")).toBe(TEXTO_SIN_PERMISO);
+  });
+});
+
+// Uso de ejemplo: mensajeExportacion(new ApiError(422, "…", "PDF_TOPE"), "pdf") → «El PDF admite hasta 1.000 filas. Usa Excel.»
+describe("Contrato 1.4.0 — literales de flota (E14, E8)", () => {
+  it("un 422 PDF_TOPE en la exportación de un reporte flota-* muestra el literal del contrato", () => {
+    const contrato = literalesDelContrato();
+    expect(contrato.PDF_TOPE).toBe("El PDF admite hasta 1.000 filas. Usa Excel.");
+    expect(mensajeExportacion(new ApiError(422, "x", "PDF_TOPE"), "pdf")).toBe(contrato.PDF_TOPE);
+    expect(catalogo.TEXTO_TOPE_PDF_FLOTA).toBe(contrato.PDF_TOPE);
+  });
+
+  it("OBLIGACION_NO_ENCONTRADA = «La vigencia no existe en el libro.» al registrar un pago", () => {
+    expect(mensajeErrorFijo(new ApiError(404, "x", "OBLIGACION_NO_ENCONTRADA"), "respaldo", ERRORES_PAGOS)).toBe("La vigencia no existe en el libro.");
+  });
+
+  it("los 422 del pago (PAGO_MONTO_INVALIDO, PAGO_FECHA_INVALIDA) llevan su literal", () => {
+    expect(mensajeErrorFijo(new ApiError(422, "x", "PAGO_MONTO_INVALIDO"), "respaldo", ERRORES_PAGOS)).toBe("El monto del pago no es válido.");
+    expect(mensajeErrorFijo(new ApiError(422, "x", "PAGO_FECHA_INVALIDA"), "respaldo", ERRORES_PAGOS)).toBe("La fecha del pago no es válida.");
   });
 });

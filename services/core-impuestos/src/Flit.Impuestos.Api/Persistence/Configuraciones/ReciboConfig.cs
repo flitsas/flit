@@ -4,12 +4,27 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Flit.Impuestos.Api.Persistence;
 
-/// <summary>Tipo de recibo PDF del API.</summary>
+/// <summary>
+/// Tipo de recibo PDF del API. Los cuatro últimos (contrato del webhook §4.4 y §4.6) son documentos de soporte de la consulta:
+/// se listan y se descargan, pero ninguno es paz y salvo, recibo de vigencia ni consolidado, y no cambian la obligación.
+/// </summary>
 public enum TipoRecibo
 {
     Vigencia,
     Consolidado,
     PazYSalvo,
+
+    /// <summary><c>documents[].type = payment_history</c>: historial de pagos del portal.</summary>
+    HistorialPagos,
+
+    /// <summary><c>documents[].type = account_statement</c>: estado de cuenta del portal. No es paz y salvo.</summary>
+    EstadoCuenta,
+
+    /// <summary><c>documents[].type = notification</c>: notificación del portal, con su vigencia (<c>period</c>).</summary>
+    Notificacion,
+
+    /// <summary><c>consultationRecordFileId</c>: constancia de consulta emitida por FLIT. No es oficial ni acredita la obligación.</summary>
+    ConstanciaConsulta,
 }
 
 /// <summary>Estado de la descarga y el almacenamiento de un recibo (plan §1.6).</summary>
@@ -48,6 +63,9 @@ public sealed class Recibo : IEntidadDeEmpresa
 
     public string? Motivo { get; set; }
 
+    /// <summary>Intento del ítem que declaró el archivo (C.0): los recibos de un intento cerrado se conservan.</summary>
+    public int IntentoNumero { get; set; } = 1;
+
     /// <summary>Token de concurrencia optimista (columna de sistema <c>xmin</c>).</summary>
     public uint Xmin { get; set; }
 }
@@ -68,7 +86,7 @@ internal sealed class ReciboConfig : IEntityTypeConfiguration<Recibo>
         builder.HasOne<LiquidacionItem>().WithMany().HasForeignKey(x => x.ItemId)
             .HasConstraintName("fk_recibos_liquidacion_items").OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.FileIdApi).HasMaxLength(64);
-        builder.Property(x => x.Tipo).HasConversion(CodigosDeEnum.Convertidor<TipoRecibo>()).HasMaxLength(12);
+        builder.Property(x => x.Tipo).HasConversion(CodigosDeEnum.Convertidor<TipoRecibo>()).HasMaxLength(24);
         builder.Property(x => x.Periodos).HasColumnType("varchar(9)[]").HasDefaultValueSql("'{}'").ValueGeneratedNever();
         builder.Property(x => x.Estado).HasConversion(CodigosDeEnum.Convertidor<EstadoRecibo>()).HasMaxLength(28);
         builder.Property(x => x.ReferenciaAlmacen).HasMaxLength(200);
@@ -76,6 +94,7 @@ internal sealed class ReciboConfig : IEntityTypeConfiguration<Recibo>
         builder.Property(x => x.Intentos).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.Motivo).HasMaxLength(64);
         builder.Property(x => x.Xmin).IsRowVersion();
-        builder.HasIndex(x => new { x.ItemId, x.FileIdApi }).IsUnique().HasDatabaseName("ux_recibos_item_file");
+        builder.Property(x => x.IntentoNumero).HasDefaultValue(1).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.ItemId, x.IntentoNumero, x.FileIdApi }).IsUnique().HasDatabaseName("ux_recibos_item_intento_file");
     }
 }

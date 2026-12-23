@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Impuestos.Api.Modulos.Notificaciones;
 
 /// <summary>Esquema <c>Notificacion</c>: <see cref="Leida"/> es para el usuario del token.</summary>
-public sealed record NotificacionDto(Guid Id, string Tipo, Guid LiquidacionId, DateTimeOffset CreadaEn, bool Leida);
+public sealed record NotificacionDto(Guid Id, string Tipo, Guid? LiquidacionId, DateTimeOffset CreadaEn, bool Leida, string? Texto = null);
 
 /// <summary>
 /// Aviso en pantalla (HU #14694, M12; DA-6b, plan §6.1 «la campana»), con la política de usuario del producto (autenticado):
@@ -42,7 +42,7 @@ internal static class NotificacionesEndpoints
         var yo = usuario.Id;
         await using var db = almacen.ContextoDe(empresa);
         var items = await db.Set<Notificacion>().AsNoTracking().OrderByDescending(n => n.CreadaEn).ThenByDescending(n => n.Id).Take(Maximo)
-            .Select(n => new NotificacionDto(n.Id, n.Tipo, n.LiquidacionId, n.CreadaEn, n.LeidaPor.Contains(yo)))
+            .Select(n => new NotificacionDto(n.Id, n.Tipo, n.LiquidacionId, n.CreadaEn, n.LeidaPor.Contains(yo), n.Texto))
             .ToListAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { items });
     }

@@ -27,7 +27,7 @@ public record ResumenLiquidacionDto(
     ReferenciaDto Empresa, string? NombreArchivo, string? Placa, Guid? ItemId, string? EstadoItem, bool? PlacaNoInscrita);
 
 /// <summary>Copia de configuración de la cabecera (<c>configCopia</c>; en la base <c>maxRegistros</c>, en el contrato <c>maxRegistrosLote</c>).</summary>
-public sealed record ConfigCopiaDto(int MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados, int Concurrencia);
+public sealed record ConfigCopiaDto(int? MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados, int Concurrencia);
 
 /// <summary>
 /// Esquema <c>Liquidacion</c>: el resumen más fechas de terminación y cierre, el motivo del cierre manual (delta 5; null hasta que se
@@ -69,12 +69,32 @@ public record ItemDto(
     Guid Id, Guid LiquidacionId, int? Fila, string Placa, string Estado, string? ErrorCodigo, string? ErrorClase, string? ErrorMensaje,
     string? CampoFaltante, DepartamentoItemDto? Departamento, PropietarioDto? Propietario, decimal? TotalAPagar, string? ResultadoStatus,
     bool Parcial, bool PosibleDuplicado, bool ResultadoTardio, Guid? RelanzadoDesde, Guid? RelanzadoDesdeItemId, Guid? RelanzadoDesdeLiquidacionId,
-    SecretariaDto? Secretaria);
+    SecretariaDto? Secretaria)
+{
+    public string? CapaFallo { get; init; }
 
-/// <summary>Esquema <c>Periodo</c>: una vigencia; todo monto puede ser null («Sin dato»). <see cref="ReciboId"/> es el recibo de su <c>fileId</c>.</summary>
+    /// <summary>Capa del fallo con el nombre del contrato 1.4.0 (<c>capa</c>, C3); <see cref="CapaFallo"/> queda como alias.</summary>
+    public string? Capa => CapaFallo;
+
+    public string? OrigenDireccion { get; init; }
+
+    public string? OrigenCorreo { get; init; }
+
+    public string? OrigenTelefono { get; init; }
+}
+
+/// <summary>
+/// Esquema <c>Periodo</c>: una vigencia; todo monto puede ser null («Sin dato»). <see cref="MotivoNoLiquidable"/> es el mensaje
+/// saneado del portal si no es liquidable (1.6.0). <see cref="ReciboId"/> es el recibo de su <c>fileId</c>.
+/// </summary>
 public sealed record PeriodoDto(
     string Periodo, decimal? Avaluo, decimal? Impuesto, decimal? Sancion, decimal? Intereses, decimal? Descuentos, decimal? PagosPrevios,
-    decimal? TotalAPagar, JsonElement OtrosCargos, DateOnly? Vencimiento, string? ReferenciaPago, bool NoLiquidable, Guid? ReciboId);
+    decimal? TotalAPagar, JsonElement OtrosCargos, DateOnly? Vencimiento, string? ReferenciaPago, bool NoLiquidable, string? MotivoNoLiquidable,
+    Guid? ReciboId)
+{
+    /// <summary>1.6.0: <c>fiscalProcesses</c> de la vigencia en el resultado del intento en curso, saneados; siempre un arreglo.</summary>
+    public IReadOnlyList<Resultados.ProcesoFiscal> ProcesosFiscales { get; init; } = [];
+}
 
 /// <summary>Esquema <c>Recibo</c> tal como está declarado (la descarga es de M11). <see cref="Razon"/> va null: el modelo no la guarda.</summary>
 public sealed record ReciboDto(Guid Id, string Tipo, IReadOnlyList<string> Periodos, string Estado, string? Motivo, string? Razon);
@@ -83,7 +103,9 @@ public sealed record ReciboDto(Guid Id, string Tipo, IReadOnlyList<string> Perio
 /// Esquema <c>IntentoItem</c> (1.3.0): un intento cerrado del ítem al relanzarlo. <see cref="TotalAPagar"/> null = «Sin dato».
 /// </summary>
 public sealed record IntentoItemDto(
-    int Numero, string Estado, string? ErrorCodigo, string? ErrorMensaje, decimal? TotalAPagar, DateTimeOffset RegistradoEn, string? RelanzadoPor);
+    int Numero, string Estado, string? ErrorCodigo, string? ErrorMensaje, decimal? TotalAPagar, DateTimeOffset RegistradoEn, string? RelanzadoPor,
+    [property: System.Text.Json.Serialization.JsonIgnore] int? ErrorHttpStatus = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? ErrorDetalle = null);
 
 /// <summary>
 /// Esquema <c>ItemDetalle</c>: el <see cref="ItemDto"/> más la compañía, quién y cuándo creó la liquidación, <c>consultaStatus</c>, el

@@ -92,8 +92,11 @@ public sealed class RelanzarItemTests
 
         await using (var db = api.Contexto(empresa))
         {
-            (await db.Set<LiquidacionPeriodo>().CountAsync(p => p.ItemId == item, ct)).Should().Be(0, "las vigencias del intento anterior se borran");
-            var intento = await db.Set<LiquidacionItemIntento>().AsNoTracking().SingleAsync(i => i.ItemId == item, ct);
+            (await db.Set<LiquidacionPeriodo>().CountAsync(p => p.ItemId == item && p.IntentoNumero == 1, ct))
+                .Should().Be(1, "HU #14959 (C.0): las vigencias del intento anterior se conservan");
+            var intento = await db.Set<LiquidacionItemIntento>().AsNoTracking().SingleAsync(i => i.ItemId == item && !i.Abierto, ct);
+            (await db.Set<LiquidacionItemIntento>().AsNoTracking().SingleAsync(i => i.ItemId == item && i.Abierto, ct)).Numero
+                .Should().Be(2, "el relanzamiento abre el intento 2");
             intento.Numero.Should().Be(1);
             intento.TenantId.Should().Be(empresa);
             intento.Estado.Should().Be(estado);
@@ -121,7 +124,8 @@ public sealed class RelanzarItemTests
         intentos[0].GetProperty("numero").GetInt32().Should().Be(1);
         intentos[0].GetProperty("estado").GetString().Should().Be(Codigo(estado));
         intentos[0].GetProperty("errorCodigo").GetString().Should().Be(codigo ?? "CODIGO_PREVIO");
-        intentos[0].GetProperty("errorMensaje").GetString().Should().Be(mensaje ?? "Mensaje previo.");
+        intentos[0].GetProperty("errorMensaje").GetString().Should().Be(
+            FraseErrorPlaca.Visible(codigo ?? "CODIGO_PREVIO", null, null, mensaje ?? "Mensaje previo.", null));
         intentos[0].GetProperty("totalAPagar").GetDecimal().Should().Be(1234.5m);
         intentos[0].GetProperty("relanzadoPor").GetString().Should().Be("operador@empresa.test");
         intentos[0].TryGetProperty("registradoEn", out var registrado).Should().BeTrue();
@@ -193,7 +197,7 @@ public sealed class RelanzarItemTests
         await LiquidacionIndividualEndpointsTests.EsperarError(segundo, HttpStatusCode.Conflict, "NO_RELANZABLE", LiteralNoRelanzable);
         (await EntornoEjecucion.ItemAsync(api, empresa, item, ct)).NumeroIntento.Should().Be(2);
         await using var db = api.Contexto(empresa);
-        (await db.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item, ct)).Should().Be(1);
+        (await db.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item && !i.Abierto, ct)).Should().Be(1);
         (await EntornoEjecucion.SolicitudesAsync(api, ct)).Should().ContainSingle();
     }
 
@@ -347,7 +351,7 @@ public sealed class RelanzarItemTests
         fila.Estado.Should().Be(estado);
         fila.NumeroIntento.Should().Be(1);
         await using var db = api.Contexto(empresa);
-        (await db.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item, ct)).Should().Be(0);
+        (await db.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item && !i.Abierto, ct)).Should().Be(0);
         (await M.LotesAsync(api, empresa, ct)).Should().Be(1);
         (await EntornoEjecucion.SolicitudesAsync(api, ct)).Should().BeEmpty();
         (await EntornoEjecucion.LoteAsync(api, empresa, lote, ct)).Estado.Should().Be(EstadoLote.CompletadoConNovedades);

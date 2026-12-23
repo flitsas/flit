@@ -28,8 +28,11 @@ import {
   TARJETA_CLS,
   TEXTO_SECUNDARIO_CLS,
 } from "@/components/comun/estilos";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiGetArchivo } from "@/lib/api";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import {
+  RUTAS_BACKOFFICE,
   ERRORES_BACKOFFICE,
   ETIQUETA_ACTOR,
   ETIQUETA_MODO_RESPALDO_FIRMA,
@@ -208,9 +211,24 @@ export function DetalleAprovisionamiento({ tenantId }: { tenantId: string }) {
         </section>
       </div>
       <section aria-labelledby={`${estadoId}-historial`} className={`${TARJETA_CLS} flex flex-col gap-3`}>
-        <h2 id={`${estadoId}-historial`} className="text-base font-semibold text-flit-primary">
-          Historial
-        </h2>
+        {/* Feature B (oleada 4) — PDF del aprovisionamiento (estado e historial), junto al título del historial. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <h2 id={`${estadoId}-historial`} className="text-base font-semibold text-flit-primary">
+            Historial
+          </h2>
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="del aprovisionamiento"
+              ariaLabel="Descargar PDF del aprovisionamiento de la compañía"
+              onDescargar={async () => {
+                const { blob, filename } = await apiGetArchivo(RUTAS_BACKOFFICE.aprovisionamientoPdf(tenantId), `aprovisionamiento-${tenantId.slice(0, 8)}.pdf`);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        </div>
         {detalle.historial.length === 0 ? (
           <p className={TEXTO_SECUNDARIO_CLS}>Sin cambios registrados.</p>
         ) : (

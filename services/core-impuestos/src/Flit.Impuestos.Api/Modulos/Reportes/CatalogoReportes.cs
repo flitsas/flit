@@ -9,6 +9,12 @@ public enum TipoReporte
     Lotes,
     Deuda,
     Errores,
+    FlotaRunt,
+    FlotaLiquidaciones,
+    FlotaDatosFaltantes,
+    FlotaContacto,
+    FlotaPagos,
+    FlotaReprocesos,
 }
 
 /// <summary>Esquema <c>ColumnaReporte</c>: clave de la fila y su etiqueta visible.</summary>
@@ -63,9 +69,50 @@ internal static class CatalogoReportes
             new("placa", "Placa"), new("estado", "Estado"), new("errorCodigo", "Código de error"), new("errorClase", "Clase"), new("errorMensaje", "Mensaje del proveedor"),
             new("campoFaltante", "Dato faltante"), new("departamento", "Departamento"), new("creadaEn", "Fecha"), new("usuario", "Usuario"),
         ]),
+        // HU #14959 (E10–E12): reportes de flota. Nunca documento ni nombre del propietario.
+        new(TipoReporte.FlotaRunt, "flota-runt", "Problemas RUNT",
+        [
+            new("placa", "Placa"), new("departamento", "Departamento"), new("problema", "Problema"), new("datoFaltante", "Dato faltante"),
+            new("intentosRunt", "Intentos RUNT"), new("ultimaEjecucion", "Última ejecución"), new("ejecucionesConProblema", "Ejecuciones con este problema"),
+        ]),
+        new(TipoReporte.FlotaLiquidaciones, "flota-liquidaciones", "Liquidaciones de flota",
+        [
+            new("placa", "Placa"), new("origen", "Origen"), new("departamento", "Departamento"), new("ultimaEjecucion", "Última ejecución"),
+            new("resultado", "Resultado"), new("capa", "Capa"), new("error", "Error"), new("vigenciasAbiertas", "Vigencias abiertas"),
+            new("totalAdeudado", "Total adeudado"), new("deudaSinCuantificar", "Deuda sin cuantificar"),
+            new("proximaFechaLimite", "Próxima fecha límite del recibo"), new("ejecuciones", "Ejecuciones"),
+        ]),
+        new(TipoReporte.FlotaDatosFaltantes, "flota-datos-faltantes", "Datos faltantes",
+        [
+            new("bloque", "Bloque"), new("placa", "Placa"), new("departamento", "Departamento"), new("datoFaltante", "Dato faltante"), new("capa", "Capa"),
+            new("desde", "Desde cuándo"), new("accionSugerida", "Acción sugerida"), new("tieneContacto", "¿Tiene contacto?"),
+            new("placasAfectadas", "Placas afectadas"),
+        ]),
+        new(TipoReporte.FlotaContacto, "flota-contacto", "Dirección aplicada",
+        [
+            new("placa", "Placa"), new("departamento", "Departamento"), new("fecha", "Fecha"), new("direccion", "Dirección (origen)"),
+            new("correo", "Correo (origen)"), new("telefono", "Teléfono (origen)"), new("contacto", "Contacto"),
+        ]),
+        new(TipoReporte.FlotaPagos, "flota-pagos", "Estados de pago",
+        [
+            new("placa", "Placa"), new("vigencia", "Vigencia"), new("departamento", "Departamento"), new("estado", "Estado"), new("situacion", "Situación"),
+            new("liquidadoInicial", "Liquidado inicial"), new("ultimoTotal", "Último total"), new("descuentoInformado", "Descuento informado por el portal"),
+            new("pagado", "Pagado"), new("fuentePago", "Fuente del pago"), new("fechaPago", "Fecha de pago"), new("reglaCierre", "Regla de cierre"),
+        ]),
+        new(TipoReporte.FlotaReprocesos, "flota-reprocesos", "Historial de reprocesos",
+        [
+            new("placa", "Placa"), new("fecha", "Fecha"), new("disparo", "Disparo"), new("usuario", "Usuario"), new("estadoAnterior", "Estado anterior"),
+            new("resultado", "Resultado"), new("capa", "Capa"), new("error", "Error"), new("duracionSegundos", "Duración (s)"),
+        ]),
     ];
 
     /// <summary>x-flit-etiquetas de <c>TipoLiquidacion</c>.</summary>
+    /// <summary>Montos de los reportes de flota: null se exporta como «Sin dato», nunca 0.</summary>
+    public static IReadOnlySet<string> MontosFlota { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "totalAdeudado", "liquidadoInicial", "ultimoTotal", "descuentoInformado", "pagado",
+    };
+
     public static IReadOnlyDictionary<string, string> EtiquetasTipo { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["INDIVIDUAL"] = "Individual",

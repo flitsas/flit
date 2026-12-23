@@ -68,13 +68,16 @@ internal sealed class DirectorioEmpresasIdentidad(EmpresasService.EmpresasServic
 {
     public async Task<IReadOnlyDictionary<Guid, EmpresaDirectorio>> ListarAsync(CancellationToken ct)
     {
-        var r = await cliente.ListarEmpresasConProductoAsync(new ListarEmpresasConProductoRequest { Producto = UsuariosPlataforma.Producto }, cancellationToken: ct)
-            .ConfigureAwait(false);
         var empresas = new Dictionary<Guid, EmpresaDirectorio>();
-        foreach (var e in r.Empresas)
+        foreach (var producto in new[] { UsuariosPlataforma.Producto, "diagnostico" })
         {
-            if (Guid.TryParse(e.Id, out var id) && id != Guid.Empty)
-                empresas.TryAdd(id, new EmpresaDirectorio(id, e.Nombre.Trim(), string.IsNullOrWhiteSpace(e.Nit) ? null : e.Nit.Trim()));
+            var r = await cliente.ListarEmpresasConProductoAsync(new ListarEmpresasConProductoRequest { Producto = producto }, cancellationToken: ct)
+                .ConfigureAwait(false);
+            foreach (var e in r.Empresas)
+            {
+                if (Guid.TryParse(e.Id, out var id) && id != Guid.Empty)
+                    empresas.TryAdd(id, new EmpresaDirectorio(id, e.Nombre.Trim(), string.IsNullOrWhiteSpace(e.Nit) ? null : e.Nit.Trim()));
+            }
         }
 
         return empresas;

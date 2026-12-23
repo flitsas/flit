@@ -225,6 +225,7 @@ public sealed class BuzonAvisosImpuestoTests
         BuzonAvisosImpuesto.MargenRetencion.Should().Be(TimeSpan.FromSeconds(60));
         BuzonAvisosImpuesto.RetencionPara(280).Should().Be(TimeSpan.FromSeconds(340));
         new BuzonAvisosImpuesto(TimeProvider.System).Retencion.Should().Be(BuzonAvisosImpuesto.RetencionPara(OpcionesImpuesto.TimeoutPorDefecto));
+        new BuzonAvisosImpuesto(TimeProvider.System).Retencion.Should().Be(TimeSpan.FromSeconds(180), "presupuesto por defecto de 120 s + 60 s de margen");
 
         var reloj = new RelojFalso();
         var buzon = new BuzonAvisosImpuesto(reloj, BuzonAvisosImpuesto.RetencionPara(100));

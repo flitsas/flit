@@ -11,6 +11,10 @@ export interface ImpuestosConfig {
   hubUrl: string;
   /** Trámites: Ayuda y Cambiar contraseña de la barra viven allí. */
   tramitesUrl: string;
+  /** C8: visor del RUNT completo. Solo «true» lo enciende (DEV); en QA y PDN queda apagado hasta resolver G-12. */
+  visorRunt: boolean;
+  /** F9: energía y antigüedad de la flota (atributos del RUNT, ADR-0098). Misma regla que `visorRunt`. */
+  atributosFlota: boolean;
 }
 
 export function impuestosConfig(env: NodeJS.ProcessEnv = process.env): ImpuestosConfig {
@@ -19,6 +23,8 @@ export function impuestosConfig(env: NodeJS.ProcessEnv = process.env): Impuestos
     internalApiKey: env.FLIT_INTERNAL_API_KEY || undefined,
     hubUrl: trimSlash(env.FLIT_HUB_URL || "http://127.0.0.1:4022"),
     tramitesUrl: trimSlash(env.TRAMITES_URL || "http://127.0.0.1:3000"),
+    visorRunt: env.IMPUESTOS_VISOR_RUNT === "true",
+    atributosFlota: env.IMPUESTOS_ATRIBUTOS_FLOTA === "true",
   };
 }
 

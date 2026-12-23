@@ -4,6 +4,7 @@ import { getSession } from "@flit/auth/server";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { ImpuestosShell } from "@/components/ImpuestosShell";
 import { IMPUESTOS_PRODUCT } from "@/lib/auth.server";
+import { BanderasProvider } from "@/lib/banderas";
 import { impuestosConfig } from "@/lib/config.server";
 
 // Todas las pantallas del producto: con sesión de Impuestos, dentro de la barra y el dock de la suite. El Suspense
@@ -14,7 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await getSession(IMPUESTOS_PRODUCT);
   if (!user) redirect("/auth/login?returnTo=/");
 
-  const { tramitesUrl } = impuestosConfig();
+  const { tramitesUrl, visorRunt, atributosFlota } = impuestosConfig();
   return (
     <Suspense fallback={<VehicleLoader label="Abriendo Impuestos…" />}>
       <ImpuestosShell
@@ -27,7 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           isSuperAdmin: user.isSuperAdmin,
         }}
       >
-        {children}
+        <BanderasProvider value={{ visorRunt, atributosFlota }}>{children}</BanderasProvider>
       </ImpuestosShell>
     </Suspense>
   );

@@ -39,6 +39,9 @@ public sealed class LiquidacionPeriodo : IEntidadDeEmpresa
     public string? FileIdApi { get; set; }
 
     public bool NoLiquidable { get; set; }
+
+    /// <summary>Intento del ítem al que pertenece la vigencia (C.0). Las de un intento cerrado son inmutables.</summary>
+    public int IntentoNumero { get; set; } = 1;
 }
 
 /// <summary><c>impuestos.liquidacion_periodos</c> (plan §4.1).</summary>
@@ -71,5 +74,7 @@ internal sealed class LiquidacionPeriodoConfig : IEntityTypeConfiguration<Liquid
         builder.Property(x => x.FileIdApi).HasMaxLength(64);
         builder.Property(x => x.NoLiquidable).HasDefaultValue(false).ValueGeneratedNever();
         builder.HasIndex(x => x.ItemId).HasDatabaseName("ix_liquidacion_periodos_item");
+        builder.Property(x => x.IntentoNumero).HasDefaultValue(1).ValueGeneratedNever()
+            .HasComment("Intento del ítem (C.0). Las vigencias de un intento cerrado no se modifican ni se borran (trigger).");
     }
 }

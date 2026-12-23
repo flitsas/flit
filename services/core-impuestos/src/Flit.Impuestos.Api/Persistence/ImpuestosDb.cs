@@ -25,7 +25,11 @@ public sealed class ImpuestosDb(DbContextOptions<ImpuestosDb> options, IPlatform
     /// Tablas de §4.1 sin empresa: el dedupe de avisos (el token puede no ser de nadie), la réplica de organismos y la caché de
     /// <c>GET /fuentes</c>. Lista cerrada: sumar una exige su razón en el plan.
     /// </summary>
-    public static IReadOnlySet<Type> TablasGlobales { get; } = new HashSet<Type> { typeof(AvisoRecibido), typeof(Organismo), typeof(FuenteApi) };
+    /// <remarks>HU #14959 (G1, M9): el catálogo de tarifas del simulador es de toda la plataforma y solo lo edita el Super Admin.</remarks>
+    public static IReadOnlySet<Type> TablasGlobales { get; } = new HashSet<Type>
+    {
+        typeof(AvisoRecibido), typeof(Organismo), typeof(FuenteApi), typeof(CatalogoTarifas), typeof(TarifaVigencia), typeof(BeneficioVigencia),
+    };
 
     /// <summary>Llaves de Data Protection del servicio (<c>impuestos.data_protection_keys</c>); sin empresa.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();

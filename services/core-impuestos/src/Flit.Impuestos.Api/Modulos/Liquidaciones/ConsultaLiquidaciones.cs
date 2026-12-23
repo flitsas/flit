@@ -102,12 +102,17 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             ?? throw ErroresLiquidaciones.NoEncontrada();
         var item = await db.Set<LiquidacionItem>().AsNoTracking().SingleOrDefaultAsync(i => i.Id == itemId && i.LiquidacionId == id, ct).ConfigureAwait(false)
             ?? throw ErroresLiquidaciones.ItemNoEncontrado();
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId).OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
-        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId).OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
-        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId).OrderByDescending(i => i.Numero)
-            .Select(i => new { i.Numero, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor })
+        // C.0: el detalle del ítem muestra el intento en curso; los cerrados salen en «intentos» y en el detalle de la placa.
+        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId && p.IntentoNumero == item.NumeroIntento)
+            .OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
+        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId && r.IntentoNumero == item.NumeroIntento)
+            .OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId && !i.Abierto).OrderByDescending(i => i.Numero)
+            .Select(i => new { i.Numero, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.ErrorHttpStatus, i.ErrorDetalle, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor })
             .ToListAsync(ct).ConfigureAwait(false);
         var origenes = await LotesDeOrigenAsync(db, [item], ct).ConfigureAwait(false);
+        var motivos = periodos.Any(p => p.NoLiquidable) ? MotivoNoLiquidable.Leer(item.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
+        var procesos = periodos.Count > 0 ? ProcesosFiscalesGuardados.Leer(item.ResultadoCifrado, proteccion) : [];
         var reciboPorArchivo = recibos.GroupBy(r => r.FileIdApi, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
 
         var b = Item(item, origenes);
@@ -117,10 +122,22 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             item.ConsultaStatus, Resultado(item.ResultadoCifrado),
             [.. periodos.Select(p => new PeriodoDto(p.Periodo, p.Avaluo, p.Impuesto, p.Sancion, p.Intereses, p.Descuentos, p.PagosPrevios, p.TotalAPagar,
                 OtrosCargos(p.OtrosCargos), p.Vencimiento, p.ReferenciaPago, p.NoLiquidable,
-                p.FileIdApi is { } f && reciboPorArchivo.TryGetValue(f, out var r) ? r : null))],
+                p.NoLiquidable ? MotivoNoLiquidable.De(motivos, p.Periodo) : null,
+                p.FileIdApi is { } f && reciboPorArchivo.TryGetValue(f, out var r) ? r : null)
+            {
+                ProcesosFiscales = ProcesosFiscalesGuardados.De(procesos, p.Periodo),
+            })],
             [.. recibos.Select(r => new ReciboDto(r.Id, CodigosDeEnum.Codigo(r.Tipo), r.Periodos, CodigosDeEnum.Codigo(r.Estado), r.Motivo, null))],
             item.NumeroIntento,
-            [.. intentos.Select(i => new IntentoItemDto(i.Numero, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor))]);
+            [.. intentos.Select(i => new IntentoItemDto(i.Numero, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo,
+                FraseErrorPlaca.Visible(i.ErrorCodigo, i.ErrorHttpStatus, i.ErrorDetalle, i.ErrorMensaje, item.DepartamentoNombre),
+                i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor, i.ErrorHttpStatus, i.ErrorDetalle))])
+        {
+            CapaFallo = b.CapaFallo,
+            OrigenDireccion = b.OrigenDireccion,
+            OrigenCorreo = b.OrigenCorreo,
+            OrigenTelefono = b.OrigenTelefono,
+        };
     }
 
     /// <summary>El ítem del contrato; <paramref name="origenes"/> da el lote de cada ítem original (relanzamientos).</summary>
@@ -133,9 +150,17 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
         var departamento = i.DepartamentoCodigo is null ? null : new DepartamentoItemDto(i.DepartamentoCodigo, i.DepartamentoNombre ?? i.DepartamentoCodigo);
         Guid? loteOrigen = i.RelanzadoDesde is { } o && origenes is not null && origenes.TryGetValue(o, out var l) ? l : null;
         return new ItemDto(i.Id, i.LiquidacionId, i.Fila, i.Placa, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo,
-            i.ErrorClase is { } c ? CodigosDeEnum.Codigo(c) : null, i.ErrorMensaje, i.CampoFaltante, departamento, propietario, i.TotalAPagar,
+            i.ErrorClase is { } c ? CodigosDeEnum.Codigo(c) : null,
+            FraseErrorPlaca.Visible(i.ErrorCodigo, i.ErrorHttpStatus, i.ErrorDetalle, i.ErrorMensaje, i.DepartamentoNombre),
+            i.CampoFaltante, departamento, propietario, i.TotalAPagar,
             i.ResultadoStatus, i.Parcial, i.PosibleDuplicado, i.ResultadoTardio, i.RelanzadoDesde, i.RelanzadoDesde, loteOrigen,
-            i.SecretariaNombre is null && i.SecretariaCiudad is null ? null : new SecretariaDto(i.SecretariaNombre, i.SecretariaCiudad));
+            i.SecretariaNombre is null && i.SecretariaCiudad is null ? null : new SecretariaDto(i.SecretariaNombre, i.SecretariaCiudad))
+        {
+            CapaFallo = i.CapaFallo is { } capa ? CodigosDeEnum.Codigo(capa) : null,
+            OrigenDireccion = i.OrigenDireccion,
+            OrigenCorreo = i.OrigenCorreo,
+            OrigenTelefono = i.OrigenTelefono,
+        };
     }
 
     /// <summary>Motivo del cierre manual de la cabecera (columna <c>motivo_cierre</c> de la 1.2.0); null sin motivo. Es el único punto que lo lee.</summary>
@@ -199,11 +224,11 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
         if (ids.Count == 0)
             return [];
         var items = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => ids.Contains(i.LiquidacionId))
-            .Select(i => new { i.LiquidacionId, i.Id, i.Placa, i.Estado, i.ErrorCodigo, i.ErrorMensaje }).ToListAsync(ct).ConfigureAwait(false);
+            .Select(i => new { i.LiquidacionId, i.Id, i.Placa, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.ErrorDetalle }).ToListAsync(ct).ConfigureAwait(false);
         return items.GroupBy(i => i.LiquidacionId).ToDictionary(g => g.Key, g =>
         {
             var i = g.First();
-            return new ItemIndividual(i.Id, i.Placa, i.Estado, PlacaNoInscrita(i.Estado, i.ErrorCodigo, i.ErrorMensaje));
+            return new ItemIndividual(i.Id, i.Placa, i.Estado, PlacaNoInscrita(i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.ErrorDetalle));
         });
     }
 
@@ -211,8 +236,8 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
     /// <c>placaNoInscrita</c> del resumen (1.2.3): el ítem está en <c>ERROR</c> y su error es de placa no inscrita
     /// (<see cref="ClasificacionErrores.EsPlacaNoInscrita"/>). Lo usan el grid y los últimos lotes del dashboard.
     /// </summary>
-    internal static bool PlacaNoInscrita(EstadoItem estado, string? errorCodigo, string? errorMensaje) =>
-        estado == EstadoItem.Error && ClasificacionErrores.EsPlacaNoInscrita(errorCodigo, errorMensaje);
+    internal static bool PlacaNoInscrita(EstadoItem estado, string? errorCodigo, string? errorMensaje, string? detalle = null) =>
+        estado == EstadoItem.Error && ClasificacionErrores.EsPlacaNoInscrita(errorCodigo, errorMensaje, detalle);
 
     private static ResumenLiquidacionDto Resumen(Liquidacion l, ReferenciaDto empresaRef, ItemIndividual? individual)
     {

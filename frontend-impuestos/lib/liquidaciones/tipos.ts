@@ -20,13 +20,25 @@ export type EstadoItem =
   | "ERROR"
   | "SIN_RESULTADO_LOTE_CERRADO"
   /** 1.3.0: el RUNT reporta el vehículo como de servicio público; final, no se relanza, ni error ni exitosa. */
-  | "NO_APLICA";
+  | "NO_APLICA"
+  | "OMITIDA";
 
-export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "error" | null;
-export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | null;
+export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "sin_obligacion" | "error" | null;
+export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | "GESTION_DIRECTA" | "OPERACION" | null;
 export type EstadoRecibo = "PENDIENTE" | "GUARDADO" | "SIN_ARCHIVO" | "PENDIENTE_REINTENTO_MANUAL";
 export type MotivoRecibo = "SIN_FILE_ID" | "FILE_MISSING" | "NOT_FOUND" | "STORAGE_UNAVAILABLE" | null;
-export type TipoRecibo = "VIGENCIA" | "CONSOLIDADO" | "PAZ_Y_SALVO";
+/**
+ * impuestos.v1 1.8.0: además de los recibos de pago y el paz y salvo, los documentos del portal (historial de pagos, estado de
+ * cuenta, notificación por vigencia) y la constancia de consulta de FLIT. Esos cuatro se listan aparte (`esDocumentoPortal`).
+ */
+export type TipoRecibo =
+  | "VIGENCIA"
+  | "CONSOLIDADO"
+  | "PAZ_Y_SALVO"
+  | "HISTORIAL_PAGOS"
+  | "ESTADO_CUENTA"
+  | "NOTIFICACION"
+  | "CONSTANCIA_CONSULTA";
 export type MotivoFilaInvalida = "PLACA_VACIA" | "PLACA_INVALIDA";
 
 export interface Referencia {
@@ -98,6 +110,13 @@ export interface Secretaria {
 export interface Item {
   id: string;
   liquidacionId: string;
+  /** Capa de la falla (1.4.0). `capaFallo` es su alias deprecado y no se lee. */
+  capa?: "RUNT" | "IMPUESTO" | null;
+  /** Texto amigable del código (1.4.0); el detail técnico nunca viaja. */
+  mensajeAmigable?: string | null;
+  origenDireccion?: string | null;
+  origenCorreo?: string | null;
+  origenTelefono?: string | null;
   fila?: number | null;
   placa: string;
   estado: EstadoItem;
@@ -132,6 +151,17 @@ export interface Pagina<T> {
   pageSize: number;
 }
 
+/**
+ * impuestos.v1 1.6.0: proceso fiscal abierto en la vigencia (`fiscalProcesses[]` del webhook, §4.2.1). Cada campo es texto del
+ * portal o null; se pinta siempre como texto.
+ */
+export interface ProcesoFiscal {
+  codigo: string | null;
+  descripcion: string | null;
+  estado: string | null;
+  resolucion: string | null;
+}
+
 export interface Periodo {
   periodo: string;
   avaluo: number | null;
@@ -145,6 +175,10 @@ export interface Periodo {
   vencimiento: string | null;
   referenciaPago: string | null;
   noLiquidable: boolean;
+  /** impuestos.v1 1.6.0: texto del portal por el que la vigencia no se liquida («proceso fiscal»); null si no lo informa. */
+  motivoNoLiquidable?: string | null;
+  /** impuestos.v1 1.6.0: procesos fiscales de la vigencia; un backend anterior no lo manda y se trata como []. */
+  procesosFiscales?: ProcesoFiscal[];
   reciboId?: string | null;
 }
 

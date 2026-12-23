@@ -80,7 +80,7 @@ public sealed partial class DescargaRecibos(
     {
         await using var db = almacen.ContextoDe(empresa);
         var item = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Id == itemId)
-            .Select(i => new { i.Estado, i.ResultadoCifrado }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            .Select(i => new { i.Estado, i.ResultadoCifrado, i.NumeroIntento }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (item is null)
         {
             SinItem(log, itemId);
@@ -90,7 +90,7 @@ public sealed partial class DescargaRecibos(
         IReadOnlyList<ArchivoDeclarado>? declarados = item.ResultadoCifrado is { } cifrado
             ? item.Estado == EstadoItem.Exitoso ? Declarados(proteccion.DesprotegerResultado(cifrado)) : []
             : null;
-        var recibos = await SincronizarAsync(db, empresa, itemId, declarados, ct).ConfigureAwait(false);
+        var recibos = await SincronizarAsync(db, empresa, itemId, item.NumeroIntento, declarados, ct).ConfigureAwait(false);
         var pendientes = recibos.Where(r => r.Estado == EstadoRecibo.Pendiente).OrderBy(r => r.Id).ToList();
         if (pendientes.Count == 0)
             return ResultadoDescarga.Nada;
@@ -176,11 +176,13 @@ public sealed partial class DescargaRecibos(
     /// Deja en la base un recibo por archivo declarado (los nuevos <c>PENDIENTE</c>; tipo y vigencias al día) y retira los que ya no
     /// están declarados. Sin resultado (<paramref name="declarados"/> null) no toca nada. Devuelve los recibos del ítem con seguimiento.
     /// </summary>
-    private static async Task<List<Recibo>> SincronizarAsync(ImpuestosDb db, Guid empresa, Guid itemId, IReadOnlyList<ArchivoDeclarado>? declarados, CancellationToken ct)
+    private static async Task<List<Recibo>> SincronizarAsync(
+        ImpuestosDb db, Guid empresa, Guid itemId, int intento, IReadOnlyList<ArchivoDeclarado>? declarados, CancellationToken ct)
     {
         for (var vuelta = 0; ; vuelta++)
         {
-            var recibos = await db.Set<Recibo>().Where(r => r.ItemId == itemId).ToListAsync(ct).ConfigureAwait(false);
+            // C.0: solo los recibos del intento en curso; los de intentos cerrados se conservan.
+            var recibos = await db.Set<Recibo>().Where(r => r.ItemId == itemId && r.IntentoNumero == intento).ToListAsync(ct).ConfigureAwait(false);
             if (declarados is null)
                 return recibos;
 
@@ -195,7 +197,7 @@ public sealed partial class DescargaRecibos(
                     continue;
                 }
 
-                var nuevo = new Recibo { ItemId = itemId, TenantId = empresa, FileIdApi = d.FileId, Tipo = d.Tipo, Periodos = [.. d.Periodos] };
+                var nuevo = new Recibo { ItemId = itemId, TenantId = empresa, IntentoNumero = intento, FileIdApi = d.FileId, Tipo = d.Tipo, Periodos = [.. d.Periodos] };
                 db.Add(nuevo);
                 recibos.Add(nuevo);
             }
@@ -223,9 +225,11 @@ public sealed partial class DescargaRecibos(
     internal sealed record ArchivoDeclarado(string FileId, TipoRecibo Tipo, IReadOnlyList<string> Periodos);
 
     /// <summary>
-    /// Los archivos de una consulta (guía §8), en orden de aparición y sin repetir <c>fileId</c>: un <c>fileId</c> que se repite entre
-    /// vigencias suma sus vigencias; el consolidado o el paz y salvo con un <c>fileId</c> ya visto no crea otro recibo. Un
-    /// <c>fileId</c> null, vacío o más largo que la columna no cuenta.
+    /// Los archivos de una consulta (guía §8), en orden de aparición y sin repetir <c>fileId</c>: vigencias, consolidado, paz y salvo,
+    /// constancia de consulta (<c>consultationRecordFileId</c>) y documentos del portal (<c>documents[]</c>, contrato del webhook §4.6).
+    /// Un <c>fileId</c> que se repite suma sus vigencias y conserva el tipo de su primera aparición: el consolidado, el paz y salvo, la
+    /// constancia o un documento con un <c>fileId</c> ya visto no crea otro recibo. Un <c>fileId</c> null, vacío o más largo que la
+    /// columna no cuenta.
     /// </summary>
     internal static IReadOnlyList<ArchivoDeclarado> Declarados(string consultaJson)
     {
@@ -267,6 +271,9 @@ public sealed partial class DescargaRecibos(
             Sumar(Texto(result, "consolidatedFileId"), TipoRecibo.Consolidado, null);
             if (result.TryGetProperty("clearance", out var paz) && paz.ValueKind == JsonValueKind.Object)
                 Sumar(Texto(paz, "fileId"), TipoRecibo.PazYSalvo, null);
+            Sumar(Texto(result, "consultationRecordFileId"), TipoRecibo.ConstanciaConsulta, null);
+            foreach (var (fileId, tipo, periodo) in Documentos(result))
+                Sumar(fileId, tipo, periodo);
         }
         catch (JsonException)
         {
@@ -275,6 +282,31 @@ public sealed partial class DescargaRecibos(
 
         return [.. orden.Select(f => new ArchivoDeclarado(f, tipos[f], periodos[f]))];
     }
+
+    /// <summary>
+    /// <c>result.documents[]</c> (contrato del webhook §4.6) con un tipo conocido, en orden: ausente o no arreglo (avisos anteriores)
+    /// es vacío y un tipo desconocido se ignora. Solo la notificación lleva su <c>period</c> como vigencia del recibo.
+    /// </summary>
+    internal static IEnumerable<(string? FileId, TipoRecibo Tipo, string? Periodo)> Documentos(JsonElement result)
+    {
+        if (!result.TryGetProperty("documents", out var lista) || lista.ValueKind != JsonValueKind.Array)
+            yield break;
+        foreach (var d in lista.EnumerateArray().Where(d => d.ValueKind == JsonValueKind.Object))
+        {
+            if (TipoDocumento(Texto(d, "type")) is not { } tipo)
+                continue;
+            yield return (Texto(d, "fileId"), tipo, tipo == TipoRecibo.Notificacion ? TextoONumero(d, "period") : null);
+        }
+    }
+
+    /// <summary><c>documents[].type</c> → tipo de recibo; null si el tipo no es uno de los tres del contrato.</summary>
+    internal static TipoRecibo? TipoDocumento(string? tipo) => tipo switch
+    {
+        "payment_history" => TipoRecibo.HistorialPagos,
+        "account_statement" => TipoRecibo.EstadoCuenta,
+        "notification" => TipoRecibo.Notificacion,
+        _ => null,
+    };
 
     private static string? Texto(JsonElement padre, string nombre) =>
         padre.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

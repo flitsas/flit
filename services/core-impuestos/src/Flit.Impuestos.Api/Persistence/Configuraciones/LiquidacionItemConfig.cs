@@ -23,13 +23,40 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>Placa normalizada (S16).</summary>
     public string Placa { get; set; } = string.Empty;
 
+    /// <summary>Placa única de la compañía. Las ejecuciones cuelgan de ella.</summary>
+    public Guid? PlacaCompaniaId { get; set; }
+
     public EstadoItem Estado { get; set; } = EstadoItem.Pendiente;
+
+    /// <summary>Capa del fallo (RUNT o IMPUESTO). Null si no hay fallo.</summary>
+    public CapaFallo? CapaFallo { get; set; }
+
+    /// <summary>De dónde salió la dirección enviada: RUNT o RESPALDO. Null si no se envió.</summary>
+    public string? OrigenDireccion { get; set; }
+
+    /// <summary>De dónde salió el correo enviado: RUNT o RESPALDO.</summary>
+    public string? OrigenCorreo { get; set; }
+
+    /// <summary>De dónde salió el teléfono enviado: RUNT o RESPALDO.</summary>
+    public string? OrigenTelefono { get; set; }
+
+    /// <summary>Contacto de liquidación aplicado en el intento en curso (D3); sin FK, como en el intento.</summary>
+    public Guid? ContactoId { get; set; }
+
+    /// <summary>Nombre del contacto aplicado, tal como estaba al aplicarlo.</summary>
+    public string? ContactoNombre { get; set; }
 
     public string? ErrorCodigo { get; set; }
 
     public ClaseError? ErrorClase { get; set; }
 
     public string? ErrorMensaje { get; set; }
+
+    /// <summary><c>result.error.httpStatus</c>. Null si la corrida no nació de un status HTTP.</summary>
+    public int? ErrorHttpStatus { get; set; }
+
+    /// <summary>Texto del portal o detalle técnico redactado. No es la frase que ve el gestor.</summary>
+    public string? ErrorDetalle { get; set; }
 
     public string? CampoFaltante { get; set; }
 
@@ -89,7 +116,13 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>Intento en curso del ítem (R3): 1 al crear; cada relanzamiento cierra el actual en <c>liquidacion_item_intentos</c> y suma 1.</summary>
     public int NumeroIntento { get; set; } = 1;
 
+    /// <summary>Consulta al RUNT que alimentó el envío (ADR-0098); null si el ítem no llegó a consultar o la consulta se purgó.</summary>
+    public Guid? ConsultaRuntId { get; set; }
+
     public DateTimeOffset ActualizadoEn { get; set; }
+
+    /// <summary>Alta del ítem (HU #14959, C.0); null en filas anteriores a M2 que el backfill no pudo fechar.</summary>
+    public DateTimeOffset? CreadoEn { get; set; }
 
     /// <summary>Token de concurrencia (columna de sistema <c>xmin</c>).</summary>
     public uint Version { get; set; }
@@ -113,15 +146,32 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         });
         builder.HasKey(x => x.Id).HasName("pk_liquidacion_items");
         builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.LiquidacionId, x.Fila }).IsUnique().HasDatabaseName("ux_items_liquidacion_fila");
         builder.HasOne<Liquidacion>().WithMany().HasForeignKey(x => x.LiquidacionId)
             .HasConstraintName("fk_liquidacion_items_liquidaciones").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LiquidacionItem>().WithMany().HasForeignKey(x => x.RelanzadoDesde)
             .HasConstraintName("fk_liquidacion_items_relanzado_desde").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ConsultaRuntGuardada>().WithMany().HasForeignKey(x => x.ConsultaRuntId)
+            .HasConstraintName("fk_liquidacion_items_consultas_runt").OnDelete(DeleteBehavior.SetNull);
         builder.Property(x => x.Placa).HasMaxLength(10).HasComment("@pii:low Placa normalizada (S16).");
+        builder.HasOne<PlacaCompania>().WithMany().HasForeignKey(x => x.PlacaCompaniaId)
+            .HasConstraintName("fk_liquidacion_items_placas_compania").OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Estado).HasConversion(CodigosDeEnum.Convertidor<EstadoItem>()).HasMaxLength(32);
+        builder.Property(x => x.CapaFallo)
+            .HasConversion(
+                v => v.HasValue ? CodigosDeEnum.Codigo(v.Value) : null,
+                c => string.IsNullOrEmpty(c) ? null : CodigosDeEnum.Leer<CapaFallo>(c))
+            .HasMaxLength(16);
+        builder.Property(x => x.OrigenDireccion).HasMaxLength(16);
+        builder.Property(x => x.OrigenCorreo).HasMaxLength(16);
+        builder.Property(x => x.OrigenTelefono).HasMaxLength(16);
+        builder.Property(x => x.ContactoNombre).HasMaxLength(ContactoLiquidacion.LargoNombre);
+        builder.HasIndex(x => x.PlacaCompaniaId).HasDatabaseName("ix_items_placa_compania");
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);
         builder.Property(x => x.ErrorMensaje).HasMaxLength(500);
+        builder.Property(x => x.ErrorHttpStatus);
+        builder.Property(x => x.ErrorDetalle).HasMaxLength(500);
         builder.Property(x => x.CampoFaltante).HasMaxLength(64);
         builder.Property(x => x.DepartamentoCodigo).HasMaxLength(2);
         builder.Property(x => x.DepartamentoNombre).HasMaxLength(80);
@@ -138,7 +188,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.IntentosReenvio).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.AttemptApiMax).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.ConsultaStatus).HasMaxLength(12);
-        builder.Property(x => x.ResultadoStatus).HasMaxLength(12);
+        builder.Property(x => x.ResultadoStatus).HasMaxLength(16).HasComment("result.status: con_deuda, paz_y_salvo, sin_obligacion (14) o error.");
         builder.Property(x => x.Parcial).HasDefaultValue(false).ValueGeneratedNever();
         builder.Property(x => x.TotalAPagar).HasPrecision(18, 2).HasComment("NULL no es 0 (F2-CF14).");
         builder.Property(x => x.ResultadoCifrado).HasComment("@pii:high Cuerpo completo del resultado, cifrado (impuestos.resultado.v1).");
@@ -156,5 +206,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.HasIndex(x => x.TenantId).HasFilter($"estado IN ({ListaSql(EnVuelo)})").HasDatabaseName("ix_liquidacion_items_en_vuelo");
         builder.HasIndex(x => new { x.TenantId, x.LiquidacionId }).HasFilter($"estado = {ListaSql([EstadoItem.Pendiente])}")
             .HasDatabaseName("ix_liquidacion_items_pendientes");
+        // Índice de la FK a consultas_runt (ADR-0098): solo ítems que enlazan una consulta.
+        builder.HasIndex(x => x.ConsultaRuntId).HasFilter("consulta_runt_id IS NOT NULL").HasDatabaseName("ix_liquidacion_items_consulta_runt");
     }
 }

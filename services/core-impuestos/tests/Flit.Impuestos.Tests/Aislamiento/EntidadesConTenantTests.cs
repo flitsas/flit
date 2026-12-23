@@ -42,6 +42,9 @@ public sealed class EntidadesConTenantTests
         (typeof(AvisoRecibido), "avisos_recibidos"),
         (typeof(Organismo), "organismos"),
         (typeof(FuenteApi), "fuentes_api"),
+        (typeof(CatalogoTarifas), "catalogos_tarifas"),
+        (typeof(TarifaVigencia), "tarifas_vigencia"),
+        (typeof(BeneficioVigencia), "beneficios_vigencia"),
     ];
 
     [Fact]
@@ -57,7 +60,7 @@ public sealed class EntidadesConTenantTests
             tipo!.GetSchema().Should().Be(ImpuestosDb.Schema);
         }
 
-        DeEmpresa.Concat(Globales).Should().HaveCount(13);
+        DeEmpresa.Concat(Globales).Should().HaveCount(16);
     }
 
     [Fact]
@@ -68,6 +71,19 @@ public sealed class EntidadesConTenantTests
         SinEmpresaOSinFiltro(db.Model).Should().BeEmpty("toda entidad de negocio va por empresa");
         DeEmpresa.Should().AllSatisfy(e => typeof(IEntidadDeEmpresa).IsAssignableFrom(e.Entidad).Should().BeTrue(e.Tabla));
         ImpuestosDb.TablasGlobales.Should().BeEquivalentTo(Globales.Select(g => g.Entidad), "lista cerrada de tablas sin empresa");
+    }
+
+    [Fact]
+    public void Consultas_runt_de_ADR_0098_va_por_empresa_con_filtro()
+    {
+        using var db = Contexto(Guid.NewGuid());
+
+        var tipo = db.Model.FindEntityType(typeof(ConsultaRuntGuardada));
+        tipo.Should().NotBeNull("impuestos.consultas_runt está mapeada");
+        tipo!.GetTableName().Should().Be("consultas_runt");
+        tipo!.GetSchema().Should().Be(ImpuestosDb.Schema);
+        typeof(IEntidadDeEmpresa).IsAssignableFrom(typeof(ConsultaRuntGuardada)).Should().BeTrue();
+        tipo!.GetDeclaredQueryFilters().Should().NotBeEmpty("filtro por empresa");
     }
 
     [Fact]

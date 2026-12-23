@@ -140,7 +140,8 @@ describe("Configuración — Operativa (Administrador Impuestos)", () => {
     expect(await screen.findByText("Configuración guardada.")).toBeInTheDocument();
     const put = llamadas.find((l) => l.method === "PUT")!;
     expect(put.url.pathname).toBe("/api/v1/impuestos/configuracion");
-    expect(put.body).toEqual({ maxRegistrosLote: 200, correosAviso: ["uno@empresa.com", "dos@empresa.com"] });
+    // B14: la ventana de recibo por vencer viaja siempre (15 por defecto si el backend no la manda).
+    expect(put.body).toEqual({ maxRegistrosLote: 200, correosAviso: ["uno@empresa.com", "dos@empresa.com"], ventanaReciboPorVencerDias: 15 });
   });
 
   it("máximo vacío viaja como null (usa el contractual)", async () => {
@@ -150,7 +151,7 @@ describe("Configuración — Operativa (Administrador Impuestos)", () => {
     fireEvent.change(await screen.findByLabelText("Máximo de placas por lote"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar configuración" }));
 
-    await waitFor(() => expect(llamadas.find((l) => l.method === "PUT")?.body).toEqual({ maxRegistrosLote: null, correosAviso: ["aviso@empresa.com"] }));
+    await waitFor(() => expect(llamadas.find((l) => l.method === "PUT")?.body).toEqual({ maxRegistrosLote: null, correosAviso: ["aviso@empresa.com"], ventanaReciboPorVencerDias: 15 }));
   });
 
   it("un correo inválido se señala por línea y no se envía", async () => {
@@ -204,8 +205,9 @@ describe("Configuración — Operativa (Administrador Impuestos)", () => {
 
     render(<Configuracion />);
 
-    expect(await screen.findByText("Solo lectura")).toBeInTheDocument();
-    expect(screen.getByText("Puedes ver la configuración, pero no cambiarla.")).toBeInTheDocument();
+    // G8: la pestaña Alertas (montada aunque no esté activa) también está en solo lectura.
+    expect((await screen.findAllByText("Solo lectura")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Puedes ver la configuración, pero no cambiarla.").length).toBeGreaterThanOrEqual(1);
     expect(campoMaximo()).toBeDisabled();
     expect(campoCorreos()).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Guardar configuración" })).toBeNull();

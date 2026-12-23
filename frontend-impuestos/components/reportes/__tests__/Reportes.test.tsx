@@ -172,7 +172,8 @@ describe("Reportes — detalle por defecto (F4b-CF1)", () => {
     vi.stubGlobal("fetch", api());
     render(<Reportes />);
     await screen.findByRole("table", { name: "Detalle de liquidaciones" });
-    const pestanas = screen.getAllByRole("tab").map((t) => t.textContent);
+    // E13: las cuatro del contrato van dentro del grupo «Liquidaciones»; «Flota» es el otro grupo.
+    const pestanas = within(screen.getByRole("tablist", { name: "Reportes de liquidaciones" })).getAllByRole("tab").map((t) => t.textContent);
     expect(pestanas).toEqual(["Detalle de liquidaciones", "Resumen por lote", "Placas con deuda", "Errores de liquidación"]);
     fireEvent.click(screen.getByRole("tab", { name: "Placas con deuda" }));
     expect(replace).toHaveBeenCalledWith("/reportes?reporte=deuda", { scroll: false });

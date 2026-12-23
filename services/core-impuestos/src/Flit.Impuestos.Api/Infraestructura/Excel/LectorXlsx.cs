@@ -48,9 +48,10 @@ public static class LectorXlsx
 
     /// <summary>
     /// Lee la primera hoja. Cada fila con valor después del encabezado va a <paramref name="seguir"/> (si viene) y la lectura para
-    /// cuando devuelve false. Más de <paramref name="maximoFilasLeidas"/> filas leídas (encabezado, vacías y con valor) ⇒ null.
+    /// cuando devuelve false. Más de <paramref name="maximoFilasLeidas"/> filas leídas (encabezado, vacías y con valor) ⇒ null, avisando antes a
+    /// <paramref name="alExceder"/> para distinguir ese caso de un archivo ilegible.
     /// </summary>
-    public static TablaLeida? Leer(byte[] contenido, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir = null)
+    public static TablaLeida? Leer(byte[] contenido, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir = null, Action? alExceder = null)
     {
         ArgumentNullException.ThrowIfNull(contenido);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximoFilasLeidas, 1);
@@ -61,7 +62,7 @@ public static class LectorXlsx
                 return null;
             flujo.Position = 0;
             using var libro = SpreadsheetDocument.Open(flujo, false, new OpenSettings { MaxCharactersInPart = MaximoCaracteresPorParte });
-            return Leer(libro, maximoFilasLeidas, seguir);
+            return Leer(libro, maximoFilasLeidas, seguir, alExceder);
         }
 #pragma warning disable CA1031 // Cualquier fallo al abrir o recorrer el libro es «el archivo del usuario no se puede leer».
         catch (Exception)
@@ -86,7 +87,7 @@ public static class LectorXlsx
         return total;
     }
 
-    private static TablaLeida? Leer(SpreadsheetDocument libro, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir)
+    private static TablaLeida? Leer(SpreadsheetDocument libro, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir, Action? alExceder)
     {
         var partes = libro.WorkbookPart;
         var hoja = partes?.Workbook?.Sheets?.Elements<Sheet>().FirstOrDefault();
@@ -103,7 +104,10 @@ public static class LectorXlsx
             if (lector.ElementType != typeof(Row) || !lector.IsStartElement)
                 continue;
             if (++leidas > maximoFilasLeidas)
+            {
+                alExceder?.Invoke();
                 return null;
+            }
 
             var fila = (Row)lector.LoadCurrentElement()!;
             var celdas = Celdas(fila, compartidas);

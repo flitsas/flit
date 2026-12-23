@@ -1,0 +1,27 @@
+# Copia versionada de los códigos de error del contrato del scraper (docs/impuestos/reporte-gerencial/contrato-webhook-liquidaciones.md).
+# Una línea por código: <tipo> <código>. tipo = error (CONTRATO §6, result.error.code, o el 422 al crear la consulta, §2)
+# o parcial (acompaña un resultado partial: no es error).
+# Cómo actualizarla: al cambiar CONTRATO §6 o §2, copiar aquí cada código nuevo con su tipo y correr CodigosScraperContratoTests.
+# Si un código de tipo error no tiene clase en ClasificacionErrores.Tabla, la prueba falla con el código: hay que darle clase
+# (tabla 3f del plan de corrección de flota) y su texto en el front (lib/liquidaciones/estados.ts) en el mismo cambio.
+# job_not_retryable NO está en el contrato (solo en el catálogo del scraper): no va aquí y cae a DEPENDE.
+error owner_validation_failed
+error invalid_params
+error vehicle_data_required
+error portal_rejected
+error debt_not_liquidable
+error department_unsupported
+error timeout
+error http_status
+error rate_limited
+error proxy_failed
+error captcha_blocked
+error unexpected
+error solver_unavailable
+error auth_failed
+error parse_error
+error worker_lost
+error source_inactive
+error adapter_unavailable
+parcial pdf_download_failed
+parcial s3_error
