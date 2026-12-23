@@ -1,6 +1,7 @@
 using System.Text;
 using Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
@@ -176,7 +177,7 @@ public static class MensajesEndpoints
         }, generador, DocumentoPdfMensajes.MensajeFallo, DocumentoPdfMensajes.MensajeFuera, loggers.CreateLogger("MensajePdf"), ct);
 
     /// <summary>Vuelve a poner en cola un correo FALLIDO (no un rebote: el destinatario no existe y hay que corregirlo).</summary>
-    private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, CancellationToken ct)
+    private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, EstadosInsistencia insistencias, CancellationToken ct)
     {
         var tenant = usuario.EmpresaOperacion();
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -186,9 +187,15 @@ public static class MensajesEndpoints
             // El candado de la carta va antes de leer el correo: así se ve lo que otra persona acaba de hacer con ella.
             var de = await db.Comunicaciones.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant).Select(x => new { x.CartaId, x.CartaInsistenciaId }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
             if (de?.CartaInsistenciaId is { } insistencia)
-                await ExigirInsistenciaPorEnviarAsync(db, tenant, insistencia, ct).ConfigureAwait(false);
+            {
+                if (await insistencias.ImpedimentoAsync(tenant, insistencia, id, ct).ConfigureAwait(false) is { } impedimento)
+                    throw impedimento;
+            }
             else if (de?.CartaId is { } carta)
+            {
                 await ExigirDelUltimoEnvioAsync(db, tenant, carta, id, ct).ConfigureAwait(false);
+            }
+
             var c = await db.Comunicaciones.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El mensaje");
             if (c.Estado != EstadoComunicacion.Fallido)
                 throw ReglaException.Conflicto("NO_REINTENTABLE", c.Estado == EstadoComunicacion.Rebotado ? "El correo rebotó: corrige el destinatario y vuelve a enviarlo desde el comparendo." : "Solo se reintenta un correo fallido.");
@@ -215,19 +222,5 @@ public static class MensajesEndpoints
         var esDelUltimo = ultimo is null or { ComunicacionIds.Count: 0, ComunicacionId: null } || ultimo.ComunicacionIds.Contains(correo) || ultimo.ComunicacionId == correo;
         if (!esDelUltimo || carta.Estado == EstadoCartaDp.EnPreparacion || carta.Canal != CanalRadicacionDp.Correo)
             throw ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La carta {carta.Radicado} se volvió a enviar después de este correo. Mira en qué va desde su ficha.");
-    }
-
-    /// <summary>Lo mismo para una insistencia: solo vuelve a la cola mientras no le haya llegado al organismo por otro lado.</summary>
-    private static async Task ExigirInsistenciaPorEnviarAsync(ComparendosDb db, Guid tenant, Guid insistencia, CancellationToken ct)
-    {
-        var cartaId = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == insistencia && i.TenantId == tenant).Select(i => i.CartaId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        // Una insistencia cambia con el candado de su carta.
-        await db.Database.SqlQuery<Guid>($"""SELECT id AS "Value" FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE""").ToListAsync(ct).ConfigureAwait(false);
-        if (await db.CartaDpInsistencias.AsNoTracking().FirstOrDefaultAsync(i => i.Id == insistencia && i.TenantId == tenant, ct).ConfigureAwait(false) is not { } i)
-            return;
-        if (i.Estado == EstadoCartaDp.Descartada)
-            throw ReglaException.Conflicto("INSISTENCIA_DESCARTADA", "La insistencia de este correo se descartó: ya no se puede enviar al organismo.");
-        if (i.Estado is EstadoCartaDp.Enviada or EstadoCartaDp.EnPreparacion || i.Canal != CanalRadicacionDp.Correo)
-            throw ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La insistencia {i.Radicado} se volvió a enviar después de este correo. Mira en qué va desde la ficha de su carta.");
     }
 }

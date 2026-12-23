@@ -1,0 +1,282 @@
+using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+
+internal sealed record RenglonInsistencia(DerechoPeticion Dp, Comparendo Comparendo, CartaDpInsistenciaItem Item)
+{
+    public bool Espera => LecturaCartas.EsperaRespuesta(Dp);
+}
+
+/// <summary>Una insistencia con su carta y los comparendos por los que insiste, con el candado de la carta puesto.</summary>
+internal sealed record InsistenciaAbierta(CartaDp Carta, CartaDpInsistencia Insistencia, List<RenglonInsistencia> Renglones)
+{
+    public DatosInsistencia Datos
+    {
+        get => DatosCongelados.Leer<DatosInsistencia>(Insistencia.DatosDocumento!);
+        set => Insistencia.DatosDocumento = DatosCongelados.AJson(value);
+    }
+}
+
+/// <summary>
+/// DP 2.0 (pieza S1.6): el único sitio donde una insistencia cambia de estado. La carta no cambia: conserva sus fechas y sigue «Enviada».
+/// Los comparendos por los que se insistió toman el plazo nuevo cuando la insistencia le llega al organismo, y vuelven al que tenían si
+/// rebota. No guarda: guarda quien llama.
+/// </summary>
+/// <remarks>
+/// La respuesta sin fondo se queda en el derecho de petición: ese comparendo ya esperaba otra. Así, si el correo rebota o alguien la anula,
+/// no hay nada que devolver.
+/// </remarks>
+public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, LecturaCartas lectura, Timeline timeline, Reloj reloj)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Los correos con que salió la última vez. Los de intentos anteriores ya no deciden nada.</summary>
+    internal static IReadOnlyList<Guid> Correos(CartaDpInsistencia insistencia) => insistencia.DatosDocumento is { } datos ? DatosCongelados.Leer<DatosInsistencia>(datos).Correos : [];
+
+    /// <summary>Abre la carta con candado, luego sus comparendos, y hace el cambio en una de sus insistencias.</summary>
+    internal Task CambiarAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, Func<InsistenciaAbierta, Task> cambio, Actor actor, CancellationToken ct) =>
+        cartas.CambiarAsync(tenantId, cartaId, async carta =>
+        {
+            var x = await DeAsync(carta, insistenciaId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La insistencia");
+            await cambio(x).ConfigureAwait(false);
+            (x.Insistencia.ActualizadoEn, x.Insistencia.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
+        }, actor, ct, conSusFilas: true);
+
+    private async Task<InsistenciaAbierta?> AbrirAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, CancellationToken ct) =>
+        await cartas.AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false) is { } carta ? await DeAsync(carta, insistenciaId, ct).ConfigureAwait(false) : null;
+
+    private async Task<InsistenciaAbierta?> DeAsync(CartaAbierta x, Guid insistenciaId, CancellationToken ct)
+    {
+        var insistencia = await db.CartaDpInsistencias.FirstOrDefaultAsync(i => i.Id == insistenciaId && i.CartaId == x.Carta.Id && i.TenantId == x.Carta.TenantId, ct).ConfigureAwait(false);
+        if (insistencia is null)
+            return null;
+        var items = await db.CartaDpInsistenciaItems.Where(i => i.InsistenciaId == insistenciaId).ToDictionaryAsync(i => i.DerechoPeticionId, ct).ConfigureAwait(false);
+        return new InsistenciaAbierta(x.Carta, insistencia, [.. x.Renglones.Where(r => items.ContainsKey(r.Dp.Id)).Select(r => new RenglonInsistencia(r.Dp, r.Comparendo, items[r.Dp.Id]))]);
+    }
+
+    /// <summary>Queda en la cola del trabajo de fondo que arma el PDF. Los correos de antes ya no son los suyos: ninguno puede volver a salir.</summary>
+    internal static void EnPreparacion(InsistenciaAbierta x)
+    {
+        var i = x.Insistencia;
+        x.Datos = x.Datos with { Correos = [] };
+        (i.Estado, i.Intentos, i.TomadaEn, i.MotivoFallo) = (EstadoCartaDp.EnPreparacion, 0, null, null);
+    }
+
+    /// <summary>
+    /// Saca los comparendos que el organismo contestó después de armarla y revisa cuáles contestó sin resolver. Falso = el documento ya no
+    /// dice la verdad y hay que hacerlo otra vez. Llamar solo si queda alguno esperando.
+    /// </summary>
+    internal bool PonerAlDia(InsistenciaAbierta x)
+    {
+        var cierta = SigueCierta(x);
+        foreach (var r in x.Renglones.Where(r => !r.Espera).ToList())
+        {
+            db.CartaDpInsistenciaItems.Remove(r.Item);
+            x.Renglones.Remove(r);
+        }
+
+        foreach (var r in x.Renglones)
+            r.Item.RespuestaAnterior = RespuestaAnterior(r.Dp);
+        if (cierta)
+            return true;
+        var (datos, siguen) = (x.Datos, x.Renglones.Select(r => r.Comparendo.Id).ToHashSet());
+        x.Datos = datos with { Carta = datos.Carta with { Renglones = [.. datos.Carta.Renglones.Where(r => siguen.Contains(r.ComparendoId))] }, SinFondo = SinFondo(x.Renglones.Select(r => r.Dp)) };
+        (x.Insistencia.Total, x.Insistencia.DocumentoArchivoId) = (siguen.Count, null);
+        return false;
+    }
+
+    /// <summary>Desde que se armó, el organismo no ha contestado por ninguno de sus comparendos: ni resolviendo ni sin resolver.</summary>
+    private static bool SigueCierta(InsistenciaAbierta x) => x.Renglones.TrueForAll(r => r.Espera) && SinFondo(x.Renglones.Select(r => r.Dp)).ToHashSet().SetEquals(x.Datos.SinFondo);
+
+    /// <summary>
+    /// Por qué un correo suyo ya no puede salir; null = puede. Entre que se arma y sale pasan minutos (los reintentos) o días (el Centro de
+    /// Mensajes), y el escrito afirma que el organismo no ha contestado. Deja la carta bloqueada: va dentro de una transacción.
+    /// </summary>
+    internal async Task<ReglaException?> ImpedimentoAsync(Guid tenantId, Guid insistenciaId, Guid correo, CancellationToken ct)
+    {
+        var cartaId = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == insistenciaId && i.TenantId == tenantId).Select(i => i.CartaId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: var i } x)
+            return ReglaException.NoEncontrado("La insistencia");
+        if (i.Estado == EstadoCartaDp.Descartada)
+            return ReglaException.Conflicto("INSISTENCIA_DESCARTADA", "La insistencia de este correo se descartó: ya no se puede enviar al organismo.");
+        if (!Correos(i).Contains(correo) || i.Estado == EstadoCartaDp.EnPreparacion || i.Canal != CanalRadicacionDp.Correo)
+            return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La insistencia {i.Radicado} se volvió a enviar después de este correo. Mira en qué va desde la ficha de su carta.");
+        if (await HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
+            return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"Después de la insistencia {i.Radicado} se armó otra. Mira en qué va desde la ficha de su carta.");
+        if (!SigueCierta(x))
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"El organismo ya contestó por algún comparendo de la insistencia {i.Radicado}, y este correo dice que no. Si quedan pendientes, reinténtala desde la ficha de su carta.");
+        return await PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false) ? InsistenciasCarta.PorRegistrar() : null;
+    }
+
+    /// <summary>Lo mismo justo antes de que salga, en su propia transacción corta.</summary>
+    internal Task<ReglaException?> ImpedimentoAlSalirAsync(Guid tenantId, Guid insistenciaId, Guid correo, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        db.ChangeTracker.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var impedimento = await ImpedimentoAsync(tenantId, insistenciaId, correo, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return impedimento;
+    });
+
+    internal static IReadOnlyList<Guid> SinFondo(IEnumerable<DerechoPeticion> dps) => [.. dps.Where(d => d.RespuestaSentido == SentidoRespuestaOt.SinFondo).Select(d => d.ComparendoId)];
+
+    /// <summary>La respuesta sin fondo que tenía al insistir, para saber por qué se insistió aunque después la reemplace otra.</summary>
+    internal static string? RespuestaAnterior(DerechoPeticion dp) => dp.RespuestaSentido != SentidoRespuestaOt.SinFondo ? null : JsonSerializer.Serialize(new
+    {
+        sentido = dp.RespuestaSentido.ToString(), fecha = dp.RespuestaFecha, radicadoOt = dp.RespuestaRadicadoOt, archivoId = dp.RespuestaArchivoId, registradaEn = dp.RespuestaRegistradaEn, registradaPor = dp.RespuestaRegistradaPor,
+    }, Json);
+
+    /// <param name="correos">Los de este intento.</param>
+    internal static void Enviando(InsistenciaAbierta x, IReadOnlyList<Guid> correos)
+    {
+        x.Datos = x.Datos with { Correos = correos };
+        (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Enviando, null);
+    }
+
+    /// <summary>El documento está listo; falta que una persona lo radique por fuera.</summary>
+    internal static void PorRadicar(InsistenciaAbierta x) => (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.PorRadicar, null);
+
+    /// <summary>El organismo la tiene desde <paramref name="fecha"/>: a los que siguen esperando les corre un plazo nuevo.</summary>
+    internal async Task EnviadaAsync(InsistenciaAbierta x, DateOnly fecha, string descripcion, Actor actor, object datos, CancellationToken ct)
+    {
+        var i = x.Insistencia;
+        var limite = await cartas.LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
+        (i.Estado, i.EnviadaEn, i.MotivoFallo, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviada, reloj.Ahora, null, fecha, limite);
+        foreach (var r in x.Renglones.Where(r => r.Espera))
+        {
+            (r.Dp.FechaRadicacion, r.Dp.FechaLimiteRespuestaOt) = (fecha, limite);
+            r.Comparendo.EstadoGestion = EstadoGestion.DpEnviado;
+        }
+
+        Contar(x, TipoEventoTimeline.DpInsistenciaEnviada, descripcion, actor, datos);
+    }
+
+    /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
+    /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartarla y armar otra.</param>
+    internal void EnvioFallido(InsistenciaAbierta x, string motivo, bool reintentable = true)
+    {
+        var i = x.Insistencia;
+        (i.Estado, i.MotivoFallo) = (EstadoCartaDp.EnvioFallido, EstadosCarta.Motivo(motivo, reintentable, "insistencia"));
+        Contar(x, TipoEventoTimeline.DpInsistenciaFallida,
+            $"No se pudo enviar la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: {i.MotivoFallo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+    }
+
+    /// <summary>Nunca le llegó al organismo. Los plazos no se tocan: todavía no los había movido.</summary>
+    internal static void Descartada(InsistenciaAbierta x, string motivo) => (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+
+    /// <summary>
+    /// Terminó uno de sus correos. Como en la carta, deciden solo los buzones del organismo y solo los del último intento. Va dentro de la
+    /// transacción del despachador.
+    /// </summary>
+    internal async Task TerminoCorreoAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, ComunicacionSaliente comunicacion, CancellationToken ct)
+    {
+        // Con el candado de la carta: si dos correos terminan a la vez, el segundo espera y ya ve cómo quedó el primero.
+        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido } i } x)
+            return;
+        var deEsteIntento = Correos(i);
+        var destino = i.CorreosDestino.Select(c => c.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool DelOrganismo(string destinatarios) => ServicioCorreo.Para(destinatarios).Any(destino.Contains);
+        if (!deEsteIntento.Contains(comunicacion.Id))
+            return;
+        // Fallida, solo la rescata un correo al organismo que alguien volvió a enviar: si rebotó, que salga una copia no dice nada.
+        if (i.Estado == EstadoCartaDp.EnvioFallido && !(DelOrganismo(comunicacion.Destinatarios) && Recibido(comunicacion.Estado)))
+            return;
+
+        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado }).ToListAsync(ct).ConfigureAwait(false))
+            .Append(new { comunicacion.Destinatarios, comunicacion.Estado })
+            .Where(m => DelOrganismo(m.Destinatarios)).Select(m => m.Estado).ToList();
+        if (correos.Contains(EstadoComunicacion.Pendiente))
+            return;
+        var recibidos = correos.Count(Recibido);
+        if (recibidos > 0)
+        {
+            await EnviadaAsync(x, reloj.Hoy,
+                $"Insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado} enviada a {string.Join(", ", i.CorreosDestino)}{(i.Total > 1 ? $", por {i.Total} comparendos" : string.Empty)}."
+                + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no la recibieron (ver el Centro de Mensajes)." : string.Empty),
+                Actor.Sistema, new { i.Radicado, i.Numero, destinatarios = i.CorreosDestino }, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            // El detalle técnico de cada correo queda en el Centro de Mensajes.
+            EnvioFallido(x, correos.TrueForAll(e => e == EstadoComunicacion.Rebotado)
+                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)");
+        }
+    }
+
+    /// <summary>
+    /// El correo con que salió no le llegó al organismo: queda con el envío fallido y sus comparendos vuelven al plazo que tenían. Falso (y no
+    /// toca nada) si salió por otro medio, ya nadie espera, el organismo contestó después de recibirla, se volvió a enviar o ya hay otra.
+    /// </summary>
+    internal async Task<bool> RebotadaAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
+    {
+        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.Enviada, Canal: CanalRadicacionDp.Correo } i } x
+            || !x.Renglones.Exists(r => r.Espera)
+            // Una respuesta con fecha anterior a la insistencia es a la carta: no prueba que recibió la insistencia.
+            || x.Renglones.Exists(r => r.Dp.RespuestaOrigen == OrigenRespuestaOt.Operador && r.Dp.RespuestaRegistradaEn > i.EnviadaEn && r.Dp.RespuestaFecha >= i.FechaRadicacion)
+            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
+            return false;
+        var ids = Correos(i);
+        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
+        if (recibidoEn <= (ultimoEnvio ?? i.EnviadaEn))
+            return false;
+
+        await VolverAlPlazoAnteriorAsync(x, ct).ConfigureAwait(false);
+        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
+        return true;
+    }
+
+    /// <summary>Lo que registró una persona no era de esta insistencia: vuelve a estar por radicar, con el mismo documento.</summary>
+    internal async Task RadicacionAnuladaAsync(InsistenciaAbierta x, string motivo, Actor actor, CancellationToken ct)
+    {
+        var i = x.Insistencia;
+        var numero = i.RadicadoOrganismo;
+        await VolverAlPlazoAnteriorAsync(x, ct).ConfigureAwait(false);
+        (i.RadicadoOrganismo, i.SoporteRadicacionArchivoId, i.RadicadaPor) = (null, null, null);
+        PorRadicar(x);
+        Contar(x, TipoEventoTimeline.DpPorRadicar, $"Se anuló la radicación {numero} de la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: {motivo}. Vuelve a estar por radicar.",
+            actor, new { i.Radicado, radicadoAnulado = numero, motivo });
+    }
+
+    /// <summary>Ya se insistió otra vez: la nueva se apoya en que esta llegó.</summary>
+    internal Task<bool> HayOtraDespuesAsync(CartaDpInsistencia i, CancellationToken ct) =>
+        db.CartaDpInsistencias.AnyAsync(o => o.TenantId == i.TenantId && o.CartaId == i.CartaId && o.Numero > i.Numero && o.Estado != EstadoCartaDp.Descartada, ct);
+
+    /// <summary>El organismo no la tuvo: cada comparendo vuelve al plazo de la última insistencia que sí le llegó y lo incluyó o, si no hubo, al de la carta.</summary>
+    private async Task VolverAlPlazoAnteriorAsync(InsistenciaAbierta x, CancellationToken ct)
+    {
+        var i = x.Insistencia;
+        var dps = x.Renglones.Select(r => r.Dp.Id).ToList();
+        var previas = await (from o in db.CartaDpInsistencias.AsNoTracking()
+                             join t in db.CartaDpInsistenciaItems.AsNoTracking() on o.Id equals t.InsistenciaId
+                             where o.TenantId == i.TenantId && o.CartaId == i.CartaId && o.Numero < i.Numero && o.Estado == EstadoCartaDp.Enviada && dps.Contains(t.DerechoPeticionId)
+                             orderby o.Numero
+                             select new { t.DerechoPeticionId, o.FechaRadicacion, o.FechaLimiteRespuestaOt }).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var r in x.Renglones.Where(r => r.Dp.FechaRadicacion == i.FechaRadicacion && r.Dp.FechaLimiteRespuestaOt == i.FechaLimiteRespuestaOt))
+        {
+            var previa = previas.LastOrDefault(p => p.DerechoPeticionId == r.Dp.Id);
+            (r.Dp.FechaRadicacion, r.Dp.FechaLimiteRespuestaOt) = previa is null ? (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) : (previa.FechaRadicacion, previa.FechaLimiteRespuestaOt);
+            if (r.Dp.RespuestaSentido == SentidoRespuestaOt.SinFondo)
+                r.Comparendo.EstadoGestion = EstadoGestion.RespuestaOt;
+        }
+
+        (i.EnviadaEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.ActualizadoEn) = (null, null, null, reloj.Ahora);
+    }
+
+    /// <summary>Hay una respuesta del organismo que nadie ha registrado: el escrito afirma que no contestó, así que no puede salir.</summary>
+    internal Task<bool> PorRegistrarAsync(Guid tenantId, Guid cartaId, CancellationToken ct) => lectura.PorConfirmarAsync(tenantId, cartaId, ct);
+
+    private static bool Recibido(EstadoComunicacion estado) => estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto;
+
+    private void Contar(InsistenciaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos)
+    {
+        foreach (var r in x.Renglones)
+            timeline.Agregar(r.Comparendo, evento, descripcion, actor, datos, "derecho_peticion", r.Dp.Id);
+    }
+}

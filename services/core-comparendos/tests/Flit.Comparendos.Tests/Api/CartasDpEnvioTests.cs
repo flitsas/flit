@@ -372,11 +372,11 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
 
     [Theory]
     [InlineData(EstadoCartaDp.Descartada, CanalRadicacionDp.Correo, "INSISTENCIA_DESCARTADA")]
-    [InlineData(EstadoCartaDp.Enviada, CanalRadicacionDp.Correo, "CORREO_REEMPLAZADO")]
+    [InlineData(EstadoCartaDp.Enviada, CanalRadicacionDp.Correo, null)] // salió por otro buzón y este falló
     [InlineData(EstadoCartaDp.EnPreparacion, CanalRadicacionDp.Correo, "CORREO_REEMPLAZADO")]
     [InlineData(EstadoCartaDp.PorRadicar, CanalRadicacionDp.Portal, "CORREO_REEMPLAZADO")]
     [InlineData(EstadoCartaDp.EnvioFallido, CanalRadicacionDp.Correo, null)]
-    public async Task UnCorreoDeUnaInsistencia_SoloVuelveALaColaSiEllaSigueFallida(EstadoCartaDp estado, CanalRadicacionDp canal, string? codigo)
+    public async Task UnCorreoDeUnaInsistencia_SoloVuelveALaColaSiEsDeSuUltimoIntento(EstadoCartaDp estado, CanalRadicacionDp canal, string? codigo)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var (id, _, _) = await FallidaAsync($"INS{estado}", 1);
@@ -384,9 +384,10 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         var correo = await Api.EnDbAsync(async db =>
         {
             var i = new CartaDpInsistencia { Id = Guid.CreateVersion7(), TenantId = carta.TenantId, CartaId = id, Numero = 1, Radicado = $"IDP-{Guid.NewGuid():N}"[..30], Canal = canal, Estado = estado, Total = 1, CreadoEn = Api.Reloj.Ahora };
+            var m = await db.Comunicaciones.SingleAsync(x => x.CartaId == id, Ct);
+            i.DatosDocumento = JsonSerializer.Serialize(new { correos = new[] { m.Id }, sinFondo = Array.Empty<Guid>() });
             db.CartaDpInsistencias.Add(i);
             await db.SaveChangesAsync(Ct);
-            var m = await db.Comunicaciones.SingleAsync(x => x.CartaId == id, Ct);
             (m.CartaId, m.CartaInsistenciaId) = (null, i.Id);
             await db.SaveChangesAsync(Ct);
             return m.Id;

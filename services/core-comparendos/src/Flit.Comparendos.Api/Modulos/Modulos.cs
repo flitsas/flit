@@ -97,6 +97,9 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();
         services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
         services.AddScoped<DerechosPeticion.Cartas.RadicacionCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.EstadosInsistencia>();
+        services.AddScoped<DerechosPeticion.Cartas.PreparadorInsistencia>();
+        services.AddScoped<DerechosPeticion.Cartas.InsistenciasCarta>();
         services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.RespuestasCarta>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta>(s => s.GetRequiredService<DerechosPeticion.Cartas.RespuestasCarta>());

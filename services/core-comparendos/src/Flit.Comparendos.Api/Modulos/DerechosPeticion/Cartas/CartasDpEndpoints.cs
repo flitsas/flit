@@ -9,8 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 
 /// <summary>
-/// DP 2.0 (épicas #15228 y #15230): las cartas al organismo de tránsito. Las rutas son el contrato con la pantalla. Lo que todavía no
-/// está responde 501 <c>EN_CONSTRUCCION</c> con su pieza: nunca simula un envío.
+/// DP 2.0 (épicas #15228 y #15230): las cartas al organismo de tránsito y sus insistencias. Las rutas son el contrato con la pantalla.
 /// </summary>
 public static class CartasDpEndpoints
 {
@@ -32,13 +31,13 @@ public static class CartasDpEndpoints
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
         g.MapPost("/{id:guid}/respuestas", Responder).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
         g.MapPost("/{id:guid}/descartar", Descartar).RequirePermiso(Permisos.DpEnviar);
-        g.MapPost("/{id:guid}/insistencias/preparar", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
-        g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
-        g.MapPost("/{id:guid}/insistencias", (Guid id, PedidoInsistir p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
-        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/reintentar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
-        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/descartar", (Guid id, Guid insistencia, PedidoDescartarCarta p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
-        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
-        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicacion/anular", (Guid id, Guid insistencia, PedidoAnularRadicacion p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/preparar", PrepararInsistencia).RequirePermiso(Permisos.DpGenerar);
+        g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", VistaPreviaInsistencia).RequirePermiso(Permisos.DpGenerar);
+        g.MapPost("/{id:guid}/insistencias", Insistir).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/reintentar", ReintentarInsistencia).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/descartar", DescartarInsistencia).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicar", RadicarInsistencia).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicacion/anular", AnularRadicacionInsistencia).RequirePermiso(Permisos.DpEnviar);
         g.MapGet("/{id:guid}/insistencias/{insistencia:guid}/documento.pdf", DocumentoInsistencia).RequirePermiso(Permisos.BandejaVer);
 
         // El buzón (S3.6): lo mismo que ya existe por comparendo (BuzonEndpoints), por carta.
@@ -129,10 +128,52 @@ public static class CartasDpEndpoints
         return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
     }
 
-    private static void ExigirMasivo(UsuarioActual usuario, int comparendos)
+    private static async Task<IResult> PrepararInsistencia(Guid id, PedidoPrepararInsistencia pedido, UsuarioActual usuario, PreparadorInsistencia preparador, CancellationToken ct) =>
+        Results.Ok(await preparador.PrepararAsync(usuario.EmpresaOperacion(), id, pedido, ct).ConfigureAwait(false));
+
+    private static async Task<IResult> VistaPreviaInsistencia(Guid id, PedidoPrepararInsistencia pedido, UsuarioActual usuario, PreparadorInsistencia preparador, ICompositorCarta compositor, CancellationToken ct)
+    {
+        var solicitud = await preparador.VistaPreviaAsync(usuario.EmpresaOperacion(), id, pedido, ct).ConfigureAwait(false);
+        return Results.File((await compositor.InsistenciaAsync(solicitud, ct).ConfigureAwait(false)).Pdf, "application/pdf");
+    }
+
+    private static async Task<IResult> Insistir(Guid id, PedidoInsistir pedido, UsuarioActual usuario, ComparendosDb db, InsistenciasCarta insistencias, LecturaCartas lectura, CancellationToken ct)
+    {
+        await insistencias.EnviarAsync(usuario.EmpresaOperacion(), id, pedido, n => ExigirMasivo(usuario, n, "insistir por varios comparendos"), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> ReintentarInsistencia(Guid id, Guid insistencia, UsuarioActual usuario, ComparendosDb db, InsistenciasCarta insistencias, LecturaCartas lectura, CancellationToken ct)
+    {
+        await insistencias.ReintentarAsync(usuario.EmpresaOperacion(), id, insistencia, n => ExigirMasivo(usuario, n, "insistir por varios comparendos"), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> RadicarInsistencia(Guid id, Guid insistencia, HttpRequest request, UsuarioActual usuario, ComparendosDb db, InsistenciasCarta insistencias, LecturaCartas lectura, CancellationToken ct)
+    {
+        var tenant = usuario.EmpresaOperacion();
+        await insistencias.RadicarAsync(tenant, id, insistencia, await DatosRadicacion.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> AnularRadicacionInsistencia(
+        Guid id, Guid insistencia, PedidoAnularRadicacion pedido, UsuarioActual usuario, ComparendosDb db, InsistenciasCarta insistencias, LecturaCartas lectura, CancellationToken ct)
+    {
+        await insistencias.AnularRadicacionAsync(usuario.EmpresaOperacion(), id, insistencia, pedido.Motivo, Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> DescartarInsistencia(
+        Guid id, Guid insistencia, PedidoDescartarCarta pedido, UsuarioActual usuario, ComparendosDb db, InsistenciasCarta insistencias, LecturaCartas lectura, CancellationToken ct)
+    {
+        await insistencias.DescartarAsync(usuario.EmpresaOperacion(), id, insistencia, pedido.Motivo, Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static void ExigirMasivo(UsuarioActual usuario, int comparendos, string para = "enviar varios comparendos en una carta")
     {
         if (comparendos > 1 && !usuario.Tiene(Permisos.DpEnviarMasivo))
-            throw ReglaException.Prohibido("SIN_PERMISO_MASIVO", "Para enviar varios comparendos en una carta necesitas el permiso de envío masivo.");
+            throw ReglaException.Prohibido("SIN_PERMISO_MASIVO", $"Para {para} necesitas el permiso de envío masivo.");
     }
 
     private static async Task<IResult> Listar(
@@ -177,6 +218,4 @@ public static class CartasDpEndpoints
         usuario.AnotarLectura(carta.TenantId);
         return carta;
     }
-
-    private static IResult Pendiente(string pieza) => throw ReglaException.EnConstruccion(pieza);
 }

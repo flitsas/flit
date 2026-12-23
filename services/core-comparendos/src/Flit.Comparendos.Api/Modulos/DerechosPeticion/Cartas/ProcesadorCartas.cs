@@ -13,7 +13,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimeProvider time, ILogger<ProcesadorCartas> logger) : BackgroundService
 {
     public const int MaximoIntentos = 3;
-    private static readonly TimeSpan Concesion = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan Concesion = TimeSpan.FromMinutes(10);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -34,7 +34,7 @@ public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimePr
         }
     }
 
-    /// <summary>Falso = no había ninguna.</summary>
+    /// <summary>Una carta o, si no hay, una insistencia. Falso = no había ninguna.</summary>
     public async Task<bool> ProcesarSiguienteAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -48,7 +48,7 @@ public sealed partial class ProcesadorCartas(IServiceScopeFactory scopes, TimePr
             RETURNING id AS "Value"
             """).ToListAsync(ct).ConfigureAwait(false);
         if (tomadas is not [var id])
-            return false;
+            return await scope.ServiceProvider.GetRequiredService<InsistenciasCarta>().ProcesarSiguienteAsync(ct).ConfigureAwait(false);
 
         var envio = scope.ServiceProvider.GetRequiredService<EnvioCartas>();
         IReadOnlyList<Guid> correos = [];

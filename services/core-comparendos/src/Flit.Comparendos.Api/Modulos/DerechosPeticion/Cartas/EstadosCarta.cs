@@ -96,10 +96,7 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     /// <summary>El organismo la tiene desde <paramref name="fecha"/>.</summary>
     internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct)
     {
-        // Las cartas de una tipología a mano conservan su plazo.
-        var plazo = x.Carta.TipologiaId is { } t
-            ? await db.Tipologias.Where(y => y.Id == t).Select(y => y.PlazoRespuestaOtDiasHabiles).FirstAsync(ct).ConfigureAwait(false) : PlazoHabiles;
-        var limite = (await calendario.ActualAsync(ct).ConfigureAwait(false)).SumarHabiles(fecha, plazo);
+        var limite = await LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
         (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (reloj.Ahora, null);
         (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (fecha, limite);
         foreach (var (dp, c) in x.Renglones)
@@ -113,22 +110,36 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         Contar(x, evento, descripcion, actor, datos);
     }
 
-    private const string Descartar = ". Descarta esta carta y ármala de nuevo";
+    /// <summary>Hasta cuándo tiene el organismo para contestar lo que recibió ese día. Las cartas de una tipología a mano conservan su plazo.</summary>
+    internal async Task<DateOnly> LimiteAsync(CartaDp carta, DateOnly fecha, CancellationToken ct)
+    {
+        var plazo = carta.TipologiaId is { } t
+            ? await db.Tipologias.Where(y => y.Id == t).Select(y => y.PlazoRespuestaOtDiasHabiles).FirstAsync(ct).ConfigureAwait(false) : PlazoHabiles;
+        return (await calendario.ActualAsync(ct).ConfigureAwait(false)).SumarHabiles(fecha, plazo);
+    }
+
+    private const string SinRemedio = " y ármala de nuevo";
 
     /// <summary>Volver a enviarla puede servir: falló por algo pasajero o que se corrige por fuera, y guarda con qué hacerlo.</summary>
     internal static bool Reintentable(CartaDp carta) => (carta.TipologiaId is not null || carta.DatosDocumento is not null) && ReintentoPuedeServir(carta);
 
     /// <summary>Lo mismo para una insistencia.</summary>
     internal static bool ReintentoPuedeServir(EnvioCartaDp envio) =>
-        envio.Estado == EstadoCartaDp.EnvioFallido && envio.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
+        envio.Estado == EstadoCartaDp.EnvioFallido && envio.MotivoFallo?.EndsWith(SinRemedio, StringComparison.Ordinal) != true;
+
+    /// <summary>El motivo como se guarda. El final se conserva aunque no quepa todo: es lo que dice si se puede reintentar.</summary>
+    /// <param name="que">«carta» o «insistencia»: lo que hay que descartar cuando reintentar no sirve.</param>
+    internal static string Motivo(string motivo, bool reintentable, string que)
+    {
+        var final = reintentable ? string.Empty : $". Descarta esta {que}{SinRemedio}";
+        return (motivo.Length + final.Length > 500 ? motivo[..(500 - final.Length)] : motivo) + final;
+    }
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>
     internal void EnvioFallido(CartaAbierta x, string motivo, bool reintentable = true)
     {
-        // El final se conserva aunque el motivo no quepa: es lo que dice si se puede reintentar.
-        var final = reintentable ? string.Empty : Descartar;
-        motivo = (motivo.Length + final.Length > 500 ? motivo[..(500 - final.Length)] : motivo) + final;
+        motivo = Motivo(motivo, reintentable, "carta");
         x.Carta.MotivoFallo = motivo;
         Mover(x, EstadoCartaDp.EnvioFallido);
         Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
@@ -143,7 +154,9 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
         if (x is not { Carta: { Estado: EstadoCartaDp.Enviada, Canal: CanalRadicacionDp.Correo } } || x.Renglones.All(r => r.Dp.RespuestaOrigen is not null)
             // El PDF queda aunque el comparendo haya desaparecido después: el organismo contestó, así que la recibió.
-            || x.Renglones.Any(r => Contestado(r.Dp)))
+            || x.Renglones.Any(r => Contestado(r.Dp))
+            // Se insiste cuando ya venció el plazo: un rebote que llega después no es el de la carta, y la insistencia afirma que se radicó.
+            || await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Descartada, ct).ConfigureAwait(false))
             return null;
         // Todos sus comparendos guardan los correos del último intento.
         var ids = x.Renglones[0].Dp.ComunicacionIds;

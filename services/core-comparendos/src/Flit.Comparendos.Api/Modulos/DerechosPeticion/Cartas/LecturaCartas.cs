@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.TextosDp;
@@ -81,15 +82,17 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             carta.MotivoFallo, EstadosCarta.Reintentable(carta), ultima is null && Anulable(carta, renglones.Select(x => x.D)),
             await ArgumentosAsync(carta.TenantId, letras, texto?.Contenido, ct).ConfigureAwait(false),
             JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
-            [.. renglones.Select(x => new RenglonCartaDto(
-                x.D.Id, x.D.ComparendoId, x.D.Orden, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion, x.D.ValorAlRadicar, x.D.Argumentos, x.D.Estado.ToString(), x.D.RespuestaSentido?.ToString(),
-                x.D.RespuestaFecha, x.D.RespuestaRadicadoOt, x.D.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(x.D)))],
+            [.. renglones.Select(x => Renglon(x.D, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion))],
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, EstadosCarta.ReintentoPuedeServir(i),
                 i == ultima && Anulable(i, DespuesDe(i)), [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
+
+    internal static RenglonCartaDto Renglon(DerechoPeticion d, string numero, string? placa, DateOnly? fecha, string? codigo) => new(
+        d.Id, d.ComparendoId, d.Orden, numero, placa, fecha, codigo, d.ValorAlRadicar, d.Argumentos, d.Estado.ToString(), d.RespuestaSentido?.ToString(),
+        d.RespuestaFecha, d.RespuestaRadicadoOt, d.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(d));
 
     /// <summary>De qué carta es el derecho de petición de un comparendo. Vacío = nació sin carta.</summary>
     public async Task<CartaDelComparendoDto?> DelComparendoAsync(DerechoPeticion dp, CancellationToken ct)
@@ -116,7 +119,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     }
 
     /// <summary>La misma regla de <see cref="Pendientes"/>, para uno ya leído.</summary>
-    private static bool EsperaRespuesta(DerechoPeticion d) => d.Estado == EstadoDp.Enviado && d.RespuestaSentido is (null or SentidoRespuestaOt.SinFondo);
+    internal static bool EsperaRespuesta(DerechoPeticion d) => d.Estado == EstadoDp.Enviado && d.RespuestaSentido is (null or SentidoRespuestaOt.SinFondo);
 
     /// <summary>Espera respuesta de fondo: enviado y sin sentido, o contestado sin resolver (<see cref="SentidoRespuestaOt.SinFondo"/>).</summary>
     private IQueryable<DerechoPeticion> Pendientes() =>
@@ -136,11 +139,19 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     private IQueryable<CartaDp> PorInsistir(IQueryable<CartaDp> q) =>
         Vencidas(q).Where(c => !db.CartaDpInsistencias.Any(i => i.CartaId == c.Id && i.Estado != EstadoCartaDp.Enviada && i.Estado != EstadoCartaDp.Descartada));
 
-    /// <summary>El buzón le asoció una respuesta de fondo y ningún comparendo quedó registrado con el archivo de ese correo.</summary>
-    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q) =>
-        q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id)
-            && db.CorreosEntrantes.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && m.Estado == EstadoCorreoEntrante.Asociado && m.Clasificacion == ClasificacionCorreo.RespuestaFondo
-                && !db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == m.Id && db.DerechosPeticion.Any(d => d.CartaId == c.Id && d.RespuestaArchivoId == a.ArchivoId))));
+    /// <summary>
+    /// El buzón le asoció una respuesta que nadie ha registrado (<see cref="SiguientePasoServicio.SinRegistrar"/>), para un comparendo que
+    /// todavía la espera o para la carta en general.
+    /// </summary>
+    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q)
+    {
+        var sinRegistrar = SiguientePasoServicio.SinRegistrar(db);
+        return q.Where(c => c.Estado == EstadoCartaDp.Enviada
+            && sinRegistrar.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && (m.DerechoPeticionId == null || m.DerechoPeticionId == d.Id))));
+    }
+
+    /// <summary>Lo mismo para una sola: mientras sea cierto, no se insiste.</summary>
+    internal Task<bool> PorConfirmarAsync(Guid tenantId, Guid cartaId, CancellationToken ct) => PorConfirmar(db.CartasDp.AsNoTracking().Where(c => c.Id == cartaId && c.TenantId == tenantId)).AnyAsync(ct);
 
     private IQueryable<CartaDp> Filtrar(FiltrosCartas f)
     {
