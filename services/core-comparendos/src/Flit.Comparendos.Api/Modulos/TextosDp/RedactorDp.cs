@@ -153,11 +153,18 @@ internal static partial class RedactorDp
             ["carta.varios"] = s.Renglones.Count == 1 ? null : "sí",
             ["carta.comparendo"] = s.Renglones.Count == 1 ? Limpio(s.Renglones[0].Numero) : null,
             ["carta.valor"] = Total(s),
+            ["carta.datos"] = DatosDelAnexo(s),
             ["carta.flota"] = s.Flota?.ToString(),
             ["carta.de_camara"] = DeCamara(s),
             ["carta.sin_notificar"] = Cuales(s.Renglones, r => !r.ConsteNotificacion, s.Renglones.Count == 1 ? "ese comparendo" : "esos comparendos"),
         };
     }
+
+    /// <summary>«número, placa, fecha, infracción y valor»: las columnas del anexo que están llenas en todos. No se promete un dato que falta.</summary>
+    private static string DatosDelAnexo(SolicitudCarta s) => Enumerar([.. new (string Nombre, Func<RenglonCarta, bool> Tiene)[]
+    {
+        ("número", _ => true), ("placa", r => Limpio(r.Placa).Length > 0), ("fecha", r => r.Fecha is not null), ("infracción", r => Limpio(r.Codigo).Length > 0), ("valor", r => r.Valor > 0m),
+    }.Where(x => s.Renglones.All(x.Tiene)).Select(x => x.Nombre)]);
 
     private static Dictionary<string, string?> DelArgumento(Dictionary<string, string?> comunes, SolicitudCarta s, TextoArgumento a, DateOnly? corteCamaras)
     {
@@ -212,7 +219,8 @@ internal static partial class RedactorDp
         return tramos;
     }
 
-    private static string Enumerar(List<string> items) => items.Count <= 1 ? string.Concat(items) : $"{string.Join(", ", items.Take(items.Count - 1))} y {items[^1]}";
+    private static string Enumerar(List<string> items) => items.Count <= 1 ? string.Concat(items)
+        : $"{string.Join(", ", items.Take(items.Count - 1))} {(items[^1].StartsWith('I') || items[^1].StartsWith('i') ? "e" : "y")} {items[^1]}";
 
     private static FirmaLegal Firma(PeticionarioCarta p, string despedida) => new(
         despedida,

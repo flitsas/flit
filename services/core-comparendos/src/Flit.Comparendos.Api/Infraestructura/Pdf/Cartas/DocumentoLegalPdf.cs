@@ -28,8 +28,8 @@ public static class DocumentoLegalPdf
     private const float Micro = 7f;
     private const float MargenSinBandas = 64f;
     private const float AnchoNumero = 22f;
-    private const float AltoCierre = 255f;
-    private const int CaracteresPorFila = 72;
+    private const float CasiUnaHoja = 500f;
+    private const int CaracteresPorFila = 69;
 
     public static byte[] Generar(DocumentoLegal documento, MembretePdf? membrete)
     {
@@ -87,16 +87,16 @@ public static class DocumentoLegalPdf
     });
 
     /// <summary>
-    /// Lo que ocupa el cierre con su firma, o la hoja entera si el membrete deja menos: pedir más espacio del que tiene una hoja vacía
-    /// impediría generar el documento.
+    /// Con cuánto espacio libre se acepta partir el cierre: solo con casi una hoja, o sea nunca si cabe entero en la siguiente. Un membrete
+    /// puede dejar menos que eso, y pedir más de lo que tiene una hoja vacía impediría generar el documento.
     /// </summary>
     private static float EspacioDelCierre(MembretePdf? membrete)
     {
         if (membrete?.Fondo is not { Length: > 0 } || membrete.ConBandas)
-            return AltoCierre;
+            return CasiUnaHoja;
         const float puntosPorCm = 72f / 2.54f, pie = 42f;
         var hoja = (membrete.FondoEnCarta ? PageSizes.Letter : PageSizes.A4).Height;
-        return Math.Min(AltoCierre, hoja - ((membrete.MargenSuperiorCm ?? 4f) + (membrete.MargenInferiorCm ?? 4.2f)) * puntosPorCm - pie);
+        return Math.Min(CasiUnaHoja, hoja - ((membrete.MargenSuperiorCm ?? 4f) + (membrete.MargenInferiorCm ?? 4.2f)) * puntosPorCm - pie);
     }
 
     private static void Carta(ColumnDescriptor col, DocumentoLegal d, float espacioDelCierre)
@@ -116,7 +116,8 @@ public static class DocumentoLegalPdf
         col.Item().PaddingTop(14).Text(t => Justificado(t, d.Apertura));
         foreach (var s in d.Secciones)
             Seccion(col, s);
-        // La sección del cierre va con la firma, para que nadie firme una hoja en blanco. Solo la firma es indivisible: un texto largo sigue en otra hoja.
+        // La sección del cierre va con la firma, para que nadie firme una hoja en blanco: si no caben juntas, pasan juntas a la siguiente.
+        // Solo la firma es indivisible: un cierre de más de una hoja sigue en otra.
         col.Item().EnsureSpace(espacioDelCierre).Column(todo =>
         {
             Seccion(todo, d.Cierre);

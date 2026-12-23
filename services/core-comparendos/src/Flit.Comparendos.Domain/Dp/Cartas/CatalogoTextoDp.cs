@@ -16,7 +16,7 @@ public static class CatalogoTextoDp
 
     /// <summary>Los que sirven en cualquier bloque.</summary>
     private static readonly string[] Comunes =
-        ["empresa.nombre", "empresa.nit", "organismo.nombre", "carta.radicado", "carta.fecha", "carta.total", "carta.varios", "carta.comparendo", "carta.valor", "carta.flota"];
+        ["empresa.nombre", "empresa.nit", "organismo.nombre", "carta.radicado", "carta.fecha", "carta.total", "carta.varios", "carta.comparendo", "carta.valor", "carta.datos", "carta.flota"];
 
     private static readonly string[] Representante = ["representante.nombre", "representante.documento", "representante.cargo"];
 

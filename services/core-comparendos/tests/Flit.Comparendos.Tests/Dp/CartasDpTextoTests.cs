@@ -119,6 +119,8 @@ public sealed class CartasDpTextoTests
         d.Anexo!.Total.Should().BeNull();
         d.Anexo.Notas[0].Should().EndWith("5 comparendos.");
         d.Anexo.Filas.Select(f => f[5]).Should().Equal("$ 604.100", "$ 604.100", "$ 604.100", "$ 604.100", "");
+        Plano(d).Should().Contain("en el anexo con su número, placa, fecha e infracción.", "no promete un dato que a uno le falta");
+        Plano(RedactorDp.Carta(Texto, Solicitud([Renglon(1, "A", "C02", "2023-03-14", valor: null) with { Placa = null, Codigo = null }]), null)).Should().Contain("identificado en el anexo con su número y fecha.");
     }
 
     [Fact(DisplayName = "No cita un registro de cámaras más nuevo que la carta, y sin comparendos no hay carta")]
@@ -164,14 +166,14 @@ public sealed class CartasDpTextoTests
 
         d.Referencia.Should().Contain("sobre 12 comparendos a nombre de").And.EndWith($"Se insiste respecto de {ellos}.");
         d.Apertura.Should().EndWith($"no ha sido resuelta respecto de {ellos}.");
-        Plano(d).Should().Contain($"haya recibido respuesta de fondo respecto de {ellos}.").And.Contain($"el derecho de petición DP-2026-000001 respecto de {ellos}, cuyo texto y anexo se adjuntan de nuevo.")
+        Plano(d).Should().Contain($"haya recibido respuesta de fondo respecto de {ellos}.").And.Contain($"el derecho de petición DP-2026-000001, cuyo texto y anexo se adjuntan de nuevo, respecto de {ellos}.")
             .And.Contain($"Entregar las copias de los documentos solicitados en esa petición para {ellos}.").And.NotContain("operó la aceptación").And.Contain("De persistir la falta de respuesta de fondo,");
         d.Anexo!.Filas.Select(f => (f[0], f[^1])).Should().Equal(("3", "Sin respuesta"), ("7", "Sin resolver de fondo"), ("12", "Sin respuesta"));
         d.Pie.Should().Be("Insistencia IDP-270120-1 del derecho de petición DP-2026-000001");
 
         var uno = Plano(RedactorDp.Insistencia(Texto, Insistencia(Uno) with { TotalCarta = 12 }));
         uno.Should().Contain("sobre 12 comparendos").And.Contain("no ha sido resuelta respecto del comparendo relacionado en el anexo de este escrito.")
-            .And.Contain("ni los motivos de la demora en lo que sigue pendiente.").And.NotContain("operó la aceptación").And.NotContain("de el ");
+            .And.Contain("ni los motivos de la demora respecto del comparendo relacionado en el anexo de este escrito.").And.NotContain("operó la aceptación").And.NotContain("de el ");
     }
 
     [Fact(DisplayName = "Sobre una carta sin anexo no se dice que lo llevaba ni que pedía documentos")]
@@ -221,6 +223,7 @@ public sealed class CartasDpTextoTests
         var insistencia = RedactorDp.CorreoInsistencia(Texto, Insistencia(Uno));
         insistencia.Asunto.Should().Be("Insistencia IDP-270120-1 — derecho de petición DP-2026-000001 de TITULAR DE PRUEBA S.A.S.");
         WebUtility.HtmlDecode(insistencia.Cuerpo).Should().Contain("venció el 18 de enero de 2027 sin respuesta de fondo respecto del comparendo 11001000000045678901.").And.Contain("citando el radicado IDP-270120-1.");
+        WebUtility.HtmlDecode(RedactorDp.CorreoInsistencia(Texto, Insistencia(Todos) with { TotalCarta = 12 }).Cuerpo).Should().Contain("respecto de los 4 comparendos relacionados en el anexo de la insistencia.", "el anexo de la petición tiene los 12");
     }
 
     [Fact(DisplayName = "Si al texto aprobado le falta un bloque o un argumento usado, no sale la carta")]
@@ -309,6 +312,15 @@ public sealed class CartasDpTextoTests
         var largo = new Dictionary<string, string>(Texto.Bloques) { ["carta.notificaciones"] = string.Join(' ', Enumerable.Repeat("Recibiré la respuesta en este correo.", 200)) };
         Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto with { Bloques = largo }, s, null), MembretePdf.Flit))
             .Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+    }
+
+    [Fact(DisplayName = "La firma nunca queda sola: la acompaña la sección de notificaciones, caiga donde caiga")]
+    public void Pdf_LaFirmaVaConSuSeccion()
+    {
+        var bloques = new Dictionary<string, string>(Texto.Bloques) { ["carta.notificaciones"] = string.Join(' ', Enumerable.Repeat("Recibiré la respuesta en este correo.", 24)) };
+        foreach (var anexos in Enumerable.Range(1, 26))
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto with { Bloques = bloques }, Solicitud(Uno) with { Anexos = [.. Enumerable.Repeat("Soporte", anexos)] }, null), MembretePdf.Flit))
+                .Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("NOTIFICACIONES", $"con {anexos} anexos");
     }
 
     // Uso manual: COMPARENDOS_PDF_OUT=/ruta/dir dotnet test --filter CartasDpTextoTests.Muestra
