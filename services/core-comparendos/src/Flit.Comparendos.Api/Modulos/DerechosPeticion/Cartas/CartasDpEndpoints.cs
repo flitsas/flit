@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
@@ -19,12 +20,12 @@ public static class CartasDpEndpoints
         g.MapPost("/preparar", Preparar).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/vista-previa.pdf", VistaPreviaPdf).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/vista-previa-correo", VistaPreviaCorreo).RequirePermiso(Permisos.DpGenerar);
-        g.MapPost("", (PedidoEnviarCartas p) => Pendiente("S1.2")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("", Enviar).RequirePermiso(Permisos.DpEnviar);
         g.MapGet("", Listar).RequirePermiso(Permisos.BandejaVer);
         g.MapGet("/resumen", Resumen).RequirePermiso(Permisos.BandejaVer);
         g.MapGet("/{id:guid}", Detalle).RequirePermiso(Permisos.BandejaVer);
         g.MapGet("/{id:guid}/documento.pdf", Documento).RequirePermiso(Permisos.BandejaVer);
-        g.MapPost("/{id:guid}/reintentar", (Guid id) => Pendiente("S1.2")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/reintentar", Reintentar).RequirePermiso(Permisos.DpEnviar);
         // Formulario: fecha, radicadoOrganismo, medio (Portal | Presencial | CorreoCertificado), soporte.
         g.MapPost("/{id:guid}/radicar", (Guid id) => Pendiente("S1.3")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
@@ -51,16 +52,45 @@ public static class CartasDpEndpoints
     private static async Task<IResult> Preparar(PedidoPreparar pedido, UsuarioActual usuario, PreparadorCartas preparador, CancellationToken ct) =>
         Results.Ok(await preparador.PrepararAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false));
 
-    private static async Task<IResult> VistaPreviaPdf(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, ICompositorCarta compositor, CancellationToken ct)
+    private static async Task<IResult> VistaPreviaPdf(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, EscritosAMano escritos, ICompositorCarta compositor, CancellationToken ct)
     {
-        var solicitud = await preparador.VistaPreviaAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false);
-        return Results.File((await compositor.CartaAsync(solicitud, ct).ConfigureAwait(false)).Pdf, "application/pdf");
+        var tenant = usuario.EmpresaOperacion();
+        var g = await preparador.GrupoAsync(tenant, pedido, ct).ConfigureAwait(false);
+        var pdf = g.Escrito is { } escrito
+            ? (await escritos.DocumentoAsync(g, ServicioDp.RadicadoEnmascarado(escrito.Tipologia), vistaPrevia: true, ct).ConfigureAwait(false)).Pdf
+            : (await compositor.CartaAsync(await preparador.VistaPreviaAsync(tenant, g, ct).ConfigureAwait(false), ct).ConfigureAwait(false)).Pdf;
+        return Results.File(pdf, "application/pdf");
     }
 
-    private static async Task<IResult> VistaPreviaCorreo(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, ICompositorCarta compositor, CancellationToken ct)
+    private static async Task<IResult> VistaPreviaCorreo(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, EscritosAMano escritos, ICompositorCarta compositor, CancellationToken ct)
     {
-        var solicitud = await preparador.VistaPreviaAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false);
-        return Results.Ok(await compositor.CorreoCartaAsync(solicitud, ct).ConfigureAwait(false));
+        var tenant = usuario.EmpresaOperacion();
+        var g = await preparador.GrupoAsync(tenant, pedido, ct).ConfigureAwait(false);
+        if (g.Escrito is not { } escrito)
+            return Results.Ok(await compositor.CorreoCartaAsync(await preparador.VistaPreviaAsync(tenant, g, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+        var correo = await escritos.CorreoAsync(g, ServicioDp.RadicadoEnmascarado(escrito.Tipologia), ct).ConfigureAwait(false);
+        return Results.Ok(new CorreoCarta(correo.Asunto!, correo.Html));
+    }
+
+    private static async Task<IResult> Enviar(PedidoEnviarCartas pedido, UsuarioActual usuario, EnvioCartas envio, CancellationToken ct)
+    {
+        var tenant = usuario.EmpresaOperacion();
+        ExigirMasivo(usuario, (pedido.ComparendoIds ?? []).Distinct().Count());
+        return Results.Accepted(null, await envio.EnviarAsync(tenant, pedido, Actor.De(usuario), ct).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, EnvioCartas envio, LecturaCartas lectura, CancellationToken ct)
+    {
+        var tenant = usuario.EmpresaOperacion();
+        ExigirMasivo(usuario, (await ParaLeerAsync(id, usuario, db, ct).ConfigureAwait(false)).Total);
+        await envio.ReintentarAsync(tenant, id, Actor.De(usuario), ct).ConfigureAwait(false);
+        return Results.Ok(await lectura.DetalleAsync(await ParaLeerAsync(id, usuario, db, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+    }
+
+    private static void ExigirMasivo(UsuarioActual usuario, int comparendos)
+    {
+        if (comparendos > 1 && !usuario.Tiene(Permisos.DpEnviarMasivo))
+            throw ReglaException.Prohibido("SIN_PERMISO_MASIVO", "Para enviar varios comparendos en una carta necesitas el permiso de envío masivo.");
     }
 
     private static async Task<IResult> Listar(

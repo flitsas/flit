@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -15,11 +17,11 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 public sealed record FiltrosCartas(Guid? Empresa, string? Buscar, IReadOnlyList<string>? Estado, Guid? Organismo, string? Propietario, DateOnly? Desde, DateOnly? Hasta, bool? Vencidas, bool? PorConfirmar = null);
 
 /// <summary>DP 2.0: la lista de cartas, su ficha y las cuentas de Inicio. Solo lee.</summary>
-public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj reloj)
+public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp textos, Reloj reloj)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record Cuenta(Guid CartaId, int Total, int Respondidos, int Favorables, int Desfavorables, int SinFondo);
+    private sealed record Cuenta(Guid CartaId, int Total, int Respondidos, int Favorables, int Desfavorables, int SinFondo, int SinValor, DateOnly? Limite);
 
     public async Task<Pagina<CartaFilaDto>> ListarAsync(FiltrosCartas f, int? pagina, int? tamano, CancellationToken ct)
     {
@@ -63,20 +65,25 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         var representante = carta.RepresentanteLegalId is { } rl
             ? await db.RepresentantesLegales.AsNoTracking().Where(r => r.Id == rl && r.TenantId == carta.TenantId).Select(r => r.Nombres).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var texto = carta.TextoVersionId is { } tv
-            ? await db.TextosDpVersion.AsNoTracking().Where(v => v.Id == tv && (v.TenantId == null || v.TenantId == carta.TenantId)).Select(v => new { v.TenantId, v.NumeroVersion }).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
+            ? await db.TextosDpVersion.AsNoTracking().Where(v => v.Id == tv && (v.TenantId == null || v.TenantId == carta.TenantId)).Select(v => new { v.TenantId, v.NumeroVersion, v.Contenido }).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
+        var letras = renglones.SelectMany(x => x.D.Argumentos).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        // Mientras se arma todavía no tiene versión: saldrá con la vigente.
+        var contenido = letras.Count == 0 ? null : texto is not null ? ContenidoTextoJson.Leer(texto.Contenido) : (await textos.VigenteAsync(carta.TenantId, ct).ConfigureAwait(false))?.Contenido;
         var tipologia = carta.TipologiaId is { } tid ? await db.Tipologias.AsNoTracking().Where(x => x.Id == tid).Select(x => x.Nombre).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var canal = (await canales.DeAsync([carta.OrganismoTransitoId], ct).ConfigureAwait(false)).GetValueOrDefault(carta.OrganismoTransitoId);
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
-            carta.MotivoFallo, JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
+            carta.MotivoFallo, EstadosCarta.Reintentable(carta),
+            [.. letras.Select(l => new ArgumentoUsadoDto(l, contenido?.Argumentos.FirstOrDefault(a => a.Letra.ToString() == l)?.Corto ?? l))],
+            JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
             [.. renglones.Select(x => new RenglonCartaDto(
                 x.D.Id, x.D.ComparendoId, x.D.Orden, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion, x.D.ValorAlRadicar, x.D.Argumentos, x.D.Estado.ToString(), x.D.RespuestaSentido?.ToString(),
                 x.D.RespuestaFecha, x.D.RespuestaRadicadoOt, x.D.RespuestaArchivoId))],
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
-            [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
+            [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
 
     /// <summary>Espera respuesta de fondo: enviado y sin sentido, o contestado sin resolver (<see cref="SentidoRespuestaOt.SinFondo"/>).</summary>
@@ -127,9 +134,14 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         if (!string.IsNullOrWhiteSpace(f.Buscar))
         {
             var texto = $"%{f.Buscar.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+            // Una sola búsqueda de comparendos para toda la lista, no una por carta.
+            var porComparendo = from d in db.DerechosPeticion
+                                join x in db.Comparendos on d.ComparendoId equals x.Id
+                                where (f.Empresa == null || d.TenantId == f.Empresa) && d.CartaId != null
+                                    && (EF.Functions.ILike(x.Numero, texto) || (x.Placa != null && EF.Functions.ILike(x.Placa, texto)))
+                                select d.CartaId!.Value;
             q = q.Where(c => EF.Functions.ILike(c.Radicado, texto) || (c.RadicadoOrganismo != null && EF.Functions.ILike(c.RadicadoOrganismo, texto))
-                || db.DerechosPeticion.Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id
-                    && db.Comparendos.Any(x => x.Id == d.ComparendoId && (EF.Functions.ILike(x.Numero, texto) || (x.Placa != null && EF.Functions.ILike(x.Placa, texto))))));
+                || porComparendo.Contains(c.Id));
         }
 
         return q;
@@ -145,28 +157,23 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         var cuentas = (await db.DerechosPeticion.AsNoTracking().Where(d => tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value))
                 .GroupBy(d => d.CartaId!.Value)
                 .Select(g => new Cuenta(g.Key, g.Count(), g.Count(d => d.RespuestaSentido != null), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable),
-                    g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.SinFondo)))
+                    g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.SinFondo),
+                    g.Count(d => d.ValorAlRadicar == null),
+                    // La misma regla de Pendientes(): la insistencia mueve el plazo de los comparendos que incluyó.
+                    g.Min(d => d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) ? d.FechaLimiteRespuestaOt : null)))
                 .ToListAsync(ct).ConfigureAwait(false)).ToDictionary(x => x.CartaId);
-        var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => ids.Contains(i.CartaId)).GroupBy(i => i.CartaId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
+        var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => ids.Contains(i.CartaId) && i.Estado != EstadoCartaDp.Descartada).GroupBy(i => i.CartaId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
         var deEstas = db.CartasDp.AsNoTracking().Where(c => ids.Contains(c.Id));
         var vencidas = (await Vencidas(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         var porInsistir = (await PorInsistir(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         var porConfirmar = (await PorConfirmar(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         return [.. cartas.Select(c =>
         {
-            var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0);
+            var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0, 0, null);
             return new CartaFilaDto(
                 c.Id, c.TenantId, empresas.GetValueOrDefault(c.TenantId), c.Radicado, c.PropietarioDocumento, c.PropietarioNombre, c.OrganismoTransitoId, organismos.GetValueOrDefault(c.OrganismoTransitoId) ?? string.Empty,
-                c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
+                c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, n.SinValor, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, n.Limite, vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
                 insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id));
         })];
-    }
-
-    /// <summary>Los destinatarios como los guarda <c>ServicioCorreo</c>: <c>{para: [{email, nombre}], cc, bcc}</c>. Aquí solo «para».</summary>
-    private static IReadOnlyList<string> Para(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("para", out var para) && para.ValueKind == JsonValueKind.Array
-            ? [.. para.EnumerateArray().Select(x => x.GetProperty("email").GetString() ?? string.Empty)] : [];
     }
 }

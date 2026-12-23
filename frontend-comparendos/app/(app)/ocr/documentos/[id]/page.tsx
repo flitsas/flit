@@ -8,7 +8,7 @@ import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Miga, Modal, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
-import { EstadoDocumento, useSondeo } from "@/components/ocr/comunes";
+import { EstadoDocumento } from "@/components/ocr/comunes";
 import { ModalAsociar, ModalComparar } from "@/components/ocr/AsociarDocumento";
 import { OfertaPlacas } from "@/components/ocr/OfertaPlacas";
 import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/ui/BotonDescargarPdf";
@@ -45,6 +45,7 @@ import {
 import { errorNit, mascaraNit } from "@/lib/nit";
 import { tienePermiso } from "@/lib/sesion";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 
 interface Campo {
   nombreCampo: string;

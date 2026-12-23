@@ -1,0 +1,131 @@
+using Flit.Comparendos.Api.Modulos.Calendario;
+using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+
+internal sealed record RenglonAbierto(DerechoPeticion Dp, Comparendo Comparendo);
+
+/// <summary>Una carta con sus renglones y comparendos, para cambiarlos juntos.</summary>
+internal sealed record CartaAbierta(CartaDp Carta, IReadOnlyList<RenglonAbierto> Renglones);
+
+/// <summary>
+/// DP 2.0: el único sitio donde una carta cambia de estado. Mueve en el mismo guardado la carta, sus derechos de petición y sus
+/// comparendos, y escribe en los dos lados lo que está repetido. No guarda: guarda quien llama.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item>En preparación o enviando: el derecho de petición va «Enviando». El comparendo ya cuenta como con DP solo si sale por correo.</item>
+/// <item>Por radicar: el comparendo todavía no cuenta (sus alertas de vencimiento siguen).</item>
+/// <item>Enviada: cuenta, y desde ese día corre el plazo.</item>
+/// <item>Envío fallido: queda como estaba; se reintenta o se descarta.</item>
+/// </list>
+/// </remarks>
+public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj)
+{
+    /// <summary>Días hábiles que tiene el organismo para contestar una carta con argumentos.</summary>
+    public const int PlazoHabiles = 15;
+
+    /// <summary>La carta, bloqueada hasta que termine la transacción de quien llama. Vacío si no es de esa empresa.</summary>
+    internal async Task<CartaAbierta?> AbrirAsync(Guid tenantId, Guid cartaId, CancellationToken ct)
+    {
+        var carta = (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenantId} FOR UPDATE").ToListAsync(ct).ConfigureAwait(false)).SingleOrDefault();
+        if (carta is null)
+            return null;
+        var renglones = await (from d in db.DerechosPeticion
+                               join c in db.Comparendos on d.ComparendoId equals c.Id
+                               where d.TenantId == tenantId && d.CartaId == cartaId && c.TenantId == tenantId
+                               orderby d.Orden
+                               select new { d, c }).ToListAsync(ct).ConfigureAwait(false);
+        return new CartaAbierta(carta, [.. renglones.Select(x => new RenglonAbierto(x.d, x.c))]);
+    }
+
+    /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
+    internal static void EnPreparacion(CartaAbierta x)
+    {
+        (x.Carta.Intentos, x.Carta.TomadaEn, x.Carta.MotivoFallo) = (0, null, null);
+        Mover(x, EstadoCartaDp.EnPreparacion);
+    }
+
+    /// <param name="correos">Los de este intento: los de intentos anteriores ya no deciden nada.</param>
+    internal static void Enviando(CartaAbierta x, IReadOnlyList<Guid> correos)
+    {
+        foreach (var (dp, _) in x.Renglones)
+            (dp.ComunicacionIds, dp.ComunicacionId) = ([.. correos], correos[0]);
+        x.Carta.MotivoFallo = null;
+        Mover(x, EstadoCartaDp.Enviando);
+    }
+
+    /// <summary>El documento está listo; falta que una persona lo radique por fuera.</summary>
+    internal void PorRadicar(CartaAbierta x)
+    {
+        x.Carta.MotivoFallo = null;
+        Mover(x, EstadoCartaDp.PorRadicar);
+        Contar(x, TipoEventoTimeline.DpPorRadicar, $"El derecho de petición {x.Carta.Radicado} está listo para radicar en el portal del organismo.", Actor.Sistema, null);
+    }
+
+    /// <summary>El organismo la tiene desde <paramref name="fecha"/>.</summary>
+    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct)
+    {
+        // Las cartas de una tipología a mano conservan su plazo.
+        var plazo = x.Carta.TipologiaId is { } t
+            ? await db.Tipologias.Where(y => y.Id == t).Select(y => y.PlazoRespuestaOtDiasHabiles).FirstAsync(ct).ConfigureAwait(false) : PlazoHabiles;
+        var limite = (await calendario.ActualAsync(ct).ConfigureAwait(false)).SumarHabiles(fecha, plazo);
+        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (reloj.Ahora, null);
+        (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (fecha, limite);
+        foreach (var (dp, c) in x.Renglones)
+        {
+            (dp.FechaRadicacion, dp.FechaLimiteRespuestaOt) = (fecha, limite);
+            if (c.EstadoGestion == EstadoGestion.SinGestion)
+                c.EstadoGestion = EstadoGestion.DpEnviado;
+        }
+
+        Mover(x, EstadoCartaDp.Enviada);
+        Contar(x, evento, descripcion, actor, datos);
+    }
+
+    private const string Descartar = ". Descarta esta carta y ármala de nuevo";
+
+    /// <summary>Volver a enviarla puede servir: falló por algo pasajero o que se corrige por fuera, y guarda con qué hacerlo.</summary>
+    internal static bool Reintentable(CartaDp carta) =>
+        carta.Estado == EstadoCartaDp.EnvioFallido && (carta.TipologiaId is not null || carta.DatosDocumento is not null)
+        && carta.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
+
+    /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
+    /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>
+    internal void EnvioFallido(CartaAbierta x, string motivo, bool reintentable = true)
+    {
+        // El final se conserva aunque el motivo no quepa: es lo que dice si se puede reintentar.
+        var final = reintentable ? string.Empty : Descartar;
+        motivo = (motivo.Length + final.Length > 500 ? motivo[..(500 - final.Length)] : motivo) + final;
+        x.Carta.MotivoFallo = motivo;
+        Mover(x, EstadoCartaDp.EnvioFallido);
+        Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+    }
+
+    private static void Mover(CartaAbierta x, EstadoCartaDp estado)
+    {
+        x.Carta.Estado = estado;
+        foreach (var (dp, c) in x.Renglones)
+        {
+            (dp.Estado, c.TieneDp) = estado switch
+            {
+                EstadoCartaDp.EnPreparacion or EstadoCartaDp.Enviando => (EstadoDp.Enviando, x.Carta.Canal == CanalRadicacionDp.Correo),
+                EstadoCartaDp.PorRadicar => (EstadoDp.PorRadicar, false),
+                EstadoCartaDp.Enviada => (EstadoDp.Enviado, true),
+                EstadoCartaDp.EnvioFallido => (EstadoDp.EnvioFallido, c.TieneDp),
+                _ => throw new InvalidOperationException($"Una carta no pasa a {estado} por aquí."),
+            };
+        }
+    }
+
+    private void Contar(CartaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos)
+    {
+        foreach (var (dp, c) in x.Renglones)
+            timeline.Agregar(c, evento, descripcion, actor, datos, "derecho_peticion", dp.Id);
+    }
+}

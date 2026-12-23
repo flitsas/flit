@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Modal, usePaginacion, VehicleLoader } from "@flit/ui";
@@ -13,6 +13,7 @@ import type { Etiqueta } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 import { buildXlsx, XLSX_MIME } from "@/lib/xlsx";
 
 interface Lote {
@@ -35,15 +36,6 @@ interface ItemLote {
 }
 
 const etiqueta = (mapa: Record<string, Etiqueta>, v: string): Etiqueta => mapa[v] ?? { texto: v, tono: "neutral" };
-
-/** Mientras un lote está en curso, se vuelve a consultar cada pocos segundos. */
-function useSondeo(activo: boolean, recargar: () => void, ms = 4000) {
-  useEffect(() => {
-    if (!activo) return;
-    const t = setInterval(recargar, ms);
-    return () => clearInterval(t);
-  }, [activo, recargar, ms]);
-}
 
 function Avance({ l }: { l: Lote }) {
   const pct = avanceLote(l);

@@ -571,6 +571,9 @@ public enum TipoEventoTimeline
 
     /// <summary>DP 2.0: no se pudo enviar la insistencia.</summary>
     DpInsistenciaFallida,
+
+    /// <summary>DP 2.0: una persona descartó la carta, que nunca llegó al organismo; el comparendo queda libre para otra.</summary>
+    DpDescartado,
 }
 
 /// <summary>Épica #14915: qué es un correo que llegó al buzón de respuestas.</summary>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeVuelve, hayCapaAbierta, nombreOrigen, rutaDetalle, volverSeguro } from "@/components/detalle/ruta";
+import { escapeVuelve, hayCapaAbierta, nombreOrigen, rutaCarta, rutaDetalle, volverSeguro } from "@/components/detalle/ruta";
 
 describe("ruta del detalle y «volver» (rediseño S1)", () => {
   it("arma la ruta con sección y origen", () => {
@@ -21,6 +21,17 @@ describe("ruta del detalle y «volver» (rediseño S1)", () => {
     expect(nombreOrigen("/bandeja?x=1")).toBe("Bandeja");
     expect(nombreOrigen("/mensajes")).toBe("Centro de mensajes");
     expect(nombreOrigen("/otra")).toBe("Volver");
+  });
+
+  it("DP 2.0: ida y vuelta entre las cartas, su ficha y un comparendo", () => {
+    expect(rutaCarta("k1")).toBe("/cartas/k1");
+    expect(rutaCarta("k1", "/cartas?vencidas=true&pagina=2")).toBe("/cartas/k1?volver=%2Fcartas%3Fvencidas%3Dtrue%26pagina%3D2");
+    expect(["/cartas", "/cartas?vencidas=true", "/cartas/k1", "/comparendos/c1", "/", "/?x=1"].map(nombreOrigen)).toEqual([
+      "Cartas a organismos", "Cartas a organismos", "Carta", "Comparendo", "Inicio", "Inicio",
+    ]);
+    // La ficha vuelve a la lista de cartas, no a la bandeja de comparendos.
+    expect(volverSeguro("https://evil.test", "/cartas")).toBe("/cartas");
+    expect(volverSeguro("/", "/cartas")).toBe("/");
   });
 
   it("Escape vuelve solo sin capa abierta al pulsarlo y sin estar escribiendo", () => {
