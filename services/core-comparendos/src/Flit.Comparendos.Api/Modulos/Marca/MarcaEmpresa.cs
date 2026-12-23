@@ -19,6 +19,11 @@ internal sealed class CacheMembretes : IDisposable
 
     public void Guardar(Guid empresa, Guid archivo, byte[] contenido) => _cache.Set((empresa, archivo), contenido, new MemoryCacheEntryOptions { Size = contenido.Length, SlidingExpiration = TimeSpan.FromMinutes(30) });
 
+    /// <summary>Con qué ancho va la imagen en un correo. Un archivo no cambia después de guardado: se mide una sola vez.</summary>
+    public bool Medida(Guid empresa, Guid archivo, out int? ancho) => _cache.TryGetValue((empresa, archivo, "ancho"), out ancho);
+
+    public void Medir(Guid empresa, Guid archivo, int? ancho) => _cache.Set((empresa, archivo, "ancho"), ancho, new MemoryCacheEntryOptions { Size = 128 });
+
     public void Dispose() => _cache.Dispose();
 }
 
@@ -47,13 +52,17 @@ internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacid
 
     /// <summary>Cómo sale una versión, también un borrador en su vista previa.</summary>
     internal async Task<MarcaVigente> DeAsync(MembreteEmpresa m, CancellationToken ct) =>
-        new(m.Id, await DocumentoAsync(m, ct).ConfigureAwait(false), Correo(m, m.EncabezadoCorreoArchivoId is null ? null : Url(m, EncabezadoCorreo), m.PieCorreoArchivoId is null ? null : Url(m, PieCorreo)));
+        new(m.Id, await DocumentoAsync(m, ct).ConfigureAwait(false), Correo(m,
+            (m.EncabezadoCorreoArchivoId is null ? null : Url(m, EncabezadoCorreo), await AnchoAsync(m, m.EncabezadoCorreoArchivoId, ct).ConfigureAwait(false)),
+            (m.PieCorreoArchivoId is null ? null : Url(m, PieCorreo), await AnchoAsync(m, m.PieCorreoArchivoId, ct).ConfigureAwait(false))));
 
     /// <summary>La marca de correo con las imágenes dentro del HTML: la vista previa sirve también para un borrador, que no tiene dirección pública.</summary>
     internal async Task<MarcaCorreo?> CorreoIncrustadoAsync(MembreteEmpresa m, CancellationToken ct)
     {
-        async Task<string?> Incrustar(Guid? archivo) =>
-            await ImagenAsync(m, archivo, ct).ConfigureAwait(false) is { } b ? $"data:{ImagenMembrete.TipoDe(b)};base64,{Convert.ToBase64String(b)}" : null;
+        async Task<(string? Url, int? Ancho)> Incrustar(Guid? archivo) =>
+            await ImagenAsync(m, archivo, ct).ConfigureAwait(false) is { } b
+                ? ($"data:{ImagenMembrete.TipoDe(b)};base64,{Convert.ToBase64String(b)}", ImagenMembrete.Leer(b)?.AnchoEnCorreo)
+                : (null, null);
         return Correo(m, await Incrustar(m.EncabezadoCorreoArchivoId).ConfigureAwait(false), await Incrustar(m.PieCorreoArchivoId).ConfigureAwait(false));
     }
 
@@ -72,8 +81,34 @@ internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacid
     private string Url(MembreteEmpresa m, string pieza) => $"{(configuration["Comparendos:AppUrl"] ?? "http://127.0.0.1:4023").TrimEnd('/')}/publico/membrete/{m.ClavePublica:N}/{pieza}";
 
     /// <summary>Una versión que solo cambia los documentos deja los correos con el marco de siempre.</summary>
-    private static MarcaCorreo? Correo(MembreteEmpresa m, string? encabezado, string? pie) =>
-        m.EncabezadoCorreoArchivoId is null && m.PieCorreoArchivoId is null && m.ColorCorreo is null && m.TextoPieCorreo is null ? null : new MarcaCorreo(encabezado, pie, m.ColorCorreo, m.TextoPieCorreo);
+    private static MarcaCorreo? Correo(MembreteEmpresa m, (string? Url, int? Ancho) encabezado, (string? Url, int? Ancho) pie) =>
+        m.EncabezadoCorreoArchivoId is null && m.PieCorreoArchivoId is null && m.ColorCorreo is null && m.TextoPieCorreo is null
+            ? null
+            : new MarcaCorreo(encabezado.Url, pie.Url, m.ColorCorreo, m.TextoPieCorreo, encabezado.Ancho, pie.Ancho);
+
+    /// <summary>Con qué ancho va una imagen en el correo. Si no se puede leer, de borde a borde: un correo no se detiene por su membrete.</summary>
+    private async Task<int?> AnchoAsync(MembreteEmpresa m, Guid? archivoId, CancellationToken ct)
+    {
+        if (archivoId is not { } id)
+            return null;
+        if (cache.Medida(m.TenantId, id, out var medido))
+            return medido;
+        try
+        {
+            if (await ImagenAsync(m, id, ct).ConfigureAwait(false) is not { } imagen)
+                return null;
+            var ancho = ImagenMembrete.Leer(imagen)?.AnchoEnCorreo;
+            cache.Medir(m.TenantId, id, ancho);
+            return ancho;
+        }
+#pragma warning disable CA1031 // El almacén falla de muchas formas (red, espera vencida, respuesta rara) y ninguna debe frenar un correo.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            LogSinMedida(logger, ex, id, m.Id);
+            return null;
+        }
+    }
 
     private async Task<MembretePdf?> DocumentoAsync(MembreteEmpresa m, CancellationToken ct)
     {
@@ -118,4 +153,7 @@ internal sealed partial class MarcaEmpresa(ComparendosDb db, Capacidades capacid
 
     [LoggerMessage(Level = LogLevel.Error, Message = "La imagen {Archivo} del membrete {Membrete} ya no está en el almacén: el documento sale sin ella.")]
     private static partial void LogSinImagen(ILogger logger, Guid archivo, Guid membrete);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No se pudo medir la imagen {Archivo} del membrete {Membrete}: el correo la muestra de borde a borde.")]
+    private static partial void LogSinMedida(ILogger logger, Exception ex, Guid archivo, Guid membrete);
 }

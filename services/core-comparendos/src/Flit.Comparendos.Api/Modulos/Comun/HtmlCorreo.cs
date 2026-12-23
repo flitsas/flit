@@ -83,7 +83,7 @@ public static class HtmlCorreo
         if (marca is null)
             Imagen(sb, $"{recursos}/flit-banner-correo.png", "FLIT Versión 2.0");
         else if (marca.EncabezadoUrl is { } encabezado)
-            Imagen(sb, encabezado, empresa ?? string.Empty);
+            ImagenPropia(sb, encabezado, empresa, marca.AnchoEncabezado, $"24px {Margen}px 0");
         else if (empresa is { Length: > 0 })
             Franja(sb, empresa, marca.Color ?? Tinta);
         sb.Append("<tr><td style=\"padding:28px 32px ").Append(marca?.PieUrl is null ? "8px" : "24px").Append("\">").Append(cuerpoHtml);
@@ -96,7 +96,7 @@ public static class HtmlCorreo
 
         sb.Append("</td></tr>");
         if (marca?.PieUrl is { } pie)
-            Imagen(sb, pie, empresa ?? string.Empty);
+            ImagenPropia(sb, pie, empresa, marca.AnchoPie, $"0 {Margen}px 8px");
         sb.Append("<tr><td style=\"padding:16px 32px 32px;text-align:center\">");
         if (marca is null)
             Logo(sb, recursos);
@@ -152,6 +152,23 @@ public static class HtmlCorreo
             .Append(empresa is { Length: > 0 } ? $"{WebUtility.HtmlEncode(empresa)} · " : string.Empty).Append("Correo automático, no lo respondas.</p></td></tr>");
         sb.Append("</table></body></html>");
         return sb.ToString();
+    }
+
+    /// <summary>El ancho del correo y el margen de su texto, en píxeles.</summary>
+    internal const int Ancho = 640, Margen = 32;
+
+    /// <summary>La imagen de una empresa: de borde a borde, o un logo con su ancho, centrado y dentro de los márgenes.</summary>
+    /// <remarks>El ancho va como atributo porque Outlook no respeta el estilo; <c>max-width</c> evita que se salga en un celular.</remarks>
+    private static void ImagenPropia(StringBuilder sb, string url, string? empresa, int? ancho, string relleno)
+    {
+        if (ancho is not { } px)
+        {
+            Imagen(sb, url, empresa ?? string.Empty);
+            return;
+        }
+
+        sb.Append("<tr><td align=\"center\" style=\"padding:").Append(relleno).Append(";background:#ffffff\"><img src=\"").Append(WebUtility.HtmlEncode(url)).Append("\" alt=\"")
+            .Append(WebUtility.HtmlEncode(empresa ?? string.Empty)).Append(CultureInfo.InvariantCulture, $"\" width=\"{px}\" style=\"display:block;margin:0 auto;width:{px}px;max-width:100%;height:auto;border:0\"/></td></tr>");
     }
 
     private static void Imagen(StringBuilder sb, string url, string alt) =>

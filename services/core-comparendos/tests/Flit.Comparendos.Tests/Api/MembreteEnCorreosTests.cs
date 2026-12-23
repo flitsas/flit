@@ -108,7 +108,8 @@ public sealed class MembreteEnCorreosTests(ApiConOcr api) : IClassFixture<ApiCon
             TipoComunicacion.Aviso1, TipoComunicacion.Evidencia, TipoComunicacion.CambioContraventorOt, TipoComunicacion.Aviso4, TipoComunicacion.ConsultaProgramada,
             TipoComunicacion.InformeProgramado, TipoComunicacion.ReporteSemanal, TipoComunicacion.ResumenEnvioAutomaticoDp]);
         correos.Count(c => c.Tipo == TipoComunicacion.ConsultaProgramada).Should().Be(2, "con el texto de siempre y con uno propio");
-        correos.Select(c => (c.Tipo, Marco: Marco(c.Html, clave))).Where(c => c.Marco != (publica ? "empresa" : renting ? "renting" : "flit")).Should().BeEmpty();
+        var esperado = publica ? "empresa" : renting ? "renting" : "flit";
+        string.Join(" | ", correos.Select(c => (c.Tipo, Marco: Marco(c.Html, clave))).Where(c => c.Marco != esperado).Select(c => $"{c.Tipo}: {c.Marco}")).Should().BeEmpty($"todos salen con el marco «{esperado}»");
         if (renting)
             correos.Where(c => c.Html.Contains("flit", StringComparison.OrdinalIgnoreCase)).Select(c => c.Tipo).Should().BeEmpty("a la gente de Renting no se le menciona");
     }
@@ -139,6 +140,49 @@ public sealed class MembreteEnCorreosTests(ApiConOcr api) : IClassFixture<ApiCon
         (await marca.VigenteAsync(flit, Ct)).Should().Match<MarcaVigente>(m => m.Documento == MembretePdf.Flit && m.Correo != null);
         (await marca.VigenteAsync(renting, Ct)).Should().Match<MarcaVigente>(m => m.Documento == null && m.Correo != null, "su carta sigue sin membrete, no con el de FLIT");
         (await marca.VigenteAsync(documentos, Ct)).Should().Match<MarcaVigente>(m => m.Documento!.BandaSuperior != null && m.Correo == null);
+    }
+
+    /// <summary>Un almacén que falla como el de verdad (la espera se vence) o cuenta cuántas veces se lee.</summary>
+    private sealed class AlmacenDePrueba(IAlmacenArchivos? interno) : IAlmacenArchivos
+    {
+        public int Lecturas { get; private set; }
+
+        public Task<ArchivoGuardado> GuardarAsync(Guid empresaId, string tipo, string nombre, string contentType, byte[] contenido, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<byte[]?> LeerAsync(string referencia, CancellationToken ct)
+        {
+            Lecturas++;
+            return interno is null ? throw new TaskCanceledException("La espera se venció.") : interno.LeerAsync(referencia, ct);
+        }
+    }
+
+    [Fact]
+    public async Task UnLogo_VaConSuAncho_IgualEnLaVistaPreviaYEnUnReenvio_YSeMideUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var editor = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionVer, Permisos.MembreteEditar]));
+        var version = await IdAsync(await editor.PostAsync($"{Base}/membrete/borrador", null, Ct));
+        (await MembreteEmpresaTests.SubirAsync(editor, "encabezado-correo", MembreteEmpresaTests.Imagen(180, 60))).EnsureSuccessStatusCode();
+        (await MembreteEmpresaTests.SubirAsync(editor, "pie-correo", MembreteEmpresaTests.Imagen(1280, 120))).EnsureSuccessStatusCode();
+        var previa = await (await editor.GetAsync($"{Base}/membrete/{version}/vista-previa-correo", Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
+        previa.GetProperty("html").GetString().Should().Contain("width=\"180\"", "la vista previa muestra lo mismo que saldrá");
+        (await editor.PostAsync($"{Base}/membrete/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var servicios = scope.ServiceProvider;
+        var almacen = new AlmacenDePrueba(servicios.GetRequiredService<IAlmacenArchivos>());
+        using var memoria = new CacheMembretes();
+        MarcaEmpresa Marca(IAlmacenArchivos a, CacheMembretes c) => ActivatorUtilities.CreateInstance<MarcaEmpresa>(servicios, ActivatorUtilities.CreateInstance<RegistroArchivos>(servicios, a), c);
+        var vigente = (await Marca(almacen, memoria).VigenteAsync(empresa, Ct)).Correo;
+        (vigente!.AnchoEncabezado, vigente.AnchoPie).Should().Be((180, null));
+        (await Marca(almacen, memoria).DeVersionAsync(empresa, version, Ct)).Correo.Should().Be(vigente, "un reenvío se ve igual");
+        almacen.Lecturas.Should().Be(2, "cada imagen se lee una vez y no en cada correo");
+
+        // Con el almacén caído el correo sale: solo no se sabe el ancho.
+        using var vacia = new CacheMembretes();
+        (await Marca(new AlmacenDePrueba(null), vacia).VigenteAsync(empresa, Ct)).Correo.Should().Be(vigente with { AnchoEncabezado = null });
+        (await Marca(almacen, vacia).VigenteAsync(empresa, Ct)).Correo.Should().Be(vigente, "la falla no se recuerda");
     }
 
     [Fact]
@@ -300,6 +344,33 @@ public sealed class MarcoDeCorreoTests
         HtmlCorreo.Boton("Ver", "https://ejemplo.test").Should().Contain("linear-gradient");
     }
 
+    [Theory]
+    [InlineData(1280, 240, null)] // banda
+    [InlineData(1280, 400, null)] // la cabecera más alta de hoy
+    [InlineData(640, 100, null)]
+    [InlineData(639, 100, 576)] // alargada, pero se vería borrosa de borde a borde
+    [InlineData(300, 40, 300)]
+    [InlineData(180, 60, 180)]
+    [InlineData(640, 600, 128)]
+    [InlineData(600, 600, 120)]
+    [InlineData(2000, 1000, 240)]
+    [InlineData(200, 500, 48)]
+    [InlineData(2, 2000, 1)]
+    public void UnLogoNuncaSeAgrandaNiPasaDeSuAlto_YSoloUnaBandaDeVerdadVaDeBordeABorde(int ancho, int alto, int? enCorreo) =>
+        new ImagenMembrete([], "image/png", ancho, alto).AnchoEnCorreo.Should().Be(enCorreo);
+
+    [Fact]
+    public void ElAnchoDeUnLogoVaComoAtributo_YSinAnchoLaImagenVaDeBordeABorde()
+    {
+        string Correo(MarcaCorreo marca) => HtmlCorreo.DeEmpresa(ConjuntoPlantillas.Flit, "Título", "<p>Cuerpo</p>", "Empresa <Ejemplo>", Recursos, marca);
+
+        const string DeBordeABorde = "width=\"640\" style=\"display:block;width:100%;max-width:640px";
+        Correo(Marca).Split(DeBordeABorde).Should().HaveCount(3, "arriba y abajo");
+        var conLogos = Correo(Marca with { AnchoEncabezado = 180, AnchoPie = 90 });
+        conLogos.Should().NotContain(DeBordeABorde).And.Contain("src=\"https://ejemplo.test/encabezado\" alt=\"Empresa &lt;Ejemplo&gt;\" width=\"180\" style=\"display:block;margin:0 auto;width:180px;max-width:100%;")
+            .And.Contain("src=\"https://ejemplo.test/pie\" alt=\"Empresa &lt;Ejemplo&gt;\" width=\"90\"");
+    }
+
     /// <summary>Con <c>COMPARENDOS_CORREO_OUT=/ruta</c> deja correos de muestra para verlos en el navegador.</summary>
     [Fact]
     public void Muestra_EscribeCorreosDeEjemplo()
@@ -310,6 +381,13 @@ public sealed class MarcoDeCorreoTests
         string Datos(byte[] imagen) => $"data:image/png;base64,{Convert.ToBase64String(imagen)}";
         var completa = new MarcaCorreo(Datos(MembreteEmpresaTests.Imagen(1280, 240, color: "#8A1538")), Datos(MembreteEmpresaTests.Imagen(1280, 100, color: "#3B0A19")), "#8A1538", "Empresa de Ejemplo S.A.S. · Carrera 7 # 1-23, Bogotá");
         var marcas = new Dictionary<string, MarcaCorreo> { ["completa"] = completa, ["clara-sin-imagen"] = new(null, null, "#FFD400", "Carrera 7 # 1-23"), ["solo-texto"] = new(null, null, null, "Carrera 7 # 1-23") };
+        foreach (var (nombre, ancho, alto) in new[] { ("logo", 180, 60), ("logo-grande", 640, 600), ("cuadrado", 600, 600), ("vertical", 200, 500) })
+        {
+            var imagen = MembreteEmpresaTests.Imagen(ancho, alto, color: "#8A1538");
+            var enCorreo = ImagenMembrete.Leer(imagen)!.AnchoEnCorreo;
+            marcas[nombre] = new MarcaCorreo(Datos(imagen), Datos(imagen), "#8A1538", "Carrera 7 # 1-23", enCorreo, enCorreo);
+        }
+
         foreach (var (nombre, marca) in marcas)
         {
             foreach (var conjunto in Enum.GetValues<ConjuntoPlantillas>())
