@@ -30,3 +30,6 @@ export const BOTON_CONTORNO_PELIGRO_CLS =
 export const ETIQUETA_CLS = "flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground";
 
 export const TITULO_CLS = "text-2xl font-semibold text-flit-primary";
+
+/** `InlineAlert` con un botón ancho: sin sitio al lado, baja a su propio renglón en vez de aplastar el texto. */
+export const AVISO_CON_BOTON_CLS = "max-lg:flex-wrap max-lg:[&>div:nth-of-type(1)]:basis-[calc(100%-34px)] max-lg:[&>div:nth-of-type(2)]:shrink";

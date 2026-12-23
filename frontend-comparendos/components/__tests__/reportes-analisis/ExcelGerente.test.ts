@@ -161,8 +161,8 @@ describe("Excel de Derechos de petición (HU #14990)", () => {
     expect(po.columns.slice(-2).map((c) => c.header)).toEqual(["Respondidos en término", "Respondidos"]);
     expect(po.rows[0].slice(-2)).toEqual([5, 11]);
     expect(po.rows[1].slice(-2)).toEqual([null, null]);
-    // Sin lo nuevo, la hoja queda como antes.
-    expect(hoja(hojasDp(dp), "Por organismo").columns).toHaveLength(7);
+    // Sin lo nuevo, la hoja queda como antes (con las cartas de DP 2.0 al final).
+    expect(hoja(hojasDp(dp), "Por organismo").columns.map((c) => c.header).slice(-2)).toEqual(["Días hasta la respuesta", "Cartas"]);
   });
 
   it("AC5: si lo nuevo falló, «Notas» lo dice", () => {

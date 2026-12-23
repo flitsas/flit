@@ -165,7 +165,11 @@ export function ManualImageGallery({
 
   return (
     <>
-      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Capturas del cliente">
+      <ul
+        // Cuatro capturas (rostro, anverso, reverso y firma) van en una sola fila; en celular, de a dos.
+        className={`grid grid-cols-2 gap-3 ${kindsVisibles.length >= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}
+        aria-label="Capturas del cliente"
+      >
         {kindsVisibles.map((kind) => {
           const estado = estados[kind];
           const { title, alt } = MANUAL_IMAGE_TEXT[kind];

@@ -62,7 +62,8 @@ internal sealed class PrevalidacionResendService(
     BiometricsProviderOptions providerOptions,
     IWebhookSecretProtector secretProtector,
     IIdentityValidationEventPublisher events,
-    IIdentityRoundsPolicy? rounds = null)
+    IIdentityRoundsPolicy? rounds = null,
+    IProcedureInstanceRepository? manuales = null)
 {
     /// <summary>HU #13286 — la validación es del flujo manual: no se reenvía a Kyverum (409).</summary>
     internal const string IdentidadManualError = "identidad_manual";
@@ -79,6 +80,12 @@ internal sealed class PrevalidacionResendService(
         // por su propio caso de uso (activar), no por este núcleo. Este guard cubre los tres llamadores
         // (reenvío standalone, edición de correo y reenvío admin) y corre antes de tocar la fila o el proveedor.
         if (string.Equals(validation.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase))
+            return (IdentidadManualError, false, null, string.Empty);
+
+        // Bug #15224 — reenviar otra fila de la persona mientras hay un enlace manual abierto dejaría dos enlaces.
+        if (manuales is not null && await manuales.FindFlujoManualAbiertoAsync(
+                validation.TenantId, validation.DocumentType, validation.DocumentNumber, validation.MandateSignerId,
+                validation.Id, ct) is not null)
             return (IdentidadManualError, false, null, string.Empty);
 
         // Un envío pendiente ya tiene su reenvío en cola: otro encima duplicaría el enlace y el cupo.
@@ -303,7 +310,7 @@ public sealed class EditarPrevalidacionHandler(
     IIdentityValidationAuditLog audit,
     IIdentityRoundsPolicy? rounds = null)
 {
-    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
+    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
     public async Task<(EditarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
         Guid tenantId,
@@ -461,7 +468,7 @@ public sealed class ReenviarPrevalidacionHandler(
     IIdentityValidationAuditLog audit,
     IIdentityRoundsPolicy? rounds = null)
 {
-    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
+    private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
     public Task<(ReenviarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
         Guid tenantId,

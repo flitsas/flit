@@ -14,6 +14,8 @@ import { P } from "@/lib/nav";
 import { tienePermiso } from "@/lib/sesion";
 
 const LISTA_CLS = "flex min-w-0 flex-col divide-y divide-[color:var(--di-divider)]";
+/** Corregir una radicación es raro: va como texto, para no competir con lo de todos los días. */
+export const ANULAR_CLS = "inline-flex min-h-9 items-center text-left text-sm font-semibold text-destructive hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11";
 const FILA_CLS = "flex min-w-0 flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-4";
 
 function Renglon({ titulo, estado, lineas, error, accion }: { titulo: ReactNode; estado: ReactNode; lineas: (string | null | false)[]; error?: string | null; accion?: ReactNode }) {
@@ -33,7 +35,12 @@ function Renglon({ titulo, estado, lineas, error, accion }: { titulo: ReactNode;
 }
 
 /** Las insistencias de la carta: cuándo salieron, por qué comparendos y hasta cuándo tiene plazo el organismo. */
-export function InsistenciasCarta({ cartaId, insistencias }: { cartaId: string; insistencias: Insistencia[] }) {
+export function InsistenciasCarta({ cartaId, insistencias, onAnularRadicacion }: {
+  cartaId: string;
+  insistencias: Insistencia[];
+  /** Sin él, no se ofrece: la persona no puede. */
+  onAnularRadicacion?: (i: Insistencia) => void;
+}) {
   const [viendo, setViendo] = useState<Insistencia | null>(null);
   return (
     <>
@@ -56,11 +63,18 @@ export function InsistenciasCarta({ cartaId, insistencias }: { cartaId: string; 
             ]}
             error={i.motivoFallo}
             accion={
-              i.documentoId && (
-                <button type="button" className={controlCls(false)} onClick={() => setViendo(i)} aria-label={`Ver el PDF de la insistencia ${i.numero}`}>
-                  Ver el PDF
-                </button>
-              )
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {i.puedeAnularRadicacion && onAnularRadicacion && (
+                  <button type="button" className={ANULAR_CLS} onClick={() => onAnularRadicacion(i)} aria-label={`Anular la radicación de la insistencia ${i.numero}`}>
+                    Anular la radicación
+                  </button>
+                )}
+                {i.documentoId && (
+                  <button type="button" className={controlCls(false)} onClick={() => setViendo(i)} aria-label={`Ver el PDF de la insistencia ${i.numero}`}>
+                    Ver el PDF
+                  </button>
+                )}
+              </div>
             }
           />
         ))}

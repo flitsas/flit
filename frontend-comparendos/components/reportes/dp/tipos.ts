@@ -12,6 +12,8 @@ export interface FilaDp {
   diasPromedio: number | null;
   /** favorables / (favorables + desfavorables), el mismo corte del Resumen; null sin respuestas («—»). */
   tasaExito: number | null;
+  /** En cuántas cartas salieron los enviados. null por infracción: una carta puede llevar varias. */
+  cartas?: number | null;
 }
 
 export interface ReporteDp {
@@ -26,6 +28,7 @@ export interface ReporteDp {
   /** A hoy: todo lo enviado que espera respuesta, como en el Resumen. */
   sinRespuesta: number;
   enviados: number;
+  cartas?: number;
   porOrganismo: FilaDp[];
   porInfraccion: FilaDp[];
   cruce: { organismoId: string; organismo: string; infraccion: string; enviados: number; favorables: number; desfavorables: number; tasaExito: number | null }[];
@@ -35,7 +38,7 @@ export interface ReporteDp {
   vencidos: { comparendoId: string; numero: string; placa: string | null; radicado: string; organismo: string; fechaRadicacion: string | null; fechaLimite: string; diasVencido: number }[];
   totalVencidos: number;
   /** Solo el SuperAdmin con «todas las empresas». */
-  consolidado: { empresaId: string; empresa: string; organismoId: string; organismo: string; enviados: number; favorables: number; desfavorables: number; sinRespuesta: number; tasaExito: number | null }[] | null;
+  consolidado: { empresaId: string; empresa: string; organismoId: string; organismo: string; enviados: number; favorables: number; desfavorables: number; sinRespuesta: number; tasaExito: number | null; cartas?: number }[] | null;
 }
 
 export interface RespuestaDp {

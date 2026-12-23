@@ -17,9 +17,7 @@ internal static class ConsultationConfigValidator
     {
         ["vehicle_vin"] = ["kyverum_runt", "verifik"],
         ["vehicle_plate"] = ["kyverum_runt", "verifik"],
-        // HU #14642: tenant_manual_conductor es un proveedor local (cortocircuito en core-api),
-        // incluido para que la config del tenant pueda ponerlo como primario explícito.
-        ["conductor"] = ["tenant_manual_conductor", "kyverum_runt_conductor", "verifik_conductor"],
+        ["conductor"] = ["kyverum_runt_conductor", "verifik_conductor"],
     };
 
     /// <summary>
@@ -47,19 +45,32 @@ internal static class ConsultationConfigValidator
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(choice?.Primary))
+            // Una configuración guardada antes puede traer el override manual retirado: se descarta sin error.
+            var primary = choice?.Primary;
+            var fallback = (choice?.Fallback ?? []).Where(p => !IsRetired(p)).ToList();
+            if (IsRetired(primary))
+            {
+                if (fallback.Count == 0)
+                {
+                    continue;
+                }
+
+                primary = fallback[0];
+                fallback.RemoveAt(0);
+            }
+
+            if (string.IsNullOrWhiteSpace(primary))
             {
                 errors.Add(new SettingsValidationError(Field, $"'{kind}': primary es obligatorio."));
                 continue;
             }
 
-            if (!IsAllowed(choice.Primary, allowed))
+            if (!IsAllowed(primary, allowed))
             {
                 errors.Add(new SettingsValidationError(
-                    Field, $"'{kind}': proveedor '{choice.Primary}' no permitido. Permitidos: {string.Join(", ", allowed)}."));
+                    Field, $"'{kind}': proveedor '{primary}' no permitido. Permitidos: {string.Join(", ", allowed)}."));
             }
 
-            var fallback = choice.Fallback ?? [];
             foreach (var provider in fallback)
             {
                 if (string.IsNullOrWhiteSpace(provider) || !IsAllowed(provider, allowed))
@@ -69,11 +80,14 @@ internal static class ConsultationConfigValidator
                 }
             }
 
-            byKind[kind] = new ConsultationProviderSelection(choice.Primary, [.. fallback]);
+            byKind[kind] = new ConsultationProviderSelection(primary, [.. fallback]);
         }
 
         return new ConsultationProviderConfig(byKind);
     }
+
+    private static bool IsRetired(string? provider) =>
+        string.Equals(provider, "tenant_manual_conductor", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsAllowed(string provider, string[] allowed) =>
         allowed.Contains(provider, StringComparer.OrdinalIgnoreCase);

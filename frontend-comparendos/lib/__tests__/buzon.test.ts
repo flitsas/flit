@@ -83,7 +83,7 @@ describe("búsqueda de candidatos", () => {
   });
 
   it("une candidatos sin repetir el mismo derecho de petición", () => {
-    const c = (id: string) => ({ derechoPeticionId: id, comparendoId: "c", empresa: "E", radicadoDp: id, placa: null, numeroComparendo: "1" });
+    const c = (id: string) => ({ derechoPeticionId: id, comparendoId: "c", empresa: "E", radicadoDp: id, placa: null, numeroComparendo: "1", comparendos: 1 });
     expect(unirCandidatos([c("a")], [c("a"), c("b")]).map((x) => x.derechoPeticionId)).toEqual(["a", "b"]);
   });
 });

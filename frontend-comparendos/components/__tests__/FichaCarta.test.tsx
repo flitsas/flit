@@ -258,3 +258,63 @@ describe("reintentar una carta que no salió", () => {
     expect(screen.queryByRole("button", { name: "Volver a enviar" })).toBeNull();
   });
 });
+
+describe("anular una radicación mal registrada", () => {
+  const radicada = (extra: Partial<CartaDetalle> = {}) => detalle({ canal: "Portal" }, { puedeAnularRadicacion: true, radicadoOrganismo: "EXT-1", ...extra });
+  const anular = () => screen.queryByRole("button", { name: "Anular la radicación" });
+  const dialogo = () => within(screen.getByRole("dialog"));
+  const confirmar = async (motivo = "La constancia era de otra carta") => {
+    fireEvent.change(dialogo().getByLabelText("Motivo"), { target: { value: motivo } });
+    await act(async () => void fireEvent.click(dialogo().getByRole("button", { name: "Anular la radicación" })));
+  };
+
+  it("solo se ofrece cuando la API dice que se puede, a quien envía, y nunca al SuperAdmin", async () => {
+    await abrir(radicada());
+    expect(anular()).toBeInTheDocument();
+    cleanup();
+    await abrir(radicada({ puedeAnularRadicacion: false }));
+    expect(anular()).toBeNull();
+    cleanup();
+    permisos = ["comparendos.dp.responder"];
+    await abrir(radicada());
+    expect(anular()).toBeNull();
+    cleanup();
+    permisos = ["comparendos.dp.enviar"];
+    superAdmin = true;
+    await abrir(radicada());
+    expect(anular()).toBeNull();
+  });
+
+  it("pide el motivo, y la ficha se vuelve a leer", async () => {
+    await abrir(radicada());
+    fireEvent.click(anular()!);
+    expect((dialogo().getByRole("button", { name: "Anular la radicación" }) as HTMLButtonElement).disabled).toBe(true);
+    respuesta = () => Promise.resolve(detalle({ canal: "Portal", estado: "PorRadicar" }));
+    await confirmar();
+    expect(apiFetch).toHaveBeenCalledWith("/cartas-dp/k1/radicacion/anular", { method: "POST", body: { motivo: "La constancia era de otra carta" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Ya la radiqué" })).toBeInTheDocument();
+  });
+
+  it("si un correo del organismo lo impide, lo dice y vuelve a buscar los correos", async () => {
+    await abrir(radicada());
+    fireEvent.click(anular()!);
+    const correos = () => apiFetch.mock.calls.filter(([r]) => String(r).endsWith("/correos-organismo")).length;
+    const antes = correos();
+    respuesta = () => Promise.resolve(radicada());
+    const normal = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation((r: string) => (r.endsWith("/anular") ? Promise.reject(new ApiError(409, "Hay un correo del organismo asociado a esta carta.", "CARTA_CON_RESPUESTA")) : normal(r)));
+    await confirmar();
+    expect(dialogo().getByText("Hay un correo del organismo asociado a esta carta.")).toBeInTheDocument();
+    expect(correos()).toBeGreaterThan(antes);
+  });
+
+  it("la de una insistencia va en su renglón, con su propia ruta", async () => {
+    await abrir(detalle({}, { insistencias: [insistencia(1, { id: "i1" }), insistencia(2, { id: "i2", radicado: "IDP-2", puedeAnularRadicacion: true })] }));
+    expect(screen.getAllByRole("button", { name: /^Anular la radicación/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Anular la radicación de la insistencia 2" }));
+    expect(dialogo().getByText("IDP-2")).toBeInTheDocument();
+    await confirmar();
+    expect(apiFetch).toHaveBeenCalledWith("/cartas-dp/k1/insistencias/i2/radicacion/anular", { method: "POST", body: { motivo: "La constancia era de otra carta" } });
+  });
+});

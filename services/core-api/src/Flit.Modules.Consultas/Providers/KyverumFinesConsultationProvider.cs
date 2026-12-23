@@ -116,7 +116,10 @@ internal sealed class KyverumFinesConsultationProvider(
     private static ConsultationResult MockResult()
     {
         var mapped = FlitFinesResultMapper.Map(new FlitFinesResponse { Multas = [], AcuerdosPago = [] });
-        return new ConsultationResult(Key_, mapped.Overall, RebrandChecks(mapped.Checks), mapped.HydratedFields);
+        return new ConsultationResult(Key_, mapped.Overall, RebrandChecks(mapped.Checks), mapped.HydratedFields)
+        {
+            Simulado = true,
+        };
     }
 
     private static ConsultationResult NotFound() =>

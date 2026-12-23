@@ -5,6 +5,10 @@ namespace Flit.Infrastructure.Persistence.Entities.Admin;
 /// El SuperAdmin lo crea para que la cadena de consultas devuelva este registro
 /// sin llamar a Kyverum/Verifik, cuando el RUNT no tiene el documento o lo tiene mal.
 /// </summary>
+/// <remarks>
+/// El módulo de overrides se retiró; la tabla se conserva como historial. Nada en la aplicación la lee ni la
+/// escribe: la entidad queda solo para que el modelo EF siga igual a la base.
+/// </remarks>
 public sealed class TenantRuntPersonOverrideEntity
 {
     public Guid Id { get; set; }

@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from 'react';
 import { Modal } from '@/components/atom/Modal';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import { Icono } from '@flit/ui/Icono';
 import { WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import {
   tramitesClient,
@@ -44,24 +45,39 @@ function mensajeResultado(res: VencerIdentidadResult): string {
   return `La identidad quedó vencida, pero el enlace nuevo no salió${porQue ? `: ${porQue}` : ''}.`;
 }
 
+/** Qué pasa al confirmar, una consecuencia por línea: en un párrafo corrido no se leía. */
+function Consecuencia({ icono, titulo, texto }: { icono: React.ComponentProps<typeof Icono>['nombre']; titulo: string; texto: string }) {
+  return (
+    <li className="flex items-start gap-3 rounded-xl border border-border px-3 py-2.5">
+      <Icono nombre={icono} className="mt-0.5 h-5 w-5 shrink-0 text-flit-brand" />
+      <span className="min-w-0 text-sm text-foreground">
+        <span className="block font-semibold">{titulo}</span>
+        <span className="block text-xs text-muted-foreground">{texto}</span>
+      </span>
+    </li>
+  );
+}
+
 function Boton({
   children,
   onClick,
   disabled,
   primario,
+  peligro,
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
   primario?: boolean;
+  peligro?: boolean;
 }) {
-  return primario ? (
+  return primario || peligro ? (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
-      style={{ background: WIZARD_CTA_GRADIENT }}
+      style={{ background: peligro ? 'var(--kit-rojo, var(--di-danger))' : WIZARD_CTA_GRADIENT }}
     >
       {children}
     </button>
@@ -137,11 +153,33 @@ export function VencerIdentidadModal({ row, onClose, onVencida }: VencerIdentida
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-sm text-foreground">
-              La vigencia de esta identidad termina ahora y se envía un enlace nuevo para que la persona la
-              vuelva a hacer. Los trámites en borrador que la usaban quedan sin firmar; los ya radicados
-              conservan su firma.
-            </p>
+            <div
+              className="flex items-center gap-3 rounded-xl px-3 py-3"
+              style={{
+                background: 'color-mix(in srgb, var(--di-danger) 10%, transparent)',
+                border: '2px solid var(--di-danger)',
+                color: 'var(--di-danger)',
+              }}
+            >
+              <Icono nombre="alerta" className="h-7 w-7 shrink-0" />
+              <p className="text-sm">
+                <span className="block text-base font-bold">La identidad vence ahora</span>
+                Esta acción no se puede deshacer.
+              </p>
+            </div>
+            <ul className="space-y-2" aria-label="Qué va a pasar">
+              <Consecuencia
+                icono="documento"
+                titulo="Trámites en borrador"
+                texto="Los que usan esta identidad quedan sin firmar."
+              />
+              <Consecuencia icono="correo" titulo="Enlace nuevo" texto="Si hay un borrador, se envía para que la persona la repita." />
+              <Consecuencia
+                icono="escudo"
+                titulo="Trámites que ya salieron de borrador"
+                texto="Los aprobados conservan su firma. Los que siguen en curso, hasta la fecha en que la identidad vencía."
+              />
+            </ul>
             <div aria-live="polite">
               {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
             </div>
@@ -149,7 +187,7 @@ export function VencerIdentidadModal({ row, onClose, onVencida }: VencerIdentida
               <Boton onClick={onClose} disabled={busy}>
                 Cancelar
               </Boton>
-              <Boton primario onClick={() => void confirmar()} disabled={busy}>
+              <Boton peligro onClick={() => void confirmar()} disabled={busy}>
                 {busy ? 'Venciendo…' : 'Vencer identidad'}
               </Boton>
             </div>

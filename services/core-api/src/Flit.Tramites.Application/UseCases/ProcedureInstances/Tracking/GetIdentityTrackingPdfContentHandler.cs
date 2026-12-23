@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using Flit.Queries.Domain.Time;
 using Flit.Tramites.Domain.Repositories;
 
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking;
@@ -30,6 +32,8 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         ["contact_edited"] = "Datos de contacto editados",
         ["resend"] = "Reenvío",
         ["kyverum_recuperado"] = "Aprobación recuperada",
+        ["vencida_admin"] = "Identidad vencida por un administrador",
+        ["kyverum_cancelado_por_manual"] = "Validación anterior cancelada",
     };
 
     private const string EtapaGenerica = "Evento de la validación";
@@ -76,14 +80,31 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     private static readonly Regex UsuarioId = new(
         @"(?:El )?usuario [0-9a-f-]{36}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public async Task<(TrackingPdfContent? Content, string? Error)> HandleAsync(
+    public Task<(TrackingPdfContent? Content, string? Error)> HandleAsync(
         Guid tenantId,
         Guid validationId,
         Func<IdentityAuditResponse, CancellationToken, Task<IdentityAuditResponse>> sanear,
         GetIdentityAuditByValidationHandler audit,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ArmarAsync(tenantId, validationId, sanear, audit.HandleAsync, ct);
+
+    /// <summary>Bug #15224 — PDF con los textos de soporte. El llamador DEBE haber verificado que es Super Admin.</summary>
+    public Task<(TrackingPdfContent? Content, string? Error)> HandleConSoporteAsync(
+        Guid tenantId,
+        Guid validationId,
+        Func<IdentityAuditResponse, CancellationToken, Task<IdentityAuditResponse>> sanear,
+        GetIdentityAuditByValidationHandler audit,
+        CancellationToken ct = default) =>
+        ArmarAsync(tenantId, validationId, sanear, audit.HandleConSoporteAsync, ct);
+
+    private async Task<(TrackingPdfContent? Content, string? Error)> ArmarAsync(
+        Guid tenantId,
+        Guid validationId,
+        Func<IdentityAuditResponse, CancellationToken, Task<IdentityAuditResponse>> sanear,
+        Func<Guid, Guid, CancellationToken, Task<(IdentityAuditResponse? Result, string? Error)>> leer,
+        CancellationToken ct)
     {
-        var (response, error) = await audit.HandleAsync(tenantId, validationId, ct);
+        var (response, error) = await leer(tenantId, validationId, ct);
         if (error is not null || response is null)
             return (null, NoEncontrado);
         response = await sanear(response, ct);
@@ -110,7 +131,8 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             radicado ?? "Validación sin trámite", placa, cliente, null, null,
             persona.Length == 0 ? null : persona);
 
-        var rows = response.Events
+        var soporte = response.Soporte;
+        var rows = soporte is not null ? FilasDeSoporte(response) : response.Events
             .OrderBy(e => e.OccurredAt)
             .Select(e => new TrackingPdfRow(
                 "evento",
@@ -124,8 +146,43 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
 
         // Sin trámite no hay radicado: el archivo se nombra con el comienzo del id de la validación.
         var baseArchivo = radicado is null ? validationId.ToString("N")[..8] : null;
-        return (new TrackingPdfContent("Trazabilidad de identidad", header, rows, baseArchivo), null);
+        var aviso = soporte is null
+            ? null
+            : new TrackingPdfAviso(
+                soporte.Diagnostico.Titulo, soporte.Diagnostico.Explicacion, soporte.Diagnostico.Responsable);
+        return (new TrackingPdfContent(
+            "Trazabilidad de identidad", header, rows, baseArchivo, aviso, TextoSinSaneo: soporte is not null), null);
     }
+
+    /// <summary>Los mismos textos de la pantalla de soporte, en orden ascendente como el resto del PDF.</summary>
+    private static List<TrackingPdfRow> FilasDeSoporte(IdentityAuditResponse response) =>
+        response.Soporte!.Pasos
+            .Reverse()
+            .Select(p =>
+            {
+                var detalle = p.Descripcion;
+                if (p.Veces > 1)
+                {
+                    var hasta = p.Hasta.ToOffset(ColombiaTime.Offset).ToString("HH:mm", CultureInfo.InvariantCulture);
+                    detalle = $"{detalle} ({p.Veces} veces, hasta las {hasta})";
+                }
+                if (p.DetalleTecnico is not null)
+                    detalle = $"{detalle}\nDetalle técnico: {p.DetalleTecnico}";
+
+                var revisor = response.Events.FirstOrDefault(e => e.Revisor is not null && e.OccurredAt == p.Desde);
+                return new TrackingPdfRow(
+                    "evento", $"{p.Quien} · {EstadoDeSoporte(p.Estado)}: {detalle}", p.Desde,
+                    revisor is null ? null : Quien(revisor), null, null, null);
+            })
+            .ToList();
+
+    private static string EstadoDeSoporte(string estado) => estado switch
+    {
+        IdentitySoporteMapper.Bien => "Bien",
+        IdentitySoporteMapper.Esperando => "Esperando",
+        IdentitySoporteMapper.Atencion => "Atención",
+        _ => "Falló",
+    };
 
     internal static string Etapa(string stage) =>
         Etapas.TryGetValue(stage, out var t) ? t
@@ -143,6 +200,11 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
 
     private static string? Detalle(IdentityAuditEventDto e)
     {
+        // El mensaje de estas dos acciones trae ids y el nombre del proveedor: la etapa ya dice qué pasó.
+        if (e.Stage == "vencida_admin")
+            return e.Autor is { Length: > 0 } autor ? $"Vencida por {autor}" : null;
+        if (e.Stage == "kyverum_cancelado_por_manual")
+            return null;
         if (!string.IsNullOrWhiteSpace(e.ErrorType))
             return Errores.TryGetValue(e.ErrorType, out var err) ? err : ErrorGenerico;
         if (e.Stage is "manual_aprobado" or "manual_rechazado")

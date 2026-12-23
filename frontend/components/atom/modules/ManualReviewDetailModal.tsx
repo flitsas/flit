@@ -102,7 +102,7 @@ export function ManualReviewDetailModal({
 
   return (
     // Con el visor o un diálogo de confirmación abiertos, Escape cierra solo ese: el detalle queda `busy`.
-    <Modal open onClose={onClose} busy={visorAbierto || accionAbierta} title="Detalle de validación manual" icono="biometria" size="xl">
+    <Modal open onClose={onClose} busy={visorAbierto || accionAbierta} title="Detalle de validación manual" size="xl">
       <DetalleCuerpo
         id={id}
         client={client}
@@ -269,40 +269,13 @@ function DetalleCuerpo({
       >
         {detail && (
           <>
-            <section
-              aria-label="Datos del caso"
-              className="rounded-2xl border border-border p-4"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-lg font-bold text-foreground">{detail.fullName}</p>
-                  <p className="font-mono text-sm text-muted-foreground">{detail.documentNumber}</p>
-                </div>
-                <ManualStatusBadge status={detail.status} />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-lg font-bold text-foreground">{detail.fullName}</p>
+                <p className="font-mono text-sm text-muted-foreground">{detail.documentNumber}</p>
               </div>
-              <dl className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Dato label="Compañía">{detail.tenantName}</Dato>
-                <Dato label="Origen">{manualOriginLabel(detail.origin)}</Dato>
-                <Dato label="Fecha de activación">{formatFechaHora(detail.activatedAt)}</Dato>
-                {descripcionRevisor(detail.activator) && (
-                  <Dato label="Activado por">{descripcionRevisor(detail.activator)}</Dato>
-                )}
-                {detail.waitingMinutes != null && (
-                  <Dato label="Tiempo en espera">{formatEspera(detail.waitingMinutes)}</Dato>
-                )}
-              </dl>
-              <div className="mt-3 flex items-start gap-2 text-sm">
-                <Icono nombre="escudo" className="mt-0.5 h-4 w-4 shrink-0 text-flit-brand" />
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-muted-foreground">Consentimiento de tratamiento de datos</p>
-                  <p className="mt-0.5 font-semibold text-foreground">
-                    {detail.consentAt
-                      ? `Aceptado el ${formatFechaHora(detail.consentAt)}${detail.consentTextVersion ? ` · texto ${detail.consentTextVersion}` : ''}`
-                      : 'Sin constancia: el cliente aún no ha aceptado.'}
-                  </p>
-                </div>
-              </div>
-            </section>
+              <ManualStatusBadge status={detail.status} />
+            </div>
 
             {mensaje && (
               <p
@@ -332,6 +305,47 @@ function DetalleCuerpo({
                 <ManualImageGallery client={client} id={detail.id} images={detail.images} vidaImagenes={detail.vidaImagenes} onViewerChange={onViewerChange} validacionFotos={detail.validacionFotos} unavailableText="El certificado no trae esta captura." />
               </section>
             )}
+
+            <section
+              aria-label="Datos del caso"
+              className="rounded-2xl border border-border p-4"
+            >
+              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Dato label="Compañía">{detail.tenantName}</Dato>
+                <Dato label="Origen">{manualOriginLabel(detail.origin)}</Dato>
+                <Dato label="Fecha de activación">{formatFechaHora(detail.activatedAt)}</Dato>
+                {descripcionRevisor(detail.activator) && (
+                  <Dato label="Activado por">
+                    {/* Nombre, correo y rol en líneas propias: en una sola frase no se leía. */}
+                    <ul className="flex flex-col items-start gap-0.5 break-words">
+                      {detail.activator?.name?.trim() && <li>{detail.activator.name.trim()}</li>}
+                      {detail.activator?.email?.trim() && (
+                        <li className="text-xs font-normal text-muted-foreground">{detail.activator.email.trim()}</li>
+                      )}
+                      {detail.activator?.role?.trim() && (
+                        <li className="rounded-full border border-border px-2 text-xs font-medium">
+                          {detail.activator.role.trim()}
+                        </li>
+                      )}
+                    </ul>
+                  </Dato>
+                )}
+                {detail.waitingMinutes != null && (
+                  <Dato label="Tiempo en espera">{formatEspera(detail.waitingMinutes)}</Dato>
+                )}
+              </dl>
+              <div className="mt-3 flex items-start gap-2 border-t border-border pt-3 text-sm">
+                <Icono nombre="escudo" className="mt-0.5 h-4 w-4 shrink-0 text-flit-brand" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground">Consentimiento de tratamiento de datos</p>
+                  <p className="mt-0.5 font-semibold text-foreground">
+                    {detail.consentAt
+                      ? `Aceptado el ${formatFechaHora(detail.consentAt)}${detail.consentTextVersion ? ` · texto ${detail.consentTextVersion}` : ''}`
+                      : 'Sin constancia: el cliente aún no ha aceptado.'}
+                  </p>
+                </div>
+              </div>
+            </section>
           </>
         )}
       </UiStateBoundary>

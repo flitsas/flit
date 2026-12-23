@@ -111,8 +111,6 @@ export const DOCK_ITEM_GROUP: Record<string, DockGroupId> = {
   "admin-transit": "administradores",
   // SuperAdmin — Plataforma anidada dentro de Administradores
   "admin-plataforma": "administradores",
-  // HU #14642 — overrides de persona RUNT (hijo de admin-plataforma).
-  "admin-runt-persona-overrides": "administradores",
   // Épica #14775 (HU 1.3) — configuración general del muro de mensajes (hijo de admin-plataforma).
   "admin-configuracion-mensajes": "administradores",
   // HU #14479 — secciones con nombre de Administradores (sus hijos heredan el grupo del padre).
@@ -162,7 +160,6 @@ export const DOCK_ITEM_DESCRIPCION: Record<string, string> = {
   "admin-confirmacion-runt": "Radicados por confirmar",
   "admin-contingencia-runt": "Proveedor ante una caída",
   "admin-carga-documentos-ocr": "Lectura OCR y tamaño del zip",
-  "admin-runt-persona-overrides": "Substituir respuesta RUNT por persona",
   "admin-mandatos": "Plantillas de mandato",
   "admin-fur": "Formulario único por trámite",
   "admin-notificaciones": "Correos y mensajes",

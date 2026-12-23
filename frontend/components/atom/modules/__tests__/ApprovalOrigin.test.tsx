@@ -67,6 +67,7 @@ function personaCon(v: BiometricValidation) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.getPrevalidacionDetail.mockResolvedValue(validacion());
   mocks.getBiometricAuditByValidation.mockResolvedValue({ validationId: 'v-1', events: [], referencedFromOtherProcedure: false });
 });
 
@@ -91,7 +92,7 @@ describe('Detalle de Identidad por persona', () => {
   it.each([[null], [undefined]])('sin origen (%s) la fila no se muestra', async (origin) => {
     personaCon(validacion({ status: 'en_proceso', validatedAt: null, approvalOrigin: origin }));
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-    await screen.findByText('Fecha aprobación');
+    await screen.findByText('Tracking de la validación');
     expect(screen.queryByText('Origen de la aprobación')).not.toBeInTheDocument();
   });
 });

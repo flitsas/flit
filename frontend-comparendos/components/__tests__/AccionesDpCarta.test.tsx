@@ -78,7 +78,7 @@ describe("el derecho de petición va en una carta", () => {
       montar({ estado: "Enviado", ...dp }, { estado: "Enviada", limiteVigente: "2026-12-22", ...carta }, ...(permisos ? [permisos] : []));
       return enlace()?.textContent ?? null;
     };
-    const insistir = "Insistir desde la carta";
+    const insistir = "Ver la carta vencida";
     expect(enviado({})).toBe(insistir);
     expect(enviado({ total: 1 }, { tipologia: { codigo: "DA", nombre: "Audiencia" } }, ["comparendos.dp.enviar"])).toBe(insistir);
     expect(enviado({}, { respuesta: { sentido: "SinFondo", origen: "Operador" } })).toBe(insistir);
@@ -95,7 +95,7 @@ describe("el derecho de petición va en una carta", () => {
     vi.mocked(apiFetch).mockResolvedValue({ correos: [correo], buzonConectado: true, ultimaLecturaBuzon: null });
     montar({ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" });
     await screen.findByText(/respuesta\.pdf/);
-    expect(screen.queryByRole("link", { name: "Insistir desde la carta" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ver la carta vencida" })).toBeNull();
   });
 
   it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {
@@ -132,6 +132,7 @@ describe("registrar la respuesta de un comparendo que va con otros", () => {
     montar({ estado: "Enviado" }, { estado: "Enviada" });
     await screen.findByTestId("correos-organismo");
     expect(screen.queryByRole("button", { name: "No es de este comparendo" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Quitarlo desde la carta" })).toHaveAttribute("href", expect.stringMatching(/^\/cartas\/k1/));
   });
 
   it("tras insistir acepta una respuesta anterior a la insistencia: se responde desde la carta", () => {

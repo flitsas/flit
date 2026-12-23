@@ -24,8 +24,8 @@ const MS_DIA = 24 * 60 * 60 * 1000;
  * falta ese campo: `validatedAt + 30 días`. Sin `validatedAt` se asume vigente (lado seguro: no se
  * ofrece activar el flujo manual). El backend responde 409 si discrepa.
  */
-export function esAprobadaVigente(v: Pick<BiometricValidation, 'status' | 'validatedAt'>, now = Date.now()): boolean {
-  if (v.status !== 'aprobado') return false;
+export function esAprobadaVigente(v: Pick<BiometricValidation, 'status' | 'validatedAt' | 'vencidaPorAdminAt'>, now = Date.now()): boolean {
+  if (v.status !== 'aprobado' || v.vencidaPorAdminAt) return false;
   if (!v.validatedAt) return true;
   const t = Date.parse(v.validatedAt);
   if (Number.isNaN(t)) return true;
@@ -93,6 +93,10 @@ export function mensajeErrorFlujoManual(err: unknown, accion: AccionManual): str
     switch (title) {
       case 'identidad_aprobada_vigente':
         return 'Esta validación ya está aprobada y vigente.';
+      case 'kyverum_ya_aprobada':
+        return 'Kyverum ya aprobó esta validación: se aplicó la aprobación y no se activó el flujo manual.';
+      case 'manual_ya_activo':
+        return 'Esta persona ya tiene un flujo manual abierto. Usa esa validación.';
       case 'identidad_manual':
         return 'Esta validación ya está en flujo manual.';
       case 'tramite_inactivo':
@@ -103,6 +107,7 @@ export function mensajeErrorFlujoManual(err: unknown, accion: AccionManual): str
         return 'La validación cambió de estado. Actualiza el detalle e inténtalo de nuevo.';
     }
   }
+  if (status === 502) return 'No se pudo anular la validación en Kyverum: el flujo manual no se activó. Inténtalo de nuevo.';
   if (status === 403) return 'No tienes permiso para esta acción. Solo el Super Admin puede hacerla.';
   if (status === 404) return 'No se encontró la validación. Actualiza el detalle.';
   return accion === 'activar'
@@ -154,7 +159,7 @@ export function mensajeErrorSyncKyverum(err: unknown): string {
       case 'tramite_inactivo':
         return 'El trámite está anulado o revocado.';
       case 'no_aplica':
-        return 'Esta validación no admite actualización desde Kyverum.';
+        return 'Esta validación ya cambió de estado. Actualizamos el detalle.';
       default:
         return 'La validación cambió de estado. Actualiza el detalle e inténtalo de nuevo.';
     }

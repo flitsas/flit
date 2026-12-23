@@ -84,7 +84,7 @@ const operacion = (conValores: boolean) => {
         { tramo: "De 1 a 6 meses", cantidad: 0, valor: v(0), desde: "2026-05-19", hasta: "2026-10-19" },
         { tramo: "Sin fecha de imposición", cantidad: 2, valor: v(500_000), desde: null, hasta: null },
       ],
-      dpPorOrganismo: [{ organismoId: "o1", nombre: "Secretaría de Movilidad de Bogotá", enviados: 4, favorables: 1, respondidos: 4, diasPromedio: 12.5 }],
+      dpPorOrganismo: [{ organismoId: "o1", nombre: "Secretaría de Movilidad de Bogotá", enviados: 4, favorables: 1, respondidos: 4, diasPromedio: 12.5, cartas: 2 }],
     },
   };
 };

@@ -8,7 +8,7 @@ import { useToast } from "@/components/Toast";
 import { CuerpoCorreo } from "@/components/detalle/CorreosOrganismo";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
-import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
+import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, comparendosDeCandidato, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
 import { formatoFechaHora } from "@/lib/format/date";
 import { useCarga } from "@/lib/useCarga";
 
@@ -32,7 +32,7 @@ function OpcionCandidato({ c, elegido, onElegir }: { c: CandidatoDp; elegido: st
         <span className="break-all font-mono font-semibold">{c.radicadoDp}</span>
         <span className="text-muted-foreground">
           {c.empresa} · {c.placa ? `${c.placa} · ` : ""}
-          <span className="break-all">{c.numeroComparendo}</span>
+          <span className="wrap-anywhere">{comparendosDeCandidato(c)}</span>
         </span>
       </span>
     </label>

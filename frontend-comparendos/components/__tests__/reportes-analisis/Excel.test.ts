@@ -73,6 +73,17 @@ describe("Descargar Excel de Reportes 2.0", () => {
     expect(hoja(hojas, "Favorables").rows[0][4]).toEqual({ year: 2026, month: 11, day: 1 });
     expect(hoja(hojas, "Favorables").notes).toEqual(["Se incluyen los 1 más recientes de 3."]);
     expect(hojasDp({ ...d, consolidado: [] }).map((h) => h.name)).toContain("Consolidado por empresa");
+    // DP 2.0: las cartas van aparte. Por infracción no, porque una carta puede llevar varias.
+    const conCartas = hojasDp({
+      ...d, cartas: 2, porOrganismo: [{ ...fila("o1", 0.5), cartas: 2 }],
+      consolidado: [{ empresaId: "e1", empresa: "Uno", organismoId: "o1", organismo: "Movilidad Bogotá", enviados: 3, favorables: 1, desfavorables: 1, sinRespuesta: 1, tasaExito: 0.5, cartas: 2 }],
+    });
+    expect(valor(hoja(conCartas, "Indicadores"), "Cartas en que salieron")).toBe(2);
+    for (const nombre of ["Por organismo", "Consolidado por empresa"]) {
+      expect(hoja(conCartas, nombre).columns.at(-1)?.header).toBe("Cartas");
+      expect(hoja(conCartas, nombre).rows[0].at(-1)).toBe(2);
+    }
+    expect(hoja(conCartas, "Por infracción").columns.some((c) => c.header === "Cartas")).toBe(false);
     // R3: fuera de Plataforma, nada de la fuente ni de claves técnicas.
     expect(texto(hojas)).not.toMatch(/Simit|Municipal|fuente|tasaExito|sinRespuesta/);
   });

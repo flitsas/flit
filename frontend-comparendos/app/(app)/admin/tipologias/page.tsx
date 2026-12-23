@@ -10,7 +10,7 @@ import { Interruptor } from "@/components/ui/Interruptor";
 import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { estadoLegal } from "@/lib/etiquetas";
-import { ADJUNTOS_TIPOLOGIA, ESTADOS_TIPOLOGIA, erroresTipologia, type TipologiaForm } from "@/lib/parametrizador";
+import { ADJUNTOS_TIPOLOGIA, ESTADOS_TIPOLOGIA, erroresTipologia, esRetirada, type TipologiaForm } from "@/lib/parametrizador";
 import type { Tipologia } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
@@ -121,8 +121,15 @@ function Formulario({ tipologia, onCerrar, onGuardada }: { tipologia: Tipologia 
             ))}
           </div>
         </fieldset>
-        <Interruptor activo={t.permiteMasivo} onCambio={(v) => setT({ ...t, permiteMasivo: v })} etiqueta="Admite envío en lote" />
-        <Interruptor activo={t.activo} onCambio={(v) => setT({ ...t, activo: v })} etiqueta="Activa en el catálogo" ayuda="Desactivarla no afecta los DP ya enviados." />
+        <div className="md:col-span-3">
+          <Interruptor
+            activo={t.activo}
+            onCambio={(v) => setT({ ...t, activo: v })}
+            etiqueta="Activa en el catálogo"
+            ayuda={tipologia && esRetirada(tipologia) ? "Pasó a ser un argumento de la carta: para cambiar lo que dice, edita el texto de FLIT para los derechos de petición." : "Desactivarla no afecta los derechos de petición ya enviados."}
+            deshabilitado={!!tipologia && esRetirada(tipologia)}
+          />
+        </div>
       </div>
       {errores.length > 0 && (
         <InlineAlert tone="warning" compact className="mt-3">
@@ -150,7 +157,7 @@ export default function Tipologias() {
       <section className="flex flex-col gap-4">
         <Encabezado
           titulo="Tipologías de derecho de petición"
-          descripcion="Las tesis jurídicas que se pueden radicar, en qué estados legales proceden y con qué prefijo se radican."
+          descripcion="Los escritos que se envían a mano, uno por comparendo: en qué estados legales proceden y con qué prefijo se radican. Las retiradas ya son argumentos de la carta."
           acciones={
             <div className="flex flex-wrap gap-2">
               <button type="button" className={controlCls(false)} onClick={() => setHistorial(true)}>
@@ -186,11 +193,10 @@ export default function Tipologias() {
                 </div>
               ),
             },
-            { key: "masivo", header: "Lote", render: (t) => (t.permiteMasivo ? "Sí" : "No") },
             { key: "plazo", header: "Plazo OT", align: "right", render: (t) => `${t.plazoRespuestaOtDiasHabiles} días` },
             { key: "adjuntos", header: "Adjuntos", render: (t) => t.adjuntosRequeridos.length || "—" },
             { key: "empresas", header: "Empresas", align: "right", render: (t) => t.empresasHabilitadas ?? 0 },
-            { key: "activo", header: "Estado", render: (t) => <StatusBadge label={t.activo ? "Activa" : "Inactiva"} tone={activeTone(t.activo)} /> },
+            { key: "activo", header: "Estado", render: (t) => <StatusBadge label={t.activo ? "Activa" : esRetirada(t) ? "Retirada" : "Inactiva"} tone={activeTone(t.activo)} /> },
           ]}
         />
         {editar && (

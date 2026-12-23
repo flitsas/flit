@@ -1,13 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Flit.Infrastructure.Persistence;
 using Flit.Infrastructure.Persistence.Entities.Admin;
+using Flit.Modules.Consultas.KyverumVerify;
 using Flit.Infrastructure.Persistence.Entities.Catalogs;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Tramites.Application.Identity;
+using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Entities;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -43,6 +46,13 @@ public sealed class ActivarIdentidadManualEndpointTests : IClassFixture<ActivarI
             {
                 s.RemoveAll<IManualCaptureLinkNotifier>();
                 s.AddSingleton<IManualCaptureLinkNotifier, SinCorreoNotifier>();
+                // Bug #15224 — la activación exige que Kyverum confirme que el enlace quedó anulado.
+                var kyverum = NSubstitute.Substitute.For<IKyverumVerifyClient>();
+                NSubstitute.SubstituteExtensions.Returns(
+                    kyverum.AnularEnlaceAsync(NSubstitute.Arg.Any<string>(), NSubstitute.Arg.Any<CancellationToken>()),
+                    Task.FromResult(KyverumReissueResult.Reemitido(string.Empty)));
+                s.RemoveAll<IKyverumVerifyClient>();
+                s.AddSingleton(kyverum);
             }));
     }
 
@@ -188,8 +198,18 @@ public sealed class ActivarIdentidadManualEndpointTests : IClassFixture<ActivarI
 
         var response = await Post(id);
 
+        // Bug #15224 (K-02) — la aprobada vencida queda intacta y el ciclo manual va en una fila nueva.
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        await AssertUntouchedAsync(id, BiometricEstados.ManualActivo, BiometricProviders.Manual);
+        await AssertUntouchedAsync(id, BiometricEstados.Aprobado, BiometricProviders.Kyverum);
+        await using var db = NewDb();
+        var nueva = (await response.Content.ReadFromJsonAsync<ActivarIdentidadManualResult>(Ct))!.ValidationId;
+        nueva.Should().NotBe(id);
+        _validaciones.Add(nueva); // para que la limpieza de la base la borre antes que a la persona
+        var fila = await db.ProcedureInstanceBiometricValidations.IgnoreQueryFilters().AsNoTracking().SingleAsync(v => v.Id == nueva, Ct);
+        fila.Status.Should().Be(BiometricEstados.ManualActivo);
+        fila.Provider.Should().Be(BiometricProviders.Manual);
+
+        (await Post(id)).StatusCode.Should().Be(HttpStatusCode.Conflict, "la persona ya tiene un ciclo manual abierto");
     }
 
     [Fact]
