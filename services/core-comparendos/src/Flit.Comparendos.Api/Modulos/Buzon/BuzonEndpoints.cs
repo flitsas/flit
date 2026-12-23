@@ -56,13 +56,21 @@ public static class BuzonEndpoints
     }
 
     /// <summary>La gestora quita un correo mal asociado: vuelve a la bandeja del superadmin, sin empresa.</summary>
-    private static async Task<IResult> Desasociar(Guid id, Guid correoId, AccesoComparendo acceso, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, CancellationToken ct)
+    private static async Task<IResult> Desasociar(Guid id, Guid correoId, AccesoComparendo acceso, ComparendosDb db, AsociadorRespuesta asociador, BuzonCartas cartas, Auditoria auditoria, CancellationToken ct)
     {
+        var suyo = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+        if (await DelComparendo(db, suyo).Where(x => x.Id == correoId).Select(x => x.CartaId).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } carta)
+        {
+            if (await db.DerechosPeticion.CountAsync(d => d.CartaId == carta, ct).ConfigureAwait(false) is > 1 and var varios)
+                throw ReglaException.Conflicto("CORREO_DE_CARTA", $"Este correo es de una carta con {varios} comparendos. Quítalo desde la carta.");
+            // Cambia también la carta: se bloquea primero ella, como en todo lo demás.
+            await cartas.DesasociarAsync(suyo.TenantId, carta, correoId, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
         await DpEndpoints.ConCandadoAsync(id, acceso, db, async (c, _) =>
         {
             var correo = await DelComparendo(db, c).FirstOrDefaultAsync(x => x.Id == correoId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El correo");
-            if (correo.CartaId is { } carta && await db.DerechosPeticion.CountAsync(d => d.CartaId == carta, ct).ConfigureAwait(false) is > 1 and var varios)
-                throw ReglaException.Conflicto("CORREO_DE_CARTA", $"Este correo es de una carta con {varios} comparendos. Quítalo desde la carta.");
             await DesasociarAsync(correo, db, asociador, auditoria, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
         return Results.NoContent();
