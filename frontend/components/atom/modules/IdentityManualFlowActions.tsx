@@ -34,7 +34,7 @@ import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 /**
  * HU #13288 (Feature #13280, Épica #13202) — acciones del flujo manual de identidad en el detalle de una
- * validación, SOLO para Super Admin (el backend además responde 403): «Activar flujo manual» (si la
+ * validación, SOLO para Super Admin (el backend además responde 403): «Hacer validación manual» (si la
  * validación no está aprobada y vigente) y, con el flujo manual activo, chip «Flujo manual activo» con la
  * fecha de vencimiento del enlace y «Regenerar enlace». Un solo paso de confirmación en modal normal.
  */
@@ -46,10 +46,8 @@ const AVISO_CORREO =
 
 const BTN_BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70';
-/** Acción secundaria navy del guardián (patrón «NavyButton»); en tema oscuro, translúcida sobre la tarjeta #162744. */
-const NAVY_BTN = `${BTN_BASE} bg-[var(--table-header-bg)] text-[var(--table-header-fg)] hover:opacity-90 dark:border dark:border-border`;
 /** Secundario «blanco con borde» del guardián. */
-const GHOST_BTN = `${BTN_BASE} border border-border bg-card text-foreground hover:bg-secondary dark:bg-transparent`;
+const GHOST_BTN = `${BTN_BASE} min-h-11 border border-border bg-card text-foreground hover:bg-secondary dark:bg-transparent`;
 const AVISO_CLS = 'flex items-start gap-2 rounded-[10px] border text-xs';
 
 export interface IdentityManualFlowActionsProps {
@@ -112,6 +110,8 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
       onChanged();
     } catch (err) {
       setError(mensajeErrorFlujoManual(err, dialog));
+      // Bug #15224 — Kyverum ya la aprobó y FLIT aplicó la aprobación: se recarga el detalle.
+      if ((err as { problem?: { title?: string } } | null)?.problem?.title === 'kyverum_ya_aprobada') onChanged();
     } finally {
       setBusy(false);
     }
@@ -127,6 +127,8 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
       if (res.resultado === 'aprobada') onChanged();
     } catch (err) {
       setSyncAviso({ tipo: 'error', texto: mensajeErrorSyncKyverum(err) });
+      // Bug #15224 — un 409 significa que la validación cambió por detrás (p. ej. ya se recuperó sola): se recarga el detalle.
+      if ((err as { status?: unknown } | null)?.status === 409) onChanged();
     } finally {
       setSyncing(false);
     }
@@ -137,7 +139,7 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
   // El flujo manual es solo del Super Admin; «Reenviar» lo ve quien gestiona el módulo.
   const items: ActionsMenuItem[] = [];
   if (esSuperAdmin && puedeActivar) {
-    items.push({ key: 'activar', label: 'Activar flujo manual', icon: iconoComo("radicacion"), onSelect: () => openDialog('activar') });
+    items.push({ key: 'activar', label: 'Hacer validación manual', icon: iconoComo("radicacion"), onSelect: () => openDialog('activar') });
   }
   if (esSuperAdmin && esperaCaptura) {
     items.push({ key: 'regenerar', label: 'Regenerar enlace', icon: iconoComo("reintento"), onSelect: () => openDialog('regenerar') });
@@ -152,13 +154,13 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
           <span className="inline-flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={GHOST_BTN}
+              className={buttonClass({ className: 'text-sm' })}
               onClick={reenviar.onClick}
               disabled={Boolean(reenviar.disabledReason)}
               data-testid="identity-reenviar"
             >
               <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-              Reenviar validación
+              Enviar enlace nuevo
             </button>
             {reenviar.disabledReason ? (
               <span
@@ -199,7 +201,7 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
             )}
           </>
         )}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {puedeSync && (
             <button
               type="button"
@@ -222,7 +224,11 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
           {items.length > 1 ? (
             <ActionsMenu items={items} ariaLabel="Acciones del flujo manual de identidad" />
           ) : items.length === 1 ? (
-            <button type="button" className={NAVY_BTN} onClick={items[0].onSelect}>
+            <button
+              type="button"
+              className={buttonClass({ variant: 'secondary', className: 'text-sm' })}
+              onClick={items[0].onSelect}
+            >
               {items[0].label}
             </button>
           ) : null}
@@ -352,7 +358,7 @@ function ManualFlowConfirmDialog({
 
   if (typeof document === 'undefined') return null;
 
-  const titulo = accion === 'activar' ? 'Activar flujo manual' : 'Regenerar enlace';
+  const titulo = accion === 'activar' ? 'Hacer validación manual' : 'Regenerar enlace';
   const texto =
     accion === 'activar'
       ? 'Se enviará al cliente un enlace de captura por correo. El enlace caduca en 30 días.'
@@ -394,7 +400,7 @@ function ManualFlowConfirmDialog({
               }}
             >
               <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
-              Se cancelará la validación de Kyverum en curso
+              Se cancelará la validación de Kyverum en curso y su enlace dejará de servir.
             </p>
           )}
         </div>

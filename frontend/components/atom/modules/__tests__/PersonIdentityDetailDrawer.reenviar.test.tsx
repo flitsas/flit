@@ -73,6 +73,38 @@ beforeEach(() => {
   mocks.getBiometricAuditByValidation.mockResolvedValue({ validationId: 'v-1', events: [], referencedFromOtherProcedure: false });
 });
 
+describe('Bug #15224: identidad vencida por un administrador', () => {
+  it('no la anuncia como validada y ofrece enviar un enlace nuevo', async () => {
+    const onReenviar = vi.fn();
+    const user = userEvent.setup();
+    mocks.listPersonBiometricValidations.mockResolvedValue(
+      respuesta(
+        validacion({ status: 'aprobado', validatedAt: new Date().toISOString(), vencidaPorAdminAt: new Date().toISOString() }),
+      ),
+    );
+    montar({ canAdminReenviar: false, onReenviar });
+
+    expect(await screen.findByText('Identidad vencida por un administrador')).toBeInTheDocument();
+    expect(screen.queryByText('La identidad está validada')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^enviar enlace nuevo$/i }));
+    expect(onReenviar).toHaveBeenCalled();
+  });
+});
+
+describe('Bug #15224: el detalle se recarga solo tras un reenvío', () => {
+  it('vuelve a pedir las validaciones cuando cambia recargaTick', async () => {
+    mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({})));
+    const props = { documentType: 'CC', documentNumber: '1000000001', onClose: () => {} };
+    const { rerender } = render(<PersonIdentityDetailDrawer {...props} recargaTick={0} />);
+    await screen.findAllByText('Tracking de la validación');
+    expect(mocks.listPersonBiometricValidations).toHaveBeenCalledTimes(1);
+
+    rerender(<PersonIdentityDetailDrawer {...props} recargaTick={1} />);
+
+    await vi.waitFor(() => expect(mocks.listPersonBiometricValidations).toHaveBeenCalledTimes(2));
+  });
+});
+
 describe('Detalle de Identidad: botón «Reenviar»', () => {
   it('en proceso: ofrece Reenviar y llama a la acción con la validación', async () => {
     const user = userEvent.setup();
@@ -80,7 +112,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, onReenviar });
 
-    await user.click(await screen.findByRole('button', { name: /^reenviar validación$/i }));
+    await user.click(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i }));
 
     expect(onReenviar).toHaveBeenCalledTimes(1);
     expect(onReenviar.mock.calls[0][0]).toMatchObject({ id: 'v-1', status: 'en_proceso' });
@@ -91,21 +123,21 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ status: 'enviado' })));
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
-    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeInTheDocument();
-    expect(screen.queryByText(/activar flujo manual/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/hacer validación manual/i)).not.toBeInTheDocument();
   });
 
-  it('el Super Admin ve Reenviar y «Activar flujo manual» en la misma región', async () => {
+  it('el Super Admin ve Reenviar y «Hacer validación manual» en la misma región', async () => {
     mocks.isSuperAdmin.mockReturnValue(true);
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
-    const reenviar = await screen.findByRole('button', { name: /^reenviar validación$/i });
-    const activar = screen.getByRole('button', { name: /activar flujo manual/i });
+    const reenviar = await screen.findByRole('button', { name: /^enviar enlace nuevo$/i });
+    const activar = screen.getByRole('button', { name: /hacer validación manual/i });
     expect(reenviar.closest('[data-testid="identity-manual-flow"]')).toBe(
       activar.closest('[data-testid="identity-manual-flow"]'),
     );
-    // Reenviar va primero (lado izquierdo) y «Activar flujo manual» al otro lado.
+    // Reenviar va primero (lado izquierdo) y «Hacer validación manual» al otro lado.
     expect(reenviar.compareDocumentPosition(activar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -115,8 +147,8 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     );
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
 
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
   });
 
   it('validación de trámite en proceso sin el permiso administrativo: no se ofrece; con permiso, sí', async () => {
@@ -124,8 +156,8 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
       respuesta(validacion({ procedureInstanceId: 'inst-1', referenceNumber: 'T-1' })),
     );
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
   });
 
   it('validación de trámite en proceso con el permiso administrativo: se ofrece', async () => {
@@ -133,14 +165,14 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
       respuesta(validacion({ procedureInstanceId: 'inst-1', referenceNumber: 'T-1' })),
     );
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
-    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeInTheDocument();
   });
 
   it('con el tope/espera alcanzado se ve deshabilitado y explica el motivo', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, motivoBloqueo: () => 'Disponible en 3 min.', onReenviar: vi.fn() });
 
-    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeDisabled();
     expect(screen.getByText('Disponible en 3 min.')).toBeInTheDocument();
   });
 
@@ -153,23 +185,23 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     );
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
-    await screen.findByText('Sesión más reciente');
-    expect(screen.getAllByRole('button', { name: /^reenviar validación$/i })).toHaveLength(1);
+    await screen.findByText('Tracking de la validación');
+    expect(screen.getAllByRole('button', { name: /^enviar enlace nuevo$/i })).toHaveLength(1);
   });
 
   it('flujo manual: no ofrece Reenviar (tiene su propio «Regenerar enlace»)', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ provider: 'manual' })));
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
 
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
   });
 
   it('sin la prop reenvio (p. ej. quien solo consulta) no hay botón', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar(undefined);
 
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
   });
 });

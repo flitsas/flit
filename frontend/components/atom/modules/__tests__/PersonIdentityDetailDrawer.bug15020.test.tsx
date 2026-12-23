@@ -85,14 +85,14 @@ describe('Bug #15020: «Actualizar desde Kyverum»', () => {
   it('no Super Admin: no lo ve', async () => {
     mocks.isSuperAdmin.mockReturnValue(false);
     montar();
-    await screen.findByText('Sesión más reciente');
+    await screen.findByText('Tracking de la validación');
     expect(screen.queryByRole('button', { name: /actualizar desde kyverum/i })).not.toBeInTheDocument();
   });
 
   it('kyverumRecuperable false: no lo ve', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ kyverumRecuperable: false })));
     montar();
-    await screen.findByText('Sesión más reciente');
+    await screen.findByText('Tracking de la validación');
     expect(screen.queryByRole('button', { name: /actualizar desde kyverum/i })).not.toBeInTheDocument();
   });
 
@@ -156,8 +156,8 @@ describe('Bug #15020: ID de Verify cancelado', () => {
   it('validación manual con ID previo: lo muestra con su descripción y botón de copiar', async () => {
     montar();
     expect(await screen.findByText('kv-previo-123')).toBeInTheDocument();
-    expect(screen.getByText(/se canceló al activar el flujo manual/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /copiar id de verify \(cancelado\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/cancelada al pasar al flujo manual/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /copiar número para buscarla en verify/i })).toBeInTheDocument();
   });
 
   it('sin ID previo: no muestra el bloque', async () => {
@@ -165,7 +165,7 @@ describe('Bug #15020: ID de Verify cancelado', () => {
       respuesta(validacion({ kyverumVerificationIdPrevious: null })),
     );
     montar();
-    await screen.findByText('Sesión más reciente');
-    expect(screen.queryByText(/ID de Verify \(cancelado\)/i)).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByText(/cancelada al pasar al flujo manual/)).not.toBeInTheDocument();
   });
 });

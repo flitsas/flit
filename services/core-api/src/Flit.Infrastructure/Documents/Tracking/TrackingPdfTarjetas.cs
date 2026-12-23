@@ -28,6 +28,8 @@ internal static class TrackingPdfTarjetas
     {
         ArgumentNullException.ThrowIfNull(content);
         var lista = new List<TrackingTarjeta>(content.Rows.Count);
+        // Bug #15224 — los textos de soporte ya vienen escritos para el Super Admin: el saneo los alteraría.
+        Func<string?, string?> limpiar = content.TextoSinSaneo ? t => t : TrackingPdfSaneo.Limpio;
         for (var i = 0; i < content.Rows.Count; i++)
         {
             var r = content.Rows[i];
@@ -61,7 +63,7 @@ internal static class TrackingPdfTarjetas
             var propio = Presente(r.Responsable)?.Trim();
             var fijo = Presente(content.Header.Responsable)?.Trim();
             var responsable = propio is not null && !string.Equals(propio, fijo, StringComparison.OrdinalIgnoreCase) ? propio : null;
-            var tituloLimpio = TrackingPdfSaneo.Limpio(titulo)?.Trim();
+            var tituloLimpio = limpiar(titulo)?.Trim();
             // Un movimiento sin texto (vacío o solo « → ») no deja una tarjeta sin título.
             if (tituloLimpio is null || !tituloLimpio.Any(char.IsLetterOrDigit))
             {
@@ -71,15 +73,16 @@ internal static class TrackingPdfTarjetas
 
             lista.Add(new TrackingTarjeta(
                 tituloLimpio,
-                TrackingPdfSaneo.Limpio(detalle) ?? "",
+                limpiar(detalle) ?? "",
                 Presente(r.Quien),
                 Presente(r.CompaniaActor),
                 FlitDocumentDate.Format(r.Fecha),
-                string.IsNullOrWhiteSpace(r.Motivo) ? null : TrackingPdfSaneo.Limpio(r.Motivo),
+                string.IsNullOrWhiteSpace(r.Motivo) ? null : limpiar(r.Motivo),
                 responsable,
                 r.Tipo == "documento",
-                archivo is null ? null : TrackingPdfSaneo.Limpio(archivo),
-                i == content.Rows.Count - 1));
+                archivo is null ? null : limpiar(archivo),
+                // En el PDF de soporte el sello «Vigente» se leía como «el enlace sigue vigente».
+                !content.TextoSinSaneo && i == content.Rows.Count - 1));
         }
 
         return lista;

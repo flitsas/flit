@@ -97,6 +97,39 @@ public sealed class AdminReenviarValidacionIdentidadHandlerTests
                 verificationId, captureUrl, "whsec_new", "pending",
                 $"{{\"id\":\"{verificationId}\"}}", DateTimeOffset.UtcNow.AddHours(24)));
 
+    // ── Bug #15224 — el primer envío tampoco crea un segundo enlace ──────────────────────────────
+
+    [Fact]
+    public async Task Bug15224_PrimerEnvio_ConEnlaceManualAbierto_NoLlamaAKyverum()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instanceId = Guid.NewGuid();
+        var instance = Instance(instanceId, _tenantId, TramiteEstado.Entregado);
+        instance.Actors.Add(new ProcedureInstanceActor
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            ProcedureInstanceId = instanceId,
+            ActorType = "comprador",
+            DocumentType = "CC",
+            DocumentNumber = "1020304050",
+            FullName = "Ana Ríos",
+            Email = "ana@x.com",
+            Ordinal = 1,
+        });
+        _repo.GetByIdAsync(instanceId, _tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _repo.GetByIdWithBiometricsAndActorsAsync(instanceId, _tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+        _repo.FindFlujoManualAbiertoAsync(_tenantId, "CC", "1020304050", null, null, Arg.Any<CancellationToken>())
+            .Returns(new ProcedureInstanceBiometricValidation { Id = Guid.NewGuid(), TenantId = _tenantId });
+
+        var command = new AdminReenviarValidacionIdentidadCommand(instanceId, null, "comprador", 1, _tenantId, null, Guid.NewGuid());
+        var (result, error, _, _) = await BuildHandler(isKyverum: true).HandleAsync(command, ct);
+
+        result.Should().BeNull();
+        error.Should().Be("identidad_manual");
+        await _kyverum.DidNotReceive().StartVerificationAsync(Arg.Any<KyverumVerifyStartRequest>(), Arg.Any<CancellationToken>());
+    }
+
     // ── AC1 — reenvía al correo actual sin cambiarlo, queda registrado en el historial ─────────────
 
     [Fact]

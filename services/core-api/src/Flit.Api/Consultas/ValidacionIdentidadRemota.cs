@@ -73,6 +73,29 @@ internal sealed class KyverumVerifyPorConsultas(
         }
     }
 
+    public async Task<KyverumReissueResult> AnularEnlaceAsync(string verificationId, CancellationToken ct = default)
+    {
+        var tenantId = await ConsultasRemotoMetadata.EmpresaDeLaVerificacionAsync(db, verificationId, ct).ConfigureAwait(false)
+            ?? throw new KyverumVerifyException("No hay validación con ese id de verificación.", transient: false);
+        try
+        {
+            var r = await client.AnularEnlaceAsync(
+                new AnularEnlaceRequest { VerificationId = verificationId }, ConsultasRemotoMetadata.Empresa(tenantId), cancellationToken: ct).ConfigureAwait(false);
+            return r.Resultado switch
+            {
+                KyverumReissueOutcome.Reemitido => KyverumReissueResult.Reemitido(string.Empty, false),
+                KyverumReissueOutcome.Aprobada => KyverumReissueResult.Aprobada(),
+                KyverumReissueOutcome.NoExiste => KyverumReissueResult.NoExiste(),
+                _ => throw new KyverumVerifyException($"Consultas devolvió un resultado de anulación desconocido: {r.Resultado}.", transient: false),
+            };
+        }
+        catch (RpcException ex)
+        {
+            // Incluye Unimplemented (Consultas desactualizado): sin confirmación no se anula ni se activa.
+            throw new KyverumVerifyException($"Consultas respondió {ex.StatusCode} al anular el enlace.", ConsultasRemotoMetadata.Transitorio(ex));
+        }
+    }
+
     public async Task<KyverumReissueResult> ReissueAsync(string verificationId, CancellationToken ct = default)
     {
         var tenantId = await ConsultasRemotoMetadata.EmpresaDeLaVerificacionAsync(db, verificationId, ct).ConfigureAwait(false)

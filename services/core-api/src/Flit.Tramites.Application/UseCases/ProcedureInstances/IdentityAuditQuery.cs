@@ -55,6 +55,7 @@ public static class IdentityAuditRevisor
             or IdentityValidationAuditStages.ManualAprobado
             or IdentityValidationAuditStages.ManualRechazado
             or IdentityValidationAuditStages.KyverumRecuperado
+            or IdentityValidationAuditStages.VencidaPorAdmin
             or IdentityValidationAuditStages.Send
             or IdentityValidationAuditStages.Resend))
             return null;
@@ -103,6 +104,9 @@ public static class IdentityAuditResultado
     public const string Rechazado = "rechazado";
     public const string IntentoRechazado = "intento_rechazado";
     public const string NuevaValidacion = "nueva_validacion";
+    public const string SolicitudRevision = "solicitud_revision";
+    /// <summary>Bug #15224 — el enlace venció o se canceló en Verify: no es un intento de la persona.</summary>
+    public const string Expirado = "expirado";
 }
 
 internal static class IdentityAuditEventMapper
@@ -204,13 +208,21 @@ internal static class IdentityAuditEventMapper
         {
             var e = events[i];
             var resultado = resultados[i];
-            if (resultado is IdentityAuditResultado.Aprobado or IdentityAuditResultado.Rechazado
+            if (resultado is IdentityAuditResultado.Aprobado or IdentityAuditResultado.Rechazado or IdentityAuditResultado.Expirado
                 && !vistos.Add((rondas[i], resultado)))
                 continue;
             // Un reconcile que ya aplicó el mismo veredicto de la ronda repite el hito: se deja el del webhook/revisión.
             if (resultado is null && EsReconcileConVeredicto(e, out var veredicto)
                 && Enumerable.Range(0, events.Count).Any(j => j != i && rondas[j] == rondas[i] && resultados[j] == veredicto))
                 continue;
+
+            // Bug #15224 — si el veredicto llegó solo por consulta (sin aviso), ese reconcile ES el hito.
+            if (resultado is null && EsReconcileConVeredicto(e, out var porConsulta))
+            {
+                if (!vistos.Add((rondas[i], porConsulta)))
+                    continue;
+                resultado = porConsulta;
+            }
 
             var motivo = Motivo(events, i, resultado);
             salida.Add(ToDto(e, resultado, motivo));
@@ -281,6 +293,13 @@ internal static class IdentityAuditEventMapper
                     ? IdentityAuditResultado.Rechazado
                     : null;
             case IdentityValidationAuditStages.WebhookReceived
+                when string.Equals(e.ProviderStatus, KyverumWebhookHandler.EventoSolicitudRevision, StringComparison.Ordinal):
+                return IdentityAuditResultado.SolicitudRevision;
+            // Antes que el intento: las filas anteriores al arreglo guardaron el vencimiento como intento pendiente.
+            case IdentityValidationAuditStages.WebhookReceived
+                when string.Equals(e.ProviderStatus, "validation.expired", StringComparison.OrdinalIgnoreCase):
+                return IdentityAuditResultado.Expirado;
+            case IdentityValidationAuditStages.WebhookReceived
                 when string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Pending, StringComparison.Ordinal):
                 // Intento rechazado CON intentos disponibles: el conteo n/max trae n < max (al llegar a max el rechazo
                 // terminal es el webhook_applied siguiente).
@@ -309,6 +328,8 @@ internal static class IdentityAuditEventMapper
             veredicto = IdentityAuditResultado.Aprobado;
         else if (string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Rejected, StringComparison.Ordinal))
             veredicto = IdentityAuditResultado.Rechazado;
+        else if (string.Equals(e.Outcome, BiometricEstados.Expirado, StringComparison.Ordinal))
+            veredicto = IdentityAuditResultado.Expirado;
         else
             return false;
         return true;
@@ -448,7 +469,9 @@ internal static class IdentityAuditEventMapper
 public sealed record IdentityAuditResponse(
     Guid ValidationId,
     IReadOnlyList<IdentityAuditEventDto> Events,
-    bool ReferencedFromOtherProcedure = false);
+    bool ReferencedFromOtherProcedure = false,
+    // Bug #15224 — vista de soporte, SOLO Super Admin: para el resto se omite del JSON.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IdentitySoporteDto? Soporte = null);
 
 /// <summary>
 /// Devuelve la bitácora (solo lectura) del ciclo de una validación de identidad: envío, llegada del webhook,

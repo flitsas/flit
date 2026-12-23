@@ -9009,10 +9009,13 @@ paths:
       description: >
         Activa el flujo manual sobre una validación de trámite, de prevalidación standalone, de mandatario o de
         representante legal (HU #13285: mismo endpoint por id; no hay rutas propias, las de admin están retiradas) que NO esté
-        aprobada y vigente (rechazada, expirada, vencida o en curso sí). La misma fila pasa a proveedor
-        `manual` y estado `manual_activo`, con un enlace de captura de 24 h cuyo token se guarda solo como
-        hash. Si había una verificación Kyverum en curso queda cancelada para FLIT (se audita; el id de
-        Kyverum se conserva solo en la bitácora). Solo Super Admin; opera sobre cualquier compañía (el
+        aprobada y vigente (rechazada, expirada, vencida o en curso sí). Si la fila está aprobada (vencida) se crea una
+        fila NUEVA para el ciclo manual y `validationId` de la respuesta es la nueva (Bug #15224); en otro caso la misma
+        fila pasa a proveedor `manual` y estado `manual_activo`, con un enlace de captura de 24 h cuyo token se guarda solo como
+        hash. Si hay un enlace de Kyverum vivo, antes se anula en Kyverum (reemisión sin correo; Bug #15224):
+        si Kyverum ya aprobó se aplica la aprobación y NO se activa (409 `kyverum_ya_aprobada`), y si no lo confirma tampoco se
+        activa (502 `kyverum_no_disponible`). Una captura ya abierta por la persona puede terminar en Kyverum: FLIT la ignora y
+        debe cancelarse en su panel. Solo Super Admin; opera sobre cualquier compañía (el
         tenant sale de la fila, NO se usa X-Tenant-Id). El token en claro NO viaja en la respuesta: el
         backend lo entrega por correo al titular (HU #13287); si el correo no sale (titular sin correo o fallo
         del proveedor) la activación NO se revierte y la respuesta trae `emailEnviado: false`.
@@ -9030,6 +9033,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ActivarIdentidadManualResult"
+        "502":
+          description: "`kyverum_no_disponible` — no se pudo anular en Kyverum; el flujo manual no se activó (Bug #15224)."
         "401":
           description: Sin sesión.
         "403":
@@ -9038,8 +9043,8 @@ paths:
           description: Validación de identidad no encontrada.
         "409":
           description: >
-            identidad_aprobada_vigente (la identidad ya vale) o tramite_inactivo (trámite anulado o
-            revocado: la validación se conserva).
+            identidad_aprobada_vigente (la identidad ya vale), tramite_inactivo (trámite anulado o
+            revocado: la validación se conserva) o manual_ya_activo (la persona ya tiene un ciclo manual abierto).
 
   /api/v1/tramites/biometric-validations/{id}/sync-kyverum:
     post:
@@ -9625,7 +9630,9 @@ paths:
         Equivalente a GET /instances/{id}/biometric/{validationId}/audit pero SIN instanceId: sirve tanto
         para prevalidaciones standalone como de trámite. Autorización: cualquier usuario autenticado del
         tenant (D2, ADR-0036 — no restringido a SuperAdmin). Respuesta saneada, sin secretos ni PII cruda
-        (mismo criterio que el endpoint por-instancia).
+        (mismo criterio que el endpoint por-instancia). Bug #15224: solo para Super Admin la respuesta trae además
+        `soporte` (diagnóstico y pasos agrupados); para los demás el campo se omite. GET .../audit/pdf usa los mismos
+        textos cuando lo descarga un Super Admin.
       security:
         - bearerAuth: []
       parameters:
@@ -10541,7 +10548,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: La instancia no está en draft o ya existe una validación activa para la parte.
+          description: >
+            proveedor_no_permite_simular (el proveedor configurado no es `mock`, Bug #15224), actor no capturado,
+            trámite anulado o revocado, o validación manual.
           content:
             application/json:
               schema:
@@ -25944,6 +25953,16 @@ components:
             Bug #15020 — id de la verificación Kyverum que canceló la activación del flujo manual (columna
             `kyverum_verification_id_previous` o, en filas anteriores, la auditoría `kyverum_cancelado_por_manual`). Solo el detalle
             por persona. null si no hubo cancelación.
+        vigenciaHasta:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fin de la vigencia de una aprobación; nulo si no está aprobada.
+        vencidaPorAdminAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Cuándo un administrador venció a mano esta aprobación; ya no sirve para trámites nuevos.
         kyverumRecuperable:
           type: boolean
           default: false
@@ -26308,6 +26327,50 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/IdentityAuditEventDto"
+        soporte:
+          description: >
+            Bug #15224 — vista de soporte FLIT y Verify. SOLO Super Admin y solo en
+            /biometric-validations/{validationId}/audit; en cualquier otro caso se omite.
+          allOf:
+            - $ref: "#/components/schemas/IdentitySoporte"
+    IdentitySoporte:
+      type: object
+      required: [diagnostico, pasos]
+      properties:
+        diagnostico:
+          type: object
+          required: [titulo, explicacion, responsable, tono, acciones]
+          properties:
+            titulo: { type: string }
+            explicacion: { type: string }
+            responsable: { type: string }
+            tono: { type: string, enum: [ok, info, atencion, fallo] }
+            acciones:
+              type: array
+              items:
+                type: string
+                enum: [enviar_enlace, activar_manual, regenerar_manual, actualizar_estado]
+        pasos:
+          type: array
+          description: Más reciente primero; los repetidos consecutivos del mismo día (hora Colombia) vienen unidos.
+          items:
+            type: object
+            required: [desde, hasta, veces, quien, descripcion, estado]
+            properties:
+              desde: { type: string, format: date-time }
+              hasta: { type: string, format: date-time }
+              veces: { type: integer, minimum: 1 }
+              quien:
+                type: string
+                enum:
+                  - FLIT envió a Verify
+                  - FLIT preguntó a Verify
+                  - Verify respondió
+                  - Verify avisó
+                  - Dentro de FLIT
+              descripcion: { type: string }
+              estado: { type: string, enum: [bien, esperando, atencion, fallo] }
+              detalleTecnico: { type: string, nullable: true }
     IniciarKyverumVerifyResult:
       type: object
       required: [validation, captureUrl]

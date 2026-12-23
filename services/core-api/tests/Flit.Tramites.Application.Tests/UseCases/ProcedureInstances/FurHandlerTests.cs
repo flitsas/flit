@@ -1939,6 +1939,7 @@ public sealed class FurHandlerTests
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
         WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1")); // sin actor no se pedía el certificado
         instance.BiometricValidations.Add(Bio(parte: "comprador"));
         _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
         // Kyverum caído: la descarga del certificado lanza. NO debe bloquear ni abortar el FUR.
@@ -1947,6 +1948,8 @@ public sealed class FurHandlerTests
         var (result, error) = await _handler.HandleAsync(id, tenant, ct);
 
         error.Should().BeNull();
+        _certClient.RequestedIds.Should().NotBeEmpty();
+        result!.CertificadosPendientes.Should().ContainSingle(c => c.Tipo == "certificado_identidad" && !c.ConservaPrevio);
         // Sin mock: solo el FUR; el certificado se omite tras el warning.
         result!.Documents.Select(d => d.Tipo).Should().BeEquivalentTo(["fur"]);
         instance.Attachments.Should().NotContain(a => a.Tipo == "certificado_identidad");
@@ -1961,6 +1964,7 @@ public sealed class FurHandlerTests
         var tenant = Guid.NewGuid();
         var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
         WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1")); // sin actor no se pedía el certificado
         instance.BiometricValidations.Add(Bio(parte: "comprador"));
         _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
         // Kyverum sin certificado para ese id (404 → null).
@@ -1969,6 +1973,8 @@ public sealed class FurHandlerTests
         var (result, error) = await _handler.HandleAsync(id, tenant, ct);
 
         error.Should().BeNull();
+        _certClient.RequestedIds.Should().NotBeEmpty();
+        result!.CertificadosPendientes.Should().ContainSingle(c => c.Tipo == "certificado_identidad" && !c.ConservaPrevio);
         result!.Documents.Select(d => d.Tipo).Should().BeEquivalentTo(["fur"]);
     }
 
@@ -2008,6 +2014,123 @@ public sealed class FurHandlerTests
 
         error.Should().Be("organismo_requerido");
         _storage.Saved.Should().BeEmpty();
+    }
+
+    // ── Bug #15224 — reproducción de la auditoría de identidad (F-01 y F-07) ─────────────────────
+
+    private static ProcedureInstanceAttachment CertificadoPrevio(ProcedureInstance instance, string source) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = instance.TenantId,
+        ProcedureInstanceId = instance.Id,
+        Tipo = "certificado_identidad",
+        Filename = "certificado_previo.pdf",
+        Mimetype = "application/pdf",
+        StoragePath = "previo/certificado",
+        Source = source,
+        UploadedAt = DateTimeOffset.UtcNow.AddDays(-1),
+    };
+
+    [Theory]
+    [Trait("Bug", "15224")]
+    [InlineData(false)] // Kyverum / Consultas caído (excepción transitoria)
+    [InlineData(true)] // 404: el proveedor responde sin certificado
+    public async Task Bug15224_F01_RegenerarFurSinPoderDescargar_ConservaElCertificadoPrevio(bool noEncontrado)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
+        WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1"));
+        var bio = Bio(parte: "comprador");
+        bio.ValidatedAt = DateTimeOffset.UtcNow.AddDays(-2); // aprobada antes de cargarse el certificado previo
+        instance.BiometricValidations.Add(bio);
+        var previo = CertificadoPrevio(instance, "system");
+        instance.Attachments.Add(previo);
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+        if (noEncontrado)
+            _certClient.ReturnNull = true;
+        else
+            _certClient.Throw = new KyverumCertificateException("Kyverum no disponible.", transient: true);
+
+        var (_, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        _certClient.RequestedIds.Should().NotBeEmpty("precondición: se intentó descargar el certificado");
+        instance.Attachments.Should().Contain(a => a.Tipo == "certificado_identidad",
+            "regenerar el FUR no puede quitar un certificado bueno si no se obtuvo el reemplazo");
+        _storage.Deleted.Should().NotContain("previo/certificado");
+    }
+
+    [Fact]
+    [Trait("Bug", "15224")]
+    public async Task Bug15224_CertificadoAnteriorALaAprobacionActual_SeRetiraSiNoHayReemplazo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
+        WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1"));
+        var bio = Bio(parte: "comprador");
+        bio.ValidatedAt = DateTimeOffset.UtcNow; // aprobada DESPUÉS de cargarse el certificado: puede ser de otra persona
+        instance.BiometricValidations.Add(bio);
+        instance.Attachments.Add(CertificadoPrevio(instance, "system"));
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+        _certClient.ReturnNull = true;
+
+        var (_, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        instance.Attachments.Should().NotContain(a => a.StoragePath == "previo/certificado");
+    }
+
+    [Theory]
+    [Trait("Bug", "15224")]
+    [InlineData("user")]
+    [InlineData("admin")]
+    public async Task Bug15224_F07_RegenerarFurConPartePendiente_NoBorraElCertificadoCargadoAMano(string source)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoTraspasoStandard);
+        WithOrganismo(instance);
+        instance.BiometricValidations.Add(Bio("comprador")); // falta el vendedor: identidad incompleta
+        instance.Attachments.Add(CertificadoPrevio(instance, source));
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+
+        var (_, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        instance.Attachments.Should().Contain(a => a.Tipo == "certificado_identidad",
+            "un certificado aportado por una persona no lo generó el sistema: regenerar no lo puede borrar");
+        _storage.Deleted.Should().NotContain("previo/certificado");
+    }
+
+    [Fact]
+    [Trait("Bug", "15224")]
+    public async Task Bug15224_RegenerarFurConPartePendiente_ConservaElCertificadoDeQuienYaAprobo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoTraspasoStandard);
+        WithOrganismo(instance);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "COMPRADOR", "1"));
+        instance.Actors.Add(ActorNatural(instance, "vendedor", "VENDEDOR", "2"));
+        var aprobada = Bio("comprador"); // falta el vendedor: identidad incompleta
+        aprobada.ValidatedAt = DateTimeOffset.UtcNow.AddDays(-2); // aprobó antes de que se generara el certificado
+        instance.BiometricValidations.Add(aprobada);
+        instance.Attachments.Add(CertificadoPrevio(instance, "system"));
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+
+        var (_, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        instance.Attachments.Should().Contain(a => a.Tipo == "certificado_identidad");
+        _storage.Deleted.Should().NotContain("previo/certificado");
     }
 
     [Fact]

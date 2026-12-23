@@ -9,6 +9,8 @@ public sealed class ProcedureInstanceAttachment
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
     public Guid ProcedureInstanceId { get; set; }
+    /// <summary>Bug #15224 — validación de identidad de la que salió este certificado/carta. Null en los demás y en los anteriores.</summary>
+    public Guid? SourceValidationId { get; set; }
     public string Tipo { get; set; } = string.Empty;
     public string Filename { get; set; } = string.Empty;
     public string Mimetype { get; set; } = string.Empty;

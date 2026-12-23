@@ -126,7 +126,7 @@ describe('enlace profundo a una validación manual', () => {
   it('un id inexistente muestra un aviso claro dentro de la pestaña y no deja un modal', async () => {
     irA('m=validaciones&tab=manuales&manual=no-existe');
     renderValidaciones();
-    expect(await screen.findByText('No encontramos esa validación manual.')).toBeInTheDocument();
+    expect(await screen.findByText('Esa validación ya no está en el flujo manual. Búscala en la pestaña Validaciones.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: DETALLE })).not.toBeInTheDocument();
     expect(window.location.search).not.toContain('manual=');
   });

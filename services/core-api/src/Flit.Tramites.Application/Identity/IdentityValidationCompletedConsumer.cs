@@ -18,7 +18,8 @@ public sealed record IdentityValidationConsumeResult(
     string Estado,
     int Matched,
     int Processed,
-    IReadOnlyList<string> Skipped);
+    IReadOnlyList<string> Skipped,
+    int Fallidos = 0);
 
 /// <summary>
 /// Consumidor del evento <see cref="IdentityValidationCompleted"/> (HU #10349, AC4/AC5 — fase 2). Cuando
@@ -70,6 +71,11 @@ public sealed class IdentityValidationCompletedConsumer(
     /// <summary>Tipo del evento de bitácora del lote (y llave de idempotencia por validación).</summary>
     public const string EventoFirmaAutoSolicitada = "firma_auto_solicitada";
 
+    /// <summary>Bug #15224 — el FUR automático salió sin certificado y queda por reintentar.</summary>
+    public const string EventoFirmaAutoPendiente = "firma_auto_pendiente";
+
+    public const string ErrorCertificadoPendiente = "certificado_pendiente";
+
     /// <summary>Motivo de omisión cuando el trámite ya se firmó con esta misma validación.</summary>
     public const string OmitidoYaAplicado = "ya_aplicado";
 
@@ -106,7 +112,12 @@ public sealed class IdentityValidationCompletedConsumer(
         var yaAplicados = await repo.ListInstanceIdsConEventoDeValidacionAsync(
             validation.TenantId, EventoFirmaAutoSolicitada, evt.ValidationId, ct);
 
+        // Bug #15224 — trámites cuyo FUR salió sin certificado: se reintentan aunque ya tengan FUR posterior a la aprobación.
+        var conPendiente = await repo.ListInstanceIdsConEventoDeValidacionAsync(
+            validation.TenantId, EventoFirmaAutoPendiente, evt.ValidationId, ct);
+
         var processed = 0;
+        var fallidos = 0;
         var skipped = new List<string>();
 
         foreach (var instance in instances)
@@ -141,7 +152,7 @@ public sealed class IdentityValidationCompletedConsumer(
             var generaCompraventa = profile.GeneratesSaleDocumentAllowed(instance.ProcedureType?.Family);
 
             // (ii) Ya firmado por esta persona: nada que hacer.
-            if (YaFirmado(instance, partes, generaCompraventa, aprobadaEn))
+            if (conPendiente?.Contains(instance.Id) != true && YaFirmado(instance, partes, generaCompraventa, aprobadaEn))
             {
                 skipped.Add($"{instance.ReferenceNumber}:{OmitidoYaFirmado}");
                 continue;
@@ -160,6 +171,7 @@ public sealed class IdentityValidationCompletedConsumer(
             {
                 IdentityValidationConsumerLog.TramiteFallido(_logger, ex.GetType().Name, instance.Id, evt.ValidationId);
                 skipped.Add($"{instance.ReferenceNumber}:{OmitidoExcepcion}");
+                fallidos++;
                 continue;
             }
 
@@ -167,6 +179,8 @@ public sealed class IdentityValidationCompletedConsumer(
             {
                 // Trámite aún no apto (p.ej. organismo/gate): se omite sin romper el lote.
                 skipped.Add($"{instance.ReferenceNumber}:{error}");
+                if (EsReintentable(error))
+                    fallidos++;
                 continue;
             }
 
@@ -174,8 +188,16 @@ public sealed class IdentityValidationCompletedConsumer(
         }
 
         return new IdentityValidationConsumeResult(
-            evt.ValidationId, evt.Estado, instances.Count, processed, skipped);
+            evt.ValidationId, evt.Estado, instances.Count, processed, skipped, fallidos);
     }
+
+    /// <summary>
+    /// Bug #15224 — ¿el fallo puede resolverse solo, reintentando? Solo las fallas pasajeras. Lo demás (falta el organismo,
+    /// el estado no permite firmar, una validación del expediente) necesita que alguien haga algo: reintentarlo regenera el
+    /// FUR en cada vuelta y termina en la cola de errores. Las excepciones se cuentan aparte y sí se reintentan.
+    /// </summary>
+    internal static bool EsReintentable(string error) =>
+        error is ErrorCertificadoPendiente or "storage_unavailable" or "mandato_no_disponible";
 
     /// <summary>
     /// Firma un trámite (compraventa por parte, o un FUR) y deja la bitácora/llave de idempotencia. Devuelve
@@ -202,7 +224,23 @@ public sealed class IdentityValidationCompletedConsumer(
         {
             // Un solo FUR basta aunque la persona firme por dos partes: el generador sella todas.
             accion = "fur";
-            (_, error) = await furHandler.HandleAsync(instance.Id, tenantId, ct);
+            var (fur, furError) = await furHandler.HandleAsync(instance.Id, tenantId, ct);
+            error = furError;
+            if (error is null && fur?.CertificadosPendientes is { Count: > 0 })
+            {
+                // El FUR quedó guardado; sin certificado no se marca como firmado, para que el reintento lo vuelva a pedir.
+                repo.Add(new ProcedureInstanceEvent
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = tenantId,
+                    ProcedureInstanceId = instance.Id,
+                    Tipo = EventoFirmaAutoPendiente,
+                    Payload = JsonSerializer.Serialize(new { validation_id = validationId }),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                });
+                await repo.SaveChangesAsync(ct);
+                return ErrorCertificadoPendiente;
+            }
         }
 
         if (error is not null)

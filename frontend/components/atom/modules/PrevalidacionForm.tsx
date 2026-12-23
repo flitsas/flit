@@ -63,7 +63,7 @@ export interface PrevalidacionFormProps {
    * reenviar el viejo). El correo NO se precarga (no viaja en el listado ni en las respuestas de
    * error); el operador lo escribe de nuevo.
    */
-  initialValues?: Partial<Pick<FormValues, 'documentType' | 'documentNumber' | 'name'>>;
+  initialValues?: Partial<Pick<FormValues, 'documentType' | 'documentNumber' | 'name' | 'email'>>;
 }
 
 const DOCUMENT_TYPES = [
