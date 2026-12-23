@@ -60,6 +60,7 @@ public static class EtiquetasSeguimiento
         ["DpRadicado"] = "Carta radicada ante el organismo",
         ["DpInsistenciaEnviada"] = "Insistencia enviada",
         ["DpInsistenciaFallida"] = "Insistencia no enviada",
+        ["DpDescartado"] = "Carta descartada",
     };
 
     /// <summary>Los tipos de evento que la pantalla etiqueta: todos los de <c>EVENTO_TIMELINE</c> (el Frente 4 sumó los dos de DP que faltaban).</summary>

@@ -116,15 +116,21 @@ export interface CartaFila {
   estado: string;
   total: number;
   valorTotal: number | null;
+  /** Comparendos que no traen valor: si hay alguno, `valorTotal` no es el total de la carta. */
+  sinValor: number;
   creadaEn: string;
   fechaRadicacion: string | null;
+  /** La de la carta, tal como salió. */
   fechaLimiteRespuesta: string | null;
+  /** La que cuenta hoy: la más próxima entre los que esperan, con lo que haya movido una insistencia. null = nadie espera. */
+  limiteVigente: string | null;
   /** Pasó el plazo legal y queda al menos un comparendo sin respuesta. */
   plazoVencido: boolean;
   respondidos: number;
   favorables: number;
   desfavorables: number;
   sinFondo: number;
+  /** Sin contar las descartadas. */
   insistencias: number;
   /** Vencida o con respuestas sin fondo, y sin una insistencia en camino. */
   puedeInsistir: boolean;
@@ -206,6 +212,10 @@ export interface CartaDetalle {
   documentoId: string | null;
   soporteRadicacionId: string | null;
   motivoFallo: string | null;
+  /** Falló y volver a enviarla puede servir. false en una carta fallida = hay que descartarla y armar otra. */
+  reintentable: boolean;
+  /** Los que usa al menos un comparendo, con el nombre que tenían en el texto con que salió. */
+  argumentos: { letra: string; nombre: string }[];
   anexos: Anexo[];
   comparendos: RenglonCarta[];
   insistencias: Insistencia[];

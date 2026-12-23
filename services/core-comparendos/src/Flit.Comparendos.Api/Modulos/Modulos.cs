@@ -87,6 +87,7 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
         services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();
         services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
         services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4

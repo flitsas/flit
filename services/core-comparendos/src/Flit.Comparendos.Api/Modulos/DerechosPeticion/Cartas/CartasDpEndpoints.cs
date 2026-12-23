@@ -52,16 +52,24 @@ public static class CartasDpEndpoints
     private static async Task<IResult> Preparar(PedidoPreparar pedido, UsuarioActual usuario, PreparadorCartas preparador, CancellationToken ct) =>
         Results.Ok(await preparador.PrepararAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false));
 
-    private static async Task<IResult> VistaPreviaPdf(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, ICompositorCarta compositor, CancellationToken ct)
+    private static async Task<IResult> VistaPreviaPdf(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, EscritosAMano escritos, ICompositorCarta compositor, CancellationToken ct)
     {
-        var solicitud = await preparador.VistaPreviaAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false);
-        return Results.File((await compositor.CartaAsync(solicitud, ct).ConfigureAwait(false)).Pdf, "application/pdf");
+        var tenant = usuario.EmpresaOperacion();
+        var g = await preparador.GrupoAsync(tenant, pedido, ct).ConfigureAwait(false);
+        var pdf = g.Escrito is { } escrito
+            ? (await escritos.DocumentoAsync(g, ServicioDp.RadicadoEnmascarado(escrito.Tipologia), vistaPrevia: true, ct).ConfigureAwait(false)).Pdf
+            : (await compositor.CartaAsync(await preparador.VistaPreviaAsync(tenant, g, ct).ConfigureAwait(false), ct).ConfigureAwait(false)).Pdf;
+        return Results.File(pdf, "application/pdf");
     }
 
-    private static async Task<IResult> VistaPreviaCorreo(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, ICompositorCarta compositor, CancellationToken ct)
+    private static async Task<IResult> VistaPreviaCorreo(PedidoVistaPrevia pedido, UsuarioActual usuario, PreparadorCartas preparador, EscritosAMano escritos, ICompositorCarta compositor, CancellationToken ct)
     {
-        var solicitud = await preparador.VistaPreviaAsync(usuario.EmpresaOperacion(), pedido, ct).ConfigureAwait(false);
-        return Results.Ok(await compositor.CorreoCartaAsync(solicitud, ct).ConfigureAwait(false));
+        var tenant = usuario.EmpresaOperacion();
+        var g = await preparador.GrupoAsync(tenant, pedido, ct).ConfigureAwait(false);
+        if (g.Escrito is not { } escrito)
+            return Results.Ok(await compositor.CorreoCartaAsync(await preparador.VistaPreviaAsync(tenant, g, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+        var correo = await escritos.CorreoAsync(g, ServicioDp.RadicadoEnmascarado(escrito.Tipologia), ct).ConfigureAwait(false);
+        return Results.Ok(new CorreoCarta(correo.Asunto!, correo.Html));
     }
 
     private static async Task<IResult> Enviar(PedidoEnviarCartas pedido, UsuarioActual usuario, EnvioCartas envio, CancellationToken ct)

@@ -19,7 +19,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 /// que afirma ya guardado; el PDF y el correo los hace después <see cref="ProcesadorCartas"/>, a partir de esa fila y de nada más.
 /// </summary>
 public sealed class EnvioCartas(
-    ComparendosDb db, PreparadorCartas preparador, EstadosCarta estados, CanalesDp canales, ServicioDp servicio, ICompositorCarta compositor, IMarcaEmpresa marca,
+    ComparendosDb db, PreparadorCartas preparador, EscritosAMano escritos, EstadosCarta estados, CanalesDp canales, ServicioDp servicio, ICompositorCarta compositor, IMarcaEmpresa marca,
     CalendarioService calendario, Capacidades capacidades, ServicioCorreo correo, RegistroArchivos archivos, Reloj reloj)
 {
     /// <summary>
@@ -38,17 +38,33 @@ public sealed class EnvioCartas(
         if (await CreadasAsync(tenantId, pedido.ClaveSolicitud, ct).ConfigureAwait(false) is { Count: > 0 } previas)
             return new EnvioCartasDto(previas, []);
 
-        var (grupos, fuera) = await preparador.AgruparAsync(tenantId, new PedidoPreparar(pedido.ComparendoIds, pedido.TipologiaId), ct).ConfigureAwait(false);
-        var elegidas = await ElegirAsync(tenantId, grupos, fuera, pedido.Claves, actor, ct).ConfigureAwait(false);
+        IReadOnlyList<GrupoCarta> grupos, elegidas;
+        IReadOnlyList<FueraDto> fuera;
+        try
+        {
+            (grupos, fuera) = await preparador.AgruparAsync(tenantId, new PedidoPreparar(pedido.ComparendoIds, pedido.TipologiaId), ct).ConfigureAwait(false);
+            elegidas = await ElegirAsync(tenantId, grupos, fuera, pedido.Claves, actor, ct).ConfigureAwait(false);
+        }
+        catch (ReglaException)
+        {
+            // La primera petición de esta misma solicitud pudo terminar mientras tanto: esos comparendos ya tienen carta, y es la suya.
+            if (await CreadasAsync(tenantId, pedido.ClaveSolicitud, ct).ConfigureAwait(false) is { Count: > 0 } ya)
+                return new EnvioCartasDto(ya, []);
+            throw;
+        }
+
         fuera = [.. fuera, .. grupos.Except(elegidas).Where(g => g.Carta.Bloqueos.Count > 0 && pedido.Claves is not { Count: > 0 })
             .SelectMany(g => g.Items.Select(x => new FueraDto(x.Comparendo.Id, x.Comparendo.Numero, x.Comparendo.Placa, g.Carta.Bloqueos[0].Codigo, g.Carta.Bloqueos[0].Mensaje)))];
 
         // Lo que se congela se calcula antes de la transacción; el radicado también se reserva por fuera, como en el envío de a uno.
         var membrete = (await marca.VigenteAsync(tenantId, ct).ConfigureAwait(false)).MembreteId;
         var motor = await calendario.MotorAsync(ct).ConfigureAwait(false);
-        var radicados = new List<string>();
-        foreach (var _ in elegidas)
-            radicados.Add(await servicio.AsignarRadicadoAsync(PreparadorCartas.PrefijoCarta, ct).ConfigureAwait(false));
+        var nuevas = new List<CartaNueva>();
+        foreach (var g in elegidas)
+        {
+            var radicado = await servicio.AsignarRadicadoAsync(g.Escrito?.Tipologia.PrefijoRadicado ?? PreparadorCartas.PrefijoCarta, ct).ConfigureAwait(false);
+            nuevas.Add(g.Escrito is null ? new CartaNueva(g, radicado, membrete) : await EscritoAsync(tenantId, g, radicado, actor, ct).ConfigureAwait(false));
+        }
 
         try
         {
@@ -63,9 +79,9 @@ public sealed class EnvioCartas(
                 await ExigirSinCambiosAsync(tenantId, elegidas, comparendos, ct).ConfigureAwait(false);
 
                 var creadas = new List<CartaCreadaDto>();
-                for (var i = 0; i < elegidas.Count; i++)
+                for (var i = 0; i < nuevas.Count; i++)
                 {
-                    var carta = Crear(tenantId, elegidas[i], radicados[i], membrete, pedido.ClaveSolicitud, (short)(i + 1), actor,
+                    var carta = Crear(tenantId, nuevas[i], pedido.ClaveSolicitud, (short)(i + 1), actor,
                         comparendos, c => motor.Evaluar(Plazos.Fechas(c), reloj.Hoy).Estado.ToString());
                     creadas.Add(Dto(carta));
                 }
@@ -93,9 +109,11 @@ public sealed class EnvioCartas(
         ArgumentNullException.ThrowIfNull(actor);
         var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
         ExigirFallida(carta);
-        if (carta.TipologiaId is null && carta.DatosDocumento is null)
+        // Las que ya existían antes de DP 2.0 no guardaron estos datos: se reintentan como siempre, con su tipología.
+        var anterior = carta.DatosDocumento is null;
+        if (anterior && carta.TipologiaId is null)
             throw ReglaException.Conflicto("CARTA_NO_REINTENTABLE", "Esta carta es anterior y no guarda los datos para volver a enviarla.");
-        var cambiaron = carta.TipologiaId is null ? await preparador.YaNoAplicanAsync(carta, ct).ConfigureAwait(false) : [];
+        var cambiaron = anterior ? [] : await preparador.YaNoAplicanAsync(carta, ct).ConfigureAwait(false);
         if (cambiaron.Count > 0)
             throw ReglaException.Conflicto("COMPARENDOS_YA_NO_APLICAN",
                 $"Esta carta ya no se puede enviar igual. {string.Join(" ", cambiaron.Take(10).Select(f => $"{f.Numero}: {f.Motivo}"))}{(cambiaron.Count > 10 ? $" Y {cambiaron.Count - 10} más." : string.Empty)} Descártala y arma otra.");
@@ -111,7 +129,7 @@ public sealed class EnvioCartas(
             // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces.
             ExigirFallida(x.Carta);
             (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
-            if (x.Carta.TipologiaId is not null)
+            if (anterior)
             {
                 // Su texto sale de una plantilla y su PDF ya existe: es el reintento de a uno, que también deja al día la carta.
                 await servicio.ReintentarAsync(x.Renglones[0].Comparendo, x.Renglones[0].Dp, actor, ct).ConfigureAwait(false);
@@ -191,7 +209,7 @@ public sealed class EnvioCartas(
     }
 
     /// <summary>Las que van a salir. Con claves, exactamente esas o ninguna: quien envía aprobó un contenido concreto.</summary>
-    private async Task<List<GrupoCarta>> ElegirAsync(Guid tenantId, IReadOnlyList<GrupoCarta> grupos, IReadOnlyList<FueraDto> fuera, IReadOnlyList<string>? claves, Actor actor, CancellationToken ct)
+    private async Task<IReadOnlyList<GrupoCarta>> ElegirAsync(Guid tenantId, IReadOnlyList<GrupoCarta> grupos, IReadOnlyList<FueraDto> fuera, IReadOnlyList<string>? claves, Actor actor, CancellationToken ct)
     {
         var pedidas = grupos;
         if (claves is { Count: > 0 })
@@ -217,7 +235,7 @@ public sealed class EnvioCartas(
     }
 
     /// <summary>Los comparendos con el candado puesto, siempre en el mismo orden para que dos envíos no se crucen.</summary>
-    private async Task<Dictionary<Guid, Comparendo>> BloquearAsync(Guid tenantId, List<GrupoCarta> cartas, CancellationToken ct)
+    private async Task<Dictionary<Guid, Comparendo>> BloquearAsync(Guid tenantId, IReadOnlyList<GrupoCarta> cartas, CancellationToken ct)
     {
         var ids = cartas.SelectMany(g => g.Items.Select(x => x.Comparendo.Id)).ToArray();
         return (await db.Comparendos.FromSqlInterpolated($"SELECT * FROM comparendos.comparendo WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE").ToListAsync(ct).ConfigureAwait(false))
@@ -225,7 +243,7 @@ public sealed class EnvioCartas(
     }
 
     /// <summary>Entre que se preparó y se bloqueó pasan milisegundos, pero alguien pudo pagarlo o enviarlo por otro lado.</summary>
-    private async Task ExigirSinCambiosAsync(Guid tenantId, List<GrupoCarta> cartas, Dictionary<Guid, Comparendo> ahora, CancellationToken ct)
+    private async Task ExigirSinCambiosAsync(Guid tenantId, IReadOnlyList<GrupoCarta> cartas, Dictionary<Guid, Comparendo> ahora, CancellationToken ct)
     {
         var ids = ahora.Keys.ToList();
         var conDp = await db.DerechosPeticion.AsNoTracking().Where(d => d.TenantId == tenantId && ids.Contains(d.ComparendoId)).Select(d => d.ComparendoId).ToListAsync(ct).ConfigureAwait(false);
@@ -238,21 +256,35 @@ public sealed class EnvioCartas(
         }
     }
 
-    private CartaDp Crear(
-        Guid tenantId, GrupoCarta g, string radicado, Guid? membrete, Guid solicitud, short parte, Actor actor, Dictionary<Guid, Comparendo> comparendos, Func<Comparendo, string> estadoLegal)
+    /// <summary>El PDF de un escrito a mano se arma ya, con las plantillas y los datos de este momento; el trabajo de fondo solo lo envía.</summary>
+    private async Task<CartaNueva> EscritoAsync(Guid tenantId, GrupoCarta g, string radicado, Actor actor, CancellationToken ct)
     {
+        var documento = await escritos.DocumentoAsync(g, radicado, vistaPrevia: false, ct).ConfigureAwait(false);
+        var id = await archivos.GuardarAsync(tenantId, "derecho_peticion", $"{radicado}.pdf", "application/pdf", documento.Pdf, ct, actor.UsuarioId).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return new CartaNueva(g, radicado, documento.MembreteId, id, documento.VersionId);
+    }
+
+    /// <param name="DocumentoId">Solo en los escritos a mano: el PDF ya está hecho.</param>
+    private sealed record CartaNueva(GrupoCarta Grupo, string Radicado, Guid? MembreteId, Guid? DocumentoId = null, Guid? PlantillaVersionId = null);
+
+    private CartaDp Crear(Guid tenantId, CartaNueva nueva, Guid solicitud, short parte, Actor actor, Dictionary<Guid, Comparendo> comparendos, Func<Comparendo, string> estadoLegal)
+    {
+        var g = nueva.Grupo;
         var (peticionario, datos) = PreparadorCartas.Congelar(g, reloj.Hoy);
         var carta = new CartaDp
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
-            Radicado = radicado,
+            Radicado = nueva.Radicado,
+            TipologiaId = g.Escrito?.Tipologia.Id,
+            DocumentoArchivoId = nueva.DocumentoId,
             Canal = g.Canal.Canal,
             Total = g.Items.Count,
             CorreosDestino = [.. g.Canal.Destino],
             CorreosCopia = [.. g.Canal.Copia],
             TextoVersionId = g.TextoVersionId,
-            MembreteId = membrete,
+            MembreteId = nueva.MembreteId,
             RepresentanteLegalId = g.Representante?.Id,
             PeticionarioSnapshot = DatosCongelados.AJson(peticionario),
             DatosDocumento = DatosCongelados.AJson(datos),
@@ -281,7 +313,10 @@ public sealed class EnvioCartas(
                 CartaId = carta.Id,
                 Orden = r.Orden,
                 Argumentos = [.. r.Letras.Select(l => l.ToString())],
-                Radicado = radicado,
+                Radicado = nueva.Radicado,
+                TipologiaId = carta.TipologiaId,
+                PlantillaVersionId = nueva.PlantillaVersionId,
+                DocumentoArchivoId = nueva.DocumentoId,
                 OrganismoTransitoId = carta.OrganismoTransitoId,
                 CorreosDestino = [.. carta.CorreosDestino],
                 RepresentanteLegalId = carta.RepresentanteLegalId,
@@ -312,18 +347,20 @@ public sealed class EnvioCartas(
         (x.Carta.Canal, x.Carta.CorreosDestino, x.Carta.CorreosCopia) = (canal.Canal, [.. canal.Destino], [.. canal.Copia]);
         var datos = DatosCongelados.Leer<DatosDocumentoCarta>(x.Carta.DatosDocumento!);
         x.Carta.DatosDocumento = DatosCongelados.AJson(datos with { Destinatario = datos.Destinatario with { Correo = canal.Destino is [var primero, ..] ? primero : null } });
-        x.Carta.DocumentoArchivoId = null;
+        // El PDF de un escrito a mano no se rehace: su plantilla y sus datos pudieron cambiar.
+        if (x.Carta.TipologiaId is null)
+            x.Carta.DocumentoArchivoId = null;
         foreach (var (dp, _) in x.Renglones)
-            (dp.CorreosDestino, dp.DocumentoArchivoId) = ([.. canal.Destino], null);
+            (dp.CorreosDestino, dp.DocumentoArchivoId) = ([.. canal.Destino], x.Carta.DocumentoArchivoId);
     }
 
     private async Task<CorreoNuevo> CorreoAsync(CartaDp carta, SolicitudCarta solicitud, Guid documentoId, CancellationToken ct)
     {
-        var armado = await compositor.CorreoCartaAsync(solicitud, ct).ConfigureAwait(false);
+        var (asunto, html, plantilla) = carta.TipologiaId is null ? await DelTextoAsync().ConfigureAwait(false) : await DeLaPlantillaAsync().ConfigureAwait(false);
         var anexos = DatosCongelados.Leer<List<AnexoDto>>(carta.Anexos);
         List<Guid> ids = [documentoId, .. anexos.Select(a => a.ArchivoId)];
         var guardados = await db.Archivos.AsNoTracking().Where(a => a.TenantId == carta.TenantId && ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct).ConfigureAwait(false);
-        var pesa = guardados.Values.Sum(a => a.TamanoBytes) + System.Text.Encoding.UTF8.GetByteCount(armado.Html);
+        var pesa = guardados.Values.Sum(a => a.TamanoBytes) + System.Text.Encoding.UTF8.GetByteCount(html);
         if (pesa > TopeCorreoBytes)
             throw new ReglaException("CORREO_MUY_PESADO", $"La carta y sus anexos pesan {Math.Ceiling(pesa / 1_000_000m)} MB y por correo caben {TopeCorreoBytes / 1_000_000} MB. Carga anexos más livianos.");
 
@@ -337,11 +374,12 @@ public sealed class EnvioCartas(
             ComparendoId = solicitud.Renglones is [var unico] ? unico.ComparendoId : null,
             Tipo = TipoComunicacion.DpOt,
             Plantilla = "comparendos.dp_ot",
+            PlantillaVersionId = plantilla,
             Para = [.. carta.CorreosDestino.Select(d => new Destinatario(d, organismo))],
             Cc = [.. carta.CorreosCopia, .. EmpresasEndpoints.CopiasPara(config.Cc, TipoComunicacion.DpOt)],
             Bcc = EmpresasEndpoints.CopiasPara(config.Bcc, TipoComunicacion.DpOt),
-            Asunto = armado.Asunto,
-            Html = armado.Html,
+            Asunto = asunto,
+            Html = html,
             // Ya están guardados: solo viaja su referencia.
             Adjuntos = [new AdjuntoCorreo($"{carta.Radicado}.pdf", "application/pdf", [], documentoId),
                 .. anexos.Where(a => guardados.ContainsKey(a.ArchivoId)).Select(a => new AdjuntoCorreo($"{a.Nombre}{Path.GetExtension(guardados[a.ArchivoId].NombreOriginal)}", guardados[a.ArchivoId].ContentType, [], a.ArchivoId))],
@@ -349,6 +387,18 @@ public sealed class EnvioCartas(
             RemitenteNombre = config.RemitenteNombre ?? config.EmpresaNombre,
             CreadoPor = carta.EnviadoPor,
         };
+
+        async Task<(string Asunto, string Html, Guid? Plantilla)> DelTextoAsync()
+        {
+            var c = await compositor.CorreoCartaAsync(solicitud, ct).ConfigureAwait(false);
+            return (c.Asunto, c.Html, null);
+        }
+
+        async Task<(string Asunto, string Html, Guid? Plantilla)> DeLaPlantillaAsync()
+        {
+            var c = await escritos.CorreoAsync(carta, ct).ConfigureAwait(false);
+            return (c.Asunto!, c.Html, c.VersionId);
+        }
     }
 
     private Task<List<CartaCreadaDto>> CreadasAsync(Guid tenantId, Guid solicitud, CancellationToken ct) =>
