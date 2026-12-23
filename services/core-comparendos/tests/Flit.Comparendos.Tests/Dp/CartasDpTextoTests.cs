@@ -299,6 +299,17 @@ public sealed class CartasDpTextoTests
         }
     }
 
+    [Fact(DisplayName = "El signo de pesos no se separa de su valor, caiga donde caiga el cambio de línea")]
+    public void Pdf_ElValorNoSeParte()
+    {
+        foreach (var n in Enumerable.Range(1, 40))
+        {
+            var s = Solicitud(Todos) with { Destinatario = new DestinatarioCarta($"Tránsito {new string('i', n)}", null, null, null) };
+            var hojas = Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), null));
+            hojas.SelectMany(h => h.Split('\n')).Should().NotContain(l => l.TrimEnd().EndsWith('$'), $"con {n} letras");
+        }
+    }
+
     [Fact(DisplayName = "Un membrete que deja poco espacio, un nombre largo o un cierre largo no impiden generar la carta")]
     public void Pdf_PocoEspacio()
     {
