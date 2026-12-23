@@ -302,7 +302,7 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         await PonerAsync(EstadoComunicacion.Fallido);
         (await DescartarAsync(cliente, id)).EnsureSuccessStatusCode();
 
-        var r = await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+        var r = await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodigoAsync(r)).Should().Be("CARTA_DESCARTADA");
         (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).Estado.Should().Be(EstadoComunicacion.Fallido);

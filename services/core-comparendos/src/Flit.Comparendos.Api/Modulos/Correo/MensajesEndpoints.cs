@@ -131,6 +131,8 @@ public static class MensajesEndpoints
             avisoApertura = "Dato informativo: no constituye prueba de notificación.",
             c.CreadoEn,
             c.EnviadoEn,
+            puedeReintentar = c.Estado == EstadoComunicacion.Fallido && !usuario.EsSuperAdmin && usuario.Tiene(Permisos.AvisosEnviar)
+                && await SinPermisoAsync(db, usuario, c.TenantId, c.Tipo, c.CartaId, c.CartaInsistenciaId, ct).ConfigureAwait(false) is null,
             plantilla,
             c.PlantillaClave,
             adjuntos,
@@ -185,7 +187,9 @@ public static class MensajesEndpoints
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             // El candado de la carta va antes de leer el correo: así se ve lo que otra persona acaba de hacer con ella.
-            var de = await db.Comunicaciones.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant).Select(x => new { x.CartaId, x.CartaInsistenciaId }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var de = await db.Comunicaciones.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant).Select(x => new { x.Tipo, x.CartaId, x.CartaInsistenciaId }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (de is not null && await SinPermisoAsync(db, usuario, tenant, de.Tipo, de.CartaId, de.CartaInsistenciaId, ct).ConfigureAwait(false) is { } sinPermiso)
+                throw sinPermiso;
             if (de?.CartaInsistenciaId is { } insistencia)
             {
                 if (await insistencias.ImpedimentoAsync(tenant, insistencia, id, ct).ConfigureAwait(false) is { } impedimento)
@@ -205,6 +209,21 @@ public static class MensajesEndpoints
         }).ConfigureAwait(false);
         var estado = await despachador.DespacharAsync(id, ct).ConfigureAwait(false);
         return Results.Ok(new { estado = estado.ToString() });
+    }
+
+    /// <summary>Reenviar una carta o una insistencia es enviarla: pide los mismos permisos que desde su ficha. Nulo = los tiene, o es otro correo.</summary>
+    private static async Task<ReglaException?> SinPermisoAsync(ComparendosDb db, UsuarioActual usuario, Guid? tenant, TipoComunicacion tipo, Guid? cartaId, Guid? insistenciaId, CancellationToken ct)
+    {
+        if (!RemitenteDp.EsDelDp(tipo))
+            return null;
+        if (!usuario.Tiene(Permisos.DpEnviar))
+            return ReglaException.Prohibido("SIN_PERMISO_DP", "Para volver a enviar un derecho de petición necesitas el permiso de enviarlos.");
+        if (usuario.Tiene(Permisos.DpEnviarMasivo))
+            return null;
+        var comparendos = insistenciaId is not null
+            ? await db.CartaDpInsistencias.Where(i => i.Id == insistenciaId && i.TenantId == tenant).Select(i => i.Total).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+            : await db.CartasDp.Where(c => c.Id == cartaId && c.TenantId == tenant).Select(c => c.Total).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return comparendos > 1 ? ReglaException.Prohibido("SIN_PERMISO_MASIVO", "Para volver a enviar varios comparendos necesitas el permiso de envío masivo.") : null;
     }
 
     /// <summary>

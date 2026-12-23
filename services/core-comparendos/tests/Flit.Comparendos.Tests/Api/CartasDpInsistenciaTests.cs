@@ -598,7 +598,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
 
         // En el Centro de Mensajes, el del primer intento ya no sale; el segundo buzón del último, sí.
         Api.Fallan.Clear();
-        var mensajes = Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar]));
+        var mensajes = Mensajes(empresa);
         (await CodigoAsync(await mensajes.PostAsync($"{Raiz}/mensajes/{viejo}/reintentar", null, Ct))).Should().Be("CORREO_REEMPLAZADO");
         var suelto = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id && m.Id != viejo && m.Estado != EstadoComunicacion.Enviado).Select(m => m.Id).SingleAsync(Ct));
         (await mensajes.PostAsync($"{Raiz}/mensajes/{suelto}/reintentar", null, Ct)).EnsureSuccessStatusCode();
@@ -618,7 +618,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await CodigoAsync(await DescartarAsync(cliente, id, i.Id))).Should().Be("CORREO_EN_COLA");
         await PonerAsync(EstadoComunicacion.Fallido);
 
-        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
 
         (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, FechaLimiteRespuestaOt = NuevoLimite, MotivoFallo = (string?)null });
         (await LeerAsync(id)).Dps.Should().OnlyContain(d => d.FechaLimiteRespuestaOt == NuevoLimite);
@@ -652,7 +652,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
             await InsistidaAsync(cliente, id);
         }
 
-        var r = await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+        var r = await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
 
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodigoAsync(r)).Should().Be(codigo);
@@ -748,7 +748,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         Api.AlArmar.TryRemove(i.Radicado, out _);
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.EnvioFallido);
 
-        (await CodigoAsync(await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct))).Should().Be("CORREO_REEMPLAZADO");
+        (await CodigoAsync(await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct))).Should().Be("CORREO_REEMPLAZADO");
 
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}");
     }
@@ -781,7 +781,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await LeerAsync(id)).Dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt == Vence);
         (await Api.EnDbAsync(db => db.AuditoriasConfiguracion.SingleAsync(a => a.Entidad == "carta_dp_insistencia" && a.EntidadId == i.Id.ToString(), Ct))).Accion.Should().Be("DESCARTAR");
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id).Select(m => m.Id).SingleAsync(Ct));
-        (await CodigoAsync(await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct))).Should().Be("INSISTENCIA_DESCARTADA");
+        (await CodigoAsync(await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct))).Should().Be("INSISTENCIA_DESCARTADA");
 
         await InsistidaAsync(cliente, id);
         (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, Numero = (short)2 });
@@ -970,7 +970,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await RebotarAsync(empresa, id, i.Id)).Should().BeTrue();
         var copia = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id && m.Estado != EstadoComunicacion.Enviado).Select(m => m.Id).SingleAsync(Ct));
 
-        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{copia}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{copia}/reintentar", null, Ct)).EnsureSuccessStatusCode();
 
         Api.Enviados.Should().Contain(c => c.Asunto == $"Insistencia {i.Radicado}" && c.DestinatarioEmail == Copia);
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.EnvioFallido, "al organismo no le llegó");
@@ -1065,6 +1065,35 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var i = await InsistenciaAsync(id);
         (i.Estado, i.Total).Should().Be((EstadoCartaDp.EnvioFallido, 2));
         (await CodigoAsync(await ReintentarAsync(sinMasivo, id, i.Id))).Should().Be("SIN_PERMISO_MASIVO");
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    public async Task ReenviarlaDesdeElCentroDeMensajes_PideLosMismosPermisosQueEnviarla(bool insistencia, int comparendos)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var id = insistencia ? (await FallidaInsistenciaAsync($"REENVIOI{comparendos}", comparendos)).Id : (await FallidaAsync($"REENVIOC{comparendos}", comparendos)).Id;
+        var empresa = (await LeerAsync(id)).Carta.TenantId;
+        var tipo = insistencia ? TipoComunicacion.InsistenciaDpOt : TipoComunicacion.DpOt;
+        var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.TenantId == empresa && m.Tipo == tipo && m.Estado == EstadoComunicacion.Fallido).Select(m => m.Id).SingleAsync(Ct));
+
+        async Task<(string? Codigo, bool Boton)> ReenviarAsync(params string[] permisos)
+        {
+            var cliente = Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MensajesVer, Permisos.AvisosEnviar, .. permisos]));
+            var boton = (await cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/mensajes/{correo}", Ct)).GetProperty("puedeReintentar").GetBoolean();
+            var r = await cliente.PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+            r.StatusCode.Should().Be(boton ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+            return (boton ? null : await CodigoAsync(r), boton);
+        }
+
+        (await ReenviarAsync()).Should().Be(("SIN_PERMISO_DP", false));
+        (await ReenviarAsync(Permisos.DpEnviarMasivo)).Should().Be(("SIN_PERMISO_DP", false));
+        if (comparendos > 1)
+            (await ReenviarAsync(Permisos.DpEnviar)).Should().Be(("SIN_PERMISO_MASIVO", false));
+        (await ReenviarAsync(comparendos > 1 ? [Permisos.DpEnviar, Permisos.DpEnviarMasivo] : [Permisos.DpEnviar])).Should().Be((null, true));
     }
 
     [Fact]
