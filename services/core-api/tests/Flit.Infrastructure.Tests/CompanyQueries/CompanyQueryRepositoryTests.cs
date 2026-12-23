@@ -137,6 +137,34 @@ public sealed class CompanyQueryRepositoryTests
             .Which.Resultado.Should().Be(QueryCoverageResult.Encontrado);
     }
 
+    [Fact] // Bug #15233 — sin columna, «Organismo» muestra el nombre capturado; el id sigue vacío.
+    public async Task SinOrganismoEnLaColumna_MuestraElNombreCapturado()
+    {
+        var db = NewDbName();
+
+        await using (var seed = NewContext(db))
+        {
+            SeedCatalogos(seed);
+            var id = Tramite(seed, "REF-1", placa: "ABC123", creadoEn: Hace(3));
+            var tramite = seed.ProcedureInstances.Local.Single(p => p.Id == id);
+            tramite.TransitOfficeId = null;
+            seed.ProcedureInstanceFieldValues.Add(new ProcedureInstanceFieldValue
+            {
+                Id = Guid.NewGuid(),
+                TenantId = Empresa,
+                ProcedureInstanceId = id,
+                FieldKey = TransitOfficeFieldKeys.Name,
+                ValueText = "Secretaría de Envigado",
+            });
+            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var fila = (await RunAsync(db, Definir())).Filas.Should().ContainSingle().Subject;
+
+        fila.TransitOfficeName.Should().Be("Secretaría de Envigado");
+        fila.TransitOfficeId.Should().BeNull();
+    }
+
     // ── Aislamiento ───────────────────────────────────────────────────────────────────────────
 
     [Fact] // Un fallo aquí no rompe nada visible: enseña trámites de otra empresa. Se comprueba
