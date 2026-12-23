@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import Carta from "@/app/(app)/cartas/[id]/page";
+import { ToastProvider } from "@/components/Toast";
+import { ApiError } from "@/lib/api";
+import type { CorreosOrganismo } from "@/lib/buzon";
+import type { CartaDetalle } from "@/lib/cartasDp";
+import { detalle, renglonCarta } from "@/lib/__tests__/cartas-ejemplo";
+
+// DP 2.0 (S4.3): responder, radicar y descartar desde la ficha. La API está simulada.
+let superAdmin = false;
+let permisos: string[] = [];
+const router = { push: vi.fn() };
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "k1" }), useSearchParams: () => new URLSearchParams(), useRouter: () => router }));
+vi.mock("@/components/ComparendosShell", () => ({
+  useSesion: () => ({ sesion: { usuario: { id: "u1", esSuperAdmin: superAdmin }, permisos: ["comparendos.bandeja.ver", ...permisos], empresa: null }, cargando: false, error: null }),
+}));
+const apiFetch = vi.fn();
+vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: (...a: unknown[]) => apiFetch(...a) }));
+
+const TODOS = ["comparendos.dp.enviar", "comparendos.dp.enviar_masivo", "comparendos.dp.responder", "comparendos.dp.generar"];
+const correos: CorreosOrganismo = {
+  ultimaLecturaBuzon: "2026-12-13T15:20:00Z",
+  buzonConectado: true,
+  correos: [{ id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: "Desfavorable", adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "Texto" }],
+};
+let actual: CartaDetalle;
+let delBuzon: () => Promise<unknown>;
+let alGuardar: (ruta: string) => Promise<unknown>;
+const enviado = (sufijo: string) => apiFetch.mock.calls.filter(([r, o]) => String(r).endsWith(sufijo) && (o as { method?: string })?.method === "POST").map(([, o]) => (o as { body: unknown }).body);
+
+beforeEach(() => {
+  superAdmin = false;
+  permisos = TODOS;
+  delBuzon = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+  alGuardar = () => Promise.resolve(actual);
+  apiFetch.mockImplementation((ruta: string, o?: { method?: string }) => {
+    if (ruta === "/cartas-dp/preparar") return Promise.resolve({ cartas: [], fuera: [] });
+    if (o?.method === "POST") return alGuardar(ruta);
+    return ruta.endsWith("/correos-organismo") ? delBuzon() : Promise.resolve(actual);
+  });
+});
+afterEach(() => {
+  cleanup();
+  apiFetch.mockReset();
+  window.history.replaceState(null, "", "/");
+});
+const abrir = async (d: CartaDetalle) => {
+  actual = d;
+  await act(async () => void render(<ToastProvider><Carta /></ToastProvider>));
+};
+const tocar = async (nombre: string | RegExp, dentro: ReturnType<typeof within> | typeof screen = screen) => act(async () => void fireEvent.click(dentro.getByRole("button", { name: nombre })));
+const dialogo = () => within(screen.getByRole("dialog"));
+const pdf = new File(["%PDF"], "respuesta.pdf", { type: "application/pdf" });
+const adjuntar = (archivo: File) => fireEvent.change(screen.getByRole("dialog").querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [archivo] } });
+
+describe("registrar la respuesta desde la ficha", () => {
+  const llenar = () => {
+    fireEvent.change(dialogo().getByLabelText("Radicado de la respuesta"), { target: { value: " R-77 " } });
+    adjuntar(pdf);
+  };
+
+  it("una respuesta distinta por comparendo: viajan solo los marcados", async () => {
+    await abrir(detalle({}, { comparendos: [renglonCarta(1), renglonCarta(2), renglonCarta(3, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(4)] }));
+    await tocar("Registrar respuesta");
+    // El que ya tiene respuesta de una persona no se puede cambiar.
+    expect(dialogo().getAllByRole("combobox")).toHaveLength(3);
+    llenar();
+    fireEvent.change(dialogo().getByLabelText(`Respuesta para ${renglonCarta(1).numero}`), { target: { value: "Favorable" } });
+    fireEvent.change(dialogo().getByLabelText(`Respuesta para ${renglonCarta(4).numero}`), { target: { value: "SinFondo" } });
+    expect(dialogo().getByText("1 favorable y 1 sin respuesta de fondo. El otro queda como está.")).toBeInTheDocument();
+    await tocar("Registrar respuesta", dialogo());
+    const form = enviado("/cartas-dp/k1/respuestas")[0] as FormData;
+    expect(form.get("radicadoOt")).toBe("R-77");
+    expect(JSON.parse(String(form.get("renglones")))).toEqual([{ comparendoId: "c1", sentido: "Favorable" }, { comparendoId: "c4", sentido: "SinFondo" }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("marca de una vez los que se pegan en la búsqueda, también los de otras páginas", async () => {
+    await abrir(detalle({}, { comparendos: Array.from({ length: 40 }, (_, i) => renglonCarta(i + 1)) }));
+    await tocar("Registrar respuesta");
+    expect(dialogo().getAllByRole("combobox")).toHaveLength(10);
+    fireEvent.change(dialogo().getByLabelText("Buscar comparendos de la carta"), { target: { value: "ABC001 ABC025 ABC040 ZZZ999" } });
+    expect(dialogo().getByText(/No están por responder en esta carta: ZZZ999/)).toBeInTheDocument();
+    await tocar("Desfavorable", dialogo());
+    fireEvent.change(dialogo().getByLabelText("Buscar comparendos de la carta"), { target: { value: "" } });
+    expect(dialogo().getByText("3 desfavorables. Los otros 37 quedan como están.")).toBeInTheDocument();
+  });
+
+  it("sin marcar ninguno no guarda y dice qué falta", async () => {
+    await abrir(detalle());
+    await tocar("Registrar respuesta");
+    llenar();
+    expect(dialogo().queryByText(/Marca qué respondió/)).toBeNull();
+    await tocar("Registrar respuesta", dialogo());
+    expect(dialogo().getByText(/Marca qué respondió/)).toBeInTheDocument();
+    expect(enviado("/respuestas")).toHaveLength(0);
+  });
+
+  it("con la respuesta en el buzón, usa ese PDF y su fecha; con varios comparendos no marca la sugerencia", async () => {
+    delBuzon = () => Promise.resolve(correos);
+    await abrir(detalle({ porConfirmar: true }));
+    await tocar("Registrar la respuesta");
+    expect(dialogo().getByText("respuesta.pdf")).toBeInTheDocument();
+    expect(dialogo().getByLabelText("Fecha de la respuesta")).toHaveValue("2026-12-08");
+    expect(dialogo().getByText("Todavía no has marcado ningún comparendo.")).toBeInTheDocument();
+    fireEvent.change(dialogo().getByLabelText("Radicado de la respuesta"), { target: { value: "R-1" } });
+    await tocar("Favorable", dialogo());
+    await tocar("Registrar respuesta", dialogo());
+    expect(enviado("/respuesta-desde-correo")[0]).toEqual({
+      correoId: "m1", archivoId: "a1", radicadoOt: "R-1", fecha: "2026-12-08", renglones: ["c1", "c2", "c3"].map((comparendoId) => ({ comparendoId, sentido: "Favorable" })),
+    });
+  });
+
+  it("el que está por confirmar no dice que sigue esperando", async () => {
+    await abrir(detalle({}, { comparendos: [renglonCarta(1), renglonCarta(2, { estado: "Respondido", sentido: "FavorablePorConfirmar" })] }));
+    await tocar("Registrar respuesta");
+    expect(dialogo().getByLabelText(`Respuesta para ${renglonCarta(1).numero}`)).toHaveDisplayValue("Sigue esperando");
+    expect(dialogo().getByLabelText(`Respuesta para ${renglonCarta(2).numero}`)).toHaveDisplayValue("Sigue por confirmar");
+  });
+
+  it("con un solo comparendo la sugerencia llega marcada", async () => {
+    delBuzon = () => Promise.resolve(correos);
+    await abrir(detalle({ porConfirmar: true }, { comparendos: [renglonCarta(1)] }));
+    await tocar(/Confirmar y registrar respuesta/);
+    expect(dialogo().getByRole("radio", { name: "Desfavorable" })).toBeChecked();
+  });
+
+  it("el correo que no es de esta carta se quita por la ruta de la carta", async () => {
+    delBuzon = () => Promise.resolve(correos);
+    await abrir(detalle());
+    await tocar("No es de esta carta");
+    await tocar("No es de esta carta", dialogo());
+    expect(apiFetch).toHaveBeenCalledWith("/cartas-dp/k1/correos-organismo/m1/desasociar", { method: "POST" });
+    // La carta se vuelve a pedir: ese correo podía ser la respuesta por registrar.
+    expect(apiFetch.mock.calls.filter(([r]) => r === "/cartas-dp/k1")).toHaveLength(2);
+  });
+
+  it("no se ofrece sin permiso, al SuperAdmin, sin nada pendiente ni antes de enviarla", async () => {
+    const nada = () => expect(screen.queryByRole("button", { name: /Registrar/ })).toBeNull();
+    permisos = [];
+    await abrir(detalle({ porConfirmar: true }));
+    nada();
+    cleanup();
+    permisos = TODOS;
+    superAdmin = true;
+    await abrir(detalle());
+    nada();
+    cleanup();
+    superAdmin = false;
+    await abrir(detalle({}, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Desfavorable" })] }));
+    nada();
+    cleanup();
+    await abrir(detalle({ estado: "Enviando" }, { comparendos: [renglonCarta(1, { estado: "Enviando" })] }));
+    nada();
+  });
+});
+
+describe("radicar a mano", () => {
+  const portal = () => detalle({ estado: "PorRadicar", canal: "Portal", fechaRadicacion: null, fechaLimiteRespuesta: null }, { enlacePortal: "https://ejemplo.test/pqrs", comparendos: [renglonCarta(1, { estado: "PorRadicar" })] });
+
+  it("guarda la fecha, el número y el medio", async () => {
+    await abrir(portal());
+    await tocar("Ya la radiqué");
+    await tocar("Registrar radicación", dialogo());
+    expect(dialogo().getByText(/Escribe el número de radicado/)).toBeInTheDocument();
+    fireEvent.change(dialogo().getByLabelText("Número de radicado del organismo"), { target: { value: " 2026-55 " } });
+    fireEvent.change(dialogo().getByLabelText("Fecha en que la radicaste"), { target: { value: "2026-12-02" } });
+    await tocar("Registrar radicación", dialogo());
+    const form = enviado("/cartas-dp/k1/radicar")[0] as FormData;
+    expect(Object.fromEntries(form)).toEqual({ fecha: "2026-12-02", radicadoOrganismo: "2026-55", medio: "Portal" });
+  });
+
+  it("lo que todavía no está disponible se dice, sin cerrar ni fingir que se guardó", async () => {
+    alGuardar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    await abrir(portal());
+    await tocar("Ya la radiqué");
+    fireEvent.change(dialogo().getByLabelText("Número de radicado del organismo"), { target: { value: "1" } });
+    await tocar("Registrar radicación", dialogo());
+    expect(dialogo().getByText("Esta función todavía no está disponible.")).toBeInTheDocument();
+    expect(dialogo().getByRole("button", { name: "Registrar radicación" })).toBeDisabled();
+  });
+});
+
+describe("descartar", () => {
+  it("pide el motivo y luego ofrece armar otra con los mismos comparendos", async () => {
+    await abrir(detalle({ estado: "EnvioFallido" }, { motivoFallo: "El texto se retiró. Descarta esta carta y ármala de nuevo" }));
+    await tocar("Descartar");
+    expect(dialogo().getByRole("button", { name: "Descartar carta" })).toBeDisabled();
+    fireEvent.change(dialogo().getByLabelText("Motivo"), { target: { value: " cambió el texto " } });
+    actual = { ...detalle({ estado: "Descartada", total: 3 }), comparendos: [] };
+    await tocar("Descartar carta", dialogo());
+    expect(enviado("/cartas-dp/k1/descartar")).toEqual([{ motivo: "cambió el texto" }]);
+    await tocar("Armar otra con esos 3 comparendos");
+    expect(enviado("/cartas-dp/preparar")[0]).toMatchObject({ comparendoIds: ["c1", "c2", "c3"] });
+  });
+
+  it("no se ofrece en una carta que ya llegó ni sin permiso", async () => {
+    await abrir(detalle());
+    expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
+    cleanup();
+    permisos = ["comparendos.dp.responder"];
+    await abrir(detalle({ estado: "EnvioFallido" }));
+    expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
+  });
+});

@@ -33,7 +33,10 @@ beforeEach(() => {
   superAdmin = false;
   permisos = ["comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
   reintentar = () => Promise.resolve(detalle());
-  apiFetch.mockImplementation((ruta: string) => (ruta.endsWith("/reintentar") ? reintentar() : respuesta()));
+  apiFetch.mockImplementation((ruta: string) => {
+    if (ruta.endsWith("/correos-organismo")) return Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    return ruta.endsWith("/reintentar") ? reintentar() : respuesta();
+  });
 });
 afterEach(() => {
   cleanup();
@@ -165,6 +168,21 @@ describe("ficha de la carta", () => {
     expect(screen.getByRole("link", { name: "Ver todas las cartas" })).toHaveAttribute("href", "/cartas");
   });
 
+  it("dice cuántos comparendos no traen valor, y no muestra $ 0 si no lo trae ninguno", async () => {
+    await abrir(detalle({ valorTotal: 1000000, sinValor: 1 }));
+    expect(screen.getByText(/1\.000\.000 · 1 sin valor$/)).toBeInTheDocument();
+    cleanup();
+    await abrir(detalle({ estado: "EnvioFallido", valorTotal: 0, sinValor: 3 }));
+    expect(screen.getByText("Sin valor en la fuente")).toBeInTheDocument();
+    expect(screen.queryByText(/\$\s*0$/)).toBeNull();
+  });
+
+  it("audiencia, notificación y acto no alegan argumentos: ni la línea ni la columna", async () => {
+    await abrir(detalle({}, { tipologia: "Solicitud de audiencia", argumentos: [], comparendos: [renglonCarta(1, { argumentos: [] })] }));
+    expect(screen.getByText("Solicitud de audiencia")).toBeInTheDocument();
+    expect(screen.queryByText(/Alega/)).toBeNull();
+  });
+
   it("muestra las insistencias con su plazo y los correos con su estado", async () => {
     await abrir(detalle({ insistencias: 1 }, { insistencias: [insistencia(1)], correos: [{ id: "m1", asunto: "Derecho de petición", destinatarios: ["peticiones@ejemplo.test"], estado: "Enviado", enviadoEn: "2026-12-01T15:00:00Z", error: null }] }));
     expect(within(screen.getByRole("region", { name: "Insistencias" })).getByText(/Plazo hasta el 05/)).toBeInTheDocument();
@@ -209,8 +227,8 @@ describe("reintentar una carta que no salió", () => {
     expect(within(dialogo).getByRole("button", { name: "Volver a enviar" })).toBeDisabled();
   });
 
-  it("si el motivo manda a descartarla, no ofrece reintentar", async () => {
-    await abrir(detalle({ estado: "EnvioFallido" }, { motivoFallo: "El texto se retiró. Descarta esta carta y ármala de nuevo" }));
+  it("si volver a enviarla fallaría igual, no ofrece reintentar", async () => {
+    await abrir(detalle({ estado: "EnvioFallido" }, { motivoFallo: "El texto se retiró", reintentable: false }));
     expect(screen.getByText("La carta no salió")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Volver a enviar" })).toBeNull();
   });
