@@ -133,6 +133,7 @@ public sealed partial class EnvioAutomaticoDp(
         var admitidos = await (from o in db.OrganismosTransito.AsNoTracking()
                                join d in db.OrganismosTransitoDp.AsNoTracking() on o.Id equals d.OrganismoTransitoId
                                where d.AdmiteDpPorCorreo && o.CorreosRadicacion.Count > 0
+                                   && !db.OrganismosCanalDp.Any(k => k.OrganismoTransitoId == o.Id && k.Canal != CanalRadicacionDp.Correo)
                                select o.Id).ToListAsync(ct).ConfigureAwait(false);
         var pendientes = db.Comparendos.AsNoTracking().Where(c => c.TenantId == tenant && c.Activo && !c.Pagado && !c.TieneDp);
         var candidatos = await pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value))
@@ -212,11 +213,15 @@ public sealed partial class EnvioAutomaticoDp(
         var ids = porOrganismo.Where(x => x.Id != null).Select(x => x.Id!.Value).ToList();
         var nombres = await db.OrganismosTransito.AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var conMarca = await db.OrganismosTransitoDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.AdmiteDpPorCorreo).Select(x => x.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
+        var aMano = await db.OrganismosCanalDp.AsNoTracking().Where(x => ids.Contains(x.OrganismoTransitoId) && x.Canal != CanalRadicacionDp.Correo).ToDictionaryAsync(x => x.OrganismoTransitoId, x => x.Canal, ct).ConfigureAwait(false);
         return [.. porOrganismo.OrderByDescending(x => x.N).Select(x =>
         {
             if (x.Id is not { } id)
                 return new OrganismoBloqueado("Sin organismo identificado", x.N, "identifica el organismo de tránsito de esos comparendos");
             var nombre = nombres.GetValueOrDefault(id, "Organismo sin nombre");
+            // DP 2.0: aunque esté marcado y tenga correo, este organismo no recibe peticiones por ahí.
+            if (aMano.TryGetValue(id, out var canal))
+                return new OrganismoBloqueado(nombre, x.N, canal == CanalRadicacionDp.Portal ? "arma la carta desde la bandeja y radícala en el portal del organismo" : "arma la carta desde la bandeja y radícala ante el organismo");
             return conMarca.Contains(id)
                 ? new OrganismoBloqueado(nombre, x.N, $"carga el correo de radicación del organismo «{nombre}»")
                 : new OrganismoBloqueado(nombre, x.N, $"marca el organismo «{nombre}» como que admite derechos de petición por correo");

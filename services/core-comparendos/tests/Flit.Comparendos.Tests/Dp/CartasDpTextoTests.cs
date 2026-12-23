@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ using Flit.Comparendos.Api.Semillas;
 using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Domain.Plantillas;
+using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
 using Xunit;
 
@@ -107,12 +109,121 @@ public sealed class CartasDpTextoTests
             .Should().StartWith("TITULAR DE PRUEBA S.A.S., sociedad identificada con NIT 900123456-8, en ejercicio").And.Contain("presenta respetuosamente");
     }
 
+    [Fact(DisplayName = "Si a un comparendo le falta el valor, no se dice ningún total: la suma de los demás no lo es")]
+    public void ValorQueFalta_NoSeSumaElResto()
+    {
+        var d = RedactorDp.Carta(Texto, Solicitud([.. Todos, Renglon(5, "A", "C02", "2023-03-14", valor: null)]), null);
+
+        Plano(d).Should().NotContain("valor total").And.Contain("figuran 5 comparendos");
+        d.Datos.Should().Contain(("Valor total", string.Empty));
+        d.Anexo!.Total.Should().BeNull();
+        d.Anexo.Notas[0].Should().EndWith("5 comparendos.");
+        d.Anexo.Filas.Select(f => f[5]).Should().Equal("$ 604.100", "$ 604.100", "$ 604.100", "$ 604.100", "");
+        Plano(d).Should().Contain("en el anexo con su número, placa, fecha e infracción.", "no promete un dato que a uno le falta");
+        Plano(RedactorDp.Carta(Texto, Solicitud([Renglon(1, "A", "C02", "2023-03-14", valor: null) with { Placa = null, Codigo = null }]), null)).Should().Contain("identificado en el anexo con su número y fecha.");
+    }
+
+    [Fact(DisplayName = "No cita un registro de cámaras más nuevo que la carta, y sin comparendos no hay carta")]
+    public void Camaras_NoCitaUnCorteFuturo()
+    {
+        Plano(RedactorDp.Carta(Texto, Solicitud(Todos), new DateOnly(2027, 1, 3))).Should().NotContain("con corte al").And.NotContain("enero de 2027");
+        FluentActions.Invoking(() => RedactorDp.Carta(Texto, Solicitud(), null)).Should().Throw<ReglaException>().Which.Codigo.Should().Be("SIN_COMPARENDOS");
+    }
+
     [Fact(DisplayName = "Un salto de línea en un dato no parte un hecho en dos, y lo que parezca una variable sale tal cual")]
     public void DatosRaros_NoCambianLaEstructura()
     {
         var d = RedactorDp.Carta(Texto, Solicitud(Uno) with { Peticionario = Peticionario with { Nombre = "TITULAR\nDE {{carta.valor}}" } }, null);
 
         d.Secciones[0].Partes.OfType<PuntosLegal>().Single().Puntos.Should().HaveCount(5).And.Subject.First().Should().StartWith("TITULAR DE {{carta.valor}} figura");
+    }
+
+    private static SolicitudInsistencia Insistencia(RenglonCarta[] pendientes, int habiles = 2, params int[] sinFondo) => new(
+        Solicitud(pendientes) with { Anexos = ["Constancia de su presentación"] }, "IDP-270120-1", 1, new DateOnly(2027, 1, 20), "Correo electrónico", new DateOnly(2026, 12, 23), "OT-998877", new DateOnly(2027, 1, 18), habiles,
+        [.. pendientes.Where(r => sinFondo.Contains(r.Orden)).Select(r => r.ComparendoId)], pendientes.Length);
+
+    [Theory(DisplayName = "La insistencia dice palabra por palabra lo de la referencia; solo cambia la lista de anexos")]
+    [InlineData("insistencia-uno")]
+    [InlineData("insistencia-todos")]
+    public void Insistencia_DiceLoDeLaReferencia(string caso)
+    {
+        static List<string> SinAnexos(IEnumerable<string> lineas) => [.. lineas.Where(x => !x.Contains("Copia del derecho de petición", StringComparison.Ordinal) && !x.Contains("Constancia de su presentación", StringComparison.Ordinal) && !x.Contains("Relación de", StringComparison.Ordinal))];
+        var uno = caso == "insistencia-uno";
+        var d = RedactorDp.Insistencia(Texto, Insistencia(uno ? Uno : Todos));
+
+        SinAnexos(Aplanar(d)).Should().Equal(SinAnexos(Referencia(caso)));
+        d.Secciones[^1].Partes.OfType<PuntosLegal>().Single().Puntos.Should().Equal(
+            uno ? "Relación del comparendo pendiente de respuesta de fondo." : "Relación de los 4 comparendos pendientes de respuesta de fondo.",
+            "Copia del derecho de petición DP-2026-000001 con su relación de comparendos.", "Constancia de su presentación.");
+    }
+
+    [Fact(DisplayName = "Si el organismo ya resolvió una parte, la insistencia lo reconoce y se limita a los pendientes")]
+    public void Insistencia_Parcial()
+    {
+        var i = Insistencia([Renglon(3, "FG", "C35", "2026-10-09"), Renglon(7, "FG", "C35", "2026-10-09"), Renglon(12, "FG", "C35", "2026-10-09")], sinFondo: 7) with { TotalCarta = 12 };
+        var d = RedactorDp.Insistencia(Texto, i);
+        const string ellos = "los 3 comparendos relacionados en el anexo de este escrito";
+
+        d.Referencia.Should().Contain("sobre 12 comparendos a nombre de").And.EndWith($"Se insiste respecto de {ellos}.");
+        d.Apertura.Should().EndWith($"no ha sido resuelta respecto de {ellos}.");
+        Plano(d).Should().Contain($"haya recibido respuesta de fondo respecto de {ellos}.").And.Contain($"el derecho de petición DP-2026-000001, cuyo texto y anexo se adjuntan de nuevo, respecto de {ellos}.")
+            .And.Contain($"Entregar las copias de los documentos solicitados en esa petición para {ellos}.").And.NotContain("operó la aceptación").And.Contain("De persistir la falta de respuesta de fondo,");
+        d.Anexo!.Filas.Select(f => (f[0], f[^1])).Should().Equal(("3", "Sin respuesta"), ("7", "Sin resolver de fondo"), ("12", "Sin respuesta"));
+        d.Pie.Should().Be("Insistencia IDP-270120-1 del derecho de petición DP-2026-000001");
+
+        var uno = Plano(RedactorDp.Insistencia(Texto, Insistencia(Uno) with { TotalCarta = 12 }));
+        uno.Should().Contain("sobre 12 comparendos").And.Contain("no ha sido resuelta respecto del comparendo relacionado en el anexo de este escrito.")
+            .And.Contain("ni los motivos de la demora respecto del comparendo relacionado en el anexo de este escrito.").And.NotContain("operó la aceptación").And.NotContain("de el ");
+    }
+
+    [Fact(DisplayName = "Sobre una carta sin anexo no se dice que lo llevaba ni que pedía documentos")]
+    public void Insistencia_CartaSinAnexo()
+    {
+        var d = RedactorDp.Insistencia(Texto, Insistencia(Uno) with { CartaConAnexo = false });
+
+        Plano(d).Should().Contain("cuyo texto se adjunta de nuevo.").And.Contain("1. Relación del comparendo pendiente").And.Contain("2. Copia del derecho de petición DP-2026-000001.")
+            .And.NotContain("documentos solicitados").And.NotContain("Entregar").And.NotContain("con su relación");
+        d.Anexo!.Notas.Should().ContainSingle();
+        d.Secciones[2].Partes.OfType<PuntosLegal>().Single().Puntos.Should().HaveCount(2);
+    }
+
+    [Fact(DisplayName = "Si el organismo contestó sin resolver, la insistencia no dice que guardó silencio")]
+    public void Insistencia_SinFondo()
+    {
+        var parte = Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: 2)));
+        parte.Should().Contain("Lo que esa autoridad comunicó respecto del comparendo 2 del anexo no resuelve de fondo lo pedido.")
+            .And.NotContain("Tampoco se ha informado").And.NotContain("operó la aceptación").And.Contain("Entregar las copias de los documentos solicitados en esa petición.");
+        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: [1, 2, 3, 4]))).Should().Contain("respecto de los comparendos del anexo no resuelve").And.Contain("De persistir la falta de respuesta de fondo,");
+        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos))).Should().Contain("De persistir la falta de respuesta,", "sin ninguna respuesta queda como la referencia");
+    }
+
+    [Theory(DisplayName = "Los días hábiles vencidos concuerdan, y con cero no se cuentan")]
+    [InlineData(0, "A la fecha la sociedad no ha recibido respuesta de fondo.")]
+    [InlineData(1, "A la fecha ha transcurrido 1 día hábil desde ese vencimiento sin que la sociedad haya recibido respuesta de fondo.")]
+    [InlineData(12, "A la fecha han transcurrido 12 días hábiles desde ese vencimiento sin que")]
+    public void Insistencia_DiasVencidos(int habiles, string dice) => Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, habiles))).Should().Contain(dice);
+
+    [Fact(DisplayName = "Sin radicado del organismo ni canal, la insistencia no deja frases a medias")]
+    public void Insistencia_DatosQueFaltan()
+    {
+        var d = RedactorDp.Insistencia(Texto, Insistencia(Uno) with { RadicadoOrganismo = null, CanalOriginal = "" });
+
+        Plano(d).Should().Contain("presentó ante esa autoridad el derecho de petición DP-2026-000001.").And.NotContain(" ,").And.NotContain("{{").And.Contain("Derecho de petición DP-2026-000001, presentado el");
+        string.Concat(Hojas(DocumentoLegalPdf.Generar(d, MembretePdf.Flit))).Should().Contain("IDP-270120-1").And.NotContain("RADICADO DEL ORGANISMO");
+    }
+
+    [Fact(DisplayName = "El correo nombra el comparendo si es uno, los cuenta si son varios y escapa lo que venga de fuera")]
+    public void Correo_AsuntoYCuerpo()
+    {
+        var uno = RedactorDp.CorreoCarta(Texto, Solicitud(Uno) with { Peticionario = Peticionario with { Nombre = "A & <b>B</b>" } });
+        uno.Asunto.Should().Be("Derecho de petición DP-2026-000001 — comparendo 11001000000045678901 de A & <b>B</b>");
+        uno.Cuerpo.Should().Contain("A &amp; &lt;b&gt;B&lt;/b&gt;").And.NotContain("<b>").And.EndWith("<p>Atentamente,<br>Persona de Prueba<br>Representante legal — A &amp; &lt;b&gt;B&lt;/b&gt;</p>");
+
+        RedactorDp.CorreoCarta(Texto, Solicitud(Todos)).Cuerpo.Should().Contain("respecto de los 4 comparendos relacionados en su anexo.").And.Contain("respuestas@empresa.test, citando el radicado DP-2026-000001.");
+        var insistencia = RedactorDp.CorreoInsistencia(Texto, Insistencia(Uno));
+        insistencia.Asunto.Should().Be("Insistencia IDP-270120-1 — derecho de petición DP-2026-000001 de TITULAR DE PRUEBA S.A.S.");
+        WebUtility.HtmlDecode(insistencia.Cuerpo).Should().Contain("venció el 18 de enero de 2027 sin respuesta de fondo respecto del comparendo 11001000000045678901.").And.Contain("citando el radicado IDP-270120-1.");
+        WebUtility.HtmlDecode(RedactorDp.CorreoInsistencia(Texto, Insistencia(Todos) with { TotalCarta = 12 }).Cuerpo).Should().Contain("respecto de los 4 comparendos relacionados en el anexo de la insistencia.", "el anexo de la petición tiene los 12");
     }
 
     [Fact(DisplayName = "Si al texto aprobado le falta un bloque o un argumento usado, no sale la carta")]
@@ -175,6 +286,43 @@ public sealed class CartasDpTextoTests
         sinMarca.Should().NotContain("PREVIA").And.Contain("Persona de Prueba").And.Contain("TITULAR DE PRUEBA S.A.S.");
     }
 
+    [Fact(DisplayName = "Los radicados salen enteros en el recuadro, con el largo que tienen de verdad")]
+    public void Pdf_LosRadicadosNoSeParten()
+    {
+        const string carta = "DP-261223101530-123", insistencia = "IDP-270120101530-456";
+        var s = Solicitud(Todos) with { Radicado = carta };
+        foreach (var membrete in new[] { MembretePdf.Flit, null })
+        {
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), membrete))[0].Split('\n').Should().Contain(l => l.StartsWith(carta, StringComparison.Ordinal));
+            var hoja = Hojas(DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos) with { Original = s, Radicado = insistencia }), membrete))[0];
+            Regex.Matches(hoja[..hoja.IndexOf("Señores", StringComparison.Ordinal)], @"I?DP-\d{12}-\d{3}").Select(m => m.Value).Should().BeEquivalentTo([insistencia, carta]);
+        }
+    }
+
+    [Fact(DisplayName = "Un membrete que deja poco espacio, un nombre largo o un cierre largo no impiden generar la carta")]
+    public void Pdf_PocoEspacio()
+    {
+        var s = Solicitud(Uno) with { Peticionario = Peticionario with { Nombre = new string('N', 95) + " " + new string('M', 95), Direccion = string.Join(' ', Enumerable.Repeat("Calle 100", 12)) } };
+        foreach (var enCarta in new[] { true, false })
+        {
+            var membrete = MembretePdf.DeFondo(MembreteEmpresaTests.Imagen(850, 1100)) with { FondoEnCarta = enCarta, MargenSuperiorCm = 9f, MargenInferiorCm = 9f };
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), membrete)).Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+        }
+
+        var largo = new Dictionary<string, string>(Texto.Bloques) { ["carta.notificaciones"] = string.Join(' ', Enumerable.Repeat("Recibiré la respuesta en este correo.", 200)) };
+        Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto with { Bloques = largo }, s, null), MembretePdf.Flit))
+            .Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+    }
+
+    [Fact(DisplayName = "La firma nunca queda sola: la acompaña la sección de notificaciones, caiga donde caiga")]
+    public void Pdf_LaFirmaVaConSuSeccion()
+    {
+        var bloques = new Dictionary<string, string>(Texto.Bloques) { ["carta.notificaciones"] = string.Join(' ', Enumerable.Repeat("Recibiré la respuesta en este correo.", 24)) };
+        foreach (var anexos in Enumerable.Range(1, 26))
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto with { Bloques = bloques }, Solicitud(Uno) with { Anexos = [.. Enumerable.Repeat("Soporte", anexos)] }, null), MembretePdf.Flit))
+                .Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("NOTIFICACIONES", $"con {anexos} anexos");
+    }
+
     // Uso manual: COMPARENDOS_PDF_OUT=/ruta/dir dotnet test --filter CartasDpTextoTests.Muestra
     [Fact(Explicit = true)]
     public void Muestra_EscribeLosPdfDeEjemplo()
@@ -183,7 +331,8 @@ public sealed class CartasDpTextoTests
         Assert.SkipWhen(string.IsNullOrEmpty(dir), "Solo se ejecuta con COMPARENDOS_PDF_OUT");
         foreach (var (nombre, membrete) in new[] { ("flit", MembretePdf.Flit), ("sin-membrete", null) })
         {
-            File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
+            File.WriteAllBytes(Path.Combine(dir!, $"insistencia-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos, 2, 3) with { Original = Solicitud(Todos) with { Radicado = "DP-261223101530-123" }, Radicado = "IDP-270120101530-456" }), membrete));
+            File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { Radicado = "DP-261223101530-123", VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
         }
     }
 

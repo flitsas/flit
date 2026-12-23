@@ -1,6 +1,8 @@
 // Contratos de la API de Comparendos (services/core-comparendos). JSON en camelCase; los enumerados llegan como texto
 // con su nombre (p. ej. estadoLegal "EnTiempo").
 
+import type { CartaDelComparendo } from "@/lib/cartasDp";
+
 export interface Pagina<T> {
   items: T[];
   total: number;
@@ -277,6 +279,8 @@ export interface DetalleComparendo {
     confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean; sigueApareciendo?: boolean } | null;
     /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
     valorAlRadicar?: number | null;
+    /** DP 2.0: la carta en la que va, sola o con otros comparendos. null = nació sin carta. */
+    carta?: CartaDelComparendo | null;
   } | null;
   pago: { tipo: string; valorPagado: number; fechaPago: string; comprobanteArchivoId: string | null; origen: string; registradoEn: string; registradoPorNombre: string | null } | null;
   fuentes: { canal: string; municipioCodigo: string | null; presente: boolean; primeraVezEn: string; ultimaVezVistaEn: string; ausenteDesde: string | null }[];

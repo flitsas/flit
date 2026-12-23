@@ -79,7 +79,9 @@ public static class Modulos
         // DP 2.0 (épicas #15228 a #15232). Los contratos entre piezas; lo PROVISIONAL se reemplaza al integrar cada una.
         services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
         services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
-        services.AddScoped<TextosDp.ICompositorCarta, TextosDp.CompositorCarta>(); // el correo y la insistencia, provisionales hasta S2.3
+        services.AddScoped<TextosDp.CompositorCarta>();
+        services.AddScoped<TextosDp.ICompositorCarta>(sp => sp.GetRequiredService<TextosDp.CompositorCarta>());
+        services.AddScoped<TextosDp.EditorTextosDp>();
         services.AddSingleton<Marca.CacheMembretes>();
         services.AddScoped<Marca.MarcaEmpresa>();
         services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());
@@ -91,6 +93,7 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
         services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();
         services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.RadicacionCartas>();
         services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
@@ -241,6 +244,7 @@ public static class Modulos
         DerechosPeticion.DpEndpoints.Map(api);
         DerechosPeticion.LotesDpEndpoints.Map(api);
         DerechosPeticion.Cartas.CartasDpEndpoints.Map(api);
+        DerechosPeticion.Cartas.CanalesDpEndpoints.Map(api);
         TextosDp.TextosDpEndpoints.Map(api);
         Marca.MembreteEndpoints.Map(api);
         Pagos.PagosEndpoints.Map(api);

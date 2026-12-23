@@ -43,7 +43,10 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
     {
         var version = await PublicadaAsync(conjunto, tipo, tipologiaId, ct).ConfigureAwait(false)
             ?? throw new ReglaException("SIN_PLANTILLA", $"No hay una plantilla publicada de «{tipo}» para el conjunto de la empresa.");
-        return Armar(version, tipo, valores, conjunto, Recursos, marca);
+        // Lo que va al organismo a nombre del propietario no sale sin su nombre.
+        if (tipo is TipoPlantilla.DpDocumento or TipoPlantilla.CorreoDpOt or TipoPlantilla.FormatoCambioContraventor && string.IsNullOrWhiteSpace(valores?.GetValueOrDefault("peticionario.nombre")))
+            throw new ReglaException("SIN_NOMBRE_PROPIETARIO", $"No sabemos el nombre del propietario con documento {valores?.GetValueOrDefault("peticionario.numero_documento")}: agrégalo en los NITs vigilados.");
+        return Armar(version, tipo, valores!, conjunto, Recursos, marca);
     }
 
     /// <summary>

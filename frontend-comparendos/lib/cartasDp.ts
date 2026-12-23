@@ -197,6 +197,28 @@ export interface Insistencia {
   comparendoIds: string[];
 }
 
+/** De qué carta es un comparendo, para su detalle. Reintentar, responder a varios e insistir se hacen en la ficha de la carta. */
+export interface CartaDelComparendo {
+  id: string;
+  estado: string;
+  canal: string;
+  /** Comparendos de la carta, contando este. */
+  total: number;
+  reintentable: boolean;
+  /** El de este comparendo, con lo que haya movido una insistencia. null = no espera respuesta. */
+  limiteVigente: string | null;
+  /** Los que se alegaron por este comparendo. */
+  argumentos: ArgumentoUsado[];
+  /** Las que lo incluyeron, sin contar las descartadas. */
+  insistencias: number;
+}
+
+/** Un argumento que la carta alega, con el nombre que tenía en el texto con que salió. */
+export interface ArgumentoUsado {
+  letra: string;
+  nombre: string;
+}
+
 export interface CartaDetalle {
   carta: CartaFila;
   enlacePortal: string | null;
@@ -215,7 +237,7 @@ export interface CartaDetalle {
   /** Falló y volver a enviarla puede servir. false en una carta fallida = hay que descartarla y armar otra. */
   reintentable: boolean;
   /** Los que usa al menos un comparendo, con el nombre que tenían en el texto con que salió. */
-  argumentos: { letra: string; nombre: string }[];
+  argumentos: ArgumentoUsado[];
   anexos: Anexo[];
   comparendos: RenglonCarta[];
   insistencias: Insistencia[];

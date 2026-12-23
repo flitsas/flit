@@ -176,6 +176,21 @@ public sealed record CartaDetalleDto(
     IReadOnlyList<InsistenciaDto> Insistencias,
     IReadOnlyList<CorreoEnviadoDto> Correos);
 
+/// <summary>De qué carta es un comparendo, para su detalle: lo que se hace con ella (reintentar, responder, insistir) se hace en su ficha.</summary>
+/// <param name="Total">Comparendos de la carta, contando este.</param>
+/// <param name="LimiteVigente">El de este comparendo, con lo que haya movido una insistencia. Vacío = no espera respuesta.</param>
+/// <param name="Argumentos">Los que se alegaron por este comparendo.</param>
+/// <param name="Insistencias">Las que lo incluyeron, sin contar las descartadas.</param>
+public sealed record CartaDelComparendoDto(
+    Guid Id,
+    string Estado,
+    string Canal,
+    int Total,
+    bool Reintentable,
+    DateOnly? LimiteVigente,
+    IReadOnlyList<ArgumentoUsadoDto> Argumentos,
+    int Insistencias);
+
 // ── Radicar en portal, responder e insistir ──────────────────────────────
 
 /// <summary>Una respuesta del organismo para uno o varios comparendos de la carta. Viaja en el campo <c>renglones</c> del formulario.</summary>

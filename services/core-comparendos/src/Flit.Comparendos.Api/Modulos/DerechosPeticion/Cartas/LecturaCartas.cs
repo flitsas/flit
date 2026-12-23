@@ -67,15 +67,13 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var texto = carta.TextoVersionId is { } tv
             ? await db.TextosDpVersion.AsNoTracking().Where(v => v.Id == tv && (v.TenantId == null || v.TenantId == carta.TenantId)).Select(v => new { v.TenantId, v.NumeroVersion, v.Contenido }).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var letras = renglones.SelectMany(x => x.D.Argumentos).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        // Mientras se arma todavía no tiene versión: saldrá con la vigente.
-        var contenido = letras.Count == 0 ? null : texto is not null ? ContenidoTextoJson.Leer(texto.Contenido) : (await textos.VigenteAsync(carta.TenantId, ct).ConfigureAwait(false))?.Contenido;
         var tipologia = carta.TipologiaId is { } tid ? await db.Tipologias.AsNoTracking().Where(x => x.Id == tid).Select(x => x.Nombre).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var canal = (await canales.DeAsync([carta.OrganismoTransitoId], ct).ConfigureAwait(false)).GetValueOrDefault(carta.OrganismoTransitoId);
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
             carta.MotivoFallo, EstadosCarta.Reintentable(carta),
-            [.. letras.Select(l => new ArgumentoUsadoDto(l, contenido?.Argumentos.FirstOrDefault(a => a.Letra.ToString() == l)?.Corto ?? l))],
+            await ArgumentosAsync(carta.TenantId, letras, texto?.Contenido, ct).ConfigureAwait(false),
             JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
             [.. renglones.Select(x => new RenglonCartaDto(
                 x.D.Id, x.D.ComparendoId, x.D.Orden, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion, x.D.ValorAlRadicar, x.D.Argumentos, x.D.Estado.ToString(), x.D.RespuestaSentido?.ToString(),
@@ -85,6 +83,33 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
+
+    /// <summary>De qué carta es el derecho de petición de un comparendo. Vacío = nació sin carta.</summary>
+    public async Task<CartaDelComparendoDto?> DelComparendoAsync(DerechoPeticion dp, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        if (dp.CartaId is not { } id || await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.TenantId == dp.TenantId, ct).ConfigureAwait(false) is not { } carta)
+            return null;
+        var contenido = carta.TextoVersionId is { } tv && dp.Argumentos.Count > 0
+            ? await db.TextosDpVersion.AsNoTracking().Where(v => v.Id == tv && (v.TenantId == null || v.TenantId == dp.TenantId)).Select(v => v.Contenido).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
+        var insistencias = await db.CartaDpInsistencias.AsNoTracking()
+            .CountAsync(i => i.CartaId == id && i.TenantId == dp.TenantId && i.Estado != EstadoCartaDp.Descartada && db.CartaDpInsistenciaItems.Any(x => x.InsistenciaId == i.Id && x.DerechoPeticionId == dp.Id), ct).ConfigureAwait(false);
+        return new CartaDelComparendoDto(
+            carta.Id, carta.Estado.ToString(), carta.Canal.ToString(), carta.Total, EstadosCarta.Reintentable(carta), EsperaRespuesta(dp) ? dp.FechaLimiteRespuestaOt : null,
+            await ArgumentosAsync(dp.TenantId, [.. dp.Argumentos.Order(StringComparer.Ordinal)], contenido, ct).ConfigureAwait(false), insistencias);
+    }
+
+    /// <param name="contenido">El del texto con que salió la carta. Vacío mientras se arma: saldrá con el vigente.</param>
+    private async Task<IReadOnlyList<ArgumentoUsadoDto>> ArgumentosAsync(Guid tenant, List<string> letras, string? contenido, CancellationToken ct)
+    {
+        if (letras.Count == 0)
+            return [];
+        var texto = contenido is not null ? ContenidoTextoJson.Leer(contenido) : (await textos.VigenteAsync(tenant, ct).ConfigureAwait(false))?.Contenido;
+        return [.. letras.Select(l => new ArgumentoUsadoDto(l, texto?.Argumentos.FirstOrDefault(a => a.Letra.ToString() == l)?.Corto ?? l))];
+    }
+
+    /// <summary>La misma regla de <see cref="Pendientes"/>, para uno ya leído.</summary>
+    private static bool EsperaRespuesta(DerechoPeticion d) => d.Estado == EstadoDp.Enviado && d.RespuestaSentido is (null or SentidoRespuestaOt.SinFondo);
 
     /// <summary>Espera respuesta de fondo: enviado y sin sentido, o contestado sin resolver (<see cref="SentidoRespuestaOt.SinFondo"/>).</summary>
     private IQueryable<DerechoPeticion> Pendientes() =>
