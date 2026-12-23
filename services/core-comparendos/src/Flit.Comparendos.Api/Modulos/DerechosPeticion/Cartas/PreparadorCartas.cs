@@ -59,7 +59,17 @@ public sealed class PreparadorCartas(
             [.. g.Items.Select((x, i) => new RenglonCarta(
                 x.Comparendo.Id, i + 1, x.Comparendo.Numero, x.Comparendo.Placa, x.Comparendo.FechaImposicion, x.Comparendo.CodigoInfraccion, x.Comparendo.ValorTotal,
                 x.Comparendo.FechaNotificacion is not null, AcuerdoPago(x.Comparendo.EstadoCarteraCodigo), [.. x.Argumentos.Select(a => a.Letra)]))],
-            g.Config.TipoFlota, g.Carta.Anexos, VistaPrevia: true);
+            await FlotaAsync(tenantId, g, ct).ConfigureAwait(false), g.Carta.Anexos, VistaPrevia: true);
+    }
+
+    /// <summary>La del propietario. La de la empresa solo vale para su propio NIT: sin dato, la carta no dice de quién era la tenencia.</summary>
+    private async Task<TipoFlota?> FlotaAsync(Guid tenantId, Grupo g, CancellationToken ct)
+    {
+        var propietario = g.Carta.PropietarioDocumento;
+        var suya = await db.IdentificacionesMonitoreadas.AsNoTracking()
+            .Where(n => n.TenantId == tenantId && n.Activo && n.TipoDocumento == TipoDocumento.NIT && n.NumeroBase == propietario)
+            .Select(n => n.TipoFlota).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return suya ?? (PropietarioCarta.Documento(TipoDocumento.NIT, g.Config.EmpresaNit, null) == propietario ? g.Config.TipoFlota : null);
     }
 
     /// <summary>Códigos de cartera del SIMIT con acuerdo de pago: 2, 14 y 19 (el 12 es cobro coactivo).</summary>

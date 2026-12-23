@@ -73,10 +73,11 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
                 plazo_respuesta_ot_dias_habiles, adjuntos_requeridos, alias_v2, activo, creado_en)
             VALUES (@tipologia, 'DCI', 'Caducidad', '', 'DCI', '{}', false, 15, '{}', '{}', true, now());
             """, ct);
-        var enviado = await SembrarAsync(conexion, "1", "Enviado", "NIT", "9001234561", null, Organismo, ct);
-        var respondido = await SembrarAsync(conexion, "2", "Respondido", null, "9001234561", "900123456", Organismo, ct);
+        var enviado = await SembrarAsync(conexion, "1", "Enviado", "NIT", "9001234568", null, Organismo, ct);
+        var respondido = await SembrarAsync(conexion, "2", "Respondido", null, "9001234568", "900123456", Organismo, ct);
         var fallido = await SembrarAsync(conexion, "3", "EnvioFallido", "CC", "1020304050", "900123456", Organismo, ct);
         var sinDocumento = await SembrarAsync(conexion, "4", "Enviando", null, null, "900.123.456", Organismo, ct);
+        var personaNatural = await SembrarAsync(conexion, "6", "Enviado", "NIT", "1020304051", null, Organismo, ct);
         var sinOrganismo = await SembrarAsync(conexion, "5", "Enviado", "NIT", "900123456", null, Guid.NewGuid(), ct);
 
         await migrador.MigrateAsync(Objetivo, cancellationToken: ct);
@@ -88,11 +89,12 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
                 k.enviada_en IS NOT NULL
             FROM comparendos.derecho_peticion d JOIN comparendos.carta_dp k ON k.id = d.carta_id AND k.tenant_id = d.tenant_id
             """, ct);
-        cartas.Should().HaveCount(4, "el DP con un organismo que no está en el catálogo se queda sin carta y no tumba la migración");
-        cartas[enviado].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
-        cartas[respondido].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
-        cartas[fallido].Should().Equal(["EnvioFallido", "1020304050", "1", "True", "1", "150000.00", "2", "1", "True"], "una cédula de diez dígitos no lleva dígito de verificación");
-        cartas[sinDocumento].Should().Equal("Enviando", "900123456", "1", "True", "1", "150000.00", "2", "1", "True");
+        cartas.Should().HaveCount(5, "el DP con un organismo que no está en el catálogo se queda sin carta y no tumba la migración");
+        cartas[enviado].Should().Equal(["Enviada", "900123456", "1", "True", "1", "150000.00", "3", "1", "True"], "el correo de un intento anterior también es de su carta");
+        cartas[respondido].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "3", "1", "True");
+        cartas[fallido].Should().Equal(["EnvioFallido", "1020304050", "1", "True", "1", "150000.00", "3", "1", "False"], "una cédula de diez dígitos no lleva dígito de verificación, y lo que no llegó no tiene fecha de envío");
+        cartas[personaNatural][1].Should().Be("1020304051", "el décimo dígito no es el de verificación: es la cédula de una persona");
+        cartas[sinDocumento].Should().Equal("Enviando", "900123456", "1", "True", "1", "150000.00", "3", "1", "False");
         cartas.Should().NotContainKey(sinOrganismo);
 
         // Una segunda carta con el mismo radicado no entra; un segundo renglón con el radicado de su carta, sí.
@@ -107,7 +109,7 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         (await ajena.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
 
         await migrador.MigrateAsync(Anterior, cancellationToken: ct);
-        (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(5, "devolver la migración no pierde DP");
+        (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(6, "devolver la migración no pierde DP");
     }
 
     private static async Task<string> SembrarAsync(NpgsqlConnection conexion, string sufijo, string estado, string? tipo, string? documento, string? nit, Guid organismo, CancellationToken ct)
@@ -123,6 +125,10 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
                 cantidad_reintentos, desviado, aperturas, creado_en, enviado_en)
             VALUES (@m1, @tenant, 'DpOt', 'Email', '{}', '', gen_random_uuid(), 'comparendos.dp_ot', 'Enviado', 0, false, 0, now(), now()),
                 (@m2, @tenant, 'DpOt', 'Email', '{}', '', gen_random_uuid(), 'comparendos.dp_ot', 'Fallido', 0, false, 0, now(), NULL);
+            INSERT INTO comparendos.comunicacion_saliente (id, tenant_id, comparendo_id, tipo, canal, destinatarios, asunto, cuerpo_html_archivo_id, plantilla_clave, estado,
+                cantidad_reintentos, desviado, aperturas, creado_en)
+            VALUES (gen_random_uuid(), @tenant, @comparendo, 'DpOt', 'Email', '{}', '', gen_random_uuid(), 'comparendos.dp_ot', 'Fallido', 0, false, 0, now()),
+                (gen_random_uuid(), @tenant, @comparendo, 'Aviso1', 'Email', '{}', '', gen_random_uuid(), 'comparendos.otra', 'Enviado', 0, false, 0, now());
             INSERT INTO comparendos.derecho_peticion (id, tenant_id, comparendo_id, tipologia_id, plantilla_version_id, radicado, organismo_transito_id, correos_destino,
                 peticionario_snapshot, estado_legal_al_radicar, documento_archivo_id, firmado_digitalmente, comunicacion_ids, comunicacion_id, estado, enviado_por, creado_en, valor_al_radicar)
             VALUES (@dp, @tenant, @comparendo, @tipologia, gen_random_uuid(), 'DCI-261201080000-00' || @sufijo, @ot, '{ot@example.com}',

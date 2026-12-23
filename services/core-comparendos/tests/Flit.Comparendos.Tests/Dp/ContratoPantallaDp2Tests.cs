@@ -47,7 +47,7 @@ public sealed partial class ContratoPantallaDp2Tests
     private static readonly HashSet<Type> NoViajan =
     [
         typeof(CanalOrganismo), typeof(FiltrosCartas), typeof(TextoVigente), typeof(PeticionarioCarta), typeof(DestinatarioCarta), typeof(RenglonCarta), typeof(SolicitudCarta), typeof(SolicitudInsistencia),
-        typeof(DocumentoCarta), typeof(CorreoCarta), typeof(MarcaCorreo), typeof(MarcaVigente),
+        typeof(DocumentoCarta), typeof(CorreoCarta), typeof(MarcaCorreo), typeof(MarcaVigente), typeof(MarcaCongelada), typeof(RespuestaCarta),
     ];
 
     [GeneratedRegex(@"export interface (\w+) \{\n(.*?)\n\}", RegexOptions.Singleline)]

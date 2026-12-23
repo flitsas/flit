@@ -116,6 +116,7 @@ export const ESTADO_CARTA: Record<string, Etiqueta> = {
   PorRadicar: { texto: "Por radicar", tono: "warning" },
   Enviada: { texto: "Enviada", tono: "success" },
   EnvioFallido: { texto: "Envío fallido", tono: "danger" },
+  Descartada: { texto: "Descartada", tono: "neutral" },
 };
 
 /** DP 2.0: por dónde recibe peticiones el organismo. */
@@ -140,6 +141,7 @@ export const USO_CORREO_ORGANISMO: Record<string, string> = {
 
 export const ESTADO_DP: Record<string, Etiqueta> = {
   Enviando: { texto: "Enviando", tono: "info" },
+  PorRadicar: { texto: "Por radicar", tono: "warning" },
   Enviado: { texto: "Enviado", tono: "info" },
   EnvioFallido: { texto: "Envío fallido", tono: "danger" },
   Respondido: { texto: "Respondido", tono: "success" },

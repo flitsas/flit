@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -12,10 +12,30 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // derecho_peticion queda tomada hasta el final. Si otro la tiene (un envío generando su PDF), se falla pronto y se reintenta, en vez
+            // de dejar a todos en fila detrás de esta espera.
+            migrationBuilder.Sql("SET LOCAL lock_timeout = '20s';");
+
             migrationBuilder.DropIndex(
                 name: "ix_derecho_peticion_radicado",
                 schema: "comparendos",
                 table: "derecho_peticion");
+
+            migrationBuilder.AddColumn<string>(
+                name: "ciudad_notificacion",
+                schema: "comparendos",
+                table: "representante_legal",
+                type: "character varying(100)",
+                maxLength: 100,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "tipo_flota",
+                schema: "comparendos",
+                table: "identificacion_monitoreada",
+                type: "character varying(40)",
+                maxLength: 40,
+                nullable: true);
 
             migrationBuilder.AlterColumn<Guid>(
                 name: "tipologia_id",
@@ -74,12 +94,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 type: "uuid",
                 nullable: true);
 
-            migrationBuilder.AddColumn<string>(
-                name: "ciudad_notificacion",
+            migrationBuilder.AddColumn<Guid>(
+                name: "carta_insistencia_id",
                 schema: "comparendos",
-                table: "representante_legal",
-                type: "character varying(100)",
-                maxLength: 100,
+                table: "correo_entrante",
+                type: "uuid",
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
@@ -184,6 +203,34 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "organismo_camara",
+                schema: "comparendos",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    organismo_transito_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    departamento = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    municipio = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                    solicitante = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    origen = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    creado_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    creado_por = table.Column<Guid>(type: "uuid", nullable: true),
+                    actualizado_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    actualizado_por = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_organismo_camara", x => x.id);
+                    table.ForeignKey(
+                        name: "fk_organismo_camara_organismo_transito_organismo_transito_id",
+                        column: x => x.organismo_transito_id,
+                        principalSchema: "comparendos",
+                        principalTable: "organismo_transito",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "organismo_canal_dp",
                 schema: "comparendos",
                 columns: table => new
@@ -276,6 +323,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     membrete_id = table.Column<Guid>(type: "uuid", nullable: true),
                     representante_legal_id = table.Column<Guid>(type: "uuid", nullable: true),
                     peticionario_snapshot = table.Column<string>(type: "jsonb", nullable: false),
+                    datos_documento = table.Column<string>(type: "jsonb", nullable: true),
                     documento_archivo_id = table.Column<Guid>(type: "uuid", nullable: true),
                     anexos = table.Column<string>(type: "jsonb", nullable: false),
                     enviado_por = table.Column<Guid>(type: "uuid", nullable: true),
@@ -349,6 +397,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     membrete_id = table.Column<Guid>(type: "uuid", nullable: true),
                     representante_legal_id = table.Column<Guid>(type: "uuid", nullable: true),
                     peticionario_snapshot = table.Column<string>(type: "jsonb", nullable: false),
+                    datos_documento = table.Column<string>(type: "jsonb", nullable: true),
                     documento_archivo_id = table.Column<Guid>(type: "uuid", nullable: true),
                     anexos = table.Column<string>(type: "jsonb", nullable: false),
                     enviado_por = table.Column<Guid>(type: "uuid", nullable: true),
@@ -420,6 +469,13 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "ix_derecho_peticion_por_vencer",
+                schema: "comparendos",
+                table: "derecho_peticion",
+                columns: new[] { "tenant_id", "fecha_limite_respuesta_ot" },
+                filter: "estado = 'Enviado' AND (respuesta_sentido IS NULL OR respuesta_sentido = 'SinFondo')");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_derecho_peticion_radicado",
                 schema: "comparendos",
                 table: "derecho_peticion",
@@ -431,7 +487,8 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 name: "ix_derecho_peticion_tenant_id_carta_id_orden",
                 schema: "comparendos",
                 table: "derecho_peticion",
-                columns: new[] { "tenant_id", "carta_id", "orden" });
+                columns: new[] { "tenant_id", "carta_id", "orden" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "ix_correo_entrante_carta_id",
@@ -439,6 +496,13 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 table: "correo_entrante",
                 column: "carta_id",
                 filter: "carta_id IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_correo_entrante_carta_insistencia_id",
+                schema: "comparendos",
+                table: "correo_entrante",
+                column: "carta_insistencia_id",
+                filter: "carta_insistencia_id IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "ix_comunicacion_saliente_carta_id",
@@ -515,13 +579,6 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 columns: new[] { "tenant_id", "estado", "creado_en" });
 
             migrationBuilder.CreateIndex(
-                name: "ix_carta_dp_tenant_id_fecha_limite_respuesta_ot",
-                schema: "comparendos",
-                table: "carta_dp",
-                columns: new[] { "tenant_id", "fecha_limite_respuesta_ot" },
-                filter: "estado = 'Enviada'");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_carta_dp_tenant_id_fecha_radicacion",
                 schema: "comparendos",
                 table: "carta_dp",
@@ -593,13 +650,6 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 filter: "clave_solicitud IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "ix_carta_dp_insistencia_tenant_id_fecha_limite_respuesta_ot",
-                schema: "comparendos",
-                table: "carta_dp_insistencia",
-                columns: new[] { "tenant_id", "fecha_limite_respuesta_ot" },
-                filter: "estado = 'Enviada'");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_carta_dp_insistencia_texto_version_id",
                 schema: "comparendos",
                 table: "carta_dp_insistencia",
@@ -611,7 +661,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 table: "carta_dp_insistencia",
                 column: "carta_id",
                 unique: true,
-                filter: "estado <> 'Enviada'");
+                filter: "estado IN ('EnPreparacion', 'Enviando', 'PorRadicar', 'EnvioFallido')");
 
             migrationBuilder.CreateIndex(
                 name: "ix_carta_dp_insistencia_item_derecho_peticion_id",
@@ -648,6 +698,14 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 column: "tenant_id",
                 unique: true,
                 filter: "estado = 'Publicado'");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_organismo_camara_organismo_transito_id_departamento_municip",
+                schema: "comparendos",
+                table: "organismo_camara",
+                columns: new[] { "organismo_transito_id", "departamento", "municipio", "solicitante" },
+                unique: true)
+                .Annotation("Npgsql:NullsDistinct", false);
 
             migrationBuilder.CreateIndex(
                 name: "ix_texto_dp_version_basada_en_id",
@@ -712,6 +770,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 onDelete: ReferentialAction.Restrict);
 
             migrationBuilder.AddForeignKey(
+                name: "fk_correo_entrante_carta_dp_insistencia_carta_insistencia_id",
+                schema: "comparendos",
+                table: "correo_entrante",
+                column: "carta_insistencia_id",
+                principalSchema: "comparendos",
+                principalTable: "carta_dp_insistencia",
+                principalColumn: "id",
+                onDelete: ReferentialAction.Restrict);
+
+            migrationBuilder.AddForeignKey(
                 name: "fk_derecho_peticion_cartas_dp_tenant_id_carta_id",
                 schema: "comparendos",
                 table: "derecho_peticion",
@@ -723,7 +791,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
             // Una carta por cada DP que ya existe, para que todo lo enviado se vea igual en la bandeja de cartas. La carta lleva el
             // id de su DP: así el enlace no depende de ninguna búsqueda. Un DP con un organismo que ya no está en el catálogo se
-            // queda sin carta (no debe impedir que el servicio arranque).
+            // queda sin carta (no debe impedir que el servicio arranque). El décimo dígito de un NIT se quita solo si es el de verificación.
             migrationBuilder.Sql("""
                 INSERT INTO comparendos.carta_dp (id, tenant_id, radicado, propietario_documento, propietario_nombre, organismo_transito_id,
                     tipologia_id, canal, estado, total, valor_total, correos_destino, correos_copia, representante_legal_id,
@@ -731,13 +799,17 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     fecha_limite_respuesta_ot, radicado_organismo, parte_solicitud, intentos, creado_en, creado_por)
                 SELECT d.id, d.tenant_id, d.radicado,
                     CASE WHEN length(p.doc) = 10 AND (c.tipo_documento_infractor = 'NIT'
-                            OR (c.tipo_documento_infractor IS NULL AND left(p.doc, 9) = p.nit)) THEN left(p.doc, 9)
+                            OR (c.tipo_documento_infractor IS NULL AND left(p.doc, 9) = p.nit))
+                            AND right(p.doc, 1)::int = (SELECT CASE WHEN s.r > 1 THEN 11 - s.r ELSE s.r END
+                                FROM (SELECT sum(substr(p.doc, g, 1)::int * (ARRAY[41,37,29,23,19,17,13,7,3])[g]) % 11 AS r FROM generate_series(1, 9) g) s)
+                            THEN left(p.doc, 9)
                          ELSE left(COALESCE(NULLIF(p.doc, ''), p.nit), 20) END,
                     c.nombre_infractor, d.organismo_transito_id, t.id, 'Correo',
                     CASE d.estado WHEN 'Respondido' THEN 'Enviada' WHEN 'Enviado' THEN 'Enviada' ELSE d.estado END,
                     1, d.valor_al_radicar, d.correos_destino, '{}', d.representante_legal_id, d.peticionario_snapshot, d.documento_archivo_id,
                     '[]', d.envio_automatico, NULLIF(d.enviado_por, '00000000-0000-0000-0000-000000000000'),
-                    (SELECT min(k.enviado_en) FROM comparendos.comunicacion_saliente k WHERE k.id = ANY (d.comunicacion_ids)),
+                    CASE WHEN d.estado IN ('Enviado', 'Respondido')
+                         THEN (SELECT min(k.enviado_en) FROM comparendos.comunicacion_saliente k WHERE k.id = ANY (d.comunicacion_ids)) END,
                     d.fecha_radicacion, d.fecha_limite_respuesta_ot, d.radicado_organismo, 1, 0, d.creado_en, d.creado_por
                 FROM comparendos.derecho_peticion d
                 JOIN comparendos.comparendo c ON c.id = d.comparendo_id
@@ -754,6 +826,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 FROM (SELECT d.carta_id, unnest(d.comunicacion_ids || d.comunicacion_id) AS comunicacion_id
                       FROM comparendos.derecho_peticion d WHERE d.carta_id IS NOT NULL) x
                 WHERE k.id = x.comunicacion_id;
+
+                -- Los correos de intentos anteriores: el reintento reemplaza la lista del DP, pero siguen siendo de la misma carta.
+                UPDATE comparendos.comunicacion_saliente k SET carta_id = d.carta_id
+                FROM comparendos.derecho_peticion d
+                WHERE k.carta_id IS NULL AND k.tipo = 'DpOt' AND k.comparendo_id = d.comparendo_id AND k.tenant_id = d.tenant_id AND d.carta_id IS NOT NULL;
 
                 UPDATE comparendos.correo_entrante e SET carta_id = d.carta_id
                 FROM comparendos.derecho_peticion d WHERE d.id = e.derecho_peticion_id AND d.carta_id IS NOT NULL;
@@ -779,6 +856,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 table: "correo_entrante");
 
             migrationBuilder.DropForeignKey(
+                name: "fk_correo_entrante_carta_dp_insistencia_carta_insistencia_id",
+                schema: "comparendos",
+                table: "correo_entrante");
+
+            migrationBuilder.DropForeignKey(
                 name: "fk_derecho_peticion_cartas_dp_tenant_id_carta_id",
                 schema: "comparendos",
                 table: "derecho_peticion");
@@ -793,6 +875,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "carta_dp_insistencia_item",
+                schema: "comparendos");
+
+            migrationBuilder.DropTable(
+                name: "organismo_camara",
                 schema: "comparendos");
 
             migrationBuilder.DropTable(
@@ -816,6 +902,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 schema: "comparendos");
 
             migrationBuilder.DropIndex(
+                name: "ix_derecho_peticion_por_vencer",
+                schema: "comparendos",
+                table: "derecho_peticion");
+
+            migrationBuilder.DropIndex(
                 name: "ix_derecho_peticion_radicado",
                 schema: "comparendos",
                 table: "derecho_peticion");
@@ -827,6 +918,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
             migrationBuilder.DropIndex(
                 name: "ix_correo_entrante_carta_id",
+                schema: "comparendos",
+                table: "correo_entrante");
+
+            migrationBuilder.DropIndex(
+                name: "ix_correo_entrante_carta_insistencia_id",
                 schema: "comparendos",
                 table: "correo_entrante");
 
@@ -846,6 +942,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 table: "representante_legal");
 
             migrationBuilder.DropColumn(
+                name: "tipo_flota",
+                schema: "comparendos",
+                table: "identificacion_monitoreada");
+
+            migrationBuilder.DropColumn(
                 name: "argumentos",
                 schema: "comparendos",
                 table: "derecho_peticion");
@@ -862,6 +963,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
             migrationBuilder.DropColumn(
                 name: "carta_id",
+                schema: "comparendos",
+                table: "correo_entrante");
+
+            migrationBuilder.DropColumn(
+                name: "carta_insistencia_id",
                 schema: "comparendos",
                 table: "correo_entrante");
 

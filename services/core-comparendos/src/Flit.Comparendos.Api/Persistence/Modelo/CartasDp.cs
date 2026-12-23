@@ -40,6 +40,12 @@ public abstract class EnvioCartaDp : Auditada
     /// <summary>JSON con el peticionario y su firmante tal como salieron.</summary>
     public string PeticionarioSnapshot { get; set; } = "{}";
 
+    /// <summary>
+    /// JSON con lo demás que afirma el documento y puede cambiar después: destinatario, tipo de flota y, por comparendo, si constaba la
+    /// notificación y el acuerdo de pago. El reintento y la insistencia hablan de la misma carta. Vacío en las anteriores a DP 2.0.
+    /// </summary>
+    public string? DatosDocumento { get; set; }
+
     /// <summary>Vacío mientras está en preparación.</summary>
     public Guid? DocumentoArchivoId { get; set; }
 
@@ -232,6 +238,29 @@ public sealed class CamaraAutorizada
     public DateOnly? Vence { get; set; }
     public DateOnly? Prorroga { get; set; }
     public string? VelocidadMaxima { get; set; }
+}
+
+/// <summary>
+/// DP 2.0: qué ubicaciones del registro de cámaras son de un organismo nuestro. Tabla aparte porque el registro se reemplaza entero en cada
+/// carga, y porque un solicitante (una gobernación) puede ser varios organismos. Un organismo puede tener varias filas; sin ninguna no hay
+/// veredicto: no se afirma «sin registro».
+/// </summary>
+public sealed class OrganismoCamara : Auditada
+{
+    public Guid Id { get; set; }
+    public Guid OrganismoTransitoId { get; set; }
+
+    /// <summary>Tal como viene en el registro.</summary>
+    public string Departamento { get; set; } = string.Empty;
+
+    /// <summary>Vacío = todo el departamento.</summary>
+    public string? Municipio { get; set; }
+
+    /// <summary>Vacío = cualquier solicitante de ese lugar.</summary>
+    public string? Solicitante { get; set; }
+
+    /// <summary>SEMILLA o MANUAL: la semilla nunca pisa lo que cambió una persona.</summary>
+    public string Origen { get; set; } = "MANUAL";
 }
 
 /// <summary>DP 2.0: cada intento de traer el registro de cámaras. Los argumentos I y J dependen de que haya una carga aceptada y reciente.</summary>

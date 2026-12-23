@@ -10,8 +10,9 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 
 /// <param name="Empresa">Vacío solo para el SuperAdmin: todas.</param>
 /// <param name="Buscar">Radicado de la carta, número de comparendo o placa.</param>
-/// <param name="Vencidas">Pasó el plazo y queda al menos un comparendo sin respuesta.</param>
-public sealed record FiltrosCartas(Guid? Empresa, string? Buscar, IReadOnlyList<string>? Estado, Guid? Organismo, string? Propietario, DateOnly? Desde, DateOnly? Hasta, bool? Vencidas);
+/// <param name="Vencidas">Pasó el plazo y queda al menos un comparendo sin respuesta de fondo.</param>
+/// <param name="PorConfirmar">Llegó un correo con la respuesta y nadie la ha registrado.</param>
+public sealed record FiltrosCartas(Guid? Empresa, string? Buscar, IReadOnlyList<string>? Estado, Guid? Organismo, string? Propietario, DateOnly? Desde, DateOnly? Hasta, bool? Vencidas, bool? PorConfirmar = null);
 
 /// <summary>DP 2.0: la lista de cartas, su ficha y las cuentas de Inicio. Solo lee.</summary>
 public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj reloj)
@@ -36,9 +37,10 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         var porEstado = await q.GroupBy(c => c.Estado).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
         var vencidas = await Vencidas(q).CountAsync(ct).ConfigureAwait(false);
         var porInsistir = await PorInsistir(q).CountAsync(ct).ConfigureAwait(false);
+        var porConfirmar = await PorConfirmar(q).CountAsync(ct).ConfigureAwait(false);
         return new ResumenCartasDto(
             porEstado.GetValueOrDefault(EstadoCartaDp.PorRadicar), porEstado.GetValueOrDefault(EstadoCartaDp.EnvioFallido), vencidas, porInsistir,
-            porEstado.GetValueOrDefault(EstadoCartaDp.EnPreparacion) + porEstado.GetValueOrDefault(EstadoCartaDp.Enviando));
+            porEstado.GetValueOrDefault(EstadoCartaDp.EnPreparacion) + porEstado.GetValueOrDefault(EstadoCartaDp.Enviando), porConfirmar);
     }
 
     public async Task<CartaDetalleDto> DetalleAsync(CartaDp carta, CancellationToken ct)
@@ -77,8 +79,9 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
 
-    /// <summary>Espera respuesta: enviado y sin sentido, o contestado sin resolver.</summary>
-    private IQueryable<DerechoPeticion> Pendientes() => db.DerechosPeticion.Where(d => d.Estado == EstadoDp.Enviado && d.RespuestaSentido == null);
+    /// <summary>Espera respuesta de fondo: enviado y sin sentido, o contestado sin resolver (<see cref="SentidoRespuestaOt.SinFondo"/>).</summary>
+    private IQueryable<DerechoPeticion> Pendientes() =>
+        db.DerechosPeticion.Where(d => d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo));
 
     private IQueryable<CartaDp> Vencidas(IQueryable<CartaDp> q)
     {
@@ -87,14 +90,18 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         return q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && d.FechaLimiteRespuestaOt < hoy));
     }
 
-    private IQueryable<CartaDp> PorInsistir(IQueryable<CartaDp> q)
-    {
-        var hoy = reloj.Hoy;
-        return q.Where(c => c.Estado == EstadoCartaDp.Enviada
-            && !db.CartaDpInsistencias.Any(i => i.CartaId == c.Id && i.Estado != EstadoCartaDp.Enviada)
-            && db.DerechosPeticion.Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id
-                && ((d.Estado == EstadoDp.Enviado && d.RespuestaSentido == null && d.FechaLimiteRespuestaOt < hoy) || d.RespuestaSentido == SentidoRespuestaOt.SinFondo)));
-    }
+    /// <summary>
+    /// Vencida y sin otra insistencia en camino. Una respuesta sin fondo no adelanta la insistencia: el escrito afirma que el término
+    /// ya venció, así que se espera al vencimiento.
+    /// </summary>
+    private IQueryable<CartaDp> PorInsistir(IQueryable<CartaDp> q) =>
+        Vencidas(q).Where(c => !db.CartaDpInsistencias.Any(i => i.CartaId == c.Id && i.Estado != EstadoCartaDp.Enviada && i.Estado != EstadoCartaDp.Descartada));
+
+    /// <summary>El buzón le asoció una respuesta de fondo y ningún comparendo quedó registrado con el archivo de ese correo.</summary>
+    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q) =>
+        q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id)
+            && db.CorreosEntrantes.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && m.Estado == EstadoCorreoEntrante.Asociado && m.Clasificacion == ClasificacionCorreo.RespuestaFondo
+                && !db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == m.Id && db.DerechosPeticion.Any(d => d.CartaId == c.Id && d.RespuestaArchivoId == a.ArchivoId))));
 
     private IQueryable<CartaDp> Filtrar(FiltrosCartas f)
     {
@@ -115,6 +122,8 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
             q = q.Where(c => c.FechaRadicacion <= hasta);
         if (f.Vencidas == true)
             q = Vencidas(q);
+        if (f.PorConfirmar == true)
+            q = PorConfirmar(q);
         if (!string.IsNullOrWhiteSpace(f.Buscar))
         {
             var texto = $"%{f.Buscar.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
@@ -142,21 +151,22 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, Reloj rel
         var deEstas = db.CartasDp.AsNoTracking().Where(c => ids.Contains(c.Id));
         var vencidas = (await Vencidas(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         var porInsistir = (await PorInsistir(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var porConfirmar = (await PorConfirmar(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         return [.. cartas.Select(c =>
         {
             var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0);
             return new CartaFilaDto(
                 c.Id, c.TenantId, empresas.GetValueOrDefault(c.TenantId), c.Radicado, c.PropietarioDocumento, c.PropietarioNombre, c.OrganismoTransitoId, organismos.GetValueOrDefault(c.OrganismoTransitoId) ?? string.Empty,
                 c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
-                insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico);
+                insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id));
         })];
     }
 
-    /// <summary>Los destinatarios guardados <c>{to, cc, bcc}</c>: aquí solo «para».</summary>
+    /// <summary>Los destinatarios como los guarda <c>ServicioCorreo</c>: <c>{para: [{email, nombre}], cc, bcc}</c>. Aquí solo «para».</summary>
     private static IReadOnlyList<string> Para(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.Array
-            ? [.. to.EnumerateArray().Select(x => x.GetString() ?? string.Empty)] : [];
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("para", out var para) && para.ValueKind == JsonValueKind.Array
+            ? [.. para.EnumerateArray().Select(x => x.GetProperty("email").GetString() ?? string.Empty)] : [];
     }
 }

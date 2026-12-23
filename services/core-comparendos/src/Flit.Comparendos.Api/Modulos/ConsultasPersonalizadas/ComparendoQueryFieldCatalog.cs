@@ -97,6 +97,7 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
         new("Enviando", "Enviándose"),
         new("Enviado", "Enviado, sin respuesta"),
         new("EnvioFallido", "No se pudo enviar"),
+        new("PorRadicar", "Por radicar en el portal"),
         new("Respondido", "Respondido por el organismo"),
     ];
 

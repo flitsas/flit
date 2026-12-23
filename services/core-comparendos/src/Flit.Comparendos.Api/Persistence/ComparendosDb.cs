@@ -68,6 +68,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<OrganismoCanalDp> OrganismosCanalDp => Set<OrganismoCanalDp>();
     public DbSet<CamaraAutorizada> CamarasAutorizadas => Set<CamaraAutorizada>();
     public DbSet<CamaraCarga> CamaraCargas => Set<CamaraCarga>();
+    public DbSet<OrganismoCamara> OrganismosCamara => Set<OrganismoCamara>();
     public DbSet<RadicadoReservado> RadicadosReservados => Set<RadicadoReservado>();
     public DbSet<LoteDp> LotesDp => Set<LoteDp>();
     public DbSet<LoteDpItem> LoteDpItems => Set<LoteDpItem>();
@@ -142,7 +143,9 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => x.DerechoPeticionId);
             e.HasIndex(x => x.ComparendoId);
             e.HasIndex(x => x.CartaId).HasFilter("carta_id IS NOT NULL");
+            e.HasIndex(x => x.CartaInsistenciaId).HasFilter("carta_insistencia_id IS NOT NULL");
             e.HasOne<CartaDp>().WithMany().HasForeignKey(x => x.CartaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CartaDpInsistencia>().WithMany().HasForeignKey(x => x.CartaInsistenciaId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<DerechoPeticion>().WithMany().HasForeignKey(x => x.DerechoPeticionId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -690,7 +693,9 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.Estado });
             e.HasIndex(x => new { x.TenantId, x.FechaRadicacion });
             e.HasIndex(x => new { x.TenantId, x.RespuestaSentido });
-            e.HasIndex(x => new { x.TenantId, x.CartaId, x.Orden });
+            e.HasIndex(x => new { x.TenantId, x.CartaId, x.Orden }).IsUnique();
+            // Lo vencido sin respuesta de fondo: Inicio, la bandeja, las cartas y la insistencia.
+            e.HasIndex(x => new { x.TenantId, x.FechaLimiteRespuestaOt }).HasFilter("estado = 'Enviado' AND (respuesta_sentido IS NULL OR respuesta_sentido = 'SinFondo')").HasDatabaseName("ix_derecho_peticion_por_vencer");
             e.Property(x => x.Orden).HasDefaultValue(1);
             e.Property(x => x.Argumentos).HasDefaultValueSql("'{}'");
             // La llave lleva la empresa: un renglón nunca puede colgar de la carta de otra.
@@ -773,7 +778,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             EnvioCarta(e);
             e.HasIndex(x => new { x.CartaId, x.Numero }).IsUnique();
             // Una sola insistencia a medias por carta: dos personas no la envían a la vez.
-            e.HasIndex(x => x.CartaId).IsUnique().HasFilter("estado <> 'Enviada'").HasDatabaseName("ux_carta_dp_insistencia_abierta");
+            e.HasIndex(x => x.CartaId).IsUnique().HasFilter("estado IN ('EnPreparacion', 'Enviando', 'PorRadicar', 'EnvioFallido')").HasDatabaseName("ux_carta_dp_insistencia_abierta");
             e.HasOne<CartaDp>().WithMany().HasForeignKey(x => new { x.TenantId, x.CartaId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<CartaDpInsistenciaItem>(e =>
@@ -841,6 +846,17 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.EstadoOperacion).HasMaxLength(100);
             e.Property(x => x.VelocidadMaxima).HasMaxLength(20);
         });
+        m.Entity<OrganismoCamara>(e =>
+        {
+            e.ToTable("organismo_camara");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Departamento).HasMaxLength(100);
+            e.Property(x => x.Municipio).HasMaxLength(100);
+            e.Property(x => x.Solicitante).HasMaxLength(300);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasIndex(x => new { x.OrganismoTransitoId, x.Departamento, x.Municipio, x.Solicitante }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
+        });
         m.Entity<CamaraCarga>(e =>
         {
             e.ToTable("camara_carga");
@@ -857,6 +873,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         e.HasKey(x => x.Id);
         e.Property(x => x.Radicado).HasMaxLength(40);
         e.Property(x => x.PeticionarioSnapshot).HasColumnType("jsonb");
+        e.Property(x => x.DatosDocumento).HasColumnType("jsonb");
         e.Property(x => x.Anexos).HasColumnType("jsonb");
         e.Property(x => x.RadicadoOrganismo).HasMaxLength(60);
         e.Property(x => x.MotivoFallo).HasMaxLength(500);
@@ -865,8 +882,6 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         e.HasIndex(x => new { x.TenantId, x.ClaveSolicitud, x.ParteSolicitud }).IsUnique().HasFilter("clave_solicitud IS NOT NULL");
         // La cola del trabajo de fondo que genera el PDF.
         e.HasIndex(x => x.CreadoEn).HasFilter("estado = 'EnPreparacion'");
-        // Lo vencido sin respuesta (insistir).
-        e.HasIndex(x => new { x.TenantId, x.FechaLimiteRespuestaOt }).HasFilter("estado = 'Enviada'");
         e.HasOne<TextoDpVersion>().WithMany().HasForeignKey(x => x.TextoVersionId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<MembreteEmpresa>().WithMany().HasForeignKey(x => x.MembreteId).OnDelete(DeleteBehavior.Restrict);
     }

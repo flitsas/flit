@@ -29,12 +29,18 @@ public static class CartasDpEndpoints
         g.MapPost("/{id:guid}/radicar", (Guid id) => Pendiente("S1.3")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
         g.MapPost("/{id:guid}/respuestas", (Guid id) => Pendiente("S1.4")).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
-        g.MapPost("/{id:guid}/insistencias/preparar", (Guid id) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
-        g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
+        g.MapPost("/{id:guid}/descartar", (Guid id, PedidoDescartarCarta p) => Pendiente("S1.3")).RequirePermiso(Permisos.DpEnviar);
+        g.MapPost("/{id:guid}/insistencias/preparar", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
+        g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/{id:guid}/insistencias", (Guid id, PedidoInsistir p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/reintentar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         g.MapGet("/{id:guid}/insistencias/{insistencia:guid}/documento.pdf", DocumentoInsistencia).RequirePermiso(Permisos.BandejaVer);
+
+        // El buzón (S3.6): lo mismo que ya existe por comparendo (BuzonEndpoints), por carta.
+        g.MapGet("/{id:guid}/correos-organismo", (Guid id) => Pendiente("S3.6")).RequirePermiso(Permisos.BandejaVer);
+        g.MapPost("/{id:guid}/respuesta-desde-correo", (Guid id, PedidoRespuestaCartaDesdeCorreo p) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
+        g.MapPost("/{id:guid}/correos-organismo/{correo:guid}/desasociar", (Guid id, Guid correo) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
 
         // Por dónde recibe peticiones cada organismo: dato global, solo del SuperAdmin.
         var admin = api.MapGroup("/admin/canales-dp").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
@@ -58,9 +64,9 @@ public static class CartasDpEndpoints
     }
 
     private static async Task<IResult> Listar(
-        Guid? empresa, string? buscar, string[]? estado, Guid? organismo, string? propietario, DateOnly? desde, DateOnly? hasta, bool? vencidas, int? pagina, int? tamano,
+        Guid? empresa, string? buscar, string[]? estado, Guid? organismo, string? propietario, DateOnly? desde, DateOnly? hasta, bool? vencidas, bool? porConfirmar, int? pagina, int? tamano,
         UsuarioActual usuario, LecturaCartas lectura, CancellationToken ct) =>
-        Results.Ok(await lectura.ListarAsync(new FiltrosCartas(usuario.EmpresaLectura(empresa, obligatoria: false), buscar, estado, organismo, propietario, desde, hasta, vencidas), pagina, tamano, ct).ConfigureAwait(false));
+        Results.Ok(await lectura.ListarAsync(new FiltrosCartas(usuario.EmpresaLectura(empresa, obligatoria: false), buscar, estado, organismo, propietario, desde, hasta, vencidas, porConfirmar), pagina, tamano, ct).ConfigureAwait(false));
 
     private static async Task<IResult> Resumen(Guid? empresa, UsuarioActual usuario, LecturaCartas lectura, CancellationToken ct) =>
         Results.Ok(await lectura.ResumenAsync(usuario.EmpresaLectura(empresa, obligatoria: false), ct).ConfigureAwait(false));

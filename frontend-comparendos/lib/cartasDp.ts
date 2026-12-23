@@ -1,6 +1,7 @@
 // DP 2.0: el contrato con /cartas-dp (services/core-comparendos/…/ContratoCartas.cs). Si un campo cambia allá, cambia aquí: lo comprueba
 // ContratoPantallaDp2Tests. Fechas como aaaa-mm-dd; las enumeraciones, con su nombre de la API (etiquetas en lib/etiquetas.ts).
 import { apiFetch, apiGetBlob, apiPostBlob, type Query } from "@/lib/api";
+import type { CorreosOrganismo } from "@/lib/buzon";
 import type { Bloqueo } from "@/lib/dp";
 import type { Letra } from "@/lib/textosDp";
 
@@ -128,6 +129,7 @@ export interface CartaFila {
   /** Vencida o con respuestas sin fondo, y sin una insistencia en camino. */
   puedeInsistir: boolean;
   envioAutomatico: boolean;
+  porConfirmar: boolean;
 }
 
 /** Para Inicio: lo que pide atención hoy. */
@@ -137,6 +139,8 @@ export interface ResumenCartas {
   vencidas: number;
   porInsistir: number;
   enCurso: number;
+  /** Llegó un correo con la respuesta y nadie la ha registrado. */
+  porConfirmar: number;
 }
 
 export interface RenglonCarta {
@@ -215,6 +219,25 @@ export interface RespuestaRenglon {
   sentido: string;
 }
 
+/** La misma respuesta, con el PDF que llegó en un correo ya asociado a la carta. */
+export interface PedidoRespuestaCartaDesdeCorreo {
+  correoId: string;
+  archivoId: string;
+  radicadoOt: string;
+  fecha: string;
+  renglones: RespuestaRenglon[];
+}
+
+/** Suelta los comparendos de una carta que nunca llegó al organismo (envío fallido o por radicar). */
+export interface PedidoDescartarCarta {
+  motivo: string;
+}
+
+export interface PedidoPrepararInsistencia {
+  /** Vacío = todos los que siguen pendientes. Los mismos en la preparación, la vista previa y el envío. */
+  comparendoIds?: string[] | null;
+}
+
 /** Con qué saldría la insistencia. Los comparendos ya resueltos no entran. */
 export interface PreparacionInsistencia {
   numero: number;
@@ -287,6 +310,8 @@ export interface FiltrosCartas {
   desde?: string;
   hasta?: string;
   vencidas?: boolean;
+  /** Llegó un correo con la respuesta y nadie la ha registrado. */
+  porConfirmar?: boolean;
 }
 
 /** Cómo recibió la carta el organismo cuando no fue por correo. */
@@ -337,8 +362,12 @@ export const cartasDp = {
     if (d.archivo) form.append("archivo", d.archivo);
     return apiFetch<CartaDetalle>(`${RUTA}/${id}/respuestas`, { method: "POST", body: form });
   },
-  prepararInsistencia: (id: string, signal?: AbortSignal) => apiFetch<PreparacionInsistencia>(`${RUTA}/${id}/insistencias/preparar`, { method: "POST", signal }),
-  vistaPreviaInsistencia: (id: string, signal?: AbortSignal) => apiPostBlob(`${RUTA}/${id}/insistencias/vista-previa.pdf`, {}, signal),
+  descartar: (id: string, motivo: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/descartar`, { method: "POST", body: { motivo } satisfies PedidoDescartarCarta }),
+  correos: (id: string, signal?: AbortSignal) => apiFetch<CorreosOrganismo>(`${RUTA}/${id}/correos-organismo`, { signal }),
+  responderDesdeCorreo: (id: string, pedido: PedidoRespuestaCartaDesdeCorreo) => apiFetch<CartaDetalle>(`${RUTA}/${id}/respuesta-desde-correo`, { method: "POST", body: pedido }),
+  desasociarCorreo: (id: string, correoId: string) => apiFetch<void>(`${RUTA}/${id}/correos-organismo/${correoId}/desasociar`, { method: "POST" }),
+  prepararInsistencia: (id: string, pedido: PedidoPrepararInsistencia, signal?: AbortSignal) => apiFetch<PreparacionInsistencia>(`${RUTA}/${id}/insistencias/preparar`, { method: "POST", body: pedido, signal }),
+  vistaPreviaInsistencia: (id: string, pedido: PedidoPrepararInsistencia, signal?: AbortSignal) => apiPostBlob(`${RUTA}/${id}/insistencias/vista-previa.pdf`, pedido, signal),
   insistir: (id: string, pedido: PedidoInsistir) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias`, { method: "POST", body: pedido }),
   reintentarInsistencia: (id: string, insistencia: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/reintentar`, { method: "POST" }),
   radicarInsistencia: (id: string, insistencia: string, datos: DatosRadicacion) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/radicar`, { method: "POST", body: formRadicacion(datos) }),

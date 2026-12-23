@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Domain.Modelo;
 
 namespace Flit.Comparendos.Api.Modulos.Comun;
@@ -71,12 +72,16 @@ public static class HtmlCorreo
     /// nombre de la empresa y el logo de FLIT, y pie de soporte. El título va en la plantilla, para que se pueda editar.
     /// </summary>
     /// <param name="cierre">false cuando la plantilla trae su propia firma (el correo al organismo, firmado por el representante).</param>
-    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true)
+    /// <param name="marca">DP 2.0: el membrete de correo de la empresa. Vacío = el de FLIT, como siempre.</param>
+    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true, MarcaCorreo? marca = null)
     {
         // Correos 2.0: banner nuevo, logo de firma centrado, divisor azul, soporte y política de privacidad (mismo texto).
         var sb = new StringBuilder();
         AbrirFlit(sb);
-        Imagen(sb, $"{recursos}/flit-banner-correo.png", "FLIT Versión 2.0");
+        if (marca?.EncabezadoUrl is { } encabezado)
+            Imagen(sb, encabezado, empresa ?? string.Empty);
+        else
+            Imagen(sb, $"{recursos}/flit-banner-correo.png", "FLIT Versión 2.0");
         sb.Append("<tr><td style=\"padding:28px 32px 8px\">").Append(cuerpoHtml);
         if (cierre)
         {
@@ -85,8 +90,14 @@ public static class HtmlCorreo
                 sb.Append("<p style=\"margin:0\"><strong>").Append(WebUtility.HtmlEncode(empresa)).Append("</strong></p>");
         }
 
-        sb.Append("</td></tr><tr><td style=\"padding:16px 32px 32px;text-align:center\">");
-        Logo(sb, recursos);
+        sb.Append("</td></tr>");
+        if (marca?.PieUrl is { } pie)
+            Imagen(sb, pie, empresa ?? string.Empty);
+        sb.Append("<tr><td style=\"padding:16px 32px 32px;text-align:center\">");
+        if (marca is null)
+            Logo(sb, recursos);
+        if (marca?.TextoPie is { Length: > 0 } textoPie)
+            sb.Append("<p style=\"margin:0 0 14px;font-size:12px;line-height:1.5;color:").Append(Gris).Append("\">").Append(WebUtility.HtmlEncode(textoPie)).Append("</p>");
         sb.Append("<hr style=\"border:none;border-top:1px solid ").Append(Azul).Append(";margin:0 0 14px\"/>");
         sb.Append("<p style=\"margin:0 0 10px;font-size:12px;line-height:1.5;color:").Append(Gris).Append(";text-align:center\">");
         sb.Append(empresa is { Length: > 0 } ? $"Este correo lo envía {WebUtility.HtmlEncode(empresa)} con FLIT. " : string.Empty);
@@ -103,11 +114,12 @@ public static class HtmlCorreo
     /// FlitSmtp/Renting solo es el transporte): con la cabecera de FLIT, o el marco neutro sin rastro de FLIT en Renting (su cabecera
     /// es la de los avisos al conductor y no sirve para esto).
     /// </summary>
-    public static string DeEmpresa(ConjuntoPlantillas conjunto, string titulo, string cuerpoHtml, string? empresa, string recursos)
+    /// <param name="marca">DP 2.0: el membrete de correo de la empresa. Renting no lo usa: conserva el suyo.</param>
+    public static string DeEmpresa(ConjuntoPlantillas conjunto, string titulo, string cuerpoHtml, string? empresa, string recursos, MarcaCorreo? marca = null)
     {
         if (conjunto == ConjuntoPlantillas.Renting)
             return RentingSistema($"<h2 style=\"margin:0 0 12px;font-size:17px\">{WebUtility.HtmlEncode(titulo)}</h2>{cuerpoHtml}", empresa, recursos);
-        return Flit($"{Titulo(titulo)}{cuerpoHtml}", empresa, recursos, cierre: false);
+        return Flit($"{Titulo(titulo)}{cuerpoHtml}", empresa, recursos, cierre: false, marca);
     }
 
     /// <summary>

@@ -58,7 +58,7 @@ public sealed record RenglonCarta(
 /// <param name="Radicado">El reservado, o uno enmascarado en la vista previa.</param>
 /// <param name="Flota">Vacío = no se sabe: la carta no afirma que los vehículos están en manos de terceros.</param>
 /// <param name="TextoVersionId">Vacío = el vigente. Con valor: volver a armar lo que ya salió, o ver un borrador del abogado.</param>
-/// <param name="MembreteId">Solo se mira si <paramref name="TextoVersionId"/> viene de una carta que ya salió; vacío = el vigente.</param>
+/// <param name="Marca">Vacío = la vigente. Con valor: la que se congeló al enviar, aunque después la empresa haya publicado otra.</param>
 public sealed record SolicitudCarta(
     Guid TenantId,
     string Radicado,
@@ -70,7 +70,10 @@ public sealed record SolicitudCarta(
     IReadOnlyList<string> Anexos,
     bool VistaPrevia = false,
     Guid? TextoVersionId = null,
-    Guid? MembreteId = null);
+    MarcaCongelada? Marca = null);
+
+/// <param name="MembreteId">El de la carta que ya salió. Vacío = salió con el de FLIT o el de Renting, y así se vuelve a armar.</param>
+public sealed record MarcaCongelada(Guid? MembreteId);
 
 /// <param name="Original">La carta sobre la que se insiste, con SOLO los comparendos que siguen pendientes.</param>
 /// <param name="RadicadoOrganismo">El que dio el organismo a la carta original, si lo dio.</param>

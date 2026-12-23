@@ -38,7 +38,8 @@ public sealed class ConfiguracionEmpresa : Auditada
     /// <summary>HU #14614: cuántos derechos de petición como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
     public short DpAutomaticoTopeDiario { get; set; } = 50;
 
-    /// <summary>DP 2.0: si entrega sus vehículos a terceros o los usa ella. Vacío = no lo ha dicho, y la carta no afirma nada sobre la tenencia.</summary>
+    /// <summary>DP 2.0: si entrega sus vehículos a terceros o los usa ella. Vacío = no lo ha dicho, y la carta no afirma nada sobre la tenencia. Es la de su
+    /// propio NIT: la de otro propietario va en <see cref="IdentificacionMonitoreada.TipoFlota"/>.</summary>
     public TipoFlota? TipoFlota { get; set; }
     public List<string> DestinatariosReportes { get; set; } = [];
     public List<string> CorreosAlertaOperativa { get; set; } = [];
@@ -60,6 +61,12 @@ public sealed class IdentificacionMonitoreada : Auditada
     /// cambia el SuperAdmin y solo cuenta si la empresa tiene la integración por API encendida (el interruptor general).
     /// </summary>
     public bool ConsultaContratoApi { get; set; }
+
+    /// <summary>
+    /// DP 2.0: si este propietario entrega sus vehículos a terceros o los usa él. Una gestora vigila varios propietarios y cada carta es de
+    /// uno solo. Vacío = no se sabe, y la carta no afirma nada sobre la tenencia.
+    /// </summary>
+    public TipoFlota? TipoFlota { get; set; }
 
     /// <summary>
     /// HU #14767: baja lógica. Un NIT eliminado no se consulta ni se muestra, pero la fila (y los comparendos que cuelgan de ella) se

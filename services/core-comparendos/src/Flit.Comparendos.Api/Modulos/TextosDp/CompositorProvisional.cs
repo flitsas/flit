@@ -15,7 +15,7 @@ internal sealed class CompositorProvisional(ITextosDp textos, IMarcaEmpresa marc
     public async Task<DocumentoCarta> CartaAsync(SolicitudCarta solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
-        var (texto, membrete) = (await TextoAsync(solicitud.TenantId, ct).ConfigureAwait(false), await marca.VigenteAsync(solicitud.TenantId, ct).ConfigureAwait(false));
+        var (texto, membrete) = (await TextoAsync(solicitud.TenantId, ct).ConfigureAwait(false), await MarcaAsync(solicitud, ct).ConfigureAwait(false));
         var html = new StringBuilder($"<h1>Derecho de petición {E(solicitud.Radicado)}</h1><p>{E(solicitud.Destinatario.Nombre)}</p><p>{E(solicitud.Peticionario.Nombre)}, {E(solicitud.Peticionario.Documento)}</p>");
         foreach (var a in texto.Contenido.Argumentos.Where(a => solicitud.Renglones.Any(r => r.Letras.Contains(a.Letra))))
             html.Append($"<h2>{a.Letra}. {E(a.Titulo)}</h2>").AppendJoin(string.Empty, a.Fundamento.Select(p => $"<p>{E(p)}</p>"));
@@ -43,6 +43,9 @@ internal sealed class CompositorProvisional(ITextosDp textos, IMarcaEmpresa marc
         var correo = await CorreoCartaAsync(solicitud.Original with { Radicado = solicitud.Radicado }, ct).ConfigureAwait(false);
         return correo with { Asunto = $"PROVISIONAL · Insistencia {solicitud.Radicado}" };
     }
+
+    private Task<MarcaVigente> MarcaAsync(SolicitudCarta s, CancellationToken ct) =>
+        s.Marca is { } congelada ? marca.DeVersionAsync(s.TenantId, congelada.MembreteId, ct) : marca.VigenteAsync(s.TenantId, ct);
 
     private async Task<TextoVigente> TextoAsync(Guid tenantId, CancellationToken ct) =>
         await textos.VigenteAsync(tenantId, ct).ConfigureAwait(false) ?? throw new ReglaException("SIN_TEXTO_APROBADO", "No hay un texto aprobado para los derechos de petición.");

@@ -124,6 +124,9 @@ public enum OrigenContraventor
 public enum EstadoDp
 {
     Enviando,
+
+    /// <summary>DP 2.0: su carta está lista y falta que una persona la radique en el portal. El organismo todavía no la tiene.</summary>
+    PorRadicar,
     Enviado,
     EnvioFallido,
     Respondido,
@@ -137,7 +140,10 @@ public enum SentidoRespuestaOt
     /// <summary>Frente 2: el comparendo dejó de aparecer con el DP enviado. No cuenta como éxito ni como ahorro hasta confirmarse.</summary>
     FavorablePorConfirmar,
 
-    /// <summary>DP 2.0: el organismo contestó pero no resolvió lo pedido. No es éxito y permite insistir.</summary>
+    /// <summary>
+    /// DP 2.0: el organismo contestó pero no resolvió lo pedido. No es éxito: el derecho de petición sigue en
+    /// <see cref="EstadoDp.Enviado"/>, esperando respuesta de fondo, y se puede insistir cuando venza el plazo.
+    /// </summary>
     SinFondo,
 }
 
@@ -155,6 +161,9 @@ public enum EstadoCartaDp
     PorRadicar,
     Enviada,
     EnvioFallido,
+
+    /// <summary>Nunca llegó al organismo y una persona la descartó: sus comparendos quedan libres para otra carta.</summary>
+    Descartada,
 }
 
 /// <summary>DP 2.0: por dónde llega la carta al organismo. FLIT solo envía sola por correo; las demás las registra una persona.</summary>

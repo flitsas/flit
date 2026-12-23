@@ -98,10 +98,12 @@ public sealed record CartaFilaDto(
     int SinFondo,
     int Insistencias,
     bool PuedeInsistir,
-    bool EnvioAutomatico);
+    bool EnvioAutomatico,
+    bool PorConfirmar);
 
 /// <summary>Para Inicio: lo que pide atención hoy.</summary>
-public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Vencidas, int PorInsistir, int EnCurso);
+/// <param name="PorConfirmar">Llegó un correo con la respuesta y nadie la ha registrado.</param>
+public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Vencidas, int PorInsistir, int EnCurso, int PorConfirmar);
 
 // ── Ficha de la carta ────────────────────────────────────────────────────
 
@@ -166,6 +168,15 @@ public sealed record CartaDetalleDto(
 /// <summary>Una respuesta del organismo para uno o varios comparendos de la carta. Viaja en el campo <c>renglones</c> del formulario.</summary>
 /// <param name="Sentido"><c>Favorable</c>, <c>Desfavorable</c> o <c>SinFondo</c>.</param>
 public sealed record RespuestaRenglon(Guid ComparendoId, string Sentido);
+
+/// <summary>La misma respuesta, con el PDF que llegó en un correo ya asociado a la carta.</summary>
+public sealed record PedidoRespuestaCartaDesdeCorreo(Guid CorreoId, Guid ArchivoId, string RadicadoOt, DateOnly Fecha, IReadOnlyList<RespuestaRenglon> Renglones);
+
+/// <summary>Suelta los comparendos de una carta que nunca llegó al organismo (envío fallido o por radicar).</summary>
+public sealed record PedidoDescartarCarta(string Motivo);
+
+/// <param name="ComparendoIds">Vacío = todos los que siguen pendientes. Los mismos en la preparación, la vista previa y el envío.</param>
+public sealed record PedidoPrepararInsistencia(IReadOnlyList<Guid>? ComparendoIds = null);
 
 /// <summary>Con qué saldría la insistencia. Los comparendos ya resueltos no entran.</summary>
 public sealed record PreparacionInsistenciaDto(
