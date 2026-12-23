@@ -117,6 +117,8 @@ internal sealed class IdentityValidationOutboxProcessor(
         CancellationToken ct)
     {
         db.ChangeTracker.Clear(); // estado limpio en cada (re)intento de la strategy
+        Guid? fallida = null;
+        var intentos = 0;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var claimedId = await ClaimNextIdAsync(db, ct);
@@ -129,13 +131,15 @@ internal sealed class IdentityValidationOutboxProcessor(
         // La fila está bloqueada por esta transacción (FOR UPDATE); se carga rastreada para sellarla.
         var row = await db.IdentityValidationOutbox.FirstAsync(o => o.Id == claimedId.Value, ct);
         row.Attempts += 1;
+        fallida = row.Id;
+        intentos = row.Attempts;
         try
         {
             var evt = JsonSerializer.Deserialize<IdentityValidationCompleted>(row.Payload, JsonOptions);
             if (evt is not null)
             {
                 // ADR-0054 — recorte ANTES del auto-FUR. Retryable no aborta el ciclo ni el evento.
-                await signatureCapture.EnsureForValidationAsync(evt.ValidationId, ct);
+                var rubrica = await signatureCapture.EnsureForValidationAsync(evt.ValidationId, ct);
 
                 // HU #14301 — carta de identidad de FLIT (solo aprobaciones manuales; el resto devuelve Skipped). Va ANTES del
                 // encadenamiento para que la carta exista cuando #14302 la adjunte, pero su fallo NO frena la firma/FUR: se
@@ -160,21 +164,60 @@ internal sealed class IdentityValidationOutboxProcessor(
 
                 if (letterError is not null)
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(letterError).Throw();
-            }
 
-            row.PublishedAt = DateTimeOffset.UtcNow;
+                // Bug #15224 (A-03/F-03) — si algo quedó a medias, el evento NO se sella: se reintenta con espera (todo es
+                // idempotente por trámite). Lo ya hecho se conserva.
+                var fallidos = result.Fallidos + lote.Fallidos;
+                if (fallidos > 0 || rubrica == IdentitySignatureCaptureOutcome.Retryable)
+                {
+                    Reprogramar(row);
+                    OutboxProcessorLog.Incompleto(logger, row.ValidationId, fallidos, row.Attempts);
+                }
+                else
+                {
+                    row.PublishedAt = DateTimeOffset.UtcNow;
+                }
+            }
+            else
+            {
+                row.PublishedAt = DateTimeOffset.UtcNow;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // published_at queda null → reintento en el próximo ciclo, salvo que se agoten los intentos.
             OutboxProcessorLog.DispatchError(logger, row.ValidationId, ex);
-            if (row.Attempts >= MaxAttempts)
-                OutboxProcessorLog.DeadLettered(logger, row.ValidationId, row.Attempts);
+            Reprogramar(row);
         }
 
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && fallida is not null)
+        {
+            // La transacción quedó inservible: el intento y la espera se anotan aparte para que esta fila no bloquee la cola.
+            OutboxProcessorLog.DispatchError(logger, row.ValidationId, ex);
+            await tx.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            var proximo = DateTimeOffset.UtcNow + IdentityValidationOutbox.RetryDelay(intentos);
+            await db.IdentityValidationOutbox
+                .Where(o => o.Id == fallida.Value)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.Attempts, intentos)
+                    .SetProperty(o => o.NextAttemptAt, proximo), ct);
+        }
+
         return true;
+    }
+
+    /// <summary>Deja el evento pendiente para más tarde; al agotar los intentos queda en dead-letter.</summary>
+    private void Reprogramar(IdentityValidationOutbox row)
+    {
+        row.NextAttemptAt = DateTimeOffset.UtcNow + IdentityValidationOutbox.RetryDelay(row.Attempts);
+        if (row.Attempts >= MaxAttempts)
+            OutboxProcessorLog.DeadLettered(logger, row.ValidationId, row.Attempts);
     }
 
     /// <summary>
@@ -195,7 +238,8 @@ internal sealed class IdentityValidationOutboxProcessor(
             WHERE published_at IS NULL
               AND event_type = @event_type
               AND attempts < @max_attempts
-            ORDER BY occurred_at
+              AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+            ORDER BY COALESCE(next_attempt_at, occurred_at)
             LIMIT 1
             FOR UPDATE SKIP LOCKED
             """;
@@ -225,6 +269,10 @@ internal static partial class OutboxProcessorLog
     [LoggerMessage(Level = LogLevel.Error,
         Message = "Outbox identidad: error al despachar la validación {ValidationId}; se reintentará.")]
     public static partial void DispatchError(ILogger logger, Guid validationId, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Outbox identidad: validación {ValidationId} incompleta (trámites fallidos={Failed}, intento {Attempts}); se reintentará.")]
+    public static partial void Incompleto(ILogger logger, Guid validationId, int failed, int attempts);
 
     [LoggerMessage(Level = LogLevel.Critical,
         Message = "Outbox identidad: validación {ValidationId} agotó los reintentos ({Attempts}); queda en dead-letter (NO se reintentará). Requiere revisión manual.")]

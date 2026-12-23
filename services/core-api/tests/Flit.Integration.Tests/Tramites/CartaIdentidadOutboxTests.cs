@@ -169,6 +169,13 @@ public sealed class CartaIdentidadOutboxTests(PostgresDatabaseFixture fixture) :
         return await ctx.ProcedureInstanceBiometricValidations.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == id, Ct);
     }
 
+    /// <summary>Bug #15224 — los reintentos van con espera: la prueba la da por cumplida.</summary>
+    private async Task AdelantarEsperaAsync()
+    {
+        await using var cn = await Fixture.OpenConnectionAsync();
+        await ExecAsync(cn, "UPDATE tramites.identity_validation_outbox SET next_attempt_at = NULL");
+    }
+
     private static async Task ExecAsync(NpgsqlConnection cn, string sql, params (string Name, object Value)[] args)
     {
         await using var cmd = new NpgsqlCommand(sql, cn);
@@ -205,6 +212,7 @@ public sealed class CartaIdentidadOutboxTests(PostgresDatabaseFixture fixture) :
         (await ValidationAsync(validationId)).Status.Should().Be(BiometricEstados.Aprobado);
 
         _alGuardar = () => new StoredFile("carta/ok", new string('a', 64), 11);
+        await AdelantarEsperaAsync();
         (await UnCicloAsync(p)).Should().BeTrue();
 
         var tras2 = await OutboxAsync(outboxId);
@@ -244,7 +252,14 @@ public sealed class CartaIdentidadOutboxTests(PostgresDatabaseFixture fixture) :
         _alGuardar = () => throw new IOException("storage caído");
         var p = Processor();
 
+        // Bug #15224 — los reintentos van con espera: cada ciclo consume UN intento; aquí se adelanta el reloj en la BD.
         await p.ProcessPendingAsync(Ct);
+        (await OutboxAsync(outboxId)).Attempts.Should().Be(1, "el siguiente intento espera");
+        for (var i = 1; i < IdentityValidationOutbox.MaxDeliveryAttempts; i++)
+        {
+            await AdelantarEsperaAsync();
+            await p.ProcessPendingAsync(Ct);
+        }
 
         var o = await OutboxAsync(outboxId);
         o.Published.Should().BeNull();
@@ -283,6 +298,7 @@ public sealed class CartaIdentidadOutboxTests(PostgresDatabaseFixture fixture) :
             (await ValidationAsync(validationId)).CartaPath.Should().BeNull();
 
             _alGuardar = () => new StoredFile("carta/ok", new string('a', 64), 11);
+            await AdelantarEsperaAsync();
             (await UnCicloAsync(p)).Should().BeTrue();
             (await OutboxAsync(outboxId)).Published.Should().NotBeNull();
             (await ValidationAsync(validationId)).CartaPath.Should().Be("carta/ok");

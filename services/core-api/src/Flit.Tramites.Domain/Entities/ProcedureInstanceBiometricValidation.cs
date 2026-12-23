@@ -376,6 +376,35 @@ public sealed class ProcedureInstanceBiometricValidation
     public Person? Person { get; set; }
 
     /// <summary>
+    /// Bug #15224 — copia de esta validación (solo datos del sujeto) para abrir un ciclo manual sin tocar la aprobada, que es
+    /// la evidencia con la que otros trámites conservan su firma.
+    /// </summary>
+    public ProcedureInstanceBiometricValidation NuevoCicloManual(DateTimeOffset now) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = TenantId,
+        ProcedureInstanceId = ProcedureInstanceId,
+        PersonId = PersonId,
+        PartyRole = PartyRole,
+        MandateSignerId = MandateSignerId,
+        PortalSolicitudRef = PortalSolicitudRef,
+        PortalParte = PortalParte,
+        Name = Name,
+        DocumentType = DocumentType,
+        DocumentNumber = DocumentNumber,
+        Email = Email,
+        RegisteredEmail = RegisteredEmail,
+        Status = BiometricEstados.Expirado,
+        Provider = Provider,
+        MaxAttempts = MaxAttempts,
+        RondasMaximasAplicables = RondasMaximasAplicables,
+        LimiteRondasActivo = LimiteRondasActivo,
+        CreatedAt = now,
+        ProcedureInstance = ProcedureInstance,
+        Person = Person,
+    };
+
+    /// <summary>
     /// HU #13284 (Feature #13280 A2) — ¿se puede activar el flujo manual sobre esta validación? Solo si NO está
     /// aprobada y vigente (<see cref="BiometricRules.EsAprobadaVigente"/>, la misma regla de vigencia de siempre):
     /// rechazada, expirada, vencida (aprobada fuera de ventana) o en curso sí. No evalúa el trámite dueño
@@ -1156,6 +1185,20 @@ public static class BiometricRules
         var diaExpiracion = validadoAt.ToOffset(ColombiaTime.Offset).Date.AddDays(VigenciaDias);
         var dias = (diaExpiracion - hoy).Days;
         return dias < 0 ? 0 : dias;
+    }
+
+    /// <summary>
+    /// Bug #15224 (A-02) — aprobación cuyo documento es demostrablemente de OTRA persona que la indicada. No bloquea ni acredita
+    /// en este trámite, pero la fila no se toca. Sin alguno de los dos documentos no se afirma nada.
+    /// </summary>
+    public static bool EsAprobadaDeOtraPersona(
+        ProcedureInstanceBiometricValidation validation, string? tipoDoc, string? documento)
+    {
+        ArgumentNullException.ThrowIfNull(validation);
+        return validation.Status == BiometricEstados.Aprobado
+            && !string.IsNullOrWhiteSpace(documento)
+            && !string.IsNullOrWhiteSpace(validation.DocumentNumber)
+            && !DocumentoCoincide(validation, tipoDoc, documento);
     }
 
     /// <summary>
