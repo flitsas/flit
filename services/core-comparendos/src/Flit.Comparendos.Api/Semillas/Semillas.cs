@@ -33,6 +33,7 @@ public static class Semillas
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await PlantillasSemilla.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
         await TextosDpSemilla.SembrarAsync(db, ahora, simulacion, ct).ConfigureAwait(false);
+        await CanalesDpSemilla.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

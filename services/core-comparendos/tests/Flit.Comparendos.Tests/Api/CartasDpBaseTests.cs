@@ -178,6 +178,31 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
     }
 
     [Fact]
+    public async Task SemillaDeCanales_CalzaConElCatalogo_YNoPisaLoQueCambioUnaPersona()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var filas = CanalesDpSemilla.Filas();
+        filas.Select(f => f.Codigo).Should().OnlyHaveUniqueItems();
+        filas.SelectMany(f => f.Correos).Should().OnlyContain(c => Enum.IsDefined(typeof(UsoCorreoOrganismo), c.Uso) && c.Correo.Contains('@'));
+        filas.Where(f => f.Canal == "Portal").Should().OnlyContain(f => f.EnlacePortal != null);
+        var sembrados = await api.EnDbAsync(db => db.OrganismosCanalDp.CountAsync(x => x.Origen == CanalesDpSemilla.Origen, Ct));
+        sembrados.Should().Be(filas.Count, "todos los códigos de la semilla están en el catálogo");
+
+        var (manual, semilla) = await api.EnDbAsync(async db =>
+        {
+            var dos = await db.OrganismosCanalDp.OrderBy(x => x.OrganismoTransitoId).Take(2).ToListAsync(Ct);
+            (dos[0].Origen, dos[0].NombreOficial) = ("MANUAL", "Corregido a mano");
+            dos[1].NombreOficial = "Versión vieja de la semilla";
+            await db.SaveChangesAsync(Ct);
+            await CanalesDpSemilla.SembrarAsync(db, api.Reloj.Ahora, Ct);
+            await db.SaveChangesAsync(Ct);
+            return (dos[0].NombreOficial, dos[1].NombreOficial);
+        });
+        manual.Should().Be("Corregido a mano");
+        semilla.Should().NotBe("Versión vieja de la semilla");
+    }
+
+    [Fact]
     public void Canal_ElCorreoJudicialNuncaEsDestino()
     {
         var ot = new OrganismoTransito { Id = Guid.NewGuid(), Nombre = "TRÁNSITO DE PRUEBA" };
