@@ -57,6 +57,24 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
             .Which.Status.Should().Be(404);
     }
 
+    [Fact(DisplayName = "El correo y la insistencia salen del mismo texto y con el marco de la empresa: el de Renting no cambia")]
+    public async Task CorreoEInsistencia_ConSuMarco()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api, dp: true);
+        var s = Solicitud(empresa);
+        var i = new SolicitudInsistencia(s, "IDP-1", 1, new DateOnly(2027, 1, 20), "Correo electrónico", new DateOnly(2026, 12, 23), null, new DateOnly(2027, 1, 18), 2, []);
+
+        var correo = await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct));
+        correo.Asunto.Should().StartWith("Derecho de petición DP-2026-000001");
+        correo.Html.Should().StartWith("<!doctype html>").And.Contain("flit-banner-correo.png").And.Contain("Persona de Prueba");
+        (await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct))).Asunto.Should().StartWith("Insistencia IDP-1");
+        (await ConCompositorAsync(c => c.InsistenciaAsync(i, Ct))).Pdf.Take(4).Should().Equal("%PDF"u8.ToArray());
+
+        await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(x => x.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(x => x.ConjuntoPlantillas, ConjuntoPlantillas.Renting), Ct));
+        (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner");
+    }
+
     [Theory(DisplayName = "La semilla pone al día la versión 1 de FLIT solo si nadie la ha tocado")]
     [InlineData(EstadoTextoDp.Borrador, null, null, true)]
     [InlineData(EstadoTextoDp.Aprobada, "Modo simulado", null, true)]

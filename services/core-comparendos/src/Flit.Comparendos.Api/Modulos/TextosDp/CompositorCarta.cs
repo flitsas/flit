@@ -1,7 +1,8 @@
-using System.Net;
 using Flit.Comparendos.Api.Infraestructura.Pdf.Cartas;
 using Flit.Comparendos.Api.Modulos.Camaras;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Marca;
+using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Dp.Cartas;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.TextosDp;
 
 /// <summary>DP 2.0 (piezas S2.2 y S2.3): busca el texto, el membrete y la copia del registro de cámaras, y arma el documento.</summary>
-internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarcaEmpresa marca, IVeredictoCamaras camaras) : ICompositorCarta
+internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarcaEmpresa marca, IVeredictoCamaras camaras, Capacidades capacidades, ServicioPlantillas plantillas) : ICompositorCarta
 {
     public async Task<DocumentoCarta> CartaAsync(SolicitudCarta solicitud, CancellationToken ct)
     {
@@ -23,25 +24,36 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
         return new DocumentoCarta(pdf, version, membrete.MembreteId);
     }
 
-    // PROVISIONAL hasta S2.3: el correo y la insistencia.
     public async Task<CorreoCarta> CorreoCartaAsync(SolicitudCarta solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
-        await TextoAsync(solicitud, ct).ConfigureAwait(false);
-        return new CorreoCarta($"PROVISIONAL · Derecho de petición {solicitud.Radicado}", $"<p>Derecho de petición {WebUtility.HtmlEncode(solicitud.Radicado)} con {solicitud.Renglones.Count} comparendos.</p>");
+        var (_, texto) = await TextoAsync(solicitud, ct).ConfigureAwait(false);
+        return await EnMarcoAsync(solicitud, RedactorDp.CorreoCarta(texto, solicitud), ct).ConfigureAwait(false);
     }
 
     public async Task<DocumentoCarta> InsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
-        return await CartaAsync(solicitud.Original with { Radicado = solicitud.Radicado, Fecha = solicitud.Fecha }, ct).ConfigureAwait(false);
+        var (version, texto) = await TextoAsync(solicitud.Original, ct).ConfigureAwait(false);
+        var membrete = await MarcaAsync(solicitud.Original, ct).ConfigureAwait(false);
+        return new DocumentoCarta(DocumentoLegalPdf.Generar(RedactorDp.Insistencia(texto, solicitud), membrete.Documento), version, membrete.MembreteId);
     }
 
     public async Task<CorreoCarta> CorreoInsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
-        var correo = await CorreoCartaAsync(solicitud.Original with { Radicado = solicitud.Radicado }, ct).ConfigureAwait(false);
-        return correo with { Asunto = $"PROVISIONAL · Insistencia {solicitud.Radicado}" };
+        var (_, texto) = await TextoAsync(solicitud.Original, ct).ConfigureAwait(false);
+        return await EnMarcoAsync(solicitud.Original, RedactorDp.CorreoInsistencia(texto, solicitud), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>El marco del correo de DP de hoy: el de FLIT (con la marca de la empresa si tiene) o el de Renting, que no cambia.</summary>
+    private async Task<CorreoCarta> EnMarcoAsync(SolicitudCarta s, (string Asunto, string Cuerpo) correo, CancellationToken ct)
+    {
+        var config = await capacidades.DeAsync(s.TenantId, ct).ConfigureAwait(false);
+        var html = config.ConjuntoPlantillas == ConjuntoPlantillas.Renting
+            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos)
+            : HtmlCorreo.Flit(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos, cierre: false, (await MarcaAsync(s, ct).ConfigureAwait(false)).Correo);
+        return new CorreoCarta(correo.Asunto, html);
     }
 
     private Task<MarcaVigente> MarcaAsync(SolicitudCarta s, CancellationToken ct) =>
