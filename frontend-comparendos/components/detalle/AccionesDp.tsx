@@ -437,7 +437,8 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
         <CorreosOrganismo
           origen={{ tipo: "comparendo", id: d.id }}
           puedeRegistrar={puedeResponder}
-          puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}
+          // El correo es de la carta: con varios comparendos se quita desde su ficha.
+          puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder) && !(carta && carta.total > 1)}
           onConfirmar={(correo) => setResponder(correo)}
           onConfirmable={setCorreoConfirmable}
         />

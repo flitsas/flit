@@ -94,6 +94,19 @@ describe("registrar la respuesta de un comparendo que va con otros", () => {
     expect(abrir().queryByRole("link")).toBeNull();
   });
 
+  it("el correo del organismo es de la carta: desde uno de sus comparendos no se quita", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      buzonConectado: true, ultimaLecturaBuzon: null,
+      correos: [{ id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-11-20T15:00:00Z", clasificacion: "RespuestaFondo", sentidoSugerido: null, metodoAsociacion: null, confianza: null, cuerpo: "", adjuntos: [] }],
+    });
+    montar({ estado: "Enviado" }, { estado: "Enviada", total: 1 });
+    expect(await screen.findByRole("button", { name: "No es de este comparendo" })).toBeInTheDocument();
+    cleanup();
+    montar({ estado: "Enviado" }, { estado: "Enviada" });
+    await screen.findByTestId("correos-organismo");
+    expect(screen.queryByRole("button", { name: "No es de este comparendo" })).toBeNull();
+  });
+
   it("tras insistir acepta una respuesta anterior a la insistencia: se responde desde la carta", () => {
     montar({ estado: "Enviado" }, { estado: "Enviada" });
     expect(abrir().getByLabelText("Fecha de la respuesta")).toHaveAttribute("min", "2026-11-04");

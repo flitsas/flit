@@ -88,7 +88,7 @@ describe("canal de cada organismo", () => {
     await abrir();
     const d = editar();
     fireEvent.change(d.getByLabelText("Para qué usa el correo 1"), { target: { value: "NotificacionesJudiciales" } });
-    expect(d.getByRole("status")).toHaveTextContent(/Falta un correo de peticiones.*no se puede guardar/);
+    expect(d.getByRole("status")).toHaveTextContent(/^Falta un correo de peticiones.*no se puede guardar\.$/);
     guardar = () => Promise.reject(new ApiError(422, "Escribe un correo donde el organismo reciba peticiones."));
     await act(async () => void fireEvent.click(d.getByRole("button", { name: "Guardar" })));
     expect(d.getByText("Escribe un correo donde el organismo reciba peticiones.")).toBeInTheDocument();
