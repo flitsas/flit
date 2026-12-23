@@ -47,17 +47,36 @@ public sealed class ResolutorRepresentante(ComparendosDb db)
     public async Task<(bool EsDeLaEmpresa, RepresentanteLegal? Representante)> DelPropietarioAsync(Comparendo c, string? empresaNit, ParaFirmar para, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
+        return (await PropietariosAsync(c.TenantId, empresaNit, para, ct).ConfigureAwait(false)).De(c);
+    }
+
+    /// <summary>Lo mismo para muchos comparendos de una empresa: dos consultas en total y cada uno se decide en memoria.</summary>
+    public async Task<PropietariosEmpresa> PropietariosAsync(Guid tenantId, string? empresaNit, ParaFirmar para, CancellationToken ct)
+    {
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking()
-            .Where(n => n.TenantId == c.TenantId && n.Activo && n.TipoDocumento == TipoDocumento.NIT)
+            .Where(n => n.TenantId == tenantId && n.Activo && n.TipoDocumento == TipoDocumento.NIT)
             .Select(n => new { n.Id, n.NumeroBase }).ToListAsync(ct).ConfigureAwait(false);
+        var q = db.RepresentantesLegales.AsNoTracking().Where(r => r.TenantId == tenantId && r.Activo);
+        q = para == ParaFirmar.DerechoPeticion ? q.Where(r => r.PermisoEnvioDp) : q.Where(r => r.PermisoCambioContraventor);
+        return new PropietariosEmpresa(empresaNit, [.. nits.Select(n => (n.Id, n.NumeroBase))], await q.ToListAsync(ct).ConfigureAwait(false));
+    }
+}
+
+/// <summary>Los NIT vigilados de una empresa y sus representantes activos con permiso para firmar, ya leídos.</summary>
+public sealed class PropietariosEmpresa(string? empresaNit, IReadOnlyList<(Guid Id, string NumeroBase)> nits, IReadOnlyList<RepresentanteLegal> representantes)
+{
+    /// <summary>Si el propietario del comparendo es de la empresa y quién firma por él (ver <see cref="ResolutorRepresentante.DelPropietarioAsync"/>).</summary>
+    public (bool EsDeLaEmpresa, RepresentanteLegal? Representante) De(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
         bool esLaEmpresa;
         Guid? nitId;
         if (string.IsNullOrWhiteSpace(c.NumeroDocumentoInfractor))
         {
-            var porNit = nits.FirstOrDefault(n => n.Id == c.IdentificacionMonitoreadaId);
+            var porNit = nits.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NumeroBase).FirstOrDefault();
             if (porNit is null)
                 return (false, null);
-            (esLaEmpresa, nitId) = (Coincide(empresaNit, porNit.NumeroBase), porNit.Id);
+            (esLaEmpresa, nitId) = (Coincide(empresaNit, porNit), c.IdentificacionMonitoreadaId);
         }
         else
         {
@@ -65,27 +84,18 @@ public sealed class ResolutorRepresentante(ComparendosDb db)
                 return (false, null);
             var documento = new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
             esLaEmpresa = Coincide(empresaNit, documento);
-            nitId = nits.FirstOrDefault(n => Coincide(n.NumeroBase, documento))?.Id;
+            nitId = nits.Where(n => Coincide(n.NumeroBase, documento)).Select(n => (Guid?)n.Id).FirstOrDefault();
             if (!esLaEmpresa && nitId is null)
                 return (false, null);
         }
 
-        return (true, await ResolverDelPropietarioAsync(c.TenantId, nitId, esLaEmpresa, para, ct).ConfigureAwait(false));
+        var delNit = nitId is null ? null : representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Identificacion && r.IdentificacionMonitoreadaId == nitId);
+        return (true, delNit ?? (esLaEmpresa ? representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Empresa) : null));
     }
 
     private static bool Coincide(string? nitBase, string documento) =>
         !string.IsNullOrEmpty(nitBase) && documento.Length > 0
         && (documento == nitBase || documento == string.Concat(nitBase, Nit.DigitoVerificacion(nitBase).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-
-    private async Task<RepresentanteLegal?> ResolverDelPropietarioAsync(Guid tenantId, Guid? identificacionId, bool esLaEmpresa, ParaFirmar para, CancellationToken ct)
-    {
-        var q = db.RepresentantesLegales.AsNoTracking().Where(r => r.TenantId == tenantId && r.Activo);
-        q = para == ParaFirmar.DerechoPeticion ? q.Where(r => r.PermisoEnvioDp) : q.Where(r => r.PermisoCambioContraventor);
-        if (identificacionId is { } nit
-            && await q.FirstOrDefaultAsync(r => r.Alcance == AlcanceRepresentante.Identificacion && r.IdentificacionMonitoreadaId == nit, ct).ConfigureAwait(false) is { } delNit)
-            return delNit;
-        return esLaEmpresa ? await q.FirstOrDefaultAsync(r => r.Alcance == AlcanceRepresentante.Empresa, ct).ConfigureAwait(false) : null;
-    }
 }
 
 /// <summary>

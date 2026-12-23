@@ -31,7 +31,7 @@ public sealed partial class ServicioDp
         }
 
         var radicado = await AsignarRadicadoAsync(p.Tipologia, ct).ConfigureAwait(false);
-        var (pdf, versionId) = await DocumentoAsync(c, p, radicado, vistaPrevia: false, ct).ConfigureAwait(false);
+        var (pdf, versionId, _) = await DocumentoAsync(c, p, radicado, vistaPrevia: false, ct).ConfigureAwait(false);
         var documentoId = await archivos.GuardarAsync(c.TenantId, "derecho_peticion", $"{radicado}.pdf", "application/pdf", pdf, ct, actor.UsuarioId).ConfigureAwait(false);
         var dp = new DerechoPeticion
         {
@@ -133,8 +133,7 @@ public sealed partial class ServicioDp
 
     private async Task<List<Guid>> CorreoAlOtAsync(Comparendo c, DerechoPeticion dp, PreparacionDp p, byte[] pdf, Actor actor, CancellationToken ct)
     {
-        var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: p.Representante, Radicado: dp.Radicado, Tipologia: p.Tipologia), ct).ConfigureAwait(false);
-        var cuerpo = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.CorreoDpOt, null, valores, ct).ConfigureAwait(false);
+        var cuerpo = await CuerpoAlOtAsync(c, p, dp.Radicado, ct).ConfigureAwait(false);
         var adjuntos = new List<AdjuntoCorreo> { new($"{dp.Radicado}.pdf", "application/pdf", pdf, dp.DocumentoArchivoId) };
         foreach (var (nombre, archivoId) in p.Anexos)
         {
@@ -153,7 +152,7 @@ public sealed partial class ServicioDp
             Para = dp.CorreosDestino.Select(x => new Destinatario(x, p.Organismo?.Nombre)).ToList(),
             Cc = EmpresasEndpoints.CopiasPara(p.Config.Cc, TipoComunicacion.DpOt),
             Bcc = EmpresasEndpoints.CopiasPara(p.Config.Bcc, TipoComunicacion.DpOt),
-            Asunto = cuerpo.Asunto ?? $"Derecho de petición {dp.Radicado}",
+            Asunto = cuerpo.Asunto!,
             Html = cuerpo.Html,
             Adjuntos = adjuntos,
             Canal = p.Config.CanalCorreo,
