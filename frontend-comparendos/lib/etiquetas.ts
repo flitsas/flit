@@ -248,6 +248,7 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   DpRadicado: "Carta radicada ante el organismo",
   DpInsistenciaEnviada: "Insistencia enviada",
   DpInsistenciaFallida: "Insistencia no enviada",
+  DpDescartado: "Carta descartada",
   NotaManual: "Observación",
 };
 

@@ -73,7 +73,11 @@ public sealed record EnvioCartasDto(IReadOnlyList<CartaCreadaDto> Cartas, IReadO
 
 // ── Bandeja de cartas ────────────────────────────────────────────────────
 
+/// <param name="SinValor">Comparendos que no traen valor: si hay alguno, <c>ValorTotal</c> no es el total de la carta.</param>
+/// <param name="FechaLimiteRespuesta">La de la carta, tal como salió.</param>
+/// <param name="LimiteVigente">La que cuenta hoy: la más próxima entre los que esperan respuesta, con lo que haya movido una insistencia. Vacío = nadie espera.</param>
 /// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo sin respuesta.</param>
+/// <param name="Insistencias">Sin contar las descartadas.</param>
 /// <param name="PuedeInsistir">Vencida o con respuestas sin fondo, y sin una insistencia en camino.</param>
 public sealed record CartaFilaDto(
     Guid Id,
@@ -88,9 +92,11 @@ public sealed record CartaFilaDto(
     string Estado,
     int Total,
     decimal? ValorTotal,
+    int SinValor,
     DateTimeOffset CreadaEn,
     DateOnly? FechaRadicacion,
     DateOnly? FechaLimiteRespuesta,
+    DateOnly? LimiteVigente,
     bool PlazoVencido,
     int Respondidos,
     int Favorables,
@@ -143,6 +149,11 @@ public sealed record InsistenciaDto(
     string? MotivoFallo,
     IReadOnlyList<Guid> ComparendoIds);
 
+/// <summary>Un argumento que la carta alega, con el nombre que tenía en el texto con que salió.</summary>
+public sealed record ArgumentoUsadoDto(string Letra, string Nombre);
+
+/// <param name="Reintentable">Falló y volver a enviarla puede servir. Falso en una carta fallida = la salida es descartarla y armar otra.</param>
+/// <param name="Argumentos">Los que usa al menos un comparendo de la carta, por letra.</param>
 /// <param name="TextoVersion">«FLIT · versión 3» o «Propia · versión 2». Vacío en las cartas anteriores.</param>
 /// <param name="Tipologia">Solo en las cartas de una tipología que sigue a mano y en las anteriores.</param>
 public sealed record CartaDetalleDto(
@@ -158,6 +169,8 @@ public sealed record CartaDetalleDto(
     Guid? DocumentoId,
     Guid? SoporteRadicacionId,
     string? MotivoFallo,
+    bool Reintentable,
+    IReadOnlyList<ArgumentoUsadoDto> Argumentos,
     IReadOnlyList<AnexoDto> Anexos,
     IReadOnlyList<RenglonCartaDto> Comparendos,
     IReadOnlyList<InsistenciaDto> Insistencias,

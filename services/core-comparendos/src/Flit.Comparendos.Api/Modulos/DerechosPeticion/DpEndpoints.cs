@@ -81,7 +81,7 @@ public static class DpEndpoints
             puedeEnviar = p.Bloqueos.Count == 0,
             bloqueos = p.Bloqueos,
             advertencias = p.Advertencias,
-            radicado = ServicioDp.RadicadoEnmascarado(p.Tipologia, reloj.Hoy),
+            radicado = ServicioDp.RadicadoEnmascarado(p.Tipologia),
             organismo = p.Organismo?.Nombre,
             destinatarios = p.Organismo?.CorreosRadicacion ?? [],
             // §7.3.1: también las copias que la empresa configuró para los DP (CC visibles, BCC ocultas al OT).
@@ -100,8 +100,8 @@ public static class DpEndpoints
         var p = await servicio.PrepararAsync(c, tipologiaId, masivo: false, reintento: false, ct).ConfigureAwait(false);
         if (p.Bloqueos.FirstOrDefault(b => b.Codigo == "SIN_PLANTILLA") is { } sinPlantilla)
             throw new ReglaException(sinPlantilla.Codigo, sinPlantilla.Mensaje);
-        var (pdf, _) = await servicio.DocumentoAsync(c, p, ServicioDp.RadicadoEnmascarado(p.Tipologia, reloj.Hoy), vistaPrevia: true, ct).ConfigureAwait(false);
-        return Results.File(pdf, "application/pdf");
+        var documento = await servicio.DocumentoAsync(c, p, ServicioDp.RadicadoEnmascarado(p.Tipologia), vistaPrevia: true, ct).ConfigureAwait(false);
+        return Results.File(documento.Pdf, "application/pdf");
     }
 
     private static async Task<IResult> Enviar(Guid id, PedidoDp pedido, AccesoComparendo acceso, ServicioDp servicio, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, CancellationToken ct)

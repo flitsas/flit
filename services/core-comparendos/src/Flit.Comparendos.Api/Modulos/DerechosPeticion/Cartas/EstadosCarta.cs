@@ -88,13 +88,21 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         Contar(x, evento, descripcion, actor, datos);
     }
 
+    private const string Descartar = ". Descarta esta carta y ármala de nuevo";
+
+    /// <summary>Volver a enviarla puede servir: falló por algo pasajero o que se corrige por fuera, y guarda con qué hacerlo.</summary>
+    internal static bool Reintentable(CartaDp carta) =>
+        carta.Estado == EstadoCartaDp.EnvioFallido && (carta.TipologiaId is not null || carta.DatosDocumento is not null)
+        && carta.MotivoFallo?.EndsWith(Descartar, StringComparison.Ordinal) != true;
+
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>
     internal void EnvioFallido(CartaAbierta x, string motivo, bool reintentable = true)
     {
-        if (!reintentable)
-            motivo += ". Descarta esta carta y ármala de nuevo";
-        x.Carta.MotivoFallo = motivo.Length > 500 ? motivo[..500] : motivo;
+        // El final se conserva aunque el motivo no quepa: es lo que dice si se puede reintentar.
+        var final = reintentable ? string.Empty : Descartar;
+        motivo = (motivo.Length + final.Length > 500 ? motivo[..(500 - final.Length)] : motivo) + final;
+        x.Carta.MotivoFallo = motivo;
         Mover(x, EstadoCartaDp.EnvioFallido);
         Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
     }
