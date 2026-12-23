@@ -301,7 +301,9 @@ Sin el scope `external.tramites.pii.read`, los campos marcados PII llegan enmasc
 ausentes; un `null` sigue siendo `null`. Reglas: `numeroDocumento` primer carácter y últimos 4
 (`"9****0000"`); `correo` primera letra y dominio (`"c***@ejemplo.test"`); `celular` últimos 4
 (`"******0000"`); `nombreCompleto` inicial de cada palabra (`"P*** E***"`); `direccion` oculta
-(`"***"`); `nombreGestor` como `nombreCompleto` (`"G*** E***"`) y `correoGestor` como `correo`.
+(`"***"`); `nombreGestor` como `nombreCompleto` (`"G*** E***"`) y `correoGestor` como `correo`;
+`prenda.referencia` como `numeroDocumento` (`"9******56-7"`) y `prenda.acreedor` como `nombreCompleto`
+(`"B*** E*** S***"`).
 
 **Bloques en `null`.** Todo trámite entregado ha superado el control de completitud de la radicación,
 así que los bloques principales vienen poblados. Aun así, un campo sin dato llega siempre como `null`
