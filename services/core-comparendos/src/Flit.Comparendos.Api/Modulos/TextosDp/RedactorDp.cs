@@ -127,6 +127,8 @@ internal static partial class RedactorDp
     /// <summary>Lo que se puede insertar en cualquier bloque (<see cref="CatalogoTextoDp"/>).</summary>
     private static Dictionary<string, string?> Comunes(SolicitudCarta s)
     {
+        if (s.Renglones.Count == 0)
+            throw new ReglaException("SIN_COMPARENDOS", "La carta no tiene comparendos.");
         var p = s.Peticionario;
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -160,7 +162,8 @@ internal static partial class RedactorDp
             ["argumento.cuantos"] = suyos.Count.ToString(CultureInfo.InvariantCulture),
             ["argumento.sin_notificar"] = Cuales(suyos, r => !r.ConsteNotificacion, "los comparendos marcados con este argumento"),
             ["argumento.acuerdo_pago"] = suyos.Any(r => r.AcuerdoPago) ? "sí" : null,
-            ["camaras.corte"] = corteCamaras is { } c ? Fecha(c) : null,
+            // Al volver a armar una carta, el registro puede ser más nuevo que ella: no cita una fecha que no había llegado.
+            ["camaras.corte"] = corteCamaras is { } c && c <= s.Fecha ? Fecha(c) : null,
         };
         valores["argumento.peticion"] = Llenar(a.Peticion, valores).TrimEnd('.');
         return valores;
@@ -216,8 +219,8 @@ internal static partial class RedactorDp
 
     private static IReadOnlyList<string> Destinatario(DestinatarioCarta d) => [.. new[] { Limpio(d.Direccion), Limpio(d.Correo), Limpio(d.Ciudad) }.Where(x => x.Length > 0)];
 
-    /// <summary>Vacío si ningún comparendo trae valor: la carta no dice «$ 0».</summary>
-    private static string? Total(SolicitudCarta s) => s.Renglones.Sum(r => r.Valor ?? 0m) is > 0m and var suma ? Formato.Pesos(suma) : null;
+    /// <summary>Vacío si a alguno le falta el valor: la suma de los demás no es el valor total.</summary>
+    private static string? Total(SolicitudCarta s) => s.Renglones.All(r => r.Valor > 0m) ? Formato.Pesos(s.Renglones.Sum(r => r.Valor)) : null;
 
     private static string Cuantos(int n) => n == 1 ? "1 comparendo" : $"{n} comparendos";
 

@@ -47,6 +47,29 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         (await ConCompositorAsync(c => c.CartaAsync(s with { TextoVersionId = retirada }, Ct))).TextoVersionId.Should().Be(retirada);
     }
 
+    [Fact(DisplayName = "El borrador de FLIT no existe para las empresas, ni en la vista previa")]
+    public async Task Texto_BorradorDeFlit_404()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api, dp: true);
+        var deFlit = await api.EnDbAsync(async db =>
+        {
+            var v = new TextoDpVersion { Id = Guid.CreateVersion7(), NumeroVersion = 99, Estado = EstadoTextoDp.Borrador, Contenido = TextosDpSemilla.Contenido().AJson(), CreadoEn = api.Reloj.Ahora };
+            db.TextosDpVersion.Add(v);
+            await db.SaveChangesAsync(Ct);
+            return v.Id;
+        });
+        try
+        {
+            (await FluentActions.Awaiting(() => ConCompositorAsync(c => c.CartaAsync(Solicitud(empresa) with { TextoVersionId = deFlit, VistaPrevia = true }, Ct))).Should().ThrowAsync<ReglaException>())
+                .Which.Status.Should().Be(404);
+        }
+        finally
+        {
+            await api.EnDbAsync(db => db.TextosDpVersion.Where(v => v.Id == deFlit).ExecuteDeleteAsync(Ct));
+        }
+    }
+
     [Fact(DisplayName = "El texto de otra empresa no existe para esta")]
     public async Task Texto_DeOtraEmpresa_404()
     {

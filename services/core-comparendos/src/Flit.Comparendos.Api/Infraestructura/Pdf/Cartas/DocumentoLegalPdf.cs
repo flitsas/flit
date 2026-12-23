@@ -28,6 +28,8 @@ public static class DocumentoLegalPdf
     private const float Micro = 7f;
     private const float MargenSinBandas = 64f;
     private const float AnchoNumero = 22f;
+    private const float AltoCierre = 255f;
+    private const int CaracteresPorFila = 72;
 
     public static byte[] Generar(DocumentoLegal documento, MembretePdf? membrete)
     {
@@ -41,7 +43,7 @@ public static class DocumentoLegalPdf
                 page.Foreground().AlignCenter().AlignMiddle().Rotate(-30).Text("VISTA PREVIA").FontSize(64).Bold().FontColor(MarcaDeAgua);
             Hoja(page, d, membrete).Column(col =>
             {
-                Carta(col, d);
+                Carta(col, d, EspacioDelCierre(membrete));
                 if (d.Anexo is { } anexo)
                 {
                     col.Item().PageBreak();
@@ -108,18 +110,23 @@ public static class DocumentoLegalPdf
         });
     });
 
-    private static void Carta(ColumnDescriptor col, DocumentoLegal d)
+    /// <summary>
+    /// Lo que ocupa el cierre con su firma, o la hoja entera si el membrete deja menos: pedir más espacio del que tiene una hoja vacía
+    /// impediría generar el documento.
+    /// </summary>
+    private static float EspacioDelCierre(MembretePdf? membrete)
+    {
+        if (membrete?.Fondo is not { Length: > 0 } || membrete.ConBandas)
+            return AltoCierre;
+        const float puntosPorCm = 72f / 2.54f, pie = 34f;
+        var hoja = (membrete.FondoEnCarta ? PageSizes.Letter : PageSizes.A4).Height;
+        return Math.Min(AltoCierre, hoja - ((membrete.MargenSuperiorCm ?? 4f) + (membrete.MargenInferiorCm ?? 4.2f)) * puntosPorCm - pie);
+    }
+
+    private static void Carta(ColumnDescriptor col, DocumentoLegal d, float espacioDelCierre)
     {
         Titular(col, d.Antetitulo, d.Titulo, 16f);
-        Redondeado(col.Item().PaddingTop(12), Cielo, 10, c => c.PaddingVertical(12).Row(r =>
-        {
-            foreach (var (etiqueta, valor) in d.Datos.Where(x => x.Valor.Length > 0))
-                r.RelativeItem(Math.Max(14, valor.Length)).PaddingHorizontal(12).Column(x =>
-                {
-                    x.Item().Text(etiqueta.ToUpperInvariant()).FontSize(Micro).Bold().FontColor(Tenue);
-                    x.Item().PaddingTop(3).Text(valor).FontSize(Nota).Bold().FontColor(Fuerte);
-                });
-        }));
+        Redondeado(col.Item().PaddingTop(12), Cielo, 10, c => Recuadro(c, [.. d.Datos.Where(x => x.Valor.Length > 0)]));
         col.Item().PaddingTop(20).Text(d.LugarYFecha);
         col.Item().PaddingTop(16).Text("Señores");
         col.Item().Text(d.Destinatario.ToUpperInvariant()).Bold();
@@ -133,21 +140,51 @@ public static class DocumentoLegalPdf
         col.Item().PaddingTop(14).Text(t => Justificado(t, d.Apertura));
         foreach (var s in d.Secciones)
             Seccion(col, s);
-        col.Item().ShowEntire().Column(cierre =>
+        // La sección del cierre va con la firma, para que nadie firme una hoja en blanco. Solo la firma es indivisible: un texto largo sigue en otra hoja.
+        col.Item().EnsureSpace(espacioDelCierre).Column(todo =>
         {
-            Seccion(cierre, d.Cierre);
-            cierre.Item().PaddingTop(16).Text(d.Firma.Despedida);
-            var espacio = cierre.Item().Height(62);
-            if (Imagen(d.Firma.Imagen) is { } firma)
-                espacio.PaddingTop(4).Width(210).Image(firma).FitArea();
-            cierre.Item().Width(230).PaddingBottom(4).LineHorizontal(0.7f).LineColor(Tinta);
-            foreach (var (linea, i) in d.Firma.Lineas.Select((l, i) => (l, i)))
-            {
-                var texto = cierre.Item().Text(linea);
-                if (i == 0)
-                    texto.Bold();
-            }
+            Seccion(todo, d.Cierre);
+            todo.Item().ShowEntire().Column(cierre => Firmar(cierre, d.Firma));
         });
+    }
+
+    /// <summary>Los datos en una fila, o en dos si no caben: un radicado partido en dos renglones no se lee.</summary>
+    private static void Recuadro(IContainer c, IReadOnlyList<(string Etiqueta, string Valor)> datos)
+    {
+        static int Ancho((string Etiqueta, string Valor) x) => Math.Max(14, x.Valor.Length);
+        var enDos = datos.Sum(Ancho) > CaracteresPorFila;
+        var porFila = enDos ? (datos.Count + 1) / 2 : datos.Count;
+        c.PaddingVertical(12).Column(filas =>
+        {
+            filas.Spacing(10);
+            foreach (var fila in datos.Chunk(porFila))
+                filas.Item().Row(r =>
+                {
+                    foreach (var dato in fila)
+                        r.RelativeItem(enDos ? 1 : Ancho(dato)).PaddingHorizontal(12).Column(x =>
+                        {
+                            x.Item().Text(dato.Etiqueta.ToUpperInvariant()).FontSize(Micro).Bold().FontColor(Tenue);
+                            x.Item().PaddingTop(3).Text(dato.Valor).FontSize(Nota).Bold().FontColor(Fuerte);
+                        });
+                    for (var i = fila.Length; i < porFila; i++)
+                        r.RelativeItem();
+                });
+        });
+    }
+
+    private static void Firmar(ColumnDescriptor cierre, FirmaLegal f)
+    {
+        cierre.Item().PaddingTop(16).Text(f.Despedida);
+        var espacio = cierre.Item().Height(62);
+        if (Imagen(f.Imagen) is { } firma)
+            espacio.PaddingTop(4).Width(210).Image(firma).FitArea();
+        cierre.Item().Width(230).PaddingBottom(4).LineHorizontal(0.7f).LineColor(Tinta);
+        foreach (var (linea, i) in f.Lineas.Select((l, i) => (l, i)))
+        {
+            var texto = cierre.Item().Text(linea);
+            if (i == 0)
+                texto.Bold();
+        }
     }
 
     private static void Titular(ColumnDescriptor col, string antetitulo, string titulo, float tamano)

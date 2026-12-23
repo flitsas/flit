@@ -11,6 +11,7 @@ using Flit.Comparendos.Api.Semillas;
 using Flit.Comparendos.Domain.Dp.Cartas;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Domain.Plantillas;
+using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
 using Xunit;
 
@@ -106,6 +107,25 @@ public sealed class CartasDpTextoTests
 
         RedactorDp.Carta(Texto, s with { Peticionario = Peticionario with { RepresentanteNombre = null } }, null).Apertura
             .Should().StartWith("TITULAR DE PRUEBA S.A.S., sociedad identificada con NIT 900123456-8, en ejercicio").And.Contain("presenta respetuosamente");
+    }
+
+    [Fact(DisplayName = "Si a un comparendo le falta el valor, no se dice ningún total: la suma de los demás no lo es")]
+    public void ValorQueFalta_NoSeSumaElResto()
+    {
+        var d = RedactorDp.Carta(Texto, Solicitud([.. Todos, Renglon(5, "A", "C02", "2023-03-14", valor: null)]), null);
+
+        Plano(d).Should().NotContain("valor total").And.Contain("figuran 5 comparendos");
+        d.Datos.Should().Contain(("Valor total", string.Empty));
+        d.Anexo!.Total.Should().BeNull();
+        d.Anexo.Notas[0].Should().EndWith("5 comparendos.");
+        d.Anexo.Filas.Select(f => f[5]).Should().Equal("$ 604.100", "$ 604.100", "$ 604.100", "$ 604.100", "");
+    }
+
+    [Fact(DisplayName = "No cita un registro de cámaras más nuevo que la carta, y sin comparendos no hay carta")]
+    public void Camaras_NoCitaUnCorteFuturo()
+    {
+        Plano(RedactorDp.Carta(Texto, Solicitud(Todos), new DateOnly(2027, 1, 3))).Should().NotContain("con corte al").And.NotContain("enero de 2027");
+        FluentActions.Invoking(() => RedactorDp.Carta(Texto, Solicitud(), null)).Should().Throw<ReglaException>().Which.Codigo.Should().Be("SIN_COMPARENDOS");
     }
 
     [Fact(DisplayName = "Un salto de línea en un dato no parte un hecho en dos, y lo que parezca una variable sale tal cual")]
@@ -242,6 +262,34 @@ public sealed class CartasDpTextoTests
         sinMarca.Should().NotContain("PREVIA").And.Contain("Persona de Prueba").And.Contain("TITULAR DE PRUEBA S.A.S.");
     }
 
+    [Fact(DisplayName = "Los radicados salen enteros en el recuadro, con el largo que tienen de verdad")]
+    public void Pdf_LosRadicadosNoSeParten()
+    {
+        const string carta = "DP-261223101530-123", insistencia = "IDP-270120101530-456";
+        var s = Solicitud(Todos) with { Radicado = carta };
+        foreach (var membrete in new[] { MembretePdf.Flit, null })
+        {
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), membrete))[0].Split('\n').Should().Contain(l => l.StartsWith(carta, StringComparison.Ordinal));
+            var hoja = Hojas(DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos) with { Original = s, Radicado = insistencia }), membrete))[0];
+            Regex.Matches(hoja[..hoja.IndexOf("Señores", StringComparison.Ordinal)], @"I?DP-\d{12}-\d{3}").Select(m => m.Value).Should().BeEquivalentTo([insistencia, carta]);
+        }
+    }
+
+    [Fact(DisplayName = "Un membrete que deja poco espacio, un nombre largo o un cierre largo no impiden generar la carta")]
+    public void Pdf_PocoEspacio()
+    {
+        var s = Solicitud(Uno) with { Peticionario = Peticionario with { Nombre = new string('N', 95) + " " + new string('M', 95), Direccion = string.Join(' ', Enumerable.Repeat("Calle 100", 12)) } };
+        foreach (var enCarta in new[] { true, false })
+        {
+            var membrete = MembretePdf.DeFondo(MembreteEmpresaTests.Imagen(850, 1100)) with { FondoEnCarta = enCarta, MargenSuperiorCm = 9f, MargenInferiorCm = 9f };
+            Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), membrete)).Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+        }
+
+        var largo = new Dictionary<string, string>(Texto.Bloques) { ["carta.notificaciones"] = string.Join(' ', Enumerable.Repeat("Recibiré la respuesta en este correo.", 200)) };
+        Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto with { Bloques = largo }, s, null), MembretePdf.Flit))
+            .Single(h => h.Contains("Atentamente,", StringComparison.Ordinal)).Should().Contain("Persona de Prueba").And.Contain("NIT 900123456-8");
+    }
+
     // Uso manual: COMPARENDOS_PDF_OUT=/ruta/dir dotnet test --filter CartasDpTextoTests.Muestra
     [Fact(Explicit = true)]
     public void Muestra_EscribeLosPdfDeEjemplo()
@@ -250,8 +298,8 @@ public sealed class CartasDpTextoTests
         Assert.SkipWhen(string.IsNullOrEmpty(dir), "Solo se ejecuta con COMPARENDOS_PDF_OUT");
         foreach (var (nombre, membrete) in new[] { ("flit", MembretePdf.Flit), ("sin-membrete", null) })
         {
-            File.WriteAllBytes(Path.Combine(dir!, $"insistencia-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos, 2, 3)), membrete));
-            File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
+            File.WriteAllBytes(Path.Combine(dir!, $"insistencia-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos, 2, 3) with { Original = Solicitud(Todos) with { Radicado = "DP-261223101530-123" }, Radicado = "IDP-270120101530-456" }), membrete));
+            File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { Radicado = "DP-261223101530-123", VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
         }
     }
 

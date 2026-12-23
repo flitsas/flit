@@ -66,7 +66,7 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
             return await textos.VigenteAsync(s.TenantId, ct).ConfigureAwait(false) is { } vigente
                 ? (vigente.VersionId, vigente.Contenido)
                 : throw new ReglaException("SIN_TEXTO_APROBADO", "No hay un texto aprobado para los derechos de petición.");
-        var v = await db.TextosDpVersion.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && (x.TenantId == s.TenantId || x.TenantId == null), ct).ConfigureAwait(false)
+        var v = await db.TextosDpVersion.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && (x.TenantId == s.TenantId || (x.TenantId == null && x.Estado != EstadoTextoDp.Borrador)), ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La versión del texto");
         if (v.Estado == EstadoTextoDp.Borrador && !s.VistaPrevia)
             throw new ReglaException("TEXTO_SIN_APROBAR", "Ese texto es un borrador. Apruébalo antes de enviar una carta con él.");
