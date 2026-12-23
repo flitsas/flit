@@ -1,6 +1,4 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf;
-using Flit.Comparendos.Api.Modulos.Plantillas;
-using Flit.Comparendos.Api.Plataforma;
 
 namespace Flit.Comparendos.Api.Modulos.Marca;
 
@@ -24,16 +22,4 @@ public interface IMarcaEmpresa
 
     /// <summary>La versión con que ya salió una carta, para volver a armar su documento igual. Vacío = el de FLIT o Renting.</summary>
     Task<MarcaVigente> DeVersionAsync(Guid tenantId, Guid? membreteId, CancellationToken ct);
-}
-
-/// <summary>PROVISIONAL (base del sprint): lo de hoy, FLIT o Renting según el conjunto de la empresa. Lo reemplazan las piezas S3.1 a S3.3.</summary>
-internal sealed class MarcaDelConjunto(Capacidades capacidades) : IMarcaEmpresa
-{
-    public async Task<MarcaVigente> VigenteAsync(Guid tenantId, CancellationToken ct)
-    {
-        var config = await capacidades.DeAsync(tenantId, ct).ConfigureAwait(false);
-        return new MarcaVigente(null, ServicioPlantillas.MembreteDeDocumento(config.ConjuntoPlantillas), null);
-    }
-
-    public Task<MarcaVigente> DeVersionAsync(Guid tenantId, Guid? membreteId, CancellationToken ct) => VigenteAsync(tenantId, ct);
 }
