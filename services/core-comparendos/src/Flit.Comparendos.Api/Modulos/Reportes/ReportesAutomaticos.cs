@@ -52,7 +52,7 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
                 || !await productos.ComparendosHabilitadoAsync(empresa.TenantId, ct).ConfigureAwait(false))
                 continue;
             var a = new Alcance(empresa.TenantId, null, desde, hoy);
-            var html = await ArmarAsync(a, empresa.EmpresaNombre ?? "la empresa", semanal, ct, empresa.ConjuntoPlantillas).ConfigureAwait(false);
+            var html = await ArmarAsync(a, empresa.EmpresaNombre ?? "la empresa", semanal, ct, empresa.ConjuntoPlantillas, (await marca.VigenteAsync(empresa.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
             var adjuntos = await InformeAdjuntoAsync(a, ct).ConfigureAwait(false);
             await correo.RegistrarAsync(new CorreoNuevo
             {
@@ -101,7 +101,7 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
     [LoggerMessage(Level = LogLevel.Error, Message = "El cierre sale sin el informe gerencial: no se pudo generar ({Tipo}).")]
     private static partial void LogInformeFallido(ILogger logger, string tipo);
 
-    public async Task<string> ArmarAsync(Alcance a, string empresa, bool semanal, CancellationToken ct, ConjuntoPlantillas conjunto = ConjuntoPlantillas.Flit)
+    public async Task<string> ArmarAsync(Alcance a, string empresa, bool semanal, CancellationToken ct, ConjuntoPlantillas conjunto = ConjuntoPlantillas.Flit, MarcaCorreo? propia = null)
     {
         ArgumentNullException.ThrowIfNull(a);
         var k = await reportes.KpisAsync(a, ct).ConfigureAwait(false);
@@ -112,7 +112,8 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
         var radar = await reportes.Radar(a, reloj.Hoy, k.RadarHasta).OrderBy(c => c.FechaLimiteGestion).Take(20)
             .Select(c => new { c.Numero, c.Placa, c.ValorTotal, c.FechaLimiteGestion }).ToListAsync(ct).ConfigureAwait(false);
 
-        var flit = conjunto != ConjuntoPlantillas.Renting;
+        // Con el marco de FLIT o el propio, tarjetas y botón; el de Renting conserva sus tablas sencillas.
+        var flit = conjunto != ConjuntoPlantillas.Renting || propia is not null;
         var resumen = HtmlCorreo.Tabla(
         [
             ("Deuda activa total", $"{Formato.Pesos(k.DeudaActivaTotal)} en {k.ComparendosConDeuda} comparendos"),
@@ -136,9 +137,9 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
             {resumen}
             <h3 style="font-size:15px;margin:20px 0 8px">Próximos a vencer</h3>
             {lista}
-            {(flit ? HtmlCorreo.Boton("Ver el dashboard", $"{correo.AppUrl}/reportes") : $"<p><a href=\"{correo.AppUrl}/reportes\">Ver el dashboard</a></p>")}
+            {(flit ? HtmlCorreo.Boton("Ver el dashboard", $"{correo.AppUrl}/reportes", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/reportes\">Ver el dashboard</a></p>")}
             """;
-        // Va a los destinatarios de la empresa: lleva el marco de su conjunto (FLIT o Renting, sin rastro de FLIT).
-        return HtmlCorreo.DeEmpresa(conjunto, semanal ? "Cierre semanal de comparendos" : "Cierre mensual de comparendos", cuerpo, empresa, $"{correo.AppUrl}/assets/correo");
+        // Va a los destinatarios de la empresa: lleva su membrete o, sin uno propio, el marco de su conjunto (FLIT o Renting, sin rastro de FLIT).
+        return HtmlCorreo.DeEmpresa(conjunto, semanal ? "Cierre semanal de comparendos" : "Cierre mensual de comparendos", cuerpo, empresa, $"{correo.AppUrl}/assets/correo", propia);
     }
 }

@@ -110,7 +110,8 @@ public static class PlantillasEndpoints
     }
 
     /// <summary>Vista previa con datos de ejemplo o de un comparendo real de la empresa del usuario; HTML o PDF.</summary>
-    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, IMarcaEmpresa marca, CancellationToken ct)
+    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, IMarcaEmpresa marca,
+        Capacidades capacidades, CancellationToken ct)
     {
         if (!Enum.TryParse<TipoPlantilla>(pedido.Tipo, true, out var tipo))
             throw new ReglaException("TIPO_INVALIDO", "Tipo de plantilla desconocido.");
@@ -118,17 +119,15 @@ public static class PlantillasEndpoints
         var comparendo = pedido.ComparendoId is { } id ? await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false) : null;
         var valores = comparendo is null ? ContextoPlantilla.Ejemplo() : await contexto.DeAsync(comparendo, null, ct).ConfigureAwait(false);
         var conjunto = Enum.TryParse<ConjuntoPlantillas>(pedido.Conjunto, true, out var c) ? c : ConjuntoPlantillas.Flit;
-        var armado = ServicioPlantillas.Armar(new PlantillaVersion { Asunto = pedido.Asunto, CuerpoHtml = pedido.CuerpoHtml ?? string.Empty }, tipo, valores, conjunto, plantillas.Recursos);
+        // DP 2.0: el membrete de la empresa del comparendo o, sin él, el de quien mira, tal como saldría. El conjunto de otras no lo lleva.
+        var vigente = (comparendo?.TenantId ?? (usuario.EsSuperAdmin ? null : usuario.EmpresaId)) is { } empresa
+            && (await capacidades.DeAsync(empresa, ct).ConfigureAwait(false)).ConjuntoPlantillas == conjunto
+            ? await marca.VigenteAsync(empresa, ct).ConfigureAwait(false) : null;
+        var armado = ServicioPlantillas.Armar(new PlantillaVersion { Asunto = pedido.Asunto, CuerpoHtml = pedido.CuerpoHtml ?? string.Empty }, tipo, valores, conjunto, plantillas.Recursos, vigente?.Correo);
         // HU #14616: sin comparendo el documento sale con datos de EJEMPLO y así se dice (marca de agua en el PDF, banda en el correo).
         var ejemplo = pedido.ComparendoId is null;
         if (string.Equals(pedido.Formato, "pdf", StringComparison.OrdinalIgnoreCase) && !ServicioPlantillas.EsCorreo(tipo))
-        {
-            // DP 2.0: el membrete de la empresa del comparendo o, sin él, el de quien mira. El conjunto Renting no lo usa.
-            var membrete = conjunto == ConjuntoPlantillas.Flit && (comparendo?.TenantId ?? (usuario.EsSuperAdmin ? null : usuario.EmpresaId)) is { } empresa
-                ? (await marca.VigenteAsync(empresa, ct).ConfigureAwait(false)).Documento : null;
-            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: membrete ?? ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
-        }
-
+            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: vigente?.Documento ?? ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
         var html = ejemplo ? ConBandaDeEjemplo(armado.Html) : armado.Html;
         return Results.Ok(new { armado.Asunto, Html = html, desconocidas = validacion.Desconocidas, ejemplo });
     }

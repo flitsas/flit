@@ -96,6 +96,15 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
 
         await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(x => x.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(x => x.ConjuntoPlantillas, ConjuntoPlantillas.Renting), Ct));
         (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner");
+
+        // El membrete de correo que publicó la empresa manda sobre los dos marcos, y con el canal de Renting no se menciona a FLIT.
+        await api.EnDbAsync(async db =>
+        {
+            db.MembretesEmpresa.Add(new MembreteEmpresa { Id = Guid.CreateVersion7(), TenantId = empresa, NumeroVersion = 1, Estado = EstadoMembrete.Publicado, ColorCorreo = "#7A1F3D", ClavePublica = Guid.NewGuid(), CreadoEn = api.Reloj.Ahora });
+            return await db.SaveChangesAsync(Ct);
+        });
+        foreach (var propio in new[] { await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct)), await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct)) })
+            propio.Html.Should().Contain("#7A1F3D").And.NotContain("renting-cabecera").And.NotContain("flit-banner").And.NotContain("soporte@flitsas.com");
     }
 
     [Theory(DisplayName = "La semilla pone al día la versión 1 de FLIT solo si nadie la ha tocado")]

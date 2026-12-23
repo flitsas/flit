@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Flit.Comparendos.Api.Infraestructura.Pdf;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Plataforma;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
@@ -20,6 +21,26 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
 
     /// <summary>Ancho sobre alto de una hoja carta. Una hoja completa de otra proporción se vería estirada.</summary>
     private const double ProporcionCarta = 8.5 / 11;
+
+    /// <summary>
+    /// La regla de S3.2 para documentos y correos: una imagen que llena el ancho del espacio sin pasarse de su alto va de borde a borde.
+    /// Una más corta es un logo, y va dentro de los márgenes.
+    /// </summary>
+    internal bool CubreElAncho(double ancho, double alto) => Alto > 0 && (double)Ancho / Alto >= Tolerancia * ancho / alto;
+
+    /// <summary>Una banda hecha a la medida puede quedar uno o dos píxeles más alta.</summary>
+    private const double Tolerancia = 0.988;
+
+    /// <summary>
+    /// Con cuántos píxeles de ancho se ve en un correo. Vacío = de borde a borde, solo si los tiene de verdad. Un logo nunca se agranda ni
+    /// pasa de <see cref="AltoLogoCorreo"/>: uno cuadrado o vertical ocuparía media pantalla.
+    /// </summary>
+    internal int? AnchoEnCorreo => Ancho >= HtmlCorreo.Ancho && CubreElAncho(HtmlCorreo.Ancho, AltoBandaCorreo) ? null
+        : Math.Max(1, (int)Math.Min(Math.Min(Ancho, HtmlCorreo.Ancho - (2 * HtmlCorreo.Margen)), (double)AltoLogoCorreo * Ancho / Math.Max(Alto, 1)));
+
+    /// <summary>El alto de la cabecera más alta de hoy (la de Renting: 1280 por 400, que se ve de 640 por 200).</summary>
+    internal const int AltoBandaCorreo = 200;
+    internal const int AltoLogoCorreo = 120;
 
     private static ReadOnlySpan<byte> FirmaPng => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -44,6 +65,9 @@ internal sealed record ImagenMembrete(byte[] Contenido, string ContentType, int 
             throw Danada();
         return imagen;
     }
+
+    /// <summary>El tipo de una imagen que ya pasó por <see cref="Validar"/>.</summary>
+    internal static string TipoDe(ReadOnlySpan<byte> guardada) => EsPng(guardada) ? "image/png" : "image/jpeg";
 
     private static bool EsPng(ReadOnlySpan<byte> d) => d.StartsWith(FirmaPng);
 

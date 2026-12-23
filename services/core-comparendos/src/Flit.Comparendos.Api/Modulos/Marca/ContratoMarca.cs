@@ -4,7 +4,9 @@ namespace Flit.Comparendos.Api.Modulos.Marca;
 
 /// <summary>Cómo se ve un correo de la empresa. Las imágenes son direcciones públicas: el lector de correo no inicia sesión.</summary>
 /// <param name="Color"><c>#RRGGBB</c> de títulos y botones. Vacío = el del marco.</param>
-public sealed record MarcaCorreo(string? EncabezadoUrl, string? PieUrl, string? Color, string? TextoPie);
+/// <param name="AnchoEncabezado">Ancho en píxeles de un logo, que va dentro de los márgenes. Vacío = imagen de borde a borde.</param>
+/// <param name="AnchoPie">Igual, para la imagen de abajo.</param>
+public sealed record MarcaCorreo(string? EncabezadoUrl, string? PieUrl, string? Color, string? TextoPie, int? AnchoEncabezado = null, int? AnchoPie = null);
 
 /// <param name="MembreteId">Con qué versión sale; se guarda en la carta. Vacío = el de FLIT o el de Renting.</param>
 /// <param name="Documento">Vacío = documento sin membrete (la carta de Renting, como hoy).</param>

@@ -272,31 +272,32 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         var asunto = CuerpoCorreo.ArmarAsunto(p.Asunto, $"{consulta.Nombre} — {nombre} ({Formato.Fecha(r.Desde)} a {Formato.Fecha(r.Hasta)})", nombre, Cantidad(r.Total), hoy);
         // Sin cuerpo propio, el correo de siempre. El Excel con TODAS las filas va siempre adjunto (la tabla del cuerpo es una muestra).
         var cuerpo = p.Cuerpo;
+        var propia = (await marca.VigenteAsync(p.Tenant, ct).ConfigureAwait(false)).Correo;
         string html;
         if (cuerpo is null)
         {
-            html = Html(consulta.Nombre, nombre, r, empresa.ConjuntoPlantillas);
+            html = Html(consulta.Nombre, nombre, r, empresa.ConjuntoPlantillas, propia);
         }
         else
         {
             var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total, porCorte);
             var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy, ReporteCorreo.Analisis(r.Filas, r.Total));
-            html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo");
+            html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo", propia);
         }
 
         var archivo = $"{NombreArchivo(consulta.Nombre)}-{reloj.Hoy:yyyyMMdd}.xlsx";
         return new Armado(null, asunto, html, r, p.SoloVista ? null : Excel(definicion, r), archivo, porCorte, corte);
     }
 
-    private string Html(string consulta, string empresa, ComparendoQueryResult r, ConjuntoPlantillas conjunto)
+    private string Html(string consulta, string empresa, ComparendoQueryResult r, ConjuntoPlantillas conjunto, MarcaCorreo? propia)
     {
-        var flit = conjunto != ConjuntoPlantillas.Renting;
+        var conBoton = conjunto != ConjuntoPlantillas.Renting || propia is not null;
         var cuerpo = $"""
             <p>Adjunto va el resultado de la consulta <b>{WebUtility.HtmlEncode(consulta)}</b> de <b>{WebUtility.HtmlEncode(empresa)}</b>,
             del {Formato.Fecha(r.Desde)} al {Formato.Fecha(r.Hasta)}: {Cantidad(r.Total)}.</p>
-            {(flit ? HtmlCorreo.Boton("Abrir Reportes", $"{correo.AppUrl}/reportes/consultas") : $"<p><a href=\"{correo.AppUrl}/reportes/consultas\">Abrir Reportes</a></p>")}
+            {(conBoton ? HtmlCorreo.Boton("Abrir Reportes", $"{correo.AppUrl}/reportes/consultas", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/reportes/consultas\">Abrir Reportes</a></p>")}
             """;
-        return HtmlCorreo.DeEmpresa(conjunto, consulta, cuerpo, empresa, $"{correo.AppUrl}/assets/correo");
+        return HtmlCorreo.DeEmpresa(conjunto, consulta, cuerpo, empresa, $"{correo.AppUrl}/assets/correo", propia);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "No se pudo leer en la base de datos si la consulta programada {Programacion} de {Empresa} la armó FLIT; no se envía en esta corrida")]

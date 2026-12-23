@@ -178,7 +178,7 @@ public sealed partial class OcrAsociarTests
     /// <summary>Espera hasta que el plazo propio la cancele; con <paramref name="tiempoInterno"/> lanza de inmediato un TaskCanceledException con el token VIVO (como un HttpClient que vence).</summary>
     private sealed class PlantillasLentas(ComparendosDb db, IConfiguration configuracion, bool tiempoInterno = false) : ServicioPlantillas(db, configuracion)
     {
-        public override Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct) =>
+        public override Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct, Flit.Comparendos.Api.Modulos.Marca.MarcaCorreo? marca = null) =>
             tiempoInterno
                 ? throw new TaskCanceledException("tiempo de espera interno del transporte")
                 : Task.Delay(Timeout.Infinite, ct).ContinueWith<Armado>(_ => throw new InvalidOperationException("inalcanzable"), TaskScheduler.Default);
@@ -201,7 +201,7 @@ public sealed partial class OcrAsociarTests
         sp.GetRequiredService<ContextoPlantilla>(), sp.GetRequiredService<ServicioPortal>(), sp.GetRequiredService<ServicioCorreo>(), sp.GetRequiredService<Timeline>(),
         sp.GetRequiredService<IProductosHabilitados>(),
         despachoLento ? new DespachadorLento(sp.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, sp.GetRequiredService<ILogger<DespachadorCorreos>>(), tiempoInterno) : sp.GetRequiredService<DespachadorCorreos>(),
-        sp.GetRequiredService<ILogger<ServicioEvidencia>>())
+        sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Marca.IMarcaEmpresa>(), sp.GetRequiredService<ILogger<ServicioEvidencia>>())
     {
         Plazo = TimeSpan.FromSeconds(segundos),
     };

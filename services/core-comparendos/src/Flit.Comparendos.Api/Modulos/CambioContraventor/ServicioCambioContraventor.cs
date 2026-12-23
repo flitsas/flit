@@ -120,7 +120,7 @@ public sealed class ServicioCambioContraventor(
         if (rl?.CertificadoArchivoId is { } cert && await archivos.LeerAsync(cert, ct).ConfigureAwait(false) is { } certificado)
             anexos.Add(new AdjuntoCorreo($"certificado-representacion{Path.GetExtension(certificado.Archivo.NombreOriginal)}", certificado.Archivo.ContentType, certificado.Contenido, cert));
 
-        var correoOt = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoCambioContraventorOt, null, valores, ct).ConfigureAwait(false);
+        var correoOt = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoCambioContraventorOt, null, valores, ct, (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = c.TenantId,
@@ -180,7 +180,7 @@ public sealed class ServicioCambioContraventor(
         // HU #13884: el aviso 4 lleva la autorización de cambio de infractor que se radicó, como los demás avisos.
         var adjuntado = await adjuntos.ParaAvisoAsync(c, config, TipoAviso.Aviso4, ct).ConfigureAwait(false);
         valores["adjuntos.autorizacion"] = adjuntado.Autorizacion ? "sí" : null;
-        var cuerpo = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoAviso4, null, valores, ct).ConfigureAwait(false);
+        var cuerpo = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoAviso4, null, valores, ct, (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = c.TenantId,

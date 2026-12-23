@@ -2,6 +2,7 @@ using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Modulos.Portal;
 using Flit.Comparendos.Api.Persistence;
@@ -29,6 +30,7 @@ public sealed class ServicioAvisos(
     Capacidades capacidades,
     Timeline timeline,
     AdjuntosAviso adjuntos,
+    IMarcaEmpresa marca,
     Reloj reloj)
 {
     /// <summary>Elegibilidad común E(c) (§6.6) con el motivo cuando no aplica.</summary>
@@ -92,7 +94,7 @@ public sealed class ServicioAvisos(
         valores["adjuntos.poder"] = adjuntado.Poder ? "sí" : null;
         var plantilla = tipo switch { TipoAviso.Aviso1 => TipoPlantilla.CorreoAviso1, TipoAviso.Aviso2 => TipoPlantilla.CorreoAviso2, _ => TipoPlantilla.CorreoAviso3 };
         var comunicacion = tipo switch { TipoAviso.Aviso1 => TipoComunicacion.Aviso1, TipoAviso.Aviso2 => TipoComunicacion.Aviso2, _ => TipoComunicacion.Aviso3 };
-        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, plantilla, null, valores, ct).ConfigureAwait(false);
+        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, plantilla, null, valores, ct, (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = c.TenantId,

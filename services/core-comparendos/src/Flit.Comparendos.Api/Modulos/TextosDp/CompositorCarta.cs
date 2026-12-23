@@ -46,13 +46,15 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
         return await EnMarcoAsync(solicitud.Original, RedactorDp.CorreoInsistencia(texto, solicitud), ct).ConfigureAwait(false);
     }
 
-    /// <summary>El marco del correo de DP de hoy: el de FLIT (con la marca de la empresa si tiene) o el de Renting, que no cambia.</summary>
+    /// <summary>El marco del correo de DP de hoy: el de FLIT o el de Renting. Si la empresa publicó un membrete de correo, manda sobre los dos.</summary>
     private async Task<CorreoCarta> EnMarcoAsync(SolicitudCarta s, (string Asunto, string Cuerpo) correo, CancellationToken ct)
     {
         var config = await capacidades.DeAsync(s.TenantId, ct).ConfigureAwait(false);
-        var html = config.ConjuntoPlantillas == ConjuntoPlantillas.Renting
+        var propia = (await MarcaAsync(s, ct).ConfigureAwait(false)).Correo;
+        var renting = config.ConjuntoPlantillas == ConjuntoPlantillas.Renting;
+        var html = renting && propia is null
             ? HtmlCorreo.RentingSistema(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos)
-            : HtmlCorreo.Flit(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos, cierre: false, (await MarcaAsync(s, ct).ConfigureAwait(false)).Correo);
+            : HtmlCorreo.Flit(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting);
         return new CorreoCarta(correo.Asunto, html);
     }
 
