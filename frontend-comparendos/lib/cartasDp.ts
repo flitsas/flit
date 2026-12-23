@@ -197,6 +197,12 @@ export interface Insistencia {
   comparendoIds: string[];
 }
 
+/** Un argumento que la carta alega, con el nombre que tenía en el texto con que salió. */
+export interface ArgumentoUsado {
+  letra: string;
+  nombre: string;
+}
+
 export interface CartaDetalle {
   carta: CartaFila;
   enlacePortal: string | null;
@@ -215,7 +221,7 @@ export interface CartaDetalle {
   /** Falló y volver a enviarla puede servir. false en una carta fallida = hay que descartarla y armar otra. */
   reintentable: boolean;
   /** Los que usa al menos un comparendo, con el nombre que tenían en el texto con que salió. */
-  argumentos: { letra: string; nombre: string }[];
+  argumentos: ArgumentoUsado[];
   anexos: Anexo[];
   comparendos: RenglonCarta[];
   insistencias: Insistencia[];

@@ -91,6 +91,7 @@ public static class Modulos
         services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
         services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();
         services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.RadicacionCartas>();
         services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
         services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta, DerechosPeticion.Cartas.RespuestasPorRenglon>(); // provisional: S1.4
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
@@ -241,6 +242,7 @@ public static class Modulos
         DerechosPeticion.DpEndpoints.Map(api);
         DerechosPeticion.LotesDpEndpoints.Map(api);
         DerechosPeticion.Cartas.CartasDpEndpoints.Map(api);
+        DerechosPeticion.Cartas.CanalesDpEndpoints.Map(api);
         TextosDp.TextosDpEndpoints.Map(api);
         Marca.MembreteEndpoints.Map(api);
         Pagos.PagosEndpoints.Map(api);

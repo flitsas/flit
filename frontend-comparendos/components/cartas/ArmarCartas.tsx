@@ -11,10 +11,9 @@ import { useSesion } from "@/components/ComparendosShell";
 import { Chip } from "@/components/ui/Chip";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
-import { accionEnvio, bloqueosComunes, crearClaveDeSolicitud, MAXIMO_SELECCION, permisoDeEnvio, resumirEnvio, textoCartas, textoComparendos } from "@/lib/armarCarta";
+import { accionEnvio, bloqueosComunes, crearClaveDeSolicitud, MAXIMO_SELECCION, permisoDeEnvio, resumirEnvio, textoCartas, textoComparendos, textoValor } from "@/lib/armarCarta";
 import { cartasDp, type CartaPreparada, type EnvioCartas } from "@/lib/cartasDp";
 import { ESTADO_CARTA } from "@/lib/etiquetas";
-import { formatoPesos } from "@/lib/format/date";
 import { tienePermiso } from "@/lib/sesion";
 import { useCarga } from "@/lib/useCarga";
 
@@ -86,7 +85,7 @@ export function ArmarCartas({ comparendoIds, tipologia, zClassName = "z-[100]", 
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {elegidas.length > 0 && !revisando && (
                 <>
-                  <span className="font-semibold text-foreground">{textoCartas(resumen.cartas)}</span> con {textoComparendos(resumen.comparendos)} por {formatoPesos(resumen.valor)}
+                  <span className="font-semibold text-foreground">{textoCartas(resumen.cartas)}</span> con {textoComparendos(resumen.comparendos)} · {textoValor({ valor: resumen.valor, sinValor: resumen.sinValor, total: resumen.comparendos })}
                   {!puedeEnviar && ". Tu rol puede revisarlas, pero no enviarlas."}
                 </>
               )}
@@ -113,7 +112,7 @@ export function ArmarCartas({ comparendoIds, tipologia, zClassName = "z-[100]", 
           {revisando && (
             <div className="flex flex-col items-center gap-2 py-10" role="status">
               <Cargador />
-              <p className="text-sm text-muted-foreground">Revisando qué se puede alegar en {comparendoIds.length === 1 ? "el comparendo" : "cada comparendo"}…</p>
+              <p className="text-sm text-muted-foreground">{tipologia ? "Revisando el comparendo…" : `Revisando qué se puede alegar en ${comparendoIds.length === 1 ? "el comparendo" : "cada comparendo"}…`}</p>
             </div>
           )}
           {preparacion.estado === "error" && (

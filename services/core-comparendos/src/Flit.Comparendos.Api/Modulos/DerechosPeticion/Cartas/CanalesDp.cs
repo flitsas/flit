@@ -50,5 +50,7 @@ public sealed class CanalesDp(ComparendosDb db)
         return new CanalOrganismo(organismo, directorio.Canal, destino, copia, directorio.EnlacePortal, directorio.Instrucciones, directorio.NombreOficial ?? organismo.Nombre, directorio.Comprobado, directorio.Direccion);
     }
 
+    internal static string AJson(IReadOnlyList<CorreoOrganismoDto> correos) => JsonSerializer.Serialize(correos, Json);
+
     public static IReadOnlyList<CorreoOrganismoDto> Correos(string json) => JsonSerializer.Deserialize<List<CorreoOrganismoDto>>(json, Json) ?? [];
 }

@@ -80,6 +80,15 @@ describe("ArmarCartas (S4.1)", () => {
     expect(boton("Enviar 1 carta")).toBeEnabled();
   });
 
+  it("un escrito a mano, sin argumentos, no dice que alega nada ni promete revisar qué alegar", async () => {
+    simular({ cartas: [carta("a", { comparendos: [renglon(1, { argumentos: [], valor: null })] })] });
+    render(<ArmarCartas comparendoIds={["c1"]} tipologia={{ id: "t1", nombre: "Solicitud de audiencia" }} onCerrar={vi.fn()} />);
+    expect(screen.getByText("Revisando el comparendo…")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Movilidad a" });
+    expect(screen.queryByText(/Alega/)).toBeNull();
+    expect(screen.queryByText(/\$\s*0/)).toBeNull();
+  });
+
   it("lo que frena a todas se dice una sola vez, con el enlace para resolverlo", async () => {
     simular({ cartas: [{ ...A, bloqueos: [bloqueo] }, { ...B, bloqueos: [bloqueo] }] });
     montar();

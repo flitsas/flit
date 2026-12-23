@@ -13,9 +13,10 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { Chip } from "@/components/ui/Chip";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { cartasDp, type CartaFila } from "@/lib/cartasDp";
+import { textoValor } from "@/lib/armarCarta";
 import { enCurso, hayFiltros, LISTA_POR_DEFECTO, listaAFiltros, listaAParams, listaDeParams, plazoDeFila, respuestasDe, type EstadoListaCartas } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
-import { formatoFecha, formatoPesos } from "@/lib/format/date";
+import { formatoFecha } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import { crearUrlPropia } from "@/lib/urlPropia";
 import { useCarga } from "@/lib/useCarga";
@@ -74,7 +75,7 @@ function columnas(ruta: (id: string) => string, conEmpresa: boolean): DataTableC
       render: (c) => (
         <span className="flex flex-col gap-0.5 whitespace-nowrap tabular-nums">
           <span className="font-semibold">{c.total.toLocaleString("es-CO")}</span>
-          <span className={SUAVE_CLS}>{formatoPesos(c.valorTotal)}</span>
+          <span className={SUAVE_CLS}>{textoValor({ valor: c.valorTotal, sinValor: c.sinValor, total: c.total })}</span>
         </span>
       ),
     },
