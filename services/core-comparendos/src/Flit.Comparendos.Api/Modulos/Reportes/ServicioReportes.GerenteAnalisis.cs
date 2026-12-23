@@ -58,24 +58,26 @@ public sealed partial class ServicioReportes
         // En término: respondidos en el periodo (el corte de favorables y desfavorables de /reportes/dp) con la respuesta en
         // o antes de la fecha límite del organismo. Sin fecha límite no cuenta como a tiempo.
         // Frente 2: el «por confirmar» no es una respuesta del organismo (no entra en tiempos ni en «a tiempo»).
-        var respondidos = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
-                && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta)
-            .GroupBy(d => d.OrganismoTransitoId)
-            .Select(g => new { Organismo = g.Key, N = g.Count(), ATiempo = g.Count(d => d.FechaLimiteRespuestaOt != null && d.RespuestaFecha <= d.FechaLimiteRespuestaOt) })
+        // Una respuesta sin fondo tampoco: el derecho de petición sigue enviado.
+        var enviados = Enviados(db, Dps(a));
+        var respondidos = await enviados.Where(d => d.Dp.Estado == EstadoDp.Respondido && d.Dp.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
+                && d.Dp.RespuestaFecha >= a.Desde && d.Dp.RespuestaFecha <= a.Hasta)
+            .GroupBy(d => d.Dp.OrganismoTransitoId)
+            .Select(g => new { Organismo = g.Key, N = g.Count(), ATiempo = g.Count(d => d.Limite != null && d.Dp.RespuestaFecha <= d.Limite) })
             .ToListAsync(ct).ConfigureAwait(false);
         var porOrganismo = respondidos.OrderByDescending(r => r.N).ThenBy(r => r.Organismo)
             .Select(r => new TerminoOrganismo(r.Organismo.ToString(), r.N, r.ATiempo)).ToList();
 
         // Tipologías: los DP radicados en el periodo, por cuánto valor (al radicar) y cómo les fue.
-        var radicados = Dps(a).Where(d => (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta);
-        var porTipologia = await radicados.GroupBy(d => d.TipologiaId)
+        var radicados = enviados.Where(d => d.Radicado >= a.Desde && d.Radicado <= a.Hasta);
+        var porTipologia = await radicados.GroupBy(d => d.Dp.TipologiaId)
             .Select(g => new
             {
                 Tipologia = g.Key,
                 N = g.Count(),
-                V = g.Sum(d => d.ValorAlRadicar ?? 0),
-                Fav = g.Count(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable),
-                Desf = g.Count(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable),
+                V = g.Sum(d => d.Dp.ValorAlRadicar ?? 0),
+                Fav = g.Count(d => d.Dp.Estado == EstadoDp.Respondido && d.Dp.RespuestaSentido == SentidoRespuestaOt.Favorable),
+                Desf = g.Count(d => d.Dp.Estado == EstadoDp.Respondido && d.Dp.RespuestaSentido == SentidoRespuestaOt.Desfavorable),
             }).ToListAsync(ct).ConfigureAwait(false);
         var ids = porTipologia.Select(t => t.Tipologia).ToList();
         var tipologias = await db.Tipologias.AsNoTracking().Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => new { t.Codigo, t.Nombre }, ct).ConfigureAwait(false);
@@ -90,9 +92,9 @@ public sealed partial class ServicioReportes
 
         // Edad al radicar: días desde la infracción, de los radicados en el periodo que tienen fecha de imposición.
         var edades = await (from d in radicados
-                            join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                            join c in db.Comparendos.AsNoTracking() on d.Dp.ComparendoId equals c.Id
                             where c.FechaImposicion != null
-                            select d.FechaRadicacion!.Value.DayNumber - c.FechaImposicion!.Value.DayNumber)
+                            select d.Radicado!.Value.DayNumber - c.FechaImposicion!.Value.DayNumber)
             .GroupBy(_ => 1)
             .Select(g => new
             {

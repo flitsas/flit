@@ -66,17 +66,18 @@ public sealed class RegistroArchivos(ComparendosDb db, IAlmacenArchivos almacen,
         return bytes is null ? null : (archivo, bytes);
     }
 
+    /// <summary>Por la extensión. Lo que declara quien sube no cuenta: una extensión desconocida no pasa por PDF ni por imagen.</summary>
     public static string TipoDe(IFormFile archivo)
     {
         ArgumentNullException.ThrowIfNull(archivo);
         return Path.GetExtension(archivo.FileName).ToUpperInvariant() switch
         {
             ".PDF" => "application/pdf",
-            ".JPG" or ".JPEG" => "image/jpeg",
+            ".JPG" or ".JPEG" or ".JFIF" => "image/jpeg",
             ".PNG" => "image/png",
             ".TIF" or ".TIFF" => "image/tiff",
             ".XLSX" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            _ => archivo.ContentType ?? "application/octet-stream",
+            _ => "application/octet-stream",
         };
     }
 

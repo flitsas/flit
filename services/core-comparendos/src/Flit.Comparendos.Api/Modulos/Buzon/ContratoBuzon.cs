@@ -84,7 +84,8 @@ public sealed record CorreoOrganismoDto(
 /// <summary>Respuesta de GET /comparendos/{id}/correos-organismo.</summary>
 public sealed record CorreosOrganismoDto(DateTimeOffset? UltimaLecturaBuzon, bool BuzonConectado, IReadOnlyList<CorreoOrganismoDto> Correos);
 
-public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, string Empresa, string RadicadoDp, string? Placa, string NumeroComparendo);
+/// <param name="Comparendos">DP 2.0: cuántos lleva la carta. Cada carta es un solo candidato, con los datos de uno de sus comparendos.</param>
+public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, string Empresa, string RadicadoDp, string? Placa, string NumeroComparendo, int Comparendos = 1);
 
 /// <summary>GET /buzon/sin-asociar — solo superadmin.</summary>
 public sealed record CorreoSinAsociarDto(

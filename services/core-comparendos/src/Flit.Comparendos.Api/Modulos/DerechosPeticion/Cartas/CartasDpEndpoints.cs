@@ -40,9 +40,9 @@ public static class CartasDpEndpoints
         g.MapGet("/{id:guid}/insistencias/{insistencia:guid}/documento.pdf", DocumentoInsistencia).RequirePermiso(Permisos.BandejaVer);
 
         // El buzón (S3.6): lo mismo que ya existe por comparendo (BuzonEndpoints), por carta.
-        g.MapGet("/{id:guid}/correos-organismo", (Guid id) => Pendiente("S3.6")).RequirePermiso(Permisos.BandejaVer);
-        g.MapPost("/{id:guid}/respuesta-desde-correo", (Guid id, PedidoRespuestaCartaDesdeCorreo p) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
-        g.MapPost("/{id:guid}/correos-organismo/{correo:guid}/desasociar", (Guid id, Guid correo) => Pendiente("S3.6")).RequirePermiso(Permisos.DpResponder);
+        g.MapGet("/{id:guid}/correos-organismo", CorreosOrganismo).RequirePermiso(Permisos.BandejaVer);
+        g.MapPost("/{id:guid}/respuesta-desde-correo", RespuestaDesdeCorreo).RequirePermiso(Permisos.DpResponder);
+        g.MapPost("/{id:guid}/correos-organismo/{correo:guid}/desasociar", DesasociarCorreo).RequirePermiso(Permisos.DpResponder);
     }
 
     private static async Task<IResult> Preparar(PedidoPreparar pedido, UsuarioActual usuario, PreparadorCartas preparador, CancellationToken ct) =>
@@ -95,6 +95,24 @@ public static class CartasDpEndpoints
         var tenant = usuario.EmpresaOperacion();
         await respuestas.ResponderAsync(tenant, id, await DatosRespuesta.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
         return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> CorreosOrganismo(Guid id, UsuarioActual usuario, ComparendosDb db, Buzon.BuzonCartas buzon, CancellationToken ct)
+    {
+        var carta = await ParaLeerAsync(id, usuario, db, ct).ConfigureAwait(false);
+        return Results.Ok(await buzon.ListarAsync(carta.TenantId, carta.Id, ct).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> RespuestaDesdeCorreo(Guid id, PedidoRespuestaCartaDesdeCorreo pedido, UsuarioActual usuario, ComparendosDb db, Buzon.BuzonCartas buzon, LecturaCartas lectura, CancellationToken ct)
+    {
+        await buzon.ResponderAsync(usuario.EmpresaOperacion(), id, pedido, Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> DesasociarCorreo(Guid id, Guid correo, UsuarioActual usuario, Buzon.BuzonCartas buzon, CancellationToken ct)
+    {
+        await buzon.DesasociarAsync(usuario.EmpresaOperacion(), id, correo, ct).ConfigureAwait(false);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Descartar(Guid id, PedidoDescartarCarta pedido, UsuarioActual usuario, ComparendosDb db, RadicacionCartas radicacion, LecturaCartas lectura, CancellationToken ct)

@@ -108,6 +108,8 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
         var (i, f) = (a.InicioUtc, a.FinUtc);
         var nuevos = db.Comparendos.AsNoTracking().Where(c => c.TenantId == a.Tenant && c.CreadoEn >= i && c.CreadoEn < f);
         var dps = db.DerechosPeticion.AsNoTracking().Where(d => d.TenantId == a.Tenant);
+        var enviados = ServicioReportes.Enviados(db, dps).Where(d => d.Radicado >= a.Desde && d.Radicado <= a.Hasta);
+        var (nEnviados, nCartas) = (await enviados.CountAsync(ct).ConfigureAwait(false), await enviados.Select(d => d.Carta).Distinct().CountAsync(ct).ConfigureAwait(false));
         var pagos = db.Pagos.AsNoTracking().Where(p => p.TenantId == a.Tenant && p.FechaPago >= a.Desde && p.FechaPago <= a.Hasta);
         var radar = await reportes.Radar(a, reloj.Hoy, k.RadarHasta).OrderBy(c => c.FechaLimiteGestion).Take(20)
             .Select(c => new { c.Numero, c.Placa, c.ValorTotal, c.FechaLimiteGestion }).ToListAsync(ct).ConfigureAwait(false);
@@ -118,7 +120,7 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
         [
             ("Deuda activa total", $"{Formato.Pesos(k.DeudaActivaTotal)} en {k.ComparendosConDeuda} comparendos"),
             ("Comparendos nuevos", $"{await nuevos.CountAsync(ct).ConfigureAwait(false)} por {Formato.Pesos(await nuevos.SumAsync(c => c.ValorTotal ?? 0, ct).ConfigureAwait(false))}"),
-            ("DPs enviados", (await dps.CountAsync(d => d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido), ct).ConfigureAwait(false)).ToString(CultureInfo.InvariantCulture)),
+            ("DPs enviados", nCartas == nEnviados ? $"{nEnviados}" : $"{nEnviados}, en {nCartas} {(nCartas == 1 ? "carta" : "cartas")}"),
             ("DPs respondidos", $"{k.DpFavorables} favorables y {k.DpDesfavorables} desfavorables; {k.DpSinRespuesta} en espera de respuesta"
                 + (k.DpPorConfirmar > 0 ? $"; {k.DpPorConfirmar} favorables por confirmar" : string.Empty)),
             ("Tasa de éxito de DP", (k.TasaExitoDp is { } t ? (t * 100).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',') + " %" : "Sin respuestas en el periodo")

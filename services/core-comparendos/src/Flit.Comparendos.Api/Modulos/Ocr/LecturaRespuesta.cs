@@ -64,7 +64,7 @@ public interface ILectorRespuestaDp
 public static class PromptLecturaRespuesta
 {
     public const string Codigo = "lectura_respuesta_dp";
-    public const string Version = "1";
+    public const string Version = "2";
     public const int MaxCuerpo = 6000;
 
     public const string Instrucciones = """
@@ -85,14 +85,16 @@ public static class PromptLecturaRespuesta
         - documentoPeticionario: número de documento (cédula o NIT, solo dígitos) de quien presentó la petición.
         - tipo: "acuse_radicacion" (confirma que recibió o radicó la petición), "en_estudio" (avisa que la está estudiando o
           que amplía el plazo), "fondo" (decide de fondo lo pedido) u "otro".
-        - sentidoSugerido: solo si tipo es "fondo": "favorable" si concede lo pedido (por ejemplo declara la caducidad, la
-          prescripción, revoca o archiva el comparendo), "desfavorable" si lo niega; si no es claro, null.
+        - sentidoSugerido: si tipo es "fondo": "favorable" si concede lo pedido (por ejemplo declara la caducidad, la
+          prescripción, revoca o archiva el comparendo) o "desfavorable" si lo niega. Si tipo es "otro" y contesta la petición
+          sin decidir lo pedido (por ejemplo la remite a otra dependencia o solo da información general): "sin_fondo". En los
+          demás casos, o si no es claro, null.
         - fechaRespuesta: fecha del documento en formato AAAA-MM-DD, o null.
 
         FORMATO DE SALIDA: responde SOLO un objeto JSON, sin texto antes ni después, con exactamente estas claves:
         {"radicadoOrganismo": string|null, "radicadoDp": string|null, "numeroComparendo": string|null, "placa": string|null,
          "documentoPeticionario": string|null, "tipo": "acuse_radicacion"|"en_estudio"|"fondo"|"otro",
-         "sentidoSugerido": "favorable"|"desfavorable"|null, "fechaRespuesta": string|null}
+         "sentidoSugerido": "favorable"|"desfavorable"|"sin_fondo"|null, "fechaRespuesta": string|null}
         """;
 
     /// <summary>Arma el prompt de una llamada. El sello hace imposible que el contenido externo cierre su bloque.</summary>
@@ -179,6 +181,7 @@ public static partial class EsquemaLecturaRespuesta
                 case null: sentido = null; break;
                 case "favorable": sentido = SentidoRespuestaOt.Favorable; break;
                 case "desfavorable": sentido = SentidoRespuestaOt.Desfavorable; break;
+                case "sin_fondo": sentido = SentidoRespuestaOt.SinFondo; break;
                 default: return Invalida("La lectura trae un sentido desconocido.", out motivo);
             }
 
@@ -206,8 +209,9 @@ public static partial class EsquemaLecturaRespuesta
             var documento = S("documentoPeticionario") is { } doc0 ? SoloDigitos(doc0) : null;
             if (documento is not null && documento.Length is < 5 or > 15)
                 return Invalida("La lectura trae un documento con forma imposible.", out motivo);
-            // El sentido solo tiene sentido en una respuesta de fondo: si viene en otro tipo, se ignora (no invalida).
-            return new LecturaRespuestaDp(radOrg?.ToUpperInvariant(), radDp, numero, placa, documento, tipo.Value, tipo == TipoRespuestaLeida.Fondo ? sentido : null, fecha);
+            // Un acuse o un aviso de que está en estudio no trae sentido, y «otro» solo puede ser sin fondo: lo demás se ignora (no invalida).
+            var cabe = tipo == TipoRespuestaLeida.Fondo || (tipo == TipoRespuestaLeida.Otro && sentido == SentidoRespuestaOt.SinFondo);
+            return new LecturaRespuestaDp(radOrg?.ToUpperInvariant(), radDp, numero, placa, documento, tipo.Value, cabe ? sentido : null, fecha);
         }
         catch (JsonException)
         {

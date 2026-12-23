@@ -206,7 +206,6 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
     [InlineData("insistencias/preparar", """{"comparendoIds":[]}""", "S1.6")]
     [InlineData("insistencias/vista-previa.pdf", "{}", "S1.6")]
     [InlineData("insistencias/00000000-0000-0000-0000-000000000001/descartar", """{"motivo":"No sirve reintentarla"}""", "S1.6")]
-    [InlineData("respuesta-desde-correo", """{"correoId":"00000000-0000-0000-0000-000000000001","archivoId":"00000000-0000-0000-0000-000000000001","radicadoOt":"1","fecha":"2026-10-09","renglones":[]}""", "S3.6")]
     public async Task LasRutasDelContrato_ExistenYDicenQuienLasHace(string ruta, string cuerpo, string pieza)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
