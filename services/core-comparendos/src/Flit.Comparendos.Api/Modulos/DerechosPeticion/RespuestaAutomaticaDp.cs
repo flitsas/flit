@@ -9,6 +9,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 /// Frente 2 (éxito honesto, HU #15030): las transiciones de la respuesta automática por desaparición. Desaparecer deja el
 /// DP «favorable por confirmar»; la confirmación lo vuelve favorable; reaparecer o registrar un pago lo devuelve a
 /// «esperando respuesta», esté por confirmar o confirmado. Lo que registró una persona nunca se toca aquí.
+/// DP 2.0: una respuesta sin fondo sí se tapa al desaparecer, porque el DP seguía esperando; al revertir, vuelve.
 /// </summary>
 public static class RespuestaAutomaticaDp
 {
@@ -105,6 +106,10 @@ public static class RespuestaAutomaticaDp
         (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaFecha, dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (null, null, null, null, null);
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.DpEnviado;
+        // El archivo de la respuesta solo lo pone una persona: si está, el organismo ya había contestado sin resolver.
+        if (dp.RespuestaArchivoId is not null)
+            ServicioDp.RecuperarSinFondo(c, dp, timeline.RespuestasSinAnular(dp), 0);
+
         var porque = evento switch
         {
             TipoEventoTimeline.DpRevertidoPago => "se registró un pago: lo pagado no cuenta como ahorro",
@@ -112,7 +117,7 @@ public static class RespuestaAutomaticaDp
             _ => "el comparendo volvió a aparecer en la fuente",
         };
         timeline.Agregar(c, evento,
-            $"El DP {dp.Radicado} estaba {estaba}, pero {porque}. Vuelve a esperar la respuesta del organismo.",
+            $"El DP {dp.Radicado} estaba {estaba}, pero {porque}. Vuelve a esperar la respuesta {(dp.RespuestaSentido is null ? "del organismo" : "de fondo del organismo")}.",
             actor, relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);
         return true;
     }

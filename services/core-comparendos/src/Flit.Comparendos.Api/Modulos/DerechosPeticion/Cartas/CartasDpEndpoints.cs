@@ -29,7 +29,7 @@ public static class CartasDpEndpoints
         // Formulario: fecha, radicadoOrganismo, medio (Portal | Presencial | CorreoCertificado), soporte.
         g.MapPost("/{id:guid}/radicar", Radicar).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
-        g.MapPost("/{id:guid}/respuestas", (Guid id) => Pendiente("S1.4")).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
+        g.MapPost("/{id:guid}/respuestas", Responder).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
         g.MapPost("/{id:guid}/descartar", Descartar).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/preparar", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
         g.MapPost("/{id:guid}/insistencias/vista-previa.pdf", (Guid id, PedidoPrepararInsistencia p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpGenerar);
@@ -86,6 +86,13 @@ public static class CartasDpEndpoints
     {
         var tenant = usuario.EmpresaOperacion();
         await radicacion.RadicarAsync(tenant, id, await DatosRadicacion.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> Responder(Guid id, HttpRequest request, UsuarioActual usuario, ComparendosDb db, RespuestasCarta respuestas, LecturaCartas lectura, CancellationToken ct)
+    {
+        var tenant = usuario.EmpresaOperacion();
+        await respuestas.ResponderAsync(tenant, id, await DatosRespuesta.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
         return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
     }
 
