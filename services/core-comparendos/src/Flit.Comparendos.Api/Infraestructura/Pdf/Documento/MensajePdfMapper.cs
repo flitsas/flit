@@ -28,6 +28,7 @@ public static class MensajePdfMapper
         ["Aviso4"] = "Aviso 4 (cambio de contraventor)",
         ["Evidencia"] = "Documento del comparendo al conductor",
         ["DpOt"] = "Derecho de petición al OT",
+        ["InsistenciaDpOt"] = "Insistencia al OT",
         ["CambioContraventorOt"] = "Cambio de contraventor al OT",
         ["AlertaFalloIntegracion"] = "Alerta de integración",
         ["AlertaFalloOcr"] = "Alerta de OCR",
@@ -67,6 +68,7 @@ public static class MensajePdfMapper
         ["PROVEEDOR_NO_DISPONIBLE"] = "El servicio de envío no estaba disponible",
         ["TIEMPO_AGOTADO"] = "El envío tardó demasiado y no se completó",
         ["CONFIGURACION_INCOMPLETA"] = "La cuenta de salida no tiene la configuración completa",
+        ["YA_NO_APLICA"] = "No salió: el organismo ya había contestado o se envió otra",
     };
 
     public static string NombreArchivo(Guid id) => $"mensaje-{id.ToString("N")[..8]}";

@@ -620,6 +620,16 @@ public interface IProcedureInstanceRepository
     /// ambos (el segundo afecta 0 filas y no pisa las rutas del primero). Devuelve <c>false</c> si otro envío ya consumió el
     /// enlace; la entidad queda sin cambios pendientes en el change tracker (el UPDATE ya escribió sus valores).
     /// </summary>
+    /// <summary>
+    /// Bug #15224 — la validación manual ABIERTA (con enlace vivo o por revisar) de una persona en el tenant: en captura,
+    /// pendiente de revisión o rechazada con motivo (conserva enlace). <c>null</c> si no hay. No cuenta las de trámites
+    /// anulados, revocados o borrados. Mientras exista, no se crea ni se activa otro enlace para esa persona.
+    /// </summary>
+    Task<Entities.ProcedureInstanceBiometricValidation?> FindFlujoManualAbiertoAsync(
+        Guid tenantId, string tipoDoc, string documento, Guid? mandateSignerId, Guid? exceptoValidationId,
+        CancellationToken ct = default) =>
+        Task.FromResult<Entities.ProcedureInstanceBiometricValidation?>(null);
+
     Task<bool> TryPersistManualCaptureAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct = default);
 
     /// <summary>
@@ -687,9 +697,17 @@ public interface IProcedureInstanceRepository
     /// <summary>
     /// Documentos que se consultaron REALMENTE en el RUNT dentro de este trámite, en la forma
     /// <c>TIPO|NUMERO</c> de <see cref="Tramites.Services.RuntPersonaConsultada.Key"/>. Lo usa el gate
-    /// de actores para exigir la consulta en vez de darla por hecha con el documento digitado.
+    /// de actores para exigir la consulta en vez de darla por hecha con el documento digitado. Incluye
+    /// las confirmaciones manuales de personas sin datos.
     /// </summary>
     Task<IReadOnlySet<string>> ListRuntConsultedDocumentKeysAsync(
+        Guid id, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Documentos cuya ÚLTIMA respuesta del RUNT en este trámite fue «sin datos» (misma clave
+    /// <c>TIPO|NUMERO</c>). Es la condición para aceptar la confirmación manual.
+    /// </summary>
+    Task<IReadOnlySet<string>> ListRuntNoDataDocumentKeysAsync(
         Guid id, Guid tenantId, CancellationToken ct = default);
 
     /// <summary>Último snapshot de preflight de la instancia (por created_at desc), o null.</summary>

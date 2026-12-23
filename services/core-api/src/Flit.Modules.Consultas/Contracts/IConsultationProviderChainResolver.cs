@@ -4,7 +4,9 @@ namespace Flit.Tramites.Application.UseCases.Consultations;
 /// Resuelve y ejecuta la cadena de proveedores de consulta para un <see cref="ConsultationKind"/>
 /// (HU #10478): intenta el primario (Kyverum RUNT) y cae al siguiente (Verifik) cuando el resultado
 /// NO se pudo verificar (algún check con status <c>error</c>) o el primario excede el presupuesto de
-/// failover. Un resultado definitivo (incluido "no encontrado" = <c>fail</c>) NO dispara fallback.
+/// failover. Un resultado definitivo (incluido "no encontrado" = <c>fail</c>) NO dispara fallback, salvo en
+/// <see cref="ConsultationKind.Conductor"/>: allí «sin datos» también consulta al siguiente y, si ninguno
+/// entrega el nombre pero alguno respondió «sin datos», se devuelve esa respuesta (no el error).
 /// Nunca lanza excepciones de transporte: los providers ya mapean sus fallos a checks.
 /// </summary>
 public interface IConsultationProviderChainResolver

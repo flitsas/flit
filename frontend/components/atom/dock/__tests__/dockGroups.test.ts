@@ -176,7 +176,6 @@ describe("catálogo de Trámites", () => {
       "Mensajes muertos",
       "Descarga masiva",
       "Sesión",
-      "Overrides persona RUNT",
       "Rondas de identidad",
       "Banners",
       "Persona Natural",

@@ -10599,6 +10599,16 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("event_type");
 
+                    b.Property<int>("Cycle")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("cycle");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
@@ -10628,6 +10638,9 @@ namespace Flit.Infrastructure.Migrations
                         .HasFilter("published_at IS NULL");
 
                     b.HasIndex("ValidationId")
+                        .HasDatabaseName("ix_identity_validation_outbox_validation");
+
+                    b.HasIndex("ValidationId", "Cycle")
                         .IsUnique()
                         .HasDatabaseName("uq_identity_validation_outbox_completed")
                         .HasFilter("event_type = 'identity_validation.completed'");
@@ -11582,6 +11595,10 @@ namespace Flit.Infrastructure.Migrations
                     b.Property<Guid?>("SourcePersonalizedDocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_personalized_document_id");
+
+                    b.Property<Guid?>("SourceValidationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_validation_id");
 
                     b.Property<string>("StoragePath")
                         .IsRequired()

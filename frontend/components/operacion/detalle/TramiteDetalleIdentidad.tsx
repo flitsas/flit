@@ -7,6 +7,8 @@ import { IdentityValidationTrackingPanel } from '@/components/atom/IdentityValid
 import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { useConsultaMode } from '@/components/operacion/ConsultaModeContext';
+import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
+import { getToken } from '@/lib/api/client';
 import {
   COPY_SECCION_FUERA_DE_ALCANCE,
   describirErrorDeSeccion,
@@ -165,6 +167,8 @@ function FilaValidacion({
   /** HU #12362 (AC3) — sin descarga de certificado: solo la ofrece el componente de #12411. */
   sinDescarga?: boolean;
 }) {
+  // Bug #15224 — el tracking del trámite enviado es solo de FLIT (Super Admin).
+  const [esSuperAdmin] = useState(() => isSuperAdmin(decodeJwtPayload(getToken())));
   return (
     <li className="space-y-2">
       <div
@@ -207,7 +211,7 @@ function FilaValidacion({
       {fila.validationId && fila.aprobada ? (
         <CapturasIdentidadSuperAdmin validationId={fila.validationId} tenantId={tenantId} />
       ) : null}
-      {fila.validationId ? (
+      {fila.validationId && esSuperAdmin ? (
         <IdentityValidationTrackingPanel validationId={fila.validationId} tenantId={tenantId} compacto />
       ) : null}
     </li>

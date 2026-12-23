@@ -2,6 +2,7 @@ using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Enums;
 using Flit.Tramites.Domain.Repositories;
+using Flit.Tramites.Domain.Tramites.Services;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -23,11 +24,10 @@ public sealed class RuntPersonLookupHandlerTests
 
     public RuntPersonLookupHandlerTests()
     {
-        // Chain resolver con defaults embebidos (conductor → [tenant_manual_conductor, kyverum…, verifik…])
+        // Chain resolver con defaults embebidos (conductor → [kyverum…, verifik…])
         // sobre el registry mockeado; sin override de tenant. Los keys sin stub explícito a null
         // son auto-mockeados por NSubstitute (provider fantasma → NRE en HasError). El stub de
-        // verifik_conductor lo hace cada test; aquí anulamos el manual y kyverum.
-        _registry.Resolve("tenant_manual_conductor").Returns((IConsultationProvider?)null);
+        // verifik_conductor lo hace cada test; aquí anulamos kyverum.
         _registry.Resolve("kyverum_runt_conductor").Returns((IConsultationProvider?)null);
         var resolver = new ConsultationProviderChainResolver(_registry, new ConsultationChainOptions());
         var cacheService = new ExternalQueryCacheService(_cacheRepo, _consentRepo, _catalogRepo);
@@ -175,12 +175,13 @@ public sealed class RuntPersonLookupHandlerTests
         result.DocumentNumber.Should().Be("123456789");
         result.Source.Should().Be("RUNT");
 
-        // El lookup NO persiste y NO lee los field_values de la instancia: solo arma un
+        // El lookup NO persiste actores ni campos y NO lee los field_values de la instancia: solo arma un
         // contexto en memoria con el documento consultado.
         provider.CapturedContext.Should().NotBeNull();
         provider.CapturedContext!.FieldValues.Should().ContainKey("document_type");
         provider.CapturedContext.FieldValues["document_number"].Should().Be("123456789");
-        await _repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        // Solo guarda la evidencia de la consulta.
+        await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         await _repo.DidNotReceive().GetByIdWithDetailsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
@@ -269,6 +270,57 @@ public sealed class RuntPersonLookupHandlerTests
         result!.HasPendingFines.Should().BeFalse();
         result.Fines.Should().BeNull();
         fines.CapturedContext.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task HandleAsync_Found_RegistraEvidenciaDeConsultaYLaGuarda()
+    {
+        var (id, tenantId, events) = ArrangeConEventos(FoundResult());
+
+        await _sut.HandleAsync(id, tenantId, "CC", "123456789", TestContext.Current.CancellationToken);
+
+        events.Should().ContainSingle().Which.Tipo.Should().Be(RuntPersonaConsultada.Tipo);
+        await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_SinDatos_RegistraEvidenciaSinDatosYNoEsFalla()
+    {
+        var (id, tenantId, events) = ArrangeConEventos(NotFoundResult());
+
+        var (result, _) = await _sut.HandleAsync(id, tenantId, "CC", "999999999", TestContext.Current.CancellationToken);
+
+        result!.Found.Should().BeFalse();
+        result.ProviderUnavailable.Should().BeFalse();
+        var evt = events.Should().ContainSingle().Which;
+        evt.Tipo.Should().Be(RuntPersonaConsultada.TipoSinDatos);
+        RuntPersonaConsultada.KeyFromPayload(evt.Payload).Should().Be("CC|999999999");
+        await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_ProveedorConFalla_NoRegistraEvidencia()
+    {
+        var (id, tenantId, events) = ArrangeConEventos(new ConsultationResult("verifik_conductor", "red",
+            [new ConsultationCheck("provider", "Consulta", "error", "verifik_conductor", "x")], []));
+
+        var (result, _) = await _sut.HandleAsync(id, tenantId, "CC", "999999999", TestContext.Current.CancellationToken);
+
+        result!.Found.Should().BeFalse();
+        result.ProviderUnavailable.Should().BeTrue();
+        events.Should().BeEmpty();
+    }
+
+    private (Guid Id, Guid TenantId, List<ProcedureInstanceEvent> Events) ArrangeConEventos(ConsultationResult result)
+    {
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var events = new List<ProcedureInstanceEvent>();
+        _repo.GetByIdAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(Instance(id, tenantId));
+        _repo.When(r => r.AddEventAsync(Arg.Any<ProcedureInstanceEvent>(), Arg.Any<CancellationToken>()))
+            .Do(call => events.Add(call.Arg<ProcedureInstanceEvent>()));
+        _registry.Resolve("verifik_conductor").Returns(new FakeProvider(result));
+        return (id, tenantId, events);
     }
 
     [Fact]

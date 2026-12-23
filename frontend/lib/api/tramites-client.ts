@@ -88,6 +88,7 @@ import type {
   EnviarAlOtResult,
   RuntPersonLookupInput,
   RuntPersonLookupResult,
+  RuntPersonManualConfirmationInput,
   ValidateSoatResult,
   RuesPersonLookupInput,
   RuesPersonLookupResult,
@@ -1435,7 +1436,7 @@ export const tramitesClient = {
     ),
 
   // Slice M3 — autopopulado del actor desde RUNT por documento. Siempre 200
-  // ante petición válida; `found=false` => fallback manual (no bloquea captura).
+  // ante petición válida; `found=false` sin `providerUnavailable` => confirmación manual.
   runtPersonLookup: (
     instanceId: string,
     input: RuntPersonLookupInput,
@@ -1443,6 +1444,21 @@ export const tramitesClient = {
   ) =>
     request<RuntPersonLookupResult>(
       `/api/v1/tramites/instances/${instanceId}/runt-person`,
+      {
+        method: 'POST',
+        headers: tenantHeader(tenantId),
+        body: JSON.stringify(input),
+      },
+    ),
+
+  // Confirmación manual de nombres y apellidos cuando el RUNT no entregó datos de la persona.
+  confirmRuntPersonManually: (
+    instanceId: string,
+    input: RuntPersonManualConfirmationInput,
+    tenantId?: string,
+  ) =>
+    request<RuntPersonLookupResult>(
+      `/api/v1/tramites/instances/${instanceId}/runt-person/manual-confirmation`,
       {
         method: 'POST',
         headers: tenantHeader(tenantId),
@@ -2405,6 +2421,20 @@ export const tramitesClient = {
         total: 0,
       }
     );
+  },
+
+  /** Bug #15224 — cuántas personas tienen una validación por atender (lo que enciende la campana). */
+  contarValidacionesPorAtender: async (tenantId?: string): Promise<number> => {
+    const params = new URLSearchParams({
+      status: 'rechazado,error_envio,pendiente_revision_manual',
+      page: '1',
+      pageSize: '1',
+    });
+    const res = await request<TenantBiometricPersonsResponse>(
+      `/api/v1/tramites/biometric-validations/by-person?${params.toString()}`,
+      { headers: tenantHeader(tenantId) },
+    );
+    return res?.total ?? 0;
   },
 
   // HU #11272/#11273 — historial multi-validación de una persona (tope 50).

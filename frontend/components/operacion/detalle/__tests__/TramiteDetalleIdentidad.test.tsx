@@ -19,6 +19,7 @@ vi.mock('@/lib/api/tramites-client', () => ({
 vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({
   CapturasIdentidadSuperAdmin: ({ validationId }: { validationId: string }) => <p>capturas-de-{validationId}</p>,
 }));
+import { TOKEN_STORAGE_KEY } from '@/lib/auth/jwt';
 import { TramiteDetalleIdentidad } from '@/components/operacion/detalle/TramiteDetalleIdentidad';
 
 const ITEM_TRASPASO: InstanceSummary = {
@@ -75,6 +76,8 @@ function validation(overrides: Partial<BiometricValidation>): BiometricValidatio
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Una prueba reemplaza `URL`: sin restaurarlo, leer la sesión falla en las siguientes.
+  vi.unstubAllGlobals();
 });
 
 describe('TramiteDetalleIdentidad', () => {
@@ -205,7 +208,8 @@ describe('TramiteDetalleIdentidad', () => {
     });
     const createObjectURL = vi.fn(() => 'blob:mock-url');
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+    // Debe seguir siendo un constructor: leer la sesión usa `URL` por debajo.
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
 
     render(<TramiteDetalleIdentidad instanceId="inst-1" item={ITEM_MATRICULA} />);
 
@@ -220,6 +224,24 @@ describe('TramiteDetalleIdentidad', () => {
     expect(createObjectURL).toHaveBeenCalledWith(blob);
 
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['SuperAdmin', true],
+    ['AdminCompany', false],
+  ])('Bug #15224: el tracking solo lo ve FLIT (%s)', async (rol, loVe) => {
+    const carga = btoa(JSON.stringify({ role: rol, roles: [rol], role_code: rol }));
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, `x.${carga}.x`);
+    mocks.listBiometricExpediente.mockResolvedValue({
+      validations: [validation({ id: 'val-comprador', partyRole: null, status: 'aprobado' })],
+      firmaBaulPartes: [],
+    });
+
+    render(<TramiteDetalleIdentidad instanceId="inst-1" item={ITEM_MATRICULA} />);
+
+    await screen.findByText('Comprador');
+    expect(screen.queryByRole('button', { name: 'Ver tracking de la validación' }) !== null).toBe(loVe);
+    window.localStorage.clear();
   });
 
   it('un estado rechazado o expirado no ofrece botón de certificado', async () => {

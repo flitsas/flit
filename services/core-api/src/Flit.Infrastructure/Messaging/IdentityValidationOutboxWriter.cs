@@ -26,24 +26,30 @@ internal static class IdentityValidationOutboxWriter
         var pending = string.Equals(
             evt.EventType, IdentityValidationEventTypes.Completed, StringComparison.Ordinal);
 
-        // IDEMPOTENCIA a nivel outbox: a lo sumo un 'completed' por validación (índice único parcial
-        // uq_identity_validation_outbox_completed). Si ya existe uno —p. ej. una validación que se
-        // re-terminaliza tras reabrirse fuera de banda, o un reproceso— NO se encola otro: encolarlo
-        // violaría el índice (23505) y, al compartir el SaveChanges del caso de uso, abortaría TODA la
-        // unidad de trabajo (estado + intentos + evento), dejando la validación atascada en 500. Skippear
-        // aquí deja que el cambio de estado se persista limpio (el evento ya fue emitido una vez).
-        if (pending)
+        // Bug #15224 (K-01) — un 'completed' por CICLO y resultado, no por validación: la misma fila puede terminar rechazada y
+        // luego aprobada, y la aprobación debe encadenar firma/FUR. Solo se omite si el último sigue pendiente con el mismo
+        // resultado (se va a consumir igual). El índice único (validation_id, cycle) frena las aplicaciones simultáneas.
+        var cycle = 1;
+        if (pending && evt is IdentityValidationCompleted completed)
         {
-            var yaEncolado =
-                db.ChangeTracker.Entries<IdentityValidationOutbox>().Any(e =>
-                    e.State is not EntityState.Deleted
+            var enUnidadDeTrabajo = db.ChangeTracker.Entries<IdentityValidationOutbox>()
+                .Where(e => e.State == EntityState.Added
                     && e.Entity.ValidationId == evt.ValidationId
-                    && string.Equals(e.Entity.EventType, IdentityValidationEventTypes.Completed, StringComparison.Ordinal))
-                || await db.Set<IdentityValidationOutbox>().AnyAsync(
-                    x => x.ValidationId == evt.ValidationId
-                        && x.EventType == IdentityValidationEventTypes.Completed, ct);
-            if (yaEncolado)
-                return null;
+                    && e.Entity.EventType == IdentityValidationEventTypes.Completed)
+                .Select(e => e.Entity);
+            var guardados = await db.Set<IdentityValidationOutbox>()
+                .AsNoTracking()
+                .Where(x => x.ValidationId == evt.ValidationId && x.EventType == IdentityValidationEventTypes.Completed)
+                .ToListAsync(ct);
+            var ultimo = enUnidadDeTrabajo.Concat(guardados).MaxBy(x => x.Cycle);
+            if (ultimo is not null)
+            {
+                if (ultimo.PublishedAt is null
+                    && ultimo.Attempts < IdentityValidationOutbox.MaxDeliveryAttempts
+                    && string.Equals(EstadoDe(ultimo.Payload), completed.Estado, StringComparison.Ordinal))
+                    return null;
+                cycle = ultimo.Cycle + 1;
+            }
         }
 
         var outbox = new IdentityValidationOutbox
@@ -57,10 +63,18 @@ internal static class IdentityValidationOutboxWriter
             PublishedAt = pending ? null : now,
             Attempts = pending ? 0 : 1,
             CreatedAt = now,
+            Cycle = cycle,
         };
 
         // Added explícito: la PK es store-generated (uuidv7()) pero se asigna en código.
         db.Add(outbox);
         return outbox;
+    }
+
+    /// <summary>Resultado (<c>estado</c>) que lleva un payload 'completed' ya encolado.</summary>
+    internal static string? EstadoDe(string payload)
+    {
+        using var doc = JsonDocument.Parse(payload);
+        return doc.RootElement.TryGetProperty("estado", out var estado) ? estado.GetString() : null;
     }
 }

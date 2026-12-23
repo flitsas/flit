@@ -15,7 +15,19 @@ public sealed class IdentityValidationOutbox
     /// DEAD-LETTER (atascada): <c>published_at IS NULL AND attempts &gt;= MaxDeliveryAttempts</c>. Fuente
     /// única de verdad compartida entre el procesador de outbox y la consulta de eventos atascados.
     /// </summary>
-    public const int MaxDeliveryAttempts = 5;
+    public const int MaxDeliveryAttempts = 8;
+
+    /// <summary>Espera antes del siguiente intento tras el fallo número <paramref name="attempts"/> (≈22 h en total).</summary>
+    public static TimeSpan RetryDelay(int attempts) => attempts switch
+    {
+        <= 1 => TimeSpan.FromMinutes(1),
+        2 => TimeSpan.FromMinutes(5),
+        3 => TimeSpan.FromMinutes(15),
+        4 => TimeSpan.FromHours(1),
+        5 => TimeSpan.FromHours(3),
+        6 => TimeSpan.FromHours(6),
+        _ => TimeSpan.FromHours(12),
+    };
 
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
@@ -37,6 +49,12 @@ public sealed class IdentityValidationOutbox
     public int Attempts { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Bug #15224 — número del evento 'completed' de esta validación (cada resultado nuevo es un ciclo).</summary>
+    public int Cycle { get; set; } = 1;
+
+    /// <summary>Bug #15224 — no reclamar antes de este instante (reintento con espera). Null = ya.</summary>
+    public DateTimeOffset? NextAttemptAt { get; set; }
 }
 
 /// <summary>Tipos de evento de validación de identidad (HU #10233, contratos fase 2).</summary>

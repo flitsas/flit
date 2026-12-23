@@ -24,7 +24,7 @@ public sealed class ProcedureSyncItemMapperTests
     [
         "id", "radicado", "consecutivo", "syncVersion", "fechaUltimoCambio", "eliminado", "estado", "tramite",
         "fechaCreacion", "fechaRadicacion", "fechaAprobacion", "vehiculo", "organismo", "compradores", "factura",
-        "companiaGestora", "nombreGestor", "correoGestor",
+        "companiaGestora", "nombreGestor", "correoGestor", "tienePrenda", "prenda",
     ];
 
     private static readonly string[] ClavesVehiculo =
@@ -235,6 +235,53 @@ public sealed class ProcedureSyncItemMapperTests
 
         item.Organismo.Should().BeNull();
         item.Factura.Should().BeNull();
+    }
+
+    [Fact]
+    public void ConPrendaVigenteProyectaReferenciaYAcreedor()
+    {
+        var item = ProcedureSyncItemMapper.Map(
+            Fila() with { TienePrenda = true, PrendaReferencia = " 900123456-7 ", PrendaAcreedor = " BANCO EJEMPLO SA " },
+            Servicios);
+
+        item.TienePrenda.Should().BeTrue();
+        item.Prenda.Should().BeEquivalentTo(new ProcedureSyncPrenda("900123456-7", "BANCO EJEMPLO SA"));
+    }
+
+    [Fact]
+    public void SinPrendaElBloqueVaEnNull()
+    {
+        var item = ProcedureSyncItemMapper.Map(Fila() with { TienePrenda = false, PrendaAcreedor = "NO" }, Servicios);
+        item.TienePrenda.Should().BeFalse();
+        item.Prenda.Should().BeNull();
+    }
+
+    [Fact]
+    public void TombstoneNoLlevaPrenda()
+    {
+        var item = ProcedureSyncItemMapper.Map(
+            Fila() with { IsDeleted = true, TienePrenda = true, PrendaAcreedor = "BANCO" }, Servicios);
+        item.TienePrenda.Should().BeFalse();
+        item.Prenda.Should().BeNull();
+    }
+
+    [Fact]
+    public void ConPrendaSinDetalleElBloqueVaEnNull()
+    {
+        var item = ProcedureSyncItemMapper.Map(Fila() with { TienePrenda = true, PrendaAcreedor = "  " }, Servicios);
+        item.TienePrenda.Should().BeTrue();
+        item.Prenda.Should().BeNull();
+    }
+
+    [Fact]
+    public void SinPermisoPiiElAcreedorViajaEnmascarado()
+    {
+        var item = ProcedureSyncPiiMasker.Mask(ProcedureSyncItemMapper.Map(
+            Fila() with { TienePrenda = true, PrendaReferencia = "900123456-7", PrendaAcreedor = "BANCO EJEMPLO SA" },
+            Servicios));
+
+        item.TienePrenda.Should().BeTrue();
+        item.Prenda.Should().Be(new ProcedureSyncPrenda("9******56-7", "B*** E*** S***"));
     }
 
     private static string[] Claves(JsonElement e) => e.EnumerateObject().Select(p => p.Name).ToArray();

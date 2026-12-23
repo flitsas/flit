@@ -33,9 +33,13 @@ public sealed record PersonBiometricValidationDto : BiometricValidationDto
         BiometricValidationDto validation,
         string? kyverumVerificationId,
         string? kyverumVerificationIdPrevious = null,
-        bool kyverumRecuperable = false)
+        bool kyverumRecuperable = false,
+        DateTimeOffset? vencidaPorAdminAt = null,
+        DateTimeOffset? vigenciaHasta = null)
         : base(validation)
     {
+        VencidaPorAdminAt = vencidaPorAdminAt;
+        VigenciaHasta = vigenciaHasta;
         KyverumVerificationId = kyverumVerificationId;
         KyverumVerificationIdPrevious = kyverumVerificationIdPrevious;
         KyverumRecuperable = kyverumRecuperable;
@@ -60,6 +64,15 @@ public sealed record PersonBiometricValidationDto : BiometricValidationDto
     /// previa que consultar.
     /// </summary>
     public bool KyverumRecuperable { get; init; }
+
+    /// <summary>
+    /// Bug #15224 — cuándo un Super Admin venció a mano esta aprobación (HU #13824). La fila sigue <c>aprobado</c>, pero ya
+    /// no sirve para trámites nuevos. <c>null</c> si nunca se venció a mano.
+    /// </summary>
+    public DateTimeOffset? VencidaPorAdminAt { get; init; }
+
+    /// <summary>Bug #15224 — hasta cuándo vale la aprobación (solo aprobadas); alimenta el contador del detalle.</summary>
+    public DateTimeOffset? VigenciaHasta { get; init; }
 }
 
 public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepository repo)
@@ -97,7 +110,12 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
             ? new Dictionary<string, IReadOnlyList<LinkedProcedureDto>>()
             : await LoadLinkedAsync(tenantId, rows, ct);
         var previos = await ResolverPreviosAsync(rows, ct);
-        var dtos = rows.Select(v => Enrich(v, now, linked, previos.GetValueOrDefault(v.Id))).ToList();
+        var soloManual = new HashSet<Guid>();
+        foreach (var fila in rows.Where(r => previos.GetValueOrDefault(r.Id) is not null))
+            if (fila.EvaluarRecuperacionKyverum() != RecuperacionKyverumElegibilidad.ElegibleMezclada
+                && await KyverumIdPrevioResolver.EsSoloManualAsync(repo, fila, ct))
+                soloManual.Add(fila.Id);
+        var dtos = rows.Select(v => Enrich(v, now, linked, previos.GetValueOrDefault(v.Id), soloManual.Contains(v.Id))).ToList();
         var name = rows.Count > 0 ? rows[0].Name : null;
 
         return (new PersonBiometricValidationsResponse(
@@ -149,7 +167,8 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
         ProcedureInstanceBiometricValidation v,
         DateTimeOffset now,
         IReadOnlyDictionary<string, IReadOnlyList<LinkedProcedureDto>> linkedByIdentity,
-        string? kyverumIdPrevio)
+        string? kyverumIdPrevio,
+        bool soloManual)
     {
         var baseDto = IniciarBiometriaHandler.ToDto(v, now);
         var identityKey = BiometricRules.IdentidadKey(v.TenantId, v.DocumentType, v.DocumentNumber);
@@ -168,8 +187,10 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
             },
             v.KyverumVerificationId,
             kyverumIdPrevio,
-            kyverumRecuperable: !string.IsNullOrWhiteSpace(kyverumIdPrevio)
+            kyverumRecuperable: !soloManual && !string.IsNullOrWhiteSpace(kyverumIdPrevio)
                 && !v.CongeladaPorTramite
-                && KyverumIdPrevioResolver.EstadoPermite(v));
+                && KyverumIdPrevioResolver.EstadoPermite(v),
+            vencidaPorAdminAt: v.ExpiredManuallyAt,
+            vigenciaHasta: v.Status == BiometricEstados.Aprobado ? BiometricRules.FinVigenciaEfectiva(v) : null);
     }
 }

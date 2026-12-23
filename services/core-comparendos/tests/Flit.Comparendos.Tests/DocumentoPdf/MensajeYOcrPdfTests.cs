@@ -62,6 +62,13 @@ public sealed partial class MensajeYOcrPdfTests
         new() { Id = Guid.NewGuid(), Numero = n, ResultadoPlataforma = resultado, Mensaje = mensaje, DuracionMs = 300, IntentadoEn = T0.AddMinutes(minuto) };
 
     [Fact]
+    public void Mensaje_TodoTipoDeCorreoTieneSuNombre_YElQueNoSalioDicePorQue()
+    {
+        Enum.GetNames<TipoComunicacion>().Should().OnlyContain(t => MensajePdfMapper.Tipo.ContainsKey(t));
+        MensajePdfMapper.Motivo(new ComunicacionSaliente { Estado = EstadoComunicacion.Fallido, ResultadoPlataforma = "YA_NO_APLICA" }, []).Should().StartWith("No salió: el organismo ya había contestado");
+    }
+
+    [Fact]
     public void Mensaje_Ficha_ConEtiquetas_DestinatariosEnmascarados_YSinTecnica()
     {
         var c = Correo(abierto: T0.AddHours(3));

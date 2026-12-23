@@ -61,6 +61,28 @@ public sealed class ActivarIdentidadManualHandlerTests
         return v;
     }
 
+    // ── Bug #15224 — nunca dos enlaces manuales para la misma persona ───────────────────────────
+
+    [Theory]
+    [InlineData(BiometricEstados.Expirado, BiometricProviders.Kyverum)]
+    [InlineData(BiometricEstados.Aprobado, BiometricProviders.Kyverum)]
+    public async Task Bug15224_ConOtroEnlaceManualAbierto_NoActivaNiEnviaCorreo(string estado, string proveedor)
+    {
+        var v = Fila(estado, proveedor, instanceId: Guid.NewGuid(), tramiteStatus: TramiteEstado.Entregado);
+        v.ValidatedAt = Now.AddDays(-60);
+        _repo.FindFlujoManualAbiertoAsync(
+                v.TenantId, v.DocumentType, v.DocumentNumber, v.MandateSignerId, v.Id, Arg.Any<CancellationToken>())
+            .Returns(new ProcedureInstanceBiometricValidation { Id = Guid.NewGuid(), Status = BiometricEstados.ManualActivo });
+
+        var (result, error) = await Handler().HandleAsync(new ActivarIdentidadManualCommand(v.Id, User), Ct);
+
+        result.Should().BeNull();
+        error.Should().Be(ActivarIdentidadManualHandler.ManualYaActivo);
+        v.Status.Should().Be(estado);
+        _repo.DidNotReceive().Add(Arg.Any<ProcedureInstanceBiometricValidation>());
+        await _notifier.DidNotReceive().NotifyAsync(Arg.Any<ManualCaptureLink>(), Arg.Any<CancellationToken>());
+    }
+
     // ── AC1 — activación exitosa (trámite) ──────────────────────────────────────────────────────
 
     [Theory]

@@ -2422,8 +2422,7 @@ export function TramiteWizard(props: Props) {
             !fullReadOnly && (
               <InlineAlert tone="info" className="mt-6">
                 <p>
-                  Consulta los datos de {consultaPendientes.join(' y ')} con el botón «Consultar» de
-                  cada parte para continuar.
+                  Falta consultar o confirmar los datos de {consultaPendientes.join(' y ')} para continuar.
                 </p>
               </InlineAlert>
             )}

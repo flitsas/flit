@@ -367,6 +367,7 @@ internal static class BiometricaEndpoints
                 "instance_not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "actor_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Captura el actor de la parte antes de simular la biométrica."),
                 "tramite_inactivo" => Results.Problem(statusCode: 409, title: "Conflict", detail: "El trámite está anulado o revocado: no admite validaciones de identidad."),
+                SimularBiometriaHandler.ProveedorNoPermiteSimular => Results.Problem(statusCode: 409, title: error, detail: "Solo se puede simular con el proveedor de pruebas."),
                 "validacion_manual" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La validación es manual: solo la aprueba un revisor en la revisión manual."),
                 _ => Results.Ok(result),
             };
@@ -704,7 +705,10 @@ internal static class BiometricaEndpoints
             if (tenantId is null || tenantId == Guid.Empty)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
-            var (result, error) = await handler.HandleAsync(tenantId.Value, validationId, ct);
+            // Bug #15224 — la vista de soporte (`soporte`) se arma solo para el Super Admin.
+            var (result, error) = CompanyTenantAccess.IsSuperAdmin(http.User)
+                ? await handler.HandleConSoporteAsync(tenantId.Value, validationId, ct)
+                : await handler.HandleAsync(tenantId.Value, validationId, ct);
             if (error is "not_found")
                 return Results.Problem(statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada.");
 
@@ -745,14 +749,15 @@ internal static class BiometricaEndpoints
             (Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.TrackingPdfContent? content, string? error) lectura;
             try
             {
-                lectura = await handler.HandleAsync(
-                    tenantId.Value,
-                    validationId,
-                    async (r, token) => esSuperAdmin
-                        ? await IdentityAuditRevisor.AplicarAsync(r, reviewers, token)
-                        : r with { Events = IdentityAuditParaCliente.Aplicar(r.Events) },
-                    audit,
-                    ct);
+                lectura = esSuperAdmin
+                    ? await handler.HandleConSoporteAsync(
+                        tenantId.Value, validationId,
+                        (r, token) => IdentityAuditRevisor.AplicarAsync(r, reviewers, token),
+                        audit, ct)
+                    : await handler.HandleAsync(
+                        tenantId.Value, validationId,
+                        (r, _) => Task.FromResult(r with { Events = IdentityAuditParaCliente.Aplicar(r.Events) }),
+                        audit, ct);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -820,6 +825,15 @@ internal static class BiometricaEndpoints
                 ActivarIdentidadManualHandler.AprobadaVigente => Results.Problem(
                     statusCode: 409, title: error,
                     detail: "La identidad está aprobada y vigente: no se puede activar el flujo manual."),
+                ActivarIdentidadManualHandler.KyverumYaAprobada => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "Kyverum ya aprobó esta validación: se aplicó la aprobación y no se activa el flujo manual."),
+                ActivarIdentidadManualHandler.KyverumNoDisponible => Results.Problem(
+                    statusCode: 502, title: error,
+                    detail: "No se pudo anular la validación en Kyverum, así que no se activó el flujo manual. Inténtalo de nuevo."),
+                ActivarIdentidadManualHandler.ManualYaActivo => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "Esta persona ya tiene un flujo manual abierto: usa esa validación."),
                 ActivarIdentidadManualHandler.TramiteInactivo => Results.Problem(
                     statusCode: 409, title: error,
                     detail: "El trámite está anulado o revocado: la validación de identidad se conserva sin cambios."),
