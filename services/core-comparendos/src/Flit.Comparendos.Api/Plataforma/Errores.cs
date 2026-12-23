@@ -35,6 +35,9 @@ public sealed class ReglaException : Exception
     public string Codigo { get; }
     public int Status { get; } = StatusCodes.Status422UnprocessableEntity;
 
+    /// <summary>Cuando hay varias cosas por corregir, una por una. Vacío = lo dice todo el mensaje.</summary>
+    public IReadOnlyList<string>? Problemas { get; init; }
+
     public static ReglaException NoEncontrado(string que) => new("NO_ENCONTRADO", $"{que} no existe o no es de tu empresa.", StatusCodes.Status404NotFound);
 
     public static ReglaException Conflicto(string codigo, string mensaje) => new(codigo, mensaje, StatusCodes.Status409Conflict);
@@ -45,7 +48,7 @@ public sealed class ReglaException : Exception
     public static ReglaException Prohibido(string codigo, string mensaje) => new(codigo, mensaje, StatusCodes.Status403Forbidden);
 }
 
-/// <summary>Convierte <see cref="ReglaException"/> en la respuesta JSON <c>{ code, error }</c>.</summary>
+/// <summary>Convierte <see cref="ReglaException"/> en la respuesta JSON <c>{ code, error }</c>, con <c>problemas</c> si los trae.</summary>
 internal sealed class ManejadorReglas : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
@@ -54,7 +57,8 @@ internal sealed class ManejadorReglas : IExceptionHandler
             return false;
 
         httpContext.Response.StatusCode = regla.Status;
-        await httpContext.Response.WriteAsJsonAsync(new { code = regla.Codigo, error = regla.Message }, cancellationToken).ConfigureAwait(false);
+        object cuerpo = regla.Problemas is { } problemas ? new { code = regla.Codigo, error = regla.Message, problemas } : new { code = regla.Codigo, error = regla.Message };
+        await httpContext.Response.WriteAsJsonAsync(cuerpo, cancellationToken).ConfigureAwait(false);
         return true;
     }
 }

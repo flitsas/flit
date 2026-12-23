@@ -183,12 +183,13 @@ public static class MensajesEndpoints
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            // El candado de la carta va antes de leer el correo: así se ve lo que otra persona acaba de hacer con ella.
+            var de = await db.Comunicaciones.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant).Select(x => new { x.CartaId, x.CartaInsistenciaId }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (de?.CartaInsistenciaId is { } insistencia)
+                await ExigirInsistenciaPorEnviarAsync(db, tenant, insistencia, ct).ConfigureAwait(false);
+            else if (de?.CartaId is { } carta)
+                await ExigirDelUltimoEnvioAsync(db, tenant, carta, id, ct).ConfigureAwait(false);
             var c = await db.Comunicaciones.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El mensaje");
-            // DP 2.0: con el candado de la carta, para que nadie la descarte mientras este correo vuelve a la cola.
-            if (c.CartaId is { } cartaId
-                && (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE").AsNoTracking().ToListAsync(ct).ConfigureAwait(false))
-                    is [{ Estado: EstadoCartaDp.Descartada }])
-                throw ReglaException.Conflicto("CARTA_DESCARTADA", "La carta de este correo se descartó: ya no se puede enviar al organismo.");
             if (c.Estado != EstadoComunicacion.Fallido)
                 throw ReglaException.Conflicto("NO_REINTENTABLE", c.Estado == EstadoComunicacion.Rebotado ? "El correo rebotó: corrige el destinatario y vuelve a enviarlo desde el comparendo." : "Solo se reintenta un correo fallido.");
             (c.Estado, c.CantidadReintentos, c.ProximoIntentoEn, c.MotivoFallo) = (EstadoComunicacion.Pendiente, 0, null, null);
@@ -197,5 +198,36 @@ public static class MensajesEndpoints
         }).ConfigureAwait(false);
         var estado = await despachador.DespacharAsync(id, ct).ConfigureAwait(false);
         return Results.Ok(new { estado = estado.ToString() });
+    }
+
+    /// <summary>
+    /// DP 2.0: una carta se reintenta con correos nuevos y el mismo radicado. Los de un intento anterior ya no salen: el organismo la
+    /// recibiría dos veces, quizá con la dirección o el PDF de antes. Deja la carta bloqueada hasta que termine la transacción.
+    /// </summary>
+    private static async Task ExigirDelUltimoEnvioAsync(ComparendosDb db, Guid tenant, Guid cartaId, Guid correo, CancellationToken ct)
+    {
+        if (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE").AsNoTracking().ToListAsync(ct).ConfigureAwait(false) is not [var carta])
+            return;
+        if (carta.Estado == EstadoCartaDp.Descartada)
+            throw ReglaException.Conflicto("CARTA_DESCARTADA", "La carta de este correo se descartó: ya no se puede enviar al organismo.");
+        // Todos sus comparendos guardan los correos del último intento.
+        var ultimo = await db.DerechosPeticion.AsNoTracking().Where(d => d.TenantId == tenant && d.CartaId == cartaId).Select(d => new { d.ComunicacionIds, d.ComunicacionId }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var esDelUltimo = ultimo is null or { ComunicacionIds.Count: 0, ComunicacionId: null } || ultimo.ComunicacionIds.Contains(correo) || ultimo.ComunicacionId == correo;
+        if (!esDelUltimo || carta.Estado == EstadoCartaDp.EnPreparacion || carta.Canal != CanalRadicacionDp.Correo)
+            throw ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La carta {carta.Radicado} se volvió a enviar después de este correo. Mira en qué va desde su ficha.");
+    }
+
+    /// <summary>Lo mismo para una insistencia: solo vuelve a la cola mientras no le haya llegado al organismo por otro lado.</summary>
+    private static async Task ExigirInsistenciaPorEnviarAsync(ComparendosDb db, Guid tenant, Guid insistencia, CancellationToken ct)
+    {
+        var cartaId = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == insistencia && i.TenantId == tenant).Select(i => i.CartaId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // Una insistencia cambia con el candado de su carta.
+        await db.Database.SqlQuery<Guid>($"""SELECT id AS "Value" FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE""").ToListAsync(ct).ConfigureAwait(false);
+        if (await db.CartaDpInsistencias.AsNoTracking().FirstOrDefaultAsync(i => i.Id == insistencia && i.TenantId == tenant, ct).ConfigureAwait(false) is not { } i)
+            return;
+        if (i.Estado == EstadoCartaDp.Descartada)
+            throw ReglaException.Conflicto("INSISTENCIA_DESCARTADA", "La insistencia de este correo se descartó: ya no se puede enviar al organismo.");
+        if (i.Estado is EstadoCartaDp.Enviada or EstadoCartaDp.EnPreparacion || i.Canal != CanalRadicacionDp.Correo)
+            throw ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La insistencia {i.Radicado} se volvió a enviar después de este correo. Mira en qué va desde la ficha de su carta.");
     }
 }

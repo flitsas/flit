@@ -143,7 +143,7 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
         if (x is not { Carta: { Estado: EstadoCartaDp.Enviada, Canal: CanalRadicacionDp.Correo } } || x.Renglones.All(r => r.Dp.RespuestaOrigen is not null)
             // El PDF queda aunque el comparendo haya desaparecido después: el organismo contestó, así que la recibió.
-            || x.Renglones.Any(r => r.Dp.RespuestaOrigen == OrigenRespuestaOt.Operador || r.Dp.RespuestaArchivoId is not null))
+            || x.Renglones.Any(r => Contestado(r.Dp)))
             return null;
         // Todos sus comparendos guardan los correos del último intento.
         var ids = x.Renglones[0].Dp.ComunicacionIds;
@@ -151,7 +151,34 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         if (recibidoEn <= ultimoEnvio)
             return null;
 
-        (x.Carta.EnviadaEn, x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt, x.Carta.ActualizadoEn) = (null, null, null, reloj.Ahora);
+        x.Carta.ActualizadoEn = reloj.Ahora;
+        SinFechas(x);
+        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
+        return x;
+    }
+
+    /// <summary>Lo que registró una persona no era de esta carta: vuelve a estar por radicar, con el mismo documento.</summary>
+    internal void RadicacionAnulada(CartaAbierta x, string motivo, Actor actor)
+    {
+        var numero = x.Carta.RadicadoOrganismo;
+        SinFechas(x);
+        (x.Carta.RadicadoOrganismo, x.Carta.SoporteRadicacionArchivoId, x.Carta.RadicadaPor) = (null, null, null);
+        foreach (var (dp, _) in x.Renglones)
+            dp.RadicadoOrganismo = null;
+        Mover(x, EstadoCartaDp.PorRadicar);
+        Contar(x, TipoEventoTimeline.DpPorRadicar, $"Se anuló la radicación {numero} del derecho de petición {x.Carta.Radicado}: {motivo}. Vuelve a estar por radicar.", actor, new { x.Carta.Radicado, radicadoAnulado = numero, motivo });
+    }
+
+    /// <summary>La radicó una persona por fuera de FLIT, así que pudo equivocarse al registrarla.</summary>
+    internal static bool RadicadaAMano(EnvioCartaDp envio) => envio is { Estado: EstadoCartaDp.Enviada, SoporteRadicacionArchivoId: not null };
+
+    /// <summary>Lo registró una persona, o llegó con su documento: el organismo sí contestó.</summary>
+    internal static bool Contestado(DerechoPeticion dp) => dp.RespuestaOrigen == OrigenRespuestaOt.Operador || dp.RespuestaArchivoId is not null;
+
+    /// <summary>Todavía no le ha llegado al organismo: no corre ningún plazo ni cuenta lo que haya pasado mientras se creía enviada.</summary>
+    private static void SinFechas(CartaAbierta x)
+    {
+        (x.Carta.EnviadaEn, x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (null, null, null);
         foreach (var (dp, c) in x.Renglones)
         {
             // El que dejó de aparecer no fue por esta carta: el organismo nunca la tuvo.
@@ -160,9 +187,6 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
             (dp.FechaRadicacion, dp.FechaLimiteRespuestaOt) = (null, null);
             c.EstadoGestion = EstadoGestion.SinGestion;
         }
-
-        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
-        return x;
     }
 
     /// <summary>Nunca llegó al organismo: sus comparendos pueden ir en otra carta.</summary>

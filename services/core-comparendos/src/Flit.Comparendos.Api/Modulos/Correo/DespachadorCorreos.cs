@@ -111,16 +111,21 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
 
         var almacen = scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>();
         var envio = scope.ServiceProvider.GetRequiredService<IEnvioCorreo>();
-        var correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
         var reloj = Stopwatch.StartNew();
+        CorreoParaEnviar? correo = null;
         ResultadoEnvioCorreo r;
         try
         {
+            correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
+            reloj.Restart();
             r = await envio.EnviarAsync(c.TenantId, correo, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            r = new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", ex.Message, false, null);
+            // Si no se pudo armar también cuenta como intento: si no, se quedaría en la cola para siempre.
+            if (correo is null)
+                LogFallo(logger, ex);
+            r = new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", correo is null ? "No se pudieron leer los archivos del correo." : ex.Message, false, null);
         }
 
         var ahora = time.GetUtcNow();
@@ -194,7 +199,8 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         foreach (var a in await db.ComunicacionAdjuntos.AsNoTracking().Where(x => x.ComunicacionId == c.Id).ToListAsync(ct).ConfigureAwait(false))
         {
             var archivo = await db.Archivos.AsNoTracking().FirstAsync(x => x.Id == a.ArchivoId, ct).ConfigureAwait(false);
-            var bytes = await almacen.LeerAsync(archivo.Referencia, ct).ConfigureAwait(false) ?? [];
+            // Un archivo que ya no está no se manda vacío: el organismo recibiría una carta sin documento.
+            var bytes = await almacen.LeerAsync(archivo.Referencia, ct).ConfigureAwait(false) ?? throw Falta(archivo.Id);
             adjuntos.Add(new AdjuntoCorreo(a.Nombre, archivo.ContentType, bytes, archivo.Id));
         }
 
@@ -225,8 +231,10 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
     private static async Task<byte[]> Leer(ComparendosDb db, IAlmacenArchivos almacen, Guid archivoId, CancellationToken ct)
     {
         var referencia = await db.Archivos.AsNoTracking().Where(a => a.Id == archivoId).Select(a => a.Referencia).FirstAsync(ct).ConfigureAwait(false);
-        return await almacen.LeerAsync(referencia, ct).ConfigureAwait(false) ?? [];
+        return await almacen.LeerAsync(referencia, ct).ConfigureAwait(false) ?? throw Falta(archivoId);
     }
+
+    private static InvalidOperationException Falta(Guid archivo) => new($"El archivo {archivo} ya no está en el almacén.");
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló el despacho de correos de Comparendos.")]
     private static partial void LogFallo(ILogger logger, Exception ex);

@@ -282,6 +282,11 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
         var falla = await FallaAsync(AprobarAsync(abogado, Revision(v)));
         (falla.Status, falla.Codigo).Should().Be((422, "TEXTO_POR_CORREGIR"));
         falla.Mensaje.Should().Contain("«Despedida» (Carta) está vacío").And.Contain("empresa.inventada");
+        var problemas = (await (await AprobarAsync(abogado, Revision(v))).Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("problemas").EnumerateArray().Select(p => p.GetString()).ToList();
+        problemas.Should().HaveCountGreaterThan(1).And.ContainSingle(p => p!.Contains("«Despedida» (Carta) está vacío")).And.ContainSingle(p => p!.Contains("empresa.inventada"), "la pantalla los muestra en lista");
+        var bloques = v.GetProperty("bloques").EnumerateArray().ToDictionary(b => b.GetProperty("clave").GetString()!, b => (b.GetProperty("opcional").GetBoolean(), b.GetProperty("porRenglon").GetBoolean()));
+        bloques["insistencia.advertencia"].Item1.Should().BeTrue();
+        (bloques["carta.despedida"], bloques["carta.hechos"]).Should().Be(((false, false), (false, true)));
         v = await GuardarAsync(abogado, Datos(v, new Dictionary<string, string> { ["carta.despedida"] = "Atentamente,", ["carta.referencia"] = "Hola {{empresa.nombre}}" }));
         (await FallaAsync(AprobarAsync(abogado, Revision(v)))).Mensaje.Should().Contain("«Presentación» (Carta) queda vacío en algunas cartas");
         (await FallaAsync(abogado.PutAsJsonAsync($"{Raiz}/borrador", new { contenido = new { argumentos = Array.Empty<object>(), bloques = new { } }, nota = (string?)null, revision = Revision(v) }, Ct))).Codigo.Should().Be("TEXTO_INVALIDO");

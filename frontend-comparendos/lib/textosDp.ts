@@ -15,6 +15,10 @@ export interface BloqueTexto {
   textoFlit: string | null;
   /** Lo que se puede insertar en ese bloque (`{{empresa.nombre}}`). */
   variables: string[];
+  /** Puede quedar vacío: ese párrafo no sale. */
+  opcional: boolean;
+  /** Cada renglón es un punto o un párrafo aparte. */
+  porRenglon: boolean;
 }
 
 export interface ArgumentoTexto {

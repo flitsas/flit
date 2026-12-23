@@ -198,6 +198,8 @@ export interface Insistencia {
   motivoFallo: string | null;
   /** Falló y volver a enviarla puede servir. false en una fallida = se descarta y se puede armar otra. */
   reintentable: boolean;
+  /** La radicó una persona, es la última y nadie la ha contestado: si se registró mal, vuelve a estar por radicar. */
+  puedeAnularRadicacion: boolean;
   comparendoIds: string[];
 }
 
@@ -240,6 +242,8 @@ export interface CartaDetalle {
   motivoFallo: string | null;
   /** Falló y volver a enviarla puede servir. false en una carta fallida = hay que descartarla y armar otra. */
   reintentable: boolean;
+  /** La radicó una persona y nadie ha contestado ni insistido: si se registró mal, vuelve a estar por radicar. */
+  puedeAnularRadicacion: boolean;
   /** Los que usa al menos un comparendo, con el nombre que tenían en el texto con que salió. */
   argumentos: ArgumentoUsado[];
   anexos: Anexo[];
@@ -266,6 +270,11 @@ export interface PedidoRespuestaCartaDesdeCorreo {
 
 /** Suelta los comparendos de una carta que nunca llegó al organismo (envío fallido o por radicar). */
 export interface PedidoDescartarCarta {
+  motivo: string;
+}
+
+/** Deshace una radicación mal registrada, de la carta o de una insistencia: vuelve a estar por radicar. */
+export interface PedidoAnularRadicacion {
   motivo: string;
 }
 
@@ -390,6 +399,7 @@ export const cartasDp = {
   documento: (id: string, signal?: AbortSignal) => apiGetBlob(`${RUTA}/${id}/documento.pdf`, undefined, signal),
   reintentar: (id: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/reintentar`, { method: "POST" }),
   radicar: (id: string, datos: DatosRadicacion) => apiFetch<CartaDetalle>(`${RUTA}/${id}/radicar`, { method: "POST", body: formRadicacion(datos) }),
+  anularRadicacion: (id: string, motivo: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/radicacion/anular`, { method: "POST", body: { motivo } satisfies PedidoAnularRadicacion }),
   responder: (id: string, d: DatosRespuesta) => {
     const form = new FormData();
     form.append("fecha", d.fecha);
@@ -408,6 +418,7 @@ export const cartasDp = {
   reintentarInsistencia: (id: string, insistencia: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/reintentar`, { method: "POST" }),
   descartarInsistencia: (id: string, insistencia: string, motivo: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/descartar`, { method: "POST", body: { motivo } satisfies PedidoDescartarCarta }),
   radicarInsistencia: (id: string, insistencia: string, datos: DatosRadicacion) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/radicar`, { method: "POST", body: formRadicacion(datos) }),
+  anularRadicacionInsistencia: (id: string, insistencia: string, motivo: string) => apiFetch<CartaDetalle>(`${RUTA}/${id}/insistencias/${insistencia}/radicacion/anular`, { method: "POST", body: { motivo } satisfies PedidoAnularRadicacion }),
   documentoInsistencia: (id: string, insistencia: string, signal?: AbortSignal) => apiGetBlob(`${RUTA}/${id}/insistencias/${insistencia}/documento.pdf`, undefined, signal),
 };
 

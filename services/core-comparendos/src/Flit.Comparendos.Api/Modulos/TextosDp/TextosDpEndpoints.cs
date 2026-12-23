@@ -5,7 +5,9 @@ namespace Flit.Comparendos.Api.Modulos.TextosDp;
 
 /// <param name="Variables">Lo que se puede insertar en ese bloque (<c>{{empresa.nombre}}</c>).</param>
 /// <param name="TextoFlit">El texto vigente de FLIT, para comparar y para restaurarlo.</param>
-public sealed record BloqueTextoDto(string Clave, string Grupo, string Nombre, string? Ayuda, string Texto, string? TextoFlit, IReadOnlyList<string> Variables);
+/// <param name="Opcional">Puede quedar vacío: ese párrafo no sale.</param>
+/// <param name="PorRenglon">Cada renglón es un punto o un párrafo aparte.</param>
+public sealed record BloqueTextoDto(string Clave, string Grupo, string Nombre, string? Ayuda, string Texto, string? TextoFlit, IReadOnlyList<string> Variables, bool Opcional, bool PorRenglon);
 
 /// <param name="Condicion">Cuándo aplica: lo decide FLIT y no se edita.</param>
 public sealed record ArgumentoTextoDto(

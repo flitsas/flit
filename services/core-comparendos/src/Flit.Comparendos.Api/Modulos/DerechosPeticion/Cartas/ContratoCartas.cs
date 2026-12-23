@@ -154,12 +154,14 @@ public sealed record InsistenciaDto(
     Guid? SoporteRadicacionId,
     string? MotivoFallo,
     bool Reintentable,
+    bool PuedeAnularRadicacion,
     IReadOnlyList<Guid> ComparendoIds);
 
 /// <summary>Un argumento que la carta alega, con el nombre que tenía en el texto con que salió.</summary>
 public sealed record ArgumentoUsadoDto(string Letra, string Nombre);
 
 /// <param name="Reintentable">Falló y volver a enviarla puede servir. Falso en una carta fallida = la salida es descartarla y armar otra.</param>
+/// <param name="PuedeAnularRadicacion">La radicó una persona y nadie ha contestado ni insistido: si se registró mal, vuelve a estar por radicar.</param>
 /// <param name="Argumentos">Los que usa al menos un comparendo de la carta, por letra.</param>
 /// <param name="TextoVersion">«FLIT · versión 3» o «Propia · versión 2». Vacío en las cartas anteriores.</param>
 /// <param name="Tipologia">Solo en las cartas de una tipología que sigue a mano y en las anteriores.</param>
@@ -177,6 +179,7 @@ public sealed record CartaDetalleDto(
     Guid? SoporteRadicacionId,
     string? MotivoFallo,
     bool Reintentable,
+    bool PuedeAnularRadicacion,
     IReadOnlyList<ArgumentoUsadoDto> Argumentos,
     IReadOnlyList<AnexoDto> Anexos,
     IReadOnlyList<RenglonCartaDto> Comparendos,
@@ -209,6 +212,9 @@ public sealed record PedidoRespuestaCartaDesdeCorreo(Guid CorreoId, Guid Archivo
 
 /// <summary>Suelta los comparendos de una carta que nunca llegó al organismo (envío fallido o por radicar).</summary>
 public sealed record PedidoDescartarCarta(string Motivo);
+
+/// <summary>Deshace una radicación mal registrada, de la carta o de una insistencia: vuelve a estar por radicar.</summary>
+public sealed record PedidoAnularRadicacion(string Motivo);
 
 /// <param name="ComparendoIds">Vacío = todos los que siguen pendientes. Los mismos en la preparación, la vista previa y el envío.</param>
 public sealed record PedidoPrepararInsistencia(IReadOnlyList<Guid>? ComparendoIds = null);
