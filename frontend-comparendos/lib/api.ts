@@ -182,6 +182,8 @@ function friendlyMessage(
   status: number,
   data: { error?: string; detail?: string; title?: string; errors?: Record<string, string[]> } | null,
 ): string {
+  // DP 2.0: una ruta acordada que aún no está. El servidor nombra la pieza del sprint; a la gestora no le dice nada.
+  if (status === 501) return "Esta función todavía no está disponible.";
   const validation = data?.errors ? Object.values(data.errors).flat()[0] : undefined;
   const message = data?.error ?? data?.detail ?? validation ?? data?.title;
   if (message) return message;

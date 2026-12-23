@@ -3,18 +3,17 @@
 import { useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, Modal } from "@flit/ui";
+import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
 import { CorreosOrganismo } from "@/components/detalle/CorreosOrganismo";
 import { PanelAlegar } from "@/components/detalle/PanelAlegar";
-import { VistaPreviaDpModal } from "@/components/detalle/VistaPreviaDpModal";
 import { useToast } from "@/components/Toast";
-import { Datos } from "@/components/ui/Acordeon";
 import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
+import { ESCRITOS_A_MANO } from "@/lib/armarCarta";
 import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
-import { armarRespuestaDp, erroresRespuestaDp, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, type FormRespuestaDp, type TipologiaComparendo, type VistaPreviaDp } from "@/lib/dp";
-import { estadoLegal } from "@/lib/etiquetas";
+import { armarRespuestaDp, erroresRespuestaDp, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, type FormRespuestaDp, type TipologiaComparendo } from "@/lib/dp";
 import { diaColombia } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import { capacidades, tienePermiso } from "@/lib/sesion";
@@ -22,143 +21,56 @@ import { useCarga } from "@/lib/useCarga";
 
 const Z = "z-[120]";
 
-/** Elegir tipología, ver la vista previa con sus bloqueos y generar y enviar el DP (§7.3, HU #13488). */
-function GenerarDp({ ctx }: { ctx: ContextoDetalle }) {
-  const toast = useToast();
+/**
+ * Armar la carta de este comparendo (S4.1) o uno de los escritos que siguen a mano: audiencia, notificación del acto y acto
+ * administrativo.
+ */
+function ArmarDesdeDetalle({ ctx }: { ctx: ContextoDetalle }) {
   const d = ctx.detalle;
-  const puedeEnviar = tienePermiso(ctx.sesion, P.dpEnviar);
   const tipologias = useCarga(`dp-tipologias:${d.id}`, (signal) => apiFetch<TipologiaComparendo[]>(`/comparendos/${d.id}/dp/tipologias`, { signal }));
-  const [elegida, setElegida] = useState<string>("");
-  const previa = useCarga(elegida ? `dp-previa:${d.id}:${elegida}` : null, (signal) =>
-    apiFetch<VistaPreviaDp>(`/comparendos/${d.id}/dp/vista-previa`, { method: "POST", body: { tipologiaId: elegida }, signal }),
-  );
-  const [confirmar, setConfirmar] = useState(false);
-  const [verComoLlegaria, setVerComoLlegaria] = useState(false);
-  const [enviando, setEnviando] = useState(false);
-  const lista = ordenarTipologias(tipologias.datos ?? []);
-  const tipologia = lista.find((t) => t.id === elegida);
-  const v = previa.datos;
-
-  const enviar = async () => {
-    setEnviando(true);
-    try {
-      const r = await apiFetch<{ radicado: string; estado: string }>(`/comparendos/${d.id}/dp`, { method: "POST", body: { tipologiaId: elegida } });
-      toast.show(
-        r.estado === "EnvioFallido" ? `Se radicó ${r.radicado}, pero el correo al organismo falló: puedes reintentar.` : `Derecho de petición ${r.radicado} enviado al organismo.`,
-        r.estado === "EnvioFallido" ? "error" : "success",
-      );
-      setConfirmar(false);
-      ctx.recargar();
-    } catch (e) {
-      toast.show(e instanceof Error ? e.message : "No se pudo enviar el derecho de petición.", "error");
-    } finally {
-      setEnviando(false);
-    }
-  };
+  const escritos = ordenarTipologias((tipologias.datos ?? []).filter((t) => ESCRITOS_A_MANO.includes(t.codigo)));
+  const [elegido, setElegido] = useState("");
+  const escrito = escritos.find((t) => t.id === elegido);
+  const [armando, setArmando] = useState<{ tipologia?: { id: string; nombre: string } } | null>(null);
 
   return (
-    <div className="flex flex-col gap-3 border-t border-border pt-3">
-      <h3 className="text-xs font-semibold">Generar derecho de petición</h3>
-      {tipologias.estado === "loading" && <p className="text-xs opacity-60">Cargando tipologías…</p>}
-      {tipologias.estado === "error" && <InlineAlert tone="error">{tipologias.error}</InlineAlert>}
-      {tipologias.estado === "ready" && lista.length === 0 && (
-        <p className="text-xs opacity-70">Tu empresa no tiene tipologías de derecho de petición habilitadas. Pídelas al administrador de FLIT.</p>
-      )}
-      {lista.length > 0 && (
-        <label className={ETIQUETA_CLS}>
-          Tipología
-          <select className={INPUT_CLS} value={elegida} onChange={(e) => setElegida(e.target.value)}>
-            <option value="">Elige una tipología</option>
-            {lista.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.codigo} — {t.nombre}
-                {t.procede ? "" : " (no procede hoy)"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {tipologia && <p className="text-xs opacity-70">{tipologia.descripcionJuridica}</p>}
-
-      {elegida && previa.estado === "loading" && <p className="text-xs opacity-60">Revisando si se puede enviar…</p>}
-      {previa.estado === "error" && <InlineAlert tone="error">{previa.error}</InlineAlert>}
-      {v && (
-        <div className="flex flex-col gap-3">
-          {v.bloqueos.length > 0 && (
-            <InlineAlert tone="error" title="No se puede enviar todavía">
-              <ul className="list-disc pl-4">
-                {v.bloqueos.map((b) => (
-                  <li key={b.codigo}>{b.mensaje}</li>
+    <div className="flex flex-col gap-4">
+      <PanelAlegar ctx={ctx} onArmar={() => setArmando({})} />
+      {escritos.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className={`${ETIQUETA_CLS} min-w-0 flex-[1_1_16rem] sm:max-w-sm`}>
+              Otro escrito
+              <select className={INPUT_CLS} value={elegido} onChange={(e) => setElegido(e.target.value)}>
+                <option value="">Elige un escrito</option>
+                {escritos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre}
+                    {t.procede ? "" : " (no procede hoy)"}
+                  </option>
                 ))}
-              </ul>
-            </InlineAlert>
-          )}
-          {v.advertencias.length > 0 && (
-            <InlineAlert tone="warning" compact>
-              {v.advertencias.join(" ")}
-            </InlineAlert>
-          )}
-          <Datos
-            filas={[
-              ["Radicado (se asigna al enviar)", <span key="r" className="font-mono">{v.radicado}</span>],
-              ["Estado legal hoy", estadoLegal(v.estadoLegal).texto],
-              ["Organismo de tránsito", v.organismo],
-              ["Se envía a", v.destinatarios.join(", ") || null],
-              ["Con copia (CC)", v.cc.length > 0 ? v.cc.join(", ") : null],
-              ["Copia oculta (CCO)", v.bcc.length > 0 ? v.bcc.join(", ") : null],
-              ["Firma", v.representante ? `${v.representante.nombres}${v.representante.cargo ? ` (${v.representante.cargo})` : ""}` : null],
-              ["Anexos", v.anexos.join(", ")],
-            ]}
-          />
-          <p className="text-xs opacity-70">Antes de enviar, mira cómo llegaría el derecho de petición y su correo. Es solo una vista previa: no se envía nada.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={controlCls(true)} onClick={() => setVerComoLlegaria(true)}>
+              </select>
+            </label>
+            <button type="button" className={`${controlCls(false)} h-10`} disabled={!escrito} onClick={() => escrito && setArmando({ tipologia: { id: escrito.id, nombre: escrito.nombre } })}>
               <Icono nombre="documento" className="h-3.5 w-3.5" />
-              Ver cómo llegaría
+              Armar el escrito
             </button>
-            {puedeEnviar && (
-              <button type="button" className={BOTON_PRIMARIO_CLS} disabled={!v.puedeEnviar} onClick={() => setConfirmar(true)}>
-                <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-                Generar y enviar
-              </button>
-            )}
           </div>
+          {escrito && <p className="text-xs text-muted-foreground">{escrito.descripcionJuridica}</p>}
         </div>
       )}
-
-      {verComoLlegaria && v && (
-        <VistaPreviaDpModal
-          comparendoId={d.id}
-          tipologiaId={elegida}
-          vista={v}
-          sinPdf={v.bloqueos.some((b) => b.codigo === "SIN_PLANTILLA")}
-          onCerrar={() => setVerComoLlegaria(false)}
+      {armando && (
+        <ArmarCartas
+          comparendoIds={[d.id]}
+          tipologia={armando.tipologia}
           zClassName={Z}
+          zEncima="z-[130]"
+          onCerrar={(creadas) => {
+            setArmando(null);
+            if (creadas) ctx.recargar();
+          }}
         />
       )}
-
-      <Modal icono="radicacion"
-        open={confirmar}
-        onClose={() => setConfirmar(false)}
-        busy={enviando}
-        zClassName={Z}
-        title="¿Enviar el derecho de petición?"
-        footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className={controlCls(false)} onClick={() => setConfirmar(false)} disabled={enviando}>
-              Cancelar
-            </button>
-            <button type="button" className={BOTON_PRIMARIO_CLS} disabled={enviando} onClick={enviar}>
-              {enviando ? "Enviando…" : "Enviar al organismo"}
-            </button>
-          </div>
-        }
-      >
-        <p className="text-sm">
-          Se asigna el radicado, se genera el PDF y se envía por correo a {v?.destinatarios.join(", ") || "el organismo"}. Un comparendo tiene un solo derecho de
-          petición: no se podrá generar otro.
-        </p>
-      </Modal>
     </div>
   );
 }
@@ -454,12 +366,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   if (!d.dp) {
     if (!tienePermiso(ctx.sesion, P.dpGenerar)) return null;
     // Inactivo o pagado: no se puede generar, pero el panel explica por qué en vez de dejar el bloque vacío.
-    return (
-      <div className="flex flex-col gap-4">
-        <PanelAlegar ctx={ctx} />
-        {d.activo && !d.pagado && <GenerarDp ctx={ctx} />}
-      </div>
-    );
+    return d.activo && !d.pagado ? <ArmarDesdeDetalle ctx={ctx} /> : <PanelAlegar ctx={ctx} />;
   }
 
   const reintentar = async () => {
