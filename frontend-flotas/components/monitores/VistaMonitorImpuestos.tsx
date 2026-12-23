@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ActionsMenu } from "@flit/ui/ActionsMenu";
 import { Button } from "@flit/ui/Button";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
@@ -29,6 +31,7 @@ export function VistaMonitorImpuestos({
   puedeGestionar: boolean;
   onMutado?: () => void;
 }) {
+  const router = useRouter();
   const toast = useToast();
   const imp = monitores.impuesto;
   const dist = monitores.impuestoDistribucion;
@@ -42,6 +45,7 @@ export function VistaMonitorImpuestos({
   const [resultado, setResultado] = useState<{ clave: string; listado?: ListadoFlota; error?: boolean } | null>(null);
   const [solo, setSolo] = useState<EstadoSoloFlotas | null>(null);
   const [consultando, setConsultando] = useState(false);
+  const [placaDetalle, setPlacaDetalle] = useState<string | null>(null);
 
   useEffect(() => {
     const control = new AbortController();
@@ -105,10 +109,10 @@ export function VistaMonitorImpuestos({
     resultado?.clave !== clave ? "loading" : resultado.error ? "error" : (listado?.filas.length ?? 0) === 0 ? "empty" : "ready";
 
   const barras: { clave: FiltroPilar; etiqueta: string; valor: number; color: string }[] = [
-    { clave: "impuesto_al_dia", etiqueta: "Al día", valor: dist?.alDia ?? 0, color: "bg-emerald-600" },
-    { clave: "impuesto_mora", etiqueta: "Con deuda / En mora", valor: dist?.conDeuda ?? imp.placasConDeuda, color: "bg-amber-500" },
-    { clave: "impuesto_coactivo", etiqueta: "Cobro coactivo", valor: dist?.coactivo ?? imp.coactivo, color: "bg-red-600" },
-    { clave: "impuesto_sin_cobertura", etiqueta: "No aplica / Sin cobertura / Sin consultar", valor: (dist?.noAplica ?? 0) + (dist?.sinCobertura ?? 0) + (dist?.sinConsultar ?? 0), color: "bg-slate-400" },
+    { clave: "impuesto_al_dia", etiqueta: "Al día", valor: dist?.alDia ?? 0, color: "bg-[var(--kit-verde)]" },
+    { clave: "impuesto_mora", etiqueta: "Con deuda / En mora", valor: dist?.conDeuda ?? imp.placasConDeuda, color: "bg-[var(--kit-naranja)]" },
+    { clave: "impuesto_coactivo", etiqueta: "Cobro coactivo", valor: dist?.coactivo ?? imp.coactivo, color: "bg-[var(--kit-rojo)]" },
+    { clave: "impuesto_sin_cobertura", etiqueta: "No aplica / Sin cobertura / Sin consultar", valor: (dist?.noAplica ?? 0) + (dist?.sinCobertura ?? 0) + (dist?.sinConsultar ?? 0), color: "bg-[var(--kit-gris-disco)]" },
   ];
 
   const columnas: DataTableColumn<VehiculoFlota>[] = [
@@ -117,7 +121,7 @@ export function VistaMonitorImpuestos({
       header: "Placa y vehículo",
       render: (v) => (
         <div className="flex flex-col items-start gap-0.5">
-          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}><Placa placa={v.placa} /></Link>
+          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=impuestos&desde=impuestos`}><Placa placa={v.placa} /></Link>
           {(v.marca || v.linea) && <span className="text-xs text-[color:var(--di-text-secondary)]">{[v.marca, v.linea].filter(Boolean).join(" ")}</span>}
         </div>
       ),
@@ -131,17 +135,53 @@ export function VistaMonitorImpuestos({
       },
     },
     {
+      key: "departamento",
+      header: "Departamento / Entidad",
+      render: (v) => {
+        const depto = v.impuesto?.departamentoNombre ?? v.impuesto?.departamentoCodigo;
+        return (
+          <div className="flex flex-col text-xs">
+            <span className="font-medium">{depto ?? "—"}</span>
+            <span className="text-[color:var(--di-text-tertiary)]">
+              {depto ? `Sec. Hacienda ${depto}` : v.organismoTransito ?? "Sin entidad reportada"}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
       key: "total",
-      header: "Total estimado a pagar",
+      header: "Obligaciones pendientes",
       align: "right",
-      render: (v) => <span className="font-semibold tabular-nums">{v.impuesto?.total ? pesos(v.impuesto.total) : "—"}</span>,
+      render: (v) => <span className="font-semibold tabular-nums">{v.impuesto?.total != null ? pesos(v.impuesto.total) : "—"}</span>,
+    },
+    {
+      key: "consulta",
+      header: "Última consulta",
+      render: (v) => <span className="text-xs tabular-nums text-[color:var(--di-text-secondary)]">{v.impuesto?.consultadoEn ? v.impuesto.consultadoEn.slice(0, 10) : "—"}</span>,
     },
     {
       key: "acciones",
-      header: "",
+      header: "Acciones",
       align: "right",
       render: (v) => (
-        <Link className="text-xs underline" href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}>Ficha 360°</Link>
+        <div onClick={(e) => e.stopPropagation()}>
+          <ActionsMenu
+            ariaLabel={`Acciones tributarias para ${v.placa}`}
+            items={[
+              {
+                key: "periodos",
+                label: "Ver períodos (vigencias)",
+                onSelect: () => setPlacaDetalle(v.placa),
+              },
+              {
+                key: "ficha",
+                label: "Abrir Ficha 360° (Impuestos)",
+                onSelect: () => router.push(`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=impuestos&desde=impuestos`),
+              },
+            ]}
+          />
+        </div>
       ),
     },
   ];
@@ -223,7 +263,7 @@ export function VistaMonitorImpuestos({
               onClick={() => { setPilar(p.v); setPagina(1); }}
               className={`rounded-full border px-3 py-1 text-xs font-medium ${
                 pilar === p.v
-                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                   : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
               }`}
             >
@@ -254,13 +294,14 @@ export function VistaMonitorImpuestos({
         </div>
       </div>
 
-      <PanelAgregadosImpuestos />
+      <PanelAgregadosImpuestos placaDetalle={placaDetalle} onCerrarDetalle={() => setPlacaDetalle(null)} />
 
       <DataTable
         ariaLabel="Tabla detallada de Impuesto Vehicular"
         columns={columnas}
         rows={listado?.filas ?? []}
         getRowKey={(v) => v.id}
+        onRowClick={(v) => setPlacaDetalle(v.placa)}
         status={estado}
         emptyMessage="Ningún vehículo coincide con el filtro tributario."
         errorMessage="No se pudo cargar el monitor de impuestos."

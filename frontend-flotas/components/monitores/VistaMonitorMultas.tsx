@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ActionsMenu } from "@flit/ui/ActionsMenu";
 import { Button } from "@flit/ui/Button";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
@@ -29,6 +31,7 @@ export function VistaMonitorMultas({
   puedeGestionar: boolean;
   onMutado?: () => void;
 }) {
+  const router = useRouter();
   const toast = useToast();
   const comp = monitores.comparendos;
   const dist = monitores.multasDistribucion;
@@ -111,24 +114,36 @@ export function VistaMonitorMultas({
       header: "Placa y vehículo",
       render: (v) => (
         <div className="flex flex-col items-start gap-0.5">
-          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}><Placa placa={v.placa} /></Link>
+          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=multas&desde=multas`}><Placa placa={v.placa} /></Link>
           {(v.marca || v.linea) && <span className="text-xs text-[color:var(--di-text-secondary)]">{[v.marca, v.linea].filter(Boolean).join(" ")}</span>}
         </div>
       ),
     },
     {
       key: "pendientes",
-      header: "Comparendos pendientes",
+      header: "Pendientes",
       align: "right",
       render: (v) => <span className="font-semibold tabular-nums">{v.comparendos?.pendientes ?? 0}</span>,
     },
     {
-      key: "coactivo",
-      header: "En cobro coactivo",
-      render: (v) =>
-        (v.comparendos?.coactivo ?? 0) > 0
-          ? <StatusBadge tone="danger" label={`${v.comparendos!.coactivo} en coactivo`} />
-          : <StatusBadge tone="success" label="Sin coactivo" />,
+      key: "modalidad",
+      header: "Estado / Modalidad de cobro",
+      render: (v) => {
+        const pend = v.comparendos?.pendientes ?? 0;
+        if (pend === 0) return <StatusBadge tone="success" label="Al día ($0)" />;
+        const mod = v.comparendos?.modalidadCobro ?? ((v.comparendos?.coactivo ?? 0) > 0 ? "COACTIVO" : "ORDINARIO");
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <div className="flex flex-wrap gap-1">
+              {(v.comparendos?.coactivo ?? 0) > 0 && <StatusBadge tone="danger" label={`${v.comparendos!.coactivo} coactivo`} />}
+              <StatusBadge tone={mod === "COACTIVO" ? "danger" : mod === "ORDINARIO" ? "warning" : "neutral"} label={mod} />
+            </div>
+            {v.comparendos?.organismoTransito && (
+              <span className="text-[11px] text-[color:var(--di-text-tertiary)]">{v.comparendos.organismoTransito}</span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "valor",
@@ -137,13 +152,44 @@ export function VistaMonitorMultas({
       render: (v) => <span className="font-semibold tabular-nums">{pesos(v.comparendos?.valor ?? 0)}</span>,
     },
     {
+      key: "contrato",
+      header: "Contrato / Última consulta",
+      render: (v) => {
+        const fechaCons = v.comparendos?.consultadoEn ?? v.documentosAt;
+        return (
+          <div className="flex flex-col text-xs">
+            <span className="font-medium">{v.contratoVigente ?? "Sin contrato activo"}</span>
+            <span className="tabular-nums text-[color:var(--di-text-tertiary)]">{fechaCons ? fechaCons.slice(0, 10) : "—"}</span>
+          </div>
+        );
+      },
+    },
+    {
       key: "acciones",
-      header: "",
+      header: "Acciones",
       align: "right",
       render: (v) => (
-        <div className="flex justify-end gap-2 text-xs">
-          <Link className="underline" href={`/contratos/recobro?q=${encodeURIComponent(v.placa)}`}>Recobro</Link>
-          <Link className="underline" href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}>Ficha 360°</Link>
+        <div onClick={(e) => e.stopPropagation()}>
+          <ActionsMenu
+            ariaLabel={`Acciones para ${v.placa}`}
+            items={[
+              {
+                key: "multas",
+                label: "Ver detalle de multas",
+                onSelect: () => setPlacaDetalle(v.placa),
+              },
+              {
+                key: "ficha",
+                label: "Abrir Ficha 360° (Multas)",
+                onSelect: () => router.push(`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=multas&desde=multas`),
+              },
+              {
+                key: "recobro",
+                label: "Ir a Recobro",
+                onSelect: () => router.push(`/contratos/recobro?q=${encodeURIComponent(v.placa)}`),
+              },
+            ]}
+          />
         </div>
       ),
     },
@@ -186,9 +232,9 @@ export function VistaMonitorMultas({
           <h3 className="mb-3 text-sm font-semibold text-[color:var(--di-heading)]">Distribución de exposición</h3>
           <ul className="flex flex-col gap-2 text-xs">
             {[
-              { c: "multas_al_dia" as FiltroPilar, l: "Sin multas", v: dist?.sinMultas ?? Math.max(0, total - comp.placasConPendientes), col: "bg-emerald-600" },
-              { c: "multas_con" as FiltroPilar, l: "Con comparendos ordinarios", v: dist?.ordinarios ?? comp.placasConPendientes, col: "bg-amber-500" },
-              { c: "multas_coactivo" as FiltroPilar, l: "En cobro coactivo", v: dist?.coactivo ?? 0, col: "bg-red-600" },
+              { c: "multas_al_dia" as FiltroPilar, l: "Sin multas", v: dist?.sinMultas ?? Math.max(0, total - comp.placasConPendientes), col: "bg-[var(--kit-verde)]" },
+              { c: "multas_con" as FiltroPilar, l: "Con comparendos ordinarios", v: dist?.ordinarios ?? comp.placasConPendientes, col: "bg-[var(--kit-naranja)]" },
+              { c: "multas_coactivo" as FiltroPilar, l: "En cobro coactivo", v: dist?.coactivo ?? 0, col: "bg-[var(--kit-rojo)]" },
             ].map((b) => {
               const pct = porcentaje(b.v, total);
               return (
@@ -221,7 +267,13 @@ export function VistaMonitorMultas({
               {comp.placas.slice(0, 6).map((p) => (
                 <li key={p.placa} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-[color:var(--di-accent-soft)]/40">
                   <div className="flex items-center gap-2">
-                    <Link className="font-mono font-semibold underline" href={`/activos/vehiculo/${encodeURIComponent(p.placa)}`}>{p.placa}</Link>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => router.push(`/activos/vehiculo/${encodeURIComponent(p.placa)}?tab=multas&desde=multas`)}
+                    >
+                      <Placa placa={p.placa} />
+                    </Button>
                     <span className="text-[color:var(--di-text-secondary)]">{p.pendientes} pend.</span>
                     {p.coactivo > 0 && <StatusBadge tone="danger" label={`${p.coactivo} coactivo`} />}
                   </div>
@@ -247,7 +299,7 @@ export function VistaMonitorMultas({
               onClick={() => { setPilar(p.v); setPagina(1); }}
               className={`rounded-full border px-3 py-1 text-xs font-medium ${
                 pilar === p.v
-                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                   : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
               }`}
             >

@@ -254,7 +254,15 @@ public sealed class ServicioSoloFlotas(FlotasDb db, IFuenteMultas fuente, IFuent
         var dia = DateOnly.FromDateTime(ZonaBogota.Local(ahora));
         var previas = await LeerImpuestoAsync(empresa, placas, ct).ConfigureAwait(false);
         var distintas = placas.Distinct(StringComparer.Ordinal).ToList();
-        var vencidas = distintas.Where(p => !previas.TryGetValue(p, out var c) || ahora - c.ConsultadoEn >= Vigencia).ToList();
+        var vencidas = distintas.Where(p =>
+        {
+            if (!previas.TryGetValue(p, out var c))
+                return true;
+            var anioPagado = c.Situacion is "AL_DIA" or "NO_APLICA" ? c.ConsultadoEn.Year : (int?)null;
+            if (!Verificacion.PoliticaFrecuenciaConsultas.DebeConsultarImpuesto(anioPagado, dia))
+                return false;
+            return ahora - c.ConsultadoEn >= Vigencia;
+        }).ToList();
         var lote = vencidas.Take(PlacasImpuestoPorSolicitud).ToList();
         var catalogo = (await db.Organismos.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToLookup(o => o.NombreNorm, StringComparer.Ordinal);
         var soportados = lote.Count > 0 ? await impuesto.DepartamentosSoportadosAsync(ct).ConfigureAwait(false) : null;
@@ -410,6 +418,7 @@ internal static class RegistroSoloFlotas
         if (!string.IsNullOrEmpty(direccion) && Uri.TryCreate(direccion, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {
             services.AddFlitGrpcClient<ConsultasService.ConsultasServiceClient>(configuration, uri, "platform.consultas", o => o.Deadline = TimeSpan.FromSeconds(60));
+            services.AddFlitGrpcClient<ConsultasAdminService.ConsultasAdminServiceClient>(configuration, uri, "platform.consultas.admin", o => o.Deadline = TimeSpan.FromSeconds(10));
             services.TryAddScoped<IFuenteMultas, FuenteMultasConsultas>();
             services.TryAddScoped<IFuenteDatosRunt, FuenteDatosRuntIntempo>();
             services.TryAddScoped<IFuenteImpuestoExterno, FuenteImpuestoConsultas>();

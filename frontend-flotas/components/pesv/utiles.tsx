@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@flit/ui/Button";
 import { Modal } from "@flit/ui/Modal";
+import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { useToast } from "@/components/Toast";
 import { CAMPO, hoyISO } from "@/components/activos/utiles";
 import { ApiError } from "@/lib/api";
@@ -20,7 +21,7 @@ const SECCIONES = [
 
 export function SeccionesPesv({ actual }: { actual: string }) {
   return (
-    <nav aria-label="Secciones del PESV" className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-1.5">
+    <nav aria-label="Secciones del PESV" className={PESTANAS_LISTA_CLS}>
       {SECCIONES.map((s) => {
         const activa = s.clave === actual || s.href === actual;
         return (
@@ -28,11 +29,7 @@ export function SeccionesPesv({ actual }: { actual: string }) {
             key={s.clave}
             href={s.href}
             aria-current={activa ? "page" : undefined}
-            className={`rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-              activa
-                ? "bg-[var(--di-action,#0b3d6e)] text-white shadow-sm"
-                : "text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
-            }`}
+            className={pestanaClass(activa)}
           >
             {s.etiqueta}
           </Link>

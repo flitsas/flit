@@ -20,6 +20,9 @@ public sealed record ImpuestoDePlaca(
     public bool EnCobro => string.Equals(Situacion, "COACTIVO", StringComparison.Ordinal);
 }
 
+/// <summary>Un período/vigencia tributaria de una placa (pagada, abierta, coactivo, no liquidable).</summary>
+public sealed record PeriodoImpuestoDePlaca(int Vigencia, string Estado, decimal? Valor, bool ConProcesoFiscal, string? DepartamentoCodigo);
+
 /// <summary>
 /// Impuesto de las placas de la flota. Lo conoce core-impuestos: Flotas no lee sus tablas (ADR-0064) y lo pide por gRPC (F5). Sin dirección
 /// configurada, <see cref="SinImpuestos"/> responde vacío.
@@ -31,6 +34,9 @@ public interface IFuenteDeImpuestos
     /// <summary>Como <see cref="ParaPlacasAsync"/>, pero dice si la fuente falló (para no confundir «sin dato» con «no respondió»).</summary>
     async Task<Contratos.LecturaDeFuente<ImpuestoDePlaca>> LeerAsync(IReadOnlyCollection<string> placas, CancellationToken ct) =>
         new(false, await ParaPlacasAsync(placas, ct).ConfigureAwait(false));
+
+    Task<IReadOnlyList<PeriodoImpuestoDePlaca>> ObtenerPeriodosPlacaAsync(string placa, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PeriodoImpuestoDePlaca>>([]);
 }
 
 internal sealed class SinImpuestos : IFuenteDeImpuestos
@@ -84,6 +90,25 @@ internal sealed partial class FuenteImpuestosGrpc(ImpuestosPlacasService.Impuest
         string.IsNullOrWhiteSpace(s.DepartamentoCodigo) ? null : s.DepartamentoCodigo.Trim(),
         string.IsNullOrWhiteSpace(s.DepartamentoNombre) ? null : s.DepartamentoNombre.Trim(),
         DateTimeOffset.TryParse(s.ConsultadoEn, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : null);
+
+    public async Task<IReadOnlyList<PeriodoImpuestoDePlaca>> ObtenerPeriodosPlacaAsync(string placa, CancellationToken ct)
+    {
+        try
+        {
+            var r = await cliente.ObtenerPeriodosPorPlacaAsync(new ObtenerPeriodosPorPlacaRequest { Placa = placa }, cancellationToken: ct).ConfigureAwait(false);
+            return r.Periodos.Select(p => new PeriodoImpuestoDePlaca(
+                p.Vigencia,
+                p.Estado,
+                decimal.TryParse(p.Valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null,
+                p.ConProcesoFiscal,
+                string.IsNullOrWhiteSpace(p.DepartamentoCodigo) ? null : p.DepartamentoCodigo.Trim())).ToList();
+        }
+        catch (RpcException ex) when (!ct.IsCancellationRequested)
+        {
+            Fallo(log, ex.StatusCode);
+            return [];
+        }
+    }
 
     [LoggerMessage(EventId = 138003, Level = LogLevel.Warning, Message = "core-impuestos respondió {Codigo} a la consulta por placas; se sigue sin datos de impuesto")]
     private static partial void Fallo(ILogger logger, StatusCode codigo);

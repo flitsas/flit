@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { Placa } from "@flit/ui/Placa";
@@ -17,6 +17,7 @@ type FiltroConc = "por_conciliar" | "por_aclarar" | "fuera";
 
 /** /activos/conciliacion : conciliación masiva del inventario de vehículos. */
 export function ConciliacionVista({ puedeGestionar }: { puedeGestionar: boolean }) {
+  const router = useRouter();
   const toast = useToast();
   const [filtro, setFiltro] = useState<FiltroConc>("por_conciliar");
   const [q, setQ] = useState("");
@@ -106,7 +107,7 @@ export function ConciliacionVista({ puedeGestionar }: { puedeGestionar: boolean 
             onClick={() => setFiltro(p.k)}
             className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
               filtro === p.k
-                ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                 : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)]"
             }`}
           >
@@ -201,8 +202,14 @@ export function ConciliacionVista({ puedeGestionar }: { puedeGestionar: boolean 
                   <td className="p-3"><StatusBadge tone="neutral" label={ESTADO_ACTIVO_TEXTO[f.estado]} /></td>
                   <td className="p-3 text-xs tabular-nums">{fecha(f.desde)}</td>
                   <td className="p-3 text-xs text-[color:var(--di-text-secondary)]">{f.nota ?? "—"}</td>
-                  <td className="p-3 text-right text-xs">
-                    <Link className="underline" href={`/activos/vehiculo/${encodeURIComponent(f.placa)}`}>Ver ficha</Link>
+                  <td className="p-3 text-right">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => router.push(`/activos/vehiculo/${encodeURIComponent(f.placa)}?tab=resumen&desde=conciliacion`)}
+                    >
+                      Ver ficha
+                    </Button>
                   </td>
                 </tr>
               ))}

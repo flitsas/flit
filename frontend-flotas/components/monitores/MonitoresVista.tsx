@@ -104,7 +104,7 @@ export function MonitoresVista({ puedeGestionar = false }: { puedeGestionar?: bo
       ) : (
         <div role="tabpanel">
           {datos.truncada && (
-            <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900" role="note">
+            <p className="mb-3 rounded-[9px] border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-3 py-2 text-xs text-[color:var(--badge-warning-fg)]" role="note">
               Se muestran métricas sobre las primeras {datos.evaluadas.toLocaleString("es-CO")} placas de tu flota.
             </p>
           )}

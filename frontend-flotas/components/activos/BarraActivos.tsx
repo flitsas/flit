@@ -2,32 +2,25 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 
-const PESTAÑAS = [
+const PESTANAS = [
   { href: "/activos", etiqueta: "Riesgo por vehículo", exacto: true },
-  { href: "/activos/conciliacion", etiqueta: "Conciliación del inventario" },
+  { href: "/activos/conciliacion", etiqueta: "Conciliación" },
   { href: "/activos/siniestros", etiqueta: "Siniestros" },
   { href: "/activos/mantenimientos", etiqueta: "Mantenimientos" },
   { href: "/contratos/cumplimiento", etiqueta: "Cumplimiento por contrato" },
 ];
 
-/** Navegación interna de los 5 submenús de Activos. */
+/** Navegación interna de Activos con pestañas oficiales del Manual UI Kit 2026 (@flit/ui/Pestanas). */
 export function BarraActivos() {
   const pathname = usePathname() ?? "/activos";
   return (
-    <nav aria-label="Submenú de Activos" className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-1.5">
-      {PESTAÑAS.map((p) => {
+    <nav aria-label="Submenú de Activos" className={PESTANAS_LISTA_CLS}>
+      {PESTANAS.map((p) => {
         const activa = p.exacto ? pathname === p.href : pathname.startsWith(p.href);
         return (
-          <Link
-            key={p.href}
-            href={p.href}
-            className={`rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-              activa
-                ? "bg-[var(--di-action,#0b3d6e)] text-white shadow-sm"
-                : "text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)] hover:text-[color:var(--di-text-primary)]"
-            }`}
-          >
+          <Link key={p.href} href={p.href} aria-current={activa ? "page" : undefined} className={pestanaClass(activa)}>
             {p.etiqueta}
           </Link>
         );

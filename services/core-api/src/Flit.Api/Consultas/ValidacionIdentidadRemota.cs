@@ -154,20 +154,30 @@ internal static class ConsultasRemotoMetadata
     /// <summary>Solo un rechazo del proveedor o un pedido inválido es definitivo; lo demás se reintenta.</summary>
     public static bool Transitorio(RpcException ex) => ex.StatusCode is not (StatusCode.FailedPrecondition or StatusCode.InvalidArgument);
 
-    /// <summary>Empresa de la validación con ese id de verificación de Kyverum (cualquiera: trámite, prevalidación, mandatario).</summary>
-    public static async Task<Guid?> EmpresaDeLaVerificacionAsync(FlitDbContext db, string verificationId, CancellationToken ct) =>
-        await db.Set<ProcedureInstanceBiometricValidation>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            // Bug #15224 (K-00) — activar el flujo manual mueve el id a «previous» y la recuperación consulta con él.
-            .Where(v => v.KyverumVerificationId == verificationId || v.KyverumVerificationIdPrevious == verificationId)
-            .Select(v => (Guid?)v.TenantId)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false)
-        // Filas activadas antes de la columna «previous»: el id solo quedó en la auditoría de la activación.
-        ?? await db.IdentityValidationAudits
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(a => a.KyverumVerificationId == verificationId && a.TenantId != null)
-            .Select(a => a.TenantId)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    /// <summary>
+    /// Empresa de la validación con ese id de verificación de Kyverum (cualquiera: trámite, prevalidación, mandatario).
+    /// Bug #15227 — activar el flujo manual vacía el id vigente, así que la recuperación consulta por un id cancelado:
+    /// se busca también en <c>kyverum_verification_id_previous</c> y, en filas anteriores a esa columna, en la bitácora
+    /// (mismo origen que <c>KyverumIdPrevioResolver</c>).
+    /// </summary>
+    public static async Task<Guid?> EmpresaDeLaVerificacionAsync(FlitDbContext db, string verificationId, CancellationToken ct)
+    {
+        var validaciones = db.Set<ProcedureInstanceBiometricValidation>().IgnoreQueryFilters().AsNoTracking();
+
+        return await validaciones
+                .Where(v => v.KyverumVerificationId == verificationId)
+                .Select(v => (Guid?)v.TenantId)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? await validaciones
+                .Where(v => v.KyverumVerificationIdPrevious == verificationId)
+                .Select(v => (Guid?)v.TenantId)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? await db.Set<IdentityValidationAuditEvent>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(e => e.KyverumVerificationId == verificationId && e.TenantId != null)
+                .OrderByDescending(e => e.OccurredAt)
+                .Select(e => e.TenantId)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
 }

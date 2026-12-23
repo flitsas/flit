@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
+import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { Placa } from "@flit/ui/Placa";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { StatusBadge } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import type { UiStatus } from "@flit/ui/UiStateBoundary";
@@ -29,18 +31,9 @@ const SECCIONES = [
 
 function Secciones({ actual }: { actual: string }) {
   return (
-    <nav aria-label="Secciones de contratos" className="flex flex-wrap gap-2 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-1.5">
+    <nav aria-label="Secciones de contratos" className={PESTANAS_LISTA_CLS}>
       {SECCIONES.map((s) => (
-        <Link
-          key={s.href}
-          href={s.href}
-          aria-current={s.href === actual ? "page" : undefined}
-          className={`rounded-xl px-4 py-2 text-xs font-medium transition ${
-            s.href === actual
-              ? "bg-[var(--di-action,#0b3d6e)] text-white shadow-sm"
-              : "text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
-          }`}
-        >
+        <Link key={s.href} href={s.href} aria-current={s.href === actual ? "page" : undefined} className={pestanaClass(s.href === actual)}>
           {s.etiqueta}
         </Link>
       ))}
@@ -154,7 +147,7 @@ export function ContratosVista({ puedeGestionar }: { puedeGestionar: boolean }) 
       <Secciones actual="/contratos" />
       <Resumen r={r} />
       {r && r.fueraDeFlota > 0 && (
-        <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+        <p role="status" className="rounded-[9px] border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-4 py-2.5 text-xs text-[color:var(--badge-warning-fg)]">
           {r.fueraDeFlota} placas con contrato no están en la flota.{" "}
           {fuera.length > 0 && `Última carga: ${fuera.slice(0, 8).join(", ")}${fuera.length > 8 ? "…" : ""}.`}
         </p>
@@ -308,7 +301,7 @@ export function RecobroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   return (
     <div className="flex flex-col gap-4 pb-8">
       <CabeceraModulo
-        titulo="Recobro"
+        titulo={<span className="inline-flex items-center gap-2">Recobro <DescriptorAyuda clave="recobro" /></span>}
         descripcion="Control de cobro de cada comparendo al locatario del contrato vigente."
         acciones={
           <a
@@ -335,7 +328,7 @@ export function RecobroVista({ puedeGestionar }: { puedeGestionar: boolean }) {
               onClick={() => { setEstado(v); setMarcados(new Set()); l.setPagina(1); }}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
                 activo
-                  ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                  ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                   : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
               }`}
             >
@@ -449,7 +442,7 @@ export function CumplimientoVista() {
         <TarjetaMetrica etiqueta="Vehículos sin contrato vigente" cifra={l.datos?.sinContrato ?? "—"} pie="Activos en inventario sin contrato hoy" pendiente={!l.datos} />
       </div>
       {l.datos && l.datos.sinContrato > 0 && (
-        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+        <p className="rounded-[9px] border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-4 py-2.5 text-xs text-[color:var(--badge-warning-fg)]">
           Hay <strong>{l.datos.sinContrato}</strong> vehículos activos en tu flota sin contrato vigente hoy.{" "}
           <Link className="font-semibold underline" href="/contratos">Cargar contratos →</Link>
         </p>

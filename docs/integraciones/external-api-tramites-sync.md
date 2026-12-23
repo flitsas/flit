@@ -1,8 +1,15 @@
-# API externa — Sincronización incremental de trámites (v3.5)
+# API externa — Sincronización incremental de trámites (v3.6)
 
 > Contrato para clientes de integración externos (primer consumidor: **Flito**).
 > Estado: **Acordado** (2026-09-29) · Épica ADO: [#12737](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/12737) · Sin implementar.
 > Todos los ejemplos usan datos ficticios. Este documento puede copiarse al repositorio del consumidor.
+>
+> **Cambios de v3.5 → v3.6** (2026-12-23, Épica FLITO [#15142](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/15142)):
+> cada ítem suma `tienePrenda` (bool, siempre presente) y `prenda` (`{ referencia, acreedor }` o `null`).
+> Sale de la decisión de prenda vigente registrada en FLIT 2 (no de RUNT). El «$» de FLIT 2 además se
+> enciende por gravamen RUNT o por el tipo de trámite: esos dos casos van aquí como `false`.
+> Un cambio de decisión o de acreedor **mueve `syncVersion`** desde el despliegue; los trámites que ya
+> tenían prenda no se reemiten hasta que algo en ellos cambie. Cambio aditivo.
 >
 > **Cambios de v3.4 → v3.5** (2026-12-02, HU [#14836](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/14836),
 > pedido de FLITO, Épica FLITO [#14821](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/14821)):
@@ -235,7 +242,13 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
   },
 
   "nombreGestor": "GESTORA EJEMPLO",
-  "correoGestor": "gestora@ejemplo.test"
+  "correoGestor": "gestora@ejemplo.test",
+
+  "tienePrenda": true,
+  "prenda": {
+    "referencia": "900123456-7",
+    "acreedor": "BANCO EJEMPLO SA"
+  }
 }
 ```
 
@@ -281,6 +294,8 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
 | `companiaGestora.parentNit` | string \| null | NIT del padre vigente; `null` cuando `parentTenantId` es `null`. (v3.5) | |
 | `nombreGestor` | string \| null | Persona que gestiona el trámite hoy: a quien se reasignó y, si nunca se reasignó, quien lo radicó. `null` si no se puede resolver. Plano en el ítem. (v3.4) | media |
 | `correoGestor` | string \| null | Correo de esa misma persona. (v3.4) | alta |
+| `tienePrenda` | bool | `true` si hay una decisión de prenda vigente distinta de `omitir`/`sin_prenda` (incluye `levantar`). `false` en tombstone o sin esa decisión. (v3.6) | |
+| `prenda` | object \| null | Solo con `tienePrenda: true`; si hay dos vigentes, la de constitución. `referencia` = documento del acreedor; `acreedor` = «A favor de». `null` si no hay detalle o sin prenda. (v3.6) | media |
 
 Sin el scope `external.tramites.pii.read`, los campos marcados PII llegan enmascarados, nunca
 ausentes; un `null` sigue siendo `null`. Reglas: `numeroDocumento` primer carácter y últimos 4

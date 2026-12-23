@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { EstadoPilar } from "./pilares";
 
-export interface Distribucion { vencidos: number; hasta7: number; hasta30: number; hasta60: number; mas60: number; sinFecha: number }
+export interface Distribucion { vencidos: number; hasta7: number; hasta30: number; hasta60: number; mas60: number; sinFecha: number; noAplicaAun?: number }
 export interface PorMes { mes: string; vencen: number }
 export interface MesCalendario { mes: string; soat: number; rtm: number; total: number; esPico: boolean }
 export interface PlacaVence { placa: string; vence: string | null; dias: number | null }

@@ -92,6 +92,51 @@ public sealed class ValidacionIdentidadRemotaTests
     }
 
     [Fact]
+    public async Task Bug15227_ConsultarEstado_ConElIdCanceladoPorElFlujoManual_TomaLaEmpresaDeLaValidacion()
+    {
+        var db = Db();
+        Sembrar(db, verificationId: null, previo: "kyv_prev");
+        var invoker = new InvokerFalso(_ => new ConsultarEstadoValidacionResponse { Encontrada = true, Status = "aprobado", RawPayloadSanitized = "{}" });
+
+        var estado = await new KyverumVerifyPorConsultas(Cliente(invoker), db).GetStatusAsync("kyv_prev", "comprador", Ct);
+
+        estado!.Status.Should().Be("aprobado");
+        invoker.Empresas.Should().ContainSingle().Which.Should().Be(Empresa.ToString());
+    }
+
+    [Fact]
+    public async Task Bug15227_ConsultarEstado_ConElIdSoloEnLaBitacora_TomaLaEmpresaDeLaBitacora()
+    {
+        var db = Db();
+        Sembrar(db, verificationId: null);
+        SembrarBitacora(db, "kyv_audit", Empresa);
+        var invoker = new InvokerFalso(_ => new ConsultarEstadoValidacionResponse { Encontrada = true, Status = "aprobado", RawPayloadSanitized = "{}" });
+
+        var estado = await new KyverumVerifyPorConsultas(Cliente(invoker), db).GetStatusAsync("kyv_audit", "comprador", Ct);
+
+        estado!.Status.Should().Be("aprobado");
+        invoker.Empresas.Should().ContainSingle().Which.Should().Be(Empresa.ToString());
+    }
+
+    [Fact]
+    public async Task Bug15227_ConsultarEstado_ConUnIdDesconocido_NoLlamaAConsultas()
+    {
+        var db = Db();
+        Sembrar(db, "kyv_otra");
+        SembrarBitacora(db, "kyv_sin_empresa", tenantId: null);
+        var invoker = new InvokerFalso(_ => new ConsultarEstadoValidacionResponse { Encontrada = true });
+        var cliente = new KyverumVerifyPorConsultas(Cliente(invoker), db);
+
+        foreach (var id in new[] { "kyv_nadie", "kyv_sin_empresa" })
+        {
+            var consultar = () => cliente.GetStatusAsync(id, null, Ct);
+            await consultar.Should().ThrowAsync<KyverumVerifyException>();
+        }
+
+        invoker.Pedidos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Certificado_LlegaDesdeConsultas()
     {
         var db = Db();
@@ -176,7 +221,22 @@ public sealed class ValidacionIdentidadRemotaTests
     private static FlitDbContext Db() =>
         new(new DbContextOptionsBuilder<FlitDbContext>().UseInMemoryDatabase($"flit-13351-{Guid.NewGuid()}").Options);
 
-    private static void Sembrar(FlitDbContext db, string verificationId)
+    private static void SembrarBitacora(FlitDbContext db, string verificationId, Guid? tenantId)
+    {
+        db.Set<IdentityValidationAuditEvent>().Add(new IdentityValidationAuditEvent
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Stage = IdentityValidationAuditStages.KyverumCanceladoPorManual,
+            Outcome = "ok",
+            KyverumVerificationId = verificationId,
+            OccurredAt = DateTimeOffset.UtcNow,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        db.SaveChanges();
+    }
+
+    private static void Sembrar(FlitDbContext db, string? verificationId, string? previo = null)
     {
         db.Set<ProcedureInstanceBiometricValidation>().Add(new ProcedureInstanceBiometricValidation
         {
@@ -190,6 +250,7 @@ public sealed class ValidacionIdentidadRemotaTests
             Status = BiometricEstados.EnProceso,
             Provider = BiometricProviders.Kyverum,
             KyverumVerificationId = verificationId,
+            KyverumVerificationIdPrevious = previo,
             TokenHash = Guid.NewGuid().ToString("N"),
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
             CreatedAt = DateTimeOffset.UtcNow,

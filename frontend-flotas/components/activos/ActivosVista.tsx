@@ -6,6 +6,7 @@ import { Button } from "@flit/ui/Button";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
+import { StatusBadge } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
 import type { UiStatus } from "@flit/ui/UiStateBoundary";
 import { cargarIndicadores, type Indicadores } from "@/lib/contratos/api";
@@ -14,6 +15,7 @@ import { ESTADOS_ACTIVO, ESTADO_ACTIVO_TEXTO } from "@/lib/activos/catalogos";
 import { activosDeTabla } from "@/lib/activos/lectura";
 import { porcentaje } from "@/lib/flota/monitores";
 import { BarraActivos } from "./BarraActivos";
+import { DescriptorAyuda } from "@/components/ui/DescriptorAyuda";
 import { CargaArchivoModal } from "./CargaArchivoModal";
 import { BadgeNivel, CAMPO, pesos } from "./utiles";
 
@@ -29,6 +31,7 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const [nivel, setNivel] = useState("");
   const [estado, setEstado] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [grupo, setGrupo] = useState<"" | "propios" | "administrados">("");
   const [pagina, setPagina] = useState(1);
   const [version, setVersion] = useState(0);
   const [carga, setCarga] = useState(false);
@@ -43,17 +46,17 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
     return () => clearTimeout(t);
   }, [q]);
 
-  const clave = JSON.stringify([busqueda, nivel, estado, motivo, pagina, version]);
+  const clave = JSON.stringify([busqueda, nivel, estado, motivo, grupo, pagina, version]);
   useEffect(() => {
     const control = new AbortController();
     Promise.all([
-      cargarResumenActivos(),
-      listarActivos({ q: busqueda, nivel, estado, motivo, pagina, tamano: TAMANO }, control.signal),
+      cargarResumenActivos(grupo || undefined, control.signal),
+      listarActivos({ q: busqueda, nivel, estado, motivo, grupo: grupo || undefined, pagina, tamano: TAMANO }, control.signal),
     ])
       .then(([r, l]) => { setResumen(r); setResultado({ clave, listado: l }); })
       .catch(() => { if (!control.signal.aborted) setResultado({ clave, error: true }); });
     return () => control.abort();
-  }, [clave, busqueda, nivel, estado, motivo, pagina]);
+  }, [clave, busqueda, nivel, estado, motivo, grupo, pagina]);
 
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
   const listado = resultado?.listado ?? null;
@@ -63,6 +66,14 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
   const columnas: DataTableColumn<ActivoFila>[] = [
     { key: "placa", header: "Placa", render: (a) => <Placa placa={a.placa} /> },
     { key: "vehiculo", header: "Vehículo", render: (a) => [a.marca, a.linea].filter(Boolean).join(" ") || "—" },
+    {
+      key: "titularidad",
+      header: "Titularidad RUNT",
+      render: (a) =>
+        a.esActivoPropio === false
+          ? <StatusBadge tone="warning" label="Administrado" />
+          : <StatusBadge tone="success" label="Activo propio" />,
+    },
     { key: "estado", header: "Estado", render: (a) => ESTADO_ACTIVO_TEXTO[a.estado] },
     { key: "riesgo", header: "Riesgo", render: (a) => <BadgeNivel nivel={a.nivel} /> },
     { key: "costo", header: "Costo 12m", align: "right", render: (a) => (a.costo12m ? pesos(a.costo12m) : "—") },
@@ -84,6 +95,31 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
       />
       <BarraActivos />
 
+      {/* Separador Patrimonio Propio vs. Flota Administrada (§2.2, §2.8) */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { v: "" as const, l: "Todo el universo", c: (resumen?.propios ?? 0) + (resumen?.administrados ?? 0) || resumen?.total },
+            { v: "propios" as const, l: "Activos propios (Patrimonio)", c: resumen?.propios },
+            { v: "administrados" as const, l: "Administrados en flota", c: resumen?.administrados },
+          ]
+        ).map((opt) => (
+          <button
+            key={opt.v || "todos"}
+            type="button"
+            onClick={() => { setGrupo(opt.v); setPagina(1); }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              grupo === opt.v
+                ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
+                : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
+            }`}
+          >
+            <span>{opt.l}</span>
+            {opt.c !== undefined && <span className="tabular-nums opacity-85">({opt.c.toLocaleString("es-CO")})</span>}
+          </button>
+        ))}
+      </div>
+
       {/* KPIs de riesgo */}
       <div className={METRICAS_GRID_CLS}>
         <TarjetaMetrica etiqueta="Vehículos" cifra={resumen?.total ?? "—"} pendiente={!resumen} />
@@ -94,8 +130,11 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
 
       {/* Panel Costo conocido 12 meses + Ranking interactivo de motivos */}
       <section className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
-          <p className="text-xs font-medium text-[color:var(--di-text-secondary)]">Costo conocido en los últimos 12 meses</p>
+        <div className="rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+          <div className="flex items-center gap-1.5">
+            <p className="text-xs font-medium text-[color:var(--di-text-secondary)]">Costo conocido en los últimos 12 meses</p>
+            <DescriptorAyuda clave="costo12m" />
+          </div>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[color:var(--di-heading)]">{pesos(totalCosto)}</p>
           <p className="mt-1 text-xs text-[color:var(--di-text-tertiary)]">
             Suma de comparendos activos, siniestros netos tras indemnización y mantenimientos registrados.
@@ -116,8 +155,11 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
           </dl>
         </div>
 
-        <div className="rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
-          <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Por qué: Lo que más pesa en el riesgo de la flota</h3>
+        <div className="rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Por qué: Lo que más pesa en el riesgo de la flota</h3>
+            <DescriptorAyuda clave="riesgoAlto" />
+          </div>
           <p className="mb-3 text-xs text-[color:var(--di-text-tertiary)]">Haz clic en cualquier motivo para filtrar la tabla inferior.</p>
           {motivos.length === 0 ? (
             <p className="text-xs text-[color:var(--di-text-secondary)]">Sin alertas de riesgo registradas en la flota.</p>
@@ -138,7 +180,7 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
                       <span className="truncate">{m.texto}</span>
                       <span className="h-2 overflow-hidden rounded-full bg-[color:var(--di-surface-sunken,#e5e7eb)]">
                         <span
-                          className={`block h-full rounded-full ${m.nivel === "alto" ? "bg-red-600" : "bg-amber-500"}`}
+                          className={`block h-full rounded-full ${m.nivel === "alto" ? "bg-[var(--kit-rojo)]" : "bg-[var(--kit-naranja)]"}`}
                           style={{ width: `${pct}%` }}
                         />
                       </span>
@@ -155,7 +197,10 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
       {/* Indicadores del mes (clicables con %) */}
       {ind && (
         <section aria-label="Indicadores del mes para gerencia" className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Indicadores del mes (clic para ir al detalle)</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-[color:var(--di-heading)]">Indicadores del mes (clic para ir al detalle)</h3>
+            <DescriptorAyuda clave="portafolioSeguridad" />
+          </div>
           <div className={METRICAS_GRID_CLS}>
             <TarjetaMetrica
               etiqueta="Exposición por comparendos"
@@ -209,7 +254,7 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
           <button
             type="button"
             onClick={() => { setMotivo(""); setPagina(1); }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-3 py-1 text-xs font-semibold text-[color:var(--badge-warning-fg)]"
           >
             Solo vehículos con: {motivoActivo?.texto ?? motivo} · Quitar filtro ×
           </button>
@@ -218,8 +263,8 @@ export function ActivosVista({ puedeGestionar }: { puedeGestionar: boolean }) {
 
       <DataTable
         ariaLabel="Activos de la flota" columns={columnas} rows={listado?.filas ?? []} getRowKey={(a) => a.id}
-        onRowClick={(a) => router.push(`/activos/vehiculo/${a.placa}`)}
-        status={status} emptyMessage={nivel || estado || busqueda || motivo ? "Ningún vehículo coincide con el filtro." : "Aún no hay vehículos. Agrégalos en Flota."}
+        onRowClick={(a) => router.push(`/activos/vehiculo/${encodeURIComponent(a.placa)}?tab=resumen&desde=activos`)}
+        status={status} emptyMessage={nivel || estado || busqueda || motivo || grupo ? "Ningún vehículo coincide con el filtro." : "Aún no hay vehículos. Agrégalos en Flota."}
         errorMessage="No se pudieron cargar los activos." onRetry={recargar}
         pagination={{ page: pagina, pageSize: TAMANO, totalCount: listado?.total ?? 0, onPageChange: setPagina }}
       />

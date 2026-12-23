@@ -1,5 +1,11 @@
 import { apiFetch } from "@/lib/api";
 
+export interface InformeDia7Config {
+  habilitada: boolean;
+  correos: string[];
+  ultimoMesEnviado: string | null;
+}
+
 export interface ConfiguracionAlertas {
   habilitada: boolean;
   correos: string[];
@@ -7,12 +13,16 @@ export interface ConfiguracionAlertas {
   frentesDisponibles: string[];
   ultimoEnvio: string | null;
   avisoDias: number;
+  informeDia7?: InformeDia7Config;
 }
 
 export const cargarAlertas = (signal?: AbortSignal) => apiFetch<ConfiguracionAlertas>("/alertas", { signal });
 
 export const guardarAlertas = (habilitada: boolean, correos: string[], frentes: string[]) =>
   apiFetch<ConfiguracionAlertas>("/alertas", { method: "PUT", body: { habilitada, correos, frentes } });
+
+export const guardarInformeMensual = (habilitada: boolean, correos: string[]) =>
+  apiFetch<InformeDia7Config>("/alertas/informe-mensual", { method: "PUT", body: { habilitada, correos } });
 
 export const ETIQUETA_FRENTE: Record<string, string> = {
   soat: "SOAT",

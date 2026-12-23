@@ -1,7 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ActionsMenu } from "@flit/ui/ActionsMenu";
 import { Button } from "@flit/ui/Button";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { Placa } from "@flit/ui/Placa";
@@ -69,6 +71,7 @@ export function VistaFlota360({
   onLimpiarMes?: () => void;
   onMutado?: () => void;
 }) {
+  const router = useRouter();
   const toast = useToast();
   const [q, setQ] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -141,6 +144,8 @@ export function VistaFlota360({
     { valor: "vencidos", etiqueta: "Bloqueados / Vencidos", cuenta: amp?.bloqueados ?? monitores.resumen.soatVencidos + monitores.resumen.rtmVencidos },
     { valor: "por_vencer", etiqueta: "Preventivo (≤ 30d)", cuenta: amp?.preventivos },
     { valor: "al_dia", etiqueta: "Al día", cuenta: monitores.resumen.alDia },
+    { valor: "propios", etiqueta: "Activos propios" },
+    { valor: "administrados", etiqueta: "Administrados" },
     { valor: "sin_conciliar", etiqueta: "Sin conciliar", cuenta: amp?.sinConciliar },
     { valor: "sin_dato", etiqueta: "Sin fechas", cuenta: monitores.resumen.sinFechas },
   ];
@@ -151,7 +156,7 @@ export function VistaFlota360({
       header: "Placa y vehículo",
       render: (v) => (
         <div className="flex flex-col items-start gap-1">
-          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`} className="hover:opacity-85">
+          <Link href={`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=resumen&desde=flota360`} className="hover:opacity-85">
             <Placa placa={v.placa} />
           </Link>
           {(v.marca || v.linea) && (
@@ -219,19 +224,30 @@ export function VistaFlota360({
     },
     {
       key: "acciones",
-      header: "",
+      header: "Acciones",
       align: "right",
       render: (v) => (
-        <div className="flex flex-wrap justify-end gap-2 text-xs">
-          <Link className="underline" href={`/activos/vehiculo/${encodeURIComponent(v.placa)}`}>Ficha 360°</Link>
-          <a className="underline" href={enlaceConstanciaPlaca(v.placa)} target="_blank" rel="noreferrer">PDF</a>
-          {puedeGestionar && (
-            <>
-              <button type="button" className="underline" onClick={() => setEditando(v)}>Fechas</button>
-              <button type="button" className="text-[color:var(--kit-rojo)] underline" onClick={() => void quitar(v)}>Quitar</button>
-            </>
-          )}
-        </div>
+        <ActionsMenu
+          ariaLabel={`Acciones para ${v.placa}`}
+          items={[
+            {
+              key: "ficha",
+              label: "Abrir Ficha 360°",
+              onSelect: () => router.push(`/activos/vehiculo/${encodeURIComponent(v.placa)}?tab=resumen&desde=flota360`),
+            },
+            {
+              key: "pdf",
+              label: "Constancia PDF",
+              onSelect: () => window.open(enlaceConstanciaPlaca(v.placa), "_blank", "noopener,noreferrer"),
+            },
+            ...(puedeGestionar
+              ? [
+                  { key: "fechas", label: "Editar fechas SOAT/RTM", onSelect: () => setEditando(v) },
+                  { key: "quitar", label: "Quitar de la flota", tone: "danger" as const, onSelect: () => void quitar(v) },
+                ]
+              : []),
+          ]}
+        />
       ),
     },
   ];
@@ -250,7 +266,7 @@ export function VistaFlota360({
             }}
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
               doc === p.valor
-                ? "border-[color:var(--di-action)] bg-[var(--di-action,#0b3d6e)] text-white"
+                ? "border-[color:var(--di-action)] bg-[var(--kit-hover)] font-semibold text-[color:var(--di-action)]"
                 : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)]"
             }`}
           >
@@ -265,7 +281,7 @@ export function VistaFlota360({
               setMes("");
               onLimpiarMes?.();
             }}
-            className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900"
+            className="inline-flex items-center gap-1 rounded-full border border-[color:var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-3 py-1.5 text-xs font-semibold text-[color:var(--badge-warning-fg)]"
           >
             Mes: {nombreMes(mes)} ×
           </button>

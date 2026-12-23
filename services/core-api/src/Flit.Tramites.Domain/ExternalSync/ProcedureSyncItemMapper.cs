@@ -54,7 +54,16 @@ public static class ProcedureSyncItemMapper
                 row.ParentTenantId,
                 Texto(row.ParentTaxId)),
             Texto(row.ManagerName),
-            Texto(row.ManagerEmail));
+            Texto(row.ManagerEmail),
+            !eliminado && row.TienePrenda,
+            eliminado || !row.TienePrenda ? null : Prenda(row));
+    }
+
+    private static ProcedureSyncPrenda? Prenda(ProcedureSyncRow row)
+    {
+        var referencia = Texto(row.PrendaReferencia);
+        var acreedor = Texto(row.PrendaAcreedor);
+        return referencia is null && acreedor is null ? null : new ProcedureSyncPrenda(referencia, acreedor);
     }
 
     private static ProcedureSyncVehiculo Vehiculo(ProcedureSyncRow row, IReadOnlyDictionary<string, string> serviceTypeNames)

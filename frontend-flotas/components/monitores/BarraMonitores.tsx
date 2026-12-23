@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleDollarSign, FileWarning, LayoutGrid, Shield, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import type { AlertasPorFrente } from "@/lib/flota/monitores";
 
 export type VistaMonitor = "gerencial" | "flota360" | "soat" | "rtm" | "impuestos" | "multas";
@@ -8,18 +8,17 @@ export type VistaMonitor = "gerencial" | "flota360" | "soat" | "rtm" | "impuesto
 interface DefinicionPildora {
   clave: VistaMonitor;
   etiqueta: string;
-  Icono: LucideIcon;
   badgeDe?: (a: AlertasPorFrente) => number;
   tono?: "danger" | "warning";
 }
 
 const PILDORAS: DefinicionPildora[] = [
-  { clave: "gerencial", etiqueta: "Gerencial", Icono: LayoutGrid },
-  { clave: "flota360", etiqueta: "Flota 360°", Icono: Truck, badgeDe: (a) => a.bloqueados, tono: "danger" },
-  { clave: "soat", etiqueta: "Seguros", Icono: Shield, badgeDe: (a) => a.soat, tono: "warning" },
-  { clave: "rtm", etiqueta: "RTM", Icono: Wrench, badgeDe: (a) => a.rtm, tono: "warning" },
-  { clave: "impuestos", etiqueta: "Impuestos", Icono: CircleDollarSign, badgeDe: (a) => a.impuestos, tono: "danger" },
-  { clave: "multas", etiqueta: "Multas", Icono: FileWarning, badgeDe: (a) => a.multas, tono: "danger" },
+  { clave: "gerencial", etiqueta: "Gerencial" },
+  { clave: "flota360", etiqueta: "Flota 360°", badgeDe: (a) => a.bloqueados, tono: "danger" },
+  { clave: "soat", etiqueta: "Seguros", badgeDe: (a) => a.soat, tono: "warning" },
+  { clave: "rtm", etiqueta: "RTM", badgeDe: (a) => a.rtm, tono: "warning" },
+  { clave: "impuestos", etiqueta: "Impuestos", badgeDe: (a) => a.impuestos, tono: "danger" },
+  { clave: "multas", etiqueta: "Multas", badgeDe: (a) => a.multas, tono: "danger" },
 ];
 
 export function normalizarVista(raw: string | null | undefined): VistaMonitor {
@@ -29,7 +28,7 @@ export function normalizarVista(raw: string | null | undefined): VistaMonitor {
   return "gerencial";
 }
 
-/** Barra de píldoras interactiva de los 6 lentes de monitoreo con badges vivos. */
+/** Barra de pestañas oficial del Manual UI Kit 2026 (@flit/ui/Pestanas) para los 6 lentes de monitoreo con contadores vivos. */
 export function BarraMonitores({
   activa,
   alertas,
@@ -40,12 +39,8 @@ export function BarraMonitores({
   onCambiar: (v: VistaMonitor) => void;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label="Monitores de flota"
-      className="flex flex-wrap items-center gap-2 rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-1.5"
-    >
-      {PILDORAS.map(({ clave, etiqueta, Icono, badgeDe, tono }) => {
+    <div role="tablist" aria-label="Monitores de flota" className={PESTANAS_LISTA_CLS}>
+      {PILDORAS.map(({ clave, etiqueta, badgeDe, tono }) => {
         const seleccionada = activa === clave;
         const cuenta = alertas && badgeDe ? badgeDe(alertas) : 0;
         return (
@@ -55,23 +50,17 @@ export function BarraMonitores({
             type="button"
             aria-selected={seleccionada}
             onClick={() => onCambiar(clave)}
-            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)] ${
-              seleccionada
-                ? "bg-[var(--di-action,#0b3d6e)] text-white shadow-sm"
-                : "text-[color:var(--di-text-secondary)] hover:bg-[color:var(--di-accent-soft)] hover:text-[color:var(--di-text-primary)]"
-            }`}
+            className={pestanaClass(seleccionada, "inline-flex items-center gap-2")}
           >
-            <Icono className="size-4 shrink-0" aria-hidden="true" />
             <span>{etiqueta}</span>
             {cuenta > 0 && (
               <span
-                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                  seleccionada
-                    ? "bg-white/20 text-white"
-                    : tono === "danger"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-amber-100 text-amber-800"
-                }`}
+                className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold normal-case tracking-normal tabular-nums"
+                style={{
+                  background: tono === "danger" ? "var(--badge-danger-bg)" : "var(--badge-warning-bg)",
+                  color: tono === "danger" ? "var(--badge-danger-fg)" : "var(--badge-warning-fg)",
+                  border: `1px solid ${tono === "danger" ? "var(--badge-danger-border)" : "var(--badge-warning-border)"}`,
+                }}
               >
                 {cuenta > 999 ? "999+" : cuenta.toLocaleString("es-CO")}
               </span>
