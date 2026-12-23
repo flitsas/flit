@@ -7,7 +7,7 @@ import { Icono } from "@flit/ui/Icono";
 import { ChipsFiltro, DataTable, InlineAlert, Miga, Modal, TarjetaMetrica, usePaginacion, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
-import { COLOR_CIFRA_DOCUMENTO, CONTADORES_GRID_CLS, EstadoDocumento, Progreso, useSondeo } from "@/components/ocr/comunes";
+import { COLOR_CIFRA_DOCUMENTO, CONTADORES_GRID_CLS, EstadoDocumento, Progreso } from "@/components/ocr/comunes";
 import { AsociarLote } from "@/components/ocr/AsociarLote";
 import { FranjaLote } from "@/components/ocr/FranjaLote";
 import { OfertaPlacas } from "@/components/ocr/OfertaPlacas";
@@ -39,6 +39,7 @@ import {
 } from "@/lib/ocr";
 import { tienePermiso } from "@/lib/sesion";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 import { buildXlsx, XLSX_MIME } from "@/lib/xlsx";
 
 interface Paquete {

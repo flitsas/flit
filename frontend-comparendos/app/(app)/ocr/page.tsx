@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Modal, TarjetaMetrica, usePaginacion } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
-import { COLOR_CIFRA_DOCUMENTO, CONTADORES_GRID_CLS, Progreso, useSondeo } from "@/components/ocr/comunes";
+import { COLOR_CIFRA_DOCUMENTO, CONTADORES_GRID_CLS, Progreso } from "@/components/ocr/comunes";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/ocr";
 import { capacidades, tienePermiso } from "@/lib/sesion";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 
 interface PaqueteResumen {
   id: string;

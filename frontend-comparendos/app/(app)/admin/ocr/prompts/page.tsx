@@ -6,13 +6,13 @@ import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Modal } from "@flit/ui";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { useToast } from "@/components/Toast";
-import { useSondeo } from "@/components/ocr/comunes";
 import { Chip } from "@/components/ui/Chip";
 import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFechaHora } from "@/lib/format/date";
 import { errorArchivoOcr, ETIQUETA_CAMPO, etiquetaEvaluacion, type EvaluacionPrompt, resumenEvaluacion, TIPO_FALLO, versionAnterior } from "@/lib/ocr";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 
 interface Version {
   id: string;
