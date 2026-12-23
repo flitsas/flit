@@ -637,7 +637,9 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         await CambiarCorreoAsync(e, Buzon, u => u.SetProperty(m => m.Destinatarios, $$"""{"para":[{"email":"{{Buzon}}"},{"email":"{{Copia}}"}]}"""));
         Task<EstadoComunicacion> EstadoAsync() => Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.Id == id).Select(m => m.Estado).SingleAsync(Ct));
 
-        await ReboteAsync(e, Copia);
+        // El mensaje original, que viene citado, nombra también al otro: sin él, el rebote se descarta por ajeno.
+        var deUno = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, Copia)}\nTo: {Buzon}", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+        deUno.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
         (await EstadoAsync()).Should().Be(EstadoComunicacion.Enviado);
         await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon, Copia), Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
         (await EstadoAsync()).Should().Be(EstadoComunicacion.Rebotado);
