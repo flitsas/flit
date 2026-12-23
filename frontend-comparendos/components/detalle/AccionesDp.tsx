@@ -13,7 +13,10 @@ import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
 import { ESCRITOS_A_MANO } from "@/lib/armarCarta";
 import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
-import { armarRespuestaDp, erroresRespuestaDp, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, type FormRespuestaDp, type TipologiaComparendo } from "@/lib/dp";
+import {
+  armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO, SENTIDOS_RESPUESTA,
+  type FormRespuestaDp, type TipologiaComparendo,
+} from "@/lib/dp";
 import { diaColombia } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import { capacidades, tienePermiso } from "@/lib/sesion";
@@ -76,7 +79,8 @@ function ArmarDesdeDetalle({ ctx }: { ctx: ContextoDetalle }) {
 }
 
 /**
- * Registrar lo que respondió el organismo (HU #13490): radicado, fecha, sentido y PDF. No se puede modificar después.
+ * Registrar lo que respondió el organismo (HU #13490): radicado, fecha, sentido y PDF. No se puede modificar después, salvo
+ * la que no es de fondo: el comparendo sigue esperando y la siguiente respuesta la reemplaza.
  * Épica #14915: con `correo`, el PDF es el del correo del organismo (ya guardado) y el sentido llega marcado con la
  * sugerencia; la gestora revisa y guarda (POST /dp/respuesta-desde-correo).
  */
@@ -84,16 +88,16 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
   const toast = useToast();
   const dp = ctx.detalle.dp!;
   const hoy = diaColombia();
-  const sugerido = correo?.sentidoSugerido === "Favorable" || correo?.sentidoSugerido === "Desfavorable" ? correo.sentidoSugerido : "";
+  const delCorreo = correo?.sentidoSugerido;
+  const sugerido = esSentidoRespuesta(delCorreo) ? delCorreo : "";
   const fechaCorreo = correo ? diaColombia(correo.recibidoEn) : hoy;
   const [f, setF] = useState<FormRespuestaDp>({ radicadoOt: "", fecha: fechaCorreo, sentido: sugerido, archivo: null });
   const [archivoId, setArchivoId] = useState(correo?.adjuntos[0]?.archivoId ?? "");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errores = [...erroresRespuestaDp(f, dp.fechaRadicacion, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
-  // Los errores se muestran después de salir de un campo o de intentar guardar, no apenas se abre el formulario.
+  // Solo al intentar guardar. Al salir de un campo, el aviso movía el diálogo a mitad del clic y el sentido no quedaba marcado.
   const [mostrarErrores, setMostrarErrores] = useState(false);
-  const tocar = () => setMostrarErrores(true);
 
   const guardar = async () => {
     if (errores.length > 0) {
@@ -109,7 +113,7 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
           body: pedidoRespuestaDesdeCorreo(correo.id, archivoId, f.radicadoOt, f.fecha, f.sentido),
         });
       else await apiFetch(`/comparendos/${ctx.detalle.id}/dp/respuesta`, { method: "POST", body: armarRespuestaDp(f) });
-      toast.show("Respuesta del organismo registrada.", "success");
+      toast.show(f.sentido === SENTIDO_SIN_FONDO ? "Respuesta registrada: el comparendo sigue esperando una de fondo." : "Respuesta del organismo registrada.", "success");
       ctx.recargar();
       onCerrar();
     } catch (e) {
@@ -128,9 +132,13 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
       size="lg"
       title="Respuesta del organismo"
       description={
-        dp.respuesta?.origen === ORIGEN_AUTOMATICO
-          ? `Derecho de petición ${dp.radicado}. Reemplaza a la respuesta automática; una vez registrada no se puede modificar.`
-          : `Derecho de petición ${dp.radicado}. Una vez registrada no se puede modificar.`
+        `Derecho de petición ${dp.radicado}. ${
+          dp.respuesta?.sentido === SENTIDO_SIN_FONDO
+            ? "Reemplaza a la que no era de fondo."
+            : dp.respuesta?.origen === ORIGEN_AUTOMATICO
+              ? "Reemplaza a la respuesta automática; una vez registrada no se puede modificar."
+              : "Una vez registrada no se puede modificar."
+        }`
       }
       footer={
         <div className="flex justify-end gap-2">
@@ -146,22 +154,25 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className={ETIQUETA_CLS}>
           Radicado de la respuesta
-          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onBlur={tocar} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
+          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
           Fecha de la respuesta
-          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onBlur={tocar} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </label>
         <fieldset className="flex flex-col gap-1 md:col-span-2">
           <legend className="text-[11px] font-semibold text-muted-foreground">Sentido</legend>
-          <div className="flex gap-4 text-xs">
-            {(["Favorable", "Desfavorable"] as const).map((s) => (
-              <label key={s} className="flex items-center gap-1.5">
-                <input type="radio" name="sentido" checked={f.sentido === s} onChange={() => setF({ ...f, sentido: s })} />
-                {s}
+          <div className="flex flex-wrap gap-x-4 text-sm">
+            {SENTIDOS_RESPUESTA.map((s) => (
+              <label key={s.valor} className="flex min-h-9 cursor-pointer items-center gap-2">
+                <input type="radio" name="sentido" className="h-4 w-4" checked={f.sentido === s.valor} onChange={() => setF({ ...f, sentido: s.valor })} />
+                {s.texto}
               </label>
             ))}
           </div>
+          {f.sentido === SENTIDO_SIN_FONDO && (
+            <p className="m-0 text-xs text-muted-foreground">El organismo contestó sin resolver lo pedido: el comparendo sigue esperando y podrás registrar la siguiente respuesta.</p>
+          )}
         </fieldset>
         {correo ? (
           correo.adjuntos.length > 1 ? (

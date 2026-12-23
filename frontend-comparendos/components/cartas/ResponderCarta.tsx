@@ -11,10 +11,11 @@ import { apiDownload, ApiError } from "@/lib/api";
 import { textoComparendos } from "@/lib/armarCarta";
 import type { CorreoOrganismo } from "@/lib/buzon";
 import { cartasDp, type CartaDetalle } from "@/lib/cartasDp";
+import { SENTIDOS_RESPUESTA, type SentidoRespuesta } from "@/lib/dp";
 import { resultadoDp } from "@/lib/etiquetas";
 import { diaColombia } from "@/lib/format/date";
 import {
-  admiteRespuesta, buscarRenglones, erroresRespuestaCarta, marcar, marcasIniciales, respuestasMarcadas, resumenMarcas, SENTIDOS_CARTA, type FormRespuestaCarta, type Marcas, type SentidoCarta,
+  admiteRespuesta, buscarRenglones, erroresRespuestaCarta, marcar, marcasIniciales, respuestasMarcadas, resumenMarcas, type FormRespuestaCarta, type Marcas,
 } from "@/lib/gestionCarta";
 
 const POR_PAGINA = 10;
@@ -46,7 +47,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   const paginas = Math.max(1, Math.ceil(encontrados.length / POR_PAGINA));
   const actual = Math.min(pagina, paginas);
   const visibles = encontrados.slice((actual - 1) * POR_PAGINA, actual * POR_PAGINA);
-  const poner = (ids: string[], s: SentidoCarta | null) => setMarcas((m) => marcar(m, ids, s));
+  const poner = (ids: string[], s: SentidoRespuesta | null) => setMarcas((m) => marcar(m, ids, s));
 
   const guardar = async () => {
     setIntento(true);
@@ -137,7 +138,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
         {uno ? (
           <fieldset className="flex flex-col gap-1">
             <legend className="mb-1 text-sm font-semibold">Qué respondió del comparendo {uno.numero}</legend>
-            {SENTIDOS_CARTA.map((s) => (
+            {SENTIDOS_RESPUESTA.map((s) => (
               <label key={s.valor} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
                 <input type="radio" name="sentido" className="h-4 w-4" checked={marcas[uno.comparendoId] === s.valor} onChange={() => poner([uno.comparendoId], s.valor)} />
                 {s.texto}
@@ -168,7 +169,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
               <>
                 <div role="group" aria-label={`Marcar ${textoComparendos(encontrados.length)} a la vez`} className="flex flex-wrap items-center gap-2">
                   <span className="text-sm">{encontrados.length === renglones.length ? `Marcar los ${renglones.length} como` : `Marcar ${encontrados.length === 1 ? "el encontrado" : `los ${encontrados.length} encontrados`} como`}</span>
-                  {SENTIDOS_CARTA.map((s) => (
+                  {SENTIDOS_RESPUESTA.map((s) => (
                     <button key={s.valor} type="button" className={controlCls(false)} onClick={() => poner(encontrados.map((r) => r.comparendoId), s.valor)}>
                       {s.texto}
                     </button>
@@ -190,10 +191,10 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
                         className={`${INPUT_CLS} sm:w-60 sm:shrink-0`}
                         aria-label={`Respuesta para ${r.numero}`}
                         value={marcas[r.comparendoId] ?? ""}
-                        onChange={(e) => poner([r.comparendoId], (e.target.value || null) as SentidoCarta | null)}
+                        onChange={(e) => poner([r.comparendoId], (e.target.value || null) as SentidoRespuesta | null)}
                       >
                         <option value="">{r.sentido === "FavorablePorConfirmar" ? "Sigue por confirmar" : "Sigue esperando"}</option>
-                        {SENTIDOS_CARTA.map((s) => (
+                        {SENTIDOS_RESPUESTA.map((s) => (
                           <option key={s.valor} value={s.valor}>
                             {s.texto}
                           </option>

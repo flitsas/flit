@@ -30,6 +30,8 @@ import { capacidades, tienePermiso } from "@/lib/sesion";
 import type { Contadores, FilaBandeja, Nit, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
+const ENLACE_BARRA_CLS = "min-h-9 font-semibold text-flit-brand-ink hover:underline";
+
 const ORDENES = [
   { valor: "", texto: "Por urgencia" },
   { valor: "valor", texto: "Valor" },
@@ -228,13 +230,10 @@ function ContenidoBandeja() {
       <input type="checkbox" aria-label="Seleccionar los comparendos de esta página" checked={todosMarcados} onChange={(e) => alternar(pagina, e.target.checked)} />
     ),
     render: (f) => (
-      <input
-        type="checkbox"
-        aria-label={`Seleccionar ${f.numero}`}
-        checked={marcados.has(f.id)}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => alternar([f], e.target.checked)}
-      />
+      // En celular la casilla se toca con el dedo: el área crece sin mover nada (44 px).
+      <label className="inline-flex cursor-pointer items-center justify-center max-lg:-m-3.5 max-lg:p-3.5" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" aria-label={`Seleccionar ${f.numero}`} className="max-lg:h-4 max-lg:w-4" checked={marcados.has(f.id)} onChange={(e) => alternar([f], e.target.checked)} />
+      </label>
     ),
   };
   // Acciones por fila (Epic GDC-8, §7.1): cada una abre el detalle en su sección, donde está la acción con su motivo de
@@ -386,11 +385,27 @@ function ContenidoBandeja() {
           />
 
           {seleccionable && marcados.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-semibold">
+            // Se queda a la vista: en celular cada comparendo ocupa casi una pantalla y, al marcar el segundo, las acciones se perdían.
+            <div
+              role="group"
+              aria-label="Con los comparendos seleccionados"
+              data-testid="barra-seleccion"
+              className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[9px] border border-[color:var(--di-border)] bg-card px-3 py-2 text-sm"
+            >
+              <span className="font-semibold" role="status">
                 {marcados.size} seleccionado{marcados.size === 1 ? "" : "s"}
                 {marcados.size > MAXIMO_SELECCION && ` (máximo ${MAXIMO_SELECCION.toLocaleString("es-CO")} a la vez)`}
               </span>
+              {/* En celular y tableta la tabla son tarjetas y no hay casilla de «toda la página». */}
+              {!todosMarcados && (
+                <button type="button" className={`${ENLACE_BARRA_CLS} lg:hidden`} onClick={() => alternar(pagina, true)}>
+                  Toda la página
+                </button>
+              )}
+              <button type="button" aria-label="Quitar selección" className={ENLACE_BARRA_CLS} onClick={() => setMarcados(new Map())}>
+                Quitar<span className="max-sm:hidden"> selección</span>
+              </button>
+              <span aria-hidden className="h-0 basis-full sm:hidden" />
               {puedeCartas && (
                 <button type="button" className={controlCls(true)} onClick={() => setParaCartas([...marcados.keys()])}>
                   <Icono nombre="radicacion" className="h-3.5 w-3.5" />
@@ -403,9 +418,6 @@ function ContenidoBandeja() {
                   Enviar aviso
                 </button>
               )}
-              <button type="button" className="font-semibold text-flit-brand-ink hover:underline" onClick={() => setMarcados(new Map())}>
-                Quitar selección
-              </button>
             </div>
           )}
 

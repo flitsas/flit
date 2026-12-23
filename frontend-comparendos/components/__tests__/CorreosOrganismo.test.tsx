@@ -139,7 +139,7 @@ describe("Respuesta del organismo por correo", () => {
     expect(screen.queryByText(/Al confirmar se abre el formulario/)).toBeNull();
   });
 
-  it("el formulario no muestra errores al abrirse; los muestra al salir del radicado o al intentar guardar, sin enviar", async () => {
+  it("el formulario no muestra errores al abrirse; los muestra al intentar guardar, sin enviar", async () => {
     correos = unCorreo({ sentidoSugerido: null });
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
@@ -153,9 +153,10 @@ describe("Respuesta del organismo por correo", () => {
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
     const otro = await screen.findByRole("dialog");
-    expect(within(otro).queryByText(/Escribe el radicado/)).toBeNull();
+    // Salir de un campo no muestra el aviso: movía el diálogo a mitad del clic y el sentido elegido no quedaba marcado.
     fireEvent.blur(within(otro).getByLabelText("Radicado de la respuesta"));
-    expect(within(otro).getByText(/Escribe el radicado/)).toBeInTheDocument();
+    fireEvent.blur(within(otro).getByLabelText("Fecha de la respuesta"));
+    expect(within(otro).queryByText(/Escribe el radicado/)).toBeNull();
   });
 
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {

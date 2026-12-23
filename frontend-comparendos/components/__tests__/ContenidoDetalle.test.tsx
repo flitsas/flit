@@ -659,4 +659,19 @@ describe("Frente 4: qué conviene hacer", () => {
     expect(r2).toHaveTextContent("Favorable por confirmar");
     expect(r2).not.toHaveTextContent("Ahorro");
   });
+
+  it("DP 2.0: una respuesta sin fondo se cuenta como lo que es en la línea de tiempo y en el derecho de petición", async () => {
+    conSesion([]);
+    const respuesta = { sentido: "SinFondo", origen: "Operador", respuestaRadicadoOt: "R-1", respuestaFecha: "2026-11-20", respuestaArchivoId: null };
+    servir({ ...detalle, dp: { id: "d1", radicado: "DP-1", tipologia: null, estado: "Enviado", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: null, correosDestino: [], documentoArchivoId: "a1", valorAlRadicar: 633232, respuesta } });
+    montar();
+    const r = await screen.findByTestId("timeline-resultado");
+    expect(r).toHaveTextContent("Sin respuesta de fondo");
+    expect(r).toHaveTextContent("se sigue esperando su respuesta");
+    expect(r).not.toHaveTextContent("Ahorro");
+    const dp = document.getElementById("detalle-dp")!;
+    expect(dp).toHaveTextContent("el comparendo sigue esperando respuesta y no cuenta en la tasa de éxito");
+    // Una carta no tiene tipología: la fila no se muestra vacía.
+    expect(dp).not.toHaveTextContent("Tipología");
+  });
 });

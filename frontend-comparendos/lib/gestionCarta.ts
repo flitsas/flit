@@ -3,24 +3,15 @@
 import { textoComparendos } from "@/lib/armarCarta";
 import type { DatosRadicacion, MedioRadicacion, RenglonCarta, RespuestaRenglon } from "@/lib/cartasDp";
 import { esperaRespuesta } from "@/lib/cartasVista";
-
-export type SentidoCarta = "Favorable" | "Desfavorable" | "SinFondo";
-
-export const SENTIDOS_CARTA: readonly { valor: SentidoCarta; texto: string }[] = [
-  { valor: "Favorable", texto: "Favorable" },
-  { valor: "Desfavorable", texto: "Desfavorable" },
-  { valor: "SinFondo", texto: "Sin respuesta de fondo" },
-];
-
-const esSentido = (v: string | null | undefined): v is SentidoCarta => SENTIDOS_CARTA.some((s) => s.valor === v);
+import { esSentidoRespuesta, type SentidoRespuesta } from "@/lib/dp";
 
 /** Admite respuesta: el que espera y el que dejó de aparecer, que sigue por confirmar. La de una persona no se reemplaza. */
 export const admiteRespuesta = (r: Pick<RenglonCarta, "estado" | "sentido">) => esperaRespuesta(r) || r.sentido === "FavorablePorConfirmar";
 
 /** Lo marcado por comparendo. Lo que no está aquí sigue esperando: nada se da por contestado sin que alguien lo diga. */
-export type Marcas = Readonly<Record<string, SentidoCarta>>;
+export type Marcas = Readonly<Record<string, SentidoRespuesta>>;
 
-export function marcar(marcas: Marcas, comparendoIds: string[], sentido: SentidoCarta | null): Marcas {
+export function marcar(marcas: Marcas, comparendoIds: string[], sentido: SentidoRespuesta | null): Marcas {
   const nuevas = { ...marcas };
   for (const id of comparendoIds) {
     if (sentido) nuevas[id] = sentido;
@@ -51,7 +42,7 @@ export function respuestasMarcadas(renglones: RenglonCarta[], marcas: Marcas): R
 export function resumenMarcas(renglones: RenglonCarta[], marcas: Marcas): string {
   const respuestas = respuestasMarcadas(renglones, marcas);
   if (respuestas.length === 0) return "Todavía no has marcado ningún comparendo.";
-  const n = (s: SentidoCarta) => respuestas.filter((r) => r.sentido === s).length;
+  const n = (s: SentidoRespuesta) => respuestas.filter((r) => r.sentido === s).length;
   const partes = [
     n("Favorable") > 0 && `${n("Favorable")} ${n("Favorable") === 1 ? "favorable" : "favorables"}`,
     n("Desfavorable") > 0 && `${n("Desfavorable")} ${n("Desfavorable") === 1 ? "desfavorable" : "desfavorables"}`,
@@ -63,7 +54,7 @@ export function resumenMarcas(renglones: RenglonCarta[], marcas: Marcas): string
 
 /** Con un solo comparendo el sentido llega marcado con la sugerencia del correo; con varios no: el correo no dice de cuál habla. */
 export function marcasIniciales(renglones: RenglonCarta[], sugerido: string | null | undefined): Marcas {
-  return renglones.length === 1 && esSentido(sugerido) ? { [renglones[0].comparendoId]: sugerido } : {};
+  return renglones.length === 1 && esSentidoRespuesta(sugerido) ? { [renglones[0].comparendoId]: sugerido } : {};
 }
 
 const RADICADO_MAXIMO = 60;

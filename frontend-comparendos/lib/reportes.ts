@@ -398,6 +398,8 @@ export const PASOS_GESTION: Record<string, string> = {
   DerechoPeticion: "Con derecho de petición",
   RespuestaDesfavorable: "Respuesta desfavorable",
   RespuestaFavorable: "Respuesta favorable",
+  // DP 2.0: el organismo contestó sin resolver lo pedido; se sigue esperando y no cuenta en la tasa de éxito.
+  RespuestaSinFondo: "Sin respuesta de fondo",
   // Frente 2: el comparendo dejó de aparecer en la fuente con el DP enviado.
   RespuestaPorConfirmar: "Favorable por confirmar",
 };

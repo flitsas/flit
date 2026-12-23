@@ -375,7 +375,8 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
       <Datos
         filas={[
           ["Radicado", <span key="r" className="font-mono">{dp.radicado}</span>],
-          ["Tipología", dp.tipologia ? `${dp.tipologia.codigo} — ${dp.tipologia.nombre}` : null],
+          // Las cartas no tienen tipología: se arman con argumentos.
+          ...(dp.tipologia ? ([["Tipología", `${dp.tipologia.codigo} — ${dp.tipologia.nombre}`]] as Fila[]) : []),
           ["Estado", <Estado key="e" e={v?.estado ?? estadoDp(dp.estado)} />],
           ["Fecha de radicación", formatoFecha(dp.fechaRadicacion)],
           ["Enviado a", dp.correosDestino.join(", ")],
@@ -403,6 +404,9 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
                   ] as Fila[])),
             ]}
           />
+          {v?.sinFondo && (
+            <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Contestó sin resolver lo pedido: el comparendo sigue esperando respuesta y no cuenta en la tasa de éxito.</p>
+          )}
           {v?.porConfirmar && <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Mientras esté por confirmar, su valor no cuenta como ahorro ni en la tasa de éxito.</p>}
           {v?.porConfirmar && dp.confirmacion && <FrecuenciaConfirmacion c={dp.confirmacion} />}
           {v?.automatica && !v.porConfirmar && (
