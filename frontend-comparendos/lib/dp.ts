@@ -1,5 +1,6 @@
 // Lógica pura del derecho de petición (HU #13491, §7.3) y del envío masivo (§6.17). La API vuelve a validar todo.
 import type { Etiqueta } from "@/lib/etiquetas";
+import type { DetalleComparendo } from "@/lib/tipos";
 import { bogotaClock, type XlsxSheet } from "@/lib/xlsx";
 
 export interface TipologiaComparendo {
@@ -22,10 +23,21 @@ export function ordenarTipologias<T extends { codigo: string; procede: boolean }
   return [...lista].sort((a, b) => Number(b.procede) - Number(a.procede) || a.codigo.localeCompare(b.codigo));
 }
 
+/** Lo que una persona puede registrar. «SinFondo»: el organismo contestó sin resolver lo pedido, así que se sigue esperando. */
+export type SentidoRespuesta = "Favorable" | "Desfavorable" | "SinFondo";
+
+export const SENTIDOS_RESPUESTA: readonly { valor: SentidoRespuesta; texto: string }[] = [
+  { valor: "Favorable", texto: "Favorable" },
+  { valor: "Desfavorable", texto: "Desfavorable" },
+  { valor: "SinFondo", texto: "Sin respuesta de fondo" },
+];
+
+export const esSentidoRespuesta = (v: string | null | undefined): v is SentidoRespuesta => SENTIDOS_RESPUESTA.some((s) => s.valor === v);
+
 export interface FormRespuestaDp {
   radicadoOt: string;
   fecha: string;
-  sentido: "Favorable" | "Desfavorable" | "";
+  sentido: SentidoRespuesta | "";
   archivo: File | null;
 }
 
@@ -45,6 +57,24 @@ export function erroresRespuestaDp(f: FormRespuestaDp, radicacion: string | null
   else if (f.archivo.type !== "application/pdf") errores.push("La respuesta debe ser un PDF.");
   return errores;
 }
+
+type DpDelDetalle = NonNullable<DetalleComparendo["dp"]>;
+
+/**
+ * El derecho de petición se gestiona en la ficha de su carta: va con otros comparendos o se armó con argumentos. Los de antes
+ * también tienen carta, de un comparendo y con tipología: esos se siguen gestionando desde el detalle.
+ */
+export const seGestionaEnLaCarta = (dp: DpDelDetalle): boolean => !!dp.carta && (dp.carta.total > 1 || !dp.tipologia || dp.estado === "PorRadicar");
+
+/** Con quién va en la carta. null = va solo. */
+export function acompanantesDeCarta(dp: DpDelDetalle): string | null {
+  const otros = (dp.carta?.total ?? 1) - 1;
+  if (otros < 1) return null;
+  return otros === 1 ? "Va con otro comparendo" : `Va con otros ${otros.toLocaleString("es-CO")} comparendos`;
+}
+
+/** Desde cuándo pudo responder el organismo. La insistencia corre la fecha de radicación, pero se responde desde la carta. */
+export const respuestaDesde = (dp: DpDelDetalle): string | null => (dp.carta?.insistencias ? null : dp.fechaRadicacion);
 
 /** Cuerpo multipart de POST /comparendos/{id}/dp/respuesta. */
 export function armarRespuestaDp(f: FormRespuestaDp): FormData {
@@ -119,6 +149,7 @@ function fechaHora(iso: string): string {
 
 export const ORIGEN_AUTOMATICO = "AutomaticaDesaparicion";
 export const SENTIDO_POR_CONFIRMAR = "FavorablePorConfirmar";
+export const SENTIDO_SIN_FONDO: SentidoRespuesta = "SinFondo";
 
 /** Lo mínimo del detalle que necesita el panel del DP (subconjunto de `DetalleComparendo`). */
 export interface DetalleParaDp {
@@ -138,6 +169,8 @@ export interface VistaRespuestaDp {
   /** La respuesta la puso el sistema porque el comparendo dejó de aparecer (por confirmar o confirmada). */
   automatica: boolean;
   porConfirmar: boolean;
+  /** Contestó sin resolver lo pedido: no cierra nada y admite otra respuesta. */
+  sinFondo: boolean;
   /** Distintivo de la fila «Estado» y de la tarjeta del Resumen; null = usar el estado del DP tal cual. */
   estado: Etiqueta | null;
   origen: string;
@@ -173,6 +206,7 @@ export function vistaRespuestaDp(d: DetalleParaDp, fmt: (v: string | null | unde
   return {
     automatica,
     porConfirmar,
+    sinFondo: r.sentido === SENTIDO_SIN_FONDO,
     estado: porConfirmar ? { texto: "Por confirmar", tono: "warning" } : null,
     origen,
     verificacionPago: automatica ? `${d.pago ? `Pago registrado el ${fmt(d.pago.fechaPago)}` : "Sin pago registrado"}${al}` : null,
@@ -182,12 +216,13 @@ export function vistaRespuestaDp(d: DetalleParaDp, fmt: (v: string | null | unde
 
 /**
  * ¿Se puede registrar la respuesta del organismo? La API lo dice en `puedeRegistrarRespuesta`; mientras no lo mande,
- * se deduce: DP enviado sin respuesta, o con una respuesta automática (la de una persona nunca se reemplaza).
+ * se deduce: DP enviado sin respuesta de fondo, o con una respuesta automática (la que resuelve, si la registró una
+ * persona, nunca se reemplaza).
  */
 export function puedeRegistrarRespuestaDp(d: DetalleParaDp): boolean {
   const dp = d.dp;
   if (!dp) return false;
   if (typeof dp.puedeRegistrarRespuesta === "boolean") return dp.puedeRegistrarRespuesta;
-  if (!dp.respuesta) return dp.estado === "Enviado";
+  if (!dp.respuesta || dp.respuesta.sentido === SENTIDO_SIN_FONDO) return dp.estado === "Enviado";
   return dp.respuesta.origen === ORIGEN_AUTOMATICO;
 }

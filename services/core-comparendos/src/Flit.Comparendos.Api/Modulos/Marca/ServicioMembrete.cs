@@ -36,7 +36,7 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
     {
         var publicado = await db.MembretesEmpresa.AsNoTracking().FirstOrDefaultAsync(m => m.TenantId == tenant && m.Estado == EstadoMembrete.Publicado, ct).ConfigureAwait(false);
         if (publicado is null && await EsRentingAsync(tenant, ct).ConfigureAwait(false))
-            throw ReglaException.Conflicto("MEMBRETE_RENTING", "Los documentos y correos de Renting conservan su propio diseño. No usan esta configuración.");
+            throw DeRenting();
         if (await BorradorAsync(tenant, ct).ConfigureAwait(false) is { } hay)
             return Dto(hay);
 
@@ -139,6 +139,9 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
         var m = await BloquearBorradorAsync(tenant, ct).ConfigureAwait(false) ?? throw SinBorrador();
         if (Piezas.All(p => ArchivoDe(m, p) is null) && m.TextoPieDocumento is null && m.ColorCorreo is null && m.TextoPieCorreo is null)
             throw new ReglaException("MEMBRETE_VACIO", "Carga al menos una imagen, un color o un texto de pie antes de publicar.");
+        // El borrador puede ser de antes de pasar al canal de Renting.
+        if (!await db.MembretesEmpresa.AnyAsync(p => p.TenantId == tenant && p.Estado == EstadoMembrete.Publicado, ct).ConfigureAwait(false) && await EsRentingAsync(tenant, ct).ConfigureAwait(false))
+            throw DeRenting();
         // Primero sale la anterior: la base no admite dos publicadas ni por un instante.
         await RetirarPublicadoAsync(tenant, ct).ConfigureAwait(false);
         (m.Estado, m.PublicadoEn, m.PublicadoPor, m.PublicadoPorNombre) = (EstadoMembrete.Publicado, reloj.Ahora, usuario.Id, usuario.Nombre is { Length: > 200 } largo ? largo[..200] : usuario.Nombre);
@@ -262,6 +265,8 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     });
+
+    private static ReglaException DeRenting() => ReglaException.Conflicto("MEMBRETE_RENTING", "Los documentos y correos de Renting conservan su propio diseño. No usan esta configuración.");
 
     private static ReglaException SinBorrador() => ReglaException.Conflicto("SIN_BORRADOR", "No hay un borrador del membrete. Puede que otra persona lo haya publicado o descartado: actualiza la página.");
 

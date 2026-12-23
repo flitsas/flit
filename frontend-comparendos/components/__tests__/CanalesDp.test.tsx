@@ -72,7 +72,7 @@ describe("canal de cada organismo", () => {
     expect(d.getByText("peticiones@ejemplo.test", { selector: "span" })).toBeInTheDocument();
     expect(d.getByRole("button", { name: "Guardar" })).toBeDisabled();
     fireEvent.change(d.getByLabelText("Para qué usa el correo 1"), { target: { value: "NotificacionesJudiciales" } });
-    expect(d.getByText(/No hay un correo de peticiones/)).toBeInTheDocument();
+    expect(d.getByText(/Falta un correo de peticiones/)).toBeInTheDocument();
     fireEvent.change(d.getByLabelText("Para qué usa el correo 2"), { target: { value: "PeticionesTransito" } });
     fireEvent.change(d.getByLabelText("Correo 2"), { target: { value: " Nuevo@Ejemplo.test " } });
     await act(async () => void fireEvent.click(d.getByRole("button", { name: "Guardar" })));
@@ -82,6 +82,17 @@ describe("canal de cada organismo", () => {
     });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(pedidos()).toHaveLength(2);
+  });
+
+  it("sin un correo de peticiones avisa que puede no guardarse, y muestra el motivo de la API", async () => {
+    await abrir();
+    const d = editar();
+    fireEvent.change(d.getByLabelText("Para qué usa el correo 1"), { target: { value: "NotificacionesJudiciales" } });
+    expect(d.getByRole("status")).toHaveTextContent(/^Falta un correo de peticiones.*no se puede guardar\.$/);
+    guardar = () => Promise.reject(new ApiError(422, "Escribe un correo donde el organismo reciba peticiones."));
+    await act(async () => void fireEvent.click(d.getByRole("button", { name: "Guardar" })));
+    expect(d.getByText("Escribe un correo donde el organismo reciba peticiones.")).toBeInTheDocument();
+    expect(d.getByRole("button", { name: "Guardar" })).toBeEnabled();
   });
 
   it("un portal sin enlace no se guarda; lo que falla se dice sin perder lo escrito", async () => {

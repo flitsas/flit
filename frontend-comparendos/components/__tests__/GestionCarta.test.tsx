@@ -159,7 +159,9 @@ describe("registrar la respuesta desde la ficha", () => {
 describe("radicar a mano", () => {
   const portal = () => detalle({ estado: "PorRadicar", canal: "Portal", fechaRadicacion: null, fechaLimiteRespuesta: null }, { enlacePortal: "https://ejemplo.test/pqrs", comparendos: [renglonCarta(1, { estado: "PorRadicar" })] });
 
-  it("guarda la fecha, el número y el medio", async () => {
+  const constancia = new File(["%PDF"], "constancia.pdf", { type: "application/pdf" });
+
+  it("guarda la fecha, el número, el medio y la constancia, que es obligatoria", async () => {
     await abrir(portal());
     await tocar("Ya la radiqué");
     await tocar("Registrar radicación", dialogo());
@@ -167,8 +169,12 @@ describe("radicar a mano", () => {
     fireEvent.change(dialogo().getByLabelText("Número de radicado del organismo"), { target: { value: " 2026-55 " } });
     fireEvent.change(dialogo().getByLabelText("Fecha en que la radicaste"), { target: { value: "2026-12-02" } });
     await tocar("Registrar radicación", dialogo());
+    expect(dialogo().getByText("Adjunta la constancia de la radicación.")).toBeInTheDocument();
+    expect(enviado("/cartas-dp/k1/radicar")).toHaveLength(0);
+    adjuntar(constancia);
+    await tocar("Registrar radicación", dialogo());
     const form = enviado("/cartas-dp/k1/radicar")[0] as FormData;
-    expect(Object.fromEntries(form)).toEqual({ fecha: "2026-12-02", radicadoOrganismo: "2026-55", medio: "Portal" });
+    expect(Object.fromEntries(form)).toEqual({ fecha: "2026-12-02", radicadoOrganismo: "2026-55", medio: "Portal", soporte: constancia });
   });
 
   it("lo que todavía no está disponible se dice, sin cerrar ni fingir que se guardó", async () => {
@@ -176,6 +182,7 @@ describe("radicar a mano", () => {
     await abrir(portal());
     await tocar("Ya la radiqué");
     fireEvent.change(dialogo().getByLabelText("Número de radicado del organismo"), { target: { value: "1" } });
+    adjuntar(constancia);
     await tocar("Registrar radicación", dialogo());
     expect(dialogo().getByText("Esta función todavía no está disponible.")).toBeInTheDocument();
     expect(dialogo().getByRole("button", { name: "Registrar radicación" })).toBeDisabled();
@@ -193,6 +200,22 @@ describe("descartar", () => {
     expect(enviado("/cartas-dp/k1/descartar")).toEqual([{ motivo: "cambió el texto" }]);
     await tocar("Armar otra con esos 3 comparendos");
     expect(enviado("/cartas-dp/preparar")[0]).toMatchObject({ comparendoIds: ["c1", "c2", "c3"] });
+  });
+
+  it("si un correo del organismo lo impide, ese correo aparece en la ficha para poder quitarlo", async () => {
+    delBuzon = () => Promise.resolve({ ...correos, correos: [] });
+    await abrir(detalle({ estado: "EnvioFallido" }));
+    // Una carta que no llegó no espera respuesta: sin correos no se dice nada del buzón.
+    expect(screen.queryByTestId("correos-organismo")).toBeNull();
+    await tocar("Descartar");
+    fireEvent.change(dialogo().getByLabelText("Motivo"), { target: { value: "otra" } });
+    delBuzon = () => Promise.resolve(correos);
+    alGuardar = () => Promise.reject(new ApiError(409, "Hay un correo del organismo asociado a esta carta."));
+    await tocar("Descartar carta", dialogo());
+    expect(dialogo().getByText("Hay un correo del organismo asociado a esta carta.")).toBeInTheDocument();
+    await tocar("Volver", dialogo());
+    expect(within(screen.getByTestId("correos-organismo")).getByRole("button", { name: "No es de esta carta" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Registrar/ })).toBeNull();
   });
 
   it("no se ofrece en una carta que ya llegó ni sin permiso", async () => {

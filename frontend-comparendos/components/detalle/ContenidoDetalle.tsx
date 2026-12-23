@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { EnlaceFlotas } from "@flit/shell/EnlaceFlotas";
 import { Cargador, DataTable, EstadoVacio, InlineAlert, ListaDefinicion, Modal, Pestanas, Placa, type ItemDefinicion } from "@flit/ui";
 import { BarraSecciones, type SeccionBarra } from "@/components/detalle/BarraSecciones";
 import { Estado } from "@/components/detalle/EstadoTexto";
+import { rutaCartaDelComparendo } from "@/components/detalle/ruta";
 import { contenedorScroll, useCercania } from "@/components/detalle/useCercania";
 import { useSesion } from "@/components/ComparendosShell";
 import { TarjetaSiguientePaso } from "@/components/detalle/TarjetaSiguientePaso";
@@ -24,6 +26,7 @@ import {
   estadoDp,
   estadoProceso,
   etapaSimit,
+  MEDIO_RADICACION,
   ultimoHito,
   estadoSolicitud,
   fuente,
@@ -33,7 +36,7 @@ import {
   plazoLegal,
   ventanaDescuento,
 } from "@/lib/etiquetas";
-import { vistaRespuestaDp } from "@/lib/dp";
+import { acompanantesDeCarta, seGestionaEnLaCarta, vistaRespuestaDp } from "@/lib/dp";
 import { formatoFecha, formatoFechaHora, formatoPesos } from "@/lib/format/date";
 import { tienePermiso } from "@/lib/sesion";
 import type { CambioCampo, DetalleComparendo as Detalle, ResolucionDetalle } from "@/lib/tipos";
@@ -370,17 +373,36 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
       </div>
     );
   const v = vistaRespuestaDp(d, formatoFecha);
+  const { carta } = dp;
+  const acompanantes = acompanantesDeCarta(dp);
   return (
     <div className="flex flex-col gap-3">
       <Datos
         filas={[
           ["Radicado", <span key="r" className="font-mono">{dp.radicado}</span>],
-          ["Tipología", dp.tipologia ? `${dp.tipologia.codigo} — ${dp.tipologia.nombre}` : null],
+          // Las cartas no tienen tipología: se arman con argumentos.
+          ...(dp.tipologia ? ([["Tipología", `${dp.tipologia.codigo} — ${dp.tipologia.nombre}`]] as Fila[]) : []),
+          ...(carta && seGestionaEnLaCarta(dp)
+            ? ([
+                [
+                  "Carta",
+                  <span key="c" className="flex flex-wrap items-center gap-x-2">
+                    {acompanantes}
+                    <Link href={rutaCartaDelComparendo(carta.id, d.id)} prefetch={false} className="inline-flex min-h-6 items-center font-semibold text-flit-brand-ink hover:underline">
+                      Ver la carta
+                    </Link>
+                  </span>,
+                ],
+              ] as Fila[])
+            : []),
+          ...(carta?.argumentos.length ? ([["Qué se alega", carta.argumentos.map((a) => a.nombre).join(", ")]] as Fila[]) : []),
           ["Estado", <Estado key="e" e={v?.estado ?? estadoDp(dp.estado)} />],
-          ["Fecha de radicación", formatoFecha(dp.fechaRadicacion)],
-          ["Enviado a", dp.correosDestino.join(", ")],
-          ["Plazo de respuesta del OT (informativo)", formatoFecha(dp.fechaLimiteRespuestaOt)],
-          ["Documento enviado", <Archivo key="d" id={dp.documentoArchivoId} nombre={`${dp.radicado}.pdf`} />],
+          // Una insistencia corre las fechas del comparendo; las de la carta están en su ficha.
+          [carta?.insistencias ? "Última radicación" : "Fecha de radicación", formatoFecha(dp.fechaRadicacion)],
+          ...(carta?.insistencias ? ([["Insistencias", carta.insistencias]] as Fila[]) : []),
+          carta && carta.canal !== "Correo" ? ["Por dónde se radica", MEDIO_RADICACION[carta.canal] ?? carta.canal] : [dp.fechaRadicacion ? "Enviado a" : "Se envía a", dp.correosDestino.join(", ")],
+          ["Plazo de respuesta del OT (informativo)", formatoFecha(carta?.limiteVigente ?? dp.fechaLimiteRespuestaOt)],
+          [dp.fechaRadicacion ? "Documento enviado" : "Documento", <Archivo key="d" id={dp.documentoArchivoId} nombre={`${dp.radicado}.pdf`} />],
         ]}
       />
       {dp.respuesta && (
@@ -403,6 +425,9 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
                   ] as Fila[])),
             ]}
           />
+          {v?.sinFondo && (
+            <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Contestó sin resolver lo pedido: el comparendo sigue esperando respuesta y no cuenta en la tasa de éxito.</p>
+          )}
           {v?.porConfirmar && <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Mientras esté por confirmar, su valor no cuenta como ahorro ni en la tasa de éxito.</p>}
           {v?.porConfirmar && dp.confirmacion && <FrecuenciaConfirmacion c={dp.confirmacion} />}
           {v?.automatica && !v.porConfirmar && (

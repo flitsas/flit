@@ -1,7 +1,7 @@
 // Frente 4: lo que la línea de tiempo calcula en pantalla (el servidor y el PDF no cambian): el «Resultado» del DP y la
 // agrupación de eventos que se repiten seguidos. Funciones puras.
 import { diaColombia } from "@/lib/format/date";
-import { SENTIDO_POR_CONFIRMAR } from "@/lib/dp";
+import { SENTIDO_POR_CONFIRMAR, SENTIDO_SIN_FONDO } from "@/lib/dp";
 import { estadoDp } from "@/lib/etiquetas";
 import type { StatusTone } from "@flit/ui";
 import type { DetalleComparendo, EventoTimeline } from "@/lib/tipos";
@@ -34,6 +34,8 @@ export interface ResultadoDp {
   respondidoEn: string | null;
   /** Días de la radicación a la respuesta (calendario de Colombia); null si falta alguna fecha. */
   dias: number | null;
+  /** Contestó sin resolver lo pedido: la respuesta no cierra nada. */
+  sigueEsperando: boolean;
   /** Solo con el favorable confirmado: el valor del comparendo al radicar. */
   ahorro: number | null;
 }
@@ -60,6 +62,7 @@ export function resultadoDelDp(d: DetalleParaResultado): ResultadoDp | null {
     if (r.sentido === SENTIDO_POR_CONFIRMAR) [estado, tono] = ["Favorable por confirmar", "warning"];
     else if (r.sentido === "Favorable") [estado, tono] = ["Favorable confirmado", "success"];
     else if (r.sentido === "Desfavorable") [estado, tono] = ["Desfavorable", "danger"];
+    else if (r.sentido === SENTIDO_SIN_FONDO) [estado, tono] = ["Sin respuesta de fondo", "warning"];
     else [estado, tono] = ["Respondido", "success"];
   } else if (dp.estado === "EnvioFallido") [estado, tono] = ["No se pudo enviar", "danger"];
   else if (dp.estado === "Enviando") [estado, tono] = ["Enviándose", "info"];
@@ -71,5 +74,5 @@ export function resultadoDelDp(d: DetalleParaResultado): ResultadoDp | null {
   }
   // El ahorro solo con el favorable confirmado (Samuel, 2026-12-15): nunca con el «por confirmar».
   const ahorro = r?.sentido === "Favorable" && typeof dp.valorAlRadicar === "number" && dp.valorAlRadicar > 0 ? dp.valorAlRadicar : null;
-  return { estado, tono, radicadoEn, respondidoEn, dias, ahorro };
+  return { estado, tono, radicadoEn, respondidoEn, dias, sigueEsperando: r?.sentido === SENTIDO_SIN_FONDO, ahorro };
 }

@@ -58,10 +58,10 @@ describe("radicar y descartar", () => {
     expect(medioInicial("Correo")).toBe("Portal");
   });
 
-  it("no acepta una fecha anterior a la carta ni futura, ni un soporte que no se pueda ver", () => {
-    const d = { fecha: "2026-12-10", radicadoOrganismo: "R-9", medio: "Portal" as const, soporte: null };
+  it("exige la constancia; no acepta una fecha anterior a la carta ni futura, ni un archivo que no se pueda ver", () => {
+    const d = { fecha: "2026-12-10", radicadoOrganismo: "R-9", medio: "Portal" as const, soporte: pdf };
     expect(erroresRadicacion(d, "2026-12-01", "2026-12-23")).toEqual([]);
-    expect(erroresRadicacion({ ...d, soporte: pdf }, "2026-12-01", "2026-12-23")).toEqual([]);
+    expect(erroresRadicacion({ ...d, soporte: null }, "2026-12-01", "2026-12-23")).toEqual(["Adjunta la constancia de la radicación."]);
     expect(erroresRadicacion({ ...d, fecha: "2026-11-30" }, "2026-12-01", "2026-12-23")).toHaveLength(1);
     expect(erroresRadicacion({ ...d, fecha: "2026-12-24" }, "2026-12-01", "2026-12-23")).toHaveLength(1);
     expect(erroresRadicacion({ ...d, radicadoOrganismo: " " }, "2026-12-01", "2026-12-23")).toHaveLength(1);

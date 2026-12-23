@@ -835,6 +835,25 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 UPDATE comparendos.correo_entrante e SET carta_id = d.carta_id
                 FROM comparendos.derecho_peticion d WHERE d.id = e.derecho_peticion_id AND d.carta_id IS NOT NULL;
                 """);
+
+            // El envío automático se apaga en todas las empresas y se vuelve a encender a propósito, una por una: hasta hoy enviaba solo las
+            // tipologías marcadas, y con las cartas enviaría todo lo que tenga algún argumento. La auditoría dice cuáles lo tenían encendido.
+            migrationBuilder.Sql("""
+                INSERT INTO comparendos.auditoria_configuracion (id, tenant_id, entidad, entidad_id, accion, cambios, usuario_id, usuario_nombre, registrado_en)
+                SELECT gen_random_uuid(), e.tenant_id, 'configuracion_empresa', e.tenant_id::text, 'DESACTIVAR',
+                    '[{"campo": "dp_automatico_activo", "anterior": true, "nuevo": false}]', '00000000-0000-0000-0000-000000000000', 'FLIT (cambio a cartas)', now()
+                FROM comparendos.configuracion_empresa e WHERE e.dp_automatico_activo;
+
+                UPDATE comparendos.configuracion_empresa SET dp_automatico_activo = false WHERE dp_automatico_activo;
+
+                -- Ya nadie procesa los envíos masivos de antes: lo que faltaba se cierra con su motivo, para que no quede en curso para siempre.
+                UPDATE comparendos.lote_dp_item SET estado = 'Omitido', motivo = 'El envío masivo ahora se hace con cartas. Arma una carta con este comparendo.'
+                WHERE estado = 'Pendiente';
+
+                UPDATE comparendos.lote_dp l SET estado = CASE WHEN l.fallidos > 0 THEN 'CompletadoConErrores' ELSE 'Completado' END, terminado_en = now(),
+                    omitidos = (SELECT count(*) FROM comparendos.lote_dp_item i WHERE i.lote_id = l.id AND i.estado = 'Omitido')
+                WHERE l.estado = 'EnCurso';
+                """);
         }
 
         /// <inheritdoc />

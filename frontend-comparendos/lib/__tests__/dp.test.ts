@@ -52,6 +52,10 @@ describe("día de Colombia", () => {
     expect(diaColombia("2026-10-09T03:00:00Z")).toBe("2026-10-08");
     expect(diaColombia(new Date("2026-10-09T15:00:00Z"))).toBe("2026-10-09");
   });
+
+  it("una fecha sin hora es ese mismo día", () => {
+    expect(diaColombia("2026-10-09")).toBe("2026-10-09");
+  });
 });
 
 describe("hojaLote", () => {

@@ -1,6 +1,7 @@
 // Épica #14915: la respuesta del organismo que llega por correo. Tipos de las rutas congeladas en
 // services/core-comparendos/.../Modulos/Buzon/ContratoBuzon.cs y textos para la gestora. El cliente nunca ve cómo se
 // lee el buzón ni con qué se lee el PDF: solo «Sugerencia automática».
+import { esSentidoRespuesta, type SentidoRespuesta } from "@/lib/dp";
 import type { Etiqueta } from "@/lib/etiquetas";
 
 export interface AdjuntoCorreo {
@@ -93,8 +94,6 @@ export function textoAsociacion(metodo: string | null, confianza: number | null)
   return `${pista} · coincidencia ${nivel}`;
 }
 
-const SENTIDOS_DEL_FORMULARIO = new Set(["Favorable", "Desfavorable"]);
-
 /**
  * ¿Se ofrece «Confirmar y registrar respuesta»? Hace falta un PDF y que sea la respuesta del organismo: una respuesta de
  * fondo (con o sin sentido sugerido: si la lectura no lo dedujo, la gestora lo elige) u «Otro» con un sentido sugerido.
@@ -103,7 +102,7 @@ const SENTIDOS_DEL_FORMULARIO = new Set(["Favorable", "Desfavorable"]);
 export function puedeConfirmarDesdeCorreo(c: CorreoOrganismo): boolean {
   if (c.adjuntos.length === 0) return false;
   if (c.clasificacion === "RespuestaFondo") return true;
-  return c.clasificacion === "Otro" && SENTIDOS_DEL_FORMULARIO.has(c.sentidoSugerido ?? "");
+  return c.clasificacion === "Otro" && esSentidoRespuesta(c.sentidoSugerido);
 }
 
 /** El correo más útil primero: respuesta de fondo, luego en estudio, luego el resto; dentro de cada uno, el más reciente. */
@@ -113,7 +112,7 @@ export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {
 }
 
 /** Cuerpo de `POST /comparendos/{id}/dp/respuesta-desde-correo` (`PedidoRespuestaDesdeCorreo`). */
-export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: "Favorable" | "Desfavorable") {
+export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: SentidoRespuesta) {
   return { correoId, archivoId, radicadoOt: radicadoOt.trim(), fecha, sentido };
 }
 
