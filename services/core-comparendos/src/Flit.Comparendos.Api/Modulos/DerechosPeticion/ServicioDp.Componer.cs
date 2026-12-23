@@ -6,21 +6,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
+/// <param name="MembreteId">El membrete publicado con que salió. Vacío = el de FLIT, o sin membrete en Renting.</param>
+public sealed record DocumentoDp(byte[] Pdf, Guid VersionId, Guid? MembreteId);
+
 /// <summary>El documento, su radicado y el correo de la vista previa.</summary>
 public sealed partial class ServicioDp
 {
     /// <summary>El PDF del DP: con el radicado (envío) o enmascarado <c>PREFIJO-XXXXXXXXXXXX-XXX</c> (vista previa).</summary>
-    public async Task<(byte[] Pdf, Guid VersionId)> DocumentoAsync(Comparendo c, PreparacionDp p, string radicado, bool vistaPrevia, CancellationToken ct)
+    public async Task<DocumentoDp> DocumentoAsync(Comparendo c, PreparacionDp p, string radicado, bool vistaPrevia, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(p);
         var firma = p.Representante?.FirmaArchivoId is { } f ? (await archivos.LeerAsync(f, ct).ConfigureAwait(false))?.Contenido : null;
         var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: p.Representante, FirmaPng: firma, Radicado: radicado, Tipologia: p.Tipologia), ct).ConfigureAwait(false);
         var armado = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.DpDocumento, p.Tipologia.Id, valores, ct).ConfigureAwait(false);
-        return (ServicioPlantillas.Pdf(armado, vistaPrevia ? "VISTA PREVIA" : null, $"Derecho de petición {(vistaPrevia ? "(vista previa)" : radicado)} — {c.Numero}",
-            ServicioPlantillas.MembreteDeDocumento(p.Config.ConjuntoPlantillas)), armado.VersionId);
+        // El membrete es de la empresa, no de su canal de correo.
+        var membrete = await marca.VigenteAsync(p.Config.TenantId, ct).ConfigureAwait(false);
+        return new DocumentoDp(ServicioPlantillas.Pdf(armado, vistaPrevia ? "VISTA PREVIA" : null, $"Derecho de petición {(vistaPrevia ? "(vista previa)" : radicado)} — {c.Numero}",
+            membrete.Documento), armado.VersionId, membrete.MembreteId);
     }
 
-    public static string RadicadoEnmascarado(TipologiaDp t, DateOnly hoy)
+    public static string RadicadoEnmascarado(TipologiaDp t)
     {
         ArgumentNullException.ThrowIfNull(t);
         return $"{t.PrefijoRadicado}-XXXXXXXXXXXX-XXX";
@@ -60,6 +65,14 @@ public sealed partial class ServicioDp
         throw new InvalidOperationException("No se pudo reservar un radicado único.");
     }
 
+    /// <summary>El correo al organismo, armado con la plantilla publicada y siempre con asunto.</summary>
+    internal async Task<Armado> CuerpoAlOtAsync(Comparendo c, PreparacionDp p, string radicado, CancellationToken ct)
+    {
+        var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: p.Representante, Radicado: radicado, Tipologia: p.Tipologia), ct).ConfigureAwait(false);
+        var cuerpo = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.CorreoDpOt, null, valores, ct).ConfigureAwait(false);
+        return cuerpo with { Asunto = cuerpo.Asunto ?? $"Derecho de petición {radicado}" };
+    }
+
     /// <summary>
     /// HU #14619: el correo CorreoDpOt tal como saldría para este comparendo (misma plantilla y marco), con el radicado enmascarado.
     /// No registra nada ni reserva radicado. <c>null</c> si no hay plantilla publicada del correo.
@@ -68,12 +81,11 @@ public sealed partial class ServicioDp
     {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(p);
-        var radicado = RadicadoEnmascarado(p.Tipologia, reloj.Hoy);
-        var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: p.Representante, Radicado: radicado, Tipologia: p.Tipologia), ct).ConfigureAwait(false);
+        var radicado = RadicadoEnmascarado(p.Tipologia);
         try
         {
-            var cuerpo = await plantillas.ArmarAsync(p.Config.ConjuntoPlantillas, TipoPlantilla.CorreoDpOt, null, valores, ct).ConfigureAwait(false);
-            return (cuerpo.Asunto ?? $"Derecho de petición {radicado}", cuerpo.Html);
+            var cuerpo = await CuerpoAlOtAsync(c, p, radicado, ct).ConfigureAwait(false);
+            return (cuerpo.Asunto!, cuerpo.Html);
         }
         catch (ReglaException ex) when (ex.Codigo == "SIN_PLANTILLA")
         {

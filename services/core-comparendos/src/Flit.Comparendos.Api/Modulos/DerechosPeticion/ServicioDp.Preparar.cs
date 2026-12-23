@@ -98,31 +98,37 @@ public sealed partial class ServicioDp
         Si(propietarioEsDeLaEmpresa && (rl is not null || !config.RequiereRepresentanteLegal) && string.IsNullOrWhiteSpace(config.CorreoRespuesta ?? rl?.Correo), "SIN_CORREO_RESPUESTA", "No hay un correo para recibir la respuesta del organismo: configura el correo de respuesta de la empresa o el del representante legal.");
 
         // Anexos del representante según la tipología; lo que falta solo advierte [Excel J7].
+        var (anexos, advertencias) = AnexosDe(rl, t.AdjuntosRequeridos, _ => true);
+        return new PreparacionDp(t, bloqueos, advertencias, ot, rl, anexos, config, estado);
+    }
+
+    /// <summary>Lo que acompaña la carta de un representante y lo que le falta.</summary>
+    /// <param name="existe">Falso = el archivo ya no está: se avisa como si no lo hubieran cargado.</param>
+    internal (IReadOnlyList<(string Nombre, Guid ArchivoId)> Anexos, IReadOnlyList<string> Advertencias) AnexosDe(RepresentanteLegal? rl, IEnumerable<string> requeridos, Func<Guid, bool> existe)
+    {
+        if (rl is null)
+            return ([], []);
         var advertencias = new List<string>();
         var anexos = new List<(string, Guid)>();
-        if (rl is not null)
+        foreach (var adjunto in requeridos)
         {
-            foreach (var adjunto in t.AdjuntosRequeridos)
+            var (archivo, nombre) = adjunto switch
             {
-                var (archivo, nombre) = adjunto switch
-                {
-                    "Cedula" => (rl.CedulaArchivoId, "cedula-representante"),
-                    "CertificadoRepresentacion" => (rl.CertificadoArchivoId, "certificado-representacion"),
-                    _ => (rl.EscrituraArchivoId, "escritura-poder"),
-                };
-                if (archivo is { } id)
-                    anexos.Add((nombre, id));
-                else
-                    advertencias.Add($"Falta {NombreAnexo(nombre)}: se envía sin ese anexo.");
-            }
-
-            if (rl.FechaExpedicionCertificado is { } f && f.AddDays(30) < reloj.Hoy)
-                advertencias.Add("El certificado de representación tiene más de 30 días (no bloquea el envío).");
-            if (rl.FirmaArchivoId is null)
-                advertencias.Add("El representante no tiene imagen de firma cargada: el documento sale sin firma gráfica.");
+                "Cedula" => (rl.CedulaArchivoId, "cedula-representante"),
+                "CertificadoRepresentacion" => (rl.CertificadoArchivoId, "certificado-representacion"),
+                _ => (rl.EscrituraArchivoId, "escritura-poder"),
+            };
+            if (archivo is { } id && existe(id))
+                anexos.Add((nombre, id));
+            else
+                advertencias.Add($"Falta {NombreAnexo(nombre)}: se envía sin ese anexo.");
         }
 
-        return new PreparacionDp(t, bloqueos, advertencias, ot, rl, anexos, config, estado);
+        if (rl.FechaExpedicionCertificado is { } f && f.AddDays(30) < reloj.Hoy)
+            advertencias.Add("El certificado de representación tiene más de 30 días (no bloquea el envío).");
+        if (rl.FirmaArchivoId is null)
+            advertencias.Add("El representante no tiene imagen de firma cargada: el documento sale sin firma gráfica.");
+        return (anexos, advertencias);
     }
 
     /// <summary>El anexo del representante como lo lee el usuario (hallazgo B10-3).</summary>
