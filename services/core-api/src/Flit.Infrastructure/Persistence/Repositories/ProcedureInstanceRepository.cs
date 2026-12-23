@@ -2406,6 +2406,22 @@ internal sealed partial class ProcedureInstanceRepository(
         }
     }
 
+    public async Task GuardarOrganismoDeBorradorAsync(
+        ProcedureInstance instance, Guid? transitOfficeId, CancellationToken ct = default)
+    {
+        await db.Entry(instance).ReloadAsync(ct);
+        if (!string.Equals(instance.Status, TramiteEstado.Borrador, StringComparison.Ordinal)
+            || instance.TransitOfficeId == transitOfficeId)
+        {
+            return;
+        }
+
+        instance.TransitOfficeId = transitOfficeId;
+        await db.SaveChangesAsync(ct);
+        // El trigger subió row_version: sin avanzarlo, el siguiente guardado del mismo contexto falla.
+        ConsolidadoVigenciaTracker.AvanzarRowVersion(db, [instance.Id]);
+    }
+
     public async Task<Guid?> SaveChangesIfVehicleFreeAsync(
         Guid tenantId, VehiculoLlave llave, Guid instanceId, CancellationToken ct = default)
     {

@@ -480,6 +480,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                 .Where(p => p.DeletedAt == null
                                     && p.TransitOfficeId == transitOfficeId
                                     && clientTenantIds.Contains(p.TenantId))
+                                .SinBorradores()
                                 .Select(p => p.ProcedureTypeId)
                                 .Distinct()
                                 .ToListAsync(cancellationToken)
