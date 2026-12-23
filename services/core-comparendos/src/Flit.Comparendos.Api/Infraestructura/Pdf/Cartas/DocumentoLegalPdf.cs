@@ -210,7 +210,7 @@ public static class DocumentoLegalPdf
     {
         Titular(col, a.Antetitulo, a.Titulo, 14f);
         foreach (var (nota, i) in a.Notas.Select((n, i) => (n, i)))
-            col.Item().PaddingTop(i == 0 ? 12 : 3).Text(nota).FontSize(Nota).FontColor(Tenue);
+            col.Item().PaddingTop(i == 0 ? 12 : 3).Text(ValorEntero(nota)).FontSize(Nota).FontColor(Tenue);
         col.Item().PaddingTop(10).Table(t =>
         {
             Columnas(t, a);
@@ -264,8 +264,11 @@ public static class DocumentoLegalPdf
     private static void Justificado(TextDescriptor t, string texto)
     {
         t.Justify();
-        t.Span(texto);
+        t.Span(ValorEntero(texto));
     }
+
+    /// <summary>El signo de pesos no se separa de su número al cambiar de línea.</summary>
+    private static string ValorEntero(string texto) => texto.Replace("$ ", "$\u00A0", StringComparison.Ordinal);
 
     private static Image? Imagen(byte[]? bytes)
     {

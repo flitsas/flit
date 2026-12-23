@@ -13,6 +13,8 @@ using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Domain.Plantillas;
 using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
+using QuestPDF.Fluent;
+using QuestPDF.Infrastructure;
 using Xunit;
 
 namespace Flit.Comparendos.Tests.Dp;
@@ -299,6 +301,18 @@ public sealed class CartasDpTextoTests
         }
     }
 
+    [Fact(DisplayName = "El signo de pesos no se separa de su valor, caiga donde caiga el cambio de línea")]
+    public void Pdf_ElValorNoSeParte()
+    {
+        // El nombre crece hasta empujar el valor al borde de la nota del anexo y más allá.
+        foreach (var n in Enumerable.Range(1, 35))
+        {
+            var s = Solicitud(Todos) with { Destinatario = new DestinatarioCarta($"Tránsito {new string('m', n)}", null, null, null) };
+            var hojas = Hojas(DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, s, null), null));
+            hojas.SelectMany(h => h.Split('\n')).Should().NotContain(l => l.TrimEnd().EndsWith('$'), $"con {n} letras");
+        }
+    }
+
     [Fact(DisplayName = "Un membrete que deja poco espacio, un nombre largo o un cierre largo no impiden generar la carta")]
     public void Pdf_PocoEspacio()
     {
@@ -329,11 +343,29 @@ public sealed class CartasDpTextoTests
     {
         var dir = Environment.GetEnvironmentVariable("COMPARENDOS_PDF_OUT");
         Assert.SkipWhen(string.IsNullOrEmpty(dir), "Solo se ejecuta con COMPARENDOS_PDF_OUT");
-        foreach (var (nombre, membrete) in new[] { ("flit", MembretePdf.Flit), ("sin-membrete", null) })
+        var fondo = MembretePdf.DeFondo(Dibujo(850, 1100, 110, 70)) with { FondoEnCarta = true, MargenSuperiorCm = 3.5f, MargenInferiorCm = 2.8f };
+        var bandas = new MembretePdf(null, null, null) { BandaSuperior = Dibujo(1700, 200, 200, 0), BandaInferior = Dibujo(1700, 200, 0, 60) };
+        var logo = new MembretePdf(null, null, null) { BandaSuperior = Dibujo(400, 160, 160, 0), TextoPie = "Carrera 1 # 2-3, Bogotá · (601) 000 0000 · empresa.test" };
+        foreach (var (nombre, membrete) in new[] { ("flit", MembretePdf.Flit), ("sin-membrete", null), ("fondo", fondo), ("bandas", bandas), ("logo", logo) })
         {
             File.WriteAllBytes(Path.Combine(dir!, $"insistencia-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Insistencia(Texto, Insistencia(Todos, 2, 3) with { Original = Solicitud(Todos) with { Radicado = "DP-261223101530-123" }, Radicado = "IDP-270120101530-456" }), membrete));
             File.WriteAllBytes(Path.Combine(dir!, $"carta-{nombre}.pdf"), DocumentoLegalPdf.Generar(RedactorDp.Carta(Texto, Solicitud([.. Todos, .. Enumerable.Range(5, 40).Select(i => Renglon(i, "EFGH", "C29", "2026-10-09"))]) with { Radicado = "DP-261223101530-123", VistaPrevia = membrete is null }, new DateOnly(2026, 12, 20)), membrete));
         }
+    }
+
+    /// <summary>Un membrete de empresa inventado: una franja arriba con el nombre y otra abajo, sobre blanco.</summary>
+    private static byte[] Dibujo(int ancho, int alto, int arriba, int abajo)
+    {
+        HtmlAPdf.Inicializar();
+        return Document.Create(d => d.Page(p =>
+        {
+            p.Size(ancho, alto);
+            p.PageColor("#FFFFFF");
+            if (arriba > 0)
+                p.Header().Height(arriba).Background("#1A5FB4").PaddingHorizontal(20).AlignMiddle().Text("EMPRESA DE PRUEBA").FontSize(arriba / 5f).Bold().FontColor("#FFFFFF");
+            if (abajo > 0)
+                p.Footer().Height(abajo).Background("#E66100");
+        })).GenerateImages(new ImageGenerationSettings { RasterDpi = 72, ImageFormat = ImageFormat.Png }).Single();
     }
 
     /// <summary>El texto de cada hoja, en el orden en que se dibuja (así la marca de agua, que va girada, sale seguida).</summary>
