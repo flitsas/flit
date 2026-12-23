@@ -2407,6 +2407,20 @@ export const tramitesClient = {
     );
   },
 
+  /** Bug #15224 — cuántas personas tienen una validación por atender (lo que enciende la campana). */
+  contarValidacionesPorAtender: async (tenantId?: string): Promise<number> => {
+    const params = new URLSearchParams({
+      status: 'rechazado,error_envio,pendiente_revision_manual',
+      page: '1',
+      pageSize: '1',
+    });
+    const res = await request<TenantBiometricPersonsResponse>(
+      `/api/v1/tramites/biometric-validations/by-person?${params.toString()}`,
+      { headers: tenantHeader(tenantId) },
+    );
+    return res?.total ?? 0;
+  },
+
   // HU #11272/#11273 — historial multi-validación de una persona (tope 50).
   listPersonBiometricValidations: async (
     documentType: string,

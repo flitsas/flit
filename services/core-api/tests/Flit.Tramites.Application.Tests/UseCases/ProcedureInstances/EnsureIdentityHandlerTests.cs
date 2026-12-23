@@ -184,8 +184,10 @@ public sealed class EnsureIdentityHandlerTests
 
         error.Should().BeNull();
         result!.Outcome.Should().Be(EnsureIdentityOutcomes.RequiereValidacion);
-        previa.Status.Should().Be(BiometricEstados.Expirado); // la identidad anterior quedó invalidada
-        await _repo.Received().SaveChangesAsync(ct);
+        // Bug #15224 (A-02) — sigue sin contar aquí (se exige validar de nuevo y el gate la filtra por documento), pero la
+        // fila aprobada no se muta: es la evidencia con la que los demás trámites conservan su firma.
+        previa.Status.Should().Be(BiometricEstados.Aprobado);
+        BiometricRules.DocumentoCoincide(previa, TipoDoc, Documento).Should().BeFalse();
     }
 
     [Fact]

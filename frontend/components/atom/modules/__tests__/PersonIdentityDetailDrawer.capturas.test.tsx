@@ -97,7 +97,7 @@ describe("Cajón de Identidad: capturas del certificado (HU #14952)", () => {
         onClose={() => {}}
       />,
     );
-    expect(await screen.findByText("Sesión más reciente")).toBeInTheDocument();
+    expect((await screen.findAllByText('Tracking de la validación')).length).toBeGreaterThan(0);
     expect(screen.queryByText("capturas-de-v-error")).not.toBeInTheDocument();
   });
 });

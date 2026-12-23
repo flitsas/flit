@@ -85,6 +85,8 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
                 {
                     col.Spacing(12);
                     col.Item().Element(c => PintarFicha(c, ficha));
+                    if (content.Aviso is { } aviso)
+                        col.Item().Element(c => PintarAviso(c, aviso));
                     if (tarjetas.Count == 0)
                     {
                         col.Item().Element(PintarTarjetaVacia);
@@ -120,6 +122,20 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
                 });
                 foreach (var (etiqueta, valor, columnas) in ficha)
                     t.Cell().ColumnSpan(columnas).PaddingRight(12).PaddingBottom(6).Element(x => CampoApilado(x, etiqueta, valor));
+            });
+        });
+
+    private static void PintarAviso(IContainer c, TrackingPdfAviso aviso) =>
+        c.Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Recuadro(s.Width, s.Height, FondoDocumento, TrackingPdfSvg.Riel, TrackingPdfSvg.RadioTarjeta));
+            l.PrimaryLayer().Padding(10).Column(col =>
+            {
+                col.Spacing(3);
+                col.Item().Text(aviso.Titulo).FontSize(Texto).Bold().FontColor(Color.FromHex(TrackingPdfSvg.Azul));
+                col.Item().Text(aviso.Explicacion).FontSize(Texto).FontColor(Color.FromHex(Tinta));
+                if (!string.IsNullOrEmpty(aviso.Responsable))
+                    col.Item().Element(x => CampoEnLinea(x, "Responsable", aviso.Responsable));
             });
         });
 

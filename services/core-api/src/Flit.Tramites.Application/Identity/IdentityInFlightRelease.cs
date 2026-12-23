@@ -49,6 +49,9 @@ public static class IdentityInFlightRelease
             }
         }
 
+        // Bug #15224 — un enlace manual abierto también bloquea: no conviven dos enlaces para la misma persona.
+        viva ??= await repo.FindFlujoManualAbiertoAsync(tenantId, tipoDoc, documento, null, null, ct).ConfigureAwait(false);
+
         if (cerradas.Count == 0)
             return viva;
 

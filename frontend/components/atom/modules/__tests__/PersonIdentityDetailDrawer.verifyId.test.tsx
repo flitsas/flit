@@ -70,27 +70,23 @@ describe('Detalle de Identidad: ID de Verify', () => {
   it('muestra el id de Verify en fuente monoespaciada y el botón de copiar', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ kyverumVerificationId: VERIFY_ID })));
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-    expect(await screen.findByText('ID de Verify')).toBeInTheDocument();
+    expect(await screen.findByText('Número para buscarla en Verify')).toBeInTheDocument();
     const valor = screen.getByText(VERIFY_ID);
     expect(valor.className).toContain('font-mono');
     expect(valor.className).toContain('select-all');
-    expect(screen.getByRole('button', { name: 'Copiar ID de Verify' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copiar Número para buscarla en Verify' })).toBeInTheDocument();
   });
 
-  it('sin id (null) muestra «—» y no ofrece el botón de copiar', async () => {
-    mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ kyverumVerificationId: null })));
+  it.each([
+    ['null', { kyverumVerificationId: null }],
+    ['ausente (respuesta anterior)', {}],
+  ])('sin id (%s) no muestra el dato ni un «—»', async (_caso, extra) => {
+    mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion(extra)));
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-    const etiqueta = await screen.findByText('ID de Verify');
-    expect(etiqueta.parentElement?.textContent).toContain('—');
-    expect(screen.queryByRole('button', { name: 'Copiar ID de Verify' })).not.toBeInTheDocument();
-  });
-
-  it('sin el campo (respuesta anterior) también muestra «—» sin botón', async () => {
-    mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
-    render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-    const etiqueta = await screen.findByText('ID de Verify');
-    expect(etiqueta.parentElement?.textContent).toContain('—');
-    expect(screen.queryByRole('button', { name: 'Copiar ID de Verify' })).not.toBeInTheDocument();
+    await screen.findByText('Tracking de la validación');
+    expect(screen.queryByText('Número para buscarla en Verify')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
+    expect(document.body.querySelector('dl')?.textContent).not.toContain('—');
   });
 
   it('copiar llama clipboard.writeText con el id y anuncia «Copiado» en una región aria-live', async () => {
@@ -99,7 +95,7 @@ describe('Detalle de Identidad: ID de Verify', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ kyverumVerificationId: VERIFY_ID })));
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-    await user.click(await screen.findByRole('button', { name: 'Copiar ID de Verify' }));
+    await user.click(await screen.findByRole('button', { name: 'Copiar Número para buscarla en Verify' }));
     expect(writeText).toHaveBeenCalledWith(VERIFY_ID);
     await waitFor(() => {
       const region = screen.getByText('Copiado');
@@ -118,7 +114,7 @@ describe('Detalle de Identidad: ID de Verify', () => {
       />,
     );
     expect(await screen.findByText(VERIFY_ID)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copiar ID de Verify' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copiar Número para buscarla en Verify' })).toBeInTheDocument();
   });
 
   describe('Referencia en Verify (el id del trámite que FLIT envía al crear la validación)', () => {
@@ -129,22 +125,21 @@ describe('Detalle de Identidad: ID de Verify', () => {
         respuesta(validacion({ kyverumVerificationId: VERIFY_ID, procedureInstanceId: TRAMITE_ID })),
       );
       render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-      expect(await screen.findByText('ID de Verify')).toBeInTheDocument();
+      expect(await screen.findByText('Número para buscarla en Verify')).toBeInTheDocument();
       expect(screen.getByText('Referencia en Verify')).toBeInTheDocument();
       expect(screen.getByText(VERIFY_ID)).toBeInTheDocument();
       expect(screen.getByText(TRAMITE_ID)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Copiar ID de Verify' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copiar Número para buscarla en Verify' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Copiar Referencia en Verify' })).toBeInTheDocument();
     });
 
-    it('prevalidación sin trámite: la referencia es «—» (Kyverum la recibe vacía) y sin botón', async () => {
+    it('prevalidación sin trámite: no hay referencia y el trámite se lee «Sin trámite (prevalidación)»', async () => {
       mocks.listPersonBiometricValidations.mockResolvedValue(
         respuesta(validacion({ kyverumVerificationId: VERIFY_ID, procedureInstanceId: null })),
       );
       render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-      const etiqueta = await screen.findByText('Referencia en Verify');
-      expect(etiqueta.parentElement?.textContent).toContain('—');
-      expect(screen.queryByRole('button', { name: 'Copiar Referencia en Verify' })).not.toBeInTheDocument();
+      expect(await screen.findByText('Sin trámite (prevalidación)')).toBeInTheDocument();
+      expect(screen.queryByText('Referencia en Verify')).not.toBeInTheDocument();
     });
 
     it('si la validación nunca llegó a Verify, no se muestra una referencia que Kyverum nunca recibió', async () => {
@@ -152,7 +147,8 @@ describe('Detalle de Identidad: ID de Verify', () => {
         respuesta(validacion({ kyverumVerificationId: null, procedureInstanceId: TRAMITE_ID })),
       );
       render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
-      await screen.findByText('Referencia en Verify');
+      await screen.findByText('Tracking de la validación');
+      expect(screen.queryByText('Referencia en Verify')).not.toBeInTheDocument();
       expect(screen.queryByText(TRAMITE_ID)).not.toBeInTheDocument();
     });
   });

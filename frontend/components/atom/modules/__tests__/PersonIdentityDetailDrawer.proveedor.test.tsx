@@ -79,7 +79,7 @@ describe('Detalle de Identidad: etiqueta de intentos según proveedor', () => {
 
   it('manual no muestra la fila de intentos y ninguna etiqueta visible contiene «Kyverum»', async () => {
     renderCon(validacion({ provider: 'manual', approvalOrigin: null }));
-    await screen.findByText('Fecha de registro');
+    await screen.findByText('Enviado');
     expect(screen.queryByText('Intentos con este enlace')).not.toBeInTheDocument();
     expect(screen.queryByText('0 de 5')).not.toBeInTheDocument();
     expect(screen.queryByText(/Kyverum/i)).not.toBeInTheDocument();

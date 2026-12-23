@@ -73,6 +73,29 @@ internal sealed class KyverumVerifyPorConsultas(
         }
     }
 
+    public async Task<KyverumReissueResult> AnularEnlaceAsync(string verificationId, CancellationToken ct = default)
+    {
+        var tenantId = await ConsultasRemotoMetadata.EmpresaDeLaVerificacionAsync(db, verificationId, ct).ConfigureAwait(false)
+            ?? throw new KyverumVerifyException("No hay validación con ese id de verificación.", transient: false);
+        try
+        {
+            var r = await client.AnularEnlaceAsync(
+                new AnularEnlaceRequest { VerificationId = verificationId }, ConsultasRemotoMetadata.Empresa(tenantId), cancellationToken: ct).ConfigureAwait(false);
+            return r.Resultado switch
+            {
+                KyverumReissueOutcome.Reemitido => KyverumReissueResult.Reemitido(string.Empty, false),
+                KyverumReissueOutcome.Aprobada => KyverumReissueResult.Aprobada(),
+                KyverumReissueOutcome.NoExiste => KyverumReissueResult.NoExiste(),
+                _ => throw new KyverumVerifyException($"Consultas devolvió un resultado de anulación desconocido: {r.Resultado}.", transient: false),
+            };
+        }
+        catch (RpcException ex)
+        {
+            // Incluye Unimplemented (Consultas desactualizado): sin confirmación no se anula ni se activa.
+            throw new KyverumVerifyException($"Consultas respondió {ex.StatusCode} al anular el enlace.", ConsultasRemotoMetadata.Transitorio(ex));
+        }
+    }
+
     public async Task<KyverumReissueResult> ReissueAsync(string verificationId, CancellationToken ct = default)
     {
         var tenantId = await ConsultasRemotoMetadata.EmpresaDeLaVerificacionAsync(db, verificationId, ct).ConfigureAwait(false)
@@ -132,11 +155,19 @@ internal static class ConsultasRemotoMetadata
     public static bool Transitorio(RpcException ex) => ex.StatusCode is not (StatusCode.FailedPrecondition or StatusCode.InvalidArgument);
 
     /// <summary>Empresa de la validación con ese id de verificación de Kyverum (cualquiera: trámite, prevalidación, mandatario).</summary>
-    public static Task<Guid?> EmpresaDeLaVerificacionAsync(FlitDbContext db, string verificationId, CancellationToken ct) =>
-        db.Set<ProcedureInstanceBiometricValidation>()
+    public static async Task<Guid?> EmpresaDeLaVerificacionAsync(FlitDbContext db, string verificationId, CancellationToken ct) =>
+        await db.Set<ProcedureInstanceBiometricValidation>()
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(v => v.KyverumVerificationId == verificationId)
+            // Bug #15224 (K-00) — activar el flujo manual mueve el id a «previous» y la recuperación consulta con él.
+            .Where(v => v.KyverumVerificationId == verificationId || v.KyverumVerificationIdPrevious == verificationId)
             .Select(v => (Guid?)v.TenantId)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false)
+        // Filas activadas antes de la columna «previous»: el id solo quedó en la auditoría de la activación.
+        ?? await db.IdentityValidationAudits
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(a => a.KyverumVerificationId == verificationId && a.TenantId != null)
+            .Select(a => a.TenantId)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 }
