@@ -87,6 +87,90 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
     }
 
     [Fact]
+    public async Task UnaRadicacionMalRegistrada_SeAnula_YSeRegistraLaBuena()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await PorRadicarAsync("EQUIVOCADA", 2);
+        var pdf = (await LeerAsync(id)).Carta.DocumentoArchivoId;
+        (await RadicarAsync(cliente, id, radicado: "DE-OTRA")).EnsureSuccessStatusCode();
+        // Uno dejó de aparecer mientras se creía radicada: no fue por esta carta.
+        await Api.EnDbAsync(async db =>
+        {
+            var dp = await db.DerechosPeticion.SingleAsync(d => d.ComparendoId == ids[0], Ct);
+            (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRegistradaEn) = (SentidoRespuestaOt.FavorablePorConfirmar, OrigenRespuestaOt.AutomaticaDesaparicion, Api.Reloj.Ahora);
+            return await db.SaveChangesAsync(Ct);
+        });
+        (await FichaAsync(cliente, id)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().BeTrue();
+
+        var r = await AnularAsync(cliente, id, " Era de otra carta ");
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        (await JsonAsync(r)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().BeFalse();
+        var (carta, dps, comparendos) = await LeerAsync(id);
+        carta.Should().BeEquivalentTo(new
+        {
+            Estado = EstadoCartaDp.PorRadicar, RadicadoOrganismo = (string?)null, SoporteRadicacionArchivoId = (Guid?)null, RadicadaPor = (Guid?)null, EnviadaEn = (DateTimeOffset?)null, FechaRadicacion = (DateOnly?)null,
+            FechaLimiteRespuestaOt = (DateOnly?)null, DocumentoArchivoId = pdf,
+        });
+        dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.PorRadicar && d.RadicadoOrganismo == null && d.FechaRadicacion == null && d.FechaLimiteRespuestaOt == null && d.RespuestaSentido == null);
+        comparendos.Should().OnlyContain(c => !c.TieneDp && c.EstadoGestion == EstadoGestion.SinGestion);
+        (await EventosAsync(ids, TipoEventoTimeline.DpPorRadicar)).Should().Contain(d => d.Contains("Se anuló la radicación DE-OTRA") && d.Contains("Era de otra carta"));
+        (await Api.EnDbAsync(db => db.AuditoriasConfiguracion.AnyAsync(a => a.TenantId == empresa && a.EntidadId == id.ToString() && a.Accion == "ANULAR_RADICACION", Ct))).Should().BeTrue();
+
+        (await RadicarAsync(cliente, id, radicado: "LA-BUENA")).EnsureSuccessStatusCode();
+        (await LeerAsync(id)).Carta.Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, RadicadoOrganismo = "LA-BUENA", FechaLimiteRespuestaOt = new DateOnly(2026, 11, 3) });
+    }
+
+    [Theory]
+    [InlineData("sin motivo", "MOTIVO_REQUERIDO")]
+    [InlineData("por radicar", "RADICACION_NO_ANULABLE")]
+    [InlineData("por correo", "RADICACION_NO_ANULABLE")]
+    [InlineData("con respuesta", "CARTA_CON_RESPUESTA")]
+    [InlineData("con correo del organismo", "CARTA_CON_RESPUESTA")]
+    [InlineData("con insistencia", "CARTA_CON_INSISTENCIA")]
+    [InlineData("de otra empresa", "NO_ENCONTRADO")]
+    public async Task NoSeAnulaLaRadicacion_SiYaSirvioDeBaseParaAlgo(string caso, string codigo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        Guid id;
+        HttpClient cliente;
+        Guid[] ids;
+        if (caso == "por correo")
+        {
+            (_, cliente, ids) = await ListaAsync("ANULA-CORREO", 1);
+            (id, _) = await CrearAsync(cliente, ids);
+            await ProcesarAsync();
+        }
+        else
+        {
+            (id, cliente, ids, _) = await PorRadicarAsync($"ANULA-{codigo[..6]}{caso.Length}", 1);
+            if (caso != "por radicar")
+                (await RadicarAsync(cliente, id)).EnsureSuccessStatusCode();
+        }
+
+        var antes = await LeerAsync(id);
+        await Api.EnDbAsync(async db =>
+        {
+            if (caso == "con respuesta")
+                await db.DerechosPeticion.Where(d => d.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.SinFondo).SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.Operador), Ct);
+            if (caso == "con insistencia")
+                db.CartaDpInsistencias.Add(new CartaDpInsistencia { Id = Guid.CreateVersion7(), TenantId = antes.Carta.TenantId, CartaId = id, Numero = 1, Radicado = $"IDP-{Guid.NewGuid():N}"[..30], Estado = EstadoCartaDp.EnvioFallido, Total = 1, CreadoEn = Api.Reloj.Ahora });
+            return await db.SaveChangesAsync(Ct);
+        });
+        if (caso == "con correo del organismo")
+            await RecibidoAsync(id, ids[0], porLaCarta: true, ClasificacionCorreo.Otro, "Respuesta");
+        if (caso == "de otra empresa")
+            cliente = Api.Cliente(new UsuarioDePrueba(await ComparendosDePrueba.EmpresaAsync(Api, dp: true), Operador));
+        else
+            (await FichaAsync(cliente, id)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(caso is "sin motivo" or "con correo del organismo", "la ficha solo ofrece lo que va a funcionar");
+
+        var r = await AnularAsync(cliente, id, caso == "sin motivo" ? "  " : "Me equivoqué");
+
+        (await CodigoAsync(r)).Should().Be(codigo);
+        (await LeerAsync(id)).Carta.Should().BeEquivalentTo(antes.Carta);
+    }
+
+    [Fact]
     public async Task UnaCartaFallidaPorCorreo_NoSeRadicaAMano()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
@@ -409,6 +493,10 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         });
         return id;
     }
+
+    private static Task<HttpResponseMessage> AnularAsync(HttpClient cliente, Guid carta, string motivo) => cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{carta}/radicacion/anular", new { motivo }, Ct);
+
+    private static async Task<JsonElement> FichaAsync(HttpClient cliente, Guid carta) => await cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/cartas-dp/{carta}", Ct);
 
     private static Task<HttpResponseMessage> DescartarAsync(HttpClient cliente, Guid carta, string? motivo = "Ya no va") =>
         cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{carta}/descartar", new { motivo }, Ct);

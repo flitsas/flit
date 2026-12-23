@@ -188,7 +188,7 @@ internal sealed class EditorTextosDp(ComparendosDb db, Capacidades capacidades, 
         if (faltan.Count == 0)
             return;
         var resto = faltan.Count > ProblemasQueSeDicen ? $"; y {faltan.Count - ProblemasQueSeDicen} más" : string.Empty;
-        throw new ReglaException("TEXTO_POR_CORREGIR", $"Antes de aprobar, corrige esto: {string.Join("; ", faltan.Take(ProblemasQueSeDicen))}{resto}.");
+        throw new ReglaException("TEXTO_POR_CORREGIR", $"Antes de aprobar, corrige esto: {string.Join("; ", faltan.Take(ProblemasQueSeDicen))}{resto}.") { Problemas = faltan };
     }
 
     private static string? Nota(string? nota) => nota?.Trim() is not { Length: > 0 } limpia ? null
@@ -262,7 +262,7 @@ internal sealed class EditorTextosDp(ComparendosDb db, Capacidades capacidades, 
             Resumen(v)!,
             [.. c.Argumentos.OrderBy(a => a.Letra).Select(a => new ArgumentoTextoDto(a.Letra, a.Activo, a.Corto, a.Titulo, a.Norma, CatalogoTextoDp.Condicion(a.Letra), a.Fundamento, a.Peticion, a.Pruebas,
                 flit?.Argumentos.FirstOrDefault(x => x.Letra == a.Letra) is { } x && Iguales(a, x)))],
-            [.. CatalogoTextoDp.Bloques.Select(b => new BloqueTextoDto(b.Clave, b.Grupo, b.Nombre, b.Ayuda, c.Bloques.GetValueOrDefault(b.Clave) ?? string.Empty, flit?.Bloques.GetValueOrDefault(b.Clave), b.Variables))],
+            [.. CatalogoTextoDp.Bloques.Select(b => new BloqueTextoDto(b.Clave, b.Grupo, b.Nombre, b.Ayuda, c.Bloques.GetValueOrDefault(b.Clave) ?? string.Empty, flit?.Bloques.GetValueOrDefault(b.Clave), b.Variables, b.Opcional, b.PorRenglon))],
             CatalogoTextoDp.VariablesArgumento);
     }
 

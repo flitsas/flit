@@ -328,6 +328,104 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "si no, alguien la volvería a mandar");
     }
 
+    [Theory]
+    [InlineData("enviada otra vez")]
+    [InlineData("en preparación")]
+    [InlineData("ahora por portal")]
+    public async Task UnCorreoDeUnIntentoAnterior_YaNoSaleDesdeElCentroDeMensajes(string como)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, _) = await FallidaAsync($"ANTIGUO{como[..1]}", 1);
+        var (antes, _, _) = await LeerAsync(id);
+        var viejo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).Select(m => m.Id).SingleAsync(Ct));
+        await CanalAsync(como == "ahora por portal" ? CanalRadicacionDp.Portal : CanalRadicacionDp.Correo, ("nuevo@movilidad.test", "Peticiones"));
+        (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        if (como != "en preparación")
+            await ProcesarAsync();
+        var enviados = Api.Enviados.Count(c => c.Asunto.Contains(antes.Radicado));
+
+        var r = await Api.Cliente(new UsuarioDePrueba(antes.TenantId, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{viejo}/reintentar", null, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict, "el organismo la recibiría dos veces");
+        (await CodigoAsync(r)).Should().Be("CORREO_REEMPLAZADO");
+        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == viejo, Ct))).Estado.Should().Be(EstadoComunicacion.Fallido);
+        Api.Enviados.Count(c => c.Asunto.Contains(antes.Radicado)).Should().Be(enviados);
+    }
+
+    [Fact]
+    public async Task SiFaltaUnBuzonDelMismoIntento_SiSePuedeReintentarSuelto()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync("SEGUNDO", 1);
+        await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"), ("otro@movilidad.test", "Peticiones"));
+        Api.Fallan["otro@movilidad.test"] = "ERROR";
+        var (id, radicado) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        Api.Fallan.Clear();
+        var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id && m.Estado == EstadoComunicacion.Fallido).Select(m => m.Id).SingleAsync(Ct));
+
+        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+
+        Api.Enviados.Count(c => c.Asunto.Contains(radicado) && c.DestinatarioEmail == "otro@movilidad.test").Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(EstadoCartaDp.Descartada, CanalRadicacionDp.Correo, "INSISTENCIA_DESCARTADA")]
+    [InlineData(EstadoCartaDp.Enviada, CanalRadicacionDp.Correo, "CORREO_REEMPLAZADO")]
+    [InlineData(EstadoCartaDp.EnPreparacion, CanalRadicacionDp.Correo, "CORREO_REEMPLAZADO")]
+    [InlineData(EstadoCartaDp.PorRadicar, CanalRadicacionDp.Portal, "CORREO_REEMPLAZADO")]
+    [InlineData(EstadoCartaDp.EnvioFallido, CanalRadicacionDp.Correo, null)]
+    public async Task UnCorreoDeUnaInsistencia_SoloVuelveALaColaSiEllaSigueFallida(EstadoCartaDp estado, CanalRadicacionDp canal, string? codigo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, _, _) = await FallidaAsync($"INS{estado}", 1);
+        var (carta, _, _) = await LeerAsync(id);
+        var correo = await Api.EnDbAsync(async db =>
+        {
+            var i = new CartaDpInsistencia { Id = Guid.CreateVersion7(), TenantId = carta.TenantId, CartaId = id, Numero = 1, Radicado = $"IDP-{Guid.NewGuid():N}"[..30], Canal = canal, Estado = estado, Total = 1, CreadoEn = Api.Reloj.Ahora };
+            db.CartaDpInsistencias.Add(i);
+            await db.SaveChangesAsync(Ct);
+            var m = await db.Comunicaciones.SingleAsync(x => x.CartaId == id, Ct);
+            (m.CartaId, m.CartaInsistenciaId) = (null, i.Id);
+            await db.SaveChangesAsync(Ct);
+            return m.Id;
+        });
+
+        var r = await Api.Cliente(new UsuarioDePrueba(carta.TenantId, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+
+        if (codigo is null)
+            r.EnsureSuccessStatusCode();
+        else
+            (await CodigoAsync(r)).Should().Be(codigo);
+    }
+
+    [Fact]
+    public async Task SiElPdfYaNoEstaEnElAlmacen_ElCorreoNoSaleVacio_YSeAgotaComoCualquierFallo()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (_, cliente, ids) = await ListaAsync("SINPDF", 1);
+        var (id, radicado) = await CrearAsync(cliente, ids);
+        Guid correo;
+        await using (var scope = Api.App.Services.CreateAsyncScope())
+            correo = (await scope.ServiceProvider.GetRequiredService<EnvioCartas>().ArmarAsync(id, Ct)).Single();
+        var documento = (await LeerAsync(id)).Carta.DocumentoArchivoId;
+        await Api.EnDbAsync(db => db.Archivos.Where(a => a.Id == documento).ExecuteUpdateAsync(u => u.SetProperty(a => a.Referencia, Guid.NewGuid().ToString()), Ct));
+        var despachador = Api.App.Services.GetRequiredService<DespachadorCorreos>();
+
+        (await despachador.DespacharAsync(correo, Ct)).Should().Be(EstadoComunicacion.Pendiente, "puede ser pasajero");
+        var m = await Api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().SingleAsync(x => x.Id == correo, Ct));
+        m.Should().BeEquivalentTo(new { CantidadReintentos = 1, MotivoFallo = "No se pudieron leer los archivos del correo." });
+        for (var i = 0; i < 3; i++)
+        {
+            await Api.EnDbAsync(db => db.Comunicaciones.Where(x => x.Id == correo).ExecuteUpdateAsync(u => u.SetProperty(x => x.ProximoIntentoEn, (DateTimeOffset?)null), Ct));
+            await despachador.DespacharAsync(correo, Ct);
+        }
+
+        Api.Enviados.Should().NotContain(c => c.Asunto.Contains(radicado));
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido, "si no, se quedaría «Enviando» para siempre");
+    }
+
     [Fact]
     public async Task SiPesaMasDeLoQueCabe_NoSale_YDicePorQue()
     {

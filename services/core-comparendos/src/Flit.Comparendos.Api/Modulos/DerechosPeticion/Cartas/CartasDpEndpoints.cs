@@ -28,6 +28,7 @@ public static class CartasDpEndpoints
         g.MapPost("/{id:guid}/reintentar", Reintentar).RequirePermiso(Permisos.DpEnviar);
         // Formulario: fecha, radicadoOrganismo, medio (Portal | Presencial | CorreoCertificado), soporte.
         g.MapPost("/{id:guid}/radicar", Radicar).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
+        g.MapPost("/{id:guid}/radicacion/anular", AnularRadicacion).RequirePermiso(Permisos.DpEnviar);
         // Formulario: fecha, radicadoOt, archivo, renglones (JSON de RespuestaRenglon[]).
         g.MapPost("/{id:guid}/respuestas", Responder).RequirePermiso(Permisos.DpResponder).DisableAntiforgery();
         g.MapPost("/{id:guid}/descartar", Descartar).RequirePermiso(Permisos.DpEnviar);
@@ -37,6 +38,7 @@ public static class CartasDpEndpoints
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/reintentar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/descartar", (Guid id, Guid insistencia, PedidoDescartarCarta p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicar", (Guid id, Guid insistencia) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar).DisableAntiforgery();
+        g.MapPost("/{id:guid}/insistencias/{insistencia:guid}/radicacion/anular", (Guid id, Guid insistencia, PedidoAnularRadicacion p) => Pendiente("S1.6")).RequirePermiso(Permisos.DpEnviar);
         g.MapGet("/{id:guid}/insistencias/{insistencia:guid}/documento.pdf", DocumentoInsistencia).RequirePermiso(Permisos.BandejaVer);
 
         // El buzón (S3.6): lo mismo que ya existe por comparendo (BuzonEndpoints), por carta.
@@ -87,6 +89,12 @@ public static class CartasDpEndpoints
     {
         var tenant = usuario.EmpresaOperacion();
         await radicacion.RadicarAsync(tenant, id, await DatosRadicacion.DeAsync(request, ct).ConfigureAwait(false), Actor.De(usuario), ct).ConfigureAwait(false);
+        return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> AnularRadicacion(Guid id, PedidoAnularRadicacion pedido, UsuarioActual usuario, ComparendosDb db, RadicacionCartas radicacion, LecturaCartas lectura, CancellationToken ct)
+    {
+        await radicacion.AnularRadicacionAsync(usuario.EmpresaOperacion(), id, pedido.Motivo, Actor.De(usuario), ct).ConfigureAwait(false);
         return await Detalle(id, usuario, db, lectura, ct).ConfigureAwait(false);
     }
 

@@ -81,14 +81,36 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
     }
 
     /// <summary>
+    /// Deshace una radicación mal registrada (otra carta, otra fecha u otro número), mientras el organismo no haya contestado. La constancia
+    /// anterior queda guardada y en la auditoría.
+    /// </summary>
+    internal Task AnularRadicacionAsync(Guid tenantId, Guid cartaId, string? motivo, Actor actor, CancellationToken ct)
+    {
+        motivo = ExigirMotivo(motivo, "Escribe por qué se anula la radicación");
+        return estados.CambiarAsync(tenantId, cartaId, async x =>
+        {
+            if (!EstadosCarta.RadicadaAMano(x.Carta))
+                throw ReglaException.Conflicto("RADICACION_NO_ANULABLE", "Solo se anula la radicación que registró una persona, mientras la carta esté enviada.");
+            if (x.Renglones.Any(r => EstadosCarta.Contestado(r.Dp)))
+                throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Esta carta ya tiene una respuesta registrada. Si está mal, anula primero la respuesta.");
+            if (await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Descartada, ct).ConfigureAwait(false))
+                throw ReglaException.Conflicto("CARTA_CON_INSISTENCIA", "Ya se insistió sobre esta carta con esa radicación: no se puede anular.");
+            await ExigirSinCorreoDelOrganismoAsync(x, ct).ConfigureAwait(false);
+
+            auditoria.Registrar(tenantId, "carta_dp", cartaId, "ANULAR_RADICACION",
+                new CambioCampo("radicadoOrganismo", x.Carta.RadicadoOrganismo, null), new CambioCampo("fechaRadicacion", x.Carta.FechaRadicacion, null),
+                new CambioCampo("soporteRadicacionArchivoId", x.Carta.SoporteRadicacionArchivoId, null), new CambioCampo("motivo", null, motivo));
+            estados.RadicacionAnulada(x, motivo, actor);
+        }, actor, ct, conSusFilas: true);
+    }
+
+    /// <summary>
     /// Suelta los comparendos de una carta que nunca llegó al organismo. La carta queda para consultarla; sus derechos de petición se
     /// borran, porque un comparendo solo admite uno.
     /// </summary>
     internal Task DescartarAsync(Guid tenantId, Guid cartaId, string? motivo, Actor actor, CancellationToken ct)
     {
-        motivo = motivo?.Trim();
-        if (string.IsNullOrEmpty(motivo) || motivo.Length > MaximoMotivo)
-            throw new ReglaException("MOTIVO_REQUERIDO", $"Escribe por qué se descarta (hasta {MaximoMotivo} caracteres).");
+        motivo = ExigirMotivo(motivo, "Escribe por qué se descarta");
         return estados.CambiarAsync(tenantId, cartaId, async x =>
         {
             if (x.Carta.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
@@ -96,10 +118,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             // Falló con el organismo, pero puede quedar una copia en cola, o uno que alguien acaba de reintentar en el Centro de Mensajes.
             if (await db.Comunicaciones.AnyAsync(m => m.TenantId == tenantId && m.CartaId == cartaId && m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
                 throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta carta por salir. Espera unos minutos y vuelve a intentarlo.");
-            var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
-            var recibidos = await db.CorreosEntrantes.Where(m => m.CartaId == cartaId || (m.DerechoPeticionId != null && suyos.Contains(m.DerechoPeticionId.Value))).ToListAsync(ct).ConfigureAwait(false);
-            if (recibidos.Any(m => m.Clasificacion != ClasificacionCorreo.AcuseEntrega))
-                throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Hay un correo del organismo asociado a esta carta: puede que sí la haya recibido. Si no es de esta carta, quítale la asociación y vuelve a intentarlo.");
+            var recibidos = await ExigirSinCorreoDelOrganismoAsync(x, ct).ConfigureAwait(false);
 
             // Los avisos del servidor de correo (rebotes y acuses) se quedan con la carta: sus derechos de petición se borran.
             foreach (var m in recibidos)
@@ -110,6 +129,18 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
                 new CambioCampo("comparendos", string.Join(", ", x.Renglones.Select(r => r.Comparendo.Numero)), null));
             estados.Descartada(x, motivo, actor);
         }, actor, ct);
+    }
+
+    private static string ExigirMotivo(string? motivo, string pregunta) => motivo?.Trim() is { Length: > 0 and <= MaximoMotivo } limpio ? limpio
+        : throw new ReglaException("MOTIVO_REQUERIDO", $"{pregunta} (hasta {MaximoMotivo} caracteres).");
+
+    /// <summary>Si el organismo escribió sobre la carta, la recibió. Devuelve los avisos del servidor de correo, que no prueban nada.</summary>
+    private async Task<List<CorreoEntrante>> ExigirSinCorreoDelOrganismoAsync(CartaAbierta x, CancellationToken ct)
+    {
+        var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
+        var recibidos = await db.CorreosEntrantes.Where(m => m.CartaId == x.Carta.Id || (m.DerechoPeticionId != null && suyos.Contains(m.DerechoPeticionId.Value))).ToListAsync(ct).ConfigureAwait(false);
+        return recibidos.All(m => m.Clasificacion == ClasificacionCorreo.AcuseEntrega) ? recibidos
+            : throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Hay un correo del organismo asociado a esta carta: puede que sí la haya recibido. Si no es de esta carta, quítale la asociación y vuelve a intentarlo.");
     }
 
     private static void ExigirPorRadicar(CartaDp carta)

@@ -55,7 +55,7 @@ export const renglonCarta = (n: number, extra: Partial<RenglonCarta> = {}): Reng
 
 export const insistencia = (numero: number, extra: Partial<Insistencia> = {}): Insistencia => ({
   id: `i${numero}`, numero, radicado: `IDP-20261211-000${numero}`, canal: "Correo", estado: "Enviada", total: 1, creadaEn: "2026-12-11T10:00:00Z", fechaRadicacion: "2026-12-11", fechaLimiteRespuesta: "2027-01-05",
-  radicadoOrganismo: null, documentoId: null, soporteRadicacionId: null, motivoFallo: null, reintentable: extra.estado === "EnvioFallido", comparendoIds: ["c1"],
+  radicadoOrganismo: null, documentoId: null, soporteRadicacionId: null, motivoFallo: null, reintentable: extra.estado === "EnvioFallido", puedeAnularRadicacion: false, comparendoIds: ["c1"],
   ...extra,
 });
 
@@ -63,7 +63,7 @@ export function detalle(carta: Partial<CartaFila> = {}, extra: Partial<CartaDeta
   const comparendos = extra.comparendos ?? [renglonCarta(1), renglonCarta(2), renglonCarta(3)];
   return {
     carta: fila({ total: comparendos.length, ...carta }), enlacePortal: null, instrucciones: null, correosDestino: ["peticiones@ejemplo.test"], correosCopia: [], representante: "Rosa Representante", textoVersion: "FLIT · versión 1",
-    tipologia: null, radicadoOrganismo: null, documentoId: "doc1", soporteRadicacionId: null, motivoFallo: null, reintentable: carta.estado === "EnvioFallido", argumentos: [{ letra: "C", nombre: "Caducidad" }], anexos: [], insistencias: [], correos: [],
+    tipologia: null, radicadoOrganismo: null, documentoId: "doc1", soporteRadicacionId: null, motivoFallo: null, reintentable: carta.estado === "EnvioFallido", puedeAnularRadicacion: false, argumentos: [{ letra: "C", nombre: "Caducidad" }], anexos: [], insistencias: [], correos: [],
     ...extra, comparendos,
   };
 }
