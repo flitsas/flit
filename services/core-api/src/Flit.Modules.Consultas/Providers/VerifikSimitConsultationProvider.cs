@@ -126,7 +126,7 @@ internal sealed class VerifikSimitConsultationProvider(
                 },
             },
         };
-        return VerifikSimitResultMapper.Map(mock);
+        return VerifikSimitResultMapper.Map(mock) with { Simulado = true };
     }
 
     private static ConsultationResult NotFound() =>

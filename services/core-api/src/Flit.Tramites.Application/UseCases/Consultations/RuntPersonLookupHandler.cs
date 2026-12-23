@@ -35,7 +35,6 @@ public sealed class RuntPersonLookupHandler(
     ILogger<RuntPersonLookupHandler>? logger = null)
 {
     private const string KyverumConductorProvider = "kyverum_runt_conductor";
-    private const string ManualOverrideProvider = "tenant_manual_conductor";
     private const string RuntSourceCode = "RUNT";
 
     public async Task<(RuntPersonDto? Result, string? Error)> HandleAsync(
@@ -72,7 +71,7 @@ public sealed class RuntPersonLookupHandler(
         var ctx = new ConsultationContext(instanceId, tenantId, instance.ReferenceNumber, fieldValues);
         var result = await chainResolver.ConsultAsync(ConsultationKind.Conductor, ctx, tenantOverride, ct);
 
-        var dto = BuildDtoFromFields(result.HydratedFields, documentType, documentNumber, ResolveMode(result.Provider), ResolveSource(result.Provider));
+        var dto = BuildDtoFromFields(result.HydratedFields, documentType, documentNumber, ResolveMode(result.Provider));
 
         // Un check en "error" es el contrato de TODOS los proveedores de conductor para «no se pudo
         // consultar» (caída, timeout, 4xx/5xx). Hasta aquí ese caso llegaba indistinguible de
@@ -103,8 +102,14 @@ public sealed class RuntPersonLookupHandler(
 
         // Evidencia de que ESTE documento se consultó de verdad en el RUNT dentro de este trámite.
         // El gate de actores la exige cuando el tipo de trámite marca el actor con requiresRunt: sin
-        // ella, el wizard daba la consulta por hecha con solo tener el documento digitado.
-        if (dto.Found)
+        // ella, el wizard daba la consulta por hecha con solo tener el documento digitado. La de «sin
+        // datos» no pasa el gate: habilita la confirmación manual de ese documento.
+        var tipoEvidencia = dto.Found
+            ? RuntPersonaConsultada.Tipo
+            : ConsultaPersonaClasificacion.Clasificar(result) == RespuestaPersona.SinDatos
+                ? RuntPersonaConsultada.TipoSinDatos
+                : null;
+        if (tipoEvidencia is not null)
         {
             await repo.AddEventAsync(
                 new ProcedureInstanceEvent
@@ -112,11 +117,13 @@ public sealed class RuntPersonLookupHandler(
                     Id = Guid.NewGuid(),
                     TenantId = tenantId,
                     ProcedureInstanceId = instanceId,
-                    Tipo = RuntPersonaConsultada.Tipo,
+                    Tipo = tipoEvidencia,
                     Payload = RuntPersonaConsultada.Payload(documentType, documentNumber),
                     CreatedAt = now,
                 },
                 ct);
+            // El guardado de la caché ocurre ANTES de encolar el evento: sin este, no se persistía.
+            await repo.SaveChangesAsync(ct);
         }
 
         return (dto, null);
@@ -140,29 +147,22 @@ public sealed class RuntPersonLookupHandler(
         if (finesRegistry is null)
             return null;
 
-        var providerKey = FinesProviderResolver.Resolve(tenantOverride?.FinesQuerySource, isNaturalPerson: true);
-        var provider = finesRegistry.Resolve(providerKey);
-        if (provider is null)
-        {
-            if (logger is not null)
-                RuntPersonLookupLog.ProveedorMultasNoRegistrado(logger, providerKey, documentType, documentNumber);
-            return null;
-        }
-
         try
         {
-            var fv = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+            var (providerKey, result) = await ConsultaMultasPersona.ConsultarAsync(
+                finesRegistry, tenantOverride, documentType, documentNumber, instanceId, tenantId, ct);
+            if (result is null)
             {
-                ["owner_document_type"] = documentType,
-                ["owner_document_number"] = documentNumber,
-            };
-            var ctx = new ConsultationContext(instanceId, tenantId, provider.Key, fv);
-            var result = await provider.ConsultAsync(ctx, ct);
+                if (logger is not null)
+                    RuntPersonLookupLog.ProveedorMultasNoRegistrado(logger, providerKey, instanceId);
+                return null;
+            }
+
             var multas = result.Checks.FirstOrDefault(c =>
                 string.Equals(c.Key, FinesCheckFactory.KeyMultas, StringComparison.Ordinal));
 
             if (logger is not null && multas?.Details is null or { Count: 0 })
-                RuntPersonLookupLog.SinDetalleDeComparendos(logger, provider.Key, documentType, documentNumber);
+                RuntPersonLookupLog.SinDetalleDeComparendos(logger, providerKey, instanceId);
 
             return multas?.Details;
         }
@@ -174,8 +174,9 @@ public sealed class RuntPersonLookupHandler(
         {
             // Best-effort: no rompe el lookup del actor, pero SÍ deja traza — sin esto, un fallo del
             // proveedor de multas era indistinguible de "esta persona no tiene comparendos".
+            // Solo el tipo de error: el mensaje de la excepción puede llevar la URL con el documento.
             if (logger is not null)
-                RuntPersonLookupLog.ConsultaDeComparendosFallo(logger, ex, provider.Key, documentType, documentNumber);
+                RuntPersonLookupLog.ConsultaDeComparendosFallo(logger, ex.GetType().Name, instanceId);
             return null;
         }
     }
@@ -193,7 +194,7 @@ public sealed class RuntPersonLookupHandler(
 
     /// <summary>Arma el DTO leyendo el shape común HydratedField[] — usado tanto en el HIT de caché como en el consult en vivo.</summary>
     private static RuntPersonDto BuildDtoFromFields(
-        IReadOnlyList<HydratedField> fields, string documentType, string documentNumber, string mode, string source = "RUNT")
+        IReadOnlyList<HydratedField> fields, string documentType, string documentNumber, string mode)
     {
         var fullName = GetHydrated(fields, "person_full_name");
         var found = !string.IsNullOrWhiteSpace(fullName);
@@ -211,7 +212,7 @@ public sealed class RuntPersonLookupHandler(
             DocumentNumber: documentNumber,
             LicenseStatus: found ? GetHydrated(fields, "person_license_status") : null,
             Mode: mode,
-            Source: source,
+            Source: RuntSourceCode,
             CitizenStatus: found ? GetHydrated(fields, "person_citizen_status") : null,
             HasPendingFines: hasPendingFines,
             NroPazYSalvo: found ? GetHydrated(fields, "person_paz_y_salvo") : null,
@@ -234,28 +235,18 @@ public sealed class RuntPersonLookupHandler(
             _ => documentType
         };
 
-    // Modo real|mock|manual que reporta el DTO (informativo para el wizard).
+    // Modo real|mock que reporta el DTO (informativo para el wizard).
     // Kyverum RUNT no tiene modo mock: si respondió, es "real".
-    // tenant_manual_conductor es siempre "manual" (HU #14642).
     // Para Verifik conductor se replica la semántica de ConsultationProviderModeOptions.IsMock
     // (VERIFIK_CONDUCTOR_MODE, default "mock"), aquí porque Application no referencia Infrastructure.
     private static string ResolveMode(string? answeringProvider)
     {
-        if (string.Equals(answeringProvider, ManualOverrideProvider, StringComparison.OrdinalIgnoreCase))
-            return "manual";
-
         if (string.Equals(answeringProvider, KyverumConductorProvider, StringComparison.OrdinalIgnoreCase))
             return "real";
 
         var mode = Environment.GetEnvironmentVariable("VERIFIK_CONDUCTOR_MODE") ?? "mock";
         return string.Equals(mode, "real", StringComparison.OrdinalIgnoreCase) ? "real" : "mock";
     }
-
-    // Fuente del resultado para el DTO. tenant_manual_conductor → "MANUAL_OVERRIDE" (HU #14642).
-    private static string ResolveSource(string? answeringProvider) =>
-        string.Equals(answeringProvider, ManualOverrideProvider, StringComparison.OrdinalIgnoreCase)
-            ? "MANUAL_OVERRIDE"
-            : RuntSourceCode;
 }
 
 /// <summary>
@@ -266,25 +257,22 @@ public sealed class RuntPersonLookupHandler(
 internal static partial class RuntPersonLookupLog
 {
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Detalle de comparendos omitido para {DocumentType} {DocumentNumber}: el proveedor '{ProviderKey}' no está registrado.")]
-    public static partial void ProveedorMultasNoRegistrado(
-        ILogger logger, string providerKey, string documentType, string documentNumber);
+        Message = "Detalle de comparendos omitido en el trámite {ProcedureInstanceId}: el proveedor '{ProviderKey}' no está registrado.")]
+    public static partial void ProveedorMultasNoRegistrado(ILogger logger, string providerKey, Guid procedureInstanceId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "El proveedor '{ProviderKey}' no devolvió detalle de comparendos para {DocumentType} {DocumentNumber} aunque el RUNT reporta multas pendientes: la ficha del actor mostrará la alerta sin la lista.")]
-    public static partial void SinDetalleDeComparendos(
-        ILogger logger, string providerKey, string documentType, string documentNumber);
+        Message = "El proveedor '{ProviderKey}' no devolvió detalle de comparendos en el trámite {ProcedureInstanceId} aunque el RUNT reporta multas pendientes: la ficha del actor mostrará la alerta sin la lista.")]
+    public static partial void SinDetalleDeComparendos(ILogger logger, string providerKey, Guid procedureInstanceId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Falló la consulta de detalle de comparendos ('{ProviderKey}') para {DocumentType} {DocumentNumber}.")]
-    public static partial void ConsultaDeComparendosFallo(
-        ILogger logger, Exception ex, string providerKey, string documentType, string documentNumber);
+        Message = "Falló la consulta de detalle de comparendos en el trámite {ProcedureInstanceId} ({Error}).")]
+    public static partial void ConsultaDeComparendosFallo(ILogger logger, string error, Guid procedureInstanceId);
 }
 
 /// <summary>
 /// Persona resuelta en RUNT (sin persistir). <see cref="Found"/> = se hidrató un
-/// person_full_name no vacío. Cuando Found=false, los campos de nombre van en null y el
-/// frontend cae al ingreso manual.
+/// person_full_name no vacío. Cuando Found=false, los campos de nombre van en null:
+/// <see cref="ProviderUnavailable"/> distingue «no se pudo consultar» de «sin datos».
 /// </summary>
 /// <remarks>
 /// El nombre viene desglosado en cuatro componentes además de <see cref="FullName"/>:
@@ -317,4 +305,9 @@ public sealed record RuntPersonDto(
     /// «no encontrada». Solo lo consume la carga masiva para no reportar un documento como
     /// inexistente cuando lo que falló fue el proveedor.
     /// </summary>
-    bool ProviderUnavailable = false);
+    bool ProviderUnavailable = false,
+    /// <summary>
+    /// No se pudieron verificar los comparendos: <see cref="HasPendingFines"/> en <c>false</c> NO
+    /// significa «a paz y salvo». Solo lo marca la confirmación manual.
+    /// </summary>
+    bool FinesUnavailable = false);

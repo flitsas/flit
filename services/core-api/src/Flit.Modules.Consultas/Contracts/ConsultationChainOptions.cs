@@ -24,11 +24,17 @@ public sealed class ConsultationChainOptions
         {
             [ConsultationKindKeys.VehicleVin] = ["kyverum_runt", "verifik"],
             [ConsultationKindKeys.VehiclePlate] = ["kyverum_runt", "verifik"],
-            // HU #14642: tenant_manual_conductor encabeza la cadena de conductor; el decorador de
-            // cortocircuito lo intercepta en core-api ANTES de llamar a core-consultas, por lo que
-            // este proveedor nunca llega al registro remoto (CategoriaDe → Desconocida).
-            [ConsultationKindKeys.Conductor] = ["tenant_manual_conductor", "kyverum_runt_conductor", "verifik_conductor"],
+            [ConsultationKindKeys.Conductor] = ["kyverum_runt_conductor", "verifik_conductor"],
         };
+
+    /// <summary>
+    /// Clave del override manual de persona, retirado. Puede seguir guardada en la configuración de una
+    /// empresa: se ignora en vez de rechazarla.
+    /// </summary>
+    public const string RetiredManualConductorProvider = "tenant_manual_conductor";
+
+    public static bool IsRetired(string? providerKey) =>
+        string.Equals(providerKey, RetiredManualConductorProvider, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Cadena efectiva para una clave de kind: config si existe y no vacía; si no, el default embebido.</summary>
     public IReadOnlyList<string> ChainFor(string kindKey)

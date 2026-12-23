@@ -687,9 +687,17 @@ public interface IProcedureInstanceRepository
     /// <summary>
     /// Documentos que se consultaron REALMENTE en el RUNT dentro de este trámite, en la forma
     /// <c>TIPO|NUMERO</c> de <see cref="Tramites.Services.RuntPersonaConsultada.Key"/>. Lo usa el gate
-    /// de actores para exigir la consulta en vez de darla por hecha con el documento digitado.
+    /// de actores para exigir la consulta en vez de darla por hecha con el documento digitado. Incluye
+    /// las confirmaciones manuales de personas sin datos.
     /// </summary>
     Task<IReadOnlySet<string>> ListRuntConsultedDocumentKeysAsync(
+        Guid id, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Documentos cuya ÚLTIMA respuesta del RUNT en este trámite fue «sin datos» (misma clave
+    /// <c>TIPO|NUMERO</c>). Es la condición para aceptar la confirmación manual.
+    /// </summary>
+    Task<IReadOnlySet<string>> ListRuntNoDataDocumentKeysAsync(
         Guid id, Guid tenantId, CancellationToken ct = default);
 
     /// <summary>Último snapshot de preflight de la instancia (por created_at desc), o null.</summary>
