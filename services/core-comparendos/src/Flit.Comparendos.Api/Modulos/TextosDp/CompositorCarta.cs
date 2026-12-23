@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Infraestructura.Pdf;
 using Flit.Comparendos.Api.Infraestructura.Pdf.Cartas;
 using Flit.Comparendos.Api.Modulos.Camaras;
 using Flit.Comparendos.Api.Modulos.Comun;
@@ -18,7 +19,7 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var (version, texto) = await TextoAsync(solicitud, ct).ConfigureAwait(false);
-        var membrete = await MarcaAsync(solicitud, ct).ConfigureAwait(false);
+        var membrete = await MarcaAsync(solicitud.TenantId, solicitud.Marca, ct).ConfigureAwait(false);
         var corte = solicitud.Renglones.Any(r => r.Letras.Contains(LetraArgumento.I)) ? await camaras.CorteAsync(ct).ConfigureAwait(false) : null;
         var pdf = DocumentoLegalPdf.Generar(RedactorDp.Carta(texto, solicitud, corte), membrete.Documento);
         return new DocumentoCarta(pdf, version, membrete.MembreteId);
@@ -28,14 +29,14 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var (_, texto) = await TextoAsync(solicitud, ct).ConfigureAwait(false);
-        return await EnMarcoAsync(solicitud, RedactorDp.CorreoCarta(texto, solicitud), ct).ConfigureAwait(false);
+        return await EnMarcoAsync(solicitud.TenantId, solicitud.Marca, RedactorDp.CorreoCarta(texto, solicitud), ct).ConfigureAwait(false);
     }
 
     public async Task<DocumentoCarta> InsistenciaAsync(SolicitudInsistencia solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var (version, texto) = await TextoAsync(solicitud.Original, ct).ConfigureAwait(false);
-        var membrete = await MarcaAsync(solicitud.Original, ct).ConfigureAwait(false);
+        var membrete = await MarcaAsync(solicitud.Original.TenantId, solicitud.Original.Marca, ct).ConfigureAwait(false);
         return new DocumentoCarta(DocumentoLegalPdf.Generar(RedactorDp.Insistencia(texto, solicitud), membrete.Documento), version, membrete.MembreteId);
     }
 
@@ -43,23 +44,25 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var (_, texto) = await TextoAsync(solicitud.Original, ct).ConfigureAwait(false);
-        return await EnMarcoAsync(solicitud.Original, RedactorDp.CorreoInsistencia(texto, solicitud), ct).ConfigureAwait(false);
+        return await EnMarcoAsync(solicitud.Original.TenantId, solicitud.Original.Marca, RedactorDp.CorreoInsistencia(texto, solicitud), ct).ConfigureAwait(false);
     }
 
     /// <summary>El marco del correo de DP de hoy: el de FLIT o el de Renting. Si la empresa publicó un membrete de correo, manda sobre los dos.</summary>
-    private async Task<CorreoCarta> EnMarcoAsync(SolicitudCarta s, (string Asunto, string Cuerpo) correo, CancellationToken ct)
+    /// <param name="tenant">Vacío = FLIT mira su propio texto: sale con su marco y sin empresa.</param>
+    internal async Task<CorreoCarta> EnMarcoAsync(Guid? tenant, MarcaCongelada? congelada, (string Asunto, string Cuerpo) correo, CancellationToken ct)
     {
-        var config = await capacidades.DeAsync(s.TenantId, ct).ConfigureAwait(false);
-        var propia = (await MarcaAsync(s, ct).ConfigureAwait(false)).Correo;
-        var renting = config.ConjuntoPlantillas == ConjuntoPlantillas.Renting;
+        var config = tenant is { } t ? await capacidades.DeAsync(t, ct).ConfigureAwait(false) : null;
+        var propia = (await MarcaAsync(tenant, congelada, ct).ConfigureAwait(false)).Correo;
+        var renting = config?.ConjuntoPlantillas == ConjuntoPlantillas.Renting;
         var html = renting && propia is null
-            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos)
-            : HtmlCorreo.Flit(correo.Cuerpo, config.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting);
+            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config!.EmpresaNombre, plantillas.Recursos)
+            : HtmlCorreo.Flit(correo.Cuerpo, config?.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting);
         return new CorreoCarta(correo.Asunto, html);
     }
 
-    private Task<MarcaVigente> MarcaAsync(SolicitudCarta s, CancellationToken ct) =>
-        s.Marca is { } congelada ? marca.DeVersionAsync(s.TenantId, congelada.MembreteId, ct) : marca.VigenteAsync(s.TenantId, ct);
+    internal Task<MarcaVigente> MarcaAsync(Guid? tenant, MarcaCongelada? congelada, CancellationToken ct) =>
+        tenant is not { } t ? Task.FromResult(new MarcaVigente(null, MembretePdf.Flit, null))
+        : congelada is { } c ? marca.DeVersionAsync(t, c.MembreteId, ct) : marca.VigenteAsync(t, ct);
 
     /// <summary>El vigente o el que se pide. Un borrador solo sirve para una vista previa: nada sale con un texto sin aprobar.</summary>
     private async Task<(Guid Version, ContenidoTextoDp Texto)> TextoAsync(SolicitudCarta s, CancellationToken ct)

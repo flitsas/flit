@@ -2,7 +2,12 @@ namespace Flit.Comparendos.Domain.Dp.Cartas;
 
 /// <summary>Un bloque de texto que el abogado puede editar: dónde sale y qué datos puede insertar.</summary>
 /// <param name="PorRenglon">Cada renglón del bloque es un punto o un párrafo aparte; el que queda vacío no sale.</param>
-public sealed record BloqueCatalogo(string Clave, string Grupo, string Nombre, string? Ayuda, IReadOnlyList<string> Variables, bool PorRenglon = false);
+/// <param name="Opcional">Puede quedar vacío: ese párrafo no sale.</param>
+public sealed record BloqueCatalogo(string Clave, string Grupo, string Nombre, string? Ayuda, IReadOnlyList<string> Variables, bool PorRenglon = false, bool Opcional = false)
+{
+    /// <summary>«Hechos» (Carta): cómo se nombra en un mensaje.</summary>
+    public string EnFrase => $"«{Nombre}» ({Grupo})";
+}
 
 /// <summary>
 /// DP 2.0 (épica #15231): los bloques que debe traer toda versión del texto y los datos que se pueden insertar, con la misma escritura de
@@ -29,6 +34,22 @@ public static class CatalogoTextoDp
     /// <summary>Lo que se puede insertar en los párrafos de un argumento.</summary>
     public static readonly IReadOnlyList<string> VariablesArgumento = [.. Comunes, "argumento.sin_notificar", "argumento.acuerdo_pago", "camaras.corte"];
 
+    /// <summary>Cuándo aplica cada argumento, para quien edita el texto. Lo decide <see cref="EvaluadorArgumentos"/> y no se puede cambiar.</summary>
+    public static string Condicion(LetraArgumento letra) => letra switch
+    {
+        LetraArgumento.A => "Más de tres años desde la infracción sin mandamiento de pago dentro de ese plazo.",
+        LetraArgumento.B => "Más de tres años desde el mandamiento de pago sin que se haya hecho efectivo el cobro.",
+        LetraArgumento.C => "Más de un año desde la infracción sin decisión sancionatoria dentro de ese plazo (seis meses si el hecho es anterior al 14 de julio de 2017).",
+        LetraArgumento.D => "Detectado por una cámara, en una infracción por la que la ley no hace responsable al propietario.",
+        LetraArgumento.E => "Restricción de circulación, velocidad o semáforo detectados por una cámara desde el 26 de noviembre de 2021: el propietario solo responde si se prueba su culpa.",
+        LetraArgumento.F => "Detectado por una cámara: el organismo debe probar la validación, el envío y la entrega dentro de los plazos.",
+        LetraArgumento.G => "Detectado por una cámara: el equipo debía estar autorizado y el sitio señalizado en la fecha de los hechos.",
+        LetraArgumento.H => "Exceso de velocidad (C29) detectado por una cámara: el medidor debía tener calibración vigente.",
+        LetraArgumento.I => "Detectado por una cámara: el organismo no tiene en el registro público una autorización que cubra esa fecha y esa infracción.",
+        LetraArgumento.J => "Detectado por una cámara de un organismo que no figura con ninguna ubicación autorizada en el registro público.",
+        _ => throw new ArgumentOutOfRangeException(nameof(letra)),
+    };
+
     public static readonly IReadOnlyList<BloqueCatalogo> Bloques =
     [
         new("carta.referencia", Carta, "Referencia", null, Comunes),
@@ -48,7 +69,7 @@ public static class CatalogoTextoDp
         new("insistencia.hechos", Insistencia, "Hechos", "Un hecho por renglón.", [.. Comunes, .. DeInsistencia], PorRenglon: true),
         new("insistencia.fundamentos", Insistencia, "Fundamentos de derecho", "Un párrafo por renglón.", [.. Comunes, .. DeInsistencia], PorRenglon: true),
         new("insistencia.peticiones", Insistencia, "Peticiones", "Una por renglón.", [.. Comunes, .. DeInsistencia], PorRenglon: true),
-        new("insistencia.advertencia", Insistencia, "Si no responden", "Párrafo después de las peticiones.", [.. Comunes, .. DeInsistencia]),
+        new("insistencia.advertencia", Insistencia, "Si no responden", "Párrafo después de las peticiones. Puede quedar vacío.", [.. Comunes, .. DeInsistencia], Opcional: true),
         new("insistencia.anexos", Insistencia, "Anexos", "Uno por renglón. Los demás archivos que acompañan la insistencia se agregan solos.", [.. Comunes, .. DeInsistencia], PorRenglon: true),
         new("insistencia.notificaciones", Insistencia, "Dónde se recibe la respuesta", null, [.. Comunes, .. DeInsistencia, .. Respuesta]),
         new("insistencia.despedida", Insistencia, "Despedida", null, Comunes),

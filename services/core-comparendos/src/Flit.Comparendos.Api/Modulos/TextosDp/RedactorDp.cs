@@ -79,7 +79,7 @@ internal static partial class RedactorDp
             [
                 new("I. Hechos", [new PuntosLegal(Renglones(T("insistencia.hechos")))]),
                 new("II. Fundamentos de derecho", [.. Renglones(T("insistencia.fundamentos")).Select(x => new ParrafoLegal(x))]),
-                new("III. Peticiones", [new PuntosLegal(Renglones(T("insistencia.peticiones"))), new ParrafoLegal(T("insistencia.advertencia"))]),
+                new("III. Peticiones", [new PuntosLegal(Renglones(T("insistencia.peticiones"))), .. Opcional(texto, "insistencia.advertencia", valores)]),
                 new("IV. Anexos", [new PuntosLegal([.. Renglones(T("insistencia.anexos")), .. s.Anexos.Select(Limpio).Where(x => x.Length > 0).Select(ConPunto)])]),
             ],
             new("V. Notificaciones", [new ParrafoLegal(T("insistencia.notificaciones"))]),
@@ -88,6 +88,17 @@ internal static partial class RedactorDp
                 [$"Insistencia {i.Radicado} del derecho de petición {s.Radicado} ante {organismo}. {Cuantos(s.Renglones.Count)}.", .. i.CartaConAnexo ? ["El número de la primera columna es el del anexo del derecho de petición."] : Array.Empty<string>()],
                 "Respuesta", r => i.SinFondo.Contains(r.ComparendoId) ? "Sin resolver de fondo" : "Sin respuesta"),
             Limpio(p.Nombre), Limpio(p.Documento), $"Insistencia {i.Radicado} del derecho de petición {s.Radicado}", s.VistaPrevia);
+    }
+
+    /// <summary>Las partes que con estos datos quedarían vacías: con un texto así, la carta o la insistencia no podrían salir.</summary>
+    public static IEnumerable<BloqueCatalogo> EnBlanco(ContenidoTextoDp texto, SolicitudInsistencia i)
+    {
+        var carta = Comunes(i.Original);
+        var insistencia = DeInsistencia(i);
+        var argumentos = texto.Argumentos.Where(a => i.Original.Renglones.Any(r => r.Letras.Contains(a.Letra))).Select(a => DelArgumento(carta, i.Original, a, null)).ToList();
+        return CatalogoTextoDp.Bloques.Where(b => !b.Opcional
+            && (b.Variables.Contains("argumento.letra") ? argumentos : [b.Variables.Contains("insistencia.radicado") ? insistencia : carta])
+                .Exists(valores => Llenar(texto.Bloques.GetValueOrDefault(b.Clave) ?? string.Empty, valores).Length == 0));
     }
 
     /// <summary>Asunto y cuerpo del correo, sin el marco. Todo va escapado: el texto del abogado no puede meter HTML.</summary>
@@ -250,6 +261,9 @@ internal static partial class RedactorDp
 
     private static string Bloque(ContenidoTextoDp texto, string clave, IReadOnlyDictionary<string, string?> valores) =>
         texto.Bloques.TryGetValue(clave, out var bloque) && Llenar(bloque, valores) is { Length: > 0 } lleno ? lleno : throw Incompleto();
+
+    private static ParrafoLegal[] Opcional(ContenidoTextoDp texto, string clave, IReadOnlyDictionary<string, string?> valores) =>
+        texto.Bloques.TryGetValue(clave, out var bloque) && Llenar(bloque, valores) is { Length: > 0 } lleno ? [new ParrafoLegal(lleno)] : [];
 
     /// <summary>«de» + «el comparendo 7» se escribe «del comparendo 7».</summary>
     private static string Llenar(string texto, IReadOnlyDictionary<string, string?> valores) =>
