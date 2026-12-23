@@ -54,7 +54,7 @@ public sealed class PreparadorCartas(
     public const int MaximoSeleccion = 1000;
 
     /// <summary>Los documentos del representante que acompañan una carta con argumentos, como en las tipologías de siempre.</summary>
-    private static readonly string[] Adjuntos = ["Cedula", "CertificadoRepresentacion", "EscrituraPoder"];
+    internal static readonly string[] Adjuntos = ["Cedula", "CertificadoRepresentacion", "EscrituraPoder"];
 
     public async Task<PreparacionCartasDto> PrepararAsync(Guid tenantId, PedidoPreparar pedido, CancellationToken ct)
     {
@@ -91,7 +91,7 @@ public sealed class PreparadorCartas(
         return solicitud with { TextoVersionId = carta.TextoVersionId, Marca = new MarcaCongelada(carta.MembreteId) };
     }
 
-    private async Task<SolicitudCarta> SolicitudAsync(Guid tenantId, string radicado, PeticionarioCongelado p, DatosDocumentoCarta d, IReadOnlyList<AnexoDto> anexos, CancellationToken ct)
+    internal async Task<SolicitudCarta> SolicitudAsync(Guid tenantId, string radicado, PeticionarioCongelado p, DatosDocumentoCarta d, IReadOnlyList<AnexoDto> anexos, CancellationToken ct)
     {
         var firma = p.FirmaArchivoId is { } f ? (await archivos.LeerAsync(f, ct).ConfigureAwait(false))?.Contenido : null;
         return new SolicitudCarta(
@@ -110,11 +110,12 @@ public sealed class PreparadorCartas(
             rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, g.Config.CorreoRespuesta ?? rl?.Correo ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
         var datos = new DatosDocumentoCarta(
             fecha, new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.CorreoEnLaCarta), g.Flota,
-            [.. g.Items.Select((x, i) => new RenglonCarta(
-                x.Comparendo.Id, i + 1, x.Comparendo.Numero, x.Comparendo.Placa, x.Comparendo.FechaImposicion, x.Comparendo.CodigoInfraccion, x.Comparendo.ValorTotal,
-                x.Comparendo.FechaNotificacion is not null, AcuerdoPago.Consta(x.Comparendo.EstadoCarteraCodigo, x.Comparendo.EstadoCartera, x.Comparendo.EstadoFuente), [.. x.Argumentos.Select(a => a.Letra)]))]);
+            [.. g.Items.Select((x, i) => Renglon(x.Comparendo, i + 1, x.Comparendo.ValorTotal, [.. x.Argumentos.Select(a => a.Letra)]))]);
         return (peticionario, datos);
     }
+
+    internal static RenglonCarta Renglon(Comparendo c, int orden, decimal? valor, IReadOnlyList<LetraArgumento> letras) => new(
+        c.Id, orden, c.Numero, c.Placa, c.FechaImposicion, c.CodigoInfraccion, valor, c.FechaNotificacion is not null, AcuerdoPago.Consta(c.EstadoCarteraCodigo, c.EstadoCartera, c.EstadoFuente), letras);
 
     /// <summary>
     /// Lo que se sabe de cada propietario además de sus comparendos. El nombre y el tipo de flota de la empresa solo valen para su propio
@@ -134,7 +135,7 @@ public sealed class PreparadorCartas(
         });
     }
 
-    private static bool EsNit(Comparendo c) => Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor ?? c.NitConsultado, c.NitConsultado);
+    internal static bool EsNit(Comparendo c) => Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor ?? c.NitConsultado, c.NitConsultado);
 
     internal async Task<(IReadOnlyList<GrupoCarta> Grupos, IReadOnlyList<FueraDto> Fuera)> AgruparAsync(Guid tenantId, PedidoPreparar pedido, CancellationToken ct)
     {
@@ -258,14 +259,23 @@ public sealed class PreparadorCartas(
     }
 
     /// <summary>Lo que impide mandarla por correo. Por portal no aplica nada de esto.</summary>
-    internal static IEnumerable<Bloqueo> DelCorreo(CanalOrganismo canal, long pesoAnexos)
+    internal static IEnumerable<Bloqueo> DelCorreo(CanalOrganismo canal, long pesoAnexos, string que = "Los anexos del representante")
     {
         if (canal.Canal != CanalRadicacionDp.Correo)
             yield break;
         if (canal.Destino.Count == 0)
             yield return new Bloqueo("OT_SIN_CORREO", "El organismo de tránsito no tiene correo de radicación.");
         if (pesoAnexos > EnvioCartas.TopeCorreoBytes)
-            yield return new Bloqueo("ANEXOS_MUY_PESADOS", $"Los anexos del representante pesan más de {EnvioCartas.TopeCorreoBytes / 1_000_000} MB y no caben en un correo: carga unos más livianos.");
+            yield return new Bloqueo("ANEXOS_MUY_PESADOS", $"{que} pesan más de {EnvioCartas.TopeCorreoBytes / 1_000_000} MB y no caben en un correo: carga unos más livianos.");
+    }
+
+    /// <summary>Lo que no se sabe de cómo recibe el organismo. No impide enviar.</summary>
+    internal static IEnumerable<string> DelCanal(CanalOrganismo canal)
+    {
+        if (canal is { SoloJudicial: true, Canal: CanalRadicacionDp.Correo })
+            yield return "De este organismo solo tenemos el correo de notificaciones judiciales: puede que ahí no reciba peticiones.";
+        else if (!canal.Comprobado)
+            yield return "Nadie ha comprobado por dónde recibe peticiones este organismo.";
     }
 
     internal static GrupoCarta Componer(
@@ -277,10 +287,7 @@ public sealed class PreparadorCartas(
         var nombre = posibles.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
         if (nombre is null)
             bloqueos = [.. bloqueos, new Bloqueo("SIN_NOMBRE_PROPIETARIO", $"No sabemos el nombre del propietario con NIT {Nit.ConDigito(propietario.Documento) ?? propietario.Documento}: agrégalo en los NITs vigilados.")];
-        if (canal is { SoloJudicial: true, Canal: CanalRadicacionDp.Correo })
-            advertencias = [.. advertencias, "De este organismo solo tenemos el correo de notificaciones judiciales: puede que ahí no reciba peticiones."];
-        else if (!canal.Comprobado)
-            advertencias = [.. advertencias, "Nadie ha comprobado por dónde recibe peticiones este organismo."];
+        advertencias = [.. advertencias, .. DelCanal(canal)];
         var conDescuento = items.Count(x => x.ConDescuento);
         if (conDescuento > 0)
             advertencias = [.. advertencias, conDescuento == 1 ? "1 comparendo todavía tiene descuento por pago." : $"{conDescuento} comparendos todavía tienen descuento por pago."];

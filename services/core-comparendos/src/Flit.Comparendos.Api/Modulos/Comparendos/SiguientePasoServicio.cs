@@ -35,10 +35,9 @@ public static class SiguientePasoServicio
     }
 
     /// <summary>
-    /// Ids (de entre los dados) con un correo asociado a su DP, de la misma empresa, con adjunto y que sea la respuesta del
-    /// organismo: «respuesta de fondo», u «otro» con un sentido sugerido (misma regla que <c>puedeConfirmarDesdeCorreo</c>
-    /// de lib/buzon.ts). DP 2.0: si el correo solo dice de qué carta es, cuenta para todos sus comparendos. El correo cuyo PDF ya quedó
-    /// registrado en alguno de los comparendos de la carta no cuenta: ya lo revisó una persona.
+    /// Ids (de entre los dados) con un correo asociado a su DP, de la misma empresa, con adjunto y que sea una respuesta del
+    /// organismo <see cref="SinRegistrar">sin registrar</see> (misma regla que <c>puedeConfirmarDesdeCorreo</c> de lib/buzon.ts).
+    /// DP 2.0: si el correo solo dice de qué carta es, cuenta para todos sus comparendos.
     /// Una sola consulta por lote, sin N+1; siempre cruzada con la empresa del comparendo.
     /// </summary>
     public static async Task<HashSet<Guid>> ConConfirmableAsync(ComparendosDb db, IReadOnlyCollection<Guid> comparendoIds, CancellationToken ct)
@@ -47,20 +46,39 @@ public static class SiguientePasoServicio
         ArgumentNullException.ThrowIfNull(comparendoIds);
         if (comparendoIds.Count == 0)
             return [];
-        var ids = await (from k in db.CorreosEntrantes.AsNoTracking()
+        var ids = await (from k in SinRegistrar(db)
                          from d in db.DerechosPeticion.AsNoTracking()
                          join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
                          where comparendoIds.Contains(d.ComparendoId)
                              && k.TenantId == c.TenantId && d.TenantId == c.TenantId
                              && (k.DerechoPeticionId == d.Id || (k.DerechoPeticionId == null && k.CartaId != null && k.CartaId == d.CartaId))
-                             && k.Estado == EstadoCorreoEntrante.Asociado
-                             && (k.Clasificacion == ClasificacionCorreo.RespuestaFondo
-                                 || (k.Clasificacion == ClasificacionCorreo.Otro
-                                     && (k.SentidoSugerido == SentidoRespuestaOt.Favorable || k.SentidoSugerido == SentidoRespuestaOt.Desfavorable || k.SentidoSugerido == SentidoRespuestaOt.SinFondo)))
                              && db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
-                             && !db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id
-                                 && db.DerechosPeticion.Any(o => (o.Id == d.Id || (o.CartaId != null && o.CartaId == d.CartaId)) && o.RespuestaArchivoId == a.ArchivoId))
                          select c.Id).Distinct().ToListAsync(ct).ConfigureAwait(false);
         return [.. ids];
     }
+
+    /// <summary>
+    /// Los correos asociados que son la respuesta del organismo («respuesta de fondo», u «otro» con un sentido sugerido) y que nadie ha
+    /// registrado. Es la misma regla para el siguiente paso, la lista de cartas y el freno de la insistencia.
+    /// </summary>
+    /// <remarks>
+    /// Con PDF, queda registrado cuando una persona registra una respuesta con ese archivo en su derecho de petición o en otro de la misma
+    /// carta, aunque después la reemplace otra; si la anula, hay que volver a leerlo. Sin PDF (contestaron en el cuerpo), cuando registra una
+    /// respuesta después de que el correo se asoció.
+    /// </remarks>
+    internal static IQueryable<CorreoEntrante> SinRegistrar(ComparendosDb db) =>
+        db.CorreosEntrantes.AsNoTracking().Where(k => k.Estado == EstadoCorreoEntrante.Asociado
+            && (k.Clasificacion == ClasificacionCorreo.RespuestaFondo
+                || (k.Clasificacion == ClasificacionCorreo.Otro
+                    && (k.SentidoSugerido == SentidoRespuestaOt.Favorable || k.SentidoSugerido == SentidoRespuestaOt.Desfavorable || k.SentidoSugerido == SentidoRespuestaOt.SinFondo)))
+            && !db.DerechosPeticion.Any(d => d.TenantId == k.TenantId
+                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && (d.CartaId == k.CartaId || db.DerechosPeticion.Any(o => o.Id == k.DerechoPeticionId && o.CartaId == d.CartaId))))
+                && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
+                    ? db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id && (d.RespuestaArchivoId == a.ArchivoId
+                        // Lo que anota ServicioDp.AplicarRespuesta, y lo que anota ServicioDp.AnularRespuestaAsync.
+                        || db.Timeline.Any(r => r.ComparendoId == d.ComparendoId && r.RelacionadoId == d.Id && r.Tipo == TipoEventoTimeline.DpRespuestaRegistrada
+                            && EF.Functions.JsonContains(r.Datos!, "{\"archivoId\":\"" + a.ArchivoId.ToString() + "\"}")
+                            && !db.Timeline.Any(x => x.ComparendoId == d.ComparendoId && x.RelacionadoId == d.Id && x.Tipo == TipoEventoTimeline.DpRespuestaAnulada && x.OcurridoEn >= r.OcurridoEn
+                                && EF.Functions.JsonContains(x.Datos!, "{\"anterior\":{\"archivoId\":\"" + a.ArchivoId.ToString() + "\"}}")))))
+                    : d.RespuestaOrigen == OrigenRespuestaOt.Operador && d.RespuestaRegistradaEn > k.AsociadoEn)));
 }

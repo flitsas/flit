@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -200,23 +199,6 @@ public sealed class CartasDpContratoTests(ApiConFuente api) : IClassFixture<ApiC
         var preparador = scope.ServiceProvider.GetRequiredService<PreparadorCartas>();
         var clave = (await preparador.PrepararAsync(empresa, new PedidoPreparar(ids), Ct)).Cartas[0].Clave;
         (await preparador.VistaPreviaAsync(empresa, new PedidoVistaPrevia(ids, clave), Ct)).Flota.Should().Be(Flota(esperada), porque);
-    }
-
-    [Theory]
-    [InlineData("insistencias/preparar", """{"comparendoIds":[]}""", "S1.6")]
-    [InlineData("insistencias/vista-previa.pdf", "{}", "S1.6")]
-    [InlineData("insistencias/00000000-0000-0000-0000-000000000001/descartar", """{"motivo":"No sirve reintentarla"}""", "S1.6")]
-    public async Task LasRutasDelContrato_ExistenYDicenQuienLasHace(string ruta, string cuerpo, string pieza)
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var empresa = await EmpresaAsync(api, dp: true);
-        var url = $"{Raiz}/cartas-dp/{Guid.NewGuid()}/{ruta}";
-        StringContent Cuerpo() => new(cuerpo, Encoding.UTF8, "application/json");
-
-        var r = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer, Permisos.DpGenerar, Permisos.DpEnviar, Permisos.DpResponder])).PostAsync(url, Cuerpo(), Ct);
-        r.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
-        (await r.Content.ReadAsStringAsync(Ct)).Should().Contain(pieza);
-        (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer])).PostAsync(url, Cuerpo(), Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

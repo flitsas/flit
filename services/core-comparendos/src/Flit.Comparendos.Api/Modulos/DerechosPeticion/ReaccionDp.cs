@@ -11,11 +11,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
 /// <summary>El DP pasa a ENVIADO cuando la plataforma acepta su correo, o a ENVÍO FALLIDO si falla del todo (§4.4).</summary>
-internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj, EstadosCarta estados) : IReaccionCorreo
+internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, CalendarioService calendario, Reloj reloj, EstadosCarta estados, EstadosInsistencia insistencias) : IReaccionCorreo
 {
     public async Task AlTerminarAsync(ComunicacionSaliente comunicacion, ResultadoEnvioCorreo resultado, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(comunicacion);
+        if (comunicacion is { Tipo: TipoComunicacion.InsistenciaDpOt, TenantId: { } empresa, CartaId: { } suCarta, CartaInsistenciaId: { } insistencia })
+        {
+            await insistencias.TerminoCorreoAsync(empresa, suCarta, insistencia, comunicacion, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (comunicacion.Tipo != TipoComunicacion.DpOt)
             return;
         if (comunicacion is { CartaId: { } cartaId, TenantId: { } tenantId })

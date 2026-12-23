@@ -82,15 +82,25 @@ public sealed class PropietariosEmpresa(string? empresaNit, IReadOnlyList<(Guid 
         {
             if (c.TipoDocumentoInfractor is not null && !Flit.Comparendos.Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado))
                 return (false, null);
-            var documento = new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
-            esLaEmpresa = Coincide(empresaNit, documento);
-            nitId = nits.Where(n => Coincide(n.NumeroBase, documento)).Select(n => (Guid?)n.Id).FirstOrDefault();
-            if (!esLaEmpresa && nitId is null)
-                return (false, null);
+            return De(new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0'));
         }
 
+        return (true, Firmante(esLaEmpresa, nitId));
+    }
+
+    /// <summary>Lo mismo con el NIT del propietario, solo dígitos: el de una carta que ya salió, aunque el comparendo haya cambiado de dueño.</summary>
+    public (bool EsDeLaEmpresa, RepresentanteLegal? Representante) De(string documento)
+    {
+        ArgumentNullException.ThrowIfNull(documento);
+        var esLaEmpresa = Coincide(empresaNit, documento);
+        var nitId = nits.Where(n => Coincide(n.NumeroBase, documento)).Select(n => (Guid?)n.Id).FirstOrDefault();
+        return esLaEmpresa || nitId is not null ? (true, Firmante(esLaEmpresa, nitId)) : (false, null);
+    }
+
+    private RepresentanteLegal? Firmante(bool esLaEmpresa, Guid? nitId)
+    {
         var delNit = nitId is null ? null : representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Identificacion && r.IdentificacionMonitoreadaId == nitId);
-        return (true, delNit ?? (esLaEmpresa ? representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Empresa) : null));
+        return delNit ?? (esLaEmpresa ? representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Empresa) : null);
     }
 
     private static bool Coincide(string? nitBase, string documento) =>
