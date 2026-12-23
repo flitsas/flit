@@ -56,35 +56,11 @@ public static class DocumentoLegalPdf
     /// <summary>Tamaño, márgenes, membrete y pie. Devuelve el espacio del contenido, que nunca pisa el membrete.</summary>
     private static IContainer Hoja(PageDescriptor page, DocumentoLegal d, MembretePdf? membrete)
     {
-        page.Size(PageSizes.Letter);
-        if (membrete is { ConBandas: true })
-        {
-            const float lado = HtmlAPdf.MargenMembreteCm;
-            page.Margin(0);
-            membrete.PintarSuperior(page.Header().Height(lado, Unit.Centimetre));
-            page.Footer().Column(pie =>
-            {
-                Pie(pie.Item().PaddingHorizontal(lado, Unit.Centimetre).PaddingBottom(4), d);
-                if (membrete.TextoPie is { Length: > 0 } texto)
-                    pie.Item().PaddingHorizontal(lado, Unit.Centimetre).PaddingBottom(4).AlignCenter().Text(texto).FontSize(8).FontColor(Tenue);
-                membrete.PintarInferior(pie.Item().Height(lado, Unit.Centimetre));
-            });
-            return page.Content().PaddingHorizontal(lado, Unit.Centimetre).PaddingVertical(0.5f, Unit.Centimetre);
-        }
-
-        if (membrete?.Fondo is { Length: > 0 } fondo)
-        {
-            if (!membrete.FondoEnCarta)
-                page.Size(PageSizes.A4);
-            page.MarginHorizontal(2.4f, Unit.Centimetre);
-            page.MarginTop(membrete.MargenSuperiorCm ?? 4f, Unit.Centimetre);
-            page.MarginBottom(membrete.MargenInferiorCm ?? 4.2f, Unit.Centimetre);
-            page.Background().Image(fondo).FitUnproportionally();
-            Pie(page.Footer().PaddingTop(6), d);
-            return page.Content();
-        }
+        if (membrete is { ConBandas: true } or { Fondo.Length: > 0 })
+            return membrete.Hoja(page, _ => { }, pie => Pie(pie, d));
 
         // Sin membrete: el nombre y el NIT de la empresa que suscribe.
+        page.Size(PageSizes.Letter);
         page.MarginHorizontal(MargenSinBandas);
         page.MarginTop(34);
         page.MarginBottom(30);
@@ -118,7 +94,7 @@ public static class DocumentoLegalPdf
     {
         if (membrete?.Fondo is not { Length: > 0 } || membrete.ConBandas)
             return AltoCierre;
-        const float puntosPorCm = 72f / 2.54f, pie = 34f;
+        const float puntosPorCm = 72f / 2.54f, pie = 42f;
         var hoja = (membrete.FondoEnCarta ? PageSizes.Letter : PageSizes.A4).Height;
         return Math.Min(AltoCierre, hoja - ((membrete.MargenSuperiorCm ?? 4f) + (membrete.MargenInferiorCm ?? 4.2f)) * puntosPorCm - pie);
     }
