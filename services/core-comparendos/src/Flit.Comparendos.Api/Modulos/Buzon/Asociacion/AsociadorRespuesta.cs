@@ -79,12 +79,10 @@ public sealed record EvaluacionCorreo(
     /// <summary>Ronda 7: con lo que se sabe hoy, el DP pasa a envío fallido (no le llegó a NINGUNO de sus buzones, DP Enviado y sin respuesta).</summary>
     public bool RebotePasaAEnvioFallido { get; init; }
 
-    /// <summary>El rebote es de un servidor, del último envío, y la carta espera respuesta. Al aplicar se vuelve a contar a qué buzones no les llegó.</summary>
-    public bool ReboteCuenta { get; init; }
-
-    /// <summary>Los buzones del organismo de ese envío, y cuáles nombra este rebote.</summary>
+    /// <summary>Los buzones del organismo de ese envío.</summary>
     public IReadOnlyCollection<string> Buzones { get; init; } = [];
 
+    /// <summary>A quién no le llegó, según un rebote que sí manda un servidor de correo: al aplicar, sus correos dejan de decir «Enviado».</summary>
     public IReadOnlyCollection<string> Rebotados { get; init; } = [];
 
     /// <summary>Ronda 7: buzón del organismo que no recibió el DP (de sus CorreosDestino) y motivo corto del servidor.</summary>
@@ -202,37 +200,52 @@ public sealed partial class AsociadorRespuesta(
             if (dp is null)
                 return Resultado(correo, "La carta se descartó mientras se leía el correo.");
 
-            string Extraidos(string? nota, string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, nota, [], radicado, detalleTecnico: e.MotivoTecnico);
+            string Extraidos(string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radicado, detalleTecnico: e.MotivoTecnico);
             if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
                 correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
             correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
-            correo.DatosExtraidos = Extraidos(e.NotaAcuse, null);
+            correo.DatosExtraidos = Extraidos(null);
             await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
             // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
             if (e.RadicadoOrganismoAcuse is { } radicado && await CambiarRadicadoOrganismoAsync(correo, null, radicado, ct).ConfigureAwait(false))
-                correo.DatosExtraidos = Extraidos(e.NotaAcuse, radicado);
-            // Ronda 7: el rebote de todos los buzones de un DP enviado y sin respuesta lo deja en envío fallido (se vuelve a comprobar al aplicar).
-            if (e.ReboteCuenta)
-            {
-                // Con la carta bloqueada: si dos rebotes llegan a la vez, el segundo ya ve el primero.
-                var sinRecibir = await SinRecibirAsync(dp, correo.CartaInsistenciaId, e.Buzones, e.Rebotados, correo.Id, ct).ConfigureAwait(false);
-                correo.DatosExtraidos = Extraidos(NotaRebote(sinRecibir.Count, e.Buzones.Count, correo.CartaInsistenciaId is not null), null);
-                if (sinRecibir.Count == e.Buzones.Count)
-                {
-                    var (destinatario, motivo) = (string.Join(", ", sinRecibir), e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo");
-                    var fallo = dp.CartaId is { } carta
-                        ? await respuestas.MarcarReboteAsync(dp.TenantId, carta, correo.CartaInsistenciaId, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false)
-                        : await servicioDp.MarcarReboteAsync(dp, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false);
-                    if (!fallo)
-                        correo.DatosExtraidos = Extraidos(NotaReboteSinEfecto, null);
-                }
-            }
+                correo.DatosExtraidos = Extraidos(radicado);
+            if (e.Rebotados.Count > 0)
+                correo.DatosExtraidos = await AplicarReboteAsync(correo, dp, e, ct).ConfigureAwait(false);
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
             LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
             return Resultado(correo, null);
         });
+
+    /// <summary>
+    /// El correo de cada buzón que rebotó queda «Rebotado», y si ya no le llegó a ninguno, la carta falla. Con la carta bloqueada: ni otro
+    /// rebote ni el cierre del envío de otro buzón se cruzan. Si la carta aún se está enviando, decide <see cref="DerechosPeticion.ReaccionDp"/> con
+    /// el último correo. Devuelve los datos extraídos.
+    /// </summary>
+    private async Task<string> AplicarReboteAsync(CorreoEntrante correo, DerechoPeticion dp, EvaluacionCorreo e, CancellationToken ct)
+    {
+        var motivo = e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo";
+        var enviados = await DelUltimoEnvio(dp, correo.CartaInsistenciaId).Where(m => m.Estado == EstadoComunicacion.Enviado && (m.EnviadoEn ?? m.CreadoEn) < correo.RecibidoEn)
+            .Select(m => new { m.Id, m.Destinatarios }).ToListAsync(ct).ConfigureAwait(false);
+        var ids = enviados.Where(m => Para(m.Destinatarios) is { Count: > 0 } para && para.All(e.Rebotados.Contains)).Select(m => m.Id).ToList();
+        // Uno que se abrió entre tanto no se pisa.
+        await db.Comunicaciones.Where(m => ids.Contains(m.Id) && m.Estado == EstadoComunicacion.Enviado)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoComunicacion.Rebotado).SetProperty(m => m.MotivoFallo, motivo), ct).ConfigureAwait(false);
+
+        var nota = e.NotaAcuse;
+        var sinRecibir = e.Rebote ? await SinRecibirAsync(dp, correo.CartaInsistenciaId, e.Buzones, e.Rebotados, correo.RecibidoEn, ct).ConfigureAwait(false) : [];
+        if (sinRecibir.Count > 0 && sinRecibir.Count == e.Buzones.Count)
+        {
+            var destinatario = string.Join(", ", sinRecibir);
+            var fallo = dp.CartaId is { } carta
+                ? await respuestas.MarcarReboteAsync(dp.TenantId, carta, correo.CartaInsistenciaId, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false)
+                : await servicioDp.MarcarReboteAsync(dp, destinatario, motivo, correo.RecibidoEn, ct).ConfigureAwait(false);
+            nota = fallo ? NotaRebote(sinRecibir.Count, e.Buzones.Count, correo.CartaInsistenciaId is not null) : NotaReboteSinEfecto;
+        }
+
+        return Datos(e.PistasValidadas, e.Lectura, null, nota, [], detalleTecnico: e.MotivoTecnico, correosRebotados: ids);
+    }
 
     /// <summary>
     /// Para asociar: la carta con sus filas y después el correo, bloqueados hasta que termine la transacción y leídos otra vez. El derecho de
@@ -265,7 +278,7 @@ public sealed partial class AsociadorRespuesta(
 
     private static string NotaRebote(int sinRecibir, int buzones, bool insistencia) => sinRecibir == buzones
         ? $"Rebote: {(insistencia ? "la insistencia" : "el DP")} pasa a envío fallido para reenviar."
-        : $"Rebote de {sinRecibir} de {buzones} buzones del organismo: el DP llegó a los demás y no cambia.";
+        : $"Rebote de {sinRecibir} de {buzones} buzones del organismo: el DP no cambia si le llega a otro.";
 
     public const string NotaReboteSinEfecto = "Rebote: solo se asocia, el envío no cambia.";
     public const string MotivoReboteDesconocido = "Rebote de un servidor que no es el nuestro ni el del organismo: lo revisa el superadmin.";
@@ -439,75 +452,58 @@ public sealed partial class AsociadorRespuesta(
         var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, deInsistencia?.Radicado ?? elegido.Radicado, "texto");
         var rebotados = fallidos.Where(destinosDp.Contains).ToList();
         var esReboteDelDp = rebote && rebotados.Count > 0;
-        // Envío fallido solo si no le llegó a NINGUNO de los buzones del DP (como el envío: fallido solo si fallaron todos) y el DP está
-        // Enviado y sin respuesta.
-        var sinRecibir = esReboteDelDp ? await SinRecibirAsync(elegido, deInsistencia?.Id, destinosDp, rebotados, correo.Id, ct).ConfigureAwait(false) : [];
         // JULES: además, quien envía el rebote debe ser una cuenta de servidor (mailer-daemon, postmaster…).
         var deServidor = AcusesEntrega.RemitenteDeServidor(correo.Remitente);
-        // REX (ronda 8): un rebote que llega ANTES del último envío (o reenvío) del DP es de un envío anterior: no lo toca.
-        var ultimoEnvio = deInsistencia is null ? await UltimoEnvioAsync(elegido, ct).ConfigureAwait(false) : deInsistencia.EnviadaEn;
-        var tardio = ultimoEnvio is { } ue && correo.RecibidoEn <= ue;
+        // Envío fallido solo si no le llegó a NINGUNO de los buzones del DP (como el envío: fallido solo si fallaron todos) y el DP está
+        // Enviado y sin respuesta.
+        var sinRecibir = esReboteDelDp && deServidor ? await SinRecibirAsync(elegido, deInsistencia?.Id, destinosDp, rebotados, correo.RecibidoEn, ct).ConfigureAwait(false) : [];
         var espera = deInsistencia is null
             ? await db.DerechosPeticion.AnyAsync(d => (d.Id == elegido.Id || (elegido.CartaId != null && d.CartaId == elegido.CartaId)) && d.Estado == EstadoDp.Enviado && d.RespuestaOrigen == null, ct).ConfigureAwait(false)
             : deInsistencia.Estado == EstadoCartaDp.Enviada;
-        var cuenta = esReboteDelDp && deServidor && !tardio && espera;
-        var motivo = esReboteDelDp ? AcusesEntrega.MotivoCliente(correo.Cuerpo) : null;
-        var nota = !esReboteDelDp ? "Confirmación de entrega o de lectura: el DP no cambia."
-            : cuenta || sinRecibir.Count < destinosDp.Count ? NotaRebote(sinRecibir.Count, destinosDp.Count, deInsistencia is not null)
-            : !espera ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
-            : tardio ? "Rebote de un envío anterior al último: el DP no cambia."
-            : "Rebote que no viene de un servidor de correo: solo se asocia.";
+        var motivo = rebote ? AcusesEntrega.MotivoCliente(correo.Cuerpo) : null;
+        var nota = !rebote ? "Confirmación de entrega o de lectura: el DP no cambia."
+            : !esReboteDelDp ? "Rebotó una copia: el DP no cambia."
+            : !deServidor ? "Rebote que no viene de un servidor de correo: solo se asocia."
+            : sinRecibir.Count == 0 ? "Rebote de un envío anterior al último: el DP no cambia."
+            : sinRecibir.Count == destinosDp.Count && !espera ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
+            : NotaRebote(sinRecibir.Count, destinosDp.Count, deInsistencia is not null);
         return new EvaluacionCorreo(DecisionAsociacion.Asociar, elegido.Id, MetodoAsociacionCorreo.RadicadoDp, ConfianzaBase(MetodoAsociacionCorreo.RadicadoDp),
             null, [pista], 0, [elegido.Id], null, null, 0, null, null, null)
         {
             Rebote = esReboteDelDp,
-            RebotePasaAEnvioFallido = cuenta && sinRecibir.Count == destinosDp.Count,
-            ReboteCuenta = cuenta,
+            RebotePasaAEnvioFallido = espera && sinRecibir.Count == destinosDp.Count,
             Buzones = destinosDp,
-            Rebotados = rebotados,
+            // También las copias: su correo rebotó igual, aunque la carta no dependa de ellas.
+            Rebotados = deServidor ? fallidos : [],
             DestinatarioFallido = esReboteDelDp ? string.Join(", ", rebotados) : citados[0],
             MotivoRebote = motivo,
-            MotivoTecnico = esReboteDelDp ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null,
+            MotivoTecnico = rebote ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null,
             NotaAcuse = nota,
         };
     }
 
     /// <summary>
-    /// A qué buzones del organismo no les llegó el último envío: los que nombra este rebote, los de rebotes anteriores de ese mismo envío (cada
-    /// buzón suele rebotar en su propio correo) y los que ya fallaron al salir. Uno en cola o por reintentar todavía puede llegar.
+    /// A qué buzones del organismo no les llegó el último envío: su correo falló o ya rebotó, o lo dice este rebote (si es posterior a la salida
+    /// de ese correo; si no, es de un envío anterior). Uno en cola o por reintentar todavía puede llegar.
     /// </summary>
-    private async Task<HashSet<string>> SinRecibirAsync(DerechoPeticion dp, Guid? insistenciaId, IReadOnlyCollection<string> buzones, IReadOnlyCollection<string> rebotados, Guid correoId, CancellationToken ct)
+    private async Task<List<string>> SinRecibirAsync(DerechoPeticion dp, Guid? insistenciaId, IReadOnlyCollection<string> buzones, IReadOnlyCollection<string> rebotados, DateTimeOffset recibidoEn, CancellationToken ct)
     {
-        var ids = dp.ComunicacionIds;
-        var salidas = (await db.Comunicaciones.AsNoTracking().Where(m => insistenciaId == null ? ids.Contains(m.Id) : m.CartaInsistenciaId == insistenciaId)
-                .Select(m => new { m.Destinatarios, m.Estado, Salio = m.EnviadoEn ?? m.CreadoEn }).ToListAsync(ct).ConfigureAwait(false))
-            .SelectMany(m => Correo.ServicioCorreo.Para(m.Destinatarios).Select(b => (Buzon: b.Trim().ToLowerInvariant(), m.Estado, m.Salio)))
+        var salidas = (await DelUltimoEnvio(dp, insistenciaId).Select(m => new { m.Destinatarios, m.Estado, Salio = m.EnviadoEn ?? m.CreadoEn }).ToListAsync(ct).ConfigureAwait(false))
+            .SelectMany(m => Para(m.Destinatarios).Select(b => (Buzon: b, m.Estado, m.Salio)))
             .GroupBy(m => m.Buzon, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.MaxBy(m => m.Salio), StringComparer.Ordinal);
-        var anteriores = await db.CorreosEntrantes.AsNoTracking()
-            .Where(x => x.Id != correoId && x.TenantId == dp.TenantId && x.Estado == EstadoCorreoEntrante.Asociado && x.Clasificacion == ClasificacionCorreo.AcuseEntrega
-                // Lo que asignó una persona es justo lo que no se pudo verificar.
-                && x.MetodoAsociacion != MetodoAsociacionCorreo.Manual
-                && x.CartaInsistenciaId == insistenciaId && (dp.CartaId == null ? x.DerechoPeticionId == dp.Id : x.CartaId == dp.CartaId))
-            .Select(x => new { x.Remitente, x.Asunto, x.Cuerpo, x.RecibidoEn }).ToListAsync(ct).ConfigureAwait(false);
-
-        var sin = rebotados.ToHashSet(StringComparer.Ordinal);
-        sin.UnionWith(salidas.Where(s => s.Value.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado).Select(s => s.Key));
-        foreach (var x in anteriores.Where(x => AcusesEntrega.RemitenteDeServidor(x.Remitente) && AcusesEntrega.EsRebote(x.Asunto, x.Cuerpo)))
-            // El de un intento anterior no cuenta: a ese buzón se le volvió a escribir después.
-            sin.UnionWith(AcusesEntrega.DestinatariosFallidos(x.Cuerpo).Where(b => salidas.TryGetValue(b, out var s) && x.RecibidoEn > s.Salio));
-        sin.IntersectWith(buzones);
-        return sin;
+        return [.. buzones.Where(b => salidas.TryGetValue(b, out var s)
+            ? s.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado || (rebotados.Contains(b) && recibidoEn > s.Salio)
+            : rebotados.Contains(b))];
     }
 
-    /// <summary>Cuándo salió el último correo (envío o reenvío) del DP al organismo; null si no se sabe.</summary>
-    private async Task<DateTimeOffset?> UltimoEnvioAsync(DerechoPeticion dp, CancellationToken ct)
+    private IQueryable<ComunicacionSaliente> DelUltimoEnvio(DerechoPeticion dp, Guid? insistenciaId)
     {
-        if (dp.ComunicacionIds.Count == 0)
-            return null;
+        // Todos los comparendos de una carta guardan los correos de su último intento.
         var ids = dp.ComunicacionIds;
-        return await db.Comunicaciones.AsNoTracking().Where(c => ids.Contains(c.Id))
-            .MaxAsync(c => (DateTimeOffset?)(c.EnviadoEn ?? c.CreadoEn), ct).ConfigureAwait(false);
+        return db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == dp.TenantId && (insistenciaId == null ? ids.Contains(m.Id) : m.CartaInsistenciaId == insistenciaId));
     }
+
+    private static List<string> Para(string destinatarios) => [.. Correo.ServicioCorreo.Para(destinatarios).Select(b => b.Trim().ToLowerInvariant())];
 
     private static EvaluacionCorreo Evaluacion(DecisionAsociacion decision, string motivo) =>
         new(decision, null, null, null, null, [], 0, [], motivo, null, 0, null, null, null);
@@ -589,13 +585,18 @@ public sealed partial class AsociadorRespuesta(
 
     /// <summary>
     /// Quita la asociación: el correo vuelve a sin asociar, sin empresa, y sus archivos también. Si este correo guardó el
-    /// radicado del organismo en el DP (acuse), se revierte. No guarda.
+    /// radicado del organismo en el DP (acuse), se revierte. Exige una transacción con la carta bloqueada. No guarda.
     /// </summary>
     public async Task QuitarAsociacionAsync(CorreoEntrante correo, string motivo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
+        ExigirTransaccion();
         if (RadicadoGuardado(correo.DatosExtraidos) is { } guardado)
             await CambiarRadicadoOrganismoAsync(correo, guardado, null, ct).ConfigureAwait(false);
+        // Si el rebote no era de este envío, los correos que marcó vuelven a como estaban.
+        if (Ids(correo.DatosExtraidos, "correosRebotados") is { Count: > 0 } rebotados)
+            await db.Comunicaciones.Where(m => rebotados.Contains(m.Id) && m.TenantId == correo.TenantId && m.Estado == EstadoComunicacion.Rebotado)
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoComunicacion.Enviado).SetProperty(m => m.MotivoFallo, (string?)null), ct).ConfigureAwait(false);
 
         (correo.Estado, correo.TenantId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.SinAsociar, null, null, null);
         (correo.CartaId, correo.CartaInsistenciaId) = (null, null);
@@ -1080,7 +1081,7 @@ public sealed partial class AsociadorRespuesta(
     /// Lo extraído, en JSON. El documento del peticionario se guarda enmascarado (solo los 4 últimos dígitos): los datos
     /// extraídos no deben replicar cédulas completas.
     /// </summary>
-    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null, string? hostDescarga = null, string? detalleTecnico = null) =>
+    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null, string? hostDescarga = null, string? detalleTecnico = null, IReadOnlyCollection<Guid>? correosRebotados = null) =>
         JsonSerializer.Serialize(new
         {
             version = PromptLecturaRespuesta.Version,
@@ -1097,6 +1098,7 @@ public sealed partial class AsociadorRespuesta(
             radicadoOrganismoGuardado,
             hostDescarga,
             detalleTecnico,
+            correosRebotados,
         }, Json);
 
     private static string? RadicadoGuardado(string? datos)
@@ -1112,12 +1114,14 @@ public sealed partial class AsociadorRespuesta(
         }
     }
 
-    public static IReadOnlyList<Guid> Candidatos(string? datos)
+    public static IReadOnlyList<Guid> Candidatos(string? datos) => Ids(datos, "candidatos");
+
+    private static List<Guid> Ids(string? datos, string campo)
     {
         try
         {
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
-            return doc.RootElement.TryGetProperty("candidatos", out var c) && c.ValueKind == JsonValueKind.Array
+            return doc.RootElement.TryGetProperty(campo, out var c) && c.ValueKind == JsonValueKind.Array
                 ? c.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String && x.TryGetGuid(out _)).Select(x => x.GetGuid()).ToList()
                 : [];
         }
@@ -1157,6 +1161,7 @@ public sealed partial class AsociadorRespuesta(
         mapa["motivo"] = motivo;
         mapa["candidatos"] = Array.Empty<Guid>();
         mapa["radicadoOrganismoGuardado"] = null;
+        mapa["correosRebotados"] = null;
         return JsonSerializer.Serialize(mapa, Json);
     }
 

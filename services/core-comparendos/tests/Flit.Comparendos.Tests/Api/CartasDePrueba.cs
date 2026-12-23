@@ -252,7 +252,7 @@ public abstract class PruebasDeCartas(ApiConCartas api)
     }
 
     /// <summary>Lo que hace el despachador al cerrar un correo; <paramref name="antesDeConfirmar"/> corre con la transacción abierta.</summary>
-    private protected Task TerminarAsync(Guid correo, Func<Task> antesDeConfirmar) => Task.Run(async () =>
+    private protected Task TerminarAsync(Guid correo, Func<Task> antesDeConfirmar, EstadoComunicacion estado = EstadoComunicacion.Enviado) => Task.Run(async () =>
     {
         await using var scope = Api.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
@@ -260,7 +260,7 @@ public abstract class PruebasDeCartas(ApiConCartas api)
         {
             await using var tx = await db.Database.BeginTransactionAsync(Ct);
             var m = await db.Comunicaciones.SingleAsync(x => x.Id == correo, Ct);
-            m.Estado = EstadoComunicacion.Enviado;
+            m.Estado = estado;
             foreach (var reaccion in scope.ServiceProvider.GetServices<IReaccionCorreo>())
                 await reaccion.AlTerminarAsync(m, new ResultadoEnvioCorreo(ResultadoEnvioCorreo.Enviado, null, false, null), Ct);
             await db.SaveChangesAsync(Ct);
