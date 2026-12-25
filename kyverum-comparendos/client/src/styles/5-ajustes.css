@@ -1,0 +1,102 @@
+/* Cuadros que llevan a algo: todo lo que se ve como tarjeta responde al clic. */
+.facts--links a { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--tarjeta); box-shadow: var(--sombra); transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.facts--links a:hover { transform: translateY(-2px); border-color: var(--azul); box-shadow: var(--sombra-alta); }
+.facts--links span { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--texto-3); }
+.facts--links strong { font-size: 15px; font-weight: 600; color: var(--tinta); overflow-wrap: anywhere; }
+.facts--links small { font-size: 12px; color: var(--accion); }
+.case__owner { padding: 0 6px; font-size: 13px; color: var(--texto-2); }
+.panel__lead--wide { max-width: none; }
+.causes--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cause--link { transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.cause--link:hover { transform: translateY(-2px); border-color: var(--azul); box-shadow: var(--sombra-alta); background: var(--tarjeta); }
+.cause--link p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.cause:target { border-color: var(--azul); box-shadow: 0 0 0 3px var(--color-accent-soft); background: var(--tarjeta); }
+.cause { scroll-margin-top: 110px; }
+#linea-de-tiempo { scroll-margin-top: 100px; }
+.legal-card__chips li { padding: 0; background: none; }
+.legal-card__chips a { display: block; height: 100%; padding: 10px 14px; border: 1px solid transparent; border-radius: var(--radio-md); background: var(--fondo); transition: border-color 0.18s ease, background 0.18s ease; }
+.legal-card__chips a:hover { border-color: var(--azul); background: var(--tarjeta); }
+@media (max-width: 1100px) { .causes--four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .causes--four { grid-template-columns: minmax(0, 1fr); } }
+.chip--estado-pagado { background: var(--gris-suave); color: var(--tinta); }
+.kpis--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpi--tab { text-align: left; cursor: pointer; }
+.kpi--tab:hover { border-color: var(--color-accent); box-shadow: var(--shadow-card-hover); }
+.kpi--tab.is-on { border-color: var(--color-accent); background: var(--color-accent-soft); box-shadow: inset 0 0 0 1px var(--color-accent); }
+@media (max-width: 640px) { .kpis--three { grid-template-columns: minmax(0, 1fr); } }
+
+/* Botones: el texto largo baja de renglón dentro del botón en vez de salirse. */
+.button { padding: 10px 22px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; line-height: 1.25; }
+.button--small { padding: 8px 16px; }
+.filter { white-space: normal; text-align: left; line-height: 1.2; padding-top: 6px; padding-bottom: 6px; }
+.quick .filter, .map__views .filter { white-space: nowrap; flex: none; }
+.kpi__label, .kpi__note, .tile__label { overflow-wrap: anywhere; }
+.topbar__account { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 2px 8px 2px 2px; border-radius: 999px; }
+.topbar__account:hover { background: var(--cielo); }
+/* Tema claro u oscuro, a la vista: no hay que abrir el menú de la cuenta para cambiarlo. */
+.topbar__theme { border: 0; background: none; display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: 0 -5px; border-radius: 999px; color: var(--texto-2); }
+.topbar__theme:hover { background: var(--cielo); color: var(--accion); }
+/* Pastillas que filtran: se comportan como botón. */
+.chip--link { border: 0; cursor: pointer; font-family: inherit; position: relative; transition: box-shadow 0.15s ease; }
+.chip--link::after { content: ""; position: absolute; inset: -9px -4px; }
+.chip--link:hover { box-shadow: 0 0 0 2px var(--azul); }
+a.case__state:hover { box-shadow: 0 0 0 2px var(--azul); }
+@media (max-width: 640px) { .topbar__account { padding: 0; } .topbar__account .topbar__avatar { display: grid; } }
+
+/* Ronda de QA: barra que no se desborda, cifras sin recorte, zonas de toque completas. */
+.topbar__nav { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.topbar__nav::-webkit-scrollbar { display: none; }
+.topbar__user, .topbar__brand { flex: none; }
+.kpi__value, .hero h1, .tile__value { line-height: 1.25; }
+.filter--small { padding: 4px 12px; }
+.chip--link::after { inset: -10px -4px; }
+.case__state { position: relative; }
+a.case__state::after { content: ""; position: absolute; inset: -9px -4px; }
+a.ring { display: block; border-radius: 50%; transition: transform 0.18s ease; }
+a.ring:hover { transform: scale(1.03); }
+@media (max-width: 1400px) { .topbar__who { display: none; } .topbar__nav a { padding: 0 11px 0 6px; } }
+@media (max-width: 1180px) { .topbar__brand span { display: none; } .table__main { min-height: 44px; } }
+@media (max-width: 900px) { .topbar__nav { flex: 1 1 100%; } }
+
+/* Ronda 2 de QA */
+/* Sin recortes con puntos suspensivos: el texto completo baja de renglón. */
+.bars__label small { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.feed__main, .map__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.cause--link p { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.cause__go { margin-top: auto; padding-top: 10px; font-size: 12.5px; font-weight: 600; color: var(--accion); }
+.cause--link small { margin-top: 0; padding-top: 0; border-top: 0; font-weight: 400; color: var(--texto-2); }
+/* Las tarjetas de la página de fundamento son texto, no botones: sin relleno de tarjeta pulsable. */
+.cause:not(.cause--link) { background: var(--tarjeta); }
+.feed { flex: none; min-height: 0; overflow: visible; }
+.months__cols { padding-right: 14px; }
+.months__plot { overflow: hidden; }
+.map__name-tag { fill: var(--tinta); font-weight: 600; paint-order: stroke; stroke: var(--tarjeta); stroke-width: 0.35em; stroke-linejoin: round; pointer-events: none; }
+.facts--links strong { overflow-wrap: break-word; word-break: normal; }
+.timeline__item--exito, .timeline__item--exito:last-child { padding-bottom: 16px; }
+.pager { flex-wrap: wrap; }
+.pager .button { white-space: nowrap; }
+/* Tiras que se deslizan: un desvanecido a la derecha avisa que hay más. */
+.quick, .map__views { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 24px; }
+@media (min-width: 1100px) { .legal:not(.legal--steps) { max-width: none; column-count: 2; column-gap: 40px; display: block; } .legal:not(.legal--steps) p { break-inside: avoid; margin-bottom: 12px; } .legal--steps { max-width: none; } }
+/* Tabletas: las tablas pasan a tarjetas desde 900 px (a 768 la tabla no cabía). */
+@media (max-width: 900px) {
+  .filter--small { min-height: 44px; }
+  .table-card { overflow: visible; background: none; border: 0; box-shadow: none; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody { display: block; }
+  .table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 10px; padding: 14px 16px; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 16px; box-shadow: var(--sombra); }
+  .table td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; white-space: normal; }
+  .table td:first-child, .table td.table__actions { grid-column: 1 / -1; }
+  .table td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--texto-3); }
+  .table__main { min-height: 44px; }
+  .table__actions { margin: 0 -10px -8px; }
+}
+@media (max-width: 640px) { .table tr { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.panel__extra { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--divisor); display: grid; gap: 10px; justify-items: start; }
+/* Menú en dos filas: arriba la marca, la empresa y la cuenta; abajo todas las secciones, sin ocultar ninguna. Con nueve
+   secciones y su ilustración no caben en la misma fila que la marca. */
+.topbar { flex-wrap: wrap; row-gap: 4px; }
+.topbar__user { margin-left: auto; }
+.topbar__nav { order: 3; flex: 1 1 100%; margin: 0 -8px; padding-top: 6px; border-top: 1px solid var(--divisor); }
+.topbar__brand span { display: inline; }
+@media (max-width: 640px) { .topbar__brand span { display: none; } }

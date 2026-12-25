@@ -1,0 +1,256 @@
+/* Multiempresa y flota */
+.topbar__empresa select { min-height: 44px; max-width: 220px; padding: 0 30px 0 14px; border: 1.5px solid var(--borde-control); border-radius: 999px; background: var(--tarjeta); font-size: 13px; font-weight: 600; color: var(--tinta); text-overflow: clip; }
+.topbar__empresa--fija { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--cielo); font-size: 12.5px; font-weight: 600; color: var(--tinta); max-width: 220px; }
+.field textarea { width: 100%; padding: 12px 16px; border: 1.5px solid var(--borde-control); border-radius: var(--radio-md); background: var(--tarjeta); font: inherit; font-size: 16px; font-weight: 400; color: var(--texto); resize: vertical; }
+.field textarea:focus { outline: 2px solid var(--color-accent); outline-offset: 2px; border-color: var(--accion); }
+.companies { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.company { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio-lg); box-shadow: var(--sombra); }
+.company.is-on { border-color: var(--seleccion); box-shadow: 0 0 0 2px var(--tinta); }
+.company h2 { font-size: 17px; font-weight: 600; color: var(--tinta); overflow-wrap: anywhere; }
+.company header p { margin-top: 2px; font-size: 12.5px; color: var(--texto-3); }
+.company__figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.company__figures button { display: grid; gap: 2px; min-height: 60px; padding: 8px 6px; border: 1px solid transparent; border-radius: var(--radio-md); background: var(--fondo); text-align: center; }
+.company__figures button:hover { border-color: var(--azul); background: var(--tarjeta); }
+.company__figures strong { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tinta); }
+.company__figures span { font-size: 11px; color: var(--texto-3); }
+.company footer { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 1400px) { .topbar__empresa select { max-width: 170px; } }
+@media (max-width: 900px) { .topbar__empresa select, .topbar__empresa--fija { max-width: 150px; } }
+@media (max-width: 400px) { .company__figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1560px) { .topbar__brand span { display: none; } }
+.bars__row--button { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; }
+.bars__row--button.is-on { background: var(--cielo); }
+
+/* Barra superior: el ancho útil es fijo (1240), así que las secciones nunca se recortan.
+   Marca sin rótulo, cuenta sin nombre cuando hay empresa a la vista, y dos filas en cuanto no cabe. */
+.topbar__brand span { display: none; }
+.topbar__nav a { padding: 0 11px; }
+.topbar__user:has(.topbar__empresa) .topbar__who { display: none; }
+@media (max-width: 1240px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar__user { margin-left: auto; }
+  .topbar__nav { order: 3; flex: 1 1 100%; margin: 0; }
+}
+@media (max-width: 760px) {
+  /* En celular las nueve secciones van en una cuadrícula de tres columnas: todas a la vista y en poco alto. */
+  .topbar__nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; gap: 2px; }
+  .topbar__nav a { min-width: 0; min-height: 40px; padding: 0 4px; gap: 4px; font-size: var(--text-micro); }
+  .topbar__ilustracion { width: 22px; height: 22px; }
+  .topbar__nav a[aria-current="page"] .topbar__ilustracion { width: 24px; height: 24px; padding: 1px; margin: 0; }
+}
+@media (max-width: 1240px) { .topbar__empresa select, .topbar__empresa--fija { max-width: 300px; } }
+@media (max-width: 520px) {
+  .topbar__user { flex: 1 1 100%; margin-left: 0; }
+  .topbar__empresa { flex: 1 1 auto; min-width: 0; }
+  .topbar__empresa select { width: 100%; max-width: none; text-overflow: ellipsis; }
+  .topbar__empresa--fija { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.companies { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+
+/* Total de la empresa en el tablero */
+.panel--total .kpis { margin-top: 16px; }
+.panel--total .kpi { box-shadow: none; background: var(--fondo); }
+@media (min-width: 1241px) { .topbar__empresa select { max-width: 240px; } }
+
+/* Derechos de petición */
+.admin__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 18px; border: 1px solid var(--borde); border-radius: var(--radio-lg); background: var(--tarjeta); font-size: 14px; color: var(--texto-2); }
+.callout p { flex: 1 1 320px; }
+.callout strong { color: var(--tinta); font-weight: 600; }
+.modal__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.args { margin-top: 14px; display: grid; gap: 10px; list-style: none; padding: 0; }
+.args li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radio-md); background: var(--fondo); }
+.args__letter { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--seleccion); color: var(--sobre-seleccion); font-size: 14px; font-weight: 600; }
+.args li strong { font-weight: 600; color: var(--tinta); }
+.args li p { margin-top: 2px; font-size: 13.5px; color: var(--texto-2); }
+.args li small { display: block; margin-top: 2px; font-size: 12px; color: var(--texto-3); }
+.args__count { font-size: 13px; color: var(--texto-2); text-align: right; white-space: nowrap; }
+.args__count strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.args__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.args + .panel__lead { margin-top: 12px; }
+.table__actions .button, .table__actions .link { margin-left: 6px; }
+@media (max-width: 900px) {
+  .table__actions .button, .table__actions .link { margin: 4px 6px 4px 0; }
+  td.table__actions { white-space: normal; text-align: left; }
+}
+@media (max-width: 640px) {
+  .modal__pair { grid-template-columns: minmax(0, 1fr); }
+  .admin__actions { width: 100%; }
+  .admin__actions .button { flex: 1 1 auto; }
+  .args li { grid-template-columns: auto minmax(0, 1fr); }
+  .args__count { grid-column: 2; text-align: left; }
+  .args__count strong { display: inline; font-size: 15px; }
+}
+.table__main--text strong { font-family: inherit; font-size: 14px !important; }
+.table__actions .button { white-space: nowrap; }
+
+/* Argumentos como letras: una fila limpia en vez de pastillas de texto. */
+.letters { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.letters__item { display: inline-flex; align-items: center; height: 26px; border-radius: 999px; background: var(--cielo); color: var(--tinta); font-size: 12px; }
+.letters__item b { width: 26px; text-align: center; font-weight: 600; }
+.letters__item--count { background: var(--fondo); border: 1px solid var(--borde); }
+.letters__item--count b { height: 24px; line-height: 24px; border-radius: 50%; background: var(--cielo); }
+.letters__item i { padding: 0 9px 0 6px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--texto-2); }
+.letters-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 4px; list-style: none; font-size: 12.5px; color: var(--texto-2); }
+.letters-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.letters-legend b { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--cielo); color: var(--tinta); font-size: 11.5px; font-weight: 600; }
+.link--muted { color: var(--texto-3); font-weight: 500; }
+.link--muted:hover { color: var(--pendiente); }
+.table__lead .mono { font-size: 12px; color: var(--texto-3); }
+.table td { vertical-align: middle; }
+@media (max-width: 900px) { .table td.table__wide { grid-column: 1 / -1; } }
+
+/* Integraciones: bloque de ejemplo, guía de direcciones y selector de archivo. */
+.code { margin-top: 14px; padding: 16px 18px; border-radius: var(--radio-md); background: var(--tinta-fondo); color: var(--color-on-panel); font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+.panel code { padding: 1px 6px; border-radius: 6px; background: var(--cielo); font: 0.92em ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--tinta); overflow-wrap: anywhere; }
+.code code { padding: 0; background: none; color: inherit; font: inherit; }
+.guide { margin-top: 16px; box-shadow: none; }
+.guide td { white-space: normal; }
+.guide .mono { overflow-wrap: anywhere; }
+.guide__title { margin-top: 26px; font-size: 1.05rem; font-weight: 600; color: var(--tinta); }
+.guide__events { margin: 12px 0 4px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.guide__events li { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 16px; font-size: 14px; color: var(--texto-2); }
+.guide__events .mono { color: var(--tinta); font-weight: 600; overflow-wrap: anywhere; }
+.field input[type="file"] { min-height: 0; padding: 10px 12px; font-size: 13.5px; background: var(--tarjeta); }
+.field input[type="file"]::file-selector-button { margin-right: 12px; min-height: 36px; padding: 0 16px; border: 1.5px solid var(--seleccion); border-radius: 999px; background: var(--tarjeta); color: var(--tinta); font: 600 13px Poppins, sans-serif; cursor: pointer; }
+.approvals__main strong { word-break: break-word; }
+@media (max-width: 640px) { .guide__events li { grid-template-columns: minmax(0, 1fr); } }
+.panel code { white-space: nowrap; }
+@media (max-width: 760px) {
+  ul.approvals > li, ul.approvals--done > li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .approvals__figure { text-align: left; }
+}
+
+/* Vencimientos de los documentos del vehículo. */
+.due { display: inline-grid; gap: 1px; }
+.due strong { font-size: 13.5px; font-weight: 600; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.due small { font-size: 12px; color: var(--texto-3); }
+.due--vencido small { color: var(--pendiente); font-weight: 600; }
+.due--por_vencer small { color: var(--tinta); font-weight: 600; }
+.table__note--alert { color: var(--pendiente); font-weight: 600; }
+.docfilters { display: grid; gap: 6px; }
+.docfilters .filter b { margin-left: 6px; font-weight: 600; }
+.docfilters__note { font-size: 12.5px; color: var(--texto-3); }
+.field input[type="date"] { font-family: inherit; }
+@media (max-width: 1240px) and (min-width: 901px) { td.table__actions { white-space: normal; min-width: 150px; } td.table__actions .link { display: inline-block; margin: 2px 0 2px 8px; } }
+
+/* Recobro: los filtros respiran bajo el título y las acciones de cada fila van en un solo renglón. */
+.panel__head + .quick { margin-top: 14px; }
+.approvals--wide .approvals__actions { max-width: none; }
+@media (min-width: 901px) { .approvals--wide .approvals__actions { flex-wrap: nowrap; } }
+.batch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 14px; padding: 10px 14px; border-radius: 14px; background: var(--cielo); font-size: 13.5px; color: var(--texto-2); }
+
+/* Puntos de fotodetección y plantilla de documentos. */
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 18px; }
+.trio h3, .panel__sub { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--texto-3); }
+.panel__sub { margin-top: 24px; }
+.plain { margin-top: 8px; padding: 0; list-style: none; display: grid; }
+.plain li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--divisor); font-size: 13.5px; }
+.plain li span { color: var(--texto-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain li b { font-weight: 600; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.plain .text-link { display: inline-flex; align-items: center; min-height: 28px; }
+.mes12 { margin-top: 8px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; height: 150px; align-items: end; }
+.mes12 li { position: relative; padding-top: 16px; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; align-items: end; justify-items: center; }
+.mes12 li span { width: 100%; max-width: 22px; border-radius: 4px 4px 0 0; background: var(--azul); }
+.mes12 li small { margin-top: 4px; font-size: 10.5px; color: var(--texto-3); }
+.mes12 li b { position: absolute; top: 0; font-size: 10.5px; font-weight: 600; color: var(--texto-2); }
+.field--inline { margin-top: 14px; max-width: 420px; }
+.sheet { margin-top: 14px; display: grid; place-items: center; min-height: 120px; padding: 18px; border: 1.5px dashed var(--borde); border-radius: 14px; background: var(--tarjeta); }
+.sheet img { max-width: 100%; max-height: 110px; object-fit: contain; }
+.sheet--firma img { max-height: 90px; }
+.sheet p { font-size: 13px; color: var(--texto-3); text-align: center; }
+.sheet__actions { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sheet__actions small { font-size: 12.5px; color: var(--texto-3); }
+.sheet__actions label.button { cursor: pointer; }
+.sheet__actions label.button:focus-within { outline: 2px solid var(--azul); outline-offset: 2px; }
+.button.is-disabled { opacity: 0.6; pointer-events: none; }
+@media (max-width: 900px) { .trio { grid-template-columns: minmax(0, 1fr); } .plain .text-link { min-height: 44px; } }
+
+/* Cambio de infractor. */
+.steps summary { cursor: pointer; font-size: 15px; font-weight: 600; color: var(--tinta); min-height: 28px; }
+.steps ol { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 10px; font-size: 13.5px; line-height: 1.55; color: var(--texto-2); }
+.steps ol strong { color: var(--tinta); }
+.steps p { margin-top: 12px; font-size: 13px; line-height: 1.55; color: var(--texto-3); }
+.pick { display: inline-flex; align-items: center; gap: 10px; }
+.pick input { width: 20px; height: 20px; flex: none; accent-color: var(--accion); }
+.batch__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.captcha { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0 8px; }
+.captcha img { height: 70px; border: 1px solid var(--borde); border-radius: 10px; background: var(--color-on-panel); }
+.captcha p { font-size: 13px; color: var(--texto-3); }
+.check--top { align-items: flex-start; }
+.check--top span { font-size: 13px; line-height: 1.5; }
+.modal__note { font-size: 12.5px; color: var(--texto-3); }
+.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.confirm small { font-size: 12.5px; color: var(--texto-2); }
+.facts--links .facts__plain { display: grid; gap: 2px; padding: 14px 16px; border: 1px dashed var(--borde); border-radius: var(--radio-md); }
+.facts--links .facts__plain small { color: var(--texto-3); }
+
+/* Portal del locatario: página pública de solo lectura, sin el menú de la plataforma. */
+.portal { min-height: 100vh; background: var(--fondo); }
+.portal__top { display: flex; align-items: center; gap: 14px; padding: 16px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--borde); background: var(--tarjeta); }
+.portal__top span { font-size: 14px; color: var(--texto-2); }
+.portal__main { display: grid; gap: 20px; width: min(1180px, 100%); margin: 0 auto; padding: 24px clamp(16px, 4vw, 40px) 48px; }
+.portal__vehiculos { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.portal__vehiculos li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.portal__vehiculos span { font-size: 13.5px; color: var(--texto-2); }
+.enlace__url { display: block; padding: 10px 12px; border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); font-size: 12.5px; overflow-wrap: anywhere; }
+
+/* Conductores: los comparendos de uno se abren debajo de su fila, a todo el ancho. */
+.conductor__detalle { grid-column: 1 / -1; padding-top: 4px; }
+.conductor__comparendos { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.approvals .conductor__comparendos li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--divisor); font-size: 13.5px; }
+.conductor__comparendos span { color: var(--texto-2); }
+@media (max-width: 640px) { .approvals .conductor__comparendos li { grid-template-columns: minmax(0, 1fr); } }
+
+/* Impuesto vehicular: situación por vehículo y detalle de vigencias dentro de la misma tabla. */
+.chip--imp-al_dia { background: var(--accion); color: var(--color-on-accent); }
+.chip--imp-en_mora { background: var(--pendiente-suave); color: var(--pendiente); }
+.chip--imp-en_cobro { background: var(--pendiente); color: var(--color-on-status); }
+.chip--imp-sin, .chip--imp-publico { background: var(--gris-suave); color: var(--texto-2); }
+.imp-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.imp-acciones { white-space: nowrap; text-align: right; }
+.imp-acciones .button + .button { margin-left: 6px; }
+.imp-detalle > td { background: var(--fondo); padding: 4px 16px 18px; }
+.imp-vigencias { margin-top: 6px; }
+@media (max-width: 760px) {
+  .imp-acciones { text-align: left; white-space: normal; }
+  .imp-detalle > td { padding: 4px 4px 14px; }
+}
+
+/* Captura del conductor de una placa en la misma fila del lote de cambio de infractor. */
+.inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.inline-form select, .inline-form input { min-height: 32px; padding: 4px 8px; border: 1px solid var(--borde-control); border-radius: var(--radio-sm); background: var(--tarjeta); color: var(--texto); font: inherit; font-size: 13px; }
+.inline-form input { width: 9.5rem; }
+.inline-form small { flex-basis: 100%; text-align: right; color: var(--alerta); }
+@media (max-width: 760px) {
+  .plain li:has(.inline-form) { grid-template-columns: minmax(0, 1fr); }
+  .inline-form { justify-content: flex-start; }
+}
+
+/* Vehículos de la flota en escritorio: las acciones se apilan dentro de su celda en vez de ensanchar la tabla (la
+   confirmación de quitar queda a la vista), y el texto de la placa no se parte a mitad de palabra. */
+.table--vehiculos .table__lead > span { overflow-wrap: normal; }
+@media (min-width: 901px) {
+  .table--vehiculos td:first-child { min-width: 180px; }
+  .table--vehiculos td.table__actions { width: 1%; min-width: 200px; white-space: normal; text-align: right; }
+  .table--vehiculos td.table__actions .link { display: block; min-height: 36px; margin: 0 0 0 auto; text-align: right; }
+  .table--vehiculos td.table__actions .confirm { justify-content: flex-end; max-width: 240px; margin-left: auto; }
+  .table--vehiculos td.table__actions .confirm small { flex-basis: 100%; }
+}
+
+/* Tarjeta de empresa: al abrir la confirmación de desactivar, el pie pasa a dos renglones sin apretar el otro botón. */
+.company footer { flex-wrap: wrap; }
+.company footer > .button { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
+.company footer .confirm { margin-left: auto; justify-content: flex-end; }
+.company__note { font-size: 12.5px; color: var(--texto-3); }
+.company__figures > div { display: flex; flex-direction: column-reverse; justify-content: center; gap: 2px; min-height: 60px; padding: 8px 6px; border-radius: var(--radio-md); background: var(--fondo); text-align: center; }
+.company__figures dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tinta); }
+.company__figures dt { font-size: 11px; color: var(--texto-3); }
+
+/* Qué pasó con cada renglón al registrar pagos. */
+.pagos__lineas { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--borde); border-radius: var(--radio-md); background: var(--fondo); list-style: none; }
+.pagos__lineas li { display: grid; gap: 1px; }
+.pagos__lineas .mono { font-size: 13px; font-weight: 600; color: var(--tinta); }
+.pagos__lineas small { font-size: 12.5px; color: var(--texto-2); }
+.field small.field__alerta { color: var(--pendiente); font-weight: 600; }
+.advice-card__decision strong { font-weight: 600; color: var(--tinta); }

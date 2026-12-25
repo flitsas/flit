@@ -1,0 +1,39 @@
+/* Plan Estratégico de Seguridad Vial. */
+.pasos { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.paso { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px; padding: 12px 14px; border: 1px solid var(--borde); border-radius: var(--radius-md); background: var(--tarjeta); }
+.paso__n { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--color-sky); font-weight: 600; color: var(--accion); font-variant-numeric: tabular-nums; }
+.paso__texto { display: grid; gap: 2px; min-width: 0; }
+.paso__texto strong { font-size: var(--text-body); font-weight: 600; color: var(--tinta); }
+.paso__evidencia { font-size: var(--text-caption); color: var(--texto-2); overflow-wrap: anywhere; }
+.paso__aporte { justify-self: start; margin-top: 4px; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--color-highlight-soft); font-size: var(--text-micro); font-weight: 600; color: var(--color-highlight); }
+.paso--fuera { background: var(--color-surface-sunken); }
+.paso--fuera .paso__n { background: var(--color-border); color: var(--texto-3); }
+.paso--fuera .paso__texto strong { color: var(--texto-2); }
+.indicadores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.indicador { display: grid; align-content: start; gap: 8px; }
+.indicador .panel__head { align-items: flex-start; }
+.indicador--fuera { background: var(--color-surface-sunken); box-shadow: none; }
+.meta-nueva { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.select--compacta { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--borde-control); border-radius: var(--radius-pill); background: var(--tarjeta); font: inherit; font-size: var(--text-caption); color: var(--texto); }
+.pesv__anio select { min-height: 44px; }
+.pesv__anio { align-self: center; }
+@media (max-width: 900px) {
+  .indicadores { grid-template-columns: minmax(0, 1fr); }
+  .meta-nueva { grid-template-columns: minmax(0, 1fr); }
+  .paso { grid-template-columns: 36px minmax(0, 1fr); }
+  .paso > .chip, .paso > .link { grid-column: 2; justify-self: start; }
+}
+/* La barra de vistas se pega debajo del menú de dos filas (va aquí porque esta hoja carga de última). */
+.tabs { top: 146px; }
+/* Al bajar hasta la barra, que quede donde se pega y no tape lo que sigue; por debajo de 900 px ya no es fija. */
+@media (min-width: 901px) { .tabs { scroll-margin-top: 146px; } }
+@media (max-width: 760px) { .tabs { top: auto; position: static; } }
+.aviso-pesv { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.aviso-pesv img { width: 56px; height: 56px; object-fit: contain; }
+@media (max-width: 760px) { .aviso-pesv { grid-template-columns: minmax(0, 1fr); } }
+
+/* Carpeta PESV del portal del locatario: el portal no tiene barra superior fija, la navegación no se pega. */
+.tabs--portal { position: static; top: auto; }
+.panel__head-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.panel__head-row h2 { margin: 0; }
+.portal .kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
