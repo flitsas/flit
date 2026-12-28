@@ -63,8 +63,7 @@ public sealed record ArgumentoAplicable(LetraArgumento Letra, string Razon);
 /// <c>tests/Flit.Comparendos.Tests/Dp/Dorados/argumentos.json</c>, sacado de las reglas de referencia; debe dar igual en todos los casos.
 /// </summary>
 /// <remarks>
-/// No tiene relación con <see cref="SelectorTipologiaDp"/>: aquel elige UNA tipología y cuenta desde la notificación; este suma argumentos y
-/// cuenta desde la infracción. Un plazo está vencido desde el día SIGUIENTE a cumplirse.
+/// Suma todos los argumentos que aplican, y los plazos cuentan desde la infracción. Un plazo está vencido desde el día SIGUIENTE a cumplirse.
 /// </remarks>
 public static class EvaluadorArgumentos
 {

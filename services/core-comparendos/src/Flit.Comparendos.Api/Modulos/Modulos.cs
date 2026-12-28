@@ -91,6 +91,7 @@ public static class Modulos
         services.AddHttpClient(Camaras.CargaRegistroCamaras.ClienteHttp, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromMinutes(2), 40 * 1024 * 1024));
         services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
         services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.AnulacionRadicacion>();
         services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
         services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
         services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();

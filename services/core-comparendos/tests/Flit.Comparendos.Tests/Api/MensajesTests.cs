@@ -75,8 +75,13 @@ public sealed class MensajesTests(ApiDePrueba api) : IClassFixture<ApiDePrueba>
         var id = await RegistrarAsync(empresa, TipoComunicacion.Aviso2);
         var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MensajesVer, Permisos.AvisosEnviar]));
         (await cliente.PostAsync($"/api/v1/comparendos/mensajes/{id}/reintentar", null, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        async Task<bool> PuedeAsync(HttpClient quien) => (await quien.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/mensajes/{id}", ct)).GetProperty("puedeReintentar").GetBoolean();
+        (await PuedeAsync(cliente)).Should().BeFalse("no ha fallado");
 
         await api.EnDbAsync(db => db.Comunicaciones.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Estado, EstadoComunicacion.Fallido)));
+        (await PuedeAsync(cliente)).Should().BeTrue("un aviso no pide permisos de derechos de petición");
+        (await PuedeAsync(api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MensajesVer])))).Should().BeFalse();
+        (await PuedeAsync(api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true)))).Should().BeFalse("solo mira: la operación es de cada empresa");
         var r = await cliente.PostAsync($"/api/v1/comparendos/mensajes/{id}/reintentar", null, ct);
         (await r.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("estado").GetString().Should().Be("Enviado");
     }

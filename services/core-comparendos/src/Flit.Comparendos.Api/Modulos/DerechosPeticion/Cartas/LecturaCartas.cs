@@ -18,7 +18,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 public sealed record FiltrosCartas(Guid? Empresa, string? Buscar, IReadOnlyList<string>? Estado, Guid? Organismo, string? Propietario, DateOnly? Desde, DateOnly? Hasta, bool? Vencidas, bool? PorConfirmar = null);
 
 /// <summary>DP 2.0: la lista de cartas, su ficha y las cuentas de Inicio. Solo lee.</summary>
-public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp textos, Reloj reloj)
+public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp textos, AnulacionRadicacion anulacion, Reloj reloj)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -70,23 +70,24 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var letras = renglones.SelectMany(x => x.D.Argumentos).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var tipologia = carta.TipologiaId is { } tid ? await db.Tipologias.AsNoTracking().Where(x => x.Id == tid).Select(x => x.Nombre).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var canal = (await canales.DeAsync([carta.OrganismoTransitoId], ct).ConfigureAwait(false)).GetValueOrDefault(carta.OrganismoTransitoId);
-        // Solo la última radicación, y mientras nadie haya contestado: lo que vino después se apoya en ella.
+        // Solo se puede anular la última radicación: lo que vino después se apoya en ella. Se pregunta una vez, no por cada insistencia.
         var ultima = insistencias.LastOrDefault(i => i.Estado != EstadoCartaDp.Descartada);
-        bool Anulable(EnvioCartaDp envio, IEnumerable<DerechoPeticion> suyos) => EstadosCarta.RadicadaAMano(envio) && !suyos.Any(EstadosCarta.Contestado);
-        // Al insistir, el comparendo conserva la respuesta sin fondo que ya tenía: esa no contesta la insistencia.
-        IEnumerable<DerechoPeticion> DespuesDe(CartaDpInsistencia i) =>
-            renglones.Where(x => x.D.RespuestaRegistradaEn >= i.CreadoEn && items.Any(y => y.InsistenciaId == i.Id && y.ComparendoId == x.D.ComparendoId)).Select(x => x.D);
+        IReadOnlyList<DerechoPeticion> De(CartaDpInsistencia i) => [.. renglones.Where(x => items.Exists(y => y.InsistenciaId == i.Id && y.ComparendoId == x.D.ComparendoId)).Select(x => x.D)];
+        var impide = ultima is null ? await anulacion.ImpedimentoAsync(carta, [.. renglones.Select(x => x.D)], ct).ConfigureAwait(false)
+            : await anulacion.ImpedimentoAsync(ultima, De(ultima), ct).ConfigureAwait(false);
+        var anulable = impide is null;
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
-            carta.MotivoFallo, EstadosCarta.Reintentable(carta), ultima is null && Anulable(carta, renglones.Select(x => x.D)),
+            carta.MotivoFallo, EstadosCarta.Reintentable(carta), ultima is null && anulable,
             await ArgumentosAsync(carta.TenantId, letras, texto?.Contenido, ct).ConfigureAwait(false),
             JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
             [.. renglones.Select(x => Renglon(x.D, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion))],
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, EstadosCarta.ReintentoPuedeServir(i),
-                i == ultima && Anulable(i, DespuesDe(i)), [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
+                i == ultima && anulable, i.Estado != EstadoCartaDp.PorRadicar || EstadosInsistencia.SigueCierta(i, De(i)),
+                [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
 

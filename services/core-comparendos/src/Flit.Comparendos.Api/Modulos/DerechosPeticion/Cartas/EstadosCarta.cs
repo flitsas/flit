@@ -73,10 +73,10 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     /// Falló con el organismo, pero puede quedar una copia en cola, o uno que alguien acaba de reintentar en el Centro de Mensajes: si
     /// además se reintenta la carta salen los dos, y si se descarta sale el de una carta que ya no existe. Con la carta bloqueada.
     /// </summary>
-    internal static async Task ExigirSinCorreoEnColaAsync(IQueryable<ComunicacionSaliente> suyos, CancellationToken ct)
+    internal static async Task ExigirSinCorreoEnColaAsync(IQueryable<ComunicacionSaliente> suyos, CancellationToken ct, string de = "esta carta")
     {
         if (await suyos.AnyAsync(m => m.Estado == EstadoComunicacion.Pendiente, ct).ConfigureAwait(false))
-            throw ReglaException.Conflicto("CORREO_EN_COLA", "Todavía hay un correo de esta carta por salir. Espera unos minutos y vuelve a intentarlo.");
+            throw ReglaException.Conflicto("CORREO_EN_COLA", $"Todavía hay un correo de {de} por salir. Espera unos minutos y vuelve a intentarlo.");
     }
 
     /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
@@ -214,9 +214,12 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     }
 
     /// <summary>Nunca llegó al organismo: sus comparendos pueden ir en otra carta.</summary>
-    internal void Descartada(CartaAbierta x, string motivo, Actor actor)
+    internal async Task DescartadaAsync(CartaAbierta x, string motivo, Actor actor, CancellationToken ct)
     {
         (x.Carta.Estado, x.Carta.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+        // Pudo tener insistencias, ya descartadas. Conservan su total, su PDF y su motivo, pero sus renglones señalan lo que aquí se borra.
+        var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
+        db.CartaDpInsistenciaItems.RemoveRange(await db.CartaDpInsistenciaItems.Where(i => suyos.Contains(i.DerechoPeticionId)).ToListAsync(ct).ConfigureAwait(false));
         foreach (var (dp, c) in x.Renglones)
         {
             timeline.Agregar(c, TipoEventoTimeline.DpDescartado, $"Se descartó la carta {x.Carta.Radicado}, que no llegó al organismo: {motivo}. El comparendo puede ir en otra carta.",
