@@ -99,22 +99,29 @@ export function unir(leido: FormTexto, mio: FormTexto, ultimo: FormTexto, partes
 function revisarDatos(textos: string[], admite: readonly string[]): string[] {
   const problemas = new Set<string>();
   for (const texto of textos) {
-    let abiertas = 0;
+    /** Las condiciones abiertas, de afuera hacia adentro, y si cada una ya tiene su «sino». */
+    const abiertas: boolean[] = [];
     let malCerrada = false;
+    let dosSino = false;
     const resto = texto.replace(/\{\{([^{}]*)\}\}/g, (_, dentro: string) => {
       const d = dentro.trim();
       const si = /^#si\s+([a-z_]+(?:\.[a-z_0-9]+)?)\s*(?:(?:==|!=)\s*"[^"]*")?$/.exec(d);
-      if (d === "/si") malCerrada ||= --abiertas < 0;
-      else if (d === "#sino") malCerrada ||= abiertas === 0;
-      else if (d.startsWith("#si") && !si) malCerrada = true;
+      if (d === "/si") {
+        if (abiertas.pop() === undefined) malCerrada = true;
+      } else if (d === "#sino") {
+        if (abiertas.length === 0) malCerrada = true;
+        else if (abiertas[abiertas.length - 1]) dosSino = true;
+        else abiertas[abiertas.length - 1] = true;
+      } else if (d.startsWith("#si") && !si) malCerrada = true;
       else {
-        if (si) abiertas++;
+        if (si) abiertas.push(false);
         const dato = si ? si[1] : d;
         if (!admite.includes(dato)) problemas.add(dato ? `«${dato}» no se puede insertar aquí.` : "Hay unas llaves sin ningún dato adentro.");
       }
       return "";
     });
-    if (malCerrada || abiertas !== 0) problemas.add("Hay una condición sin cerrar: cada «{{#si …}}» termina en «{{/si}}».");
+    if (dosSino) problemas.add("Hay una condición con dos «{{#sino}}»: solo puede llevar uno.");
+    if (malCerrada || abiertas.length > 0) problemas.add("Hay una condición sin cerrar: cada «{{#si …}}» termina en «{{/si}}».");
     if (/\{\{|\}\}/.test(resto)) problemas.add("Hay llaves sin cerrar: un dato se escribe {{así}}.");
   }
   return [...problemas];
