@@ -677,8 +677,9 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             return pendiente.Id;
         });
         var radicado = insistencia ? (await InsistenciaAsync()).Radicado : e.Radicado;
-        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega, insistencia ? salio.AddHours(1) : null)).Id);
+        var rebote = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega, insistencia ? salio.AddHours(1) : null)).Id);
         (await EstadoAsync()).Should().Be(EstadoCartaDp.Enviada, "el correo del otro todavía puede llegar");
+        var (enviada, deEnviada, _) = await LeerAsync(e.Id);
         (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == e.Id && (m.CartaInsistenciaId != null) == insistencia && m.Id != otro).Select(m => m.Estado).SingleAsync(Ct))).Should().Be(EstadoComunicacion.Rebotado);
         if (conRadicado && insistencia)
             await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(i => i.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.RadicadoOrganismo, "OT-2026-9"), Ct));
@@ -707,6 +708,13 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             carta.FechaRadicacion.Should().BeNull();
             dps.Should().OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaLimiteRespuestaOt == null);
         }
+
+        // El rebote no era de este envío: al primero sí le llegó, y vuelve con las fechas que tenía.
+        (await DesasociarAsync(e.Cliente, e.Id, rebote.Id)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await EstadoAsync()).Should().Be(EstadoCartaDp.Enviada);
+        var (devuelta, deDevuelta, _) = await LeerAsync(e.Id);
+        devuelta.Should().BeEquivalentTo(new { enviada.Estado, enviada.EnviadaEn, enviada.FechaRadicacion, enviada.FechaLimiteRespuestaOt, MotivoFallo = (string?)null });
+        deDevuelta.Select(d => (d.Estado, d.FechaRadicacion, d.FechaLimiteRespuestaOt)).Should().Equal(deEnviada.Select(d => (d.Estado, d.FechaRadicacion, d.FechaLimiteRespuestaOt)));
     }
 
     [Fact]
