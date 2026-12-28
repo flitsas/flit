@@ -7,6 +7,7 @@ using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -22,7 +23,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record Cuenta(Guid CartaId, int Total, int Respondidos, int Favorables, int Desfavorables, int SinFondo, int SinValor, DateOnly? Limite);
+    private sealed record Cuenta(Guid CartaId, int Total, int Respondidos, int Favorables, int Desfavorables, int SinFondo, int SinValor);
 
     public async Task<Pagina<CartaFilaDto>> ListarAsync(FiltrosCartas f, int? pagina, int? tamano, CancellationToken ct)
     {
@@ -54,7 +55,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
                                join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
                                where d.TenantId == carta.TenantId && d.CartaId == carta.Id
                                orderby d.Orden
-                               select new { D = d, c.Numero, c.Placa, c.FechaImposicion, c.CodigoInfraccion }).ToListAsync(ct).ConfigureAwait(false);
+                               select new { D = d, C = c }).ToListAsync(ct).ConfigureAwait(false);
         var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.TenantId == carta.TenantId && i.CartaId == carta.Id).OrderBy(i => i.Numero).ToListAsync(ct).ConfigureAwait(false);
         var idsInsistencias = insistencias.Select(i => i.Id).ToList();
         var items = await (from i in db.CartaDpInsistenciaItems.AsNoTracking()
@@ -93,7 +94,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             carta.MotivoFallo, EstadosCarta.Reintentable(carta), ultima is null && anulable,
             await ArgumentosAsync(carta.TenantId, letras, texto?.Contenido, ct).ConfigureAwait(false),
             JsonSerializer.Deserialize<List<AnexoDto>>(carta.Anexos, Json) ?? [],
-            [.. renglones.Select(x => Renglon(x.D, x.Numero, x.Placa, x.FechaImposicion, x.CodigoInfraccion))],
+            [.. renglones.Select(x => Renglon(x.D, x.C, carta))],
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, i == fallida && reintentable,
@@ -102,22 +103,23 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }
 
-    internal static RenglonCartaDto Renglon(DerechoPeticion d, string numero, string? placa, DateOnly? fecha, string? codigo) => new(
-        d.Id, d.ComparendoId, d.Orden, numero, placa, fecha, codigo, d.ValorAlRadicar, d.Argumentos, d.Estado.ToString(), d.RespuestaSentido?.ToString(),
-        d.RespuestaFecha, d.RespuestaRadicadoOt, d.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(d));
+    internal static RenglonCartaDto Renglon(DerechoPeticion d, Comparendo c, CartaDp carta) => new(
+        d.Id, d.ComparendoId, d.Orden, c.Numero, c.Placa, c.FechaImposicion, c.CodigoInfraccion, d.ValorAlRadicar, d.Argumentos, d.Estado.ToString(), d.RespuestaSentido?.ToString(),
+        d.RespuestaFecha, d.RespuestaRadicadoOt, d.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(d), EsperaRespuesta(d) && SalioAntes(c, carta.FechaRadicacion));
 
     /// <summary>De qué carta es el derecho de petición de un comparendo. Vacío = nació sin carta.</summary>
-    public async Task<CartaDelComparendoDto?> DelComparendoAsync(DerechoPeticion dp, CancellationToken ct)
+    public async Task<CartaDelComparendoDto?> DelComparendoAsync(DerechoPeticion dp, Comparendo c, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dp);
-        if (dp.CartaId is not { } id || await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.TenantId == dp.TenantId, ct).ConfigureAwait(false) is not { } carta)
+        ArgumentNullException.ThrowIfNull(c);
+        if (dp.CartaId is not { } id || await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(k => k.Id == id && k.TenantId == dp.TenantId, ct).ConfigureAwait(false) is not { } carta)
             return null;
         var contenido = carta.TextoVersionId is { } tv && dp.Argumentos.Count > 0
             ? await db.TextosDpVersion.AsNoTracking().Where(v => v.Id == tv && (v.TenantId == null || v.TenantId == dp.TenantId)).Select(v => v.Contenido).FirstOrDefaultAsync(ct).ConfigureAwait(false) : null;
         var insistencias = await db.CartaDpInsistencias.AsNoTracking()
             .CountAsync(i => i.CartaId == id && i.TenantId == dp.TenantId && i.Estado != EstadoCartaDp.Descartada && db.CartaDpInsistenciaItems.Any(x => x.InsistenciaId == i.Id && x.DerechoPeticionId == dp.Id), ct).ConfigureAwait(false);
         return new CartaDelComparendoDto(
-            carta.Id, carta.Estado.ToString(), carta.Canal.ToString(), carta.Total, EstadosCarta.Reintentable(carta), EsperaRespuesta(dp) ? dp.FechaLimiteRespuestaOt : null,
+            carta.Id, carta.Estado.ToString(), carta.Canal.ToString(), carta.Total, EstadosCarta.Reintentable(carta), EsperaRespuesta(dp) && !SalioAntes(c, carta.FechaRadicacion) ? dp.FechaLimiteRespuestaOt : null,
             await ArgumentosAsync(dp.TenantId, [.. dp.Argumentos.Order(StringComparer.Ordinal)], contenido, ct).ConfigureAwait(false), insistencias);
     }
 
@@ -137,11 +139,34 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     private IQueryable<DerechoPeticion> Pendientes() =>
         db.DerechosPeticion.Where(d => d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo));
 
+    /// <summary>
+    /// Dejó de aparecer en la fuente antes de que el organismo recibiera la carta. No fue por ella, así que no cuenta como favorable; y ya
+    /// no hay por qué insistir. Si vuelve a aparecer, deja de ser cierto.
+    /// </summary>
+    /// <param name="recibida">La fecha de la carta, no la del comparendo: esa la mueve una insistencia.</param>
+    internal static bool SalioAntes(Comparendo c, DateOnly? recibida) =>
+        c is { Activo: false, MotivoInactivacion: MotivoInactivacion.DesaparecidoFuente, InactivadoEn: { } salio } && ColombiaTime.DayOf(salio) < recibida;
+
+    /// <summary>
+    /// Los que tienen un plazo que vigilar: esperan respuesta, no están pagados y no dejaron de aparecer antes de que el organismo
+    /// recibiera la carta (la misma regla de <see cref="SalioAntes"/>).
+    /// </summary>
+    internal static IQueryable<DerechoPeticion> ConPlazo(ComparendosDb db) =>
+        from d in db.DerechosPeticion
+        join c in db.Comparendos on d.ComparendoId equals c.Id
+        join k in db.CartasDp on d.CartaId equals k.Id into suya
+        from k in suya.DefaultIfEmpty()
+        where d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) && !c.Pagado
+            && (c.Activo || c.MotivoInactivacion != MotivoInactivacion.DesaparecidoFuente || c.InactivadoEn == null || k.FechaRadicacion == null
+                || DateOnly.FromDateTime(c.InactivadoEn.Value.UtcDateTime.AddHours(-5)) >= k.FechaRadicacion)
+        select d;
+
     private IQueryable<CartaDp> Vencidas(IQueryable<CartaDp> q)
     {
         var hoy = reloj.Hoy;
-        // El plazo se mira en cada comparendo: una insistencia lo mueve solo a los que incluyó. Por uno pagado ya no se insiste.
-        return q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && d.FechaLimiteRespuestaOt < hoy && db.Comparendos.Any(x => x.Id == d.ComparendoId && !x.Pagado)));
+        // El plazo se mira en cada comparendo: una insistencia lo mueve solo a los que incluyó.
+        var conPlazo = ConPlazo(db);
+        return q.Where(c => c.Estado == EstadoCartaDp.Enviada && conPlazo.Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && d.FechaLimiteRespuestaOt < hoy));
     }
 
     /// <summary>
@@ -209,17 +234,15 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var ots = cartas.Select(c => c.OrganismoTransitoId).Distinct().ToList();
         var organismos = await db.OrganismosTransito.AsNoTracking().Where(o => ots.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var empresas = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => tenants.Contains(e.TenantId)).ToDictionaryAsync(e => e.TenantId, e => e.EmpresaNombre, ct).ConfigureAwait(false);
-        var cuentas = (await (from d in db.DerechosPeticion.AsNoTracking()
-                              join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
-                              where tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value)
-                              select new { CartaId = d.CartaId!.Value, d.Estado, Sentido = d.RespuestaSentido, d.ValorAlRadicar, d.FechaLimiteRespuestaOt, c.Pagado })
-                .GroupBy(d => d.CartaId)
-                .Select(g => new Cuenta(g.Key, g.Count(), g.Count(d => d.Sentido != null), g.Count(d => d.Sentido == SentidoRespuestaOt.Favorable),
-                    g.Count(d => d.Sentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.Sentido == SentidoRespuestaOt.SinFondo),
-                    g.Count(d => d.ValorAlRadicar == null),
-                    // La misma regla de Vencidas(): la insistencia mueve el plazo de los comparendos que incluyó, y el de uno pagado no cuenta.
-                    g.Min(d => !d.Pagado && d.Estado == EstadoDp.Enviado && (d.Sentido == null || d.Sentido == SentidoRespuestaOt.SinFondo) ? d.FechaLimiteRespuestaOt : null)))
+        var cuentas = (await db.DerechosPeticion.AsNoTracking().Where(d => tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value))
+                .GroupBy(d => d.CartaId!.Value)
+                .Select(g => new Cuenta(g.Key, g.Count(), g.Count(d => d.RespuestaSentido != null), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable),
+                    g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.SinFondo),
+                    g.Count(d => d.ValorAlRadicar == null)))
                 .ToListAsync(ct).ConfigureAwait(false)).ToDictionary(x => x.CartaId);
+        // La misma regla de Vencidas(): la insistencia mueve el plazo de los comparendos que incluyó.
+        var limites = await ConPlazo(db).Where(d => tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value))
+            .GroupBy(d => d.CartaId!.Value).Select(g => new { g.Key, Limite = g.Min(d => d.FechaLimiteRespuestaOt) }).ToDictionaryAsync(x => x.Key, x => x.Limite, ct).ConfigureAwait(false);
         var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => ids.Contains(i.CartaId) && i.Estado != EstadoCartaDp.Descartada).GroupBy(i => i.CartaId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
         var deEstas = db.CartasDp.AsNoTracking().Where(c => ids.Contains(c.Id));
         var vencidas = (await Vencidas(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
@@ -227,10 +250,10 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var porConfirmar = (await PorConfirmar(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         return [.. cartas.Select(c =>
         {
-            var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0, 0, null);
+            var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0, 0);
             return new CartaFilaDto(
                 c.Id, c.TenantId, empresas.GetValueOrDefault(c.TenantId), c.Radicado, c.PropietarioDocumento, c.PropietarioNombre, c.OrganismoTransitoId, organismos.GetValueOrDefault(c.OrganismoTransitoId) ?? string.Empty,
-                c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, n.SinValor, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, n.Limite, vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
+                c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, n.SinValor, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, limites.GetValueOrDefault(c.Id), vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
                 insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id));
         })];
     }

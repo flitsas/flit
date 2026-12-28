@@ -177,20 +177,7 @@ public sealed partial class ServicioDp
             + (dp.RespuestaSentido is null ? "Vuelve a esperar la respuesta del organismo." : $"Vuelve a la anterior, que no resolvía de fondo (radicado {dp.RespuestaRadicadoOt}, {dp.RespuestaFecha:yyyy-MM-dd})."),
             actor, new { motivo, anterior }, "derecho_peticion", dp.Id);
 
-        await RetomarDesaparicionAsync(c, dp, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Si ya no aparece en ninguna fuente, la regla automática lo habría dejado favorable por confirmar: se retoma desde cero.</summary>
-    private async Task RetomarDesaparicionAsync(Comparendo c, DerechoPeticion dp, CancellationToken ct)
-    {
-        // FOR SHARE (JULES): si la reconciliación lo está marcando presente, se espera a que termine y se lee lo nuevo.
-        var fuentes = await db.Database.SqlQuery<bool>($"""
-            SELECT f.presente AS "Value" FROM comparendos.comparendo_fuente f
-            WHERE f.comparendo_id = {c.Id} AND f.tenant_id = {c.TenantId} FOR SHARE
-            """).ToListAsync(ct).ConfigureAwait(false);
-        if (fuentes.Count > 0 && !fuentes.Contains(true)
-            && !RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
-            RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, reloj.Hoy, reloj.Ahora, timeline);
+        await estadosCarta.RetomarDesaparicionAsync(c, dp, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
     /// <summary>

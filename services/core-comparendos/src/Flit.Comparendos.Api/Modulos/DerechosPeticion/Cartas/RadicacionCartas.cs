@@ -102,7 +102,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Anu
             await estados.EnviadaAsync(x, d.Fecha, TipoEventoTimeline.DpRadicado,
                 $"Derecho de petición {x.Carta.Radicado} radicado {d.PorDonde} el {d.Fecha:yyyy-MM-dd} con el número {d.RadicadoOrganismo}{(x.Carta.Total > 1 ? $", en una carta con {x.Carta.Total} comparendos" : string.Empty)}.",
                 actor, new { x.Carta.Radicado, d.RadicadoOrganismo, medio = d.Medio.ToString(), d.Fecha }, ct).ConfigureAwait(false);
-        }, actor, ct).ConfigureAwait(false);
+        }, actor, ct, conSusFilas: true).ConfigureAwait(false);
     }
 
     /// <summary>
