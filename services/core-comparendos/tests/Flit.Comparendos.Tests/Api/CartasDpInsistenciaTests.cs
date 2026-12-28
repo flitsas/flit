@@ -972,7 +972,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     }
 
     [Theory]
-    [InlineData("contestaron", "ya contestó")]
+    [InlineData("contestaron", "cambió la situación de alguno de sus comparendos")]
     [InlineData("se pagó", "está marcado como pagado")]
     [InlineData("se inactivó", "se inactivó a mano")]
     public async Task UnCorreoQueSeReintentaSolo_NoSaleSiMientrasTantoCambio(string caso, string motivo)
@@ -992,7 +992,8 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharAsync(correo, Ct)).Should().Be(EstadoComunicacion.Fallido);
 
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}");
-        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).MotivoFallo.Should().Contain(motivo);
+        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).MotivoFallo.Should().Contain(motivo)
+            .And.EndWith("Mira en qué va desde la ficha de su carta.", "todavía no se sabe si le llega por otro de sus buzones");
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.EnvioFallido);
         (await LeerAsync(id)).Dps.Should().OnlyContain(d => d.FechaLimiteRespuestaOt == Vence);
 

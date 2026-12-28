@@ -140,7 +140,7 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"Después de la insistencia {i.Radicado} se armó otra. Mira en qué va desde la ficha de su carta.");
         var dps = x.Renglones.Select(r => r.Dp).ToList();
         if (!SigueCierta(i, dps, enEstudio: null))
-            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"El organismo ya contestó por algún comparendo de la insistencia {i.Radicado}, y este correo dice que no. {QueHacer(x)}");
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"Después de armar la insistencia {i.Radicado} cambió la situación de alguno de sus comparendos, y lo que dice este correo ya no es cierto. {QueHacer(x)}");
         if (x.Renglones.Where(r => !r.Va).ToList() is { Count: > 0 } fuera)
             return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"{(fuera.Count == 1 ? $"El comparendo {fuera[0].Comparendo.Numero}" : $"{fuera.Count} comparendos")} de la insistencia {i.Radicado} {PreparadorInsistencia.PorQueNoVan([.. fuera.Select(r => LecturaCartas.SinPlazo(r.Comparendo, r.Recibida)!.Value)])}, y este correo todavía insiste por {(fuera.Count == 1 ? "él" : "ellos")}. {QueHacer(x)}");
         if (!SigueCierta(i, dps, await EnEstudioAsync(db, tenantId, cartaId, dps, ct).ConfigureAwait(false)))
@@ -151,6 +151,8 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     /// <summary>Cómo seguir con una insistencia cuyo correo ya no puede salir.</summary>
     private static string QueHacer(InsistenciaAbierta x) =>
         x.Insistencia.Estado == EstadoCartaDp.Enviada ? "Ya le llegó al organismo por otro de sus buzones: no hace falta reenviarla."
+        // Todavía no se sabe si le llega por otro buzón: la ficha dirá si hay que reintentarla.
+        : x.Insistencia.Estado == EstadoCartaDp.Enviando ? "Mira en qué va desde la ficha de su carta."
         : x.Renglones.Exists(r => r.Va) ? "Reinténtala desde la ficha de su carta: se arma otra vez con los que siguen pendientes."
         : "Ya no queda ninguno por el que insistir: descártala desde la ficha de su carta.";
 
