@@ -133,6 +133,7 @@ internal static partial class RedactorDp
         ["insistencia.vencio"] = Fecha(i.VencioEl),
         ["insistencia.habiles"] = i.HabilesVencidos > 0 ? i.HabilesVencidos.ToString(CultureInfo.InvariantCulture) : null,
         ["insistencia.sin_fondo"] = Cuales(i.Original.Renglones, r => i.SinFondo.Contains(r.ComparendoId), i.Original.Renglones.Count == 1 ? "el comparendo del anexo" : "los comparendos del anexo"),
+        ["insistencia.en_estudio"] = i.EnEstudio is { } dijo ? Fecha(dijo) : null,
         ["insistencia.total_carta"] = Math.Max(i.TotalCarta, i.Original.Renglones.Count).ToString(CultureInfo.InvariantCulture),
         ["insistencia.parcial"] = i.TotalCarta <= i.Original.Renglones.Count ? null
             : i.Original.Renglones.Count == 1 ? "el comparendo relacionado en el anexo de este escrito" : $"los {i.Original.Renglones.Count} comparendos relacionados en el anexo de este escrito",

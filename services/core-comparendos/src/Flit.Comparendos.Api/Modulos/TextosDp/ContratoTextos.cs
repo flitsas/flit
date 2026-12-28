@@ -91,6 +91,7 @@ public sealed record MarcaCongelada(Guid? MembreteId);
 /// </param>
 /// <param name="TotalCarta">Cuántos comparendos tenía la carta. Si son más que los pendientes, el escrito no dice que nada se resolvió.</param>
 /// <param name="CartaConAnexo">Falso en las cartas anteriores a DP 2.0 y en las de tipología (DA, AN, AA): no llevaban relación de comparendos ni pedían los mismos documentos.</param>
+/// <param name="EnEstudio">Cuándo escribió el organismo que la petición está en estudio o que amplió el plazo. Vacío = no lo ha dicho, y el escrito afirma que no informó una prórroga.</param>
 public sealed record SolicitudInsistencia(
     SolicitudCarta Original,
     string Radicado,
@@ -103,7 +104,8 @@ public sealed record SolicitudInsistencia(
     int HabilesVencidos,
     IReadOnlyList<Guid> SinFondo,
     int TotalCarta,
-    bool CartaConAnexo = true);
+    bool CartaConAnexo = true,
+    DateOnly? EnEstudio = null);
 
 public sealed record DocumentoCarta(byte[] Pdf, Guid TextoVersionId, Guid? MembreteId);
 

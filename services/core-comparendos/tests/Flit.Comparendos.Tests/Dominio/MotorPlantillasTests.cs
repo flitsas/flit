@@ -58,6 +58,17 @@ public sealed class MotorPlantillasTests
         MotorPlantillas.Validar("{{#si conductor.apodo}}x{{/si}}").Desconocidas.Should().Equal("conductor.apodo");
     }
 
+    [Theory]
+    [InlineData("{{#si conductor.correo}}a{{#sino}}b{{#sino}}c{{/si}}", false)]
+    [InlineData("{{#si conductor.correo}}a{{#si conductor.nombres}}b{{#sino}}c{{#sino}}d{{/si}}{{/si}}", false)]
+    [InlineData("{{#si conductor.correo}}a{{#si conductor.nombres}}b{{#sino}}c{{/si}}{{#sino}}d{{/si}}", true)] // cada condición, el suyo
+    [InlineData("{{#si conductor.correo}}a{{#sino}}b{{/si}}{{#si conductor.nombres}}c{{#sino}}d{{/si}}", true)]
+    public void Una_condicion_lleva_un_solo_sino(string texto, bool valida)
+    {
+        // El segundo no se interpreta: saldría escrito en el documento.
+        MotorPlantillas.Validar(texto).Desconocidas.Should().BeEquivalentTo(valida ? [] : [MotorPlantillas.DosSino]);
+    }
+
     [Fact]
     public void Todas_las_variables_tienen_ejemplo() => VariablesPlantilla.Todas.Should().OnlyContain(v => v.Ejemplo.Length > 0);
 }
