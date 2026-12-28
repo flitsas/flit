@@ -176,9 +176,6 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             actor, new { x.Insistencia.Radicado, motivo });
     }
 
-    /// <inheritdoc cref="LecturaCartas.ContestadaDespues"/>
-    internal bool ContestadaDespues(InsistenciaAbierta x) => x.Renglones.Exists(r => lectura.ContestadaDespues(x.Insistencia, r.Dp));
-
     /// <summary>
     /// Terminó uno de sus correos. Como en la carta, deciden solo los buzones del organismo y solo los del último intento. Va dentro de la
     /// transacción del despachador.
@@ -253,7 +250,9 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Ya se insistió otra vez: la nueva se apoya en que esta llegó.</summary>
-    internal Task<bool> HayOtraDespuesAsync(CartaDpInsistencia i, CancellationToken ct) =>
+    internal Task<bool> HayOtraDespuesAsync(CartaDpInsistencia i, CancellationToken ct) => HayOtraDespuesAsync(db, i, ct);
+
+    internal static Task<bool> HayOtraDespuesAsync(ComparendosDb db, CartaDpInsistencia i, CancellationToken ct) =>
         db.CartaDpInsistencias.AnyAsync(o => o.TenantId == i.TenantId && o.CartaId == i.CartaId && o.Numero > i.Numero && o.Estado != EstadoCartaDp.Descartada, ct);
 
     /// <summary>El organismo no la tuvo: cada comparendo vuelve al plazo de la última insistencia que sí le llegó y lo incluyó o, si no hubo, al de la carta.</summary>

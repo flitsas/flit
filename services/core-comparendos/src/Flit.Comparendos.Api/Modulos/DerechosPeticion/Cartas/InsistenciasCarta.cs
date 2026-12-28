@@ -17,7 +17,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 /// transacción corta que guarda todo lo que afirma, y el PDF y el correo salen después, en segundo plano, a partir de esa fila.
 /// </summary>
 public sealed partial class InsistenciasCarta(
-    ComparendosDb db, PreparadorInsistencia preparador, EstadosInsistencia estados, EstadosCarta cartas, CanalesDp canales, ServicioDp servicio, ICompositorCarta compositor, IMarcaEmpresa marca,
+    ComparendosDb db, PreparadorInsistencia preparador, EstadosInsistencia estados, AnulacionRadicacion anulacion, EstadosCarta cartas, CanalesDp canales, ServicioDp servicio, ICompositorCarta compositor, IMarcaEmpresa marca,
     Capacidades capacidades, ServicioCorreo correo, DespachadorCorreos despachador, RegistroArchivos archivos, Auditoria auditoria, Reloj reloj, ILogger<InsistenciasCarta> logger)
 {
     /// <summary>Crea la insistencia. Repetir la misma clave de solicitud no crea otra.</summary>
@@ -139,13 +139,8 @@ public sealed partial class InsistenciasCarta(
         return estados.CambiarAsync(tenantId, cartaId, insistenciaId, async x =>
         {
             var i = x.Insistencia;
-            if (!EstadosCarta.RadicadaAMano(i))
-                throw ReglaException.Conflicto("RADICACION_NO_ANULABLE", "Solo se anula la radicación que registró una persona, mientras la insistencia esté enviada.");
-            if (estados.ContestadaDespues(x))
-                throw ReglaException.Conflicto("INSISTENCIA_CON_RESPUESTA", "Ya hay una respuesta registrada después de esta insistencia. Si está mal, anula primero la respuesta.");
-            if (await estados.HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
-                throw ReglaException.Conflicto("INSISTENCIA_CON_OTRA", "Ya se insistió otra vez con esa radicación: no se puede anular.");
-            await ExigirSinCorreoDelOrganismoAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
+            if (await anulacion.ImpedimentoAsync(i, [.. x.Renglones.Select(r => r.Dp)], ct).ConfigureAwait(false) is { } impide)
+                throw impide;
             auditoria.Registrar(tenantId, "carta_dp_insistencia", insistenciaId, "ANULAR_RADICACION",
                 new CambioCampo("radicadoOrganismo", i.RadicadoOrganismo, null), new CambioCampo("fechaRadicacion", i.FechaRadicacion, null),
                 new CambioCampo("soporteRadicacionArchivoId", i.SoporteRadicacionArchivoId, null), new CambioCampo("motivo", null, motivo));
@@ -163,7 +158,8 @@ public sealed partial class InsistenciasCarta(
             if (i.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
                 throw ReglaException.Conflicto("INSISTENCIA_NO_DESCARTABLE", "Solo se descarta una insistencia que no llegó al organismo: con el envío fallido o por radicar.");
             await ExigirSinCorreoEnColaAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
-            await ExigirSinCorreoDelOrganismoAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
+            if (await anulacion.EscribieronAsync(i, ct).ConfigureAwait(false))
+                throw AnulacionRadicacion.InsistenciaConCorreo();
             auditoria.Registrar(tenantId, "carta_dp_insistencia", insistenciaId, "DESCARTAR",
                 new CambioCampo("estado", i.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", i.MotivoFallo, motivo));
             estados.Descartada(x, motivo, actor);
@@ -370,12 +366,6 @@ public sealed partial class InsistenciasCarta(
         EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaInsistenciaId == insistenciaId), ct, "esta insistencia");
 
     /// <summary>Si el organismo escribió sobre ella, la recibió. Los avisos del servidor de correo no prueban nada.</summary>
-    private async Task ExigirSinCorreoDelOrganismoAsync(Guid tenantId, Guid insistenciaId, CancellationToken ct)
-    {
-        if (await db.CorreosEntrantes.AnyAsync(m => m.TenantId == tenantId && m.CartaInsistenciaId == insistenciaId && m.Clasificacion != ClasificacionCorreo.AcuseEntrega, ct).ConfigureAwait(false))
-            throw ReglaException.Conflicto("INSISTENCIA_CON_RESPUESTA", "Hay un correo del organismo asociado a esta insistencia: puede que sí la haya recibido. Si no es de esta insistencia, quítale la asociación y vuelve a intentarlo.");
-    }
-
     private static void ExigirPorRadicar(CartaDpInsistencia i)
     {
         if (i.Estado != EstadoCartaDp.PorRadicar)

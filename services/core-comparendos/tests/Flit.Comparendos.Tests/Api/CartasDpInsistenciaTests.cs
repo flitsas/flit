@@ -961,13 +961,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         if (contestaron)
             await ResponderAsync(empresa, id, [(ids[0], SinFondo)], "OT-2");
         Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
-        await using (var scope = Api.App.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
-            RespuestaAutomaticaDp.MarcarPorConfirmar(await db.Comparendos.SingleAsync(c => c.Id == ids[0], Ct), await db.DerechosPeticion.SingleAsync(d => d.ComparendoId == ids[0], Ct),
-                Vencida, Api.Reloj.Ahora, scope.ServiceProvider.GetRequiredService<Timeline>());
-            await db.SaveChangesAsync(Ct);
-        }
+        await DesapareceAsync(ids[0], confirmado: false);
 
         (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(!contestaron);
         var r = await AnularAsync(cliente, id, i.Id);
@@ -981,6 +975,44 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.PorRadicar);
         (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[0]).Should().BeEquivalentTo(new { Estado = EstadoDp.Respondido, RespuestaSentido = SentidoRespuestaOt.FavorablePorConfirmar, FechaLimiteRespuestaOt = Vence });
+    }
+
+    [Theory]
+    [InlineData("nada", true)]
+    [InlineData("acuse", true)] // lo manda el servidor de correo, no el organismo
+    [InlineData("correo", false)]
+    [InlineData("confirmado", false)]
+    [InlineData("confirmado con documento de antes", false)]
+    public async Task LaFichaOfreceAnularLaRadicacion_SoloSiVaAFuncionar(string caso, bool puede)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"OFRECE{caso.Length}", 2);
+        if (caso.EndsWith("de antes", StringComparison.Ordinal))
+            await ResponderAsync(empresa, id, [(ids[0], SinFondo)]);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        (await RadicarAsync(cliente, id, i.Id, "2026-11-04")).EnsureSuccessStatusCode();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
+        if (caso is "acuse" or "correo")
+            await RecibidoAsync(empresa, id, caso == "acuse" ? ClasificacionCorreo.AcuseEntrega : ClasificacionCorreo.Otro, null, insistencia: i.Id);
+        if (caso.StartsWith("confirmado", StringComparison.Ordinal))
+            await DesapareceAsync(ids[0], confirmado: true);
+        var antes = (await LeerAsync(id)).Dps;
+
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(puede);
+        var r = await AnularAsync(cliente, id, i.Id);
+
+        if (puede)
+        {
+            r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+            return;
+        }
+
+        (await CodigoAsync(r)).Should().Be("INSISTENCIA_CON_RESPUESTA");
+        (await r.Content.ReadAsStringAsync(Ct)).Contains("Anula primero la confirmaci", StringComparison.Ordinal).Should().Be(caso != "correo");
+        (await LeerAsync(id)).Dps.Should().BeEquivalentTo(antes);
     }
 
     [Theory]
@@ -1333,6 +1365,20 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     private static async Task<JsonElement> FilaAsync(HttpClient cliente, Guid carta) => (await FichaAsync(cliente, carta)).GetProperty("carta");
 
     /// <summary>La última insistencia de la carta.</summary>
+    /// <summary>El comparendo deja de aparecer en la fuente; confirmado, queda favorable en firme.</summary>
+    private async Task DesapareceAsync(Guid comparendo, bool confirmado)
+    {
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        var linea = scope.ServiceProvider.GetRequiredService<Timeline>();
+        var c = await db.Comparendos.SingleAsync(x => x.Id == comparendo, Ct);
+        var dp = await db.DerechosPeticion.SingleAsync(d => d.ComparendoId == comparendo, Ct);
+        RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, Vencida, Api.Reloj.Ahora, linea);
+        if (confirmado)
+            RespuestaAutomaticaDp.Confirmar(c, dp, "Ya no aparece", Actor.Sistema, Api.Reloj.Ahora, linea);
+        await db.SaveChangesAsync(Ct);
+    }
+
     private Task<CartaDpInsistencia> InsistenciaAsync(Guid carta) => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().Where(i => i.CartaId == carta).OrderByDescending(i => i.Numero).FirstAsync(Ct));
 
     /// <summary>Registra lo que contestó el organismo, con el PDF de un correo o con uno propio.</summary>
