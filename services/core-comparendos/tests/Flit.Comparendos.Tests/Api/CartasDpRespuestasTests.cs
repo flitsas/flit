@@ -285,6 +285,10 @@ public sealed class CartasDpRespuestasTests(ApiConCartas api) : PruebasDeCartas(
 
         await RegistrarAsync(empresa, id, new RespuestaCarta(Hoy, "OT-1", archivo, [new RespuestaRenglon(ids[0], Favorable)]));
         (await ConfirmablesAsync()).Should().BeEmpty("una persona ya lo leyó: el que no nombra sigue esperando");
+
+        // El que sí dice de cuál es cuenta solo para ese.
+        await CorreoAsync(empresa, id, (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[1]), SentidoRespuestaOt.Favorable);
+        (await ConfirmablesAsync()).Should().Equal(ids[1]);
     }
 
     [Fact]

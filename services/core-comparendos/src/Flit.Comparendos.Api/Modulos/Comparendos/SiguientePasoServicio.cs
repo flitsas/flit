@@ -55,7 +55,7 @@ public static class SiguientePasoServicio
         // Con los ids ya leídos entra por los índices del correo. En una sola consulta, Postgres revisa todos los correos de la empresa.
         var (suyos, cartas) = (dps.Select(d => d.Id).ToList(), dps.Where(d => d.CartaId != null).Select(d => d.CartaId!.Value).Distinct().ToList());
         var correos = await SinRegistrar(db)
-            .Where(k => ((k.DerechoPeticionId != null && suyos.Contains(k.DerechoPeticionId.Value)) || (k.DerechoPeticionId == null && k.CartaId != null && cartas.Contains(k.CartaId.Value)))
+            .Where(k => ((k.DerechoPeticionId != null && suyos.Contains(k.DerechoPeticionId.Value)) || (k.CartaId != null && cartas.Contains(k.CartaId.Value)))
                 && db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id))
             .Select(k => new { k.TenantId, k.DerechoPeticionId, k.CartaId }).Distinct().ToListAsync(ct).ConfigureAwait(false);
         var deUno = correos.Where(k => k.DerechoPeticionId != null).Select(k => (k.TenantId, k.DerechoPeticionId)).ToHashSet();
