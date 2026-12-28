@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
@@ -158,13 +159,13 @@ public sealed partial class ServicioReportes
             .ToList();
 
         // Vencidos sin respuesta: a hoy, sin importar el periodo (como «sin respuesta» del Resumen). Con el plazo que corre hoy: si se
-        // insistió, el de la insistencia.
-        var vencidosQ = from e in Enviados(db, Dps(a))
+        // insistió, el de la insistencia. Los mismos que la lista de cartas y la bandeja: sin los pagados ni los que salieron antes.
+        var vencidosQ = from e in Enviados(db, LecturaCartas.ConPlazo(db).AsNoTracking())
                         let d = e.Dp
-                        join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                        join c in Comparendos(a) on d.ComparendoId equals c.Id
                         join o in db.OrganismosTransito.AsNoTracking() on d.OrganismoTransitoId equals o.Id into og
                         from o in og.DefaultIfEmpty()
-                        where d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt != null && d.FechaLimiteRespuestaOt < hoy
+                        where d.FechaLimiteRespuestaOt < hoy
                         select new { d, e.Radicado, c.Numero, c.Placa, Organismo = o == null ? null : o.Nombre };
         var totalVencidos = await vencidosQ.CountAsync(ct).ConfigureAwait(false);
         var vencidosFilas = await vencidosQ.OrderBy(x => x.d.FechaLimiteRespuestaOt).ThenBy(x => x.Numero).Take(TopeListaDp).ToListAsync(ct).ConfigureAwait(false);
