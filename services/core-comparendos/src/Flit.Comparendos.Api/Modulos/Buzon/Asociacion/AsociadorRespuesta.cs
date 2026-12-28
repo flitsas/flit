@@ -231,9 +231,9 @@ public sealed partial class AsociadorRespuesta(
             return (Extraidos(NotaReboteRadicado, null), NotaReboteRadicado, false);
 
         var motivo = e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo";
-        var desde = e.Confirmado ? DateTimeOffset.MinValue : correo.RecibidoEn - PlazoRebote;
+        var (desde, hasta) = (e.Confirmado ? DateTimeOffset.MinValue : correo.RecibidoEn - PlazoRebote, correo.RecibidoEn + EstadosCarta.MargenRebote);
         var enviados = await DelUltimoEnvio(dp, correo.CartaInsistenciaId)
-            .Where(m => m.Estado == EstadoComunicacion.Enviado && (m.EnviadoEn ?? m.CreadoEn) < correo.RecibidoEn && (m.EnviadoEn ?? m.CreadoEn) >= desde)
+            .Where(m => m.Estado == EstadoComunicacion.Enviado && (m.EnviadoEn ?? m.CreadoEn) <= hasta && (m.EnviadoEn ?? m.CreadoEn) >= desde)
             .Select(m => new { m.Id, m.Destinatarios }).ToListAsync(ct).ConfigureAwait(false);
         var ids = enviados.Where(m => Para(m.Destinatarios) is { Count: > 0 } para && para.All(e.Rebotados.Contains)).Select(m => m.Id).ToList();
         // Uno que se abrió entre tanto no se pisa.
@@ -559,7 +559,7 @@ public sealed partial class AsociadorRespuesta(
             .SelectMany(m => Para(m.Destinatarios).Select(b => (Buzon: b, m.Estado, m.Salio)))
             .GroupBy(m => m.Buzon, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.MaxBy(m => m.Salio), StringComparer.Ordinal);
         return ([.. buzones.Where(b => salidas.TryGetValue(b, out var s)
-            ? s.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado || (rebotados.Contains(b) && recibidoEn > s.Salio && s.Salio >= desde)
+            ? s.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado || (rebotados.Contains(b) && s.Salio <= recibidoEn + EstadosCarta.MargenRebote && s.Salio >= desde)
             : rebotados.Contains(b))], buzones.Where(rebotados.Contains).All(b => salidas.TryGetValue(b, out var s) && s.Salio < desde));
     }
 
@@ -674,10 +674,15 @@ public sealed partial class AsociadorRespuesta(
         ExigirTransaccion();
         if (RadicadoGuardado(correo.DatosExtraidos) is { } guardado)
             await CambiarRadicadoOrganismoAsync(correo, guardado, null, ct).ConfigureAwait(false);
-        // Si el rebote no era de este envío, los correos que marcó vuelven a como estaban.
+        // Si el rebote no era de este envío, los correos que marcó vuelven a como estaban, y la carta o la insistencia que falló por él, también.
         if (Ids(correo.DatosExtraidos, "correosRebotados") is { Count: > 0 } rebotados)
-            await db.Comunicaciones.Where(m => rebotados.Contains(m.Id) && m.TenantId == correo.TenantId && m.Estado == EstadoComunicacion.Rebotado)
-                .ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoComunicacion.Enviado).SetProperty(m => m.MotivoFallo, (string?)null), ct).ConfigureAwait(false);
+        {
+            var marcados = db.Comunicaciones.Where(m => rebotados.Contains(m.Id) && m.TenantId == correo.TenantId && m.Estado == EstadoComunicacion.Rebotado);
+            var devueltos = await marcados.Select(m => m.Id).ToListAsync(ct).ConfigureAwait(false);
+            await marcados.ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, EstadoComunicacion.Enviado).SetProperty(m => m.MotivoFallo, (string?)null), ct).ConfigureAwait(false);
+            if (devueltos.Count > 0 && correo is { TenantId: { } empresa, CartaId: { } carta })
+                await respuestas.QuitarReboteAsync(empresa, carta, correo.CartaInsistenciaId, devueltos, ct).ConfigureAwait(false);
+        }
 
         (correo.Estado, correo.TenantId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.SinAsociar, null, null, null);
         (correo.CartaId, correo.CartaInsistenciaId) = (null, null);

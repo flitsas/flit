@@ -188,7 +188,7 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task LaPrimeraCarga_ExigeElRegistroCompleto_PorqueNoHayConQueCompararlo()
+    public async Task LaPrimeraCarga_ExigeCasiTodasLasUbicaciones_YTodosLosOrganismos()
     {
         await LimpiarAsync(primera: true);
         async Task RechazadaAsync(string motivo)
@@ -200,11 +200,11 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
         }
 
         // Con la mitad de las ubicaciones, 45 organismos que sí figuran saldrían en una carta como «no figura en el registro».
-        const int Todas = CargaRegistroCamaras.UbicacionesConocidas;
-        Publicar(Hoy.AddHours(-1), Relleno(Todas - 1));
-        await RechazadaAsync($"El archivo trae {Todas - 1} ubicaciones y se esperaban al menos {Todas}.");
+        const int Minimo = 1275; // el 95 % de 1.342
+        Publicar(Hoy.AddHours(-1), Relleno(Minimo - 1));
+        await RechazadaAsync($"El archivo trae {Minimo - 1} ubicaciones y se esperaban al menos {Minimo}.");
         // Todas las ubicaciones, pero de un solo municipio: Medellín y los departamentales de Antioquia.
-        Publicar(Hoy.AddHours(-1), Relleno(Todas));
+        Publicar(Hoy.AddHours(-1), Relleno(CargaRegistroCamaras.UbicacionesConocidas));
         var pocos = (await CargarAsync()).Carga;
         pocos.Aceptada.Should().BeFalse();
         pocos.Detalle.Should().MatchRegex($"^El archivo trae ubicaciones de \\d+ organismos y se esperaban al menos {CargaRegistroCamaras.OrganismosConocidos}\\.$");
@@ -212,7 +212,7 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
 
         var municipios = OrganismosDelRegistro.Filas.SelectMany(f => f).Where(f => f.Municipio is not null).DistinctBy(f => (f.Departamento, f.Municipio))
             .Select((f, i) => Solicitud(f.Departamento, f.Municipio!, Ubicacion(i + 1, []))).ToList();
-        Publicar(Hoy.AddHours(-1), [.. municipios, .. Relleno(Todas - municipios.Count)]);
+        Publicar(Hoy.AddHours(-1), [.. municipios, .. Relleno(Minimo - municipios.Count)]);
         (await CargarAsync()).Carga.Detalle.Should().BeNull();
         (await VeredictoAsync(Tunja, new(2022, 1, 1))).Should().Be(VeredictoCamara.ConUbicaciones);
     }
