@@ -81,10 +81,18 @@ describe("registrar la respuesta desde la ficha", () => {
     await tocar("Registrar respuesta");
     expect(dialogo().getAllByRole("combobox")).toHaveLength(10);
     fireEvent.change(dialogo().getByLabelText("Buscar comparendos de la carta"), { target: { value: "ABC001 ABC025 ABC040 ZZZ999" } });
-    expect(dialogo().getByText(/No están por responder en esta carta: ZZZ999/)).toBeInTheDocument();
+    expect(dialogo().getByText("1 no está por responder en esta carta: ZZZ999.")).toBeInTheDocument();
     await tocar("Desfavorable", dialogo());
     fireEvent.change(dialogo().getByLabelText("Buscar comparendos de la carta"), { target: { value: "" } });
     expect(dialogo().getByText("3 desfavorables. Los otros 37 quedan como están.")).toBeInTheDocument();
+  });
+
+  it("si dos comparendos terminan igual no elige ninguno, aunque uno ya tenga respuesta", async () => {
+    await abrir(detalle({}, { comparendos: [renglonCarta(1, { numero: "11001000000041123456" }), renglonCarta(2, { numero: "11001000000042123456", estado: "Respondido", sentido: "Favorable" }), renglonCarta(3)] }));
+    await tocar("Registrar respuesta");
+    fireEvent.change(dialogo().getByLabelText("Buscar comparendos de la carta"), { target: { value: "123456 ABC003" } });
+    expect(dialogo().getByText("Más de un comparendo de esta carta termina en 123456. No se eligió ninguno: escribe el número completo.")).toBeInTheDocument();
+    expect(dialogo().getAllByRole("combobox")).toHaveLength(1);
   });
 
   it("sin marcar ninguno no guarda y dice qué falta", async () => {
@@ -101,7 +109,7 @@ describe("registrar la respuesta desde la ficha", () => {
     delBuzon = () => Promise.resolve(correos);
     await abrir(detalle({ porConfirmar: true }));
     await tocar("Registrar la respuesta");
-    expect(dialogo().getByText("respuesta.pdf")).toBeInTheDocument();
+    expect(dialogo().getByLabelText("PDF de la respuesta")).toHaveDisplayValue("respuesta.pdf (del correo)");
     expect(dialogo().getByLabelText("Fecha de la respuesta")).toHaveValue("2026-12-08");
     expect(dialogo().getByText("Todavía no has marcado ningún comparendo.")).toBeInTheDocument();
     fireEvent.change(dialogo().getByLabelText("Radicado de la respuesta"), { target: { value: "R-1" } });
@@ -110,6 +118,42 @@ describe("registrar la respuesta desde la ficha", () => {
     expect(enviado("/respuesta-desde-correo")[0]).toEqual({
       correoId: "m1", archivoId: "a1", radicadoOt: "R-1", fecha: "2026-12-08", renglones: ["c1", "c2", "c3"].map((comparendoId) => ({ comparendoId, sentido: "Favorable" })),
     });
+  });
+
+  it("con un correo en el buzón también se puede subir otro PDF, y nada queda como si viniera del correo", async () => {
+    delBuzon = () => Promise.resolve(correos);
+    await abrir(detalle({ porConfirmar: true }, { comparendos: [renglonCarta(1)] }));
+    await tocar("Registrar la respuesta");
+    expect(dialogo().getByLabelText("Desfavorable")).toBeChecked();
+    fireEvent.change(dialogo().getByLabelText("PDF de la respuesta"), { target: { value: "otro" } });
+    expect(dialogo().getByLabelText("Desfavorable")).not.toBeChecked();
+    expect(dialogo().getByLabelText("Fecha de la respuesta")).not.toHaveValue("2026-12-08");
+    expect(dialogo().queryByText(/lectura automática/)).toBeNull();
+    fireEvent.click(dialogo().getByLabelText("Favorable"));
+    await tocar("Registrar respuesta", dialogo());
+    expect(dialogo().getByText(/Adjunta el PDF de la respuesta/)).toBeInTheDocument();
+    llenar();
+    await tocar("Registrar respuesta", dialogo());
+    expect(enviado("/respuesta-desde-correo")).toHaveLength(0);
+    expect((enviado("/cartas-dp/k1/respuestas")[0] as FormData).get("radicadoOt")).toBe("R-77");
+  });
+
+  it("cerrar con comparendos marcados pregunta antes; sin marcas cierra", async () => {
+    await abrir(detalle());
+    const escape = () => act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    const abiertos = () => screen.queryAllByRole("dialog", { hidden: true }).length;
+    await tocar("Registrar respuesta");
+    await escape();
+    expect(abiertos()).toBe(0);
+    await tocar("Registrar respuesta");
+    await tocar("Favorable", dialogo());
+    await escape();
+    expect(screen.getByText("Se pierde lo que marcaste en 3 comparendos.")).toBeInTheDocument();
+    await tocar("Seguir marcando");
+    expect(screen.getByText("3 favorables.")).toBeInTheDocument();
+    await tocar("Cancelar");
+    await tocar("Cerrar sin registrar");
+    expect(abiertos()).toBe(0);
   });
 
   it("el que está por confirmar no dice que sigue esperando", async () => {

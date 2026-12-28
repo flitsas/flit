@@ -110,12 +110,20 @@ public sealed class DatosAnterioresTests(ApiConCartas api) : PruebasDeCartas(api
         var (otra, _, _, _) = await AnteriorAsync("CONORG");
         await SoltarAsync(id);
         await SoltarAsync(otra);
-        await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.OrganismoTransitoId, Guid.NewGuid()), Ct));
+        var organismo = await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).Select(d => d.OrganismoTransitoId).SingleAsync(Ct));
+        Task PonerOrganismoAsync(Guid nuevo) => Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.OrganismoTransitoId, nuevo), Ct));
+        await PonerOrganismoAsync(Guid.NewGuid());
 
         await Program.MigrateAsync(Api.App);
 
         (await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == id).Select(d => d.CartaId).SingleAsync(Ct))).Should().BeNull();
         (await LeerAsync(otra)).Dps.Should().ContainSingle();
+        var avisos = new Avisos();
+        await CompletarAsync(avisos);
+        avisos.Niveles.Should().Equal([LogLevel.Warning], "nadie lo ve en la lista de cartas: queda dicho en cada arranque");
+
+        await PonerOrganismoAsync(organismo);
+        (await CompletarAsync(avisos)).Should().Be(DatosCompletados.Nada with { SinCarta = 1 }, "cuando el organismo entra al catálogo, toma su carta");
     }
 
     [Fact]

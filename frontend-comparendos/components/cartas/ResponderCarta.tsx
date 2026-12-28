@@ -6,7 +6,7 @@ import { Icono } from "@flit/ui/Icono";
 import { SearchInput } from "@/components/SearchInput";
 import { useToast } from "@/components/Toast";
 import { AvisoVisible } from "@/components/ui/AvisoVisible";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiDownload, ApiError } from "@/lib/api";
 import { textoComparendos } from "@/lib/armarCarta";
@@ -20,10 +20,11 @@ import {
 } from "@/lib/gestionCarta";
 
 const POR_PAGINA = 10;
+const OTRO_PDF = "otro";
 
 /**
  * Lo que respondió el organismo, comparendo por comparendo: un solo documento puede dar la razón en unos y no en otros. Con
- * `correo`, el PDF es el que llegó al buzón. Lo que no se marca sigue esperando.
+ * `correo` se propone el PDF que llegó al buzón, y se puede subir otro. Lo que no se marca sigue esperando.
  */
 export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetalle; correo?: CorreoOrganismo; onHecho: () => void; onCerrar: () => void }) {
   const toast = useToast();
@@ -32,23 +33,39 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   const desde = carta.fechaRadicacion?.slice(0, 10) ?? null;
   const renglones = d.comparendos.filter(admiteRespuesta);
   const uno = renglones.length === 1 ? renglones[0] : null;
-  const [f, setF] = useState<FormRespuestaCarta>({ radicadoOt: "", fecha: correo ? diaColombia(correo.recibidoEn) : hoy, archivo: null });
-  const [archivoId, setArchivoId] = useState(correo?.adjuntos[0]?.archivoId ?? "");
-  const [marcas, setMarcas] = useState<Marcas>(() => marcasIniciales(renglones, correo?.sentidoSugerido));
+  // Lo que se propone sale del correo solo mientras el PDF también sea el suyo.
+  const fechaPropuesta = (delCorreo: boolean) => (delCorreo && correo ? diaColombia(correo.recibidoEn) : hoy);
+  const marcasPropuestas = (delCorreo: boolean) => marcasIniciales(renglones, delCorreo ? correo?.sentidoSugerido : null);
+  const [archivoId, setArchivoId] = useState(correo?.adjuntos[0]?.archivoId ?? OTRO_PDF);
+  const adjunto = correo?.adjuntos.find((a) => a.archivoId === archivoId);
+  const [f, setF] = useState<FormRespuestaCarta>({ radicadoOt: "", fecha: fechaPropuesta(!!adjunto), archivo: null });
+  const [marcas, setMarcas] = useState<Marcas>(() => marcasPropuestas(!!adjunto));
   const [buscar, setBuscar] = useState("");
   const [pagina, setPagina] = useState(1);
   const [ocupado, setOcupado] = useState(false);
   const [intentos, setIntentos] = useState(0);
   const [error, setError] = useState<{ mensaje: string; otraVez: boolean } | null>(null);
+  const [saliendo, setSaliendo] = useState(false);
 
-  const adjunto = correo?.adjuntos.find((a) => a.archivoId === archivoId);
   const respuestas = respuestasMarcadas(renglones, marcas);
-  const errores = [...erroresRespuestaCarta(f, respuestas.length, desde, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
-  const { encontrados, faltan } = buscarRenglones(renglones, buscar);
+  const errores = erroresRespuestaCarta(f, respuestas.length, desde, hoy, !!adjunto);
+  const { encontrados, faltan, repetidos } = buscarRenglones(renglones, buscar, d.comparendos);
   const paginas = Math.max(1, Math.ceil(encontrados.length / POR_PAGINA));
   const actual = Math.min(pagina, paginas);
   const visibles = encontrados.slice((actual - 1) * POR_PAGINA, actual * POR_PAGINA);
   const poner = (ids: string[], s: SentidoRespuesta | null) => setMarcas((m) => marcar(m, ids, s));
+  const sinTocar = (m: Marcas, delCorreo: boolean) => JSON.stringify(m) === JSON.stringify(marcasPropuestas(delCorreo));
+
+  const elegirPdf = (id: string) => {
+    const [era, es] = [!!adjunto, id !== OTRO_PDF];
+    setArchivoId(id);
+    if (era === es) return;
+    if (f.fecha === fechaPropuesta(era)) setF({ ...f, fecha: fechaPropuesta(es) });
+    if (sinTocar(marcas, era)) setMarcas(marcasPropuestas(es));
+  };
+
+  // Escape, la X y el clic fuera también pasan por aquí. Si se perdió la conexión, el aviso pide cerrar: no se pregunta.
+  const cerrar = () => (respuestas.length > 0 && !sinTocar(marcas, !!adjunto) && error?.otraVez !== false ? setSaliendo(true) : onCerrar());
 
   const guardar = async () => {
     setIntentos((n) => n + 1);
@@ -56,7 +73,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
     setOcupado(true);
     setError(null);
     try {
-      if (correo) await cartasDp.responderDesdeCorreo(carta.id, { correoId: correo.id, archivoId, radicadoOt: f.radicadoOt.trim(), fecha: f.fecha, renglones: respuestas });
+      if (correo && adjunto) await cartasDp.responderDesdeCorreo(carta.id, { correoId: correo.id, archivoId, radicadoOt: f.radicadoOt.trim(), fecha: f.fecha, renglones: respuestas });
       else await cartasDp.responder(carta.id, { ...f, renglones: respuestas });
       toast.show(`Respuesta registrada para ${textoComparendos(respuestas.length)}.`, "success");
       onHecho();
@@ -70,10 +87,11 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   };
 
   return (
+    <>
     <Modal
       icono="log-mensajes"
       open
-      onClose={onCerrar}
+      onClose={cerrar}
       busy={ocupado}
       size={uno ? "lg" : "2xl"}
       title="Respuesta del organismo"
@@ -83,7 +101,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
           <p className="min-w-0 flex-[1_1_16rem] text-sm" role="status">
             {uno && respuestas.length === 0 ? "" : resumenMarcas(renglones, marcas)}
           </p>
-          <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
+          <button type="button" className={controlCls(false)} onClick={cerrar} disabled={ocupado}>
             Cancelar
           </button>
           <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || error?.otraVez === false}>
@@ -103,25 +121,22 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
             <input className={FECHA_CLS} type="date" min={desde ?? undefined} max={hoy} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
           </label>
           <div className={`${ETIQUETA_CLS} sm:col-span-2`}>
-            {!correo ? (
-              <>
-                PDF de la respuesta
-                <SelectorArchivo archivo={f.archivo} accept="application/pdf" texto="Elegir PDF" onCambio={(archivo) => setF({ ...f, archivo })} />
-              </>
-            ) : correo.adjuntos.length > 1 ? (
+            {correo ? (
               <label className="flex flex-col gap-1">
-                PDF del correo
-                <select className={INPUT_CLS} value={archivoId} onChange={(e) => setArchivoId(e.target.value)}>
+                PDF de la respuesta
+                <select className={INPUT_CLS} value={archivoId} onChange={(e) => elegirPdf(e.target.value)}>
                   {correo.adjuntos.map((a) => (
                     <option key={a.archivoId} value={a.archivoId}>
-                      {a.nombre}
+                      {a.nombre} (del correo)
                     </option>
                   ))}
+                  <option value={OTRO_PDF}>Subir otro PDF</option>
                 </select>
               </label>
             ) : (
-              "PDF del correo"
+              "PDF de la respuesta"
             )}
+            {!adjunto && <SelectorArchivo archivo={f.archivo} accept="application/pdf" texto="Elegir PDF" onCambio={(archivo) => setF({ ...f, archivo })} />}
             {adjunto && (
               // Se lee mientras se marca: baja aparte para no tapar el formulario.
               <button
@@ -130,7 +145,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
                 onClick={() => void apiDownload(`/archivos/${adjunto.archivoId}`, adjunto.nombre).catch((e: unknown) => toast.show(e instanceof Error ? e.message : "No se pudo descargar.", "error"))}
               >
                 <Icono nombre="nube-bajar" className="h-4 w-4 shrink-0" />
-                <span className="wrap-anywhere">{correo && correo.adjuntos.length > 1 ? "Descargar para leerlo" : adjunto.nombre}</span>
+                <span>Descargar para leerlo</span>
               </button>
             )}
           </div>
@@ -161,7 +176,16 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
             />
             {faltan.length > 0 && (
               <InlineAlert tone="warning" compact>
-                <span className="wrap-anywhere">No están por responder en esta carta: {faltan.join(", ")}.</span>
+                <span className="wrap-anywhere">
+                  {faltan.length} no {faltan.length === 1 ? "está" : "están"} por responder en esta carta: {faltan.join(", ")}.
+                </span>
+              </InlineAlert>
+            )}
+            {repetidos.length > 0 && (
+              <InlineAlert tone="warning" compact>
+                <span className="wrap-anywhere">
+                  Más de un comparendo de esta carta termina en {new Intl.ListFormat("es", { type: "disjunction" }).format(repetidos)}. No se eligió ninguno: escribe el número completo.
+                </span>
               </InlineAlert>
             )}
             {encontrados.length === 0 ? (
@@ -212,7 +236,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
 
         <p className="text-xs text-muted-foreground">
           «Sin respuesta de fondo» es cuando contestaron sin resolver: el comparendo sigue esperando y luego puedes insistir. Favorable y desfavorable no se pueden modificar después.
-          {correo?.sentidoSugerido && ` La lectura automática del correo sugiere «${resultadoDp(correo.sentidoSugerido).texto}»: confírmalo con el PDF.`}
+          {adjunto && correo?.sentidoSugerido && ` La lectura automática del correo sugiere «${resultadoDp(correo.sentidoSugerido).texto}»: confírmalo con el PDF.`}
         </p>
         {intentos > 0 && errores.length > 0 && (
           <AvisoVisible vez={intentos}>
@@ -230,5 +254,27 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
         )}
       </div>
     </Modal>
+    {saliendo && (
+      <Modal
+        icono="alerta"
+        open
+        onClose={() => setSaliendo(false)}
+        size="sm"
+        title="¿Cerrar sin registrar?"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={BOTON_CONTORNO_PELIGRO_CLS} onClick={onCerrar}>
+              Cerrar sin registrar
+            </button>
+            <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setSaliendo(false)}>
+              Seguir marcando
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm">Se pierde lo que marcaste en {textoComparendos(respuestas.length)}.</p>
+      </Modal>
+    )}
+    </>
   );
 }

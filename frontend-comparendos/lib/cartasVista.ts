@@ -207,6 +207,26 @@ export const debeDescartarse = (d: CartaDetalle): boolean => d.carta.estado === 
 /** La insistencia que todavía no llega al organismo. Hay una sola a la vez: mientras exista no se puede insistir de nuevo. */
 export const insistenciaPendiente = (d: Pick<CartaDetalle, "insistencias">): Insistencia | null => d.insistencias.find((i) => i.estado !== "Enviada" && i.estado !== "Descartada") ?? null;
 
+/** Su PDF ya está armado y dejó de ser cierto (lo dice la API). La que falla por correo se arma otra vez al reintentar. */
+function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo" | "texto"> {
+  const yaNo = d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId) && !esperaRespuesta(r));
+  // Contestaron sin resolver, o se anuló una respuesta así: todos siguen esperando, pero el escrito dice otra cosa.
+  if (yaNo.length === 0)
+    return { titulo: "El escrito de la insistencia ya no es exacto", texto: "Después de armarlo cambió lo que respondió el organismo por alguno de sus comparendos. No la radiques: descártala y arma otra." };
+  const [uno, todos] = [yaNo.length === 1, yaNo.length === i.comparendoIds.length];
+  const cuantos = `${yaNo.length.toLocaleString("es-CO")} de los ${textoComparendos(i.comparendoIds.length)} de la insistencia`;
+  // Que un comparendo deje de aparecer no es una respuesta del organismo.
+  if (yaNo.some((r) => r.respuestaAutomatica))
+    return {
+      titulo: !todos ? `${cuantos} ya no ${uno ? "espera" : "esperan"} respuesta` : uno ? "El comparendo de la insistencia ya no espera respuesta" : "Los comparendos de la insistencia ya no esperan respuesta",
+      texto: todos ? "No la radiques: descártala." : `No la radiques: descártala y arma otra sin ${uno ? "ese comparendo" : "esos comparendos"}.`,
+    };
+  return {
+    titulo: !todos ? `El organismo ya respondió por ${cuantos}` : uno ? "El organismo ya respondió" : "El organismo ya respondió por todos los comparendos de la insistencia",
+    texto: todos ? "No la radiques: descártala." : `No la radiques: descártala y arma otra, para no reclamar por ${uno ? "el que ya tiene respuesta" : "los que ya tienen respuesta"}.`,
+  };
+}
+
 function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   const i = insistenciaPendiente(d);
   if (!i) return [];
@@ -215,17 +235,7 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
     return [{ id: "insistenciaEnCurso", tono: "info", titulo: porCorreo ? "La insistencia va en camino" : "Estamos armando el PDF de la insistencia", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
   if (i.estado === "EnvioFallido")
     return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: conPunto(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
-  // Su PDF ya está armado y nombra a todos: radicarlo reclamaría por los que el organismo ya resolvió. La que falla por correo se arma otra vez al reintentar.
-  const contestados = d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId) && !esperaRespuesta(r)).length;
-  if (contestados > 0) {
-    const todos = contestados === i.comparendoIds.length;
-    return [{
-      id: "insistenciaContestada",
-      tono: "warning",
-      titulo: !todos ? `El organismo ya respondió por ${contestados.toLocaleString("es-CO")} de los ${textoComparendos(i.comparendoIds.length)} de la insistencia` : contestados === 1 ? "El organismo ya respondió" : "El organismo ya respondió por todos los comparendos de la insistencia",
-      texto: todos ? "No la radiques: descártala." : `No la radiques: descártala y arma otra, para no reclamar por ${contestados === 1 ? "el que ya tiene respuesta" : "los que ya tienen respuesta"}.`,
-    }];
-  }
+  if (!i.sigueCierta) return [{ id: "insistenciaContestada", tono: "warning", ...loQueCambio(d, i) }];
   return [{ id: "insistenciaPorRadicar", tono: "warning", titulo: "Falta radicar la insistencia en el organismo", texto: d.instrucciones ?? "Este organismo no recibe derechos de petición por correo: descarga el PDF y radícalo." }];
 }
 

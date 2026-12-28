@@ -137,7 +137,37 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             r = new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", correo is null ? "No se pudieron leer los archivos del correo." : ex.Message, false, null);
         }
 
-        var ahora = time.GetUtcNow();
+        var (ahora, duracion) = (time.GetUtcNow(), (int)reloj.ElapsedMilliseconds);
+
+        // El correo ya salió: lo que falta es anotarlo. El estado final y lo que crean las reacciones (el aviso 4, el DP enviado…) se guardan en
+        // una transacción que bloquea la fila del correo: si otro camino ya lo cerró, no se reacciona dos veces. Si la base se cae al confirmar,
+        // la estrategia de reintentos de Npgsql repite todo el bloque; cada vuelta lee otra vez el correo y las reacciones en un contexto nuevo,
+        // porque el anterior ya da por guardado lo que se perdió (y el correo saldría otra vez) y conserva lo que agregó (y quedaría dos veces).
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var limpio = scopes.CreateAsyncScope();
+            var guardar = limpio.ServiceProvider.GetRequiredService<ComparendosDb>();
+            await using var tx = await guardar.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var enviado = (await guardar.Comunicaciones.FromSql($"SELECT * FROM comparendos.comunicacion_saliente WHERE id = {id} AND estado = 'Pendiente' FOR UPDATE")
+                .ToListAsync(ct).ConfigureAwait(false)).SingleOrDefault();
+            if (enviado is null)
+                return await EstadoAsync(guardar, id, ct).ConfigureAwait(false);
+            Anotar(guardar, enviado, r, ahora, duracion);
+            if (enviado.Estado != EstadoComunicacion.Pendiente)
+            {
+                foreach (var reaccion in limpio.ServiceProvider.GetServices<IReaccionCorreo>())
+                    await reaccion.AlTerminarAsync(enviado, r, ct).ConfigureAwait(false);
+            }
+
+            await guardar.SaveChangesAsync(ct).ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return enviado.Estado;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>El intento y cómo queda el correo con su resultado. No guarda.</summary>
+    private static void Anotar(ComparendosDb db, ComunicacionSaliente c, ResultadoEnvioCorreo r, DateTimeOffset ahora, int duracion)
+    {
         c.CantidadReintentos++;
         db.ComunicacionIntentos.Add(new ComunicacionIntento
         {
@@ -146,7 +176,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             Numero = c.CantidadReintentos,
             ResultadoPlataforma = r.Resultado,
             Mensaje = r.Mensaje is { Length: > 2000 } m ? m[..2000] : r.Mensaje,
-            DuracionMs = (int)reloj.ElapsedMilliseconds,
+            DuracionMs = duracion,
             IntentadoEn = ahora,
         });
         c.ResultadoPlataforma = r.Resultado;
@@ -171,34 +201,6 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             c.ProximoIntentoEn = null;
             c.MotivoFallo = r.Mensaje ?? r.Resultado;
         }
-
-        if (c.Estado == EstadoComunicacion.Pendiente)
-        {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return c.Estado;
-        }
-
-        // El estado final y lo que crean las reacciones (el aviso 4, el DP enviado…) se guardan en una transacción que
-        // bloquea la fila del correo: si otro camino ya lo cerró, no se reacciona dos veces. La estrategia de reintentos
-        // de Npgsql exige que la transacción corra dentro de ella.
-        var cerrado = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var sigue = await db.Database.SqlQuery<Guid>($"""
-                SELECT id AS "Value" FROM comparendos.comunicacion_saliente WHERE id = {c.Id} AND estado = 'Pendiente' FOR UPDATE
-                """).ToListAsync(ct).ConfigureAwait(false);
-            if (sigue.Count == 0)
-                return false;
-            foreach (var reaccion in scope.ServiceProvider.GetServices<IReaccionCorreo>())
-                await reaccion.AlTerminarAsync(c, r, ct).ConfigureAwait(false);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-            return true;
-        }).ConfigureAwait(false);
-        if (cerrado)
-            return c.Estado;
-        db.ChangeTracker.Clear();
-        return await EstadoAsync(db, id, ct).ConfigureAwait(false);
     }
 
     /// <summary>
