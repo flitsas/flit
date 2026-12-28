@@ -54,6 +54,7 @@ public static class AdminCompanyMandateSignersEndpoints
             .Produces(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPut("/{mandateSignerId:guid}", UpdateAsync)
@@ -63,6 +64,7 @@ public static class AdminCompanyMandateSignersEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{mandateSignerId:guid}/inactivate", InactivateAsync)
@@ -176,7 +178,10 @@ public static class AdminCompanyMandateSignersEndpoints
             .ConfigureAwait(false);
         // HU #11764 (ADR-0050) — se retira `mockIdentityEnabled`: el botón "Simular validación" ya no
         // existe (su ruta responde 410 Gone) y el flag no tenía otro consumidor.
-        return Results.Ok(new { data = result });
+        // HU #15268 — los del organismo van aparte: son de solo lectura y con datos mínimos.
+        var organismSigners = await handler
+            .ListOrganismSignersAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(new { data = result, organismSigners });
     }
 
     private static async Task<IResult> ListTransitOfficesAsync(

@@ -164,6 +164,8 @@ public static class AdminInfrastructureExtensions
         // ADR-0023 — mandatarios (firmantes de mandato) por OT: lectura cross-tenant +
         // escritura con auditoría atómica (RF22–RF28).
         services.AddScoped<IMandateSignerReader, DbMandateSignerReader>();
+        // HU #15268 — mandatario del organismo visto por la compañía (solo lectura).
+        services.AddScoped<IOrganismMandateSignerReader, Persistence.Repositories.DbOrganismMandateSignerReader>();
         services.AddScoped<IMandateSignerRepository, MandateSignerRepository>();
         // HU #13135 — impacto de dar de baja a un mandatario (solo lectura).
         services.AddScoped<IMandateSignerImpactReader, DbMandateSignerImpactReader>();
