@@ -110,6 +110,9 @@ public sealed class PreparadorInsistencia(
         var enEstudio = await EstadosInsistencia.EnEstudioAsync(db, tenantId, cartaId, elegidos.Select(r => r.Dp), ct).ConfigureAwait(false);
         if (enEstudio is { } dijo)
             advertencias = [$"El organismo escribió el {dijo.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} que está en estudio o que amplió el plazo. Lee ese correo: si amplió el plazo, espera a la nueva fecha.", .. advertencias];
+        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
+        if (await HayCorreoSinAsociarAsync(abiertos, radicadaEl, ct).ConfigureAwait(false))
+            advertencias = ["Llegó un correo del organismo que podría ser la respuesta de esta carta y todavía no está asociado. Pide que lo revisen antes de insistir.", .. advertencias];
         advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosQueNoVan(carta, abiertos, reloj.Hoy)];
         if (canal.Canal != CanalRadicacionDp.Correo)
             advertencias = [.. advertencias, $"Al radicarla, adjunta también el PDF de la carta {carta.Radicado}: la insistencia dice que va de nuevo."];
@@ -119,7 +122,6 @@ public sealed class PreparadorInsistencia(
         var filas = datosCarta is null
             ? [.. elegidos.Select(r => PreparadorCartas.Renglon(r.Comparendo, r.Dp.Orden, r.Dp.ValorAlRadicar, []))]
             : datosCarta.Renglones.Where(f => elegidos.Exists(r => r.Comparendo.Id == f.ComparendoId)).ToList();
-        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
         var vencioEl = carta.FechaLimiteRespuestaOt ?? elegidos.Min(r => r.Dp.FechaLimiteRespuestaOt)!.Value;
         var datos = new DatosInsistencia(
             new DatosDocumentoCarta(datosCarta?.Fecha ?? radicadaEl, destinatario, datosCarta?.Flota, filas),
@@ -128,6 +130,22 @@ public sealed class PreparadorInsistencia(
         var peticionario = new PeticionarioCongelado(nombre ?? string.Empty, documento, rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, correoRespuesta ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
         var ultima = await db.CartaDpInsistencias.Where(i => i.TenantId == tenantId && i.CartaId == cartaId).MaxAsync(i => (short?)i.Numero, ct).ConfigureAwait(false) ?? 0;
         return new InsistenciaPreparada(carta, (short)(ultima + 1), elegidos, canal, rl, peticionario, datos, texto?.VersionId, anexos, bloqueos, advertencias);
+    }
+
+    /// <summary>
+    /// El buzón recibió, desde que se radicó la carta, un correo que no supo de quién es y que podría ser de ella. Todavía no es de ninguna
+    /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo no cuentan: no son una respuesta.
+    /// </summary>
+    /// <param name="renglones">Todos los de la carta: el candidato es uno por carta, no necesariamente uno por el que se insiste.</param>
+    private Task<bool> HayCorreoSinAsociarAsync(IEnumerable<RenglonAbierto> renglones, DateOnly radicadaEl, CancellationToken ct)
+    {
+        var desde = new DateTimeOffset(radicadaEl.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
+        var suyos = renglones.Select(r => r.Dp.Id.ToString()).ToArray();
+        return db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM comparendos.correo_entrante
+                           WHERE estado = 'SinAsociar' AND recibido_en >= {desde} AND clasificacion <> 'AcuseEntrega'
+                             AND datos_extraidos -> 'candidatos' ?| {suyos}) AS "Value"
+            """).SingleAsync(ct);
     }
 
     /// <summary>Hay una respuesta del organismo sin registrar, y el escrito afirma que no contestó.</summary>

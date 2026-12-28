@@ -75,7 +75,7 @@ public static class Modulos
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
 
-        // DP 2.0 (épicas #15228 a #15232). Los contratos entre piezas; lo PROVISIONAL se reemplaza al integrar cada una.
+        // DP 2.0 (épicas #15228 a #15232).
         services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
         services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
         services.AddScoped<TextosDp.CompositorCarta>();

@@ -140,7 +140,7 @@ public sealed record AnexoDto(string Nombre, Guid ArchivoId);
 
 public sealed record CorreoEnviadoDto(Guid Id, string Asunto, IReadOnlyList<string> Destinatarios, string Estado, DateTimeOffset? EnviadoEn, string? Error);
 
-/// <param name="Reintentable">Falló y volver a enviarla puede servir. Falso en una insistencia fallida = se descarta y se puede armar otra.</param>
+/// <param name="Reintentable">Falló y volver a enviarla puede servir. Falso en una insistencia fallida = se descarta: fallaría igual o ya no queda por quién insistir.</param>
 /// <param name="SigueCierta">Falso = está por radicar y, después de armarla, el organismo contestó por alguno de sus comparendos o avisó que está en estudio: el escrito dice que no. En los demás estados, siempre cierto.</param>
 public sealed record InsistenciaDto(
     Guid Id,

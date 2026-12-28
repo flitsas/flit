@@ -81,6 +81,13 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var porRadicar = insistencias.Find(i => i.Estado == EstadoCartaDp.PorRadicar);
         var cierta = porRadicar is null
             || EstadosInsistencia.SigueCierta(porRadicar, De(porRadicar), await EstadosInsistencia.EnEstudioAsync(db, carta.TenantId, carta.Id, De(porRadicar), ct).ConfigureAwait(false));
+        // Con el envío fallido también hay una sola. Reintentarla no sirve si ya no queda por quién insistir.
+        var fallida = insistencias.Find(EstadosCarta.ReintentoPuedeServir);
+        var reintentable = fallida is not null && (await (from i in db.CartaDpInsistenciaItems.AsNoTracking()
+                                                          join d in db.DerechosPeticion.AsNoTracking() on i.DerechoPeticionId equals d.Id
+                                                          join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                                                          where i.InsistenciaId == fallida.Id && d.TenantId == carta.TenantId
+                                                          select new { d, c, i }).ToListAsync(ct).ConfigureAwait(false)).Exists(r => new RenglonInsistencia(r.d, r.c, r.i).Va);
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
@@ -90,7 +97,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             [.. renglones.Select(x => Renglon(x.D, x.C, carta))],
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
-                i.SoporteRadicacionArchivoId, i.MotivoFallo, EstadosCarta.ReintentoPuedeServir(i),
+                i.SoporteRadicacionArchivoId, i.MotivoFallo, i == fallida && reintentable,
                 i == ultima && anulable, i != porRadicar || cierta,
                 [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);

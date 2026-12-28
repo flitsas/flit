@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
@@ -678,6 +679,46 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         comparendos.Single(c => c.Id == ids[0]).EstadoGestion.Should().Be(queda);
     }
 
+    // ── Un correo que el buzón no supo de quién es ──
+
+    [Theory]
+    [InlineData("de esta carta", true)]
+    [InlineData("el mismo día", true)]
+    [InlineData("de otra carta", false)]
+    [InlineData("de antes de la carta", false)]
+    [InlineData("ya descartado", false)]
+    [InlineData("aviso del servidor de correo", false)]
+    public async Task SiHayUnCorreoSinAsociarQuePodriaSerSuRespuesta_SeAdvierte_SinDecirNadaDeEl(string caso, bool avisa)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, _) = await EnviadaAsync($"SUELTO{caso.Length}", 2);
+        var dps = (await LeerAsync(id)).Dps;
+        var recibido = caso switch { "el mismo día" => Api.Reloj.Ahora, "de antes de la carta" => Api.Reloj.Ahora.AddDays(-1), _ => Api.Reloj.Ahora.AddDays(5) };
+        await Api.EnDbAsync(async db =>
+        {
+            var correo = Guid.CreateVersion7();
+            db.CorreosEntrantes.Add(new CorreoEntrante
+            {
+                Id = correo, MessageId = $"<{correo}@movilidad.test>", Remitente = "secreto@movilidad.test", Asunto = "Asunto secreto", Cuerpo = "Cuerpo secreto", RecibidoEn = recibido, CreadoEn = recibido,
+                Estado = caso == "ya descartado" ? EstadoCorreoEntrante.Descartado : EstadoCorreoEntrante.SinAsociar,
+                Clasificacion = caso == "aviso del servidor de correo" ? ClasificacionCorreo.AcuseEntrega : ClasificacionCorreo.Otro,
+                // El buzón deja un candidato por carta: el primero, aunque no se insista por él.
+                DatosExtraidos = AsociadorRespuesta.Datos([], null, null, "Motivo secreto", [Guid.NewGuid(), caso == "de otra carta" ? Guid.NewGuid() : dps.Single(d => d.ComparendoId == ids[0]).Id]),
+            });
+            return await db.SaveChangesAsync(Ct);
+        });
+        Api.Reloj.Hoy(Vencida);
+
+        var p = await JsonAsync(await PrepararAsync(cliente, id, [ids[1]]));
+
+        p.GetProperty("bloqueos").GetArrayLength().Should().Be(0, "se advierte, no se impide");
+        p.GetProperty("advertencias").EnumerateArray().Select(a => a.GetString())
+            .Contains("Llegó un correo del organismo que podría ser la respuesta de esta carta y todavía no está asociado. Pide que lo revisen antes de insistir.").Should().Be(avisa);
+        p.GetRawText().Should().NotContainEquivalentOf("secreto", "ese correo todavía no es de ninguna empresa");
+        await InsistidaAsync(cliente, id, ids[1]);
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
     // ── Una respuesta que nadie ha registrado ──
 
     [Theory]
@@ -1031,6 +1072,49 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
             r.EnsureSuccessStatusCode();
         else
             (await CodigoAsync(r)).Should().Be(codigo);
+    }
+
+    [Theory]
+    [InlineData("contestaron por todos", true)]
+    [InlineData("falta uno, pero está pagado", true)]
+    [InlineData("falta uno", false)]
+    public async Task SiContestaronCitandola_YYaNoQuedaPorQuienInsistir_SeDescartaSinPerderLoQueLlego(string caso, bool seDescarta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"CITADA{caso.Length}", 2);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        // Rebota el buzón principal, pero la copia sí llega y contestan citando la insistencia.
+        (await RebotarAsync(empresa, id, i.Id)).Should().BeTrue();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(3);
+        var pdf = await RecibidoAsync(empresa, id, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable, insistencia: i.Id);
+        await ResponderAsync(empresa, id, [.. ids.Take(caso == "contestaron por todos" ? 2 : 1).Select(c => (c, Favorable))], archivo: pdf, fecha: Vencida);
+        if (caso.EndsWith("pagado", StringComparison.Ordinal))
+            await PagarAsync(ids[1]);
+        async Task<(List<DerechoPeticion>, List<Comparendo>, CorreoEntrante)> LoQueLlegoAsync()
+        {
+            var (_, dps, comparendos) = await LeerAsync(id);
+            return (dps, comparendos, await Api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(m => m.CartaInsistenciaId == i.Id, Ct)));
+        }
+
+        var antes = await LoQueLlegoAsync();
+
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("reintentable").GetBoolean().Should().Be(!seDescarta);
+        var r = await DescartarAsync(cliente, id, i.Id, "Ya contestaron");
+
+        (await LoQueLlegoAsync()).Should().BeEquivalentTo(antes, o => o.Excluding(m => m.Name == nameof(Comparendo.UltimoEventoEn)), "descartar solo se anota en la línea de tiempo");
+        if (!seDescarta)
+        {
+            (await CodigoAsync(r)).Should().Be("INSISTENCIA_CON_RESPUESTA");
+            (await ReintentarAsync(cliente, id, i.Id)).StatusCode.Should().Be(HttpStatusCode.OK, "es la salida que ofrece la ficha");
+            return;
+        }
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Descartada);
+        var carta = (await LeerAsync(id)).Carta.Radicado;
+        (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaFallida)).Where(e => e.Contains("Se descartó")).Should().HaveCount(2).And.OnlyContain(e => e.EndsWith($"{carta}: Ya contestaron."), "no se afirma que no les llegó");
     }
 
     // ── Portal ──

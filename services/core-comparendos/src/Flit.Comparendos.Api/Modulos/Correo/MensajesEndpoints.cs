@@ -179,7 +179,7 @@ public static class MensajesEndpoints
         }, generador, DocumentoPdfMensajes.MensajeFallo, DocumentoPdfMensajes.MensajeFuera, loggers.CreateLogger("MensajePdf"), ct);
 
     /// <summary>Vuelve a poner en cola un correo FALLIDO (no un rebote: el destinatario no existe y hay que corregirlo).</summary>
-    private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, EstadosInsistencia insistencias, CancellationToken ct)
+    private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, EstadosInsistencia insistencias, EnvioCartas envios, CancellationToken ct)
     {
         var tenant = usuario.EmpresaOperacion();
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -197,7 +197,7 @@ public static class MensajesEndpoints
             }
             else if (de?.CartaId is { } carta)
             {
-                await ExigirDelUltimoEnvioAsync(db, tenant, carta, id, ct).ConfigureAwait(false);
+                await ExigirDelUltimoEnvioAsync(db, envios, tenant, carta, id, ct).ConfigureAwait(false);
             }
 
             var c = await db.Comunicaciones.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El mensaje");
@@ -228,9 +228,10 @@ public static class MensajesEndpoints
 
     /// <summary>
     /// DP 2.0: una carta se reintenta con correos nuevos y el mismo radicado. Los de un intento anterior ya no salen: el organismo la
-    /// recibiría dos veces, quizá con la dirección o el PDF de antes. Deja la carta bloqueada hasta que termine la transacción.
+    /// recibiría dos veces, quizá con la dirección o el PDF de antes. Si ningún buzón la recibió, además tiene que seguir siendo cierta. Deja la
+    /// carta bloqueada hasta que termine la transacción.
     /// </summary>
-    private static async Task ExigirDelUltimoEnvioAsync(ComparendosDb db, Guid tenant, Guid cartaId, Guid correo, CancellationToken ct)
+    private static async Task ExigirDelUltimoEnvioAsync(ComparendosDb db, EnvioCartas envios, Guid tenant, Guid cartaId, Guid correo, CancellationToken ct)
     {
         if (await db.CartasDp.FromSqlInterpolated($"SELECT * FROM comparendos.carta_dp WHERE id = {cartaId} AND tenant_id = {tenant} FOR UPDATE").AsNoTracking().ToListAsync(ct).ConfigureAwait(false) is not [var carta])
             return;
@@ -241,5 +242,8 @@ public static class MensajesEndpoints
         var esDelUltimo = ultimo is null or { ComunicacionIds.Count: 0, ComunicacionId: null } || ultimo.ComunicacionIds.Contains(correo) || ultimo.ComunicacionId == correo;
         if (!esDelUltimo || carta.Estado == EstadoCartaDp.EnPreparacion || carta.Canal != CanalRadicacionDp.Correo)
             throw ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La carta {carta.Radicado} se volvió a enviar después de este correo. Mira en qué va desde su ficha.");
+        // Las anteriores a DP 2.0 no guardaron lo que afirman.
+        if (carta is { Estado: EstadoCartaDp.EnvioFallido, DatosDocumento: not null })
+            await envios.ExigirQueApliquenAsync(carta, ct).ConfigureAwait(false);
     }
 }
