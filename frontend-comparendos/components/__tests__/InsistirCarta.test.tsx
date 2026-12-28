@@ -246,7 +246,7 @@ describe("una insistencia que todavía no llega", () => {
   });
 
   it("por radicar, pero el organismo ya contestó por uno: lo dice y la salida es descartarla", async () => {
-    const d = con({ estado: "PorRadicar", canal: "Portal", documentoId: "doc2", comparendoIds: ["c1", "c2"] });
+    const d = con({ estado: "PorRadicar", canal: "Portal", documentoId: "doc2", comparendoIds: ["c1", "c2"], sigueCierta: false });
     await abrir({ ...d, comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2)] });
     expect(screen.getByText("El organismo ya respondió por 1 de los 2 comparendos de la insistencia")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Abrir el portal" })).toBeNull();

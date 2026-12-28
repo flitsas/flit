@@ -141,6 +141,9 @@ describe("qué decir de cada carta", () => {
     expect(con(true, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaPorRadicar" });
     // Contestaron sin fondo después de armarla.
     expect(con(false, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaContestada", titulo: "El escrito de la insistencia ya no es exacto", texto: expect.stringMatching(/descártala y arma otra\.$/) });
+    // El que ya tiene respuesta no iba en la insistencia: no se cuenta.
+    expect(avisosDeCarta(detalle({}, { comparendos: [renglonCarta(1, { sentido: "SinFondo" }), renglonCarta(2, { estado: "Respondido", sentido: "Favorable" })], insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: ["c1"], sigueCierta: false })] }))[0])
+      .toMatchObject({ titulo: "El escrito de la insistencia ya no es exacto" });
     // Dejó de aparecer en la fuente: no se dice que el organismo respondió.
     const desaparecio = { estado: "Respondido", sentido: "FavorablePorConfirmar", respuestaAutomatica: true };
     expect(con(false, desaparecio, {})).toMatchObject({ titulo: "1 de los 2 comparendos de la insistencia ya no espera respuesta", texto: "No la radiques: descártala y arma otra sin ese comparendo." });
