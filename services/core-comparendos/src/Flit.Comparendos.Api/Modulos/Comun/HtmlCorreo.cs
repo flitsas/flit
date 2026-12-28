@@ -75,7 +75,8 @@ public static class HtmlCorreo
     /// <param name="cierre">false cuando la plantilla trae su propia firma (el correo al organismo, firmado por el representante).</param>
     /// <param name="marca">DP 2.0: el membrete de correo de la empresa. Vacío = el de FLIT, como siempre.</param>
     /// <param name="conFlit">false con el membrete propio de una empresa del canal de Renting: el pie no menciona a FLIT (D9).</param>
-    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true, MarcaCorreo? marca = null, bool conFlit = true)
+    /// <param name="seResponde">true en los derechos de petición: le piden al organismo que conteste.</param>
+    public static string Flit(string cuerpoHtml, string? empresa, string recursos, bool cierre = true, MarcaCorreo? marca = null, bool conFlit = true, bool seResponde = false)
     {
         // Correos 2.0: banner nuevo, logo de firma centrado, divisor azul, soporte y política de privacidad (mismo texto).
         var sb = new StringBuilder();
@@ -105,8 +106,7 @@ public static class HtmlCorreo
         sb.Append("<hr style=\"border:none;border-top:1px solid ").Append(marca?.Color ?? Azul).Append(";margin:0 0 14px\"/>");
         if (!conFlit)
         {
-            sb.Append("<p style=\"margin:0;font-size:12px;line-height:1.5;color:").Append(Gris).Append("\">")
-                .Append(empresa is { Length: > 0 } ? $"{WebUtility.HtmlEncode(empresa)} · " : string.Empty).Append("Correo automático, no lo respondas.</p></td></tr>");
+            sb.Append("<p style=\"margin:0;font-size:12px;line-height:1.5;color:").Append(Gris).Append("\">").Append(PieSinFlit(empresa, seResponde)).Append("</p></td></tr>");
             CerrarFlit(sb);
             return sb.ToString();
         }
@@ -140,7 +140,8 @@ public static class HtmlCorreo
     /// «¡Aviso! Fotomulta pendiente de pago» (<c>renting-cabecera-dp.jpg</c>, provisional hasta que Diseño entregue la suya) y, en vez del
     /// pie de dudas de los avisos al conductor, un pie corto y neutro. Nada de FLIT. Los avisos al conductor siguen con <see cref="Renting"/>.
     /// </summary>
-    public static string RentingSistema(string cuerpoHtml, string? empresa, string recursos)
+    /// <param name="seResponde">true en los derechos de petición: le piden al organismo que conteste.</param>
+    public static string RentingSistema(string cuerpoHtml, string? empresa, string recursos, bool seResponde = false)
     {
         var sb = new StringBuilder();
         sb.Append("<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"/><meta name=\"color-scheme\" content=\"light\"/><meta name=\"supported-color-schemes\" content=\"light\"/></head>");
@@ -149,10 +150,14 @@ public static class HtmlCorreo
         Imagen(sb, $"{recursos}/renting-cabecera-dp.jpg", "Renting Colombia · Localiza");
         sb.Append("<tr><td style=\"padding:32px 36px 16px;background:#ffffff\">").Append(cuerpoHtml).Append("</td></tr>");
         sb.Append("<tr><td style=\"padding:8px 36px 28px\"><hr style=\"border:none;border-top:1px solid #E5EAF2;margin:0 0 12px\"/><p style=\"margin:0;font-size:12px;color:#6B778C;text-align:center\">")
-            .Append(empresa is { Length: > 0 } ? $"{WebUtility.HtmlEncode(empresa)} · " : string.Empty).Append("Correo automático, no lo respondas.</p></td></tr>");
+            .Append(PieSinFlit(empresa, seResponde)).Append("</p></td></tr>");
         sb.Append("</table></body></html>");
         return sb.ToString();
     }
+
+    /// <summary>La empresa y, si nadie lee las respuestas, el aviso de no responder.</summary>
+    private static string PieSinFlit(string? empresa, bool seResponde) =>
+        string.Join(" · ", new[] { WebUtility.HtmlEncode(empresa), seResponde ? null : "Correo automático, no lo respondas." }.Where(x => x is { Length: > 0 }));
 
     /// <summary>El ancho del correo y el margen de su texto, en píxeles.</summary>
     internal const int Ancho = 640, Margen = 32;

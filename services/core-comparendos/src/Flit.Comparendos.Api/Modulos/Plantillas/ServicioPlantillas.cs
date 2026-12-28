@@ -77,7 +77,7 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
         {
             var propio = HtmlCorreo.ConColor(cuerpo, marca.Color);
             return new Armado(version.Id, asunto, ConMarca(tipo) || ConCabeceraSistema(tipo)
-                ? HtmlCorreo.Flit(propio, empresa, recursos, cierre: flit && ConMarca(tipo) && tipo != TipoPlantilla.CorreoCambioContraventorOt, marca, conFlit: flit)
+                ? HtmlCorreo.Flit(propio, empresa, recursos, cierre: flit && ConMarca(tipo) && tipo != TipoPlantilla.CorreoCambioContraventorOt, marca, conFlit: flit, seResponde: tipo == TipoPlantilla.CorreoDpOt)
                 : HtmlCorreo.DeEmpresa(conjunto, asunto ?? empresa ?? "Comparendos", propio, empresa, recursos, marca));
         }
 
@@ -85,7 +85,7 @@ public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
             return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: tipo != TipoPlantilla.CorreoCambioContraventorOt) : HtmlCorreo.Renting(cuerpo, recursos));
         // El DP lo firma el representante y el aviso es del sistema: el marco no agrega «Cordialmente».
         if (ConCabeceraSistema(tipo))
-            return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: false) : HtmlCorreo.RentingSistema(cuerpo, empresa, recursos));
+            return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: false) : HtmlCorreo.RentingSistema(cuerpo, empresa, recursos, seResponde: tipo == TipoPlantilla.CorreoDpOt));
         var pie = empresa is null ? null : flit ? $"{empresa} · Comunicación enviada con FLIT." : $"{empresa} · Correo automático, no lo respondas.";
         return new Armado(version.Id, asunto, HtmlCorreo.Envolver(asunto ?? (flit ? "Comparendos" : empresa ?? "Comparendos"), cuerpo, pie, flit, flit ? recursos : null));
     }

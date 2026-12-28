@@ -328,7 +328,7 @@ public sealed class MarcoDeCorreoTests
         html.Should().Contain(Marca.EncabezadoUrl).And.Contain(Marca.PieUrl).And.Contain("Carrera 7 &lt;1&gt;").And.Contain("<p style=\"color:#8A1538\">Comparendo 123</p>");
         html.Should().NotContain($"{Recursos}/").And.NotContain("#2F6FED").And.NotContain("#557EFF").And.NotContain("<Ejemplo>");
         if (conjunto == ConjuntoPlantillas.Renting)
-            html.Should().NotContainEquivalentOf("flit").And.NotContain("Cordialmente").And.Contain("Correo automático, no lo respondas.");
+            html.Should().NotContainEquivalentOf("flit").And.NotContain("Cordialmente").And.Contain(tipo == TipoPlantilla.CorreoDpOt ? ">Empresa &lt;Ejemplo&gt;</p>" : ">Empresa &lt;Ejemplo&gt; · Correo automático, no lo respondas.</p>");
         else
             html.Should().Contain("con FLIT").And.Contain("soporte@flitsas.com");
         html.Contains("Cordialmente", StringComparison.Ordinal).Should().Be(Armar(tipo, conjunto, null).Contains("Cordialmente", StringComparison.Ordinal), "la firma no cambia con el membrete");
