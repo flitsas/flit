@@ -2,6 +2,9 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using Flit.Admin.Application.Plataforma.PersonaNatural;
 using Flit.Admin.Domain.Plataforma.PersonaNatural;
+using Flit.Queries.Domain;
+using Flit.Analytics.Application.CompanyQueries;
+using Flit.Admin.Domain.OtQueries;
 using Flit.Api.Endpoints;
 using Flit.Api.PersonaNatural;
 using Flit.Infrastructure.Documents;
@@ -132,6 +135,35 @@ public sealed class ReportePortalTests
         error.Should().BeNull();
         Radicados(pagina!).Should().BeEquivalentTo(["R-1", "R-2", "R-3", "R-4", "R-8", "R-10"]);
         pagina!.TotalCount.Should().Be(6);
+    }
+
+    [Fact] // Bug #15233 — sin radicar, lo de la aplicación no llega al organismo; a la plataforma y a la empresa sí.
+    public async Task SinRadicar_DeLaAplicacion_NoSaleAlOrganismo_NiSumaTiposASuBandeja()
+    {
+        var (db, _) = Sembrar();
+        await using var ctx = Contexto(db);
+        var ahora = DateTimeOffset.UtcNow;
+        Tramite(ctx, "R-11", TramiteCanal.Aplicacion, Gestora, OficinaA, null, TipoDos, ahora, TramiteEstado.Anulado);
+        Tramite(ctx, "R-12", TramiteCanal.Aplicacion, Gestora, OficinaA, null, TipoUno, ahora, TramiteEstado.Entregado);
+        await ctx.SaveChangesAsync(Ct);
+
+        // R-8 (borrador) y R-11 (anulado) son de la aplicación; R-1 es un borrador pn_web. Al repositorio directo:
+        // el handler hoy ni siquiera le deja pedir «aplicacion» al organismo.
+        var todos = new FiltroReportePortal(CanalesReportePortal.Plataforma, [], null, null);
+        var repo = new ReportePortalReadRepository(ctx);
+        var (delOt, _) = await repo.ListarAsync(Organismo(OtA), todos, 1, 50, Ct);
+        Radicados(delOt!).Should().Contain(["R-1", "R-12"]).And.NotContain(["R-8", "R-11"]);
+        var (dePlataforma, _) = await repo.ListarAsync(Plataforma, todos, 1, 50, Ct);
+        Radicados(dePlataforma!).Should().Contain(["R-8", "R-11"]);
+        var empresa = await new CompanyQueryRepository(ctx).ExecuteAsync(Gestora, new QueryRequest(
+            new QueryDefinition(new QueryDateFilter(CompanyQueryDateField.Creacion, QueryRangePreset.Ultimos30, null, null), [], []),
+            Page: 1, PageSize: 50), Ct);
+        empresa.Filas.Select(f => f.ReferenceNumber).Should().Contain(["R-8", "R-11"]);
+
+        var campos = await new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher())
+            .GetBandejaFilterFieldsAsync(OtA, cancellationToken: Ct);
+        campos!.Single(f => f.Id == OtBandejaQueryFieldCatalog.TipoTramite).Options!.Select(o => o.Value)
+            .Should().Contain(TipoUno.ToString()).And.NotContain(TipoDos.ToString());
     }
 
     // ── E1 · AC2 OT ─────────────────────────────────────────────────────────────────────────────────────────────────────────

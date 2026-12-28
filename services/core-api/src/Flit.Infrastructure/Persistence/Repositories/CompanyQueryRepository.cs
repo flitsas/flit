@@ -345,6 +345,22 @@ internal sealed class CompanyQueryRepository : ICompanyQueryRepository
             .ToDictionaryAsync(o => o.Id, o => o.Name, cancellationToken)
             .ConfigureAwait(false);
 
+        // Bug #15233 — sin columna, o en rechazado/subsanación, se muestra el nombre capturado (el del listado).
+        // Solo presentación y orden: el filtro y sus opciones siguen saliendo del id de la columna.
+        var sinOficina = instances.Where(i => i.TransitOfficeId is null || i.Status == TramiteEstado.Rechazado)
+            .Select(i => i.Id).ToList();
+        var nombresCapturados = sinOficina.Count == 0
+            ? []
+            : (await _context.ProcedureInstanceFieldValues
+                    .AsNoTracking()
+                    .Where(f => sinOficina.Contains(f.ProcedureInstanceId)
+                        && f.FieldKey == TransitOfficeFieldKeys.Name
+                        && f.ValueText != null && f.ValueText != "")
+                    .Select(f => new { f.ProcedureInstanceId, f.ValueText })
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false))
+                .ToDictionary(f => f.ProcedureInstanceId, f => f.ValueText!);
+
         var tipoIds = instances.Select(i => i.ProcedureTypeId).Distinct().ToList();
         var tipos = await _context.ProcedureTypes
             .AsNoTracking()
@@ -489,9 +505,8 @@ internal sealed class CompanyQueryRepository : ICompanyQueryRepository
 
             rows.Add(new CompanyRow(
                 Instance: instance,
-                OrganismoNombre: instance.TransitOfficeId is Guid oid
-                    ? oficinas.GetValueOrDefault(oid, "(organismo retirado)")
-                    : null,
+                OrganismoNombre: nombresCapturados.GetValueOrDefault(instance.Id)
+                    ?? (instance.TransitOfficeId is Guid oid ? oficinas.GetValueOrDefault(oid, "(organismo retirado)") : null),
                 TipoNombre: tipos.GetValueOrDefault(instance.ProcedureTypeId, "(tipo retirado)"),
                 RadicadoPorNombre: usuarios.GetValueOrDefault(instance.CreatedByUserId, "(usuario retirado)"),
                 TienePrenda: tienePrenda,
