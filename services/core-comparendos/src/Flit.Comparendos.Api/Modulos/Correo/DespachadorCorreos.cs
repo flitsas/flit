@@ -130,7 +130,8 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             return c?.Estado ?? EstadoComunicacion.Fallido;
         }
 
-        if (!_sinAnotar.TryGetValue(id, out var entrega))
+        // Si esa entrega sí quedó anotada (la base confirmó, pero no alcanzó a responder), esta es otra vuelta: el correo sale de verdad.
+        if (!_sinAnotar.TryGetValue(id, out var entrega) || await db.ComunicacionIntentos.AnyAsync(i => i.Id == entrega.IntentoId, ct).ConfigureAwait(false))
             _sinAnotar[id] = entrega = await EntregarAsync(scope.ServiceProvider, db, c, ct).ConfigureAwait(false);
         var estado = await AnotarAsync(db, id, entrega).ConfigureAwait(false);
         _sinAnotar.TryRemove(id, out _);
@@ -168,7 +169,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             r = new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", correo is null ? "No se pudieron leer los archivos del correo." : ex.Message, false, null);
         }
 
-        return new Entrega(r, time.GetUtcNow(), (int)reloj.ElapsedMilliseconds);
+        return new Entrega(Guid.CreateVersion7(), r, time.GetUtcNow(), (int)reloj.ElapsedMilliseconds);
     }
 
     /// <summary>
@@ -203,11 +204,11 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
     /// <summary>El intento y cómo queda el correo con su resultado. No guarda.</summary>
     private static void Anotar(ComparendosDb db, ComunicacionSaliente c, Entrega entrega)
     {
-        var (r, ahora, duracion) = entrega;
+        var (intentoId, r, ahora, duracion) = entrega;
         c.CantidadReintentos++;
         db.ComunicacionIntentos.Add(new ComunicacionIntento
         {
-            Id = Guid.CreateVersion7(),
+            Id = intentoId,
             ComunicacionId = c.Id,
             Numero = c.CantidadReintentos,
             ResultadoPlataforma = r.Resultado,
@@ -298,6 +299,6 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló el despacho de correos de Comparendos.")]
     private static partial void LogFallo(ILogger logger, Exception ex);
 
-    /// <summary>Cómo terminó una entrega, y cuándo.</summary>
-    private sealed record Entrega(ResultadoEnvioCorreo Resultado, DateTimeOffset En, int DuracionMs);
+    /// <summary>Cómo terminó una entrega, y cuándo. El intento dice si ya quedó anotada.</summary>
+    private sealed record Entrega(Guid IntentoId, ResultadoEnvioCorreo Resultado, DateTimeOffset En, int DuracionMs);
 }

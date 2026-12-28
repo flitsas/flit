@@ -64,11 +64,14 @@ public sealed class CorteAlConfirmar : DbTransactionInterceptor
     /// <summary>Un error que no se arregla repitiendo, mientras esté encendido.</summary>
     public bool Siempre { get; set; }
 
+    /// <summary>Confirma y responde con un error que no se repite, una sola vez.</summary>
+    public bool ConfirmaSinResponder { get; set; }
+
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
         Siempre ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _antes, 0) == 1 ? throw Corte() : base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
 
     public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
-        Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+        ConfirmaSinResponder && !(ConfirmaSinResponder = false) ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
 
     private static NpgsqlException Corte() => new("Corte de prueba", new IOException());
 }
@@ -207,6 +210,27 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await LeerAsync()).Should().OnlyContain(c => c.Estado == EstadoComunicacion.Enviado && c.EnviadoEn == salieron, "queda con la hora en que salió");
         api.Envio.Enviados.GetValueOrDefault("anota1@example.test").Should().Be(1, "lo que dependía de ese correo se hace al anotarlo");
         api.Envio.Enviados.GetValueOrDefault("anota2@example.test").Should().Be(1);
+    }
+
+    /// <summary>REX: el fallo quedó anotado, pero la base no alcanzó a responder. El siguiente intento tiene que enviar, no repetir la anotación.</summary>
+    [Fact]
+    public async Task SiElFalloSiQuedoAnotado_ElSiguienteIntentoEnviaDeVerdad()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (_, ot) = await SolicitudConOtCaidoAsync("CCD-9", "vuelta@example.test", ct);
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        api.Envio.CaerOt(1);
+        api.Corte.ConfirmaSinResponder = true;
+
+        await FluentActions.Awaiting(() => despachador.DespacharAsync(ot, ct)).Should().ThrowAsync<InvalidOperationException>();
+        (await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.Id == ot, ct))).CantidadReintentos.Should().Be(2, "el fallo sí quedó anotado");
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+
+        (await despachador.DespacharAsync(ot, ct)).Should().Be(EstadoComunicacion.Enviado);
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
+        (await api.EnDbAsync(db => db.ComunicacionIntentos.CountAsync(i => i.ComunicacionId == ot, ct))).Should().Be(3);
     }
 
     /// <summary>Quien lo pidió cierra la página mientras el correo sale, o cuando ya había salido.</summary>
