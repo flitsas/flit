@@ -277,6 +277,29 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         (anterior.CartaId, anterior.CartaInsistenciaId).Should().Be((e.Id, null), anterior.DatosExtraidos);
     }
 
+    /// <summary>Los enviados antes de que hubiera cartas no tienen una: se reconocen por su propio radicado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnDerechoDePeticionDeAntesDeLasCartas_SeReconocePorSuRadicado(bool rebota)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"SINCARTA{rebota}", 1);
+        var dp = (await LeerAsync(e.Id)).Dps.Single();
+        await Api.EnDbAsync(async db =>
+        {
+            await db.Comunicaciones.Where(m => m.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.CartaId, (Guid?)null), Ct);
+            return await db.DerechosPeticion.Where(d => d.Id == dp.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.CartaId, (Guid?)null), Ct);
+        });
+
+        var correo = await AsociarAsync((rebota
+            ? await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(dp.Radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega)
+            : await CorreoAsync($"RE: {dp.Radicado}", "Va la respuesta.")).Id);
+
+        (correo.Estado, correo.DerechoPeticionId, correo.CartaId, correo.MetodoAsociacion).Should().Be((EstadoCorreoEntrante.Asociado, dp.Id, null, MetodoAsociacionCorreo.RadicadoDp), correo.DatosExtraidos);
+        (await Api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == dp.Id).Select(d => d.Estado).SingleAsync(Ct))).Should().Be(rebota ? EstadoDp.EnvioFallido : EstadoDp.Enviado);
+    }
+
     // ---------------- confirmar la respuesta ----------------
 
     [Fact]
