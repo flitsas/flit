@@ -79,6 +79,8 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         var sinDocumento = await SembrarAsync(conexion, "4", "Enviando", null, null, "900.123.456", Organismo, ct);
         var personaNatural = await SembrarAsync(conexion, "6", "Enviado", "NIT", "1020304051", null, Organismo, ct);
         var sinOrganismo = await SembrarAsync(conexion, "5", "Enviado", "NIT", "900123456", null, Guid.NewGuid(), ct);
+        // Los más antiguos guardaban un solo correo, sin la lista.
+        await EjecutarAsync(conexion, $"UPDATE comparendos.derecho_peticion SET comunicacion_ids = '{"{}"}' WHERE id = '{respondido}'", ct);
 
         await migrador.MigrateAsync(Objetivo, cancellationToken: ct);
 
@@ -91,7 +93,7 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
             """, ct);
         cartas.Should().HaveCount(5, "el DP con un organismo que no está en el catálogo se queda sin carta y no tumba la migración");
         cartas[enviado].Should().Equal(["Enviada", "900123456", "1", "True", "1", "150000.00", "3", "1", "True"], "el correo de un intento anterior también es de su carta");
-        cartas[respondido].Should().Equal("Enviada", "900123456", "1", "True", "1", "150000.00", "3", "1", "True");
+        cartas[respondido].Should().Equal(["Enviada", "900123456", "1", "True", "1", "150000.00", "2", "1", "True"], "con un solo correo guardado también se sabe cuándo salió");
         cartas[fallido].Should().Equal(["EnvioFallido", "1020304050", "1", "True", "1", "150000.00", "3", "1", "False"], "una cédula de diez dígitos no lleva dígito de verificación, y lo que no llegó no tiene fecha de envío");
         cartas[personaNatural][1].Should().Be("1020304051", "el décimo dígito no es el de verificación: es la cédula de una persona");
         cartas[sinDocumento].Should().Equal("Enviando", "900123456", "1", "True", "1", "150000.00", "3", "1", "False");
@@ -108,8 +110,24 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         var ajena = () => EjecutarAsync(conexion, $"UPDATE comparendos.derecho_peticion SET tenant_id = gen_random_uuid() WHERE id = '{enviado}'", ct);
         (await ajena.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
 
+        // La versión nueva siembra al arrancar un trabajo que la anterior no conoce: si queda, la anterior no arranca.
+        await EjecutarAsync(conexion, """
+            INSERT INTO comparendos.trabajo_programado (id, tipo, expresion_cron, solo_dias_habiles, activo, creado_en)
+            VALUES (gen_random_uuid(), 'RegistroCamaras', '30 4 * * *', false, true, now()), (gen_random_uuid(), 'LecturaBuzonDp', '*/10 * * * *', false, true, now());
+            """, ct);
+        // Con una carta de la versión nueva no se devuelve: borraría un escrito que ya recibió un organismo.
+        await EjecutarAsync(conexion, $"""
+            INSERT INTO comparendos.carta_dp (id, tenant_id, radicado, propietario_documento, organismo_transito_id, canal, estado, total, correos_destino, correos_copia, peticionario_snapshot, anexos, intentos, creado_en)
+            SELECT @tenant, tenant_id, 'DP-NUEVA', propietario_documento, organismo_transito_id, canal, estado, 2, '{"{}"}', '{"{}"}', '{"{}"}', '[]', 0, now() FROM comparendos.carta_dp WHERE id = '{enviado}'
+            """, ct);
+        var conCartaNueva = () => migrador.MigrateAsync(Anterior, cancellationToken: ct);
+        (await conCartaNueva.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("Usa el respaldo");
+        (await LeerAsync(conexion, "SELECT id::text, tipo FROM comparendos.trabajo_programado", ct)).Should().HaveCount(2, "no deja nada a medias");
+        await EjecutarAsync(conexion, "DELETE FROM comparendos.carta_dp WHERE id = @tenant", ct);
+
         await migrador.MigrateAsync(Anterior, cancellationToken: ct);
         (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(6, "devolver la migración no pierde DP");
+        (await LeerAsync(conexion, "SELECT tipo, 'x' FROM comparendos.trabajo_programado", ct)).Keys.Should().Equal("LecturaBuzonDp");
     }
 
     [Fact]

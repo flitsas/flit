@@ -131,6 +131,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             contadores.FaltanMuchosSinPrueba = await FaltanMuchosSinPruebaAsync(clave, fotos, yaExistentes, ct).ConfigureAwait(false);
         }
 
+        await BloquearDpsAsync(existentes.Values, fotos, puedeMarcarAusencias && !contadores.DesaparicionMasivaPendiente, contadores, ct).ConfigureAwait(false);
         foreach (var (numero, item) in porNumero)
         {
             if (existentes.TryGetValue(numero, out var c))
@@ -541,8 +542,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             var c = comparendos[foto.ComparendoId];
             if (presentes.Contains(c.NumeroNormalizado))
                 continue;
-            // Lo aceptado en una revisión no espera otra consulta; lo demás, según su fuente (HU #15219).
-            if (!(contadores.AusenciasAutorizadas?.Contains(c.Id) ?? AusenciaAcreditada(foto)))
+            if (!SeAceptaAusente(foto, contadores))
                 continue;
 
             foto.Presente = false;
@@ -588,6 +588,29 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             }
         }
     }
+
+    /// <summary>
+    /// Toma de una vez, y por id, los candados de <see cref="DpConCandadoAsync"/>: quien gestiona una carta también los toma por id, y así ninguno
+    /// espera al otro teniendo lo que el otro necesita.
+    /// </summary>
+    private async Task BloquearDpsAsync(IEnumerable<Comparendo> vistos, List<ComparendoFuente> fotos, bool marcaAusentes, Contadores contadores, CancellationToken ct)
+    {
+        var presentes = fotos.Where(f => f.Presente).Select(f => f.ComparendoId).ToHashSet();
+        var deEstaConsulta = vistos.Select(c => c.Id).ToHashSet();
+        var ids = deEstaConsulta.Where(id => !presentes.Contains(id)).ToList();
+        if (marcaAusentes)
+            ids.AddRange(fotos.Where(f => f.Presente && !deEstaConsulta.Contains(f.ComparendoId) && SeAceptaAusente(f, contadores)).Select(f => f.ComparendoId));
+        if (ids.Count == 0)
+            return;
+        await db.Database.SqlQuery<Guid>($"""
+            SELECT c.id AS "Value" FROM comparendos.comparendo c
+            JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id
+            WHERE c.id = ANY({ids}) ORDER BY c.id FOR UPDATE OF c, d
+            """).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Lo aceptado en una revisión no espera otra consulta; lo demás, según su fuente (HU #15219).</summary>
+    private static bool SeAceptaAusente(ComparendoFuente foto, Contadores contadores) => contadores.AusenciasAutorizadas?.Contains(foto.ComparendoId) ?? AusenciaAcreditada(foto);
 
     /// <summary>
     /// El derecho de petición, con candado sobre él y su comparendo (los mismos que toma quien responde, confirma o anula): entre leerlo y
