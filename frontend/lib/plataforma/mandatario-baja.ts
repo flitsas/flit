@@ -2,6 +2,7 @@
  * HU #13140 — textos de las acciones desactivar, reactivar y eliminar un mandatario: resultado de la
  * reasignación de trámites, conflicto al reactivar y mensajes de error del servidor (403 y 409).
  */
+import { mensajeConflictoOrganismo } from "@/lib/plataforma/mandatario-organismo";
 import {
   MANDATE_SIGNER_ERROR,
   mandateSignerErrorCode,
@@ -50,6 +51,8 @@ export function mensajeResultadoReactivar(
 
 /** Mensaje claro para un error de desactivar, reactivar o eliminar. */
 export function mensajeErrorAccion(error: unknown): string {
+  const delOrganismo = mensajeConflictoOrganismo(error);
+  if (delOrganismo) return delOrganismo;
   const code = mandateSignerErrorCode(error);
   if (error instanceof ApiError) {
     if (error.status === 403) {

@@ -22,6 +22,7 @@ import {
   type CampoMandatario,
   type ErroresMandatario,
 } from "@/lib/plataforma/mandatario-modelo";
+import { mensajeConflictoOrganismo } from "@/lib/plataforma/mandatario-organismo";
 import { ApiError, ApiValidationError } from "@/lib/api/types";
 import { SignatureVaultSelector } from "@/components/admin/companies/legal-representatives/SignatureVaultSelector";
 import { FechaCalendario } from "./FechaCalendario";
@@ -74,6 +75,7 @@ export function CompanyMandatarioForm({
   editing,
   initialOfficeIds,
   restrictToOfficeIds,
+  organismosOcupados = [],
   overlayClassName = "z-50",
   onCancel,
   onSubmit,
@@ -104,6 +106,8 @@ export function CompanyMandatarioForm({
    * pasa: ahí se siguen viendo todos los OT habilitados.
    */
   restrictToOfficeIds?: string[];
+  /** HU #15270 — nombres de los organismos que no se ofrecen porque ya tienen mandatario del organismo. */
+  organismosOcupados?: string[];
   /** z-index del panel. Por defecto `z-50`; desde otro panel hay que subir (p. ej. `z-[80]`). */
   overlayClassName?: string;
   onCancel: () => void;
@@ -679,6 +683,11 @@ export function CompanyMandatarioForm({
                   ? "El mandatario se registra en este organismo."
                   : "Solo los organismos habilitados para esta compañía. Quitar uno retira al mandatario de ese organismo; en los demás sigue."}
               </p>
+              {organismosOcupados.length > 0 && (
+                <p className="mt-1 text-xs leading-tight opacity-70" data-testid="mandatario-organismos-ocupados">
+                  No se puede elegir {organismosOcupados.join(", ")}: ya tiene un mandatario creado por el organismo.
+                </p>
+              )}
               <FieldError id="mandatario-offices-error" message={fieldErrors.offices} />
             </fieldset>
 
@@ -861,6 +870,9 @@ function repartirError(
     };
   }
   if (err instanceof ApiError) {
+    // HU #15270 — el organismo ya configuró el suyo: no se guardó nada.
+    const delOrganismo = mensajeConflictoOrganismo(err);
+    if (delOrganismo) return { campos, porCompania, general: delOrganismo };
     // HU #13179 — el Admin de Compañía envió una compañía que no es su hija: no se guardó nada.
     if (
       err.status === 403 &&

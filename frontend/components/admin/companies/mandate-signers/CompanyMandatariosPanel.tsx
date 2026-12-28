@@ -40,7 +40,9 @@ import {
   type CompanyMandateSignerInput,
   type CompanyTransitOfficeOption,
   type MandateSigner,
+  type OrganismMandateSigner,
 } from "@/lib/api/admin-mandate-signers";
+import { avisoPrevaleceOrganismo } from "@/lib/plataforma/mandatario-organismo";
 import { getToken } from "@/lib/api/client";
 import { decodeJwtPayload } from "@/lib/auth/jwt";
 import { formatDocumentWithType } from "@/lib/display/document-number";
@@ -83,6 +85,11 @@ import { MandatarioBajaDialog } from "./MandatarioBajaDialog";
 import { MandatarioCandado } from "./MandatarioCandado";
 import { MandatarioOrganismos } from "./MandatarioOrganismos";
 import { MandatarioVigenciaBadge } from "./MandatarioVigenciaBadge";
+
+/** Fila de la lista: mandatario propio de la compañía o creado por el organismo (solo lectura). */
+type Fila =
+  | { tipo: "propio"; signer: MandateSigner }
+  | { tipo: "organismo"; signer: OrganismMandateSigner };
 
 /** Vigencia tal como la pinta `MandatarioVigenciaBadge` (sin vigencia y desconocido se ven igual: «—»). */
 const claveVigencia = (s: MandateSigner) => {
@@ -129,6 +136,8 @@ export function CompanyMandatariosPanel({
   // Bug #13055 — paginación en cliente con filas por página, como el listado de trámites.
   const pg = usePaginacion("mandate-signers.CompanyMandatariosPanel");
   const [signers, setSigners] = useState<MandateSigner[]>([]);
+  // HU #15270 — los que creó el organismo para esta compañía.
+  const [delOrganismo, setDelOrganismo] = useState<OrganismMandateSigner[]>([]);
   const [offices, setOffices] = useState<CompanyTransitOfficeOption[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [formatosOpen, setFormatosOpen] = useState(false);
@@ -143,8 +152,11 @@ export function CompanyMandatariosPanel({
     async (signal?: AbortSignal) => {
       setStatus("loading");
       try {
+        let organismList: OrganismMandateSigner[] = [];
         const [signerList, officeList] = await Promise.all([
-          fetchCompanyMandateSigners(tenantId, signal, networkHeadId),
+          fetchCompanyMandateSigners(tenantId, signal, networkHeadId, (l) => {
+            organismList = l;
+          }),
           fetchCompanyTransitOffices(tenantId, signal, networkHeadId),
         ]);
         if (signal?.aborted) {
@@ -152,7 +164,8 @@ export function CompanyMandatariosPanel({
         }
         setSigners(signerList);
         setOffices(officeList);
-        setStatus(signerList.length === 0 ? "empty" : "ready");
+        setDelOrganismo(organismList);
+        setStatus(signerList.length + organismList.length === 0 ? "empty" : "ready");
         // Como la pantalla de espera del trámite: si alguna validación en curso ya se resolvió y el aviso
         // del proveedor no llegó, la consulta la actualiza y se recarga la lista.
         const cambio = await sincronizarValidacionesEnCurso(signerList, (s) =>
@@ -298,24 +311,36 @@ export function CompanyMandatariosPanel({
   // Buscador de arriba (tal cual estaba antes de la épica): nombre o documento, sin puntos ni espacios.
   const [search, setSearch] = useState("");
   const normaliza = (v: string) => v.toLowerCase().replace(/[\s.\-]/g, "");
+  // HU #15270 — los del organismo van primero (prevalecen) y comparten buscador, embudos y paginación.
+  const filas = useMemo<Fila[]>(
+    () => [
+      ...delOrganismo.map((signer) => ({ tipo: "organismo" as const, signer })),
+      ...signers.map((signer) => ({ tipo: "propio" as const, signer })),
+    ],
+    [delOrganismo, signers],
+  );
   const filtrados = useMemo(() => {
     const q = normaliza(search.trim());
+    const propio = (f: Fila) => (f.tipo === "propio" ? f.signer : null);
     // Embudos del encabezado (AND entre columnas); el buscador de arriba se combina con ellos.
-    const porColumna = filtrarFilas(signers, filtros.condicionesTotales, "", {
+    const porColumna = filtrarFilas(filas, filtros.condicionesTotales, "", {
       columnas: {
-        mandatario: (x) => x.fullName,
-        documento: (x) => x.documentNumber,
-        modelo: (x) => modeloDe(x),
-        vigencia: (x) => claveVigencia(x),
-        validacion: (x) => claveValidacion(x),
-        organismos: (x) => x.transitOfficeIds ?? [],
+        mandatario: (f) => f.signer.fullName,
+        documento: (f) => propio(f)?.documentNumber ?? "",
+        modelo: (f) => (f.tipo === "propio" ? modeloDe(f.signer) : ""),
+        vigencia: (f) => (f.tipo === "propio" ? claveVigencia(f.signer) : ""),
+        validacion: (f) => (f.tipo === "propio" ? claveValidacion(f.signer) : ""),
+        organismos: (f) =>
+          f.tipo === "propio" ? (f.signer.transitOfficeIds ?? []) : [f.signer.transitOfficeId],
       },
     });
     if (!q) return porColumna;
     return porColumna.filter(
-      (x) => normaliza(x.fullName).includes(q) || normaliza(x.documentNumber ?? "").includes(q),
+      (f) =>
+        normaliza(f.signer.fullName).includes(q) ||
+        normaliza(propio(f)?.documentNumber ?? "").includes(q),
     );
-  }, [signers, filtros.condicionesTotales, search]);
+  }, [filas, filtros.condicionesTotales, search]);
   // AC3 — el aviso cuenta sobre TODOS los mandatarios, no sobre los filtrados.
   const sinValidar = signers.filter(
     // HU #14789 — la identidad vencida por rango sigue aprobada: no cuenta como «sin validación aprobada».
@@ -328,10 +353,21 @@ export function CompanyMandatariosPanel({
 
   const sinOrganismos = offices.length === 0;
   const conFormato = offices.some((o) => o.formatName);
+  // HU #15270 — organismos con mandatario propio del organismo: ahí no se configura otro.
+  const ocupados = new Map(delOrganismo.map((o) => [o.transitOfficeId, o.transitOfficeName]));
+  const todosOcupados = !sinOrganismos && offices.every((o) => ocupados.has(o.transitOfficeId));
+  const cargada = status === "ready" || status === "empty";
+  // Al editar se conservan los organismos que el mandatario ya tenía; solo se bloquea agregar.
+  const elegibles = offices.filter(
+    (o) => !ocupados.has(o.transitOfficeId) || editing?.transitOfficeIds?.includes(o.transitOfficeId),
+  );
+  const noElegibles = offices
+    .filter((o) => !elegibles.includes(o))
+    .map((o) => ocupados.get(o.transitOfficeId) ?? o.name);
 
   return (
     <div className="space-y-4">
-      {sinOrganismos && (
+      {cargada && sinOrganismos && (
         <p
           className="rounded-xl border px-3 py-2 text-xs"
           style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
@@ -364,12 +400,19 @@ export function CompanyMandatariosPanel({
               className={rlPrimaryCtaClass}
               style={rlPrimaryCtaStyle}
               onClick={openCreate}
-              disabled={sinOrganismos}
+              disabled={!cargada || sinOrganismos || todosOcupados}
+              aria-describedby={cargada && todosOcupados ? "mandatario-alta-bloqueada" : undefined}
             >
               Nuevo mandatario
             </button>
           )}
         </div>
+      )}
+
+      {canCreate && cargada && todosOcupados && (
+        <p id="mandatario-alta-bloqueada" className="text-right text-xs text-muted-foreground">
+          No puedes crear otro mandatario: el organismo de tránsito ya creó uno para cada organismo de esta compañía.
+        </p>
       )}
 
       {formatosOpen && (
@@ -403,10 +446,22 @@ export function CompanyMandatariosPanel({
               className="text-xs text-muted-foreground"
               data-testid="mandatarios-resumen"
             >
-              {signers.length} {signers.length === 1 ? "mandatario" : "mandatarios"}
+              {filas.length} {filas.length === 1 ? "mandatario" : "mandatarios"}
               {sinValidar > 0 ? ` · ${sinValidar} sin validación aprobada` : ""}
             </p>
           </div>
+
+          {ocupados.size > 0 && (
+            <ul
+              className="space-y-1 rounded-xl border px-3 py-2 text-xs"
+              style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
+              aria-label="Avisos de mandatarios del organismo"
+            >
+              {[...ocupados].map(([id, nombre]) => (
+                <li key={id}>{avisoPrevaleceOrganismo(nombre)}</li>
+              ))}
+            </ul>
+          )}
 
           {
             <div className={TABLA_TARJETA_CLS}>
@@ -492,7 +547,16 @@ export function CompanyMandatariosPanel({
                         }}
                       />
                     ) : null}
-                    {pg.paginar(filtrados).map((signer) => {
+                    {pg.paginar(filtrados).map((fila) => {
+                      if (fila.tipo === "organismo") {
+                        return (
+                          <FilaDelOrganismo
+                            key={`organismo-${fila.signer.id}-${fila.signer.transitOfficeId}`}
+                            signer={fila.signer}
+                          />
+                        );
+                      }
+                      const signer = fila.signer;
                       // HU #13139 — candado: lo configuró el organismo y este actor no lo puede tocar.
                       const candado = tieneCandadoDelOrganismo(signer);
                       const puedeEditar = canCreate && puedeEditarMandatario(signer);
@@ -652,7 +716,8 @@ export function CompanyMandatariosPanel({
         <CompanyMandatarioForm
           tenantId={tenantId}
           networkHeadId={networkHeadId}
-          offices={offices}
+          offices={elegibles}
+          organismosOcupados={noElegibles}
           ownerCompanyIds={[tenantId]}
           editing={editing}
           onCancel={() => {
@@ -664,5 +729,37 @@ export function CompanyMandatariosPanel({
         />
       )}
     </div>
+  );
+}
+
+/** HU #15270 — mandatario creado por el organismo: se consulta, no se edita ni se elimina. */
+function FilaDelOrganismo({ signer }: { signer: OrganismMandateSigner }) {
+  const celda = `border-y px-4 py-3 ${TABLA_MOVIL_CELL_CLS}`;
+  const borde = { borderColor: "var(--border)" };
+  return (
+    <tr className={`bg-secondary ${TABLA_MOVIL_ROW_CLS}`} data-origen="organismo">
+      <td
+        data-label="Mandatario"
+        className={`rounded-l-xl border-l ${celda} ${TABLA_MOVIL_CELL_TITULO_CLS}`}
+        style={borde}
+      >
+        <span className="font-semibold">{signer.fullName}</span>
+        <span className="mt-0.5 flex items-center gap-1 text-xs font-normal text-muted-foreground">
+          <Icono nombre="candado" className="h-3 w-3" />
+          Creado por el organismo
+        </span>
+      </td>
+      {["Documento", "Modelo", "Vigencia", "Validación"].map((columna) => (
+        <td key={columna} data-label={columna} className={celda} style={borde}>
+          <span aria-label="No disponible">—</span>
+        </td>
+      ))}
+      <td data-label="Organismos" className={celda} style={borde}>
+        {signer.transitOfficeName}
+      </td>
+      <td data-label="Acciones" className={`rounded-r-xl border-r text-right ${celda}`} style={borde}>
+        <span className="text-muted-foreground">Solo lectura</span>
+      </td>
+    </tr>
   );
 }
