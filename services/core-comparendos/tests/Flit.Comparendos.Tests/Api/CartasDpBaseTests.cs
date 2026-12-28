@@ -239,7 +239,7 @@ public sealed class CartasDpBaseTests(ApiConFuente api) : IClassFixture<ApiConFu
             (dos[0].Origen, dos[0].NombreOficial) = ("MANUAL", "Corregido a mano");
             dos[1].NombreOficial = "Versión vieja de la semilla";
             await db.SaveChangesAsync(Ct);
-            await CanalesDpSemilla.SembrarAsync(db, api.Reloj.Ahora, Ct);
+            await CanalesDpSemilla.SembrarAsync(db, api.Reloj.Ahora, conCorreos: true, Ct);
             await db.SaveChangesAsync(Ct);
             return (dos[0].NombreOficial, dos[1].NombreOficial);
         });

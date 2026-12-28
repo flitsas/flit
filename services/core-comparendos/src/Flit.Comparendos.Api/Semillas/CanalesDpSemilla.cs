@@ -24,10 +24,11 @@ public static class CanalesDpSemilla
     public sealed record Fila(
         string Codigo, string Canal, IReadOnlyList<CorreoOrganismoDto> Correos, string? EnlacePortal, string? Instrucciones, string? SitioOficial, string? NombreOficial, bool Comprobado);
 
-    public static async Task SembrarAsync(ComparendosDb db, DateTimeOffset ahora, CancellationToken ct)
+    /// <param name="conCorreos">Los correos son los reales: sin permiso explícito (<see cref="Modulos.Modulos.UsaCorreosDelDirectorio"/>) no se guardan, y se quitan si ya estaban.</param>
+    public static async Task SembrarAsync(ComparendosDb db, DateTimeOffset ahora, bool conCorreos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var filas = Filas();
+        var filas = Filas().Select(f => conCorreos ? f : f with { Correos = [] }).ToList();
         var codigos = filas.Select(f => f.Codigo).ToList();
         var organismos = await db.OrganismosTransito.Where(o => codigos.Contains(o.Codigo)).ToDictionaryAsync(o => o.Codigo, o => o.Id, ct).ConfigureAwait(false);
         var existentes = await db.OrganismosCanalDp.ToDictionaryAsync(x => x.OrganismoTransitoId, ct).ConfigureAwait(false);

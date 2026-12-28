@@ -23,6 +23,16 @@ public static class Modulos
             : entorno.IsDevelopment() || entorno.IsEnvironment("Dev") || entorno.IsEnvironment("Local");
     }
 
+    /// <summary>
+    /// Si las cartas pueden usar los correos reales del directorio de organismos. Solo se enciende en producción. Sin configurar es que no: en
+    /// los demás ambientes el catálogo trae correos de prueba, y el directorio va antes que el catálogo.
+    /// </summary>
+    public static bool UsaCorreosDelDirectorio(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return bool.TryParse(configuration["Comparendos:DerechosPeticion:UsarCorreosDelDirectorio"], out var usa) && usa;
+    }
+
     public static IServiceCollection AddModulosComparendos(this IServiceCollection services, IConfiguration configuration, IHostEnvironment entorno)
     {
         ArgumentNullException.ThrowIfNull(configuration);

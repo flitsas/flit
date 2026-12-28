@@ -187,7 +187,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
         await db.Database.MigrateAsync().ConfigureAwait(false);
         db.Database.SetCommandTimeout(timeoutOriginal);
         await Semillas.Semillas.SembrarAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None,
-            Modulos.Modulos.SimulacionHabilitada(app.Configuration, app.Environment)).ConfigureAwait(false);
+            Modulos.Modulos.SimulacionHabilitada(app.Configuration, app.Environment), Modulos.Modulos.UsaCorreosDelDirectorio(app.Configuration)).ConfigureAwait(false);
         await Modulos.Comparendos.CorreccionFechaVacia.AplicarAsync(db, scope.ServiceProvider.GetRequiredService<Modulos.Calendario.CalendarioService>(),
             scope.ServiceProvider.GetRequiredService<Modulos.Comparendos.Timeline>(), scope.ServiceProvider.GetRequiredService<Reloj>(), CancellationToken.None).ConfigureAwait(false);
         await Modulos.DerechosPeticion.Cartas.DatosAnteriores.CompletarAsync(db, app.Logger, CancellationToken.None).ConfigureAwait(false);

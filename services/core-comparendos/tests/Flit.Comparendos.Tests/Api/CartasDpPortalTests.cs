@@ -405,7 +405,7 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         dto.GetProperty("tieneDirectorio").GetBoolean().Should().BeTrue();
         await Api.EnDbAsync(async db =>
         {
-            await CanalesDpSemilla.SembrarAsync(db, Api.Reloj.Ahora, Ct);
+            await CanalesDpSemilla.SembrarAsync(db, Api.Reloj.Ahora, conCorreos: true, Ct);
             return await db.SaveChangesAsync(Ct);
         });
         (await FilaAsync()).Should().BeEquivalentTo(new { Canal = CanalRadicacionDp.Portal, Origen = "MANUAL", EnlacePortal = "https://tramites.movilidad.test/pqr", NombreOficial = "Secretaría de Prueba" });
