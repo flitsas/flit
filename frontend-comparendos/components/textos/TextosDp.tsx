@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { InlineAlert, StatusBadge, VehicleLoader } from "@flit/ui";
 import { Icono } from "@flit/ui/Icono";
 import { Confirmar } from "@/components/membrete/Confirmar";
-import { mensajeDe } from "@/components/membrete/reglas";
+import { mensajeDe, noSeDescarto } from "@/components/membrete/reglas";
 import { EditorTexto } from "@/components/textos/EditorTexto";
 import { TipoDeFlota } from "@/components/textos/TipoDeFlota";
 import { VerTexto } from "@/components/textos/VistaTexto";
@@ -31,7 +31,7 @@ function Titulo({ children, detalle, acciones }: { children: ReactNode; detalle?
 }
 
 /** El borrador con lo que hace falta para comparar: lo que sale hoy y el de FLIT. */
-function Borrador({ alcance, estado, borrador, onAprobado }: { alcance: AlcanceTexto; estado: EstadoTextos; borrador: VersionTextoResumen; onAprobado: (e: EstadoTextos) => void }) {
+function Borrador({ alcance, estado, borrador, onAprobado, onRevision }: { alcance: AlcanceTexto; estado: EstadoTextos; borrador: VersionTextoResumen; onAprobado: (e: EstadoTextos) => void; onRevision: (revision: string) => void }) {
   const { vigente, flit } = estado;
   const carga = useCarga(`texto-borrador:${borrador.id}`, async (signal) => {
     const ver = (v: VersionTextoResumen | null) => (v ? textosDp.version(v.id, signal) : Promise.resolve(null));
@@ -45,7 +45,7 @@ function Borrador({ alcance, estado, borrador, onAprobado }: { alcance: AlcanceT
       </InlineAlert>
     );
   if (!carga.datos) return <VehicleLoader label="Abriendo el borrador…" />;
-  return <EditorTexto alcance={alcance} estado={estado} inicial={carga.datos.suyo} vigente={carga.datos.deHoy} flit={alcance === "flit" ? null : carga.datos.deFlit} onAprobado={onAprobado} />;
+  return <EditorTexto alcance={alcance} estado={estado} inicial={carga.datos.suyo} vigente={carga.datos.deHoy} flit={alcance === "flit" ? null : carga.datos.deFlit} onAprobado={onAprobado} onRevision={onRevision} />;
 }
 
 /**
@@ -57,6 +57,8 @@ export function TextosDp({ alcance, empresa = null }: { alcance: AlcanceTexto; e
   const carga = useCarga(`textos-dp:${alcance}:${empresa ?? "propia"}`, (signal) => textosDp.estado(alcance, signal, empresa ?? undefined));
   // Lo que respondió la última acción: evita volver a cargar toda la página.
   const [cambiado, setCambiado] = useState<EstadoTextos | null>(null);
+  /** La del borrador después de guardarlo aquí; null = la que se cargó. */
+  const [revision, setRevision] = useState<string | null>(null);
   const [viendo, setViendo] = useState<VersionTextoResumen | null>(null);
   const [preguntando, setPreguntando] = useState<"descartar" | "usarFlit" | null>(null);
   const [creando, setCreando] = useState(false);
@@ -64,11 +66,14 @@ export function TextosDp({ alcance, empresa = null }: { alcance: AlcanceTexto; e
   // Crear, aprobar, descartar y volver al de FLIT quitan el botón que se tocó: el foco va al inicio, donde se ve qué cambió.
   const inicio = useRef<HTMLDivElement>(null);
   const [pasos, setPasos] = useState(0);
+  const listo = cambiado !== null || carga.estado === "ready";
   useEffect(() => {
-    if (pasos > 0) inicio.current?.focus();
-  }, [pasos]);
-  const pasarA = (e: EstadoTextos, mensaje?: string) => {
+    if (pasos > 0 && listo) inicio.current?.focus();
+  }, [pasos, listo]);
+  const pasarA = (e: EstadoTextos | null, mensaje?: string) => {
     setCambiado(e);
+    setRevision(null);
+    setError(null);
     setPreguntando(null);
     setPasos((n) => n + 1);
     if (mensaje) toast.show(mensaje, "success");
@@ -194,6 +199,7 @@ export function TextosDp({ alcance, empresa = null }: { alcance: AlcanceTexto; e
               alcance={alcance}
               estado={estado}
               borrador={borrador}
+              onRevision={setRevision}
               onAprobado={(e) => pasarA(e, deFlit ? "Texto aprobado. Ya sale en las cartas de las empresas sin uno propio." : "Texto aprobado. Ya sale en las cartas nuevas.")}
             />
           )}
@@ -226,14 +232,22 @@ export function TextosDp({ alcance, empresa = null }: { alcance: AlcanceTexto; e
       )}
 
       {viendo && <VerTexto version={viendo} titulo={viendo.esDeFlit && !deFlit ? `Texto de FLIT, versión ${viendo.numero}` : `Versión ${viendo.numero}`} onCerrar={() => setViendo(null)} />}
-      {preguntando === "descartar" && (
+      {preguntando === "descartar" && borrador && (
         <Confirmar
           titulo="¿Descartar el borrador?"
           accion="Descartar borrador"
           onCerrar={() => setPreguntando(null)}
           onConfirmar={async () => {
-            await textosDp.descartarBorrador(alcance);
-            pasarA({ ...estado, borrador: null }, "Borrador descartado.");
+            try {
+              await textosDp.descartarBorrador(alcance, revision ?? borrador.revision);
+              pasarA({ ...estado, borrador: null }, "Borrador descartado.");
+            } catch (e) {
+              const motivo = noSeDescarto(e, "aprobó");
+              if (!motivo) throw e;
+              pasarA(null);
+              setError(motivo);
+              carga.recargar();
+            }
           }}
         >
           Se pierde todo lo que cambiaste y no has aprobado. {vigente ? "Lo que sale hoy no cambia." : ""}

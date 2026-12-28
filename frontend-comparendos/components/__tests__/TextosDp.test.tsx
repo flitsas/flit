@@ -40,7 +40,7 @@ beforeEach(() => {
   flotas = [{ nit: "900", nombre: "Empresa Uno", esLaEmpresa: true, tipoFlota: null }];
   falla = {};
   apiGetBlob.mockResolvedValue(new Blob(["%PDF"], { type: "application/pdf" }));
-  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { contenido?: ContenidoTexto; revision?: string; desdeId?: string | null; nit?: string; tipoFlota?: string | null }; query?: { empresa?: string } }) => {
+  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { contenido?: ContenidoTexto; revision?: string; desdeId?: string | null; nit?: string; tipoFlota?: string | null }; query?: { empresa?: string; revision?: string } }) => {
     const metodo = op?.method ?? "GET";
     const f = falla[`${metodo} ${ruta}`];
     if (f) return f();
@@ -61,7 +61,10 @@ beforeEach(() => {
       versiones.b1 = { ...conContenido(versiones.b1, op!.body!.contenido!), version: borrador({ revision: `${op!.body!.revision}+` }) };
       return versiones.b1;
     }
-    if (ruta === "/textos-dp/borrador" && metodo === "DELETE") return undefined;
+    if (ruta === "/textos-dp/borrador" && metodo === "DELETE") {
+      if (op!.query!.revision !== versiones.b1.version.revision) throw new ApiError(409, "Otra persona cambió este borrador.", "TEXTO_CAMBIO");
+      return undefined;
+    }
     if (ruta === "/textos-dp/borrador/aprobar") return { ...estado, borrador: null, flitMejoro: false, vigente: resumenTexto({ id: "b1", numero: 2, esDeFlit: false, nota: "Ajuste." }) };
     if (ruta === "/textos-dp/usar-flit") return estadoTextos({ historial: [resumenTexto({ id: "p2", numero: 2, esDeFlit: false })] });
     throw new Error(`sin simular ${metodo} ${ruta}`);
@@ -350,6 +353,48 @@ describe("versiones", () => {
     await tocar("Descartar borrador", within(screen.getByRole("dialog")));
     expect(pedidos("DELETE", "/textos-dp/borrador")).toHaveLength(1);
     expect(screen.queryByRole("textbox", { name: "Fundamento" })).toBeNull();
+  });
+
+  const descartar = async () => {
+    await tocar("Descartar borrador");
+    await tocar("Descartar borrador", within(screen.getByRole("dialog")));
+  };
+
+  it("se descarta lo último que guardó esta persona, no lo que cargó al abrir", async () => {
+    await conBorrador();
+    escribir("Petición", "Lo mío en A.");
+    await tocar("Guardar cambios");
+    await descartar();
+    expect(pedidos("DELETE", "/textos-dp/borrador").map(([, op]) => op.query.revision)).toEqual(["r1+"]);
+    expect(screen.queryByRole("textbox", { name: "Fundamento" })).toBeNull();
+  });
+
+  it("si otra persona lo cambió, no lo descarta: lo dice, muestra lo último y desde ahí sí se puede", async () => {
+    await conBorrador();
+    escribir("Petición", "Lo mío en A.");
+    await tocar("Guardar cambios");
+    versiones.b1 = { ...versionTexto(), argumentos: [argumentoTexto("A", "Prescripción", { peticion: "Lo suyo en A." })], version: borrador({ revision: "r9" }) };
+    estado = { ...estado, borrador: versiones.b1.version };
+    await descartar();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/^No se descartó: otra persona cambió el borrador/)).toBeInTheDocument();
+    await waitFor(() => expect(caja("Petición").value).toBe("Lo suyo en A."));
+    await descartar();
+    expect(pedidos("DELETE", "/textos-dp/borrador").at(-1)![1].query.revision).toBe("r9");
+    expect(screen.queryByText(/^No se descartó/)).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Fundamento" })).toBeNull();
+  });
+
+  it("si otra persona ya lo aprobó, no dice «descartado»: muestra que ya es lo que sale hoy", async () => {
+    await conBorrador();
+    falla["DELETE /textos-dp/borrador"] = () => {
+      throw new ApiError(409, "No hay un borrador del texto.", "SIN_BORRADOR");
+    };
+    estado = { ...estado, borrador: null, vigente: resumenTexto({ id: "b1", numero: 2, esDeFlit: false, nota: "Ajuste." }) };
+    await descartar();
+    expect(screen.getByText(/^El borrador ya no estaba: otra persona lo aprobó o lo descartó/)).toBeInTheDocument();
+    expect(await screen.findByText(/Lo que sale hoy: .*versión 2/)).toBeInTheDocument();
+    expect(screen.queryByText("Borrador descartado.")).toBeNull();
   });
 });
 

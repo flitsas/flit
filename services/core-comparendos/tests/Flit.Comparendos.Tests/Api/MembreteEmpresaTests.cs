@@ -90,6 +90,10 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         return await cliente.PostAsJsonAsync($"{Ruta}/borrador/publicar", new { revision = borrador.GetProperty("revision").GetString() }, Ct);
     }
 
+    private static async Task<JsonElement> EstadoAsync(HttpClient cliente) => await JsonAsync(await cliente.GetAsync(Ruta, Ct));
+
+    private static Task<HttpResponseMessage> DescartarAsync(HttpClient cliente, string? revision) => cliente.DeleteAsync($"{Ruta}/borrador?revision={revision}", Ct);
+
     private static async Task<JsonElement> PublicarAsync(HttpClient cliente, byte[] encabezado)
     {
         (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
@@ -143,7 +147,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
     }
 
     [Fact]
-    public async Task SiOtraPersonaCambioElBorrador_NoSePublicaLoQueNadieVio()
+    public async Task SiOtraPersonaCambioElBorrador_NoSePublicaNiSeDescartaLoQueNadieVio()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (empresa, cliente) = await EmpresaEditoraAsync();
@@ -161,10 +165,19 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
             (r.StatusCode, await CodigoAsync(r)).Should().Be((HttpStatusCode.Conflict, "MEMBRETE_CAMBIO"));
         }
 
+        foreach (var revision in new[] { visto, null })
+        {
+            var r = await DescartarAsync(cliente, revision);
+            (r.StatusCode, await CodigoAsync(r)).Should().Be((HttpStatusCode.Conflict, "MEMBRETE_CAMBIO"));
+        }
+
         (await MarcaAsync(empresa)).MembreteId.Should().BeNull();
         // Al actualizar ve lo de la otra persona, y eso es lo que publica.
+        var ultima = (await EstadoAsync(cliente)).GetProperty("borrador").GetProperty("revision").GetString();
         (await PublicarBorradorAsync(cliente)).EnsureSuccessStatusCode();
         (await MarcaAsync(empresa)).Documento!.BandaSuperior.Should().Equal(otra);
+        var publicado = await DescartarAsync(cliente, ultima);
+        (publicado.StatusCode, await CodigoAsync(publicado)).Should().Be((HttpStatusCode.Conflict, "SIN_BORRADOR"), "ya sale en los documentos: decir «descartado» sería falso");
     }
 
     [Fact]
@@ -295,7 +308,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         Piezas(await JsonAsync(await SubirAsync(cliente, "pie", Imagen(1200, 140)))).Should().Equal("pie");
         Piezas(await JsonAsync(await cliente.DeleteAsync($"{Ruta}/borrador/imagenes/pie", Ct))).Should().BeEmpty();
         (await SubirAsync(cliente, "firma", Imagen(100, 100))).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await cliente.DeleteAsync($"{Ruta}/borrador", Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await DescartarAsync(cliente, (await EstadoAsync(cliente)).GetProperty("borrador").GetProperty("revision").GetString())).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await JsonAsync(await cliente.GetAsync(Ruta, Ct))).GetProperty("borrador").ValueKind.Should().Be(JsonValueKind.Null);
 
         static IEnumerable<string?> Piezas(JsonElement m) => m.GetProperty("imagenes").EnumerateArray().Select(i => i.GetProperty("pieza").GetString());
