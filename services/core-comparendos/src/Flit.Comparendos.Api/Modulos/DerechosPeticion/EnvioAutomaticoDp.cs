@@ -204,7 +204,8 @@ public sealed partial class EnvioAutomaticoDp(
 
     /// <summary>
     /// Las cartas automáticas de otra corrida que no llegaron a tener correo (falló el PDF o el almacén): nadie las recibió. Salen con su
-    /// mismo radicado y ya contaron en el tope del día en que se crearon.
+    /// mismo radicado y ya contaron en el tope del día en que se crearon. Las que no se reintentan solas van en el resumen: su correo pudo
+    /// fallar cuando ya se había enviado el de ese día.
     /// </summary>
     /// <remarks>
     /// Con demasiadas seguidas sin salir deja las demás para otro día, pero no detiene las nuevas: pueden fallar por algo suyo y no porque un
@@ -213,13 +214,17 @@ public sealed partial class EnvioAutomaticoDp(
     private async Task ReintentarAsync(Corrida r, CancellationToken ct)
     {
         var fallidas = await db.CartasDp.AsNoTracking()
-            .Where(c => c.TenantId == r.Tenant && c.EnvioAutomatico && c.Estado == EstadoCartaDp.EnvioFallido && c.DatosDocumento != null
-                && !db.Comunicaciones.Any(m => m.TenantId == r.Tenant && m.CartaId == c.Id && m.Tipo == TipoComunicacion.DpOt))
-            .OrderBy(c => c.ActualizadoEn ?? c.CreadoEn).ThenBy(c => c.CreadoEn).ToListAsync(ct).ConfigureAwait(false);
+            .Where(c => c.TenantId == r.Tenant && c.EnvioAutomatico && c.Estado == EstadoCartaDp.EnvioFallido && c.DatosDocumento != null)
+            .OrderBy(c => c.ActualizadoEn ?? c.CreadoEn).ThenBy(c => c.CreadoEn)
+            .Select(c => new { Carta = c, TuvoCorreo = db.Comunicaciones.Any(m => m.TenantId == r.Tenant && m.CartaId == c.Id && m.Tipo == TipoComunicacion.DpOt) }).ToListAsync(ct).ConfigureAwait(false);
+        // La que tuvo correo pudo llegarle a alguien, y la otra volvería a fallar: las decide una persona.
+        r.SinSalir.AddRange(fallidas.Where(x => x.TuvoCorreo || !EstadosCarta.Reintentable(x.Carta)).Select(x => (x.Carta.Radicado, $"{x.Carta.MotivoFallo}.")));
         var seguidas = 0;
-        var correcciones = await CorreccionesAsync([.. fallidas.Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
-        foreach (var carta in fallidas.Where(EstadosCarta.Reintentable))
+        var reintentables = fallidas.Where(x => !x.TuvoCorreo && EstadosCarta.Reintentable(x.Carta)).Select(x => x.Carta).ToList();
+        var correcciones = await CorreccionesAsync([.. reintentables.Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
+        foreach (var carta in reintentables)
         {
+            var volvio = false;
             if (correcciones[carta.OrganismoTransitoId].Correccion is { } correccion)
             {
                 r.SinSalir.Add((carta.Radicado, $"El organismo ya no recibe cartas automáticas: {correccion}."));
@@ -229,6 +234,7 @@ public sealed partial class EnvioAutomaticoDp(
             try
             {
                 await envio.ReintentarAsync(r.Tenant, carta.Id, Actor.Scheduler, ct).ConfigureAwait(false);
+                volvio = true;
             }
             catch (ReglaException ex)
             {
@@ -236,12 +242,25 @@ public sealed partial class EnvioAutomaticoDp(
                 r.SinSalir.Add((carta.Radicado, ex.Message));
                 continue;
             }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Una que falla no frena a las demás, ni a las cartas nuevas, ni al resumen.
+                db.ChangeTracker.Clear();
+                LogCarta(logger, carta.OrganismoTransitoId, ex);
+                r.SinSalir.Add((carta.Radicado, "Ocurrió un error al volver a enviarla; el equipo técnico lo revisará."));
+                await PasarAlFinalAsync(carta, ct).ConfigureAwait(false);
+            }
 
-            seguidas = await ProcesarAsync(r, carta.Id, ct).ConfigureAwait(false) ? 0 : seguidas + 1;
+            seguidas = volvio && await ProcesarAsync(r, carta.Id, ct).ConfigureAwait(false) ? 0 : seguidas + 1;
             if (seguidas == MaxErroresConsecutivos)
                 return;
         }
     }
+
+    /// <summary>El intento se deshizo y la carta quedó con la fecha de antes: sin esto volvería a ir antes que las que no alcanzaron turno.</summary>
+    private Task<int> PasarAlFinalAsync(CartaDp carta, CancellationToken ct) =>
+        db.CartasDp.Where(c => c.Id == carta.Id && c.TenantId == carta.TenantId && c.Estado == EstadoCartaDp.EnvioFallido)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.ActualizadoEn, reloj.Ahora), ct);
 
     private async Task EnviarAsync(Corrida r, IQueryable<Comparendo> pendientes, CancellationToken ct)
     {

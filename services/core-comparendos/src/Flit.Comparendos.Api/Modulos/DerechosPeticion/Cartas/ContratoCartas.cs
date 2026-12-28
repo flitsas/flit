@@ -75,8 +75,8 @@ public sealed record EnvioCartasDto(IReadOnlyList<CartaCreadaDto> Cartas, IReadO
 
 /// <param name="SinValor">Comparendos que no traen valor: si hay alguno, <c>ValorTotal</c> no es el total de la carta.</param>
 /// <param name="FechaLimiteRespuesta">La de la carta, tal como salió.</param>
-/// <param name="LimiteVigente">La que cuenta hoy: la más próxima entre los que esperan respuesta, con lo que haya movido una insistencia. Los pagados no cuentan. Vacío = no corre ninguno.</param>
-/// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo sin respuesta y sin pagar.</param>
+/// <param name="LimiteVigente">La que cuenta hoy: la más próxima entre los que esperan respuesta, con lo que haya movido una insistencia. No cuentan los pagados ni los que dejaron de aparecer antes de que el organismo recibiera la carta. Vacío = no corre ninguno.</param>
+/// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo de los que cuentan en <paramref name="LimiteVigente"/>.</param>
 /// <param name="Insistencias">Sin contar las descartadas.</param>
 /// <param name="PuedeInsistir">Vencida o con respuestas sin fondo, y sin una insistencia en camino.</param>
 public sealed record CartaFilaDto(
@@ -117,6 +117,7 @@ public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Venc
 /// La dedujo FLIT porque dejó de aparecer en la fuente, esté o no confirmada: la del organismo la reemplaza. La que registró una persona, no,
 /// salvo que sea «sin respuesta de fondo».
 /// </param>
+/// <param name="SalioAntes">Sigue sin respuesta, pero dejó de aparecer en la fuente antes de que el organismo recibiera la carta: no cuenta como favorable ni se insiste por él.</param>
 public sealed record RenglonCartaDto(
     Guid DerechoPeticionId,
     Guid ComparendoId,
@@ -132,7 +133,8 @@ public sealed record RenglonCartaDto(
     DateOnly? FechaRespuesta,
     string? RadicadoRespuesta,
     Guid? SoporteRespuestaId,
-    bool RespuestaAutomatica);
+    bool RespuestaAutomatica,
+    bool SalioAntes);
 
 public sealed record AnexoDto(string Nombre, Guid ArchivoId);
 
@@ -190,7 +192,7 @@ public sealed record CartaDetalleDto(
 
 /// <summary>De qué carta es un comparendo, para su detalle: lo que se hace con ella (reintentar, responder, insistir) se hace en su ficha.</summary>
 /// <param name="Total">Comparendos de la carta, contando este.</param>
-/// <param name="LimiteVigente">El de este comparendo, con lo que haya movido una insistencia. Vacío = no espera respuesta.</param>
+/// <param name="LimiteVigente">El de este comparendo, con lo que haya movido una insistencia. Vacío = no espera respuesta, o dejó de aparecer antes de que el organismo recibiera la carta.</param>
 /// <param name="Argumentos">Los que se alegaron por este comparendo.</param>
 /// <param name="Insistencias">Las que lo incluyeron, sin contar las descartadas.</param>
 public sealed record CartaDelComparendoDto(
