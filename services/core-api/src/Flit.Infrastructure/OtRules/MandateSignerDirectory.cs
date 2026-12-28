@@ -253,7 +253,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             {
                 s.Id, s.FullName, s.DocumentNumber, s.UserId, s.SignatureVaultId, s.DocumentType,
                 s.SignerModel, s.SignatureMethod, s.ValidityKind, s.ValidFrom, s.ValidTo,
-                s.IsActive, Eliminado = s.DeletedAt != null,
+                s.IsActive, Eliminado = s.DeletedAt != null, s.IsFlit,
             })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -293,7 +293,21 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
                 .GetValueOrDefault(signer.Id),
             RubricaIdentidadPath: vigente?.RubricaPath,
             SelloIdentidad: SelloDe(vigente, signer.ValidityKind, signer.ValidTo),
-            RubricaIdentidadManual: EsManual(vigente));
+            RubricaIdentidadManual: EsManual(vigente),
+            EsFlit: signer.IsFlit);
+    }
+
+    public async Task<MandateSignerCandidate?> GetFlitAssignedAsync(
+        Guid companyTenantId, CancellationToken cancellationToken = default)
+    {
+        var signerId = await _context.FlitMandataryAssignments.AsNoTracking()
+            .Where(a => a.CompanyTenantId == companyTenantId && a.IsActive)
+            .Select(a => (Guid?)a.MandateSignerId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return signerId is { } id
+            ? await GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     // Bug #14661 — la firma de una validación MANUAL se prepara antes de estamparse (ver MandatarioFirmaResolver).

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Flit.Admin.Application.Companies.MandateSigners;
 using Flit.Admin.Application.Companies.MandateSigners.CompanyMandateSigners;
 using Flit.Admin.Application.Companies.MandateSigners.DeleteMandateSigner;
+using Flit.Admin.Application.Companies.MandateSigners.FlitSigners;
 using Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerImpact;
 using Flit.Admin.Application.Companies.MandateSigners.IdentityValidation;
 using Flit.Admin.Application.Companies.MandateSigners.InactivateMandateSigner;
@@ -38,6 +39,14 @@ public static class AdminCompanyMandateSignersEndpoints
             .WithName("AdminCompanyMandateSignersList")
             .WithSummary("Lista los mandatarios de la compañía con sus organismos")
             .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
+        // HU #15264 — asignación del Mandatario de FLIT, solo lectura.
+        group.MapGet("/flit", GetFlitMandatarioAsync)
+            .WithName("AdminCompanyMandateSignersFlit")
+            .WithSummary("Mandatario de FLIT de la compañía y quién firma en cada organismo")
+            .Produces<FlitMandatarioCompanyView>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
@@ -165,6 +174,12 @@ public static class AdminCompanyMandateSignersEndpoints
 
         return app;
     }
+
+    private static async Task<IResult> GetFlitMandatarioAsync(
+        Guid tenantId,
+        [FromServices] GetFlitMandatarioViewHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await handler.ForCompanyAsync(tenantId, cancellationToken).ConfigureAwait(false));
 
     private static async Task<IResult> ListAsync(
         Guid tenantId,

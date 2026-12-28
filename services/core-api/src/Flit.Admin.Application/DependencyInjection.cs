@@ -231,6 +231,7 @@ public static class DependencyInjection
         services.AddScoped<Companies.MandateSigners.FlitSigners.FlitMandateSignerHandler>();
         services.AddScoped<Companies.MandateSigners.FlitSigners.ResendFlitMandateSignerIdentityHandler>();
         services.AddScoped<Companies.MandateSigners.FlitSigners.FlitMandatarioAssignmentHandler>();
+        services.AddScoped<Companies.MandateSigners.FlitSigners.GetFlitMandatarioViewHandler>();
         services.AddScoped<ReactivateMandateSignerHandler>();
         // HU #13246/#13247 (Feature #13245) — «Reenviar validación» del mandatario y reporte de afectados.
         services.AddScoped<Companies.MandateSigners.IdentityValidation.ResendMandateSignerIdentityHandler>();

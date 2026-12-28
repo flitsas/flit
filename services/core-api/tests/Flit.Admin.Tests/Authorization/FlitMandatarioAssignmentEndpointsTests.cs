@@ -5,6 +5,8 @@ using Flit.Infrastructure.Persistence.Entities.Admin;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Infrastructure.Persistence.Sql;
 using Flit.Tramites.Domain.Entities;
+using Flit.Tramites.Domain.Integration;
+using Microsoft.Extensions.DependencyInjection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +21,10 @@ public sealed class FlitMandatarioAssignmentEndpointsTests(WebApplicationFactory
     private const string Url = "/api/v1/admin/mandate-signers/flit";
 
     private readonly List<Guid> _flitIds = [];
+
+    private readonly WebApplicationFactory<Program> _app = factory;
+
+    private AsyncServiceScope CreateScope() => _app.Services.CreateAsyncScope();
 
     public override void Dispose()
     {
@@ -272,6 +278,50 @@ public sealed class FlitMandatarioAssignmentEndpointsTests(WebApplicationFactory
         var office = Office(await PreviewAsync(ana, _companyA));
 
         office.GetProperty("current").GetProperty("status").GetString().Should().Be("none");
+    }
+
+    [Theory]
+    [InlineData(true, "Ana Alba")]
+    [InlineData(false, "Bruno Prueba")]
+    public async Task La_compania_y_el_organismo_ven_quien_firma_sin_datos_personales(bool approved, string firma)
+    {
+        await SeedGrantAsync(_companyA);
+        await SeedSignerAsync("Bruno Prueba", [(_companyA, "organismo")]);
+        var ana = await CreateFlitAsync("Ana Alba", approved);
+        (await PutAsync(ana, _companyA, await PreviewAsync(ana, _companyA))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // El directorio real (el que usa el trámite) entrega la asignación a la compañía y no a su hija.
+        await using (var scope = CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IMandateSignerDirectory>();
+            var assigned = await directory.GetFlitAssignedAsync(_companyA, Ct);
+            assigned!.Id.Should().Be(ana);
+            assigned.EsFlit.Should().BeTrue();
+            MandateSignerDefaultResolver.FlitPuedeFirmar(assigned).Should().Be(approved);
+            (await directory.GetFlitAssignedAsync(_child, Ct)).Should().BeNull();
+        }
+
+        AuthenticateCompanyA();
+        var response = await _client.GetAsync($"/api/v1/admin/companies/{_companyA}/mandate-signers/flit", Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        body.Should().NotContain("flit@ejemplo.test").And.NotContain("document");
+        var view = JsonDocument.Parse(body).RootElement.GetProperty("assignment");
+        view.GetProperty("fullName").GetString().Should().Be("Ana Alba");
+        view.GetProperty("identityApproved").GetBoolean().Should().Be(approved);
+        var signer = view.GetProperty("offices").EnumerateArray().Single().GetProperty("signer");
+        signer.GetProperty("fullName").GetString().Should().Be(firma);
+        signer.GetProperty("isFlit").GetBoolean().Should().Be(approved);
+
+        AuthenticateOt();
+        var ot = await _client.GetAsync($"/api/v1/admin/transit-offices/{_officeA}/mandate-signers/flit", Ct);
+        ot.StatusCode.Should().Be(HttpStatusCode.OK, await ot.Content.ReadAsStringAsync(Ct));
+        var item = (await ot.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("companyTenantId").GetGuid() == _companyA);
+        item.GetProperty("signer").GetProperty("fullName").GetString().Should().Be(firma);
+
+        (await _client.GetAsync($"/api/v1/admin/transit-offices/{Guid.NewGuid()}/mandate-signers/flit", Ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
