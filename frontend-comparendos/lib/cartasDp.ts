@@ -122,7 +122,7 @@ export interface CartaFila {
   fechaRadicacion: string | null;
   /** La de la carta, tal como salió. */
   fechaLimiteRespuesta: string | null;
-  /** La que cuenta hoy: la más próxima entre los que esperan, con lo que haya movido una insistencia. Los pagados no cuentan. null = no corre ninguna. */
+  /** La que cuenta hoy: la más próxima entre los que esperan, con lo que haya movido una insistencia. No cuentan los pagados ni los que dejaron de aparecer antes de que el organismo recibiera la carta. null = no corre ninguna. */
   limiteVigente: string | null;
   /** Pasó el plazo legal y queda al menos un comparendo sin respuesta. */
   plazoVencido: boolean;
@@ -166,6 +166,8 @@ export interface RenglonCarta {
   soporteRespuestaId: string | null;
   /** La dedujo FLIT porque dejó de aparecer, esté o no confirmada: la del organismo la reemplaza. La de una persona no, salvo «SinFondo». */
   respuestaAutomatica: boolean;
+  /** Sigue sin respuesta, pero dejó de aparecer antes de que el organismo recibiera la carta: no cuenta como favorable ni se insiste por él. */
+  salioAntes: boolean;
 }
 
 export interface Anexo {

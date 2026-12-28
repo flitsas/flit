@@ -75,7 +75,7 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
     {
         // El candado de la carta va antes de mirar los demás correos: si dos terminan a la vez, el segundo espera y ya ve cómo quedó el
         // primero. Sin él, cada uno vería al otro pendiente y la carta se quedaría «Enviando».
-        if (await estados.AbrirAsync(tenantId, cartaId, ct).ConfigureAwait(false) is not { Renglones.Count: > 0 } x)
+        if (await estados.AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false) is not { Renglones.Count: > 0 } x)
             return;
         // Desde el Centro de Mensajes se puede reintentar un correo suelto: si llega, una carta fallida queda enviada.
         if (x.Carta.Estado is not (EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido))

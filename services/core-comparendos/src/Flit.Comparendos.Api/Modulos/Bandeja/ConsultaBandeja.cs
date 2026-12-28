@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -373,8 +374,10 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
         }
 
         if (f.SinRespuestaFueraDePlazo == true)
-            q = q.Where(c => !c.Pagado && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId
-                && d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) && d.FechaLimiteRespuestaOt < hoy));
+        {
+            var conPlazo = LecturaCartas.ConPlazo(db);
+            q = q.Where(c => conPlazo.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId && d.FechaLimiteRespuestaOt < hoy));
+        }
 
         if (f.CobroCoactivo is { } coactivo)
             q = q.Where(c => c.EnCobroCoactivo == coactivo);
@@ -499,7 +502,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             TieneConductor = c.Contraventor != null,
             CorreoConductor = c.Contraventor == null ? null : c.Contraventor.Correo,
             NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
-            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt }).FirstOrDefault(),
+            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt, Recibida = db.CartasDp.Where(k => k.Id == d.CartaId).Select(k => k.FechaRadicacion).FirstOrDefault() }).FirstOrDefault(),
             // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
             FechaPago = c.Pagado ? db.Pagos.Where(p => p.ComparendoId == c.Id).Select(p => (DateOnly?)p.FechaPago).FirstOrDefault() : null,
         }).ToListAsync(ct).ConfigureAwait(false);
@@ -524,7 +527,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
                     new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
                 s.HabilesRestantesDescuento,
-                !c.Pagado && x.Dp is { FechaLimiteRespuestaOt: { } limite } && Domain.Operacion.CalculadorSiguientePaso.EsperaRespuesta(x.Dp.Estado, x.Dp.RespuestaSentido) && limite < h.Dia
+                !c.Pagado && x.Dp is { FechaLimiteRespuestaOt: { } limite } && Domain.Operacion.CalculadorSiguientePaso.EsperaRespuesta(x.Dp.Estado, x.Dp.RespuestaSentido) && !LecturaCartas.SalioAntes(c, x.Dp.Recibida) && limite < h.Dia
                     ? new PlazoRespuestaDp(limite, h.Dia.DayNumber - limite.DayNumber) : null);
         }).ToList();
     }
