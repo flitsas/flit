@@ -801,7 +801,7 @@ public sealed class BuzonLecturaUnitTests
 
         guardada.Should().Be(AutenticacionCorreo.NoLeida);
         AsociadorRespuesta.EntroDeAdentro(guardada, "MAILER-DAEMON@mx.flitsas.com").Should().BeFalse();
-        AsociadorRespuesta.ResultadoDmarc(guardada, "a@transito.gov.co").Should().Be(AsociadorRespuesta.Dmarc.Desconocido, "el correo de un organismo se trata como hasta hoy");
+        AsociadorRespuesta.ResultadoDmarc(guardada, "a@transito.gov.co").Should().Be(AsociadorRespuesta.Dmarc.Falla, "tampoco puede pasar por el de un organismo");
     }
 
     [Theory]
