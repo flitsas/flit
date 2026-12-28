@@ -2549,6 +2549,24 @@ internal sealed partial class ProcedureInstanceRepository(
     public void RemoveAttachment(ProcedureInstanceAttachment attachment) =>
         db.Set<ProcedureInstanceAttachment>().Remove(attachment);
 
+    /// <summary>HU #15249 — ver <see cref="IProcedureInstanceRepository.ListAttachmentIdsReferencedByRevocationAsync"/>.</summary>
+    public async Task<IReadOnlyList<Guid>> ListAttachmentIdsReferencedByRevocationAsync(
+        Guid instanceId, Guid tenantId, CancellationToken ct = default)
+    {
+        var referencias = await db.ProcedureRevocationRequests
+            .AsNoTracking()
+            .Where(r => r.ProcedureInstanceId == instanceId && r.TenantId == tenantId)
+            .Select(r => new { r.SupportDocumentId, r.DecisionDocumentId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return referencias
+            .SelectMany(r => new[] { r.SupportDocumentId, r.DecisionDocumentId })
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+    }
+
     public async Task<int> RemoveOcrFieldValueAsync(
         Guid instanceId, Guid tenantId, string fieldKey, CancellationToken ct)
     {
@@ -2608,6 +2626,17 @@ internal sealed partial class ProcedureInstanceRepository(
 
     /// <summary>HU #13265 — ver <see cref="IProcedureInstanceRepository.IsFlitoFirstWinsConflict"/>.</summary>
     public bool IsFlitoFirstWinsConflict(Exception ex) => ExternalAttachmentFirstWins.Is(ex);
+
+    /// <summary>HU #15249 — ver <see cref="IProcedureInstanceRepository.IsConcurrentWriteConflict"/>.</summary>
+    public bool IsConcurrentWriteConflict(Exception ex) =>
+        ex is DbUpdateConcurrencyException
+        || ex is DbUpdateException
+        {
+            InnerException: PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation,
+            },
+        };
 
     /// <summary>HU #12797 (F2) — ver <see cref="IProcedureInstanceRepository.TryDeferUntilTransactionEnds"/>.</summary>
     public bool TryDeferUntilTransactionEnds(Action alConfirmar, Action? alRevertir = null)
