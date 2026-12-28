@@ -906,6 +906,7 @@ Flit.Tramites.Application.UseCases.Persons.ReenviarValidacionPortalHandler => Fl
 Flit.Tramites.Application.UseCases.ProcedureInstances.AceptarConsentimientoHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.AceptarConsentimientoHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.ActivarIdentidadManualHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.ActivarIdentidadManualHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.ActorContactLookupHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.ActorContactLookupHandler (Scoped)
+Flit.Tramites.Application.UseCases.ProcedureInstances.ActorNameBreakdownReader => Flit.Tramites.Application.UseCases.ProcedureInstances.ActorNameBreakdownReader (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.AdjuntarLicenciaTransitoHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.AdjuntarLicenciaTransitoHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.AdminAnularHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.AdminAnularHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.AdminCambiarEstadoHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.AdminCambiarEstadoHandler (Scoped)
