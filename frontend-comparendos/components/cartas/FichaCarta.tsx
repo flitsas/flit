@@ -298,9 +298,9 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       {desactualizada && <AvisoDesactualizado texto="No se pudo actualizar la carta: lo que ves puede haber cambiado." onActualizar={recargar} />}
       {avisosDeCarta(d).map((a) => (
         <InlineAlert key={a.id} tone={a.tono} title={a.titulo}>
-          <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <span className="flex flex-col items-start gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
             <span className="min-w-0 wrap-anywhere">{a.texto}</span>
-            {acciones[a.id] && <span className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">{acciones[a.id]}</span>}
+            {acciones[a.id] && <span className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">{acciones[a.id]}</span>}
           </span>
         </InlineAlert>
       ))}
