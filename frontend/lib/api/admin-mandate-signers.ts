@@ -538,15 +538,31 @@ function companyBase(tenantId: string, networkHeadId?: string | null): string {
   return companyScopedPath(tenantId, "/mandate-signers", networkHeadId);
 }
 
-/** GET — mandatarios de la compañía, con sus organismos. */
+/** HU #15268 — mandatario que el organismo creó para la compañía: solo lectura y datos mínimos. */
+export interface OrganismMandateSigner {
+  id: string;
+  transitOfficeId: string;
+  transitOfficeName: string;
+  fullName: string;
+  origin: "organismo";
+  readOnly: true;
+}
+
+/**
+ * GET — mandatarios propios de la compañía, con sus organismos. La misma respuesta trae los creados por
+ * el organismo (`organismSigners`), que se entregan por `onOrganismSigners`.
+ */
 export async function fetchCompanyMandateSigners(
   tenantId: string,
   signal?: AbortSignal,
   networkHeadId?: string | null,
+  onOrganismSigners?: (signers: OrganismMandateSigner[]) => void,
 ): Promise<MandateSigner[]> {
-  const result = await apiFetch<{ data: MandateSigner[] }>(companyBase(tenantId, networkHeadId), {
-    signal,
-  });
+  const result = await apiFetch<{ data: MandateSigner[]; organismSigners?: OrganismMandateSigner[] }>(
+    companyBase(tenantId, networkHeadId),
+    { signal },
+  );
+  onOrganismSigners?.(result.organismSigners ?? []);
   return result.data;
 }
 
