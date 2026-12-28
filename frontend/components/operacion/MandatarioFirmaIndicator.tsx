@@ -134,6 +134,12 @@ export function MandatarioFirmaIndicator({
         <span>
           {fraseQuienFirmara(data.nombre, data.formaFirma)}
           {/* HU #13183 — solo el origen, nunca el nombre de la otra compañía ni su documento. */}
+          {data.nivel === 'mandatario_flit' ? (
+            <span className="ml-1 opacity-70" data-testid="mandatario-firma-flit">
+              {' '}
+              Es el Mandatario de FLIT.
+            </span>
+          ) : null}
           {data.nivel === 'asociado_de_otra_compania' ? (
             <span
               className="ml-1 opacity-70"
