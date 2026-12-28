@@ -647,6 +647,37 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await FilaAsync(cliente, id)).GetProperty("porConfirmar").GetBoolean().Should().BeTrue();
     }
 
+    // ── Volver a una respuesta sin fondo ──
+
+    [Theory]
+    [InlineData("después", EstadoGestion.DpEnviado)]
+    [InlineData("antes", EstadoGestion.RespuestaOt)]
+    [InlineData("por otro", EstadoGestion.RespuestaOt)]
+    [InlineData("no salió", EstadoGestion.RespuestaOt)]
+    public async Task AlVolverAUnaRespuestaSinFondo_LaGestionDiceSiDespuesSeInsistio(string insistencia, EstadoGestion queda)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"VOLVER{insistencia.Length}", 2);
+        if (insistencia != "antes")
+            await ResponderAsync(empresa, id, [(ids[0], SinFondo)]);
+        Api.Reloj.Hoy(Vencida);
+        if (insistencia == "no salió")
+            Api.Fallan[Buzon] = "ERROR";
+        await InsistidaAsync(cliente, id, ids[insistencia == "por otro" ? 1 : 0]);
+        Api.Fallan.Clear();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
+        if (insistencia == "antes")
+            await ResponderAsync(empresa, id, [(ids[0], SinFondo)], fecha: Vencida);
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(1);
+        await ResponderAsync(empresa, id, [(ids[0], Favorable)], "OT-2", fecha: Vencida);
+
+        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.DpAnular])).PostAsJsonAsync($"{Raiz}/comparendos/{ids[0]}/dp/anular-respuesta", new { motivo = "Era de otra carta" }, Ct)).EnsureSuccessStatusCode();
+
+        var (_, dps, comparendos) = await LeerAsync(id);
+        dps.Single(d => d.ComparendoId == ids[0]).RespuestaSentido.Should().Be(SentidoRespuestaOt.SinFondo);
+        comparendos.Single(c => c.Id == ids[0]).EstadoGestion.Should().Be(queda);
+    }
+
     [Fact]
     public async Task UnCorreoSobreUnComparendoYaResuelto_NoFrenaALosDemas()
     {
