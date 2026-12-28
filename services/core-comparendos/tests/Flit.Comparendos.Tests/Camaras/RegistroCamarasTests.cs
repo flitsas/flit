@@ -58,7 +58,8 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
 
     // ---------------- atajos ----------------
 
-    private async Task LimpiarAsync()
+    /// <param name="primera">Sin ninguna copia. Si no, queda una ubicación de otra parte: ya hubo una carga.</param>
+    private async Task LimpiarAsync(bool primera = false)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         api.Reloj.En(Hoy);
@@ -66,7 +67,10 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
         {
             await db.CamaraCargas.ExecuteDeleteAsync(Ct);
             await db.CamarasAutorizadas.ExecuteDeleteAsync(Ct);
-            return await db.OrganismosCamara.ExecuteDeleteAsync(Ct);
+            await db.OrganismosCamara.ExecuteDeleteAsync(Ct);
+            if (!primera)
+                db.CamarasAutorizadas.Add(new CamaraAutorizada { Id = 999_999, Departamento = "NINGUNO", Municipio = "NINGUNO" });
+            return await db.SaveChangesAsync(Ct);
         });
     }
 
@@ -184,12 +188,33 @@ public sealed class RegistroCamarasTests(ApiConRegistro api) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task LaPrimeraCarga_TambienExigeUnRegistroCompleto()
+    public async Task LaPrimeraCarga_ExigeElRegistroCompleto_PorqueNoHayConQueCompararlo()
     {
-        await LimpiarAsync();
-        Publicar(Hoy.AddHours(-1), Relleno(CargaRegistroCamaras.UbicacionesConocidas / 2 - 1));
-        (await CargarAsync()).Carga.Aceptada.Should().BeFalse();
-        (await CorteAsync()).Should().BeNull();
+        await LimpiarAsync(primera: true);
+        async Task RechazadaAsync(string motivo)
+        {
+            var carga = (await CargarAsync()).Carga;
+            (carga.Aceptada, carga.Detalle).Should().Be((false, motivo));
+            (await CorteAsync()).Should().BeNull();
+            (await VeredictoAsync(Tunja, new(2022, 1, 1))).Should().BeNull("Tunja sí figura en el registro: solo falta en este archivo");
+        }
+
+        // Con la mitad de las ubicaciones, 45 organismos que sí figuran saldrían en una carta como «no figura en el registro».
+        const int Todas = CargaRegistroCamaras.UbicacionesConocidas;
+        Publicar(Hoy.AddHours(-1), Relleno(Todas - 1));
+        await RechazadaAsync($"El archivo trae {Todas - 1} ubicaciones y se esperaban al menos {Todas}.");
+        // Todas las ubicaciones, pero de un solo municipio: Medellín y los departamentales de Antioquia.
+        Publicar(Hoy.AddHours(-1), Relleno(Todas));
+        var pocos = (await CargarAsync()).Carga;
+        pocos.Aceptada.Should().BeFalse();
+        pocos.Detalle.Should().MatchRegex($"^El archivo trae ubicaciones de \\d+ organismos y se esperaban al menos {CargaRegistroCamaras.OrganismosConocidos}\\.$");
+        (await VeredictoAsync(Tunja, new(2022, 1, 1))).Should().BeNull();
+
+        var municipios = OrganismosDelRegistro.Filas.SelectMany(f => f).Where(f => f.Municipio is not null).DistinctBy(f => (f.Departamento, f.Municipio))
+            .Select((f, i) => Solicitud(f.Departamento, f.Municipio!, Ubicacion(i + 1, []))).ToList();
+        Publicar(Hoy.AddHours(-1), [.. municipios, .. Relleno(Todas - municipios.Count)]);
+        (await CargarAsync()).Carga.Detalle.Should().BeNull();
+        (await VeredictoAsync(Tunja, new(2022, 1, 1))).Should().Be(VeredictoCamara.ConUbicaciones);
     }
 
     [Fact]

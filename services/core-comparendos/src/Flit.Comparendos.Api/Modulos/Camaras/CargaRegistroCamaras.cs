@@ -20,6 +20,9 @@ internal sealed partial class CargaRegistroCamaras(ComparendosDb db, IHttpClient
     /// <summary>Las que tenía el registro el 2026-12-23. Las vencidas no se borran, así que solo puede crecer.</summary>
     internal const int UbicacionesConocidas = 1342;
 
+    /// <summary>Los organismos nuestros que ese día tenían ubicaciones: 74 municipales y 57 departamentales.</summary>
+    internal const int OrganismosConocidos = 131;
+
     public bool Atiende(TipoTrabajo tipo) => tipo == TipoTrabajo.RegistroCamaras;
 
     public async Task EjecutarAsync(SolicitudTrabajo solicitud, CancellationToken ct)
@@ -82,9 +85,17 @@ internal sealed partial class CargaRegistroCamaras(ComparendosDb db, IHttpClient
         if (corte < anterior)
             return "El archivo es más viejo que la copia guardada.";
         var guardadas = await db.CamarasAutorizadas.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        var primera = guardadas.Count == 0;
         var esperadas = Math.Max(guardadas.Count, UbicacionesConocidas);
-        if (nuevas.Count < esperadas / 2)
-            return $"El archivo trae {nuevas.Count} ubicaciones y se esperaban cerca de {esperadas}.";
+        if (nuevas.Count < (primera ? esperadas : esperadas / 2))
+            return $"El archivo trae {nuevas.Count} ubicaciones y se esperaban {(primera ? "al menos" : "cerca de")} {esperadas}.";
+        if (primera)
+        {
+            // Sin una copia no se ve quién desaparece: se cuenta cuántos organismos aparecen. Sobre la lista del sistema, porque el catálogo cambia por ambiente.
+            var aparecen = OrganismosDelRegistro.Filas.Count(f => ReglasCamaras.De([.. f], nuevas).Count > 0);
+            return aparecen >= OrganismosConocidos ? null : $"El archivo trae ubicaciones de {aparecen} organismos y se esperaban al menos {OrganismosConocidos}.";
+        }
+
         var nombres = await db.OrganismosTransito.AsNoTracking().ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var perdidos = (await db.OrganismosCamara.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).GroupBy(o => o.OrganismoTransitoId)
             .Where(g => ReglasCamaras.De([.. g], guardadas).Count > 0 && ReglasCamaras.De([.. g], nuevas).Count == 0)
