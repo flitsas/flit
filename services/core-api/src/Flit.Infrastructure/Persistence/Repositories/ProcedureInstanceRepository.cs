@@ -2315,6 +2315,22 @@ internal sealed partial class ProcedureInstanceRepository(
         return RuntPersonaConsultada.ClavesSinDatosVigentes(eventos.Select(e => (e.Tipo, (string?)e.Payload)));
     }
 
+    public async Task<IReadOnlyList<string>> ListRuntManualConfirmationPayloadsAsync(
+        Guid id, Guid tenantId, CancellationToken ct)
+    {
+        var payloads = await db.ProcedureInstanceEvents.AsNoTracking()
+            .Where(e => e.ProcedureInstanceId == id
+                && e.TenantId == tenantId
+                && e.Tipo == RuntPersonaConsultada.TipoConfirmadaManual)
+            .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id)
+            .Select(e => e.Payload)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. payloads.OfType<string>()];
+    }
+
     private async Task<IReadOnlySet<string>> ListRuntDocumentKeysAsync(
         Guid id, Guid tenantId, string[] tipos, CancellationToken ct)
     {
