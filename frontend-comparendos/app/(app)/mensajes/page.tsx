@@ -115,8 +115,8 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
                 <h3 className="text-xs font-semibold">Adjuntos</h3>
                 {m.adjuntos.map((a) => (
                   <button key={a.archivoId} type="button" className={`${controlCls(false)} justify-start`} onClick={() => void apiDownload(`/archivos/${a.archivoId}`, a.nombre).catch((e: unknown) => setError(e instanceof Error ? e.message : "No se pudo descargar."))}>
-                    <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
-                    {a.nombre}
+                    <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 truncate" title={a.nombre}>{a.nombre}</span>
                   </button>
                 ))}
               </div>
