@@ -9,7 +9,12 @@ namespace Flit.Infrastructure.Persistence.Entities.Admin;
 public sealed class MandateSigner
 {
     public Guid Id { get; set; }
-    public Guid TransitOfficeId { get; set; }
+    /// <summary>Organismo primario. Nulo solo si <see cref="IsFlit"/> (CHECK <c>ck_mandate_signers_flit_office</c>, DDL 227).</summary>
+    public Guid? TransitOfficeId { get; set; }
+
+    /// <summary>HU #15258 — Mandatario de FLIT: ficha única de la plataforma, sin organismo, persona natural con biometría.</summary>
+    public bool IsFlit { get; set; }
+
     public string FullName { get; set; } = string.Empty;
 
     /// <summary>Tipo de documento del mandatario (por defecto CC). ADR-0036.</summary>

@@ -165,6 +165,7 @@ public static class AdminInfrastructureExtensions
         // escritura con auditoría atómica (RF22–RF28).
         services.AddScoped<IMandateSignerReader, DbMandateSignerReader>();
         services.AddScoped<IMandateSignerRepository, MandateSignerRepository>();
+        services.AddScoped<IFlitMandateSignerStore, FlitMandateSignerStore>(); // HU #15258
         // HU #13135 — impacto de dar de baja a un mandatario (solo lectura).
         services.AddScoped<IMandateSignerImpactReader, DbMandateSignerImpactReader>();
         // HU #13137 — reasignación de trámites radicados sin aprobar al dar de baja un mandatario (prelación ADR-0066).

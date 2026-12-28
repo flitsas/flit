@@ -1263,6 +1263,12 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
 
+                    b.Property<bool>("IsFlit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_flit");
+
                     b.Property<string>("IntegrityHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1296,7 +1302,7 @@ namespace Flit.Infrastructure.Migrations
                         .HasDefaultValue("natural")
                         .HasColumnName("signer_model");
 
-                    b.Property<Guid>("TransitOfficeId")
+                    b.Property<Guid?>("TransitOfficeId")
                         .HasColumnType("uuid")
                         .HasColumnName("transit_office_id");
 

@@ -88,6 +88,7 @@ internal static class ApiEndpoints
         app.MapAdminLogQxEndpoints();
         app.MapAdminTransitOfficeTenantsEndpoints();
         app.MapAdminMandateSignersEndpoints();
+        app.MapAdminFlitMandateSignersEndpoints(); // HU #15258 — Mandatario de FLIT (Super Admin)
         app.MapAdminCompanyMandateSignersEndpoints();
         app.MapAdminMandateSignerIdentityEndpoints();
         app.MapAdminSignatureVaultEndpoints();
