@@ -342,6 +342,7 @@ public sealed partial class AsociadorRespuesta(
     public const string MotivoReboteSinComprobar = "Rebote que dice venir de nuestro servidor de correo, pero no se pudo comprobar: lo revisa el superadmin.";
     public const string MotivoReboteMuchosRadicados = "Rebote que cita más de 5 radicados: lo revisa el superadmin.";
     public const string MotivoReboteOtraDireccion = "Rebote que nombra una dirección a la que no se mandó este envío: puede ser de otro correo. Lo revisa el superadmin.";
+    public const string MotivoReboteAsunto = "Rebote con una dirección de correo en el asunto: puede ser de otro correo. Lo revisa el superadmin.";
     public const string MotivoReboteSinDireccion = "Rebote que no dice a qué buzón no llegó: lo revisa el superadmin.";
 
     /// <summary>
@@ -513,7 +514,9 @@ public sealed partial class AsociadorRespuesta(
             : ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Pasa || !await RemitenteVerificadoAsync(correo.Remitente, elegido, ct).ConfigureAwait(false))
             return LoRevisaAlguien(!rebote ? "Acuse de un remitente no verificado: lo revisa el superadmin." : servidorNuestro ? MotivoReboteSinComprobar : MotivoReboteDesconocido);
         // JULES: un rebote verdadero, de un correo ajeno que cita el radicado y el buzón, no puede tumbar la carta. Basta una dirección a la
-        // que no se mandó este envío.
+        // que no se mandó este envío. Y el informe repite el asunto: nuestros correos no llevan una dirección ahí, así que la puso otro.
+        if (rebote && AcusesEntrega.Correos(correo.Asunto).Count > 0)
+            return LoRevisaAlguien(MotivoReboteAsunto);
         if (rebote && fallidos.Count == 0)
             return LoRevisaAlguien(MotivoReboteSinDireccion);
         if (rebote && !AcusesEntrega.DelInforme(correo.Cuerpo, opcionesBuzon?.Buzon).IsSubsetOf(await EnviadoAAsync(elegido, deInsistencia, ct).ConfigureAwait(false)))

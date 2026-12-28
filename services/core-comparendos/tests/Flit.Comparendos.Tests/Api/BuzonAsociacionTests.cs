@@ -1293,6 +1293,17 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("pqrs@organismo.gov.co").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@flitsas.com", true)]
+    [InlineData("mailer-daemon@googlemail.com", true)]
+    [InlineData("postmaster-x@flitsas.com", false)] // JULES: la puede inventar cualquiera
+    [InlineData("postmasterx@flitsas.com", false)]
+    [InlineData("x-postmaster@flitsas.com", false)]
+    [InlineData("microsoftexchangeventas@flitsas.com", false)]
+    [InlineData(null, false)]
+    public void UnaCuentaDeServidor_EsLaCuentaCompleta(string? direccion, bool esperado) =>
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor(direccion).Should().Be(esperado);
+
     // ---------------- muestras reales anonimizadas ----------------
 
     /// <summary>
