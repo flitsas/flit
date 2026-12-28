@@ -1,3 +1,4 @@
+using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Documents;
 using Flit.Tramites.Domain.Tramites.ValueObjects;
 
@@ -24,7 +25,10 @@ public sealed record DocumentParte(
     string? RepresentanteLegalTipoDoc = null,
     string? RepresentanteLegalDocumento = null,
     int Ordinal = 1,
-    decimal? OwnershipPercentage = null);
+    decimal? OwnershipPercentage = null,
+    // Bug #15211 — nombres y apellidos estructurados de la persona natural (RUNT o confirmación manual).
+    // Null = no hay desglose y el generador parte el nombre completo.
+    DriverNames? Desglose = null);
 
 /// <summary>
 /// Atributos del vehículo embebidos en el FUR (de field_values, Slice 5/M5).
