@@ -72,7 +72,8 @@ export interface CorreoSinAsociar {
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {
   SinClasificar: { texto: "Sin clasificar", tono: "neutral" },
-  AcuseEntrega: { texto: "Acuse de entrega", tono: "neutral" },
+  /** Todo lo que manda un servidor de correo: también los que dicen que no se pudo entregar. */
+  AcuseEntrega: { texto: "Aviso del servidor de correo", tono: "neutral" },
   AcuseRadicacion: { texto: "Acuse de radicación", tono: "info" },
   EnEstudio: { texto: "En estudio", tono: "warning" },
   RespuestaFondo: { texto: "Respuesta de fondo", tono: "info" },
@@ -91,7 +92,9 @@ export const METODO_ASOCIACION: Record<string, string> = {
   Manual: "Asignado a mano",
 };
 
-export function clasificacionCorreo(v: string | null | undefined): Etiqueta {
+/** @param rebote Lo dice la API: el aviso es de que un correo no se entregó. */
+export function clasificacionCorreo(v: string | null | undefined, rebote = false): Etiqueta {
+  if (rebote) return { texto: "Aviso de no entrega", tono: "warning" };
   return (v && CLASIFICACION_CORREO[v]) || { texto: v || "—", tono: "neutral" };
 }
 
