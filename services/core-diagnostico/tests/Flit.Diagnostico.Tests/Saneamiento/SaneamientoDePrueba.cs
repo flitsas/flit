@@ -42,16 +42,20 @@ internal static class SaneamientoDePrueba
             roles: [rol],
             sujeto: usuario?.ToString());
 
-    /// <summary>Un lote con un vehículo terminado (RUNT y SIMIT completados) por placa, salvo las de <paramref name="abiertas"/>.</summary>
+    /// <summary>
+    /// Un lote con un vehículo terminado (RUNT y SIMIT completados) por placa; en las de <paramref name="abiertas"/> la SIMIT queda en
+    /// <paramref name="estadoAbierta"/> (ERROR por defecto, para reprocesarla). Desde HU #14872 una celda en ERROR cuenta como terminada:
+    /// para un vehículo no terminado pase <see cref="EstadoCelda.Pendiente"/>.
+    /// </summary>
     public static Task<LoteSembrado> LoteAsync(
         EmpresaDePrueba empresa, string[] placas, CancellationToken ct, string[]? abiertas = null, ModoDiagnostico? modo = null,
-        string? tipoTramiteCodigo = null, Guid? creador = null) =>
+        string? tipoTramiteCodigo = null, Guid? creador = null, EstadoCelda estadoAbierta = EstadoCelda.Error) =>
         Tablero.Tablero.SembrarAsync(empresa, ct, version: 5, creador: creador, modo: modo, tipoTramiteCodigo: tipoTramiteCodigo, vehiculos:
         [
             .. placas.Select(p => new VehiculoSembrado(p,
             [
                 new(Fuente.Runt, EstadoCelda.Completado, 1),
-                new(Fuente.SimitVehiculo, abiertas?.Contains(p) == true ? EstadoCelda.Error : EstadoCelda.Completado, 2),
+                new(Fuente.SimitVehiculo, abiertas?.Contains(p) == true ? estadoAbierta : EstadoCelda.Completado, 2),
             ])),
         ]);
 

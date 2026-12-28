@@ -144,12 +144,15 @@ public sealed class LlenadoManualTests
             (EstadoDiagnostico.Incompleto, EstadoDiagnostico.EnProceso, DisparadorEstado.Manual, (Guid?)TableroAyudas.Usuario(token)),
             (EstadoDiagnostico.EnProceso, EstadoDiagnostico.Completado, DisparadorEstado.Auto, (Guid?)null));
 
-        // Con otra celda en ERROR el lote reabierto se queda EN_PROCESO hasta el cierre del panel.
+        // Con otra celda en ERROR y nada pendiente, el lote reabierto vuelve solo a INCOMPLETO (HU #14872): reapertura MANUAL y
+        // cierre AUTO, sin usuario.
         var otraCabecera = await db.Set<CabeceraDiagnostico>().AsNoTracking().SingleAsync(c => c.Id == otro.Id, ct);
-        otraCabecera.Estado.Should().Be(EstadoDiagnostico.EnProceso);
-        otraCabecera.CerradoEn.Should().BeNull();
-        (await db.Set<HistorialEstadoDiagnostico>().AsNoTracking().Where(h => h.DiagnosticoId == otro.Id).ToListAsync(ct))
-            .Should().ContainSingle().Which.Disparador.Should().Be(DisparadorEstado.Manual);
+        otraCabecera.Estado.Should().Be(EstadoDiagnostico.Incompleto);
+        otraCabecera.CerradoEn.Should().NotBeNull();
+        (await db.Set<HistorialEstadoDiagnostico>().AsNoTracking().Where(h => h.DiagnosticoId == otro.Id).OrderBy(h => h.En).ThenBy(h => h.Id).ToListAsync(ct))
+            .Select(h => (h.EstadoAnterior, h.EstadoNuevo, h.Disparador, h.UsuarioId)).Should().Equal(
+                (EstadoDiagnostico.Incompleto, EstadoDiagnostico.EnProceso, DisparadorEstado.Manual, (Guid?)TableroAyudas.Usuario(token)),
+                (EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.Auto, (Guid?)null));
 
         // Q5: la compañía ve la reapertura como AUTO y sin usuario.
         var compania = await TableroAyudas.JsonAsync(await empresas.A.Cliente().GetAsync(TableroAyudas.RutaHistorial(lote.Id), ct), ct);

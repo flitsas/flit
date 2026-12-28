@@ -38,8 +38,8 @@ public sealed class BackfillCambioPropietarioTests
     private const string Declarado = "1020304050";
     private const string Otro = "79111222";
 
-    // H-A3 — coincide → false, no coincide → true, tipo del RUNT no homologable → null (revisado), sin propietarios o sin declarado
-    // → no candidato (ni se descifra). Lotes de 1: recorre todo. La compañía B no se toca. Ningún log trae un documento.
+    // H-A3 — coincide → false, no coincide → true, tipo del RUNT no homologable sin coincidencia homologable → true (HU #14872 H-19;
+    // antes null), sin propietarios o sin declarado → no candidato (ni se descifra). Lotes de 1: recorre todo. La compañía B no se toca. Ningún log trae un documento.
     [Fact]
     public async Task Backfill_fija_el_valor_por_lotes_solo_en_la_compania_y_sin_descifrar_de_mas()
     {
@@ -65,21 +65,21 @@ public sealed class BackfillCambioPropietarioTests
         }
 
         resultado.Revisados.Should().Be(3);
-        resultado.Fijados.Should().Be(2);
-        resultado.SinResultado.Should().Be(1);
+        resultado.Fijados.Should().Be(3);
+        resultado.SinResultado.Should().Be(0);
         resultado.Lotes.Should().BeGreaterThanOrEqualTo(3, "con lotes de 1 recorre las 3 candidatas una por una");
         espia.Llamadas.Should().Be(6, "SP-1: el declarado y el propietario de cada una de las 3 candidatas; nada de las demás");
         var valores = await ValoresAsync(empresas.A, ct);
         valores[coincide].Should().BeFalse();
         valores[noCoincide].Should().BeTrue();
-        valores[noHomologable].Should().BeNull("SP-3: un tipo fuera de la tabla no da true");
+        valores[noHomologable].Should().BeTrue("HU #14872 H-19: sin coincidencia homologable el resultado es true");
         valores[sinPersonas].Should().BeNull();
         valores[sinDeclarado].Should().BeNull();
         (await ValoresAsync(empresas.B, ct))[deB].Should().BeNull("el backfill corre en la compañía fijada");
         logs.Mensajes.Should().NotContain(m => m.Contains(Declarado, StringComparison.Ordinal) || m.Contains(Otro, StringComparison.Ordinal));
     }
 
-    // H-A3 — idempotente: la segunda corrida solo vuelve a mirar lo que quedó null y no cambia lo ya fijado.
+    // H-A3 — idempotente: la segunda corrida solo vuelve a mirar lo que quedó null (nada, desde HU #14872 H-19) y no cambia lo ya fijado.
     [Fact]
     public async Task Segunda_corrida_no_cambia_lo_fijado()
     {
@@ -88,7 +88,7 @@ public sealed class BackfillCambioPropietarioTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
         var protector = api.App.Services.GetRequiredService<IProtectorDocumentoPersona>();
-        var (coincide, noCoincide, _, _, _) = await SembrarAsync(empresa, protector, ct);
+        var (coincide, noCoincide, _, _, noHomologable) = await SembrarAsync(empresa, protector, ct);
         var log = api.App.Services.GetRequiredService<ILogger<BackfillCambioPropietario>>();
 
         await using (var db = empresa.Db())
@@ -97,11 +97,12 @@ public sealed class BackfillCambioPropietarioTests
         await using (var db = empresa.Db())
             segunda = await new BackfillCambioPropietario(db, protector, log).EjecutarAsync(100, ct);
 
-        segunda.Revisados.Should().Be(1, "solo la no homologable sigue en null");
+        segunda.Revisados.Should().Be(0, "ninguna candidata quedó en null");
         segunda.Fijados.Should().Be(0);
         var valores = await ValoresAsync(empresa, ct);
         valores[coincide].Should().BeFalse();
         valores[noCoincide].Should().BeTrue();
+        valores[noHomologable].Should().BeTrue();
     }
 
     // Lanzamiento por ambiente — el comando lee las compañías y el lote; sin compañía o con un lote inválido falla con
@@ -144,7 +145,7 @@ public sealed class BackfillCambioPropietarioTests
     }
 
     // CR-3 del review de be1-b — el lote que fija cambio_propietario sube version_tablero de la cabecera (como el cierre de una
-    // celda) y deja esa versión en las filas fijadas, para que el delta ?desde= las traiga; la fila que sigue en null no cambia.
+    // celda) y deja esa versión en las filas fijadas, para que el delta ?desde= las traiga; la no candidata (sin propietarios) no cambia.
     [Fact]
     public async Task Backfill_sube_la_version_del_tablero_de_las_filas_fijadas()
     {
@@ -153,7 +154,7 @@ public sealed class BackfillCambioPropietarioTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
         var protector = api.App.Services.GetRequiredService<IProtectorDocumentoPersona>();
-        var (coincide, noCoincide, _, _, noHomologable) = await SembrarAsync(empresa, protector, ct);
+        var (coincide, noCoincide, sinPersonas, _, noHomologable) = await SembrarAsync(empresa, protector, ct);
         var (cabeceraAntes, filasAntes) = await VersionesAsync(empresa, ct);
 
         await using (var db = empresa.Db())
@@ -163,7 +164,8 @@ public sealed class BackfillCambioPropietarioTests
         cabeceraDespues.Should().BeGreaterThan(cabeceraAntes, "el lote fijó valores: sube la versión del tablero");
         filasDespues[coincide].Should().Be(cabeceraDespues);
         filasDespues[noCoincide].Should().Be(cabeceraDespues);
-        filasDespues[noHomologable].Should().Be(filasAntes[noHomologable], "sigue en null: no se marca");
+        filasDespues[noHomologable].Should().Be(cabeceraDespues, "HU #14872 H-19: también se fija (true)");
+        filasDespues[sinPersonas].Should().Be(filasAntes[sinPersonas], "no es candidata: no se marca");
     }
 
     // CR-4 del review de be1-b — un argumento inválido del subcomando no deja traza: mensaje de uso por stderr, código 2, y el host
@@ -191,7 +193,7 @@ public sealed class BackfillCambioPropietarioTests
 
     // CR-4 (§1.4) y CR-2 del review de be1-b — un propietario del RUNT con un tipo fuera de la tabla suma 1 a tipos_no_homologados
     // con una sola etiqueta, «origen» (cierre / reutilizacion / backfill): sin id de vehículo (cardinalidad acotada), ni tipo ni
-    // número. La regla pura no cambia (sigue null).
+    // número. Desde HU #14872 H-19 la regla da true (sin coincidencia homologable), pero el contador se sigue sumando.
     [Fact]
     public void Tipo_del_runt_no_homologado_suma_al_contador_sin_valores()
     {
@@ -224,7 +226,7 @@ public sealed class BackfillCambioPropietarioTests
 
         DocumentosVehiculo.FijarCambioPropietario(vehiculo, [("XX", Otro), ("CC", "55555555")], protector, MetricasDiagnostico.OrigenBackfill);
 
-        vehiculo.CambioPropietario.Should().BeNull("SP-3: con un propietario no homologable y sin coincidencia el resultado es null");
+        vehiculo.CambioPropietario.Should().BeTrue("HU #14872 H-19: sin coincidencia homologable el resultado es true aunque haya un tipo no homologable");
         var medicion = mediciones.Should().ContainSingle().Subject;
         medicion.Valor.Should().Be(1);
         medicion.Etiquetas.Select(e => e.Key).Should().Equal([MetricasDiagnostico.EtiquetaOrigen], "CR-2: sin vehiculo_id ni otra etiqueta");

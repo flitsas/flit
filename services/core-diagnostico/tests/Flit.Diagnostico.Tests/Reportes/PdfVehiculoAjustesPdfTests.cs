@@ -268,7 +268,8 @@ public sealed class PdfVehiculoAjustesPdfTests
         var paginas = PdfTextExtractor.ExtractPages(PdfVehiculo.Generar(Contenido(), GeneradoEn)).Select(PdfTextExtractor.Flatten).ToList();
 
         var avaluo = paginas.Single(p => p.Contains(PdfDePrueba.Plano("AVALÚO COMERCIAL"), StringComparison.Ordinal));
-        avaluo.Should().Contain(PdfDePrueba.Plano("Valor sugerido")).And.Contain(PdfDePrueba.Plano("Fuente Estado Valor Muestras Fecha"));
+        // HU #14872: la grilla del avalúo ya no lleva la columna «Fuente».
+        avaluo.Should().Contain(PdfDePrueba.Plano("Valor sugerido")).And.Contain(PdfDePrueba.Plano("Estado Valor Muestras Fecha"));
         var propietario = paginas.Single(p => p.Contains(PdfDePrueba.Plano("Propietario 1"), StringComparison.Ordinal));
         propietario.Should().Contain(PdfDePrueba.Plano("PROPIETARIOS")).And.Contain(PdfDePrueba.Plano("Inscrito en el RUNT"))
             .And.Contain(PdfDePrueba.Plano("Número Categoría Estado Vencimiento"));
