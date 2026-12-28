@@ -106,7 +106,7 @@ public static class ExternalSyncEndpoints
         context.Features.Get<ExternalAccessDetails>()?.SetPage(
             page.Select(e => e.Item.SyncVersion).ToList(),
             page.Select(e => e.Item.CompaniaGestora.TenantId),
-            conPii && page.Any(e => e.Item.Compradores.Count > 0));
+            conPii && page.Any(e => e.Item.Compradores.Count > 0 || e.Item.Prenda is not null));
 
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(new ExternalSyncPage(
