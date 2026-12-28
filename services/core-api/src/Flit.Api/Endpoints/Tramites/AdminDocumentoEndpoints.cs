@@ -84,6 +84,8 @@ internal static class AdminDocumentoEndpoints
                 "not_found" => Problem(404, "Not Found", error, "No se encontró el trámite."),
                 ExternalAttachmentRules.BlockedCode => Problem(409, "Conflict", error,
                     "Este documento ya fue cargado y no se puede reemplazar."),
+                AdminCargarDocumentoHandler.CambioSimultaneo => Problem(409, "Conflict", error,
+                    "El documento cambió mientras se guardaba. Actualice la página e intente de nuevo."),
                 _ => Problem(409, "Conflict", error, "No se pudo cargar el documento."),
             };
         })

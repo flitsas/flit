@@ -772,6 +772,19 @@ public interface IProcedureInstanceRepository
     void RemoveAttachment(ProcedureInstanceAttachment attachment);
 
     /// <summary>
+    /// HU #15249 — adjuntos del trámite que una solicitud de revocatoria referencia como soporte o decisión (FK
+    /// <c>ON DELETE RESTRICT</c>, DDL 115): no pueden salir de la tabla de adjuntos.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListAttachmentIdsReferencedByRevocationAsync(
+        Guid instanceId, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #15249 — <c>true</c> si el guardado falló porque otro cambió lo mismo a la vez (concurrencia optimista, PK o FK):
+    /// la transacción se revirtió completa.
+    /// </summary>
+    bool IsConcurrentWriteConflict(Exception ex);
+
+    /// <summary>
     /// HU #12776 — MARCA para borrar UNA llave de <c>field_values</c> escrita por el OCR (origen
     /// <c>ocr</c>); el borrado se confirma con el <c>SaveChangesAsync</c> del caso de uso, en la misma
     /// transacción que el resto de sus cambios. Existe para que la fecha de expedición del certificado

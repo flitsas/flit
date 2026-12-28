@@ -14075,8 +14075,10 @@ paths:
         Bug #14604. Acción administrativa con permiso propio `AdminTramiteCargarDocumento` (SuperAdmin bypassa), válida en
         TODOS los estados (aprobado, anulado y revocado incluidos). El gate de estado del gestor no cambia. Solo tipos
         habilitados para el tipo de trámite (ver `/documentos/tipos`) y observación obligatoria. Si había un adjunto
-        vigente del mismo tipo (tipos que reemplazan al subir), NO se borra: queda con `isHistorico=true`, visible y
-        descargable como versión anterior; en los tipos «bolsa» (`otro`, `anexos_generales`) se añade sin retirar nada.
+        vigente del mismo tipo (también en los tipos «bolsa»: `otro`, `anexos_generales`), pasa al registro reservado de
+        versiones con motivo, autor, fecha y hash (HU #15249): deja de aparecer en el detalle, el listado y la descarga de
+        adjuntos; el binario se conserva. Excepción: el que referencia una solicitud de revocatoria se queda en el trámite
+        con `isHistorico=true`.
         «Gana quien carga primero»: si FLITO ya cargó ese tipo, responde 409 `adjunto_bloqueado_flito`. El consolidado se
         regenera solo (las marcas de vigencia bajan al guardar). La bitácora registra el evento `documento_cargado_admin`
         con `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario.
@@ -14104,7 +14106,7 @@ paths:
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteCargarDocumento (o escritura sobre un trámite de la red)." }
         "404": { description: "Trámite no encontrado." }
-        "409": { description: "Un adjunto del tipo cargado por FLITO está vigente (`adjunto_bloqueado_flito`)." }
+        "409": { description: "Un adjunto del tipo cargado por FLITO está vigente (`adjunto_bloqueado_flito`), o el documento cambió mientras se guardaba (`documento_modificado_simultaneamente`); en ambos casos no se aplica nada." }
         "422": { description: "`tipo_no_habilitado`: el tipo no está habilitado para el tipo de este trámite." }
 
   # ── Admin · Trámites · Cambiar estado sin restricción de flujo (Feature #12155, HU #12159) ─────
@@ -22034,8 +22036,8 @@ components:
         isHistorico:
           type: boolean
           description: >
-            Bug #14604. true = versión anterior que dejó una carga administrativa (o la revocatoria): se muestra y se
-            descarga, pero ya no es el documento vigente del tipo.
+            true = adjunto que ya no es el vigente del tipo pero se muestra y se descarga (revocatoria). Desde la HU
+            #15249 las versiones que reemplaza la carga administrativa no aparecen en los adjuntos.
         ocrStatus:
           type: string
           nullable: true
@@ -22061,7 +22063,7 @@ components:
         filename: { type: string }
         previousAttachmentIds:
           type: array
-          description: Adjuntos que quedaron como versión anterior (isHistorico=true); vacío si no había o el tipo no reemplaza.
+          description: Ids de los adjuntos reemplazados (pasan al registro reservado, o quedan isHistorico=true si los referencia una revocatoria); vacío si no había.
           items: { type: string, format: uuid }
     PresignAttachmentRequest:
       type: object

@@ -18,7 +18,7 @@ public sealed record AdminCargarDocumentoInput(
     long SizeBytes,
     Stream Content);
 
-/// <summary>Resultado de la carga: el adjunto nuevo y los que quedaron como versión anterior (históricos).</summary>
+/// <summary>Resultado de la carga: el adjunto nuevo y los que quedaron como versión anterior.</summary>
 public sealed record AdminCargarDocumentoResult(
     Guid AttachmentId,
     string Tipo,
@@ -61,11 +61,14 @@ public sealed class AdminDocumentoTiposHandler(GetChecklistHandler checklist)
 /// <para>Reglas:
 /// (1) solo tipos habilitados para el tipo de trámite (<see cref="AdminDocumentoTiposHandler"/>);
 /// (2) observación obligatoria;
-/// (3) el adjunto vigente anterior del mismo tipo NO se borra: queda <see cref="ProcedureInstanceAttachment.IsHistorico"/>
-/// y sigue visible y descargable como «versión anterior». A diferencia de la subida del gestor, aquí aplica a TODOS los
+/// (3) el adjunto vigente anterior del mismo tipo NO se pierde: pasa al almacén reservado
+/// (<see cref="ProcedureInstanceAttachmentVersion"/>, HU #15249) con motivo, autor, fecha y hash, y sale de la tabla de
+/// adjuntos en el mismo guardado; el binario no se borra. Excepción: el que una solicitud de revocatoria referencia se
+/// queda en el trámite como <see cref="ProcedureInstanceAttachment.IsHistorico"/>.
+/// A diferencia de la subida del gestor, aquí aplica a TODOS los
 /// tipos, incluidos los «bolsa» (<see cref="AttachmentRules.TiposMultiples"/>, p. ej. «Otros documentos»): la acción se
 /// llama «Actualizar documento» y el modal le promete al admin «El documento actual quedará como versión anterior» sin
-/// distinguir tipo (Bug #14604, novedad QA 2026-11-19). El histórico queda fuera del consolidado (<c>Efectivos()</c>);
+/// distinguir tipo (Bug #14604, novedad QA 2026-11-19). La versión anterior queda fuera del consolidado;
 /// no choca con el Bug #14570 («Otro» bolsa visible), que solo gobierna la subida del gestor (añade sin retirar nada).
 /// Lo que generó el sistema o personalizó la compañía no se retira;
 /// (4) «gana quien carga primero» (HU #13265): si FLITO ya cargó ese tipo, se responde 409 igual que al gestor;
@@ -79,7 +82,8 @@ public sealed class AdminCargarDocumentoHandler(
     IProcedureInstanceRepository repo,
     IAttachmentStorage storage,
     AdminDocumentoTiposHandler tiposHabilitados,
-    AttachmentValidator? validator = null)
+    AttachmentValidator? validator = null,
+    IVehicleSignatureImprintRepository? imprintAudit = null)
 {
     /// <summary>Tipo del evento PROPIO de bitácora.</summary>
     public const string EventoTipo = "documento_cargado_admin";
@@ -87,6 +91,8 @@ public sealed class AdminCargarDocumentoHandler(
     public const string ObservacionRequerida = "observacion_requerida";
     public const string ObservacionDemasiadoLarga = "observacion_demasiado_larga";
     public const string TipoNoHabilitado = "tipo_no_habilitado";
+    /// <summary>HU #15249 — otro cambió el documento mientras se guardaba: no se aplicó nada.</summary>
+    public const string CambioSimultaneo = "documento_modificado_simultaneamente";
 
     /// <summary>Máximo de la observación (caracteres, ya recortada).</summary>
     public const int MaxObservacion = 1000;
@@ -130,7 +136,7 @@ public sealed class AdminCargarDocumentoHandler(
         if (AttachmentRules.BloqueadoPorFlito(instance.Attachments, tipo))
             return (null, ExternalAttachmentRules.BlockedCode);
 
-        // Los vigentes del mismo tipo pasan a histórico (no se borran). A diferencia de la subida del gestor, aquí
+        // Los vigentes del mismo tipo se reemplazan. A diferencia de la subida del gestor, aquí
         // aplica también a los tipos «bolsa» (Bug #14604, novedad QA): «Actualizar documento» siempre reemplaza. Lo
         // generado por el sistema o personalizado por la compañía tiene su propio ciclo de vida y no se toca.
         var previos = instance.Attachments
@@ -151,9 +157,6 @@ public sealed class AdminCargarDocumentoHandler(
         var stored = await storage.SaveAsync(id, tipo, filename, input.Content, ct).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
-        foreach (var prev in previos)
-            prev.IsHistorico = true;
-
         var attachment = new ProcedureInstanceAttachment
         {
             Id = Guid.NewGuid(),
@@ -174,6 +177,28 @@ public sealed class AdminCargarDocumentoHandler(
         repo.Add(attachment);
 
         ChecklistEstadoJson.AutoMark(instance, tipo);
+
+        // HU #15249 — copiar al almacén reservado y retirar del trámite: entra en el mismo SaveChanges que el adjunto
+        // nuevo y el evento. El binario NO se borra: la versión apunta a la misma ruta.
+        if (previos.Count > 0)
+        {
+            var deRevocatoria = await repo
+                .ListAttachmentIdsReferencedByRevocationAsync(id, tenantId, ct)
+                .ConfigureAwait(false);
+            var movidos = previos.Where(p => !deRevocatoria.Contains(p.Id)).ToList();
+            foreach (var soporte in previos.Except(movidos))
+                soporte.IsHistorico = true;
+
+            // La impronta firmada del que sale no puede quedar activa sin adjunto: mismo soft-delete que la subida del
+            // gestor (el snapshot firmado se conserva; aquí no se borra ningún binario).
+            UploadAttachmentHandler.SoftDeleteImprintAudits(movidos, imprintAudit);
+            foreach (var prev in movidos)
+            {
+                repo.Add(ProcedureInstanceAttachmentVersion.From(prev, attachment.Id, observacion, now, userId));
+                instance.Attachments.Remove(prev);
+                repo.RemoveAttachment(prev);
+            }
+        }
 
         var previousIds = previos.Select(p => p.Id).ToList();
         await repo.AddEventAsync(new ProcedureInstanceEvent
@@ -198,11 +223,19 @@ public sealed class AdminCargarDocumentoHandler(
             CreatedBy = userId,
         }, ct).ConfigureAwait(false);
 
-        if (!await UploadAttachmentHandler.SaveGanaElPrimeroAsync(repo, ct).ConfigureAwait(false))
+        try
         {
-            // FLITO cargó ese tipo entre la lectura y el guardado: el binario recién subido no lo referencia nadie.
+            if (!await UploadAttachmentHandler.SaveGanaElPrimeroAsync(repo, ct).ConfigureAwait(false))
+            {
+                // FLITO cargó ese tipo entre la lectura y el guardado: el binario recién subido no lo referencia nadie.
+                storage.Delete(stored.StoragePath);
+                return (null, ExternalAttachmentRules.BlockedCode);
+            }
+        }
+        catch (Exception ex) when (repo.IsConcurrentWriteConflict(ex))
+        {
             storage.Delete(stored.StoragePath);
-            return (null, ExternalAttachmentRules.BlockedCode);
+            return (null, CambioSimultaneo);
         }
 
         return (new AdminCargarDocumentoResult(attachment.Id, tipo, filename, previousIds), null);
