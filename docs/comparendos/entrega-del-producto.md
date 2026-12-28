@@ -309,7 +309,7 @@ Una rama `-qa` creada desde `origin/staging` con el cherry-pick del merge, y un 
 | Marca propia de cada empresa (logo y colores) en los avisos FLIT. Hoy salen con el logo de FLIT. | Samuel lo define al volver | [después] |
 | Confirmar con Renting el remitente de su API de correo (hoy usa el del ambiente, el mismo de Trámites). | Samuel / PO | [media] |
 | Textos finales de los avisos FLIT (hoy los redactamos nosotros; el PO da la versión final). | PO (Andrés) | [media] |
-| Organismos que faltan en el catálogo (Obando, Yalí, Santa Catalina): unos 560 comparendos quedan sin organismo hasta que la plataforma los tenga. | Catálogo de la plataforma | [media] |
+| Organismos que faltan en el catálogo de la plataforma (Montenegro, Restrepo en Valle, Yalí, entre otros): sus comparendos quedan sin organismo hasta que la plataforma los tenga o el SuperAdmin asocie su texto a uno que ya exista. Obando ya está, solo en Comparendos. | Catálogo de la plataforma | [media] |
 | Cali en la fuente municipal falla por el certificado del servidor de V1. | Dueño de la máquina de V1 | [media] |
 | Borrar la tabla `comparendos.exportacion`, que quedó sin uso. | Limpieza aparte | [baja] |
 
