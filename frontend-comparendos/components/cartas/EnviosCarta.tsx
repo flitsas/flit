@@ -8,6 +8,7 @@ import { Estado } from "@/components/detalle/EstadoTexto";
 import { controlCls } from "@/components/ui/estilos";
 import { textoComparendos } from "@/lib/armarCarta";
 import { cartasDp, type CorreoEnviado, type Insistencia } from "@/lib/cartasDp";
+import { comoFrase } from "@/lib/cartasVista";
 import { ESTADO_CARTA, estadoComunicacion, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoFechaHora } from "@/lib/format/date";
 import { P } from "@/lib/nav";
@@ -64,7 +65,7 @@ export function InsistenciasCarta({ cartaId, insistencias, onAnularRadicacion }:
             ]}
             // Al descartarla, la API guarda ahí el motivo que escribió la persona: ya no es un fallo por atender.
             nota={i.estado === "Descartada" && i.motivoFallo ? `Motivo: ${i.motivoFallo}` : null}
-            error={i.estado === "Descartada" ? null : i.motivoFallo}
+            error={i.estado !== "Descartada" && i.motivoFallo ? comoFrase(i.motivoFallo) : null}
             accion={
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 {i.puedeAnularRadicacion && onAnularRadicacion && (
