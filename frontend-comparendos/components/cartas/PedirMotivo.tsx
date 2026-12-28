@@ -82,9 +82,11 @@ function PedirMotivo({ titulo, accion, haciendo, hecho, ejemplo, que, pedir, onH
 }
 
 /** La salida de lo que nunca llegó al organismo: la carta suelta sus comparendos y la insistencia deja armar otra. No se deshace. */
-export function DescartarEnvio({ que, envio, descartar, onHecho, onCerrar }: {
+export function DescartarEnvio({ que, envio, quedaPorQuien = true, descartar, onHecho, onCerrar }: {
   que: "carta" | "insistencia";
   envio: { radicado: string; estado: string; total: number };
+  /** Falso = ningún comparendo de la carta espera respuesta: no se promete otra insistencia. */
+  quedaPorQuien?: boolean;
   descartar: (motivo: string) => Promise<unknown>;
   onHecho: (descartada: boolean) => void;
   onCerrar: () => void;
@@ -102,7 +104,7 @@ export function DescartarEnvio({ que, envio, descartar, onHecho, onCerrar }: {
       onCerrar={onCerrar}
     >
       <p>
-        {que === "carta" ? `${textoQuedanLibres(envio.total)} para otra carta` : "Podrás armar otra insistencia"} y <span className={RADICADO_CLS}>{envio.radicado}</span> no se vuelve a usar. No se puede deshacer.
+        {que === "carta" ? `${textoQuedanLibres(envio.total)} para otra carta y` : quedaPorQuien ? "Podrás armar otra insistencia y" : "La insistencia"} <span className={RADICADO_CLS}>{envio.radicado}</span> no se vuelve a usar. No se puede deshacer.
       </p>
       {envio.estado === "PorRadicar" && <p>Si ya la radicaste en el organismo, no la descartes: registra la radicación.</p>}
     </PedirMotivo>

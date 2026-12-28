@@ -138,11 +138,18 @@ describe("qué decir de cada carta", () => {
     expect(con("EnvioFallido", ["c1", "c2"], [1])).toMatchObject({ id: "insistenciaFallida" });
   });
 
+  it("el motivo de un rebote empieza con mayúscula: la API lo manda como mitad de una frase", () => {
+    const motivoFallo = "el correo no le llegó al organismo (pqrs@ejemplo.test): el buzón está lleno. Revisa su correo de radicación";
+    const texto = `E${motivoFallo.slice(1)}.`;
+    expect(avisosDeCarta(detalle({ estado: "EnvioFallido" }, { motivoFallo }))[0].texto).toBe(texto);
+    expect(avisosDeCarta(detalle({}, { insistencias: [insistencia(1, { estado: "EnvioFallido", motivoFallo })] }))[0].texto).toBe(texto);
+  });
+
   it("una insistencia que falló y ya no tiene por quién insistir dice que solo falta descartarla", () => {
     const con = (comparendoIds: string[], renglones: Partial<RenglonCarta>[], extra: Partial<Insistencia> = {}, carta: Partial<CartaFila> = {}) =>
       avisosDeCarta(detalle({ plazoVencido: true, ...carta }, { comparendos: renglones.map((r, n) => renglonCarta(n + 1, r)), insistencias: [insistencia(1, { estado: "EnvioFallido", motivoFallo: "El correo rebotó", reintentable: false, comparendoIds, ...extra })] }))[0];
     const [si, sinFondo] = [{ estado: "Respondido", sentido: "Favorable" }, { sentido: "SinFondo" }];
-    const yaNo = { id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "No queda ningún comparendo por el que insistir. Solo falta descartarla." };
+    const yaNo = { id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. Solo falta descartarla." };
     const noSalio = { id: "insistenciaFallida", tono: "error", titulo: "La insistencia no salió", texto: "El correo rebotó." };
     expect(con(["c1", "c2"], [si, si])).toEqual(yaNo);
     // El que espera no iba en la insistencia.

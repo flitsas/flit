@@ -248,9 +248,9 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   if (enCurso(i.estado))
     return [{ id: "insistenciaEnCurso", tono: "info", titulo: porCorreo ? "La insistencia va en camino" : "Estamos armando el PDF de la insistencia", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
   if (i.estado === "EnvioFallido" && yaNoHaceFalta(d, i))
-    return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "No queda ningún comparendo por el que insistir. Solo falta descartarla." }];
+    return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. Solo falta descartarla." }];
   if (i.estado === "EnvioFallido")
-    return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: conPunto(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+    return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: comoFrase(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
   if (!i.sigueCierta) return [{ id: "insistenciaContestada", tono: "warning", ...loQueCambio(d, i) }];
   return [{ id: "insistenciaPorRadicar", tono: "warning", titulo: "Falta radicar la insistencia en el organismo", texto: d.instrucciones ?? "Este organismo no recibe derechos de petición por correo: descarga el PDF y radícalo." }];
 }
@@ -261,7 +261,8 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
  */
 export const seInsiste = (c: Pick<CartaFila, "estado" | "puedeInsistir" | "porConfirmar">): boolean => c.estado === "Enviada" && c.puedeInsistir && !c.porConfirmar;
 
-const conPunto = (texto: string) => (/[.!?…]$/.test(texto) ? texto : `${texto}.`);
+/** El motivo de un fallo como frase entera: la API lo escribe para ir también a mitad de otra. */
+export const comoFrase = (texto: string) => `${texto.charAt(0).toUpperCase()}${texto.slice(1)}${/[.!?…]$/.test(texto) ? "" : "."}`;
 
 /** Qué pasa con la carta y qué sigue, de lo más urgente a lo menos. Vacío = solo queda esperar. */
 export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
@@ -270,7 +271,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   if (enCurso(carta.estado))
     return [{ id: "preparando", tono: "info", titulo: porCorreo ? "La carta va en camino" : "Estamos armando el PDF", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
   if (carta.estado === "EnvioFallido")
-    return [{ id: "fallida", tono: "error", titulo: porCorreo ? "La carta no salió" : "No se pudo armar el PDF", texto: conPunto(d.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+    return [{ id: "fallida", tono: "error", titulo: porCorreo ? "La carta no salió" : "No se pudo armar el PDF", texto: comoFrase(d.motivoFallo?.trim() || "No quedó registrado el motivo") }];
   if (carta.estado === "Descartada")
     return [{ id: "descartada", tono: "info", titulo: "Esta carta se descartó", texto: "Nunca llegó al organismo. Sus comparendos quedaron libres para otra carta." }];
   if (carta.estado === "PorRadicar")

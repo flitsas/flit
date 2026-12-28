@@ -281,6 +281,14 @@ describe("una insistencia que todavía no llega", () => {
     expect(screen.getByText("Insistencia descartada.")).toBeInTheDocument();
   });
 
+  it("si no queda por quién insistir, al descartarla no promete otra", async () => {
+    const d = con({ estado: "EnvioFallido", reintentable: false });
+    await abrir({ ...d, carta: { ...d.carta, limiteVigente: null } });
+    await tocar("Descartar");
+    expect(screen.getByRole("dialog")).toHaveTextContent("La insistencia IDP-20261211-0001 no se vuelve a usar. No se puede deshacer.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("otra insistencia");
+  });
+
   it("mientras sale lo dice y no pide nada", async () => {
     await abrir(con({ estado: "Enviando" }));
     expect(screen.getByText("La insistencia va en camino")).toBeInTheDocument();

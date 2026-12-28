@@ -392,6 +392,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         <DescartarEnvio
           que="insistencia"
           envio={deInsistencia.i}
+          quedaPorQuien={carta.limiteVigente !== null}
           descartar={(motivo) => cartasDp.descartarInsistencia(id, deInsistencia.i.id, motivo)}
           onHecho={recargar}
           onCerrar={() => setDeInsistencia(null)}
