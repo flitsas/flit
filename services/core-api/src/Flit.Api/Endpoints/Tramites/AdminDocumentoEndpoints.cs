@@ -1,6 +1,5 @@
 using Flit.Api.Authorization;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
-using Flit.Tramites.Domain.ExternalSync;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,9 +8,9 @@ using Microsoft.AspNetCore.Routing;
 namespace Flit.Api.Endpoints.Tramites;
 
 /// <summary>
-/// Bug #14604 — carga administrativa de documentos a un trámite en CUALQUIER estado (aprobado, anulado y revocado
-/// incluidos). Permiso propio <see cref="AdminTramiteAuthorization.CargarDocumentoSlug"/>; el gate de estado del gestor
-/// (<c>AttachmentRules.AllowsUploadInState</c>) no se toca.
+/// Bug #14604 / HU #15250 — cambio de documentos de un trámite en CUALQUIER estado (aprobado, anulado y revocado
+/// incluidos). Solo el rol Super Admin (el permiso <c>AdminTramiteCargarDocumento</c> ya no basta); el gate de estado del
+/// gestor (<c>AttachmentRules.AllowsUploadInState</c>) no se toca.
 /// </summary>
 internal static class AdminDocumentoEndpoints
 {
@@ -38,9 +37,9 @@ internal static class AdminDocumentoEndpoints
                 _ => Problem(409, "Conflict", error, "No se pudieron consultar los tipos de documento del trámite."),
             };
         })
-        .RequirePermission(AdminTramiteAuthorization.CargarDocumentoSlug)
+        .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
         .WithName("AdminTramiteDocumentoTipos")
-        .WithSummary("Tipos de documento que el admin puede cargar al trámite (matriz documental del tipo de trámite)")
+        .WithSummary("Tipos de documento que el Super Admin puede cargar: matriz del tipo de trámite y adjuntos que ya tiene, sin consolidados")
         .Produces<IReadOnlyList<AdminDocumentoTipoDto>>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status401Unauthorized)
@@ -48,12 +47,13 @@ internal static class AdminDocumentoEndpoints
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status409Conflict);
 
-        // POST /api/v1/admin/tramites/{id}/documentos — multipart: file + tipo + observacion → 201.
+        // POST /api/v1/admin/tramites/{id}/documentos — multipart: file + tipo + observacion (+ attachmentId) → 201.
         group.MapPost("/{id:guid}/documentos", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             [FromForm] string? tipo,
             [FromForm] string? observacion,
+            [FromForm] Guid? attachmentId,
             IFormFile? file,
             HttpContext http,
             AdminCargarDocumentoHandler handler,
@@ -66,7 +66,7 @@ internal static class AdminDocumentoEndpoints
 
             await using var stream = file.OpenReadStream();
             var input = new AdminCargarDocumentoInput(
-                tipo ?? string.Empty, observacion, file.FileName, file.ContentType, file.Length, stream);
+                tipo ?? string.Empty, observacion, file.FileName, file.ContentType, file.Length, stream, attachmentId);
 
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, input, ResolveUserId(http.User), ct);
             return error switch
@@ -81,17 +81,19 @@ internal static class AdminDocumentoEndpoints
                     $"La observación no puede superar {AdminCargarDocumentoHandler.MaxObservacion} caracteres."),
                 AdminCargarDocumentoHandler.TipoNoHabilitado => Problem(422, "Unprocessable Entity", error,
                     "Ese tipo de documento no está habilitado para el tipo de este trámite."),
+                AdminCargarDocumentoHandler.ContenidoInvalido => Problem(400, "Bad Request", error,
+                    "El contenido del archivo no corresponde a un PDF o una imagen válidos."),
                 "not_found" => Problem(404, "Not Found", error, "No se encontró el trámite."),
-                ExternalAttachmentRules.BlockedCode => Problem(409, "Conflict", error,
-                    "Este documento ya fue cargado y no se puede reemplazar."),
+                AdminCargarDocumentoHandler.AdjuntoNoEncontrado => Problem(404, "Not Found", error,
+                    "El documento que quieres reemplazar ya no está vigente en este trámite."),
                 AdminCargarDocumentoHandler.CambioSimultaneo => Problem(409, "Conflict", error,
                     "El documento cambió mientras se guardaba. Actualice la página e intente de nuevo."),
                 _ => Problem(409, "Conflict", error, "No se pudo cargar el documento."),
             };
         })
-        .RequirePermission(AdminTramiteAuthorization.CargarDocumentoSlug)
+        .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
         .WithName("AdminTramiteCargarDocumento")
-        .WithSummary("Carga un documento a un trámite en cualquier estado (admin FLIT, con observación obligatoria)")
+        .WithSummary("Carga o reemplaza cualquier documento de un trámite en cualquier estado (Super Admin, motivo obligatorio)")
         .DisableAntiforgery()
         .Produces<AdminCargarDocumentoResult>(StatusCodes.Status201Created)
         .Produces(StatusCodes.Status400BadRequest)

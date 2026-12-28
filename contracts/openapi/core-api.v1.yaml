@@ -13339,6 +13339,7 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza antes de guardar el binario.
@@ -13402,6 +13403,7 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza ANTES de emitir la política presigned.
@@ -13437,6 +13439,7 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. El adjunto de FLITO no se retira.
@@ -13662,11 +13665,24 @@ paths:
       operationId: deleteProcedureInstanceAttachment
       security:
         - bearerAuth: []
+      requestBody:
+        required: false
+        description: >
+          HU #15250. Solo para SuperAdmin, que debe enviar el motivo: el adjunto no se elimina, pasa al registro
+          reservado de versiones y el binario se conserva. Los demás roles no envían cuerpo y no cambian.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo: { type: string, maxLength: 1000 }
       responses:
-        "204": { description: "Adjunto borrado." }
+        "204": { description: "Adjunto borrado (SuperAdmin: retirado al registro de versiones)." }
+        "400": { description: "SuperAdmin: el motivo supera 1000 caracteres." }
         "404": { description: "Trámite o adjunto no encontrado." }
         "409":
           description: >
+            SuperAdmin sin motivo (`motivo_requerido`), o el documento cambió mientras se retiraba.
             El trámite no está en borrador ni con subsanación activa (`not_draft`, solo detail), o el
             adjunto es un documento del sistema o lo cargó FLITO (`adjunto_protegido`).
           content:
@@ -13883,15 +13899,15 @@ paths:
         schema: { type: string, format: uuid }
     get:
       tags: [Admin · Trámites · Gestión avanzada]
-      summary: Tipos de documento que el admin puede cargar a un trámite
+      summary: Tipos de documento que el Super Admin puede cargar a un trámite
       operationId: adminTramiteDocumentoTipos
       security:
         - bearerAuth: []
       description: >
-        Bug #14604. Tipos de documento habilitados para el tipo de trámite de la instancia: la misma matriz documental
-        viva que alimenta el checklist del wizard (con reglas condicionales aplicadas y sin los documentos que genera
-        el sistema). No depende del estado del trámite. Requiere el permiso `AdminTramiteCargarDocumento`
-        (SuperAdmin bypassa).
+        Bug #14604 / HU #15250. Los tipos de la matriz documental del tipo de trámite (la que alimenta el checklist del
+        wizard) y, además, los de todo adjunto que el trámite ya tiene: generados por el sistema, personalizados por la
+        compañía, otros adjuntos y los de FLITO. Los consolidados quedan fuera (tienen su propia carga). No depende del
+        estado del trámite. Requiere el rol SuperAdmin; el permiso `AdminTramiteCargarDocumento` ya no basta.
       responses:
         "200":
           description: Lista de tipos habilitados (puede ser vacía).
@@ -13902,7 +13918,7 @@ paths:
                 items: { $ref: "#/components/schemas/AdminDocumentoTipoDto" }
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
-        "403": { description: "Sin el permiso AdminTramiteCargarDocumento." }
+        "403": { description: "El usuario no es SuperAdmin." }
         "404": { description: "Trámite no encontrado." }
 
   /api/v1/admin/tramites/{id}/documentos:
@@ -13914,21 +13930,21 @@ paths:
         schema: { type: string, format: uuid }
     post:
       tags: [Admin · Trámites · Gestión avanzada]
-      summary: Cargar un documento a un trámite en cualquier estado (admin FLIT)
+      summary: Cargar o reemplazar cualquier documento de un trámite en cualquier estado (Super Admin)
       operationId: adminTramiteCargarDocumento
       security:
         - bearerAuth: []
       description: >
-        Bug #14604. Acción administrativa con permiso propio `AdminTramiteCargarDocumento` (SuperAdmin bypassa), válida en
-        TODOS los estados (aprobado, anulado y revocado incluidos). El gate de estado del gestor no cambia. Solo tipos
-        habilitados para el tipo de trámite (ver `/documentos/tipos`) y observación obligatoria. Si había un adjunto
-        vigente del mismo tipo (también en los tipos «bolsa»: `otro`, `anexos_generales`), pasa al registro reservado de
-        versiones con motivo, autor, fecha y hash (HU #15249): deja de aparecer en el detalle, el listado y la descarga de
-        adjuntos; el binario se conserva. Excepción: el que referencia una solicitud de revocatoria se queda en el trámite
-        con `isHistorico=true`.
-        «Gana quien carga primero»: si FLITO ya cargó ese tipo, responde 409 `adjunto_bloqueado_flito`. El consolidado se
-        regenera solo (las marcas de vigencia bajan al guardar). La bitácora registra el evento `documento_cargado_admin`
-        con `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario.
+        Bug #14604 / HU #15250. Requiere el rol SuperAdmin (el permiso `AdminTramiteCargarDocumento` ya no basta), vale
+        en TODOS los estados (aprobado, anulado y revocado incluidos) y no cambia el estado. El gate del gestor no cambia.
+        Admite cualquier documento del trámite (ver `/documentos/tipos`), menos los consolidados, con motivo obligatorio.
+        Queda un solo vigente: todo adjunto vigente del mismo tipo, sea cual sea su origen (usuario, sistema, compañía o
+        FLITO), pasa al registro reservado de versiones con motivo, autor, fecha y hash (HU #15249): deja de aparecer en
+        el detalle, el listado y la descarga de adjuntos; el binario se conserva. Con `attachmentId` sale solo ese
+        adjunto (tipos con varios, p. ej. `otro`). Excepción: el que referencia una solicitud de revocatoria se queda en
+        el trámite con `isHistorico=true`. El contenido debe corresponder al formato declarado y el hash lo calcula el
+        servidor. La bitácora registra el evento `documento_cargado_admin` con
+        `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario.
       requestBody:
         required: true
         content:
@@ -13938,7 +13954,8 @@ paths:
               properties:
                 file: { type: string, format: binary, description: "Archivo (PDF, JPEG, PNG o WebP; máx. 20 MB o el límite del tipo)." }
                 tipo: { type: string, example: soat, description: "Código del tipo de documento." }
-                observacion: { type: string, maxLength: 1000, description: "Obligatoria; se recorta." }
+                observacion: { type: string, maxLength: 1000, description: "Motivo del cambio. Obligatorio; se recorta." }
+                attachmentId: { type: string, format: uuid, description: "Opcional. Adjunto vigente de ese tipo que se reemplaza; sin él salen todos." }
               required: [file, tipo, observacion]
       responses:
         "201":
@@ -13949,11 +13966,11 @@ paths:
         "400":
           description: >
             Falta el header X-Tenant-Id o ProblemDetails con `error` en `missing_file`, `invalid_tipo`, `invalid_mime`,
-            `file_too_large`, `observacion_requerida` u `observacion_demasiado_larga`.
+            `file_too_large`, `contenido_invalido`, `observacion_requerida` u `observacion_demasiado_larga`.
         "401": { description: "No autenticado." }
-        "403": { description: "Sin el permiso AdminTramiteCargarDocumento (o escritura sobre un trámite de la red)." }
-        "404": { description: "Trámite no encontrado." }
-        "409": { description: "Un adjunto del tipo cargado por FLITO está vigente (`adjunto_bloqueado_flito`), o el documento cambió mientras se guardaba (`documento_modificado_simultaneamente`); en ambos casos no se aplica nada." }
+        "403": { description: "El usuario no es SuperAdmin." }
+        "404": { description: "Trámite no encontrado, o `adjunto_no_encontrado`: el `attachmentId` no es un vigente de ese tipo." }
+        "409": { description: "`documento_modificado_simultaneamente`: el documento cambió mientras se guardaba; no se aplica nada." }
         "422": { description: "`tipo_no_habilitado`: el tipo no está habilitado para el tipo de este trámite." }
 
   # ── Admin · Trámites · Cambiar estado sin restricción de flujo (Feature #12155, HU #12159) ─────

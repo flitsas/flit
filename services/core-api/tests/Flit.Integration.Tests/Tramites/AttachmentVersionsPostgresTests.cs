@@ -170,6 +170,48 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
         (await IdsAsync(Versiones)).Should().BeEmpty();
     }
 
+    // HU #15250 — el trigger «gana quien carga primero» (DDL 131) rechaza el alta si el de FLITO sigue vigente: el
+    // reemplazo depende de que el retiro (o el paso a histórico) llegue a la base antes que el INSERT.
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reemplazo_DeUnDocumentoDeFlito_QuedaUnSoloVigente(bool soporteDeRevocatoria)
+    {
+        await SembrarAsync();
+        var deFlito = await AdjuntoAsync("liquidacion_impuesto", historico: false);
+        await EjecutarAsync($"UPDATE {Adjuntos} SET provider = 'flito' WHERE id = '{deFlito}'");
+        if (soporteDeRevocatoria)
+            await RevocatoriaAsync(deFlito);
+
+        var (result, error) = await ReemplazarAsync("liquidacion_impuesto");
+
+        error.Should().BeNull();
+        (await EscalarAsync<Guid>($"SELECT id FROM {Adjuntos} WHERE NOT is_historico")).Should().Be(result!.AttachmentId);
+        (await IdsAsync(Versiones)).Should().Equal(soporteDeRevocatoria ? [] : [deFlito]);
+    }
+
+    [PostgresFact]
+    public async Task Retiro_DelSuperAdmin_EnElAsistente_PasaAlAlmacen_SinReemplazo()
+    {
+        await SembrarAsync();
+        var adjunto = await AdjuntoAsync("soat", historico: false);
+        var storage = Substitute.For<IAttachmentStorage>();
+
+        await using (var ctx = NewContext())
+        {
+            var handler = new DeleteAttachmentHandler(
+                new ProcedureInstanceRepository(ctx), storage, new VehicleSignatureImprintRepository(ctx));
+            (await handler.HandleAsync(
+                Tramite, Compania, adjunto, Admin, new RetiroSuperAdmin("Era de otro vehículo"), Ct)).Should().BeNull();
+        }
+
+        (await IdsAsync(Adjuntos)).Should().BeEmpty();
+        (await EscalarAsync<bool>(
+            $"SELECT id = '{adjunto}' AND replacement_attachment_id IS NULL AND motivo = 'Era de otro vehículo' FROM {Versiones}"))
+            .Should().BeTrue();
+        storage.DidNotReceive().Delete(Arg.Any<string>());
+    }
+
     // ── Soporte ──────────────────────────────────────────────────────────────────────────────────
 
     private async Task<(AdminCargarDocumentoResult? Result, string? Error)> ReemplazarAsync(string tipo, Func<Task>? alSubir = null)
@@ -188,7 +230,7 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
                 return new StoredFile("ruta/nueva", "sha-nuevo", 3);
             });
         var handler = new AdminCargarDocumentoHandler(
-            repo, storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(repo, matriz)),
+            repo, storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(repo, matriz), repo, new DocumentTypeCatalog(ctx)),
             imprintAudit: new VehicleSignatureImprintRepository(ctx));
 
         return await handler.HandleAsync(
@@ -196,7 +238,7 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
             Compania,
             new AdminCargarDocumentoInput(
                 tipo, "Era de otro vehículo", "nuevo.pdf", "application/pdf", 3,
-                new MemoryStream(Encoding.UTF8.GetBytes("pdf"))),
+                new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.7"))),
             Admin,
             Ct);
     }
