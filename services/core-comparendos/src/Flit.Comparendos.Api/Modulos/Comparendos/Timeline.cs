@@ -62,6 +62,14 @@ public sealed class Timeline(ComparendosDb db, Reloj reloj)
         return evento;
     }
 
+    /// <summary>Lo que anotó el último evento de ese tipo de un derecho de petición. Vacío si no hay ninguno o no anotó nada.</summary>
+    internal async Task<T?> UltimosDatosAsync<T>(DerechoPeticion dp, TipoEventoTimeline tipo, CancellationToken ct) where T : class
+    {
+        var datos = await db.Timeline.AsNoTracking().Where(x => x.TenantId == dp.TenantId && x.ComparendoId == dp.ComparendoId && x.RelacionadoId == dp.Id && x.Tipo == tipo)
+            .OrderByDescending(x => x.OcurridoEn).ThenByDescending(x => x.Id).Select(x => x.Datos).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return datos is null ? null : JsonSerializer.Deserialize<T>(datos, Json);
+    }
+
     /// <summary>
     /// Las respuestas del organismo que registró una persona y nadie anuló, de la última a la primera. El derecho de petición solo guarda la
     /// vigente; las que otra reemplazó están aquí. Sin espera asíncrona porque se usa al revertir una automática o anular, que es poco frecuente.

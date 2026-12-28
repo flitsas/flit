@@ -1,9 +1,11 @@
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -12,6 +14,14 @@ internal sealed record RenglonAbierto(DerechoPeticion Dp, Comparendo Comparendo)
 
 /// <summary>Una carta con sus renglones y comparendos, para cambiarlos juntos.</summary>
 internal sealed record CartaAbierta(CartaDp Carta, IReadOnlyList<RenglonAbierto> Renglones);
+
+/// <summary>Lo que se anota cuando una carta o una insistencia falla por sus correos (y no al armarla), por si el rebote no era suyo.</summary>
+/// <param name="Correos">Los de ese intento.</param>
+/// <param name="EnviadaEn">Vacío, como las fechas, si nunca alcanzó a estar «Enviada».</param>
+internal sealed record FalloDeCorreo(IReadOnlyList<Guid>? Correos, DateTimeOffset? EnviadaEn = null, DateOnly? FechaRadicacion = null, DateOnly? FechaLimite = null);
+
+/// <summary>Desde cuándo la tenía el organismo, al volver a como estaba.</summary>
+internal sealed record EnvioAnterior(DateTimeOffset EnviadaEn, DateOnly Fecha, DateOnly? FechaLimite);
 
 /// <summary>
 /// DP 2.0: el único sitio donde una carta cambia de estado. Mueve en el mismo guardado la carta, sus derechos de petición y sus
@@ -30,6 +40,12 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 {
     /// <summary>Días hábiles que tiene el organismo para contestar una carta con argumentos.</summary>
     public const int PlazoHabiles = 15;
+
+    /// <summary>
+    /// Cuánto antes del envío puede venir fechado su propio rebote. El envío se anota cuando el servidor termina de contestar, y el buzón
+    /// fecha sin fracciones de segundo: un rechazo inmediato queda «antes» de lo que rechaza.
+    /// </summary>
+    internal static readonly TimeSpan MargenRebote = TimeSpan.FromMinutes(2);
 
     /// <summary>La carta, bloqueada hasta que termine la transacción de quien llama. Vacío si no es de esa empresa.</summary>
     /// <param name="conSusFilas">También bloquea sus comparendos y derechos de petición: compite con quien confirma o anula respuestas de a una.</param>
@@ -105,10 +121,11 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     }
 
     /// <summary>El organismo la tiene desde <paramref name="fecha"/>.</summary>
-    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct)
+    /// <param name="antes">Solo si ya había estado enviada: conserva su hora y su plazo.</param>
+    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct, EnvioAnterior? antes = null)
     {
-        var limite = await LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
-        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (reloj.Ahora, null);
+        var limite = antes?.FechaLimite ?? await LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
+        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (antes?.EnviadaEn ?? reloj.Ahora, null);
         (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (fecha, limite);
         foreach (var (dp, c) in x.Renglones)
         {
@@ -148,12 +165,13 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartar la carta y armarla de nuevo.</param>
-    internal void EnvioFallido(CartaAbierta x, string motivo, bool reintentable = true)
+    /// <param name="fallo">Solo si falló por sus correos.</param>
+    internal void EnvioFallido(CartaAbierta x, string motivo, bool reintentable = true, FalloDeCorreo? fallo = null)
     {
         motivo = Motivo(motivo, reintentable, "carta");
         x.Carta.MotivoFallo = motivo;
         Mover(x, EstadoCartaDp.EnvioFallido);
-        Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+        Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, fallo);
     }
 
     /// <summary>
@@ -170,15 +188,73 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
             || await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Descartada, ct).ConfigureAwait(false))
             return null;
         // Todos sus comparendos guardan los correos del último intento.
-        var ids = x.Renglones[0].Dp.ComunicacionIds;
-        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
-        if (recibidoEn <= ultimoEnvio)
+        if (await SalioDespuesAsync(tenantId, x.Renglones[0].Dp.ComunicacionIds, x.Carta.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return null;
 
+        var fallo = new FalloDeCorreo(x.Renglones[0].Dp.ComunicacionIds, x.Carta.EnviadaEn, x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt);
         x.Carta.ActualizadoEn = reloj.Ahora;
         SinFechas(x);
-        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
+        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación", fallo: fallo);
         return x;
+    }
+
+    /// <summary>
+    /// El rebote que la hizo fallar no era suyo, y uno de sus correos al organismo vuelve a estar «Enviado»: queda enviada desde el día que
+    /// tenía. Devuelve la carta, o vacío (y no toca nada) si alguien ya la reintentó o la descartó.
+    /// </summary>
+    /// <param name="correos">Los que volvieron a «Enviado».</param>
+    internal async Task<CartaAbierta?> NoRebotoAsync(Guid tenantId, Guid cartaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    {
+        var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
+        if (x is not { Carta.Estado: EstadoCartaDp.EnvioFallido, Renglones: [var primero, ..] }
+            || await AntesDeFallarAsync(primero.Dp, TipoEventoTimeline.DpEnvioFallido, primero.Dp.ComunicacionIds, x.Carta.CorreosDestino, correos, ct).ConfigureAwait(false) is not { } antes)
+            return null;
+        x.Carta.ActualizadoEn = reloj.Ahora;
+        await EnviadaAsync(x, antes.Fecha, TipoEventoTimeline.DpEnviado, $"El rebote no era del derecho de petición {x.Carta.Radicado}: vuelve a estar enviado, desde el {antes.Fecha:yyyy-MM-dd}.",
+            Actor.Sistema, new { x.Carta.Radicado }, ct, antes).ConfigureAwait(false);
+        return x;
+    }
+
+    /// <summary>
+    /// Desde cuándo la tenía el organismo cuando falló. Vacío si falló por otra cosa, si desde entonces hubo otro intento o si ninguno de esos
+    /// correos era para él.
+    /// </summary>
+    /// <param name="fallo">El evento con que se cuenta que falló.</param>
+    /// <param name="ultimoIntento">Los correos con que salió la última vez.</param>
+    internal async Task<EnvioAnterior?> AntesDeFallarAsync(DerechoPeticion dp, TipoEventoTimeline fallo, IReadOnlyCollection<Guid> ultimoIntento, IEnumerable<string> buzones, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    {
+        // Un reintento que falla al armarse deja su propio evento, sin correos.
+        if (await timeline.UltimosDatosAsync<FalloDeCorreo>(dp, fallo, ct).ConfigureAwait(false) is not { Correos: { } suyos } f || !ultimoIntento.ToHashSet().SetEquals(suyos))
+            return null;
+        var devueltos = await db.Comunicaciones.AsNoTracking()
+            .Where(m => m.TenantId == dp.TenantId && ultimoIntento.Contains(m.Id) && correos.Contains(m.Id) && m.Estado == EstadoComunicacion.Enviado)
+            .Select(m => new { m.Destinatarios, Salio = m.EnviadoEn ?? m.CreadoEn }).ToListAsync(ct).ConfigureAwait(false);
+        var alOrganismo = devueltos.Where(m => VaA(m.Destinatarios, buzones)).ToList();
+        if (alOrganismo.Count == 0)
+            return null;
+        var salio = alOrganismo.Min(m => m.Salio);
+        return new EnvioAnterior(f.EnviadaEn ?? salio, f.FechaRadicacion ?? ColombiaTime.DayOf(salio), f.FechaLimite);
+    }
+
+    private static bool VaA(string destinatarios, IEnumerable<string> buzones)
+    {
+        var suyos = buzones.Select(b => b.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ServicioCorreo.Para(destinatarios).Any(b => suyos.Contains(b.Trim()));
+    }
+
+    /// <summary>
+    /// Después de ese rebote salió otro correo para un buzón del organismo, y hasta donde se sabe le llegó: el rebote es de un envío anterior.
+    /// Las copias no cuentan, ni los buzones que tampoco lo recibieron: cada uno sale a su hora, y alguno sale después del rebote de otro.
+    /// </summary>
+    /// <param name="correos">Los del último intento.</param>
+    /// <param name="buzones">Los del organismo.</param>
+    internal async Task<bool> SalioDespuesAsync(Guid tenantId, IReadOnlyCollection<Guid> correos, IEnumerable<string> buzones, DateTimeOffset rebote, CancellationToken ct)
+    {
+        var desde = rebote + MargenRebote;
+        var posteriores = await db.Comunicaciones.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && correos.Contains(m.Id) && m.Estado != EstadoComunicacion.Rebotado && m.Estado != EstadoComunicacion.Fallido && (m.EnviadoEn ?? m.CreadoEn) > desde)
+            .Select(m => m.Destinatarios).ToListAsync(ct).ConfigureAwait(false);
+        return posteriores.Exists(d => VaA(d, buzones));
     }
 
     /// <summary>Lo que registró una persona no era de esta carta: vuelve a estar por radicar, con el mismo documento.</summary>

@@ -85,12 +85,18 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
             return;
 
         var destino = x.Carta.CorreosDestino.Select(c => c.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool DelOrganismo(string destinatarios) => ServicioCorreo.Para(destinatarios).Any(destino.Contains);
+        static bool Recibido(EstadoComunicacion estado) => estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto;
+        // Fallida, solo la rescata un correo al organismo que alguien volvió a enviar: si rebotó, que salga una copia no dice nada.
+        if (x.Carta.Estado == EstadoCartaDp.EnvioFallido && !(DelOrganismo(comunicacion.Destinatarios) && Recibido(comunicacion.Estado)))
+            return;
+
         var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado }).ToListAsync(ct).ConfigureAwait(false))
             .Append(new { comunicacion.Destinatarios, comunicacion.Estado })
-            .Where(m => ServicioCorreo.Para(m.Destinatarios).Any(destino.Contains)).ToList();
+            .Where(m => DelOrganismo(m.Destinatarios)).ToList();
         if (correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
-        var recibidos = correos.Count(m => m.Estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto);
+        var recibidos = correos.Count(m => Recibido(m.Estado));
         if (recibidos > 0)
         {
             var (radicado, destinos) = (x.Carta.Radicado, x.Carta.CorreosDestino);
@@ -99,15 +105,12 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
                 + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty),
                 Actor.Sistema, new { radicado, destinatarios = destinos }, ct).ConfigureAwait(false);
         }
-        else if (x.Carta.Estado == EstadoCartaDp.Enviando)
+        else
         {
             // El detalle técnico de cada correo queda en el Centro de Mensajes.
             estados.EnvioFallido(x, correos.All(m => m.Estado == EstadoComunicacion.Rebotado)
-                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)");
-        }
-        else
-        {
-            return;
+                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)",
+                fallo: new FalloDeCorreo(deEsteIntento));
         }
 
         foreach (var (dp, _) in x.Renglones)

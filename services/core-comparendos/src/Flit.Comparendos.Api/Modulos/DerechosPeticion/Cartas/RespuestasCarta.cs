@@ -78,6 +78,11 @@ internal sealed class RespuestasCarta(ComparendosDb db, EstadosCarta estados, Es
             ? await insistencias.RebotadaAsync(tenantId, cartaId, insistencia, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false)
             : await servicio.MarcarReboteAsync(tenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
 
+    public async Task<bool> QuitarReboteAsync(Guid tenantId, Guid cartaId, Guid? insistenciaId, IReadOnlyCollection<Guid> correos, CancellationToken ct) =>
+        insistenciaId is { } insistencia
+            ? await insistencias.NoRebotoAsync(tenantId, cartaId, insistencia, correos, ct).ConfigureAwait(false)
+            : await servicio.QuitarReboteAsync(tenantId, cartaId, correos, ct).ConfigureAwait(false);
+
     private void Aplicar(CartaAbierta x, RespuestaCarta r, Actor actor)
     {
         foreach (var (renglon, sentido) in Validar(x, r.Fecha, r.RadicadoOt, r.Renglones))
