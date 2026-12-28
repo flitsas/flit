@@ -270,7 +270,7 @@ public sealed partial class AsociadorRespuesta(
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
-        var rebotados = EsRebote(correo) ? AcusesEntrega.DestinatariosFallidos(correo.Cuerpo) : [];
+        var rebotados = EsRebote(correo) ? AcusesEntrega.DestinatariosQueConfirmaAlguien(correo.Cuerpo) : [];
         var destinos = correo.CartaInsistenciaId is { } insistencia
             ? await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == insistencia).Select(i => i.CorreosDestino).SingleAsync(ct).ConfigureAwait(false)
             : dp.CorreosDestino;
@@ -341,6 +341,8 @@ public sealed partial class AsociadorRespuesta(
     public const string MotivoReboteDesconocido = "Rebote de un servidor que no es el nuestro ni el del organismo: lo revisa el superadmin.";
     public const string MotivoReboteSinComprobar = "Rebote que dice venir de nuestro servidor de correo, pero no se pudo comprobar: lo revisa el superadmin.";
     public const string MotivoReboteMuchosRadicados = "Rebote que cita más de 5 radicados: lo revisa el superadmin.";
+    public const string MotivoReboteOtraDireccion = "Rebote que nombra una dirección a la que no se mandó este envío: puede ser de otro correo. Lo revisa el superadmin.";
+    public const string MotivoReboteSinDireccion = "Rebote que no dice a qué buzón no llegó: lo revisa el superadmin.";
 
     /// <summary>
     /// HU #15048: decide qué haría la asociación con el correo SIN escribir nada (ni base ni almacén): solo lee la base, lee
@@ -510,6 +512,11 @@ public sealed partial class AsociadorRespuesta(
         if (servidorNuestro ? !EntroDeAdentro(correo.AutenticacionRemitente, correo.Remitente)
             : ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Pasa || !await RemitenteVerificadoAsync(correo.Remitente, elegido, ct).ConfigureAwait(false))
             return LoRevisaAlguien(!rebote ? "Acuse de un remitente no verificado: lo revisa el superadmin." : servidorNuestro ? MotivoReboteSinComprobar : MotivoReboteDesconocido);
+        // JULES: un rebote verdadero, de un correo ajeno que cita el radicado y el buzón, no puede tumbar la carta.
+        if (rebote && fallidos.Count == 0)
+            return LoRevisaAlguien(MotivoReboteSinDireccion);
+        if (rebote && AcusesEntrega.Ajenas(correo.Cuerpo, await EnviadoAAsync(elegido, deInsistencia, ct).ConfigureAwait(false), opcionesBuzon?.Buzon).Count > 0)
+            return LoRevisaAlguien(MotivoReboteOtraDireccion);
         var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, deInsistencia?.Radicado ?? elegido.Radicado, "texto");
         var rebotados = fallidos.Where(destinosDp.Contains).ToList();
         var esReboteDelDp = rebote && rebotados.Count > 0;
@@ -568,6 +575,24 @@ public sealed partial class AsociadorRespuesta(
         // Todos los comparendos de una carta guardan los correos de su último intento.
         var ids = dp.ComunicacionIds;
         return db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == dp.TenantId && (insistenciaId == null ? ids.Contains(m.Id) : m.CartaInsistenciaId == insistenciaId));
+    }
+
+    /// <summary>Todas las direcciones a las que se mandó la carta (o la insistencia) en cualquier intento, con sus copias.</summary>
+    private async Task<HashSet<string>> EnviadoAAsync(DerechoPeticion dp, CartaDpInsistencia? insistencia, CancellationToken ct)
+    {
+        var (ids, carta, insistenciaId) = (dp.ComunicacionIds, dp.CartaId, insistencia?.Id);
+        var copias = insistencia?.CorreosCopia ?? await db.CartasDp.Where(c => c.Id == carta).Select(c => c.CorreosCopia).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? [];
+        var correos = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == dp.TenantId && (insistenciaId != null ? m.CartaInsistenciaId == insistenciaId
+            : ids.Contains(m.Id) || (carta != null && m.CartaId == carta && m.CartaInsistenciaId == null))).Select(m => m.Destinatarios).ToListAsync(ct).ConfigureAwait(false);
+        return Buzones([.. insistencia?.CorreosDestino ?? dp.CorreosDestino, .. copias, .. correos.SelectMany(Direcciones)]);
+    }
+
+    /// <summary>«Para», «cc» y «bcc» de un correo ya registrado.</summary>
+    private static List<string> Direcciones(string destinatarios)
+    {
+        using var doc = JsonDocument.Parse(destinatarios);
+        return [.. doc.RootElement.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).SelectMany(p => p.Value.EnumerateArray())
+            .Select(x => x.ValueKind == JsonValueKind.Object ? x.GetProperty("email").GetString() : x.GetString()).OfType<string>()];
     }
 
     private static List<string> Para(string destinatarios) => [.. Correo.ServicioCorreo.Para(destinatarios).Select(b => b.Trim().ToLowerInvariant())];

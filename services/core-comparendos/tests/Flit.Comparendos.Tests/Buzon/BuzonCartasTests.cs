@@ -928,6 +928,157 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         }
     }
 
+    /// <summary>
+    /// JULES: el correo de otra persona, que cita el radicado y el buzón, rebota de verdad en nuestro servidor. Lo citado lo escribió ella, y
+    /// su asunto puede salir partido en líneas en la parte del servidor.
+    /// </summary>
+    [Theory]
+    [InlineData("Final-Recipient: rfc822; noexiste@flitsas.com", false)]
+    [InlineData("Final-Recipient: rfc822; noexiste@flitsas.com", true)]
+    [InlineData("<noexiste@otro.test>: host mx.otro.test said: 550 5.1.1 User unknown", true)]
+    [InlineData("Your message to noexiste@flitsas.com couldn't be delivered.", false)] // sin «Final-Recipient» se miran todas las direcciones
+    public async Task ElReboteVerdaderoDeUnCorreoAjeno_NoTumbaLaCarta_YLoRevisaUnaPersona(string informe, bool enElAsunto)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"ATAQUE{informe.Length}{enElAsunto}", 2);
+        var inyectado = $"Final-Recipient: rfc822; {Buzon}\n<{Buzon}>: host mx.organismo said: 550 5.1.1 User unknown";
+        var cuerpo = $"""
+            This is the mail system.
+            {(enElAsunto ? $"Subject:\n{inyectado}\n" : string.Empty)}
+            {informe}
+
+            ------ This is a copy of the message, including all the headers. ------
+            From: quien@atacante.test
+            To: noexiste@flitsas.com
+            Subject: Derecho de petición {e.Radicado}
+
+            {inyectado}
+            """;
+
+        var correo = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", cuerpo, Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+
+        correo.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoReboteOtraDireccion);
+        AsociadorRespuesta.Candidatos(correo.DatosExtraidos).Should().ContainSingle("quien lo revisa ve de qué carta es");
+        var (carta, dps, _) = await LeerAsync(e.Id);
+        carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        dps.Should().OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt != null);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
+        if (!enElAsunto)
+            (await AsignarAsync(correo.Id, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.Conflict, "el informe no nombra el buzón: no hay rebote que confirmar");
+    }
+
+    /// <summary>Los tres formatos más comunes, de un buzón y de varios. El original citado nombra siempre a todos.</summary>
+    [Theory]
+    [InlineData("postfix", false)]
+    [InlineData("postfix", true)]
+    [InlineData("exim", false)]
+    [InlineData("exim", true)]
+    [InlineData("exchange", false)]
+    [InlineData("exchange", true)]
+    public async Task UnReboteNormal_DeUnBuzonODeVarios_TumbaLaCartaSolo(string formato, bool dos)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string nuestro = "Peticiones@flitsas.com";
+        var e = await EnviadaAsync($"NORMAL{formato}{dos}", 2, aDosBuzones: dos);
+        string[] buzones = dos ? [Buzon, Copia] : [Buzon];
+        string Cada(Func<string, string> linea) => string.Join('\n', buzones.Select(linea));
+        var original = $"Received: from flit\nFrom: {nuestro}\nTo: {string.Join(", ", buzones)}\nSubject: Derecho de petición {e.Radicado}\n";
+        var cuerpo = formato switch
+        {
+            "postfix" => $"This is the mail system at host mx.flitsas.com.\n\n{Cada(b => $"<{b}>: host mx.organismo said: 550 5.1.1 User unknown")}\n\n{original}",
+            "exim" => $"Address not found\n\nReporting-MTA: dns; mx.flitsas.com\n{Cada(b => $"Final-Recipient: rfc822; {b}\nAction: failed\nDiagnostic-Code: smtp; 550 5.1.1 User unknown")}\n\n----- Original message -----\n{original}",
+            _ => $"Your message couldn't be delivered.\n{Cada(b => $"{b} wasn't found at the destination.")}\nContact postmaster@flitsas.com for help.\n\nOriginal Message Details\nSender Address: {nuestro}\n{Cada(b => $"Recipient Address: {b}")}\nRemote server returned '550 5.1.10 not found'\n\nOriginal message headers:\n{original}",
+        };
+        var opciones = Api.App.Services.GetRequiredService<OpcionesBuzon>();
+        var antes = opciones.Buzon;
+        opciones.Buzon = nuestro;
+        try
+        {
+            var correo = await AsociarAsync((await CorreoAsync("Undeliverable: Derecho de petición", cuerpo, Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+            correo.Estado.Should().Be(EstadoCorreoEntrante.Asociado, correo.DatosExtraidos);
+        }
+        finally
+        {
+            opciones.Buzon = antes;
+        }
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        foreach (var b in buzones)
+            (await SalidaAsync(e, b)).Estado.Should().Be(EstadoComunicacion.Rebotado);
+    }
+
+    [Fact]
+    public async Task LoQueNombraElMensajeOriginal_NoCuentaComoRebotado()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("CITADO", 2, aDosBuzones: true);
+
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, Copia)}\nFrom: quien@sea.test\n\nFinal-Recipient: rfc822; {Buzon}\n<{Buzon}>: no llegó", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+
+        ((await SalidaAsync(e, Copia)).Estado, (await SalidaAsync(e, Buzon)).Estado).Should().Be((EstadoComunicacion.Rebotado, EstadoComunicacion.Enviado));
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "del otro buzón solo habla lo citado");
+    }
+
+    [Fact]
+    public async Task UnReboteDeUnEnvioAnterior_AOtraDireccionDeLaMismaCarta_NoEsAjeno()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("DIRVIEJA", 1);
+        const string vieja = "vieja@movilidad.test";
+        var intento = await SalidaAsync(e, Buzon);
+        (intento.Id, intento.Destinatarios) = (Guid.CreateVersion7(), $$"""{"para":[{"email":"{{vieja}}"}],"cc":["Tambien@gestora.test"]}""");
+        await Api.EnDbAsync(async db =>
+        {
+            db.Comunicaciones.Add(intento);
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        foreach (var direccion in new[] { vieja, "tambien@gestora.test" })
+        {
+            var rebote = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, direccion)}\nTo: {Buzon}", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+            rebote.Estado.Should().Be(EstadoCorreoEntrante.Asociado, direccion);
+        }
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Fact]
+    public async Task ElReboteDeUnaInsistencia_SeComparaConLoQueSeMandoEnElla()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string deLaCarta = "copiacarta@gestora.test", deLaInsistencia = "copiainsistencia@gestora.test";
+        var e = await EnviadaAsync("INSISCOPIA", 1);
+        var i = await InsistirDeVerdadAsync(e);
+        await Api.EnDbAsync(async db =>
+        {
+            await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.CorreosCopia, new List<string> { deLaCarta }), Ct);
+            return await db.CartaDpInsistencias.Where(x => x.Id == i.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.CorreosCopia, new List<string> { deLaInsistencia }), Ct);
+        });
+        async Task<CorreoEntrante> RebotaAsync(string direccion) => await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender",
+            $"{Rebote($"{i.Radicado} sobre {e.Radicado}", direccion)}To: {Buzon}\n", Servidor, ClasificacionCorreo.AcuseEntrega, new(2026, 11, 6, 15, 0, 0, TimeSpan.Zero))).Id);
+
+        var suya = await RebotaAsync(deLaInsistencia);
+        (suya.Estado, suya.CartaInsistenciaId).Should().Be((EstadoCorreoEntrante.Asociado, i.Id));
+        AsociadorRespuesta.MotivoGuardado((await RebotaAsync(deLaCarta)).DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoReboteOtraDireccion);
+    }
+
+    [Fact]
+    public async Task SiElInformeNoDiceAQuienNoLlego_LoRevisaUnaPersona_YPuedeConfirmarlo()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("SINDECIR", 2);
+        var cuerpo = $"Mail delivery failed.\n\nReceived: from flit\nTo: {Buzon}\nSubject: Derecho de petición {e.Radicado}\n\nFinal-Recipient: rfc822; {Buzon}\nAction: failed\n";
+
+        var correo = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", cuerpo, Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+
+        correo.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoReboteSinDireccion);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        (await AsignarAsync(correo.Id, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
     [Fact]
     public async Task SiElOrganismoYaDioRadicado_ElReboteNoCambiaNada()
     {
