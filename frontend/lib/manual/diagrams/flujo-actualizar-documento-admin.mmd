@@ -5,8 +5,8 @@ flowchart TD
     D -- "Sí" --> E["Aviso: el actual quedará\ncomo versión anterior"]
     D -- "No" --> F["Elige el archivo\n(PDF, JPG, PNG o WEBP)"]
     E --> F
-    F --> G["Escribe la observación\n(obligatoria)"]
-    G --> H["«Actualizar documento»\nel trámite no cambia de estado"]
+    F --> G["Escribe el motivo\n(obligatorio)"]
+    G --> H["«Reemplazar archivo» o «Adjuntar archivo»\nel trámite no cambia de estado"]
     H --> I["El anterior queda como\n«Versión anterior», visible"]
     H --> J["Línea de tiempo: «Documento actualizado\npor el administrador» con Ver nuevo / Ver anterior"]
     H --> K["Al abrir «Ver consolidado»\nse regenera con el documento nuevo"]

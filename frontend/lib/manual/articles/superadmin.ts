@@ -1151,7 +1151,9 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "documento aprobado",
       "version anterior",
       "historico",
+      "motivo",
       "observacion",
+      "reemplazar archivo",
       "linea de tiempo",
       "trazabilidad",
       "consolidado",
@@ -1166,7 +1168,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "1. Qué es y quién lo puede hacer",
         paragraphs: [
           "«Actualizar documento» permite cargar o reemplazar un documento de un trámite en cualquier estado: Borrador, Preparado, Asignado, Entregado, Aprobado, Anulado o Revocado. Ya no hace falta pasar el trámite a Borrador, subir el archivo y volver a moverlo.",
-          "Solo lo tiene el Super Admin de FLIT. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
+          "Solo la ve el rol Super Admin de FLIT: ningún permiso suelto la habilita para otro rol. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
         ],
       },
       {
@@ -1175,12 +1177,16 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Paso 1. En Trámites, busca el trámite y abre «Acciones» en su fila.",
           "Paso 2. Elige «Actualizar documento». La ventana muestra el radicado y el estado actual del trámite.",
-          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás «El documento actual quedará como versión anterior».",
+          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás el aviso de que el documento actual quedará como versión anterior.",
           "Paso 4. Elige el archivo (PDF, JPG, PNG o WEBP, hasta 20 MB).",
-          "Paso 5. Escribe la observación: por qué actualizas el documento. Es obligatoria (hasta 1.000 caracteres) y el botón no se activa sin ella.",
-          "Paso 6. Pulsa «Actualizar documento». Verás «Documento actualizado.» y el trámite sigue en el mismo estado.",
+          "Paso 5. Escribe el motivo: por qué cambias el documento. Es obligatorio (hasta 1.000 caracteres) y el botón no se activa sin él.",
+          "Paso 6. Pulsa «Reemplazar archivo» (si ese documento ya estaba cargado) o «Adjuntar archivo» (si faltaba). Mientras sube dice «Subiendo…». Al terminar verás «Documento actualizado.» y el trámite sigue en el mismo estado. Con «Cancelar» no se guarda nada.",
         ],
         callouts: [
+          {
+            variant: "warning",
+            text: "Si el trámite ya se radicó ante el organismo (Preasignación, Asignado, Entregado, Aprobado, En subsanación o Revocado), la ventana avisa que el organismo de tránsito conserva el documento anterior: este cambio no se le reenvía. En Rechazado avisa que el organismo ya recibió el documento anterior: al volver a radicar, verifica que vaya el nuevo.",
+          },
           {
             variant: "info",
             text: "Si otro proceso ya cargó ese mismo documento al mismo tiempo, el sistema te lo avisa y no reemplaza nada: vuelve a abrir el trámite y revisa antes de intentarlo de nuevo.",
@@ -1190,7 +1196,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           {
             kind: "diagram",
             id: "flujo-actualizar-documento-admin",
-            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y la observación obligatoria; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
+            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
             caption: "Actualizar un documento sin cambiar el estado del trámite.",
           },
         ],
@@ -1207,7 +1213,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "trazabilidad",
         title: "4. Trazabilidad en la línea de tiempo",
         paragraphs: [
-          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y la observación.",
+          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y el motivo que escribiste.",
           "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
           "La misma tarjeta la ven la compañía y el organismo de tránsito en su línea de tiempo.",
         ],
