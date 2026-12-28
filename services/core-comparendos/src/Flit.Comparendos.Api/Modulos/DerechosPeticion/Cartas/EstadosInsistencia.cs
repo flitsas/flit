@@ -93,7 +93,10 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Desde que se armó, el organismo no ha contestado por ninguno de sus comparendos: ni resolviendo ni sin resolver.</summary>
-    private static bool SigueCierta(InsistenciaAbierta x) => x.Renglones.TrueForAll(r => r.Espera) && SinFondo(x.Renglones.Select(r => r.Dp)).ToHashSet().SetEquals(x.Datos.SinFondo);
+    internal static bool SigueCierta(CartaDpInsistencia i, IReadOnlyCollection<DerechoPeticion> suyos) =>
+        suyos.All(LecturaCartas.EsperaRespuesta) && SinFondo(suyos).ToHashSet().SetEquals(DatosCongelados.Leer<DatosInsistencia>(i.DatosDocumento!).SinFondo);
+
+    private static bool SigueCierta(InsistenciaAbierta x) => SigueCierta(x.Insistencia, [.. x.Renglones.Select(r => r.Dp)]);
 
     /// <summary>
     /// Por qué un correo suyo ya no puede salir; null = puede. Entre que se arma y sale pasan minutos (los reintentos) o días (el Centro de

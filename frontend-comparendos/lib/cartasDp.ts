@@ -200,6 +200,8 @@ export interface Insistencia {
   reintentable: boolean;
   /** La radicó una persona, es la última y nadie la ha contestado: si se registró mal, vuelve a estar por radicar. */
   puedeAnularRadicacion: boolean;
+  /** false = está por radicar y el organismo ya contestó por alguno de sus comparendos, así que el escrito dice algo falso. En los demás estados, siempre true. */
+  sigueCierta: boolean;
   comparendoIds: string[];
 }
 

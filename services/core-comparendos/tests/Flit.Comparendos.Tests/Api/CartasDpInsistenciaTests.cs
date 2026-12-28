@@ -977,6 +977,31 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[0]).Should().BeEquivalentTo(new { Estado = EstadoDp.Respondido, RespuestaSentido = SentidoRespuestaOt.FavorablePorConfirmar, FechaLimiteRespuestaOt = Vence });
     }
 
+    [Fact]
+    public async Task PorRadicar_LaFichaDiceSiElEscritoSigueSiendoCierto()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync("CIERTA", 3);
+        await ResponderAsync(empresa, id, [(ids[0], SinFondo)]);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id, ids[0], ids[1]);
+        var i = await InsistenciaAsync(id);
+        i.Estado.Should().Be(EstadoCartaDp.PorRadicar);
+        async Task<bool> CiertaAsync() => (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("sigueCierta").GetBoolean();
+        (await CiertaAsync()).Should().BeTrue("la respuesta sin fondo es de antes y el escrito la cuenta");
+        await ResponderAsync(empresa, id, [(ids[2], Favorable)]);
+        (await CiertaAsync()).Should().BeTrue("por ese comparendo no se insistió");
+
+        await ResponderAsync(empresa, id, [(ids[1], SinFondo)], "OT-2");
+        (await CiertaAsync()).Should().BeFalse("el escrito dice que por ese no han contestado nada");
+        await ResponderAsync(empresa, id, [(ids[1], Favorable)], "OT-3");
+        (await CiertaAsync()).Should().BeFalse("por ese ya no se espera respuesta");
+
+        (await RadicarAsync(cliente, id, i.Id, "2026-11-04")).EnsureSuccessStatusCode();
+        (await CiertaAsync()).Should().BeTrue("ya se radicó: no hay nada que corregir");
+    }
+
     [Theory]
     [InlineData("nada", true)]
     [InlineData("acuse", true)] // lo manda el servidor de correo, no el organismo
