@@ -148,7 +148,11 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
         <Celda titulo="Cómo funciona" ancha>
           <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground">
             <li>Reúne en una carta los comparendos de un mismo propietario ante un mismo organismo.</li>
-            <li>Solo escribe a organismos que reciben por correo. Las de portal las arma y radica una persona.</li>
+            <li>
+              Solo escribe a organismos que reciben por correo y tienen encendido «Admite derechos de petición por correo» en el{" "}
+              <Link href="/admin/organismos" className="font-semibold underline">Catálogo de organismos</Link>. Si ninguno lo tiene, no sale nada.
+            </li>
+            <li>Las de portal las arma y radica una persona.</li>
             <li>No toca comparendos pagados ni inactivos, y espera mientras una fotomulta tenga el 50 % de descuento.</li>
             <li>Lo que pase del tope sigue el siguiente día hábil.</li>
           </ul>

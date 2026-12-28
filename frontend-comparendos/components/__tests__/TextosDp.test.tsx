@@ -406,7 +406,7 @@ describe("quién puede qué", () => {
     expect(boton(/^Ver borrador/)).toBeInTheDocument();
     for (const n of [/Preparar/, /Descartar/, /Revisar y aprobar/]) expect(screen.queryByRole("button", { name: n })).toBeNull();
     expect(screen.queryByRole("combobox", { name: /Quién tiene/ })).toBeNull();
-    expect(screen.getByText("Sin definir")).toBeInTheDocument();
+    expect(screen.getByText("Sin indicar")).toBeInTheDocument();
   });
 
   it("el SuperAdmin elige la empresa y pide la de esa empresa", async () => {
@@ -432,7 +432,7 @@ describe("quién puede qué", () => {
 });
 
 describe("quién tiene los vehículos", () => {
-  it("se guarda al elegir, y «Sin definir» lo borra", async () => {
+  it("se guarda al elegir, y «Sin indicar» lo borra", async () => {
     await abrir();
     const lista = () => screen.getByRole("combobox", { name: "Quién tiene los vehículos de Empresa Uno" }) as HTMLSelectElement;
     await act(async () => void fireEvent.change(lista(), { target: { value: "Arrendada" } }));
@@ -448,9 +448,26 @@ describe("quién tiene los vehículos", () => {
     };
     await abrir();
     const lista = screen.getByRole("combobox", { name: /Quién tiene/ }) as HTMLSelectElement;
-    await act(async () => void fireEvent.change(lista, { target: { value: "Propia" } }));
+    await act(async () => void fireEvent.change(lista, { target: { value: "Arrendada" } }));
     expect(screen.getByText("Ese NIT no es de tu empresa.")).toBeInTheDocument();
     expect(lista.value).toBe("");
+  });
+});
+
+describe("lo que confundía", () => {
+  it("solo pregunta si los tienen sus clientes; lo guardado antes como propio se lee «Sin indicar»", async () => {
+    flotas = [{ nit: "900", nombre: "Empresa Uno", esLaEmpresa: true, tipoFlota: "Propia" }];
+    await abrir();
+    const lista = screen.getByRole("combobox", { name: /Quién tiene/ }) as HTMLSelectElement;
+    expect([...lista.options].map((o) => o.text)).toEqual(["Sin indicar", "Sus clientes"]);
+    expect(lista.selectedOptions[0].text).toBe("Sin indicar");
+  });
+
+  it("las acciones del borrador van antes del texto y no flotan", async () => {
+    await conBorrador();
+    const aprobar = boton("Revisar y aprobar");
+    expect(aprobar.compareDocumentPosition(caja("Fundamento")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(aprobar.closest('[class*="sticky"]')).toBeNull();
   });
 });
 
