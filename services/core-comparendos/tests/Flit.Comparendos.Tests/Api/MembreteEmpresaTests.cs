@@ -31,10 +31,10 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         return (empresa, api.Cliente(new UsuarioDePrueba(empresa, Editor)));
     }
 
-    /// <summary>El conjunto sale del canal que la empresa eligió en Trámites: «API Renting cliente» es Renting.</summary>
+    /// <summary>El conjunto de Renting pide su NIT y el canal «API Renting cliente» en Trámites.</summary>
     internal static void PasarAlCanalDeRenting(ApiConFuente api, Guid empresa)
     {
-        api.Empresas.Agregar(empresa, "Gestora de prueba", NitGestora, CanalCorreo.EmpresaApi);
+        api.Empresas.Agregar(empresa, "Gestora de prueba", CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
         api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
     }
 
