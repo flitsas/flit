@@ -204,9 +204,6 @@ public sealed partial class AsociadorRespuesta(
                 return Resultado(correo, "La carta se descartó mientras se leía el correo.");
 
             string Extraidos(string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radicado, detalleTecnico: e.MotivoTecnico);
-            if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
-                correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
-            correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
             correo.DatosExtraidos = Extraidos(null);
             await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
             // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
@@ -486,8 +483,7 @@ public sealed partial class AsociadorRespuesta(
         if (radicados.Count > 0)
         {
             var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => radicados.Contains(i.Radicado)).Take(10).ToListAsync(ct).ConfigureAwait(false);
-            var deInsistencias = insistencias.Select(i => i.CartaId).ToList();
-            var ids = await UnoPorCartaAsync(db.DerechosPeticion.Where(d => radicados.Contains(d.Radicado) || (d.CartaId != null && deInsistencias.Contains(d.CartaId.Value))), 10, ct).ConfigureAwait(false);
+            var ids = await UnoPorCartaAsync(await ConRadicadoAsync(db.DerechosPeticion, radicados, ct).ConfigureAwait(false), 10, ct).ConfigureAwait(false);
             foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => ids.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false))
             {
                 // La insistencia cita también el radicado de su carta: si está la insistencia, el acuse es de ella.
@@ -589,6 +585,7 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(dp);
         ArgumentNullException.ThrowIfNull(actor);
         ExigirTransaccion();
+        TomarLectura(correo);
         var carta = dp.CartaId is { } id ? await cartas.AbrirAsync(dp.TenantId, id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta") : null;
         var renglones = carta?.Renglones ?? [new RenglonAbierto(dp, await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false))];
         // Con varios comparendos no se dice de cuál es: lo confirma una persona, uno por uno.
@@ -604,6 +601,19 @@ public sealed partial class AsociadorRespuesta(
             timeline.Agregar(c, TipoEventoTimeline.CorreoOrganismoAsociado,
                 $"Llegó un correo del organismo ({TextoClasificacion(correo.Clasificacion)}) y quedó asociado {(unico is null ? "a la carta" : "al DP")} {dp.Radicado} {(metodo == MetodoAsociacionCorreo.Manual ? "a mano" : $"por {Texto(metodo)}")}.",
                 actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
+    }
+
+    /// <summary>
+    /// El tipo y el sentido que se leyeron del PDF y quedaron guardados. Vale igual si lo asigna una persona, o si se desasocia y se vuelve a
+    /// asignar: sin esto la respuesta no queda por confirmar y se podría insistir diciendo que no contestaron.
+    /// </summary>
+    private static void TomarLectura(CorreoEntrante correo)
+    {
+        if (LecturaGuardada(correo.DatosExtraidos) is not { } lectura)
+            return;
+        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro)
+            correo.Clasificacion = Clasificacion(lectura.Tipo);
+        correo.SentidoSugerido = lectura.Sentido;
     }
 
     /// <summary>La última insistencia de la carta que nombra el correo (o su adjunto), por su radicado o por el que le dio el organismo.</summary>
@@ -737,6 +747,24 @@ public sealed partial class AsociadorRespuesta(
             .Select(d => d.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
     }
 
+    /// <summary>
+    /// Los de esos radicados, el de la carta o el de una insistencia. Se llega por la carta: en <c>derecho_peticion</c> el radicado solo tiene
+    /// índice cuando no hay carta, y con una sola consulta la base recorrería la tabla entera por cada correo.
+    /// </summary>
+    private async Task<IQueryable<DerechoPeticion>> ConRadicadoAsync(IQueryable<DerechoPeticion> dps, IReadOnlyCollection<string> radicados, CancellationToken ct)
+    {
+        var deCartas = await db.CartasDp.AsNoTracking().Where(c => radicados.Contains(c.Radicado)).Select(c => c.Id)
+            .Union(db.CartaDpInsistencias.AsNoTracking().Where(i => radicados.Contains(i.Radicado)).Select(i => i.CartaId)).ToListAsync(ct).ConfigureAwait(false);
+        return dps.Where(d => (d.CartaId == null && radicados.Contains(d.Radicado)) || (d.CartaId != null && deCartas.Contains(d.CartaId.Value)));
+    }
+
+    /// <summary>Los que el organismo radicó con ese número, en la carta o en una insistencia.</summary>
+    private async Task<IQueryable<DerechoPeticion>> ConRadicadoOrganismoAsync(IQueryable<DerechoPeticion> dps, string radicado, CancellationToken ct)
+    {
+        var deInsistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.RadicadoOrganismo == radicado).Select(i => i.CartaId).ToListAsync(ct).ConfigureAwait(false);
+        return dps.Where(d => d.RadicadoOrganismo == radicado || (d.CartaId != null && deInsistencias.Contains(d.CartaId.Value)));
+    }
+
     /// <summary>DP que corresponden a una pista, uno por carta. Las fuertes valen con cualquier estado ya enviado; las débiles solo con el DP esperando respuesta y dentro de la ventana.</summary>
     private async Task<HashSet<Guid>> CandidatosAsync(Pista p, DateTimeOffset recibido, CancellationToken ct)
     {
@@ -750,8 +778,8 @@ public sealed partial class AsociadorRespuesta(
             && (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion));
         IQueryable<DerechoPeticion>? q = p.Metodo switch
         {
-            MetodoAsociacionCorreo.RadicadoOrganismo => enviados.Where(d => d.RadicadoOrganismo == p.Valor || db.CartaDpInsistencias.Any(i => i.CartaId == d.CartaId && i.RadicadoOrganismo == p.Valor)),
-            MetodoAsociacionCorreo.RadicadoDp => enviados.Where(d => d.Radicado == p.Valor || db.CartaDpInsistencias.Any(i => i.CartaId == d.CartaId && i.Radicado == p.Valor)),
+            MetodoAsociacionCorreo.RadicadoOrganismo => await ConRadicadoOrganismoAsync(enviados, p.Valor, ct).ConfigureAwait(false),
+            MetodoAsociacionCorreo.RadicadoDp => await ConRadicadoAsync(enviados, [p.Valor], ct).ConfigureAwait(false),
             MetodoAsociacionCorreo.NumeroComparendo => from d in enviados join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroNormalizado == p.Valor select d,
             MetodoAsociacionCorreo.Placa => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa == p.Valor select d,
             MetodoAsociacionCorreo.DocumentoPeticionario => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroDocumentoInfractor == p.Valor select d,
@@ -1191,6 +1219,23 @@ public sealed partial class AsociadorRespuesta(
         {
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
             return doc.RootElement.TryGetProperty("radicadoOrganismoGuardado", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static (TipoRespuestaLeida Tipo, SentidoRespuestaOt? Sentido)? LecturaGuardada(string? datos)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
+            if (!doc.RootElement.TryGetProperty("lectura", out var l) || l.ValueKind != JsonValueKind.Object || !Enum.TryParse<TipoRespuestaLeida>(Campo("tipo"), out var tipo))
+                return null;
+            return (tipo, Enum.TryParse<SentidoRespuestaOt>(Campo("sentidoSugerido"), out var sentido) ? sentido : null);
+
+            string? Campo(string nombre) => l.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         }
         catch (JsonException)
         {

@@ -25,9 +25,10 @@ internal sealed record DatosDocumentoCarta(DateOnly Fecha, DestinatarioCarta Des
 /// <param name="Canal">Por dónde se presentó la carta, como se escribe: «por {canal}».</param>
 /// <param name="ConAnexo">La carta llevaba su relación de comparendos (<see cref="SolicitudInsistencia.CartaConAnexo"/>).</param>
 /// <param name="Correos">Los del último intento de envío.</param>
+/// <param name="EnEstudio"><see cref="SolicitudInsistencia.EnEstudio"/></param>
 internal sealed record DatosInsistencia(
     DatosDocumentoCarta Carta, DateOnly Fecha, string Canal, DateOnly RadicadaEl, string? RadicadoOrganismo, DateOnly VencioEl, int HabilesVencidos, IReadOnlyList<Guid> SinFondo, int TotalCarta, bool ConAnexo,
-    IReadOnlyList<Guid> Correos);
+    IReadOnlyList<Guid> Correos, DateOnly? EnEstudio = null);
 
 internal static class DatosCongelados
 {

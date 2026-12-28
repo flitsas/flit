@@ -94,10 +94,10 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         (await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct))).Asunto.Should().StartWith("Insistencia IDP-1");
         (await ConCompositorAsync(c => c.InsistenciaAsync(i, Ct))).Pdf.Take(4).Should().Equal("%PDF"u8.ToArray());
 
-        await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(x => x.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(x => x.ConjuntoPlantillas, ConjuntoPlantillas.Renting), Ct));
-        // Los canales se guardan unos minutos: si otra prueba ya los leyó, esta empresa no estaría.
-        api.Empresas.Agregar(empresa, "Gestora de prueba", canal: CanalCorreo.EmpresaApi);
-        api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
+        // Una empresa con su propia API de correo sigue con el marco de FLIT; el de Renting es solo de Renting.
+        await ConApiPropiaAsync(empresa, NitGestora);
+        (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("flit-banner-correo.png").And.NotContain("renting-cabecera");
+        await ConApiPropiaAsync(empresa, CanalDeTramites.NitRenting);
         (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner");
 
         // El membrete de correo que publicó la empresa manda sobre los dos marcos, y con el canal de Renting no se menciona a FLIT.
@@ -108,6 +108,16 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         });
         foreach (var propio in new[] { await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct)), await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct)) })
             propio.Html.Should().Contain("#7A1F3D").And.NotContain("renting-cabecera").And.NotContain("flit-banner").And.NotContain("soporte@flitsas.com");
+    }
+
+    /// <summary>La empresa tiene «API Renting cliente» en Trámites. Lo que decide el marco se guarda al pedir su configuración, como al preparar una carta.</summary>
+    private async Task ConApiPropiaAsync(Guid empresa, string nit)
+    {
+        api.Empresas.Agregar(empresa, "Gestora de prueba", nit, CanalCorreo.EmpresaApi);
+        // Los canales se guardan unos minutos: si otra prueba ya los leyó, esta empresa no estaría.
+        api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
+        await using var scope = api.App.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<Capacidades>().DeAsync(empresa, Ct);
     }
 
     [Theory(DisplayName = "La semilla pone al día la versión 1 de FLIT solo si nadie la ha tocado")]

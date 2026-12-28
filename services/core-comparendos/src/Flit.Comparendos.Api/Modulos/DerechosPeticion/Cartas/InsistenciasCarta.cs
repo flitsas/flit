@@ -77,6 +77,8 @@ public sealed partial class InsistenciasCarta(
             // Entre que se preparó y se bloqueó, alguien pudo registrar una respuesta.
             if (!elegidos.Select(r => r.Dp.Id).ToHashSet().SetEquals(p.Renglones.Select(r => r.Dp.Id)) || !EstadosInsistencia.SinFondo(elegidos.Select(r => r.Dp)).ToHashSet().SetEquals(p.Datos.SinFondo))
                 throw ReglaException.Conflicto("INSISTENCIA_CAMBIO", "Los comparendos de la carta cambiaron mientras se enviaba la insistencia. Vuelve a armarla.");
+            if (p.Datos.EnEstudio is null && await EstadosInsistencia.EnEstudioAsync(db, tenantId, cartaId, elegidos.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
+                throw ReglaException.Conflicto("INSISTENCIA_CAMBIO", "El organismo escribió mientras se enviaba la insistencia. Vuelve a armarla.");
             await CrearAsync(p, elegidos, radicado, membrete, pedido.ClaveSolicitud, actor, ct).ConfigureAwait(false);
         }, actor, ct, conSusFilas: true);
 
@@ -104,7 +106,7 @@ public sealed partial class InsistenciasCarta(
             if (await estados.PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false))
                 throw PorRegistrar();
             PonerCanal(x, canal);
-            estados.PonerAlDia(x);
+            await estados.PonerAlDiaAsync(x, ct).ConfigureAwait(false);
             EstadosInsistencia.EnPreparacion(x);
         }, actor, ct).ConfigureAwait(false);
     }
@@ -250,8 +252,8 @@ public sealed partial class InsistenciasCarta(
                 return;
             }
 
-            // El organismo contestó por alguno mientras se armaba: el documento ya no sirve y se hace otro sin él.
-            if (!estados.PonerAlDia(x))
+            // El organismo contestó por alguno, o avisó que está en estudio, mientras se armaba: el documento ya no sirve y se hace otro.
+            if (!await estados.PonerAlDiaAsync(x, ct).ConfigureAwait(false))
             {
                 EstadosInsistencia.EnPreparacion(x);
                 return;
@@ -371,7 +373,6 @@ public sealed partial class InsistenciasCarta(
     private Task ExigirSinCorreoEnColaAsync(Guid tenantId, Guid insistenciaId, CancellationToken ct) =>
         EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaInsistenciaId == insistenciaId), ct, "esta insistencia");
 
-    /// <summary>Si el organismo escribió sobre ella, la recibió. Los avisos del servidor de correo no prueban nada.</summary>
     private static void ExigirPorRadicar(CartaDpInsistencia i)
     {
         if (i.Estado != EstadoCartaDp.PorRadicar)

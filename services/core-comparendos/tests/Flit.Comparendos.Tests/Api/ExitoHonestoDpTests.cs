@@ -198,6 +198,19 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         ids.Should().HaveCount(4);
         if (desaparecen)
         {
+            // Se guardan otra vez, de uno en uno y al revés de sus ids: así los lee la consulta.
+            var fotos = await api.EnDbAsync(db => db.ComparendoFuentes.AsNoTracking().Where(f => f.TenantId == e.Empresa).OrderByDescending(f => f.ComparendoId).ToListAsync(ct));
+            fotos.Should().HaveCount(4);
+            await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.TenantId == e.Empresa).ExecuteDeleteAsync(ct));
+            foreach (var foto in fotos)
+            {
+                await api.EnDbAsync(db =>
+                {
+                    db.ComparendoFuentes.Add(foto);
+                    return db.SaveChangesAsync(ct);
+                });
+            }
+
             Ausente(e.Nit);
         }
         else

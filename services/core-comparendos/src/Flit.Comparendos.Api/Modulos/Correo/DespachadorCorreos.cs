@@ -143,24 +143,25 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         // una transacción que bloquea la fila del correo: si otro camino ya lo cerró, no se reacciona dos veces. Si la base se cae al confirmar,
         // la estrategia de reintentos de Npgsql repite todo el bloque; cada vuelta lee otra vez el correo y las reacciones en un contexto nuevo,
         // porque el anterior ya da por guardado lo que se perdió (y el correo saldría otra vez) y conserva lo que agregó (y quedaría dos veces).
+        // Desde aquí nada se cancela: si quien lo pidió cierra la página y el envío no queda anotado, el organismo lo recibe dos veces.
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var limpio = scopes.CreateAsyncScope();
             var guardar = limpio.ServiceProvider.GetRequiredService<ComparendosDb>();
-            await using var tx = await guardar.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var tx = await guardar.Database.BeginTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             var enviado = (await guardar.Comunicaciones.FromSql($"SELECT * FROM comparendos.comunicacion_saliente WHERE id = {id} AND estado = 'Pendiente' FOR UPDATE")
-                .ToListAsync(ct).ConfigureAwait(false)).SingleOrDefault();
+                .ToListAsync(CancellationToken.None).ConfigureAwait(false)).SingleOrDefault();
             if (enviado is null)
-                return await EstadoAsync(guardar, id, ct).ConfigureAwait(false);
+                return await EstadoAsync(guardar, id, CancellationToken.None).ConfigureAwait(false);
             Anotar(guardar, enviado, r, ahora, duracion);
             if (enviado.Estado != EstadoComunicacion.Pendiente)
             {
                 foreach (var reaccion in limpio.ServiceProvider.GetServices<IReaccionCorreo>())
-                    await reaccion.AlTerminarAsync(enviado, r, ct).ConfigureAwait(false);
+                    await reaccion.AlTerminarAsync(enviado, r, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await guardar.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
+            await guardar.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             return enviado.Estado;
         }).ConfigureAwait(false);
     }
