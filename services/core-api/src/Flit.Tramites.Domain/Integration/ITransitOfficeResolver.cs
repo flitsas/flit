@@ -35,10 +35,7 @@ public interface ITransitOfficeResolver
         Guid transitOfficeId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Bug #15233 — entrada del catálogo por id, SIN filtrar por grant (solo para derivar código, nombre y
-    /// ciudad del organismo elegido; no habilita nada). Por defecto: no hay catálogo → <c>null</c>.
-    /// </summary>
+    /// <summary>Bug #15233 — entrada del catálogo por id, sin filtrar por grant (solo para derivar datos).</summary>
     Task<ResolvedTransitOffice?> FindInCatalogByIdAsync(
         Guid transitOfficeId,
         CancellationToken cancellationToken = default) =>
