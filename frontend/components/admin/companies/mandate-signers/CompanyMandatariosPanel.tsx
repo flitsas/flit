@@ -42,6 +42,12 @@ import {
   type MandateSigner,
   type OrganismMandateSigner,
 } from "@/lib/api/admin-mandate-signers";
+import {
+  fetchAsignacionFlitDeCompania,
+  type FlitAsignacionCompania,
+} from "@/lib/api/flit-mandatario-lectura";
+import { describirFirmaFlit } from "@/lib/plataforma/mandatario-flit-lectura";
+import { useConsultaLectura } from "@/lib/plataforma/useConsultaLectura";
 import { avisoPrevaleceOrganismo } from "@/lib/plataforma/mandatario-organismo";
 import { getToken } from "@/lib/api/client";
 import { decodeJwtPayload } from "@/lib/auth/jwt";
@@ -89,7 +95,8 @@ import { MandatarioVigenciaBadge } from "./MandatarioVigenciaBadge";
 /** Fila de la lista: mandatario propio de la compañía o creado por el organismo (solo lectura). */
 type Fila =
   | { tipo: "propio"; signer: MandateSigner }
-  | { tipo: "organismo"; signer: OrganismMandateSigner };
+  | { tipo: "organismo"; signer: OrganismMandateSigner }
+  | { tipo: "flit"; signer: FlitAsignacionCompania };
 
 /** Vigencia tal como la pinta `MandatarioVigenciaBadge` (sin vigencia y desconocido se ven igual: «—»). */
 const claveVigencia = (s: MandateSigner) => {
@@ -147,6 +154,15 @@ export function CompanyMandatariosPanel({
   const [baja, setBaja] = useState<{ signer: MandateSigner; accion: AccionBaja } | null>(null);
   // HU #13139 — el Gestor/Radicador no ve crear, editar ni eliminar.
   const [canCreate] = useState(() => puedeCrearMandatarios(decodeJwtPayload(getToken())));
+
+  // HU #15266 — asignación del Mandatario de FLIT. La cabeza de red no la consulta: la API solo la
+  // entrega a la propia compañía y al Super Admin.
+  const consultaFlit = useCallback(
+    async (signal: AbortSignal) =>
+      networkHeadId ? null : fetchAsignacionFlitDeCompania(tenantId, signal),
+    [tenantId, networkHeadId],
+  );
+  const flit = useConsultaLectura(consultaFlit);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -314,10 +330,12 @@ export function CompanyMandatariosPanel({
   // HU #15270 — los del organismo van primero (prevalecen) y comparten buscador, embudos y paginación.
   const filas = useMemo<Fila[]>(
     () => [
+      // HU #15266 — va primero: prevalece sobre los demás.
+      ...(flit.datos ? [{ tipo: "flit" as const, signer: flit.datos }] : []),
       ...delOrganismo.map((signer) => ({ tipo: "organismo" as const, signer })),
       ...signers.map((signer) => ({ tipo: "propio" as const, signer })),
     ],
-    [delOrganismo, signers],
+    [flit.datos, delOrganismo, signers],
   );
   const filtrados = useMemo(() => {
     const q = normaliza(search.trim());
@@ -329,9 +347,18 @@ export function CompanyMandatariosPanel({
         documento: (f) => propio(f)?.documentNumber ?? "",
         modelo: (f) => (f.tipo === "propio" ? modeloDe(f.signer) : ""),
         vigencia: (f) => (f.tipo === "propio" ? claveVigencia(f.signer) : ""),
-        validacion: (f) => (f.tipo === "propio" ? claveValidacion(f.signer) : ""),
+        validacion: (f) =>
+          f.tipo === "propio"
+            ? claveValidacion(f.signer)
+            : f.tipo === "flit"
+              ? presentarValidacion(f.signer.identityStatus).estado
+              : "",
         organismos: (f) =>
-          f.tipo === "propio" ? (f.signer.transitOfficeIds ?? []) : [f.signer.transitOfficeId],
+          f.tipo === "propio"
+            ? (f.signer.transitOfficeIds ?? [])
+            : f.tipo === "flit"
+              ? f.signer.offices.map((o) => o.transitOfficeId)
+              : [f.signer.transitOfficeId],
       },
     });
     if (!q) return porColumna;
@@ -356,7 +383,9 @@ export function CompanyMandatariosPanel({
   // HU #15270 — organismos con mandatario propio del organismo: ahí no se configura otro.
   const ocupados = new Map(delOrganismo.map((o) => [o.transitOfficeId, o.transitOfficeName]));
   const todosOcupados = !sinOrganismos && offices.every((o) => ocupados.has(o.transitOfficeId));
-  const cargada = status === "ready" || status === "empty";
+  // Con asignación de FLIT la lista no está vacía aunque la compañía no tenga mandatarios.
+  const estadoLista: UiStatus = status === "empty" && flit.datos ? "ready" : status;
+  const cargada = !flit.cargando && (status === "ready" || status === "empty");
   // Al editar se conservan los organismos que el mandatario ya tenía; solo se bloquea agregar.
   const elegibles = offices.filter(
     (o) => !ocupados.has(o.transitOfficeId) || editing?.transitOfficeIds?.includes(o.transitOfficeId),
@@ -421,11 +450,19 @@ export function CompanyMandatariosPanel({
 
       {/* Bug #13055 — tabla homologada con la de Trámites: loader del carrito, cabecera y filas de
           table-styles y acciones con RowActions (antes: gris genérico y botones de texto). */}
-      {status === "loading" ? (
+      {flit.error && status !== "loading" ? (
+        <UiStateBoundary
+          status="error"
+          errorMessage="No se pudo consultar el Mandatario de FLIT."
+          onRetry={flit.reintentar}
+        />
+      ) : null}
+
+      {status === "loading" || flit.cargando ? (
         <CarLoaderModal label="Cargando mandatarios…" />
       ) : (
         <UiStateBoundary
-          status={status}
+          status={estadoLista}
           emptyMessage="Esta compañía no tiene mandatarios registrados."
           errorMessage="No se pudieron cargar los mandatarios."
           onRetry={() => void load()}
@@ -548,6 +585,9 @@ export function CompanyMandatariosPanel({
                       />
                     ) : null}
                     {pg.paginar(filtrados).map((fila) => {
+                      if (fila.tipo === "flit") {
+                        return <FilaDeFlit key="flit" signer={fila.signer} />;
+                      }
                       if (fila.tipo === "organismo") {
                         return (
                           <FilaDelOrganismo
@@ -756,6 +796,54 @@ function FilaDelOrganismo({ signer }: { signer: OrganismMandateSigner }) {
       ))}
       <td data-label="Organismos" className={celda} style={borde}>
         {signer.transitOfficeName}
+      </td>
+      <td data-label="Acciones" className={`rounded-r-xl border-r text-right ${celda}`} style={borde}>
+        <span className="text-muted-foreground">Solo lectura</span>
+      </td>
+    </tr>
+  );
+}
+
+/** HU #15266 — Mandatario de FLIT asignado a la compañía: solo lectura y sin otras compañías. */
+function FilaDeFlit({ signer }: { signer: FlitAsignacionCompania }) {
+  const celda = `border-y px-4 py-3 ${TABLA_MOVIL_CELL_CLS}`;
+  const borde = { borderColor: "var(--border)" };
+  return (
+    <tr className={`bg-secondary ${TABLA_MOVIL_ROW_CLS}`} data-origen="flit">
+      <td
+        data-label="Mandatario"
+        className={`rounded-l-xl border-l ${celda} ${TABLA_MOVIL_CELL_TITULO_CLS}`}
+        style={borde}
+      >
+        <span className="font-semibold">{signer.fullName}</span>
+        <span className="mt-0.5 flex items-center gap-1 text-xs font-normal text-muted-foreground">
+          <Icono nombre="candado" className="h-3 w-3" />
+          Mandatario de FLIT
+        </span>
+      </td>
+      {["Documento", "Modelo", "Vigencia"].map((columna) => (
+        <td key={columna} data-label={columna} className={celda} style={borde}>
+          <span aria-label="No disponible">—</span>
+        </td>
+      ))}
+      <td data-label="Validación" className={celda} style={borde}>
+        <MandatarioValidacionEtiqueta signer={{ identityStatus: signer.identityStatus ?? "none" }} />
+      </td>
+      <td data-label="Organismos" className={celda} style={borde}>
+        {signer.offices.length === 0 ? (
+          <span>{signer.identityApproved ? "—" : "Aún no firma."}</span>
+        ) : (
+          <ul className="space-y-1">
+            {signer.offices.map((o) => (
+              <li key={o.transitOfficeId}>
+                <span className="font-semibold">{o.transitOfficeName}</span>
+                <span className="block text-muted-foreground">
+                  {describirFirmaFlit(signer.identityApproved, o.signer)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </td>
       <td data-label="Acciones" className={`rounded-r-xl border-r text-right ${celda}`} style={borde}>
         <span className="text-muted-foreground">Solo lectura</span>

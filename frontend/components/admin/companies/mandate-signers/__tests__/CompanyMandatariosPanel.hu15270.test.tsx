@@ -13,6 +13,11 @@ import { TOKEN_STORAGE_KEY } from "@/lib/auth/jwt";
 const fetchSigners = vi.fn();
 const fetchOffices = vi.fn();
 
+// HU #15266 — sin asignación del Mandatario de FLIT en estas pruebas.
+vi.mock("@/lib/api/flit-mandatario-lectura", () => ({
+  fetchAsignacionFlitDeCompania: () => Promise.resolve(null),
+  fetchCompaniasFlitDelOrganismo: () => Promise.resolve([]),
+}));
 vi.mock("@/lib/api/admin-mandate-signers", async (original) => ({
   ...(await original<typeof import("@/lib/api/admin-mandate-signers")>()),
   fetchCompanyMandateSigners: (...a: unknown[]) => fetchSigners(...a),
