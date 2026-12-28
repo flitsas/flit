@@ -1,5 +1,5 @@
-// Bug #14604 — «Actualizar documento» en el menú del admin: visible solo con el permiso, habilitado en
-// cualquier estado, observación obligatoria, envío multipart y errores del backend mapeados.
+// Bug #14604 / HU #15254 — «Actualizar documento» en el menú del admin: visible solo para el rol Super
+// Admin, habilitado en cualquier estado, motivo obligatorio, envío multipart y errores del backend mapeados.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,19 +71,31 @@ async function abrir(item = base, onChanged = vi.fn()) {
   return { user, onChanged };
 }
 
-const botonEnviar = () => screen.getAllByRole('button', { name: 'Actualizar documento' }).at(-1)!;
+// El disparador del menú se llama «Actualizar documento»; el de enviar, según haya reemplazo o no.
+const botonEnviar = () => screen.getByRole('button', { name: /^(Adjuntar archivo|Reemplazar archivo|Subiendo…)$/ });
+
+const soatCargado = [{ id: '1', tipo: 'SOAT', filename: 'v.pdf', uploadedAt: '2026-01-01T00:00:00Z' }];
+const AVISO_ORGANISMO = 'El organismo de tránsito conserva el documento anterior. Este cambio no se le reenvía.';
+
+async function llenar(user: ReturnType<typeof userEvent.setup>, motivo = 'Corrección') {
+  await screen.findByLabelText('Tipo de documento');
+  await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
+  await user.upload(screen.getByTestId('admin-cargar-doc-archivo'), pdf());
+  if (motivo) await user.type(screen.getByLabelText('Motivo'), motivo);
+}
 
 describe('Actualizar documento (acciones del admin)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    permissionsState.permissions = ['AdminTramiteCargarDocumento'];
-    permissionsState.isSuperAdmin = false;
+    permissionsState.permissions = [];
+    permissionsState.isSuperAdmin = true;
     listarTipos.mockResolvedValue(TIPOS);
     getAttachments.mockResolvedValue([]);
   });
 
-  it('no aparece sin el permiso', () => {
-    permissionsState.permissions = [];
+  it('AC4 — no la ve quien no es Super Admin, aunque tenga el permiso de carga administrativa', () => {
+    permissionsState.isSuperAdmin = false;
+    permissionsState.permissions = ['AdminTramiteCargarDocumento'];
     render(
       <ToastProvider>
         <Harness item={base} onChanged={vi.fn()} />
@@ -104,26 +116,103 @@ describe('Actualizar documento (acciones del admin)', () => {
     },
   );
 
-  it('el botón principal queda deshabilitado mientras la observación esté vacía', async () => {
+  it('AC2 — el botón principal queda deshabilitado mientras falte el archivo o el motivo', async () => {
     const { user } = await abrir();
     await screen.findByLabelText('Tipo de documento');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
+    await user.type(screen.getByLabelText('Motivo'), '   ');
     await user.upload(screen.getByTestId('admin-cargar-doc-archivo'), pdf());
     expect(botonEnviar()).toBeDisabled();
 
-    await user.type(screen.getByLabelText('Observación'), '   ');
-    expect(botonEnviar()).toBeDisabled();
-    await user.type(screen.getByLabelText('Observación'), 'Corrección');
+    await user.type(screen.getByLabelText('Motivo'), 'Corrección');
     expect(botonEnviar()).toBeEnabled();
   });
 
-  it('envía tipo, archivo y observación, avisa y refresca', async () => {
+  it('AC2 — sin archivo no se activa, aunque haya motivo', async () => {
+    const { user } = await abrir();
+    await screen.findByLabelText('Tipo de documento');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
+    await user.type(screen.getByLabelText('Motivo'), 'Corrección');
+    expect(botonEnviar()).toBeDisabled();
+  });
+
+  it('AC2 — «Cancelar» cierra sin guardar nada', async () => {
+    const { user, onChanged } = await abrir();
+    await llenar(user);
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByLabelText('Motivo')).not.toBeInTheDocument());
+    expect(cargarDocumento).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('AC1 — en Aprobado envía archivo y motivo (sin tocar el estado)', async () => {
+    cargarDocumento.mockResolvedValue({ attachmentId: 'a', tipo: 'soat', filename: 'a.pdf', previousAttachmentIds: [] });
+    const { user, onChanged } = await abrir({ ...base, estado: 'aprobado' } as InstanceSummary);
+    await llenar(user, 'Póliza vencida');
+    await user.click(botonEnviar());
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const [, input] = cargarDocumento.mock.calls[0]!;
+    expect(Object.keys(input).sort()).toEqual(['file', 'observacion', 'tipo']);
+    expect(input.observacion).toBe('Póliza vencida');
+  });
+
+  it('AC3 — rechazado: pide verificar que al volver a radicar vaya el documento nuevo', async () => {
+    await abrir({ ...base, estado: 'rechazado' } as InstanceSummary);
+    await screen.findByLabelText('Tipo de documento');
+    expect(screen.getByText('El organismo ya recibió el documento anterior. Al volver a radicar, verifica que vaya el nuevo.')).toBeInTheDocument();
+    expect(screen.queryByText(AVISO_ORGANISMO)).not.toBeInTheDocument();
+  });
+
+  it.each(['preasignacion', 'asignado', 'entregado', 'aprobado', 'subsanacion', 'revocado'])(
+    'AC3 — radicado (%s): avisa que el organismo conserva el documento anterior',
+    async (estado) => {
+      await abrir({ ...base, estado } as InstanceSummary);
+      await screen.findByLabelText('Tipo de documento');
+      expect(screen.getByText(AVISO_ORGANISMO)).toBeInTheDocument();
+    },
+  );
+
+  it.each(['borrador', 'preparado', 'anulado'])('AC3 — sin radicar (%s): no muestra ese aviso', async (estado) => {
+    await abrir({ ...base, estado } as InstanceSummary);
+    await screen.findByLabelText('Tipo de documento');
+    expect(screen.queryByText(AVISO_ORGANISMO)).not.toBeInTheDocument();
+  });
+
+  it('AC5 — el botón dice «Reemplazar archivo» o «Adjuntar archivo» según el documento elegido', async () => {
+    getAttachments.mockResolvedValue(soatCargado);
+    const { user } = await abrir();
+    await screen.findByLabelText('Tipo de documento');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
+    expect(botonEnviar()).toHaveTextContent('Reemplazar archivo');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'factura');
+    expect(botonEnviar()).toHaveTextContent('Adjuntar archivo');
+  });
+
+  it('AC5 — mientras sube dice «Subiendo…»', async () => {
+    cargarDocumento.mockReturnValue(new Promise(() => {}));
+    const { user } = await abrir();
+    await llenar(user);
+    await user.click(botonEnviar());
+    expect(screen.getByRole('button', { name: 'Subiendo…' })).toBeDisabled();
+  });
+
+  it('si no se sabe qué hay cargado, no promete reemplazar ni adjuntar', async () => {
+    getAttachments.mockRejectedValue(new Error('Falla de red'));
+    const { user } = await abrir();
+    await screen.findByLabelText('Tipo de documento');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
+    expect(screen.queryByRole('button', { name: /^(Adjuntar|Reemplazar) archivo$/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/versión anterior/)).not.toBeInTheDocument();
+  });
+
+  it('envía tipo, archivo y motivo (campo `observacion`), avisa y refresca', async () => {
     cargarDocumento.mockResolvedValue({ attachmentId: 'a', tipo: 'soat', filename: 'a.pdf', previousAttachmentIds: [] });
     const { user, onChanged } = await abrir();
     await screen.findByLabelText('Tipo de documento');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
     await user.upload(screen.getByTestId('admin-cargar-doc-archivo'), pdf());
-    await user.type(screen.getByLabelText('Observación'), '  Soporte faltante  ');
+    await user.type(screen.getByLabelText('Motivo'), '  Soporte faltante  ');
     await user.click(botonEnviar());
 
     await waitFor(() => expect(cargarDocumento).toHaveBeenCalledTimes(1));
@@ -146,7 +235,9 @@ describe('Actualizar documento (acciones del admin)', () => {
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'factura');
     expect(screen.queryByText(/quedará como versión anterior/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
-    expect(screen.getByText('El documento actual quedará como versión anterior.')).toBeInTheDocument();
+    expect(
+      screen.getByText('El documento actual quedará como versión anterior. Solo la verá el Super Admin.'),
+    ).toBeInTheDocument();
   });
 
   it('un error del backend se muestra en el modal y no refresca', async () => {
@@ -155,7 +246,7 @@ describe('Actualizar documento (acciones del admin)', () => {
     await screen.findByLabelText('Tipo de documento');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'soat');
     await user.upload(screen.getByTestId('admin-cargar-doc-archivo'), pdf());
-    await user.type(screen.getByLabelText('Observación'), 'x');
+    await user.type(screen.getByLabelText('Motivo'), 'x');
     await user.click(botonEnviar());
 
     expect(
@@ -190,7 +281,7 @@ describe('validación de archivo y mensajes', () => {
   it('mapea los códigos del backend y cae al detail', () => {
     expect(mensajeErrorCargaDocumento(new TramitesApiError(400, 'd', { title: 'file_too_large' }))).toMatch(/20 MB/);
     expect(mensajeErrorCargaDocumento(new TramitesApiError(400, 'd', { title: 'observacion_requerida' }))).toMatch(
-      /observación/,
+      /motivo/,
     );
     expect(mensajeErrorCargaDocumento(new TramitesApiError(409, 'Trámite bloqueado por FLITO', null))).toBe(
       'Trámite bloqueado por FLITO',

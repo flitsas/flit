@@ -7,7 +7,7 @@ import { InlineAlert } from '@/components/atom/InlineAlert';
 import { SeccionCargando, SeccionError, SeccionVacia } from '@/components/operacion/detalle/primitivos';
 import { WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { tramitesClient, type AdminTipoDocumento } from '@/lib/api/tramites-client';
-import { estadoLabel } from '@/lib/tramites/estados';
+import { estadoLabel, estaEnManosDelOrganismo } from '@/lib/tramites/estados';
 import { mismoDocTipo } from '@/lib/documents/doc-tipo';
 import { esVigente } from '@/lib/documents/vigencia';
 import type { InstanceSummary } from '@/lib/api/types/procedure-runtime';
@@ -48,7 +48,9 @@ export function mensajeErrorCargaDocumento(e: unknown): string {
     case 'file_too_large':
       return 'El archivo supera los 20 MB.';
     case 'observacion_requerida':
-      return 'Escribe la observación.';
+      return 'Escribe el motivo.';
+    case 'documento_modificado_simultaneamente':
+      return 'El documento cambió mientras lo subías. Cierra la ventana, revísalo e inténtalo de nuevo.';
     case 'tipo_no_habilitado':
       return 'Ese tipo de documento no está habilitado para este trámite.';
     default:
@@ -67,13 +69,16 @@ interface Props {
 
 /**
  * Bug #14604 — «Actualizar documento»: el admin sube un documento en CUALQUIER estado del trámite, con
- * observación obligatoria. Si el tipo ya tenía uno vigente, este pasa a «versión anterior».
+ * motivo obligatorio. Si el tipo ya tenía uno vigente, este pasa a «versión anterior».
+ *
+ * HU #15254 — el texto «Motivo» viaja en el campo `observacion` de la API, que no cambia de nombre.
  */
 export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuccess, onError }: Props) {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tipos, setTipos] = useState<AdminTipoDocumento[]>([]);
-  const [vigentes, setVigentes] = useState<string[]>([]);
+  // `null` = aún no se sabe qué hay cargado (consultando o falló la consulta).
+  const [vigentes, setVigentes] = useState<string[] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [tipo, setTipo] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -95,6 +100,7 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
     setFile(null);
     setFileError(null);
     setObservacion('');
+    setVigentes(null);
     /* eslint-enable react-hooks/set-state-in-effect */
     tramitesClient
       .adminListarTiposDocumento(item.id, tenantId)
@@ -108,14 +114,15 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    // Solo informativo (aviso de «versión anterior»): si falla, simplemente no se muestra el aviso.
+    // Solo informativo (aviso de «versión anterior» y texto del botón): si falla, no se muestra el aviso y
+    // el botón conserva el texto neutro «Actualizar documento».
     tramitesClient
       .getAttachments(item.id, tenantId)
       .then((list) => {
         if (!cancelled) setVigentes((list ?? []).filter(esVigente).map((a) => a.tipo));
       })
       .catch(() => {
-        if (!cancelled) setVigentes([]);
+        if (!cancelled) setVigentes(null);
       });
     return () => {
       cancelled = true;
@@ -124,7 +131,10 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
 
   const observacionOk = observacion.trim().length > 0;
   const puedeEnviar = !!tipo && !!file && !fileError && observacionOk && !busy;
-  const tipoYaCargado = !!tipo && vigentes.some((v) => mismoDocTipo(v, tipo));
+  const tipoYaCargado = !!tipo && !!vigentes?.some((v) => mismoDocTipo(v, tipo));
+  // Sin saber qué hay cargado no se promete ni «Reemplazar» ni «Adjuntar».
+  const textoEnviar = tipo && vigentes === null ? 'Actualizar documento' : tipoYaCargado ? 'Reemplazar archivo' : 'Adjuntar archivo';
+  const radicado = estaEnManosDelOrganismo(item.estado);
 
   const onPickFile = (f: File | null) => {
     setFile(f);
@@ -201,7 +211,7 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
               </select>
               {tipoYaCargado ? (
                 <p className="text-xs text-muted-foreground" role="status">
-                  El documento actual quedará como versión anterior.
+                  El documento actual quedará como versión anterior. Solo la verá el Super Admin.
                 </p>
               ) : null}
             </div>
@@ -250,7 +260,7 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
 
             <div className="space-y-1">
               <label className={LABEL_CLS} htmlFor={`admin-cargar-doc-obs-${id}`}>
-                Observación
+                Motivo
               </label>
               <textarea
                 id={`admin-cargar-doc-obs-${id}`}
@@ -261,7 +271,7 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
                 maxLength={CARGA_DOC_OBSERVACION_MAX}
                 required
                 aria-required="true"
-                placeholder="¿Por qué actualizas este documento?"
+                placeholder="¿Por qué cambias este documento?"
                 className={`${FIELD_CLS} resize-none`}
                 style={BORDER}
               />
@@ -269,6 +279,14 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
                 {observacion.length}/{CARGA_DOC_OBSERVACION_MAX}
               </p>
             </div>
+
+            {radicado ? (
+              <InlineAlert tone="warning">
+                {item.estado === 'rechazado'
+                  ? 'El organismo ya recibió el documento anterior. Al volver a radicar, verifica que vaya el nuevo.'
+                  : 'El organismo de tránsito conserva el documento anterior. Este cambio no se le reenvía.'}
+              </InlineAlert>
+            ) : null}
 
             {submitError ? <InlineAlert tone="error">{submitError}</InlineAlert> : null}
 
@@ -289,7 +307,7 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
                 className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
                 style={{ background: WIZARD_CTA_GRADIENT }}
               >
-                {busy ? 'Actualizando…' : 'Actualizar documento'}
+                {busy ? 'Subiendo…' : textoEnviar}
               </button>
             </div>
           </>
