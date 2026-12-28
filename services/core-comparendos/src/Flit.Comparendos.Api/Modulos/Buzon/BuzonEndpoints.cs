@@ -22,7 +22,7 @@ public static class BuzonEndpoints
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/comparendos/{id:guid}/correos-organismo", CorreosDelComparendo).RequireAuthorization(AutorizacionExtensions.PoliticaUsuario);
+        api.MapGet("/comparendos/{id:guid}/correos-organismo", CorreosDelComparendo).RequirePermiso(Permisos.BandejaVer);
         api.MapPost("/comparendos/{id:guid}/correos-organismo/{correoId:guid}/desasociar", Desasociar)
             .RequirePermiso(Permisos.DpResponder);
         api.MapPost("/comparendos/{id:guid}/dp/respuesta-desde-correo", RespuestaDesdeCorreo).RequirePermiso(Permisos.DpResponder);

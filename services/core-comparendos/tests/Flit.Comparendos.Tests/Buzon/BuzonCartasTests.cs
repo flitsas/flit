@@ -9,6 +9,7 @@ using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
@@ -147,6 +148,16 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var rebote = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, $"juridica@{dominio}") + $"To: {Buzon}\n", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
         rebote.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
         (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Fact]
+    public async Task VerLosCorreosDeUnComparendo_PideElMismoPermisoQueSuDetalle()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("PERMISO", 2);
+        var ruta = $"{Raiz}/comparendos/{e.Comparendos[0]}/correos-organismo";
+        (await Api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpGenerar, Permisos.DpResponder])).GetAsync(ruta, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer])).GetAsync(ruta, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
