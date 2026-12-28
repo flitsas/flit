@@ -1058,12 +1058,22 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     }
 
     [Theory]
-    [InlineData(ClasificacionCorreo.Otro, "INSISTENCIA_CON_RESPUESTA")]
-    [InlineData(ClasificacionCorreo.AcuseEntrega, null)]
-    public async Task SiElOrganismoEscribioSobreElla_NoSeDescarta(ClasificacionCorreo clasificacion, string? codigo)
+    [InlineData(ClasificacionCorreo.Otro, false, "INSISTENCIA_CON_RESPUESTA")]
+    [InlineData(ClasificacionCorreo.Otro, true, "INSISTENCIA_CON_RESPUESTA")] // la salida es registrar la radicación
+    [InlineData(ClasificacionCorreo.AcuseEntrega, false, null)]
+    public async Task SiElOrganismoEscribioSobreElla_NoSeDescarta(ClasificacionCorreo clasificacion, bool porRadicar, string? codigo)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (id, cliente, _, empresa, i) = await FallidaInsistenciaAsync($"ESCRIBIO{clasificacion}", 1);
+        var (id, cliente, _, empresa) = await EnviadaAsync($"ESCRIBIO{clasificacion}{porRadicar}", 1);
+        Api.Reloj.Hoy(Vencida);
+        if (porRadicar)
+            await CanalAsync(CanalRadicacionDp.Portal);
+        else
+            Api.Fallan[Buzon] = "ERROR";
+        await InsistidaAsync(cliente, id);
+        Api.Fallan.Clear();
+        var i = await InsistenciaAsync(id);
+        i.Estado.Should().Be(porRadicar ? EstadoCartaDp.PorRadicar : EstadoCartaDp.EnvioFallido);
         await RecibidoAsync(empresa, id, clasificacion, null, insistencia: i.Id);
 
         var r = await DescartarAsync(cliente, id, i.Id);
@@ -1115,6 +1125,35 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Descartada);
         var carta = (await LeerAsync(id)).Carta.Radicado;
         (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaFallida)).Where(e => e.Contains("Se descartó")).Should().HaveCount(2).And.OnlyContain(e => e.EndsWith($"{carta}: Ya contestaron."), "no se afirma que no les llegó");
+    }
+
+    [Fact]
+    public async Task SiContestaronCitandolaPorAlgunos_YReintentarYaNoSirve_SeDescartaYSeArmaOtra()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync("SINREMEDIO", 2);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        (await RebotarAsync(empresa, id, i.Id)).Should().BeTrue();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(3);
+        var pdf = await RecibidoAsync(empresa, id, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable, insistencia: i.Id);
+        await ResponderAsync(empresa, id, [(ids[0], Favorable)], archivo: pdf, fecha: Vencida);
+        var documento = (await LeerAsync(id)).Carta.DocumentoArchivoId;
+        Task<int> PesaAsync(long bytes) => Api.EnDbAsync(db => db.Archivos.Where(a => a.Id == documento).ExecuteUpdateAsync(u => u.SetProperty(a => a.TamanoBytes, bytes), Ct));
+        await PesaAsync(EnvioCartas.TopeCorreoBytes);
+        (await ReintentarAsync(cliente, id, i.Id)).EnsureSuccessStatusCode();
+        await ProcesarAsync();
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("reintentable").GetBoolean().Should().BeFalse();
+
+        var r = await DescartarAsync(cliente, id, i.Id, "No cabe en un correo");
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[0]).Should().BeEquivalentTo(new { RespuestaSentido = SentidoRespuestaOt.Favorable, RespuestaArchivoId = pdf });
+        (await Api.EnDbAsync(db => db.CorreosEntrantes.CountAsync(m => m.CartaInsistenciaId == i.Id && m.Estado == EstadoCorreoEntrante.Asociado, Ct))).Should().Be(1);
+        await PesaAsync(1);
+        await InsistidaAsync(cliente, id);
+        (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, Numero = (short)2, Total = 1 });
     }
 
     // ── Portal ──
