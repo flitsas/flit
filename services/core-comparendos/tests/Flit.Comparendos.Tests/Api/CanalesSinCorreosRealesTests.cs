@@ -4,6 +4,8 @@ using Flit.Comparendos.Api.Semillas;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Flit.Comparendos.Tests.Api;
@@ -15,7 +17,7 @@ public sealed class ApiSinCorreosReales : ApiDePrueba
 }
 
 /// <summary>
-/// Fuera de producción nada sale al correo real de una secretaría. En DEV y QA el catálogo tiene el correo de quien prueba; las semillas traen
+/// Fuera de producción las semillas no ponen el correo real de una secretaría. En DEV y QA el catálogo tiene el correo de quien prueba; las semillas traen
 /// los de verdad: la del directorio de cartas (que va antes que el catálogo) y la del catálogo, que llena al organismo que quede sin correo.
 /// </summary>
 public sealed class CanalesSinCorreosRealesTests(ApiSinCorreosReales api) : IClassFixture<ApiSinCorreosReales>
@@ -67,7 +69,40 @@ public sealed class CanalesSinCorreosRealesTests(ApiSinCorreosReales api) : ICla
         // Si se quita el permiso, los que ya estaban guardados también salen.
         await SembrarAsync(conCorreos: false);
         (await DestinatariosAsync()).Should().BeEquivalentTo(DeQuienPrueba, "a-mano@flit.test");
+        (await api.EnDbAsync(db => db.OrganismosCanalDp.CountAsync(x => x.Origen == CanalesDpSemilla.Origen && x.Canal == CanalRadicacionDp.Correo && x.Comprobado, Ct))).Should().Be(0, "nadie ha comprobado los del catálogo");
         (await api.EnDbAsync(db => db.OrganismosCanalDp.CountAsync(x => x.Canal == CanalRadicacionDp.Portal && x.EnlacePortal != null, Ct))).Should().BePositive("por dónde recibe cada uno se conserva");
+    }
+
+    [Theory]
+    [InlineData("true", null, "no tiene Comparendos:Organismos:CorreosReales=true")]
+    [InlineData("true", "si", "no tiene Comparendos:Organismos:CorreosReales=true")]
+    [InlineData(null, "true", "le llegaría a una secretaría de tránsito de verdad")]
+    [InlineData("true", "true", null)]
+    [InlineData(null, null, null)]
+    public void AlArrancar_AvisaSiLosCorreosNoCorrespondenAlAmbiente(string? produccion, string? reales, string? aviso)
+    {
+        var registro = new Registro();
+        AvisoCorreosReales.Revisar(registro, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Comparendos:Buzon:Produccion"] = produccion,
+            ["Comparendos:Organismos:CorreosReales"] = reales,
+        }).Build());
+
+        if (aviso is null)
+            registro.Avisos.Should().BeEmpty();
+        else
+            registro.Avisos.Should().ContainSingle().Which.Should().Contain(aviso);
+    }
+
+    private sealed class Registro : ILogger
+    {
+        public List<string> Avisos { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Avisos.Add(formatter(state, exception));
     }
 
     private Task<Guid> UnoAsync(string codigo) => api.EnDbAsync(db => db.OrganismosTransito.Where(o => o.Codigo == codigo).Select(o => o.Id).SingleAsync(Ct));

@@ -28,7 +28,7 @@ public static class CanalesDpSemilla
     public static async Task SembrarAsync(ComparendosDb db, DateTimeOffset ahora, bool conCorreos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var filas = Filas().Select(f => conCorreos ? f : f with { Correos = [] }).ToList();
+        var filas = Filas().Select(f => conCorreos ? f : SinCorreos(f)).ToList();
         var codigos = filas.Select(f => f.Codigo).ToList();
         var organismos = await db.OrganismosTransito.Where(o => codigos.Contains(o.Codigo)).ToDictionaryAsync(o => o.Codigo, o => o.Id, ct).ConfigureAwait(false);
         var existentes = await db.OrganismosCanalDp.ToDictionaryAsync(x => x.OrganismoTransitoId, ct).ConfigureAwait(false);
@@ -52,6 +52,9 @@ public static class CanalesDpSemilla
             canal.Comprobado = f.Comprobado;
         }
     }
+
+    /// <summary>Lo que alguien comprobó de un canal de correo son sus correos: sin ellos deja de estar comprobado, para que la carta lo avise.</summary>
+    private static Fila SinCorreos(Fila f) => f with { Correos = [], Comprobado = f.Comprobado && f.Canal != nameof(CanalRadicacionDp.Correo) };
 
     public static IReadOnlyList<Fila> Filas()
     {
