@@ -17,7 +17,7 @@ namespace Flit.Diagnostico.Tests.Preferencias;
 /// <summary>
 /// HU #14812 (F#14804, ADR-0096) — <c>GET/PUT /preferencias/excel-columnas</c>: la preferencia de columnas del Excel del lote por usuario y
 /// empresa. AC1 recuerda la selección; AC2 otro usuario de la misma empresa no la hereda (ve todas); AC3 sin preferencia, todas
-/// marcadas. El catálogo es exactamente el de los encabezados actuales de la hoja «Vehículos» (89 códigos estables; HU #14872 quitó «Fuente principal»). 400
+/// marcadas. El catálogo es exactamente el de los encabezados actuales de la hoja «Vehículos» (89 códigos estables desde HU #14872, que quitó «Fuente principal» del avalúo). 400
 /// <c>EXCEL_SIN_COLUMNAS</c> / <c>COLUMNA_EXCEL_DESCONOCIDA</c> con <c>campo: "columnas"</c>; 403 sin <c>diagnostico.reportes.descargar</c>.
 /// Postgres real (base efímera de <see cref="ApiDePrueba"/>).
 /// </summary>

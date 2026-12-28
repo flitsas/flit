@@ -14,9 +14,10 @@ namespace Flit.Diagnostico.Tests.Tablero;
 
 /// <summary>
 /// HU #13743 (F04-H1) — estado global del lote con el procesador real (fuente RUNT simulada): el recalculador corre tras cada
-/// celda terminal en la transacción de cierre y pasa el lote a COMPLETADO con historial AUTO; con una celda en ERROR el lote
-/// sigue EN_PROCESO hasta <c>POST /diagnosticos/{id}/cerrar-panel</c>, que lo deja INCOMPLETO con historial CIERRE_PANEL y el
-/// usuario. <c>GET /diagnosticos/{id}/historial</c> devuelve las transiciones. Ningún endpoint edita el estado a mano.
+/// celda terminal en la transacción de cierre y pasa el lote a COMPLETADO con historial AUTO; con una celda en ERROR y nada
+/// pendiente el lote pasa solo a INCOMPLETO con historial AUTO (HU #14872). <c>POST /diagnosticos/{id}/cerrar-panel</c> sigue
+/// cerrando como INCOMPLETO, con historial CIERRE_PANEL y el usuario, un lote EN_PROCESO con ERROR y sin pendientes que el
+/// recálculo no movió (lote sembrado sin procesador). <c>GET /diagnosticos/{id}/historial</c> devuelve las transiciones. Ningún endpoint edita el estado a mano.
 /// Placas del simulador: TST001 completa, TST008 responde inválido (error definitivo, sin reintento).
 /// </summary>
 /// <example>
@@ -48,9 +49,10 @@ public sealed class EstadoGlobalTests
         (await HistorialAsync(empresa, id, ct)).Count(h => h.EstadoNuevo == EstadoDiagnostico.Completado).Should().Be(1, "se recalcula tras cada celda pero transiciona una sola vez");
     }
 
-    // AC4 — con una celda en ERROR y todo lo demás terminado, el lote no se cierra solo: sigue EN_PROCESO, sin cierre.
+    // AC4 (HU #14872) — con una celda en ERROR y todo lo demás terminado, el lote pasa solo a INCOMPLETO con historial AUTO, sin
+    // usuario, y ya no admite el cierre del panel.
     [Fact]
-    public async Task Lote_no_se_cierra_solo_al_completar()
+    public async Task Con_error_y_sin_pendientes_el_lote_pasa_solo_a_INCOMPLETO()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = await MotorRunt.ArrancarAsync();
@@ -62,21 +64,34 @@ public sealed class EstadoGlobalTests
 
         (await Motor.CeldasAsync(api, empresa.Id, id, ct)).Select(c => c.Estado).Should().BeEquivalentTo([EstadoCelda.Completado, EstadoCelda.Error]);
         var cabecera = await Cabeceras.LeerAsync(api, empresa.Id, id, ct);
-        cabecera.Estado.Should().Be(EstadoDiagnostico.EnProceso);
-        cabecera.CerradoEn.Should().BeNull();
-        (await HistorialAsync(empresa, id, ct)).Should().NotContain(h => h.EstadoNuevo == EstadoDiagnostico.Completado || h.EstadoNuevo == EstadoDiagnostico.Incompleto);
+        cabecera.Estado.Should().Be(EstadoDiagnostico.Incompleto);
+        cabecera.CerradoEn.Should().NotBeNull();
+        var historial = await HistorialAsync(empresa, id, ct);
+        historial.Should().NotContain(h => h.EstadoNuevo == EstadoDiagnostico.Completado);
+        historial.Count(h => h.EstadoNuevo == EstadoDiagnostico.Incompleto).Should().Be(1, "se recalcula tras cada celda pero transiciona una sola vez");
+        var ultima = historial.Last();
+        (ultima.EstadoAnterior, ultima.EstadoNuevo, ultima.Disparador, ultima.UsuarioId)
+            .Should().Be((EstadoDiagnostico.EnProceso, EstadoDiagnostico.Incompleto, DisparadorEstado.Auto, (Guid?)null));
+
+        var token = api.Token(empresa: empresa.Id, permisos: [Permisos.DiagnosticosVer], roles: ["usuario_diagnostico"]);
+        var cierre = await api.Cliente(token).PostAsync(Tablero.RutaCierrePanel(id), null, ct);
+        cierre.StatusCode.Should().Be(HttpStatusCode.Conflict, "el lote ya quedó cerrado solo");
+        (await Tablero.JsonAsync(cierre, ct)).GetProperty("code").GetString().Should().Be("LOTE_NO_EN_PROCESO");
     }
 
-    // AC4 (F04-C5, F04-C7) — el usuario cierra el panel: INCOMPLETO con historial CIERRE_PANEL y su usuario.
+    // AC4 (F04-C5, F04-C7) — el usuario cierra el panel de un lote EN_PROCESO con ERROR y sin pendientes (sembrado sin
+    // procesador: el recálculo de HU #14872 ya no deja ese estado): INCOMPLETO con historial CIERRE_PANEL y su usuario.
     [Fact]
     public async Task Cerrar_panel_con_error_deja_INCOMPLETO_con_historial_CIERRE_PANEL()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorRunt.ArrancarAsync();
+        await using var api = await ApiDePrueba.ConBaseAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
-        var id = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST001"), Lotes.Fila("TST008")], ct);
-        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
+        var id = (await Tablero.SembrarAsync(empresa, ct, vehiculos:
+        [
+            new("TST164", [new(Fuente.Runt, EstadoCelda.Completado, 1), new(Fuente.SimitVehiculo, EstadoCelda.Error, 1)]),
+        ])).Id;
         var token = api.Token(empresa: empresa.Id, permisos: [Permisos.DiagnosticosVer], roles: ["usuario_diagnostico"]);
 
         var respuesta = await api.Cliente(token).PostAsync(Tablero.RutaCierrePanel(id), null, ct);
@@ -99,7 +114,8 @@ public sealed class EstadoGlobalTests
         (await Tablero.JsonAsync(otraVez, ct)).GetProperty("code").GetString().Should().Be("LOTE_NO_EN_PROCESO");
     }
 
-    // AC4 (F04-C7) — el historial del lote se consulta por API: anterior, nuevo, disparador, usuario y fecha, en orden.
+    // AC4 (F04-C7) — el historial del lote se consulta por API: anterior, nuevo, disparador, usuario y fecha, en orden. Desde
+    // HU #14872 el lote con ERROR cierra solo (AUTO, sin usuario).
     [Fact]
     public async Task Historial_consultable_por_API()
     {
@@ -110,7 +126,6 @@ public sealed class EstadoGlobalTests
         var id = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST008")], ct);
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
         var token = api.Token(empresa: empresa.Id, permisos: [Permisos.DiagnosticosVer], roles: ["usuario_diagnostico"]);
-        (await api.Cliente(token).PostAsync(Tablero.RutaCierrePanel(id), null, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var respuesta = await api.Cliente(token).GetAsync(Tablero.RutaHistorial(id), ct);
 
@@ -120,8 +135,8 @@ public sealed class EstadoGlobalTests
         historial.GetProperty("estado").GetString().Should().Be("INCOMPLETO");
         var transiciones = historial.GetProperty("transiciones").EnumerateArray().ToList();
         transiciones.Select(t => $"{(t.GetProperty("estado_anterior").ValueKind == System.Text.Json.JsonValueKind.Null ? "-" : t.GetProperty("estado_anterior").GetString())}>{t.GetProperty("estado_nuevo").GetString()} {t.GetProperty("disparador").GetString()}")
-            .Should().Equal(["->CREADO AUTO", "CREADO>EN_PROCESO AUTO", "EN_PROCESO>INCOMPLETO CIERRE_PANEL"]);
-        transiciones[^1].GetProperty("usuario_id").GetGuid().Should().Be(Tablero.Usuario(token));
+            .Should().Equal(["->CREADO AUTO", "CREADO>EN_PROCESO AUTO", "EN_PROCESO>INCOMPLETO AUTO"]);
+        transiciones[^1].GetProperty("usuario_id").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null, "lo cerró el recálculo");
         transiciones[1].GetProperty("usuario_id").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null, "lo disparó el procesador");
         transiciones.Select(t => t.GetProperty("en").GetDateTimeOffset()).Should().BeInAscendingOrder();
     }

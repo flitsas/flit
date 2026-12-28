@@ -374,7 +374,7 @@ internal static partial class ExcelLote
             ],
             { Resultado: ResultadoAvaluoDetalle a } =>
             [
-                // Sin «Fuente principal»: ColumnasExcel no la tiene y una celda de más corre las columnas siguientes.
+                // HU #14872: sin «Fuente principal» (ColumnasExcel ya no la tiene); una celda de más corre las columnas siguientes.
                 !a.SinValorComercial && a.ValorSugerido is { } valor ? Celda.Of((double)valor) : Celda.Empty,
                 Celda.Of(HayAvaluoFasecolda(a) ? "No" : "Sí"),
             ],

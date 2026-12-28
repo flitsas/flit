@@ -43,7 +43,8 @@ public sealed class Hu14813NombreYColumnasTests
 
     private static readonly string[] Fuentes = ["RUNT", "SIMIT_VEHICULO"];
 
-    // Contrato de catálogo (diseño §C) — todo encabezado actual de «Vehículos» tiene un código único que cumple el patrón y son 89 (HU #14872 quitó «Fuente principal» del avalúo).
+    // Contrato de catálogo (diseño §C) — todo encabezado actual de «Vehículos» tiene un código único que cumple el patrón y son 89
+    // (HU #14872 quitó «Fuente principal» del avalúo).
     [Fact]
     public void Catalogo_todo_encabezado_tiene_codigo_unico_con_el_patron()
     {

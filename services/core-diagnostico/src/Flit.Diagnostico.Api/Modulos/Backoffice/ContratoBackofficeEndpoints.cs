@@ -66,5 +66,5 @@ internal static class ContratoBackofficeEndpoints
 
     private static Task<IReadOnlyList<CambioContratoDto>> CambiosAsync(
         bool esSuperAdmin, DiagnosticoDb db, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
-        CambiosContratoLista.VisiblesAsync(esSuperAdmin, db, empresa, nombres, ct);
+        CambiosContratoLista.VisiblesAsync(esSuperAdmin, db.DeLaEmpresa<CambioContrato>(empresa), empresa, nombres, ct);
 }
