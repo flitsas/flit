@@ -174,15 +174,22 @@ export interface PlazoFila {
   texto: string | null;
 }
 
+/** Por qué no corre ningún plazo en una carta enviada. Al enviarla siempre queda uno: si falta y alguno espera, es que ya se pagó. null = sí corre. */
+export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">): string | null {
+  if (c.limiteVigente) return null;
+  const { esperan } = respuestasDe(c);
+  return esperan === 0 ? "Nada pendiente" : esperan === 1 ? "El que falta ya se pagó" : "Los que faltan ya se pagaron";
+}
+
 /** El plazo para responder, en la bandeja: la fecha que cuenta hoy, con lo que haya movido una insistencia. null = no corre ninguno. */
 export function plazoDeFila(c: CartaFila): PlazoFila | null {
   if (c.estado !== "Enviada") return null;
   const fecha = c.limiteVigente && formatoFecha(c.limiteVigente);
   if (c.plazoVencido) return { etiqueta: { texto: "Vencido", tono: "danger" }, texto: c.puedeInsistir ? fecha : [fecha, "insistencia sin terminar"].filter(Boolean).join(" · ") };
   if (respuestasDe(c).esperan === 0) return { etiqueta: null, texto: "Nada pendiente" };
-  const texto = fecha && `Hasta el ${fecha}`;
+  const texto = fecha ? `Hasta el ${fecha}` : sinPlazo(c);
   if (c.insistencias > 0) return { etiqueta: { texto: "Con insistencia", tono: "info" }, texto };
-  return texto ? { etiqueta: null, texto } : null;
+  return { etiqueta: null, texto };
 }
 
 /** Espera respuesta de fondo: la misma regla de la API (`LecturaCartas.Pendientes`). */

@@ -9,13 +9,13 @@ import { apiFetch } from "@/lib/api";
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn() }));
 
 const TODOS = ["comparendos.dp.responder", "comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
-const arbol = (dp: object, carta: object | null, permisos = TODOS) => (
+const arbol = (dp: object, carta: object | null, permisos = TODOS, pagado = false) => (
     <ToastProvider>
       <AccionesDp
         ctx={
           {
             detalle: {
-              id: "c1", activo: true, pagado: false, pago: null, fuentes: [],
+              id: "c1", activo: true, pagado, pago: null, fuentes: [],
               dp: {
                 id: "d1", radicado: "DP-1", tipologia: null, estado: "EnvioFallido", fechaRadicacion: "2026-11-04T15:00:00Z", respuesta: null, ...dp,
                 carta: carta && { id: "k1", estado: "EnvioFallido", canal: "Correo", total: 12, reintentable: true, limiteVigente: null, argumentos: [], insistencias: 0, ...carta },
@@ -88,6 +88,16 @@ describe("el derecho de petición va en una carta", () => {
     expect(enviado({}, { estado: "Respondido", respuesta: { sentido: "Favorable", origen: "Operador" } })).toBeNull();
     expect(enviado({}, {}, ["comparendos.dp.enviar"])).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("por uno pagado no se insiste, aunque su plazo haya vencido", () => {
+    const vencida = [{ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" }] as const;
+    montar(...vencida);
+    expect(enlace()).toHaveTextContent("Ver la carta vencida");
+    cleanup();
+    montar(...vencida, TODOS, true);
+    expect(enlace()).toBeNull();
+    expect(screen.getByRole("button", { name: "Registrar respuesta del organismo" })).toBeInTheDocument();
   });
 
   it("si ya llegó la respuesta al buzón, se registra antes de insistir", async () => {
