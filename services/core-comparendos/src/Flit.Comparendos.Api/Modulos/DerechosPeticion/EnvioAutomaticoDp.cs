@@ -258,7 +258,7 @@ public sealed partial class EnvioAutomaticoDp(
     }
 
     /// <summary>El intento se deshizo y la carta quedó con la fecha de antes: sin esto volvería a ir antes que las que no alcanzaron turno.</summary>
-    private Task PasarAlFinalAsync(CartaDp carta, CancellationToken ct) =>
+    private Task<int> PasarAlFinalAsync(CartaDp carta, CancellationToken ct) =>
         db.CartasDp.Where(c => c.Id == carta.Id && c.TenantId == carta.TenantId && c.Estado == EstadoCartaDp.EnvioFallido)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.ActualizadoEn, reloj.Ahora), ct);
 

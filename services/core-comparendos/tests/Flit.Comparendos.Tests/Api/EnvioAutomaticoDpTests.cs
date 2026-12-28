@@ -803,7 +803,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var empresa = await EmpresaListaAsync();
         await AlertasAsync(empresa);
-        var ids = await DeVariosAsync(empresa, $"SIEMPRE{alReintentar}", EnvioAutomaticoDp.MaxErroresConsecutivos + 2);
+        var ids = await DeVariosAsync(empresa, alReintentar ? "SIEMPREB" : "SIEMPREA", EnvioAutomaticoDp.MaxErroresConsecutivos + 2);
         await MarcarAsync(ids[^1], pagado: true);
         Api.AlArmarTodas = _ => throw new InvalidOperationException("Falla de prueba.");
         await CorrerAsync(empresa);
