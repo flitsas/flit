@@ -1495,13 +1495,15 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- lectura ----------------
 
-    [Fact]
-    public async Task UnaRespuestaAsignadaAMano_CuentaComoLaAutomatica_TambienSiSeDesasociaYSeVuelveAAsignar()
+    [Theory]
+    [InlineData("Comunicación oficial", ClasificacionCorreo.Otro)]
+    [InlineData("Se remite respuesta al radicado", ClasificacionCorreo.AcuseRadicacion)]
+    public async Task UnaRespuestaAsignadaAMano_CuentaComoLaAutomatica_TambienSiSeDesasociaYSeVuelveAAsignar(string asunto, ClasificacionCorreo parecia)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var e = await EnviadaAsync("AMANO", 2);
-        // Por el asunto parecía «otro», el PDF sí era una respuesta de fondo, y no se encontró de qué carta era.
-        var (id, _) = await CorreoAsync("Comunicación oficial", "Se adjunta oficio.", clasificacion: ClasificacionCorreo.Otro);
+        // Por el asunto parecía otra cosa, el PDF sí era una respuesta de fondo, y no se encontró de qué carta era.
+        var (id, _) = await CorreoAsync(asunto, "Se adjunta oficio.", clasificacion: parecia);
         var datos = AsociadorRespuesta.Datos([], Lectura("fondo", "desfavorable"), null, "No se encontró un derecho de petición.", []);
         await Api.EnDbAsync(db => db.CorreosEntrantes.Where(x => x.Id == id)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.Estado, EstadoCorreoEntrante.SinAsociar).SetProperty(x => x.DatosExtraidos, datos), Ct));

@@ -3,6 +3,7 @@ using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -115,18 +116,20 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     private Task<int> CorreosAsync(Guid empresa) => Api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.InsistenciaDpOt, Ct));
 
     /// <summary>Un correo que el buzón recibió y todavía no es de ninguna empresa.</summary>
-    private Task<int> SueltoAsync(string remitente, EstadoCorreoEntrante estado, ClasificacionCorreo clasificacion = ClasificacionCorreo.SinClasificar, bool conPdf = false, TimeSpan hace = default, params Guid[] candidatos) => Api.EnDbAsync(async db =>
+    private Task<int> SueltoAsync(string remitente, EstadoCorreoEntrante estado, ClasificacionCorreo clasificacion = ClasificacionCorreo.SinClasificar, bool conPdf = false, TimeSpan hace = default, string? enlace = null, params Guid[] candidatos) => Api.EnDbAsync(async db =>
     {
         var id = Guid.CreateVersion7();
         db.CorreosEntrantes.Add(new CorreoEntrante
         {
             Id = id, MessageId = $"<{id}@movilidad.test>", Remitente = remitente, Asunto = "Asunto secreto", RecibidoEn = Api.Reloj.Ahora.AddDays(3), CreadoEn = Api.Reloj.Ahora - hace, Estado = estado, Clasificacion = clasificacion,
-            DatosExtraidos = AsociadorRespuesta.Datos([], null, null, "Motivo secreto", candidatos),
+            DatosExtraidos = AsociadorRespuesta.Datos([], null, null, "Motivo secreto", candidatos, hostDescarga: enlace),
         });
         if (conPdf)
             db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto { Id = Guid.CreateVersion7(), CorreoId = id, ArchivoId = await db.Archivos.Select(f => f.Id).FirstAsync(Ct), Nombre = "r.pdf", ContentType = "application/pdf", TamanoBytes = 1, Sha256 = new string('a', 64) });
         return await db.SaveChangesAsync(Ct);
     });
+
+    private static string Leido(TipoRespuestaLeida tipo) => AsociadorRespuesta.Datos([], new(null, null, null, null, null, tipo, null, null), null, null, []);
 
     // ── Cuándo sale ──
 
@@ -288,6 +291,10 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     [InlineData("salió por el correo de la empresa", "no salió por el correo de FLIT")]
     [InlineData("se radicó por fuera", "no salió por el correo de FLIT")]
     [InlineData("acuse con PDF sin asociar", "todavía no está asociado")]
+    [InlineData("acuse con un enlace al PDF", "todavía no está asociado")]
+    [InlineData("acuse con un enlace al PDF, con candidato", "todavía no está asociado")]
+    [InlineData("parecía un acuse y no se leyó", "no reconoció como respuesta")]
+    [InlineData("parecía un acuse y contesta", "no reconoció como respuesta")]
     [InlineData("buzón con correos atrasados", "no pudo leer hoy completo el buzón")]
     [InlineData("en estudio", "en estudio o que amplió el plazo")]
     [InlineData("no reconocido", "no reconoció como respuesta")]
@@ -313,6 +320,10 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
             "salió por el correo de la empresa" => Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == x.Carta).ExecuteUpdateAsync(u => u.SetProperty(m => m.CanalCorreo, CanalCorreo.EmpresaApi), Ct)),
             "se radicó por fuera" => Api.EnDbAsync(db => db.CartasDp.Where(c => c.Id == x.Carta).ExecuteUpdateAsync(u => u.SetProperty(c => c.Canal, CanalRadicacionDp.Portal), Ct)),
             "acuse con PDF sin asociar" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion, conPdf: true),
+            "acuse con un enlace al PDF" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion, enlace: "descargas.test"),
+            "acuse con un enlace al PDF, con candidato" => SueltoAsync("otro@mensajeria.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion, enlace: "descargas.test", candidatos: (await LeerAsync(x.Carta)).Dps[0].Id),
+            "parecía un acuse y no se leyó" => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null),
+            "parecía un acuse y contesta" => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null, datos: Leido(TipoRespuestaLeida.Fondo)),
             "buzón con correos atrasados" => SueltoAsync("alguien@otraentidad.test", EstadoCorreoEntrante.Pendiente, hace: TimeSpan.FromMinutes(31)),
             "por registrar" => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable),
             "en estudio" => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.EnEstudio, null),
@@ -361,6 +372,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     [InlineData("aviso del servidor de correo")]
     [InlineData("descartado")]
     [InlineData("acuse de radicación")]
+    [InlineData("acuse de radicación sin PDF")]
     [InlineData("acuse de radicación sin asociar")]
     [InlineData("acuse de radicación sin asociar, con candidato")]
     [InlineData("acaba de llegar de otro remitente")]
@@ -377,7 +389,8 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
             "acuse de radicación sin asociar" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion),
             "acuse de radicación sin asociar, con candidato" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion, candidatos: (await LeerAsync(x.Carta)).Dps[0].Id),
             "acaba de llegar de otro remitente" => SueltoAsync("alguien@otraentidad.test", EstadoCorreoEntrante.Pendiente, hace: TimeSpan.FromMinutes(5)),
-            _ => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null),
+            "acuse de radicación sin PDF" => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null, conPdf: false),
+            _ => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null, datos: Leido(TipoRespuestaLeida.AcuseRadicacion)),
         };
         await llega;
 

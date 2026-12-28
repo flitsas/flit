@@ -146,8 +146,8 @@ public sealed class PreparadorInsistencia(
             return PorRegistrar.Mensaje;
         if (await EstadosInsistencia.EnEstudioAsync(db, carta.TenantId, carta.Id, renglones.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
             return "El organismo escribió que está en estudio o que amplió el plazo: lee ese correo y decide si insistes.";
-        if (await db.CorreosEntrantes.AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.Estado == EstadoCorreoEntrante.Asociado
-            && (c.Clasificacion == ClasificacionCorreo.Otro || c.Clasificacion == ClasificacionCorreo.SinClasificar), ct).ConfigureAwait(false))
+        if (await PuedenResponder(db.CorreosEntrantes).AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.Estado == EstadoCorreoEntrante.Asociado
+            && (c.Clasificacion == ClasificacionCorreo.Otro || c.Clasificacion == ClasificacionCorreo.SinClasificar || c.Clasificacion == ClasificacionCorreo.AcuseRadicacion), ct).ConfigureAwait(false))
             return "Llegó un correo del organismo que FLIT no reconoció como respuesta: léelo y decide si insistes.";
         // Contestó la carta entera en un correo: con la respuesta de un comparendo registrada ya no queda «por registrar», pero puede hablar de los demás.
         if (renglones.Exists(r => LecturaCartas.EsperaRespuesta(r.Dp) && r.Dp.RespuestaSentido is null && LecturaCartas.SinPlazo(r.Comparendo, carta.FechaRadicacion) is null)
@@ -168,14 +168,13 @@ public sealed class PreparadorInsistencia(
 
     /// <summary>
     /// Desde que se radicó la carta, el organismo mandó un correo que sigue sin dueño aunque no se sepa de qué trata: el que llegó hace un
-    /// momento o el que no se pudo leer no tienen candidatos, y pueden ser la respuesta. El acuse de radicación sin PDF no lo es.
+    /// momento o el que no se pudo leer no tienen candidatos, y pueden ser la respuesta.
     /// </summary>
     private async Task<bool> EscribioSinAsociarAsync(CartaDp carta, CancellationToken ct)
     {
         var desde = Desde(RadicadaEl(carta));
-        var remitentes = await db.CorreosEntrantes.AsNoTracking()
-            .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde && c.Clasificacion != ClasificacionCorreo.AcuseEntrega
-                && (c.Clasificacion != ClasificacionCorreo.AcuseRadicacion || db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == c.Id)))
+        var remitentes = await PuedenResponder(db.CorreosEntrantes)
+            .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde)
             .Select(c => c.Remitente).Distinct().ToListAsync(ct).ConfigureAwait(false);
         if (remitentes.Count == 0)
             return false;
@@ -186,6 +185,16 @@ public sealed class PreparadorInsistencia(
         return remitentes.Any(r => suyos.Contains(r.Trim()) || (AsociadorRespuesta.Dominio(r) is { } d && dominios.Contains(d)));
     }
 
+    /// <summary>
+    /// Los que pueden ser una respuesta. No lo son los avisos del servidor de correo ni los acuses de radicación; pero «se remite respuesta al
+    /// radicado…» también llega como acuse, así que con un PDF, o un enlace al PDF, solo cuenta como acuse si al leerlo lo era.
+    /// </summary>
+    private IQueryable<CorreoEntrante> PuedenResponder(IQueryable<CorreoEntrante> correos) => correos.AsNoTracking()
+        .Where(c => c.Clasificacion != ClasificacionCorreo.AcuseEntrega && (c.Clasificacion != ClasificacionCorreo.AcuseRadicacion
+            || (!EF.Functions.JsonContains(c.DatosExtraidos, "{\"lectura\":{\"tipo\":\"AcuseRadicacion\"}}")
+                && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == c.Id)
+                    || (EF.Functions.JsonExists(c.DatosExtraidos, "hostDescarga") && !EF.Functions.JsonContains(c.DatosExtraidos, "{\"hostDescarga\":null}"))))));
+
     private static DateTimeOffset Desde(DateOnly dia) => new DateTimeOffset(dia.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
 
     /// <summary>El día en que el organismo tuvo la carta.</summary>
@@ -193,19 +202,15 @@ public sealed class PreparadorInsistencia(
 
     /// <summary>
     /// El buzón recibió, desde que se radicó la carta, un correo que no supo de quién es y que podría ser de ella. Todavía no es de ninguna
-    /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo y los acuses de radicación sin PDF no cuentan: no son una respuesta.
+    /// empresa: de aquí no sale nada suyo, solo que existe.
     /// </summary>
     /// <param name="renglones">Todos los de la carta: el candidato es uno por carta, no necesariamente uno por el que se insiste.</param>
     private Task<bool> HayCorreoSinAsociarAsync(IEnumerable<RenglonAbierto> renglones, DateOnly radicadaEl, CancellationToken ct)
     {
         var desde = Desde(radicadaEl);
         var suyos = renglones.Select(r => r.Dp.Id.ToString()).ToArray();
-        return db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (SELECT 1 FROM comparendos.correo_entrante
-                           WHERE estado = 'SinAsociar' AND recibido_en >= {desde} AND clasificacion <> 'AcuseEntrega'
-                             AND (clasificacion <> 'AcuseRadicacion' OR EXISTS (SELECT 1 FROM comparendos.correo_entrante_adjunto a WHERE a.correo_id = correo_entrante.id))
-                             AND datos_extraidos -> 'candidatos' ?| {suyos}) AS "Value"
-            """).SingleAsync(ct);
+        return PuedenResponder(db.CorreosEntrantes.FromSql($"SELECT * FROM comparendos.correo_entrante WHERE datos_extraidos -> 'candidatos' ?| {suyos}"))
+            .AnyAsync(c => c.Estado == EstadoCorreoEntrante.SinAsociar && c.RecibidoEn >= desde, ct);
     }
 
     /// <summary>Hay una respuesta del organismo sin registrar, y el escrito afirma que no contestó.</summary>

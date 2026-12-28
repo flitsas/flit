@@ -640,7 +640,9 @@ public sealed partial class AsociadorRespuesta(
     {
         if (LecturaGuardada(correo.DatosExtraidos) is not { } lectura)
             return;
-        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro)
+        // «Se remite respuesta al radicado…» parece un acuse por su texto, pero el PDF dice lo que es.
+        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro
+            || (correo.Clasificacion is ClasificacionCorreo.AcuseRadicacion && lectura.Tipo is TipoRespuestaLeida.Fondo or TipoRespuestaLeida.EnEstudio))
             correo.Clasificacion = Clasificacion(lectura.Tipo);
         correo.SentidoSugerido = lectura.Sentido;
     }

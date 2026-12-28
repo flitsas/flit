@@ -365,7 +365,7 @@ public abstract class PruebasDeCartas(ApiConCartas api)
     }
 
     /// <summary>Un correo del organismo que el buzón ya asoció. Devuelve su PDF.</summary>
-    private protected async Task<Guid> RecibidoAsync(Guid empresa, Guid carta, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sugerido, bool conPdf = true, DerechoPeticion? dp = null, Guid? insistencia = null)
+    private protected async Task<Guid> RecibidoAsync(Guid empresa, Guid carta, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sugerido, bool conPdf = true, DerechoPeticion? dp = null, Guid? insistencia = null, string datos = "{}")
     {
         var archivo = await PdfRecibidoAsync(empresa);
         await Api.EnDbAsync(async db =>
@@ -374,7 +374,7 @@ public abstract class PruebasDeCartas(ApiConCartas api)
             db.CorreosEntrantes.Add(new CorreoEntrante
             {
                 Id = id, MessageId = $"<{id}@movilidad.test>", Remitente = Buzon, Asunto = "Respuesta", RecibidoEn = Api.Reloj.Ahora, CreadoEn = Api.Reloj.Ahora, AsociadoEn = Api.Reloj.Ahora, Clasificacion = clasificacion, SentidoSugerido = sugerido,
-                Estado = EstadoCorreoEntrante.Asociado, TenantId = empresa, CartaId = carta, CartaInsistenciaId = insistencia, DerechoPeticionId = dp?.Id, ComparendoId = dp?.ComparendoId,
+                Estado = EstadoCorreoEntrante.Asociado, TenantId = empresa, CartaId = carta, CartaInsistenciaId = insistencia, DerechoPeticionId = dp?.Id, ComparendoId = dp?.ComparendoId, DatosExtraidos = datos,
             });
             if (conPdf)
                 db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto { Id = Guid.CreateVersion7(), CorreoId = id, ArchivoId = archivo, Nombre = "r.pdf", ContentType = "application/pdf", TamanoBytes = 1, Sha256 = new string('0', 64) });
