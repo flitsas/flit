@@ -372,7 +372,8 @@ public static partial class PistasDeTexto
     private static partial Regex RadicadoDp();
 
     // «Radicado», «Radicado No.», «NÚMERO RADICADO:», «Radicación exitosa - X», «PQRSDF #X» … seguido del valor.
-    [GeneratedRegex(@"(?:RADICAD[OA]|RADICACI[OÓ]N(?:\s+EXITOSA)?|PQRS?D?F?)\s*(?:N[OÚU°º]\.?|NÚMERO|NUMERO)?\s*[:#\-–]?\s*(?<v>[A-Z]{0,4}\d[A-Z0-9\-/\.]{4,30})", RegexOptions.CultureInvariant)]
+    // Los espacios van sin vuelta atrás: el texto es de quien escriba al buzón, y con miles seguidos se demoraba minutos.
+    [GeneratedRegex(@"(?:RADICAD[OA]|RADICACI[OÓ]N(?:\s+EXITOSA)?|PQRS?D?F?)(?>\s*)(?:N[OÚU°º]\.?|NÚMERO|NUMERO)?(?>\s*)[:#\-–]?(?>\s*)(?<v>[A-Z]{0,4}\d[A-Z0-9\-/\.]{4,30})", RegexOptions.CultureInvariant)]
     private static partial Regex RadicadoOrganismo();
 
     [GeneratedRegex(@"\b[A-Z]{3}[\s\-]?\d{2}[0-9A-Z]\b", RegexOptions.CultureInvariant)]

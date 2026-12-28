@@ -218,6 +218,17 @@ public sealed class LecturaRespuestaTests
     public void Dominio_DeLaOrganizacion(string correo, string? esperado) => AsociadorRespuesta.Dominio(correo).Should().Be(esperado);
 
     [Fact]
+    public async Task PistasDeTexto_MilesDeEspaciosNoLaDemoran()
+    {
+        var espacios = new string(' ', 19_000);
+
+        var p = Task.Run(() => PistasDeTexto.Extraer($"RADICADO{espacios}\nRADICACIÓN EXITOSA{espacios}Nº{espacios}: 202500000000XY1"), TestContext.Current.CancellationToken);
+
+        // Antes se demoraba minutos y detenía los demás trabajos.
+        (await p.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).RadicadosOrganismo.Should().Equal("202500000000XY1");
+    }
+
+    [Fact]
     public void PistasDeTexto_RadicadosDelOrganismoYDelDp()
     {
         var p = PistasDeTexto.Extraer("Radicación exitosa - 202500000000XY1\nNÚMERO RADICADO:\n202500000000XY1\nsu radicado DA-261009090000-123 y placa ABC 123");
