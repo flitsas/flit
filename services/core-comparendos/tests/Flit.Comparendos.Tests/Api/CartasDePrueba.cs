@@ -43,6 +43,11 @@ public sealed class ApiConCartas : ApiConProductos
     /// <summary>Lo que pasa una sola vez, justo cuando la API va a leer el membrete: ya revisó los comparendos y todavía no crea la carta.</summary>
     public Func<Task>? AlLeerMarca { get; set; }
 
+    /// <summary>Lo que pasa cada vez que un correo se entrega al transporte.</summary>
+    public Action? AlEnviar { get; set; }
+
+    public CorteAlConfirmar Corte { get; } = new();
+
     /// <summary>Radicados que se arman con el compositor de verdad.</summary>
     public ConcurrentDictionary<string, bool> DeVerdad { get; } = new();
 
@@ -50,6 +55,7 @@ public sealed class ApiConCartas : ApiConProductos
     {
         base.Reemplazar(services);
         services.AddScoped<IEnvioCorreo>(_ => new Envio(this));
+        services.ConfigureDbContext<ComparendosDb>(o => o.AddInterceptors(Corte));
         services.AddScoped<ITextosDp>(s => new Textos(this, ActivatorUtilities.CreateInstance<ServicioTextosDp>(s)));
         services.AddScoped<IMarcaEmpresa>(s => new Marca(this, s.GetRequiredService<MarcaEmpresa>()));
         services.AddScoped<ICompositorCarta>(s => new Compositor(this, s.GetRequiredService<ITextosDp>(), ActivatorUtilities.CreateInstance<CompositorCarta>(s)));
@@ -59,6 +65,7 @@ public sealed class ApiConCartas : ApiConProductos
     {
         public Task<ResultadoEnvioCorreo> EnviarAsync(Guid? tenantId, CorreoParaEnviar correo, CancellationToken ct)
         {
+            api.AlEnviar?.Invoke();
             if (api.Fallan.TryGetValue(correo.DestinatarioEmail, out var r))
                 return Task.FromResult(new ResultadoEnvioCorreo(r, "Status(StatusCode=Unavailable)", false, null));
             api.Enviados.Enqueue(correo);
