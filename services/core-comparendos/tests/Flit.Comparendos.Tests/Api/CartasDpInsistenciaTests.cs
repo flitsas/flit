@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
@@ -676,6 +677,46 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var (_, dps, comparendos) = await LeerAsync(id);
         dps.Single(d => d.ComparendoId == ids[0]).RespuestaSentido.Should().Be(SentidoRespuestaOt.SinFondo);
         comparendos.Single(c => c.Id == ids[0]).EstadoGestion.Should().Be(queda);
+    }
+
+    // ── Un correo que el buzón no supo de quién es ──
+
+    [Theory]
+    [InlineData("de esta carta", true)]
+    [InlineData("el mismo día", true)]
+    [InlineData("de otra carta", false)]
+    [InlineData("de antes de la carta", false)]
+    [InlineData("ya descartado", false)]
+    [InlineData("aviso del servidor de correo", false)]
+    public async Task SiHayUnCorreoSinAsociarQuePodriaSerSuRespuesta_SeAdvierte_SinDecirNadaDeEl(string caso, bool avisa)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, _) = await EnviadaAsync($"SUELTO{caso.Length}", 2);
+        var dps = (await LeerAsync(id)).Dps;
+        var recibido = caso switch { "el mismo día" => Api.Reloj.Ahora, "de antes de la carta" => Api.Reloj.Ahora.AddDays(-1), _ => Api.Reloj.Ahora.AddDays(5) };
+        await Api.EnDbAsync(async db =>
+        {
+            var correo = Guid.CreateVersion7();
+            db.CorreosEntrantes.Add(new CorreoEntrante
+            {
+                Id = correo, MessageId = $"<{correo}@movilidad.test>", Remitente = "secreto@movilidad.test", Asunto = "Asunto secreto", Cuerpo = "Cuerpo secreto", RecibidoEn = recibido, CreadoEn = recibido,
+                Estado = caso == "ya descartado" ? EstadoCorreoEntrante.Descartado : EstadoCorreoEntrante.SinAsociar,
+                Clasificacion = caso == "aviso del servidor de correo" ? ClasificacionCorreo.AcuseEntrega : ClasificacionCorreo.Otro,
+                // El buzón deja un candidato por carta: el primero, aunque no se insista por él.
+                DatosExtraidos = AsociadorRespuesta.Datos([], null, null, "Motivo secreto", [Guid.NewGuid(), caso == "de otra carta" ? Guid.NewGuid() : dps.Single(d => d.ComparendoId == ids[0]).Id]),
+            });
+            return await db.SaveChangesAsync(Ct);
+        });
+        Api.Reloj.Hoy(Vencida);
+
+        var p = await JsonAsync(await PrepararAsync(cliente, id, [ids[1]]));
+
+        p.GetProperty("bloqueos").GetArrayLength().Should().Be(0, "se advierte, no se impide");
+        p.GetProperty("advertencias").EnumerateArray().Select(a => a.GetString())
+            .Contains("Llegó un correo del organismo que podría ser la respuesta de esta carta y todavía no está asociado. Pide que lo revisen antes de insistir.").Should().Be(avisa);
+        p.GetRawText().Should().NotContainEquivalentOf("secreto", "ese correo todavía no es de ninguna empresa");
+        await InsistidaAsync(cliente, id, ids[1]);
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Enviada);
     }
 
     // ── Una respuesta que nadie ha registrado ──
