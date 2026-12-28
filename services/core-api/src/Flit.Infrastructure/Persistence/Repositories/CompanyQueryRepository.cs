@@ -345,9 +345,10 @@ internal sealed class CompanyQueryRepository : ICompanyQueryRepository
             .ToDictionaryAsync(o => o.Id, o => o.Name, cancellationToken)
             .ConfigureAwait(false);
 
-        // Bug #15233 — sin organismo en la columna se muestra el nombre capturado, el mismo del listado. Solo
-        // presentación (y por tanto orden): el filtro y sus opciones siguen saliendo del id de la columna.
-        var sinOficina = instances.Where(i => i.TransitOfficeId is null).Select(i => i.Id).ToList();
+        // Bug #15233 — sin columna, o en rechazado/subsanación, se muestra el nombre capturado (el del listado).
+        // Solo presentación y orden: el filtro y sus opciones siguen saliendo del id de la columna.
+        var sinOficina = instances.Where(i => i.TransitOfficeId is null || i.Status == TramiteEstado.Rechazado)
+            .Select(i => i.Id).ToList();
         var nombresCapturados = sinOficina.Count == 0
             ? []
             : (await _context.ProcedureInstanceFieldValues
@@ -504,9 +505,8 @@ internal sealed class CompanyQueryRepository : ICompanyQueryRepository
 
             rows.Add(new CompanyRow(
                 Instance: instance,
-                OrganismoNombre: instance.TransitOfficeId is Guid oid
-                    ? oficinas.GetValueOrDefault(oid, "(organismo retirado)")
-                    : nombresCapturados.GetValueOrDefault(instance.Id),
+                OrganismoNombre: nombresCapturados.GetValueOrDefault(instance.Id)
+                    ?? (instance.TransitOfficeId is Guid oid ? oficinas.GetValueOrDefault(oid, "(organismo retirado)") : null),
                 TipoNombre: tipos.GetValueOrDefault(instance.ProcedureTypeId, "(tipo retirado)"),
                 RadicadoPorNombre: usuarios.GetValueOrDefault(instance.CreatedByUserId, "(usuario retirado)"),
                 TienePrenda: tienePrenda,
