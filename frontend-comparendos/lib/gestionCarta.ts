@@ -20,18 +20,38 @@ export function marcar(marcas: Marcas, comparendoIds: string[], sentido: Sentido
   return nuevas;
 }
 
+export interface BusquedaRenglones {
+  encontrados: RenglonCarta[];
+  /** De una lista: los que no están entre `renglones`. */
+  faltan: string[];
+  /** De una lista: el final de más de un comparendo. No se sabe de cuál habla, así que no se encuentra ninguno. */
+  repetidos: string[];
+}
+
+const soloLetrasYDigitos = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
 /**
- * Busca un número o una placa, o varios a la vez: el organismo contesta con una lista y se pega completa. `faltan` son los que no
- * están en la carta, para no darlos por marcados.
+ * Busca una parte de un número o de una placa, o la lista que manda el organismo, pegada completa. En una lista cada uno debe ser la placa
+ * o el número completos, o el final del número (desde 6 dígitos): lo encontrado se marca de una vez, también lo que no se ve.
+ * `carta` son todos los comparendos de la carta: el final puede ser el de uno que ya tiene respuesta.
  */
-export function buscarRenglones(renglones: RenglonCarta[], texto: string): { encontrados: RenglonCarta[]; faltan: string[] } {
+export function buscarRenglones(renglones: RenglonCarta[], texto: string, carta: RenglonCarta[] = renglones): BusquedaRenglones {
   const partes = [...new Set(texto.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
-  if (partes.length === 0) return { encontrados: renglones, faltan: [] };
-  const es = (r: RenglonCarta, p: string) => r.numero.toUpperCase().includes(p) || !!r.placa?.toUpperCase().includes(p);
-  return {
-    encontrados: renglones.filter((r) => partes.some((p) => es(r, p))),
-    faltan: partes.length === 1 ? [] : partes.filter((p) => !renglones.some((r) => es(r, p))),
-  };
+  if (partes.length === 0) return { encontrados: renglones, faltan: [], repetidos: [] };
+  if (partes.length === 1)
+    return { encontrados: renglones.filter((r) => r.numero.toUpperCase().includes(partes[0]) || !!r.placa?.toUpperCase().includes(partes[0])), faltan: [], repetidos: [] };
+
+  // «123 y 456», «comparendo N.º 123»: lo que no tiene dígitos no es un número ni una placa.
+  const claves = [...new Set(partes.map(soloLetrasYDigitos).filter((p) => /\d/.test(p)))];
+  const [ids, faltan, repetidos] = [new Set<string>(), claves.length === 0 ? partes : ([] as string[]), [] as string[]];
+  for (const clave of claves) {
+    const exactos = carta.filter((r) => soloLetrasYDigitos(r.numero) === clave || (!!r.placa && soloLetrasYDigitos(r.placa) === clave));
+    const suyos = exactos.length > 0 || !/^\d{6,}$/.test(clave) ? exactos : carta.filter((r) => soloLetrasYDigitos(r.numero).endsWith(clave));
+    if (exactos.length === 0 && suyos.length > 1) repetidos.push(clave);
+    else if (!suyos.some((r) => renglones.includes(r))) faltan.push(clave);
+    else for (const r of suyos) ids.add(r.comparendoId);
+  }
+  return { encontrados: renglones.filter((r) => ids.has(r.comparendoId)), faltan, repetidos };
 }
 
 export function respuestasMarcadas(renglones: RenglonCarta[], marcas: Marcas): RespuestaRenglon[] {
