@@ -18,6 +18,8 @@ public sealed class OtGestionaSoloSusMandatariosFilter : IEndpointFilter
     public const string Message =
         "Este mandatario es de una compañía y lo gestiona la compañía. Desde el organismo solo gestionas los mandatarios del organismo.";
 
+    public const string FlitMessage = "El Mandatario de FLIT solo lo gestiona el Super Admin.";
+
     public const string AltaMessage =
         "Desde el organismo solo registras mandatarios del organismo. Los mandatarios de una compañía los registra la compañía.";
 
@@ -41,6 +43,12 @@ public sealed class OtGestionaSoloSusMandatariosFilter : IEndpointFilter
         {
             var reader = http.RequestServices.GetRequiredService<IMandateSignerReader>();
             var signer = await reader.GetByIdAsync(signerId, http.RequestAborted).ConfigureAwait(false);
+            // HU #15263 — la ficha del Mandatario de FLIT solo la gestiona el Super Admin.
+            if (signer is { IsFlit: true })
+            {
+                return Forbidden(FlitMessage);
+            }
+
             if (signer is { CompanyTenantIds.Count: > 0 })
             {
                 return Forbidden(Message);

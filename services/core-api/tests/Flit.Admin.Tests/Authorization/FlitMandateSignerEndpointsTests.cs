@@ -25,6 +25,7 @@ public sealed class FlitMandateSignerEndpointsTests(WebApplicationFactory<Progra
     {
         using (var db = NewDb())
         {
+            db.FlitMandataryAssignments.Where(a => _signerIds.Contains(a.MandateSignerId)).ExecuteDelete();
             db.ProcedureInstanceBiometricValidations
                 .Where(v => v.MandateSignerId != null && _signerIds.Contains(v.MandateSignerId.Value))
                 .ExecuteDelete();
@@ -164,16 +165,16 @@ public sealed class FlitMandateSignerEndpointsTests(WebApplicationFactory<Progra
             .Where(v => v.MandateSignerId == id).ToListAsync(Ct);
     }
 
-    /// <summary>Vínculos puestos a mano: la asignación del de FLIT llega en la HU #15263.</summary>
+    /// <summary>Asignaciones puestas a mano (HU #15263).</summary>
     private async Task LinkAsync(Guid signerId, params Guid[] companies)
     {
         await using var db = NewDb();
         foreach (var company in companies)
         {
-            db.MandateSignerCompanies.Add(new MandateSignerCompany
+            db.FlitMandataryAssignments.Add(new FlitMandataryAssignment
             {
-                Id = Guid.NewGuid(), MandateSignerId = signerId, TransitOfficeId = _officeA, CompanyTenantId = company,
-                IsActive = true, ConfiguredByScope = "super_admin", CreatedAt = DateTimeOffset.UtcNow,
+                Id = Guid.NewGuid(), CompanyTenantId = company, MandateSignerId = signerId, IsActive = true,
+                AssignedAt = DateTimeOffset.UtcNow,
             });
         }
 
