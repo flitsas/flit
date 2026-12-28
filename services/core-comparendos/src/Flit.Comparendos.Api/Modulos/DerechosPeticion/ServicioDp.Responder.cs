@@ -16,21 +16,7 @@ public sealed partial class ServicioDp
     /// Frente 2 (HU #15031): sí reemplaza a la respuesta automática por desaparición (por confirmar o confirmada), que nunca
     /// es la respuesta del organismo. DP 2.0: «sin respuesta de fondo» deja el DP esperando y también se reemplaza cuando llega otra.
     /// </summary>
-    public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, IFormFile? pdf, Actor actor, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(c);
-        ArgumentNullException.ThrowIfNull(dp);
-        ValidarRespuesta(dp, radicadoOt, fecha, sentido, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false));
-        if (pdf is null)
-            throw new ReglaException("PDF_REQUERIDO", "Adjunta el PDF de la respuesta del organismo.");
-        var archivoId = await archivos.SubirAsync(c.TenantId, "respuesta_ot", pdf, ["application/pdf"], ct, actor.UsuarioId).ConfigureAwait(false);
-        AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
-    }
-
-    /// <summary>
-    /// Épica #14915 (para la asociación por correo): la misma respuesta, pero con un PDF ya guardado (el adjunto del correo
-    /// del organismo). El archivo debe ser un PDF de la misma empresa del comparendo; mismas validaciones y reglas.
-    /// </summary>
+    /// <param name="archivoId">Un PDF ya guardado, de la misma empresa: el que subió una persona (<see cref="SubirRespuestaAsync"/>) o el adjunto del correo del organismo (Épica #14915).</param>
     public async Task RegistrarRespuestaAsync(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
@@ -38,6 +24,21 @@ public sealed partial class ServicioDp
         ValidarRespuesta(dp, radicadoOt, fecha, sentido, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false));
         await ExigirPdfAsync(c.TenantId, archivoId, ct).ConfigureAwait(false);
         AplicarRespuesta(c, dp, radicadoOt, fecha, sentido, archivoId, actor);
+    }
+
+    /// <summary>
+    /// Sube el PDF de la respuesta y devuelve su id. Va antes de tomar candados: el almacén puede tardar un minuto, y mientras tanto nadie
+    /// más podría tocar el comparendo. Revisa primero lo demás, porque un PDF subido no se puede borrar.
+    /// </summary>
+    internal async Task<Guid> SubirRespuestaAsync(Guid tenantId, Guid comparendoId, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, IFormFile? pdf, Actor actor, CancellationToken ct)
+    {
+        var dp = await db.DerechosPeticion.AsNoTracking().FirstOrDefaultAsync(d => d.ComparendoId == comparendoId && d.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
+        ValidarRespuesta(dp, radicadoOt, fecha, sentido, await RadicadoDesdeAsync(dp, ct).ConfigureAwait(false));
+        if (pdf is null)
+            throw new ReglaException("PDF_REQUERIDO", "Adjunta el PDF de la respuesta del organismo.");
+        var archivoId = await archivos.SubirAsync(tenantId, "respuesta_ot", pdf, ["application/pdf"], ct, actor.UsuarioId).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return archivoId;
     }
 
     /// <summary>El archivo ya guardado es un PDF de esa empresa.</summary>

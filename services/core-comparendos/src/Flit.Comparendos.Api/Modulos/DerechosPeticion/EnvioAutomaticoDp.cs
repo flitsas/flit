@@ -130,7 +130,7 @@ public sealed partial class EnvioAutomaticoDp(
         private int _erroresSeguidos;
 
         public Guid Tenant { get; } = tenant;
-        public int Enviadas { get; private set; }
+        public int Enviadas { get; set; }
         public List<Omision> Omitidos { get; } = [];
         public List<(string Radicado, string Motivo)> SinSalir { get; } = [];
         public List<OrganismoBloqueado> Bloqueados { get; } = [];
@@ -141,10 +141,8 @@ public sealed partial class EnvioAutomaticoDp(
         public bool TopeAlcanzado { get; set; }
         public bool Detenida { get; private set; }
 
-        public void Bien() => (Enviadas, _erroresSeguidos) = (Enviadas + 1, 0);
-
-        /// <summary>Falso = van demasiados seguidos: no se sigue golpeando un servicio caído.</summary>
-        public bool Fallo() => !(Detenida = ++_erroresSeguidos >= MaxErroresConsecutivos);
+        /// <summary>Cómo le fue a una carta nueva. Falso = van demasiadas seguidas sin salir: no se sigue golpeando un servicio caído.</summary>
+        public bool Anotar(bool salio) => !(Detenida = (_erroresSeguidos = salio ? 0 : _erroresSeguidos + 1) >= MaxErroresConsecutivos);
     }
 
     private async Task<Corrida> EmpresaAsync(Guid tenant, CancellationToken ct)
@@ -160,8 +158,8 @@ public sealed partial class EnvioAutomaticoDp(
         else
         {
             var admitidos = await OrganismosAsync(r, pendientes, ct).ConfigureAwait(false);
-            if (await ReintentarAsync(r, ct).ConfigureAwait(false))
-                await EnviarAsync(r, pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value)), ct).ConfigureAwait(false);
+            await ReintentarAsync(r, ct).ConfigureAwait(false);
+            await EnviarAsync(r, pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value)), ct).ConfigureAwait(false);
         }
 
         await AvisarAsync(r, ct).ConfigureAwait(false);
@@ -206,14 +204,19 @@ public sealed partial class EnvioAutomaticoDp(
 
     /// <summary>
     /// Las cartas automáticas de otra corrida que no llegaron a tener correo (falló el PDF o el almacén): nadie las recibió. Salen con su
-    /// mismo radicado y ya contaron en el tope del día en que se crearon. Falso = hay que detenerse.
+    /// mismo radicado y ya contaron en el tope del día en que se crearon.
     /// </summary>
-    private async Task<bool> ReintentarAsync(Corrida r, CancellationToken ct)
+    /// <remarks>
+    /// Con demasiadas seguidas sin salir deja las demás para otro día, pero no detiene las nuevas: pueden fallar por algo suyo y no porque un
+    /// servicio esté caído. Empieza por la que lleva más tiempo sin intentarse, para que las que fallan siempre no tapen a las otras.
+    /// </remarks>
+    private async Task ReintentarAsync(Corrida r, CancellationToken ct)
     {
         var fallidas = await db.CartasDp.AsNoTracking()
             .Where(c => c.TenantId == r.Tenant && c.EnvioAutomatico && c.Estado == EstadoCartaDp.EnvioFallido && c.DatosDocumento != null
                 && !db.Comunicaciones.Any(m => m.TenantId == r.Tenant && m.CartaId == c.Id && m.Tipo == TipoComunicacion.DpOt))
-            .OrderBy(c => c.CreadoEn).ToListAsync(ct).ConfigureAwait(false);
+            .OrderBy(c => c.ActualizadoEn ?? c.CreadoEn).ThenBy(c => c.CreadoEn).ToListAsync(ct).ConfigureAwait(false);
+        var seguidas = 0;
         var correcciones = await CorreccionesAsync([.. fallidas.Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
         foreach (var carta in fallidas.Where(EstadosCarta.Reintentable))
         {
@@ -234,11 +237,10 @@ public sealed partial class EnvioAutomaticoDp(
                 continue;
             }
 
-            if (!await ProcesarAsync(r, carta.Id, ct).ConfigureAwait(false))
-                return false;
+            seguidas = await ProcesarAsync(r, carta.Id, ct).ConfigureAwait(false) ? 0 : seguidas + 1;
+            if (seguidas == MaxErroresConsecutivos)
+                return;
         }
-
-        return true;
     }
 
     private async Task EnviarAsync(Corrida r, IQueryable<Comparendo> pendientes, CancellationToken ct)
@@ -293,13 +295,13 @@ public sealed partial class EnvioAutomaticoDp(
             db.ChangeTracker.Clear();
             LogCarta(logger, g.Carta.OrganismoId, ex);
             await OmitirAsync(r, [.. DeLaCarta(g, new Bloqueo("ERROR_ENVIO", "ocurrió un error al preparar la carta; el equipo técnico lo revisará."))], ct).ConfigureAwait(false);
-            return r.Fallo();
+            return r.Anotar(salio: false);
         }
 
-        return await ProcesarAsync(r, carta, ct).ConfigureAwait(false);
+        return r.Anotar(await ProcesarAsync(r, carta, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Arma y despacha una carta que ya está creada. Falso = hay que detenerse.</summary>
+    /// <summary>Arma y despacha una carta que ya está creada. Falso = no salió.</summary>
     private async Task<bool> ProcesarAsync(Corrida r, Guid cartaId, CancellationToken ct)
     {
         var termino = true;
@@ -318,13 +320,12 @@ public sealed partial class EnvioAutomaticoDp(
         if (x.Estado == EstadoCartaDp.EnvioFallido)
         {
             r.SinSalir.Add((x.Radicado, $"{x.MotivoFallo}."));
-            return r.Fallo();
+            return false;
         }
 
-        if (!termino)
-            return r.Fallo();
-        r.Bien();
-        return true;
+        if (termino)
+            r.Enviadas++;
+        return termino;
     }
 
     /// <summary>
