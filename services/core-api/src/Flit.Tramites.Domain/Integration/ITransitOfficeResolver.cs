@@ -35,6 +35,12 @@ public interface ITransitOfficeResolver
         Guid transitOfficeId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Bug #15233 — entrada del catálogo por id, sin filtrar por grant (solo para derivar datos).</summary>
+    Task<ResolvedTransitOffice?> FindInCatalogByIdAsync(
+        Guid transitOfficeId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ResolvedTransitOffice?>(null);
+
     /// <summary>
     /// Indica si el nombre RUNT corresponde a algún organismo del CATÁLOGO, sin filtrar por grant del
     /// tenant ni por activo (a diferencia de <see cref="ResolveEnabledByNameAsync"/>). Permite distinguir

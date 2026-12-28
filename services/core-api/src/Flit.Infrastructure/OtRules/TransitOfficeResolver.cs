@@ -90,6 +90,16 @@ internal sealed class TransitOfficeResolver : ITransitOfficeResolver
             : new ResolvedTransitOffice(match.Id, match.Code, match.Name, match.CityCode, match.CityName);
     }
 
+    public Task<ResolvedTransitOffice?> FindInCatalogByIdAsync(
+        Guid transitOfficeId,
+        CancellationToken cancellationToken = default)
+    {
+        var entry = _catalog.GetById(transitOfficeId);
+        return Task.FromResult(entry is null
+            ? null
+            : new ResolvedTransitOffice(entry.Id, entry.Code, entry.Name, entry.CityCode, entry.CityName));
+    }
+
     /// <summary>
     /// HU #11199 — mismas dos condiciones que la resolución por nombre, en el mismo orden: el grant
     /// vigente de la empresa y la entrada del catálogo. <c>GetById</c> solo devuelve organismos

@@ -284,6 +284,29 @@ public sealed class OtQueryRepositoryTests
         porRadicacion!.Total.Should().Be(2);
     }
 
+    [Fact] // Bug #15233 — los borradores ya llevan organismo en la columna y no se muestran al OT.
+    public async Task BorradoresYAnuladosSinRadicar_NoSeExponenAlOrganismo()
+    {
+        var db = NewDbName();
+
+        await using (var seed = NewContext(db))
+        {
+            SeedScope(seed);
+            Radicar(seed, "REF-1", placa: "AAA111", radicadoEn: Hace(10));
+            Radicar(seed, "REF-2", placa: "BBB222", radicadoEn: Hace(10), status: TramiteEstado.Borrador);
+            Radicar(seed, "REF-3", placa: "CCC333", radicadoEn: Hace(10), status: TramiteEstado.Anulado);
+
+            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var resultado = await RunAsync(db, new QueryDefinition(
+            new QueryDateFilter(OtQueryDateField.Actualizacion, QueryRangePreset.Ultimos30),
+            [],
+            []));
+
+        resultado!.Filas.Should().ContainSingle().Which.ReferenceNumber.Should().Be("REF-1");
+    }
+
     [Fact] // «Fecha de aprobación» tiene que excluir lo rechazado: los dos decidieron, pero solo uno
            // aprobó, y confundirlos mezclaría rechazados en un reporte de aprobados.
     public async Task FechaDeAprobacion_ExcluyeLoRechazadoAunqueTambienHayaDecidido()
