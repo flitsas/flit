@@ -190,14 +190,16 @@ describe("ficha de la carta", () => {
     await abrir(detalle(conRespuesta));
     expect(screen.getByText("Nada pendiente")).toBeInTheDocument();
     cleanup();
-    await abrir(detalle({ ...conRespuesta, respondidos: 1, favorables: 1 }));
-    expect(screen.getByText("Los que faltan ya se pagaron")).toBeInTheDocument();
+    await abrir(detalle({ ...conRespuesta, respondidos: 1, favorables: 1 }, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { sinPlazo: "Pagado" }), renglonCarta(3, { sinPlazo: "Inactivado" })] }));
+    expect(screen.getByText("Los que faltan se inactivaron a mano o ya se pagaron")).toBeInTheDocument();
+    expect(within(filas()[1]).getByText("Ya se pagó.")).toBeInTheDocument();
+    expect(within(filas()[2]).getByText("Se inactivó a mano.")).toBeInTheDocument();
     expect(screen.queryByText("Nada pendiente")).toBeNull();
     expect(screen.queryByText("Vencido")).toBeNull();
   });
 
   it("del que dejó de aparecer antes de que el organismo recibiera la carta lo dice en su renglón y en el plazo", async () => {
-    await abrir(detalle({ total: 2, respondidos: 1, favorables: 1, limiteVigente: null }, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { salioAntes: true })] }));
+    await abrir(detalle({ total: 2, respondidos: 1, favorables: 1, limiteVigente: null }, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { sinPlazo: "DejoDeAparecer" })] }));
     const nota = "Dejó de aparecer antes de que el organismo recibiera la carta.";
     expect(within(filas()[0]).queryByText(nota)).toBeNull();
     expect(within(filas()[1]).getByText(nota)).toBeInTheDocument();

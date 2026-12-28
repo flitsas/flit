@@ -152,7 +152,7 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 
     /// <summary>
     /// Si ya no aparece en ninguna fuente, la regla automática lo habría dejado favorable por confirmar: se retoma desde cero. Si dejó de
-    /// aparecer antes de que el organismo recibiera la carta no fue por ella, y queda como está (<see cref="LecturaCartas.SalioAntes"/>).
+    /// aparecer antes de que el organismo recibiera la carta no fue por ella, y queda como está (<see cref="MotivoSinPlazo.DejoDeAparecer"/>).
     /// </summary>
     /// <param name="recibida">Desde cuándo la tiene el organismo.</param>
     internal async Task RetomarDesaparicionAsync(Comparendo c, DerechoPeticion dp, DateOnly? recibida, CancellationToken ct)

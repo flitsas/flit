@@ -149,6 +149,9 @@ export interface ResumenCartas {
   porConfirmar: number;
 }
 
+/** «DejoDeAparecer» = antes de que el organismo recibiera la carta. Si coinciden varios llega el primero, en este orden. */
+export type MotivoSinPlazo = "Pagado" | "Inactivado" | "DejoDeAparecer";
+
 export interface RenglonCarta {
   derechoPeticionId: string;
   comparendoId: string;
@@ -166,8 +169,8 @@ export interface RenglonCarta {
   soporteRespuestaId: string | null;
   /** La dedujo FLIT porque dejó de aparecer, esté o no confirmada: la del organismo la reemplaza. La de una persona no, salvo «SinFondo». */
   respuestaAutomatica: boolean;
-  /** Sigue sin respuesta, pero dejó de aparecer antes de que el organismo recibiera la carta: no cuenta como favorable ni se insiste por él. */
-  salioAntes: boolean;
+  /** Espera respuesta, pero ya no se le vigila el plazo ni se insiste por él. null = sí, o ya contestaron. */
+  sinPlazo: MotivoSinPlazo | null;
 }
 
 export interface Anexo {

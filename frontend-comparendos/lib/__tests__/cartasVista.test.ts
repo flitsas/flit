@@ -66,19 +66,23 @@ describe("qué decir de cada carta", () => {
     expect(plazoDeFila(fila())).toMatchObject({ etiqueta: null, texto: expect.stringMatching(/^Hasta el 23 /) });
     expect(plazoDeFila(fila({ plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido", tono: "danger" }, texto: expect.stringMatching(/^23 /) });
     expect(plazoDeFila(fila({ total: 1, respondidos: 1, favorables: 1, limiteVigente: null }))).toEqual({ etiqueta: null, texto: "Nada pendiente" });
-    // Los que esperan se pagaron o salieron antes: no corre plazo, pero no se dice que nadie espera. La lista no trae cuál de las dos.
+    // Los que esperan ya no tienen plazo que vigilar, pero no se dice que nadie espera. La lista no trae por qué.
     const sinVigilar = { total: 5, respondidos: 3, favorables: 2, sinFondo: 1, limiteVigente: null };
     expect(plazoDeFila(fila(sinVigilar))).toEqual({ etiqueta: null, texto: "Los que faltan no tienen plazo que vigilar" });
     expect(plazoDeFila(fila({ ...sinVigilar, total: 3, insistencias: 1 }))).toEqual({ etiqueta: { texto: "Con insistencia", tono: "info" }, texto: "El que falta no tiene plazo que vigilar" });
   });
 
   it("en la ficha sí se sabe por qué los que faltan no tienen plazo", () => {
-    const motivo = (...salioAntes: boolean[]) => sinPlazo(fila({ total: salioAntes.length + 1, respondidos: 1, favorables: 1, limiteVigente: null }), [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), ...salioAntes.map((x, n) => renglonCarta(n + 2, { salioAntes: x }))]);
-    expect(motivo(false)).toBe("El que falta ya se pagó");
-    expect(motivo(true)).toBe("El que falta dejó de aparecer");
-    expect(motivo(false, false)).toBe("Los que faltan ya se pagaron");
-    expect(motivo(true, true)).toBe("Los que faltan dejaron de aparecer");
-    expect(motivo(true, false)).toBe("Los que faltan dejaron de aparecer o ya se pagaron");
+    const motivo = (...sinPlazos: RenglonCarta["sinPlazo"][]) => sinPlazo(fila({ total: sinPlazos.length + 1, respondidos: 1, favorables: 1, limiteVigente: null }), [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), ...sinPlazos.map((x, n) => renglonCarta(n + 2, { sinPlazo: x }))]);
+    expect(motivo("Pagado")).toBe("El que falta ya se pagó");
+    expect(motivo("Inactivado")).toBe("El que falta se inactivó a mano");
+    expect(motivo("DejoDeAparecer")).toBe("El que falta dejó de aparecer");
+    expect(motivo("Pagado", "Pagado")).toBe("Los que faltan ya se pagaron");
+    expect(motivo("Pagado", "DejoDeAparecer")).toBe("Los que faltan dejaron de aparecer o ya se pagaron");
+    expect(motivo("Pagado", "Inactivado", "DejoDeAparecer")).toBe("Los que faltan dejaron de aparecer, se inactivaron a mano o ya se pagaron");
+    // Uno sin fecha límite y sin motivo: no se inventa que se pagó.
+    expect(motivo(null)).toBe("El que falta no tiene plazo que vigilar");
+    expect(motivo("Pagado", null)).toBe("Los que faltan no tienen plazo que vigilar");
     expect(motivo()).toBe("Nada pendiente");
   });
 
@@ -112,9 +116,12 @@ describe("qué decir de cada carta", () => {
   });
 
   it("vencida: cuántos siguen sin respuesta de fondo; con una respuesta sin registrar, eso va primero", () => {
-    const base = { plazoVencido: true, respondidos: 2, favorables: 1, sinFondo: 1 };
-    expect(avisosDeCarta(detalle({ ...base, puedeInsistir: true }))[0].texto).toBe("Siguen 2 comparendos sin respuesta de fondo.");
-    const llego = avisosDeCarta(detalle({ ...base, puedeInsistir: true, porConfirmar: true }));
+    const base = { plazoVencido: true, respondidos: 2, favorables: 1, sinFondo: 1, puedeInsistir: true };
+    const comparendos = (extra: Partial<RenglonCarta> = {}) => ({ comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { sentido: "SinFondo" }), renglonCarta(3, extra)] });
+    expect(avisosDeCarta(detalle(base, comparendos()))[0].texto).toBe("Siguen 2 comparendos sin respuesta de fondo.");
+    // Por el pagado no se insiste: no se cuenta.
+    expect(avisosDeCarta(detalle(base, comparendos({ sinPlazo: "Pagado" })))[0].texto).toBe("Sigue 1 comparendo sin respuesta de fondo.");
+    const llego = avisosDeCarta(detalle({ ...base, porConfirmar: true }, comparendos()));
     expect(llego.map((a) => a.id)).toEqual(["porRegistrar", "vencida"]);
     expect(llego[1].texto).toMatch(/Registra primero la respuesta que llegó/);
     expect(seInsiste(fila({ puedeInsistir: true }))).toBe(true);
@@ -164,15 +171,28 @@ describe("qué decir de cada carta", () => {
     expect(con(["c1", "c2"], [si, si])).toEqual(yaNo);
     // El que espera no iba en la insistencia.
     expect(con(["c1"], [si, {}])).toEqual(yaNo);
-    // El otro dejó de aparecer antes de que el organismo recibiera la carta: por ese no se insiste, aunque la carta tenga otro con plazo.
-    expect(con(["c1", "c2"], [si, { salioAntes: true }, {}])).toEqual(yaNo);
-    // Sin plazo corriendo en la carta, los que esperan ya se pagaron.
-    expect(con(["c1", "c2"], [si, {}], {}, { limiteVigente: null })).toEqual(yaNo);
+    // Por el otro ya no se insiste, aunque la carta tenga uno con plazo que no iba en la insistencia.
+    for (const sinPlazo of ["Pagado", "Inactivado", "DejoDeAparecer"] as const) expect(con(["c1", "c2"], [si, { sinPlazo }, {}])).toEqual(yaNo);
+    // Que en la carta no corra ningún plazo no basta: puede faltar la fecha.
+    expect(con(["c1", "c2"], [si, {}], {}, { limiteVigente: null })).toEqual(noSalio);
     // Queda alguno: lo que pasa es que volvería a fallar, y manda el motivo.
     expect(con(["c1", "c2"], [si, {}])).toEqual(noSalio);
     expect(con(["c1", "c2"], [si, sinFondo])).toEqual(noSalio);
     // Si reintentar sirve, no se manda a descartar.
     expect(con(["c1"], [si], { reintentable: true })).toEqual(noSalio);
+  });
+
+  it("una insistencia por radicar que ya no tiene por quién insistir pide descartarla", () => {
+    const con = (sigueCierta: boolean, ...renglones: Partial<RenglonCarta>[]) =>
+      avisosDeCarta(detalle({ plazoVencido: true }, { comparendos: [...renglones, {}].map((r, n) => renglonCarta(n + 1, r)), insistencias: [insistencia(1, { estado: "PorRadicar", canal: "Portal", comparendoIds: renglones.map((_, n) => `c${n + 1}`), sigueCierta })] }))[0];
+    const yaNo = { id: "insistenciaContestada", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. No la radiques: descártala." };
+    const si = { estado: "Respondido", sentido: "Desfavorable" };
+    expect(con(true, { sinPlazo: "Pagado" })).toEqual(yaNo);
+    expect(con(true, { sinPlazo: "Inactivado" }, { sinPlazo: "Pagado" })).toEqual(yaNo);
+    // Contestaron por uno y el otro se pagó: no hay otra que armar.
+    expect(con(false, si, { sinPlazo: "Pagado" })).toEqual(yaNo);
+    expect(con(true, { sinPlazo: "Pagado" }, {})).toMatchObject({ id: "insistenciaPorRadicar" });
+    expect(con(false, si, si)).toMatchObject({ titulo: "El organismo ya respondió por todos los comparendos de la insistencia" });
   });
 
   it("la insistencia que dejó de ser cierta no se radica, aunque todos sus comparendos sigan esperando", () => {

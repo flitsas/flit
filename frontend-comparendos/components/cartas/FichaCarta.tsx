@@ -25,7 +25,7 @@ import { apiDownload, ApiError } from "@/lib/api";
 import { permisoDeEnvio, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CorreoOrganismo } from "@/lib/buzon";
 import { cartasDp, type CartaDetalle, type Insistencia } from "@/lib/cartasDp";
-import { avisosDeCarta, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, sinPlazo, type AvisoCarta } from "@/lib/cartasVista";
+import { avisosDeCarta, conPlazo, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, sinPlazo, type AvisoCarta } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { admiteRespuesta, seDescarta } from "@/lib/gestionCarta";
@@ -250,7 +250,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         {descartarInsistencia}
       </>
     ),
-    vencida: seInsiste(carta) && puede(permisoDeEnvio(respuestas.esperan)) && (
+    vencida: seInsiste(carta) && puede(permisoDeEnvio(d.comparendos.filter(conPlazo).length)) && (
       <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setInsistiendo(true)}>
         Insistir
       </button>

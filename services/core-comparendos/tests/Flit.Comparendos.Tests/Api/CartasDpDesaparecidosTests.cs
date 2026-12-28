@@ -95,7 +95,7 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         await SoloQuedanAsync(empresa, Api.Reloj.Ahora.AddDays(1), "SALIOTARDE-2");
         Api.Reloj.Ahora = Api.Reloj.Ahora.AddDays(3);
 
-        // Alguien lo reintenta desde el Centro de Mensajes.
+        // El correo que había fallado termina de salir ese día.
         await TerminarAsync(correo, () => Task.CompletedTask);
 
         (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
@@ -156,7 +156,7 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         var numero = (await LeerAsync(id)).Comparendos.Single(c => c.Id == ids[0]).Numero;
 
         // Queda el otro: la carta está vencida, pero solo por él.
-        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(true, true, $"{limite:yyyy-MM-dd}", 1, 1, 1, 1, true, null, false));
+        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(true, true, $"{limite:yyyy-MM-dd}", 1, 1, 1, 1, "DejoDeAparecer", null, false));
         var preparada = await JsonAsync(await PrepararAsync(cliente, id));
         preparada.GetProperty("comparendos").EnumerateArray().Select(c => c.GetProperty("comparendoId").GetGuid()).Should().Equal(ids[1]);
         preparada.GetProperty("advertencias").EnumerateArray().Select(a => a.GetString()).Should().Contain($"El comparendo {numero} queda fuera: {Antes}.");
@@ -166,25 +166,25 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
 
         // Contestan por el otro: ya no hay nada vencido.
         (await ResponderAsync(cliente, ids[1])).EnsureSuccessStatusCode();
-        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(false, false, null, 0, 0, 0, 0, true, null, false));
+        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(false, false, null, 0, 0, 0, 0, "DejoDeAparecer", null, false));
         (await CodigoAsync(await PrepararAsync(cliente, id))).Should().Be("COMPARENDO_SALIO_ANTES");
 
         await SoloQuedanAsync(empresa, Api.Reloj.Ahora, $"{prefijo}-1", $"{prefijo}-2");
-        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(true, true, $"{limite:yyyy-MM-dd}", 1, 1, 1, 1, false, $"{limite:yyyy-MM-dd}", true));
+        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(true, true, $"{limite:yyyy-MM-dd}", 1, 1, 1, 1, null, $"{limite:yyyy-MM-dd}", true));
         (await JsonAsync(await PrepararAsync(cliente, id))).GetProperty("comparendos").EnumerateArray().Should().ContainSingle().Which.GetProperty("comparendoId").GetGuid().Should().Be(ids[0]);
     }
 
-    /// <summary>Una carta con uno que espera y uno pagado, y otra solo con uno que salió antes: vencido hay uno, se mire donde se mire.</summary>
+    /// <summary>Una carta con uno que espera, uno pagado y uno inactivado a mano, y otra solo con uno que salió antes: vencido hay uno, se mire donde se mire.</summary>
     [Fact]
     public async Task ElReporte_LaListaDeCartasYLaBandeja_CuentanLosMismosVencidos()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (empresa, cliente, ids) = await ListaAsync("TRESCUENTAS", 3);
+        var (empresa, cliente, ids) = await ListaAsync("TRESCUENTAS", 4);
         var (lector, deOtra) = (await ConReportesAsync(empresa), await ConReportesAsync(await EmpresaAsync(Api, dp: true)));
         await CanalAsync(CanalRadicacionDp.Portal);
-        Guid[] cartas = [(await CrearAsync(cliente, ids[..2])).Id, (await CrearAsync(cliente, ids[2..])).Id];
+        Guid[] cartas = [(await CrearAsync(cliente, ids[..3])).Id, (await CrearAsync(cliente, ids[3..])).Id];
         await ProcesarAsync();
-        await SoloQuedanAsync(empresa, LaNocheAnterior, "TRESCUENTAS-1", "TRESCUENTAS-2");
+        await SoloQuedanAsync(empresa, LaNocheAnterior, "TRESCUENTAS-1", "TRESCUENTAS-2", "TRESCUENTAS-3");
         Api.Reloj.Hoy(Recibida);
         foreach (var carta in cartas)
             await RadicadaAsync(cliente, carta);
@@ -198,11 +198,57 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
                 (await lector.GetFromJsonAsync<JsonElement>($"{Raiz}/comparendos?activos=todos&sinRespuestaFueraDePlazo=true", Ct)).GetProperty("total").GetInt32());
         }
 
-        (await VencidosAsync(lector)).Should().BeEquivalentTo((2, ids[..2].Order().ToArray(), 1, 2), "todavía no se ha pagado ninguno");
-        await Api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids[1]).ExecuteUpdateAsync(u => u.SetProperty(c => c.Pagado, true), Ct));
+        (await VencidosAsync(lector)).Should().BeEquivalentTo((3, ids[..3].Order().ToArray(), 1, 3), "todavía no se ha pagado ni inactivado ninguno");
+        await PagarAsync(ids[1]);
+        await InactivarAsync(empresa, ids[2]);
 
         (await VencidosAsync(lector)).Should().BeEquivalentTo((1, ids[..1], 1, 1));
         (await VencidosAsync(deOtra)).Should().BeEquivalentTo((0, Array.Empty<Guid>(), 0, 0));
+    }
+
+    // ── Los que inactivó una persona ──
+
+    [Theory]
+    [InlineData("antes de la carta")] // había dejado de aparecer: sin el motivo nuevo, la fecha de hoy lo devolvería a vencido
+    [InlineData("con el plazo vencido")]
+    public async Task ElQueSeInactivoAMano_NoVenceNiSeInsistePorEl_YSuRespuestaSeRegistra(string caso)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa, prefijo) = await PorRadicarAsync($"AMANO{caso.Length}");
+        if (caso == "antes de la carta")
+            await SoloQuedanAsync(empresa, LaNocheAnterior, $"{prefijo}-2");
+        Api.Reloj.Hoy(Recibida);
+        await RadicadaAsync(cliente, id);
+        var limite = (await LeerAsync(id)).Carta.FechaLimiteRespuestaOt!.Value;
+        Api.Reloj.Hoy(limite.AddDays(1));
+        await InactivarAsync(empresa, ids[0]);
+        var numero = (await LeerAsync(id)).Comparendos.Single(c => c.Id == ids[0]).Numero;
+
+        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(true, true, $"{limite:yyyy-MM-dd}", 1, 1, 1, 1, "Inactivado", null, false));
+        var preparada = await JsonAsync(await PrepararAsync(cliente, id));
+        preparada.GetProperty("comparendos").EnumerateArray().Select(c => c.GetProperty("comparendoId").GetGuid()).Should().Equal(ids[1]);
+        preparada.GetProperty("advertencias").EnumerateArray().Select(a => a.GetString()).Should().Contain($"El comparendo {numero} queda fuera: se inactivó a mano.");
+        var r = await PrepararAsync(cliente, id, ids);
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var cuerpo = await r.Content.ReadAsStringAsync(Ct);
+        cuerpo.Should().Contain("COMPARENDO_INACTIVADO").And.Contain($"El comparendo {numero}");
+
+        // El otro se paga: tampoco queda por quién insistir, y se dicen los dos motivos.
+        await PagarAsync(ids[1]);
+        (await ComoSeVeAsync(cliente, id, ids[0])).Should().Be(new Vista(false, false, null, 0, 0, 0, 0, "Inactivado", null, false));
+        r = await PrepararAsync(cliente, id);
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var error = await JsonAsync(r);
+        (error.GetProperty("code").GetString(), error.GetProperty("error").GetString()).Should()
+            .Be(("COMPARENDO_INACTIVADO", "Los comparendos de esta carta que esperan respuesta se inactivaron a mano o están marcados como pagados: no se insiste por ellos."));
+
+        // Si coinciden los dos, manda el pago.
+        await PagarAsync(ids[0]);
+        (await ComoSeVeAsync(cliente, id, ids[0])).SinPlazo.Should().Be("Pagado");
+
+        (await ResponderAsync(cliente, ids[0])).EnsureSuccessStatusCode();
+        (await EstadosAsync(id, ids))[0].Should().Be((EstadoDp.Respondido, SentidoRespuestaOt.Desfavorable));
+        (await ComoSeVeAsync(cliente, id, ids[0])).SinPlazo.Should().BeNull("ya contestaron por él");
     }
 
     [Fact]
@@ -241,6 +287,8 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         return Api.Cliente(new UsuarioDePrueba(empresa, [.. Operador, Permisos.ReportesVer]));
     }
 
+    private Task<int> PagarAsync(Guid comparendo) => Api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == comparendo).ExecuteUpdateAsync(u => u.SetProperty(c => c.Pagado, true), Ct));
+
     /// <summary>Una consulta de verdad en ese momento, que solo trae esos.</summary>
     private async Task SoloQuedanAsync(Guid empresa, DateTimeOffset cuando, params string[] numeros)
     {
@@ -278,7 +326,7 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
     }
 
     /// <summary>Todo lo que dice si una carta está vencida o por insistir, y cómo se ve uno de sus comparendos en la ficha, en su detalle y en la bandeja.</summary>
-    private sealed record Vista(bool Vencida, bool PuedeInsistir, string? Limite, int Vencidas, int PorInsistir, int EnLista, int EnBandeja, bool SalioAntes, string? SuLimite, bool SuPlazoVencido);
+    private sealed record Vista(bool Vencida, bool PuedeInsistir, string? Limite, int Vencidas, int PorInsistir, int EnLista, int EnBandeja, string? SinPlazo, string? SuLimite, bool SuPlazoVencido);
 
     private static async Task<Vista> ComoSeVeAsync(HttpClient cliente, Guid carta, Guid comparendo)
     {
@@ -290,7 +338,7 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         return new Vista(
             fila.GetProperty("plazoVencido").GetBoolean(), fila.GetProperty("puedeInsistir").GetBoolean(), fila.GetProperty("limiteVigente").GetString(),
             resumen.GetProperty("vencidas").GetInt32(), resumen.GetProperty("porInsistir").GetInt32(), (await LeerJsonAsync("cartas-dp?vencidas=true")).GetProperty("total").GetInt32(),
-            (await LeerJsonAsync("comparendos?activos=todos&sinRespuestaFueraDePlazo=true")).GetProperty("total").GetInt32(), renglon.GetProperty("salioAntes").GetBoolean(),
+            (await LeerJsonAsync("comparendos?activos=todos&sinRespuestaFueraDePlazo=true")).GetProperty("total").GetInt32(), renglon.GetProperty("sinPlazo").GetString(),
             (await LeerJsonAsync($"comparendos/{comparendo}")).GetProperty("dp").GetProperty("carta").GetProperty("limiteVigente").GetString(),
             enBandeja.GetProperty("plazoRespuesta").ValueKind == JsonValueKind.Object);
     }

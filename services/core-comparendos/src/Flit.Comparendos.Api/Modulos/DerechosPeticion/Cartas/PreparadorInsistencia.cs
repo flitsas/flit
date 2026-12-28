@@ -156,7 +156,7 @@ public sealed class PreparadorInsistencia(
         db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Enviada && i.Estado != EstadoCartaDp.Descartada, ct);
 
     /// <summary>Por cuáles comparendos se insiste. Es la misma regla al preparar y, con el candado puesto, al enviar.</summary>
-    /// <param name="pedidos">Exactamente esos o ninguno. Vacío = todos los que esperan con el plazo vencido, menos los pagados y los que dejaron de aparecer antes de que el organismo recibiera la carta.</param>
+    /// <param name="pedidos">Exactamente esos o ninguno. Vacío = todos los que esperan con el plazo vencido, menos los que ya no tienen plazo que vigilar (<see cref="MotivoSinPlazo"/>).</param>
     internal static List<RenglonAbierto> Elegir(CartaDp carta, bool enCurso, IReadOnlyList<RenglonAbierto> renglones, IReadOnlyList<Guid>? pedidos, DateOnly hoy)
     {
         if (carta.Estado != EstadoCartaDp.Enviada)
@@ -164,18 +164,17 @@ public sealed class PreparadorInsistencia(
         if (enCurso)
             throw ReglaException.Conflicto("INSISTENCIA_EN_CURSO", "Esta carta ya tiene una insistencia sin terminar. Envíala o descártala antes de armar otra.");
         bool Vencio(RenglonAbierto r) => Vencido(r, hoy);
-        bool SalioAntes(RenglonAbierto r) => LecturaCartas.SalioAntes(r.Comparendo, carta.FechaRadicacion);
+        MotivoSinPlazo? SinPlazo(RenglonAbierto r) => LecturaCartas.SinPlazo(r.Comparendo, carta.FechaRadicacion);
         if (pedidos is not { Count: > 0 })
         {
             var esperan = renglones.Where(r => LecturaCartas.EsperaRespuesta(r.Dp)).ToList();
             if (esperan.Count == 0)
                 throw ReglaException.Conflicto("SIN_PENDIENTES", "Ningún comparendo de esta carta espera respuesta del organismo.");
-            var siguen = esperan.Where(r => !r.Comparendo.Pagado && !SalioAntes(r)).ToList();
+            var siguen = esperan.Where(r => SinPlazo(r) is null).ToList();
             if (siguen.Count == 0)
             {
-                throw esperan.TrueForAll(r => r.Comparendo.Pagado)
-                    ? ReglaException.Conflicto("COMPARENDO_PAGADO", "Los comparendos de esta carta que esperan respuesta están marcados como pagados: no se insiste por ellos.")
-                    : ReglaException.Conflicto("COMPARENDO_SALIO_ANTES", $"Los comparendos de esta carta que esperan respuesta dejaron de aparecer antes de que el organismo la recibiera{(esperan.Exists(r => r.Comparendo.Pagado) ? " o están marcados como pagados" : string.Empty)}: no se insiste por ellos.");
+                var motivos = esperan.Select(r => SinPlazo(r)!.Value).ToList();
+                throw ReglaException.Conflicto(CodigoDe(motivos.Max()), $"Los comparendos de esta carta que esperan respuesta {PorQueNoVan(motivos, varios: true)}: no se insiste por ellos.");
             }
 
             return siguen.Where(Vencio).ToList() is { Count: > 0 } vencidos ? vencidos : throw SinVencer(siguen[0]);
@@ -186,10 +185,8 @@ public sealed class PreparadorInsistencia(
             throw ReglaException.NoEncontrado("Uno de los comparendos de la carta");
         if (elegidos.Find(r => !LecturaCartas.EsperaRespuesta(r.Dp)) is { } contestado)
             throw ReglaException.Conflicto("COMPARENDO_YA_CONTESTADO", $"El comparendo {contestado.Comparendo.Numero} ya no espera respuesta del organismo. Quítalo de la insistencia.");
-        if (elegidos.Find(r => r.Comparendo.Pagado) is { } pagado)
-            throw ReglaException.Conflicto("COMPARENDO_PAGADO", $"El comparendo {pagado.Comparendo.Numero} está marcado como pagado. Quítalo de la insistencia.");
-        if (elegidos.Find(SalioAntes) is { } salio)
-            throw ReglaException.Conflicto("COMPARENDO_SALIO_ANTES", $"El comparendo {salio.Comparendo.Numero} dejó de aparecer antes de que el organismo recibiera la carta. Quítalo de la insistencia.");
+        if (elegidos.Where(r => SinPlazo(r) is not null).MinBy(SinPlazo) is { } fuera)
+            throw ReglaException.Conflicto(CodigoDe(SinPlazo(fuera)!.Value), $"El comparendo {fuera.Comparendo.Numero} {PorQueNoVan([SinPlazo(fuera)!.Value])}. Quítalo de la insistencia.");
         return elegidos.Find(r => !Vencio(r)) is { } vigente ? throw SinVencer(vigente) : elegidos;
     }
 
@@ -207,16 +204,35 @@ public sealed class PreparadorInsistencia(
         _ => "Correo certificado",
     };
 
-    /// <summary>Por los que se habría insistido si no estuvieran pagados o no hubieran dejado de aparecer antes de tiempo.</summary>
-    private static IEnumerable<string> DeLosQueNoVan(CartaDp carta, List<RenglonAbierto> renglones, DateOnly hoy)
+    /// <summary>Por los que se habría insistido si tuvieran un plazo que vigilar.</summary>
+    private static IEnumerable<string> DeLosQueNoVan(CartaDp carta, List<RenglonAbierto> renglones, DateOnly hoy) =>
+        from r in renglones
+        where LecturaCartas.EsperaRespuesta(r.Dp) && Vencido(r, hoy)
+        let motivo = LecturaCartas.SinPlazo(r.Comparendo, carta.FechaRadicacion)
+        where motivo is not null
+        group r by motivo.Value into g
+        orderby g.Key
+        select $"{(g.Count() == 1 ? $"El comparendo {g.First().Comparendo.Numero} queda" : $"{g.Count()} comparendos quedan")} fuera: {PorQueNoVan([.. g.Select(_ => g.Key)])}.";
+
+    private static string CodigoDe(MotivoSinPlazo motivo) => motivo switch
     {
-        var vencidos = renglones.Where(r => LecturaCartas.EsperaRespuesta(r.Dp) && Vencido(r, hoy)).ToList();
-        var pagados = vencidos.Where(r => r.Comparendo.Pagado).ToList();
-        var salieron = vencidos.Where(r => !r.Comparendo.Pagado && LecturaCartas.SalioAntes(r.Comparendo, carta.FechaRadicacion)).ToList();
-        if (salieron.Count > 0)
-            yield return salieron.Count == 1 ? $"El comparendo {salieron[0].Comparendo.Numero} queda fuera: dejó de aparecer antes de que el organismo recibiera la carta." : $"{salieron.Count} comparendos quedan fuera: dejaron de aparecer antes de que el organismo recibiera la carta.";
-        if (pagados.Count > 0)
-            yield return pagados.Count == 1 ? $"El comparendo {pagados[0].Comparendo.Numero} queda fuera: está marcado como pagado." : $"{pagados.Count} comparendos quedan fuera: están marcados como pagados.";
+        MotivoSinPlazo.Pagado => "COMPARENDO_PAGADO",
+        MotivoSinPlazo.Inactivado => "COMPARENDO_INACTIVADO",
+        _ => "COMPARENDO_SALIO_ANTES",
+    };
+
+    /// <summary>«está marcado como pagado»; de varios, «se inactivaron a mano o están marcados como pagados».</summary>
+    /// <param name="motivos">Uno por comparendo.</param>
+    /// <param name="varios">En plural aunque sea uno.</param>
+    internal static string PorQueNoVan(IReadOnlyCollection<MotivoSinPlazo> motivos, bool varios = false)
+    {
+        var uno = motivos.Count == 1 && !varios;
+        return string.Join(" o ", motivos.Distinct().OrderDescending().Select(m => m switch
+        {
+            MotivoSinPlazo.Pagado => uno ? "está marcado como pagado" : "están marcados como pagados",
+            MotivoSinPlazo.Inactivado => uno ? "se inactivó a mano" : "se inactivaron a mano",
+            _ => uno ? "dejó de aparecer antes de que el organismo recibiera la carta" : "dejaron de aparecer antes de que el organismo recibiera la carta",
+        }));
     }
 
     /// <summary>Quien hizo la petición, tal como salió. Las cartas anteriores no lo guardaron así: se busca como en una carta nueva.</summary>

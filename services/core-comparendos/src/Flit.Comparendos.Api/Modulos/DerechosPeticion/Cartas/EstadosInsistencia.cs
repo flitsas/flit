@@ -10,12 +10,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 
-internal sealed record RenglonInsistencia(DerechoPeticion Dp, Comparendo Comparendo, CartaDpInsistenciaItem Item)
+/// <param name="Recibida">Cuándo recibió el organismo la carta.</param>
+internal sealed record RenglonInsistencia(DerechoPeticion Dp, Comparendo Comparendo, CartaDpInsistenciaItem Item, DateOnly? Recibida)
 {
     public bool Espera => LecturaCartas.EsperaRespuesta(Dp);
 
     /// <summary>Todavía hay por qué insistir.</summary>
-    public bool Va => Espera && !Comparendo.Pagado;
+    public bool Va => Espera && LecturaCartas.SinPlazo(Comparendo, Recibida) is null;
 }
 
 /// <summary>Una insistencia con su carta y los comparendos por los que insiste, con el candado de la carta puesto.</summary>
@@ -62,7 +63,7 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         if (insistencia is null)
             return null;
         var items = await db.CartaDpInsistenciaItems.Where(i => i.InsistenciaId == insistenciaId).ToDictionaryAsync(i => i.DerechoPeticionId, ct).ConfigureAwait(false);
-        return new InsistenciaAbierta(x.Carta, insistencia, [.. x.Renglones.Where(r => items.ContainsKey(r.Dp.Id)).Select(r => new RenglonInsistencia(r.Dp, r.Comparendo, items[r.Dp.Id]))]);
+        return new InsistenciaAbierta(x.Carta, insistencia, [.. x.Renglones.Where(r => items.ContainsKey(r.Dp.Id)).Select(r => new RenglonInsistencia(r.Dp, r.Comparendo, items[r.Dp.Id], x.Carta.FechaRadicacion))]);
     }
 
     /// <summary>Queda en la cola del trabajo de fondo que arma el PDF. Los correos de antes ya no son los suyos: ninguno puede volver a salir.</summary>
@@ -74,7 +75,7 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>
-    /// Saca los comparendos que se pagaron o que el organismo contestó después de armarla, y revisa cuáles contestó sin resolver y si avisó que está en estudio.
+    /// Saca los comparendos que el organismo contestó, se pagaron o se inactivaron después de armarla, y revisa cuáles contestó sin resolver y si avisó que está en estudio.
     /// Falso = el documento ya no sirve y hay que hacerlo otra vez. Llamar solo si queda alguno por el que insistir.
     /// </summary>
     internal async Task<bool> PonerAlDiaAsync(InsistenciaAbierta x, CancellationToken ct)
@@ -139,11 +140,19 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"Después de la insistencia {i.Radicado} se armó otra. Mira en qué va desde la ficha de su carta.");
         var dps = x.Renglones.Select(r => r.Dp).ToList();
         if (!SigueCierta(i, dps, enEstudio: null))
-            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"El organismo ya contestó por algún comparendo de la insistencia {i.Radicado}, y este correo dice que no. Si quedan pendientes, reinténtala desde la ficha de su carta.");
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"El organismo ya contestó por algún comparendo de la insistencia {i.Radicado}, y este correo dice que no. {QueHacer(x)}");
+        if (x.Renglones.Where(r => !r.Va).ToList() is { Count: > 0 } fuera)
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"{(fuera.Count == 1 ? $"El comparendo {fuera[0].Comparendo.Numero}" : $"{fuera.Count} comparendos")} de la insistencia {i.Radicado} {PreparadorInsistencia.PorQueNoVan([.. fuera.Select(r => LecturaCartas.SinPlazo(r.Comparendo, r.Recibida)!.Value)])}, y este correo todavía insiste por {(fuera.Count == 1 ? "él" : "ellos")}. {QueHacer(x)}");
         if (!SigueCierta(i, dps, await EnEstudioAsync(db, tenantId, cartaId, dps, ct).ConfigureAwait(false)))
             return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"Después de armar la insistencia {i.Radicado}, el organismo escribió que está en estudio o que amplió el plazo, y este correo dice que no. Lee ese correo: si amplió el plazo, descarta la insistencia; si no, reinténtala desde la ficha de su carta.");
         return await PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false) ? InsistenciasCarta.PorRegistrar() : null;
     }
+
+    /// <summary>Cómo seguir con una insistencia cuyo correo ya no puede salir.</summary>
+    private static string QueHacer(InsistenciaAbierta x) =>
+        x.Insistencia.Estado == EstadoCartaDp.Enviada ? "Ya le llegó al organismo por otro de sus buzones: no hace falta reenviarla."
+        : x.Renglones.Exists(r => r.Va) ? "Reinténtala desde la ficha de su carta: se arma otra vez con los que siguen pendientes."
+        : "Ya no queda ninguno por el que insistir: descártala desde la ficha de su carta.";
 
     /// <summary>Lo mismo justo antes de que salga, en su propia transacción corta.</summary>
     internal Task<ReglaException?> ImpedimentoAlSalirAsync(Guid tenantId, Guid insistenciaId, Guid correo, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

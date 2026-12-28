@@ -78,8 +78,8 @@ describe("cuándo se ofrece insistir", () => {
     await abrir(detalle(VENCIDA));
     expect(screen.queryByRole("button", { name: "Insistir" })).toBeNull();
     cleanup();
-    // Falta uno por responder: se insiste por uno solo.
-    await abrir(detalle({ ...VENCIDA, respondidos: 2, favorables: 2 }));
+    // Contestaron por uno y otro se pagó: se insiste por uno solo.
+    await abrir(detalle({ ...VENCIDA, respondidos: 1, favorables: 1 }, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { sinPlazo: "Pagado" }), renglonCarta(3)] }));
     expect(boton("Insistir")).toBeInTheDocument();
   });
 
@@ -157,6 +157,7 @@ describe("el diálogo", () => {
   it.each([
     ["COMPARENDO_YA_CONTESTADO", "El comparendo 3 ya no espera respuesta del organismo. Quítalo de la insistencia."],
     ["COMPARENDO_PAGADO", "El comparendo 3 está marcado como pagado. Quítalo de la insistencia."],
+    ["COMPARENDO_INACTIVADO", "El comparendo 3 se inactivó a mano. Quítalo de la insistencia."],
     ["COMPARENDO_SALIO_ANTES", "El comparendo 3 dejó de aparecer antes de que el organismo recibiera la carta. Quítalo de la insistencia."],
   ])("si algo cambió mientras tanto (%s), se dice y se vuelve a revisar antes de enviar", async (codigo, mensaje) => {
     alGuardar = () => Promise.reject(new ApiError(409, mensaje, codigo));
@@ -260,6 +261,16 @@ describe("una insistencia que todavía no llega", () => {
     fireEvent.change(dialogo().getByRole("textbox"), { target: { value: "Ya contestaron por uno" } });
     await act(async () => void fireEvent.click(dialogo().getAllByRole("button").at(-1)!));
     expect(pedidos("/insistencias/i1/descartar")).toEqual([{ motivo: "Ya contestaron por uno" }]);
+  });
+
+  it("por radicar, pero ya no hay por quién insistir: no manda a radicarla, y deja registrarla o descartarla", async () => {
+    const d = con({ estado: "PorRadicar", canal: "Portal", documentoId: "doc2", comparendoIds: ["c1", "c2"] });
+    await abrir({ ...d, comparendos: [renglonCarta(1, { sinPlazo: "Pagado" }), renglonCarta(2, { sinPlazo: "Inactivado" })] });
+    expect(screen.getByText("Esta insistencia ya no hace falta")).toBeInTheDocument();
+    expect(screen.queryByText("Falta radicar la insistencia en el organismo")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Abrir el portal" })).toBeNull();
+    expect(boton("Ya la radiqué")).toBeInTheDocument();
+    expect(boton("Descartar")).toBeInTheDocument();
   });
 
   it("por radicar: se abre su PDF, no el de la carta, y se registra la radicación en ella", async () => {

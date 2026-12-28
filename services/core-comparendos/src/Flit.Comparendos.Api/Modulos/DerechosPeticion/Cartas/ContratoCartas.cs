@@ -113,11 +113,23 @@ public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Venc
 
 // ── Ficha de la carta ────────────────────────────────────────────────────
 
+/// <summary>Por qué no se le vigila el plazo a un comparendo que espera respuesta, ni se insiste por él. Si coinciden varios, vale el primero.</summary>
+public enum MotivoSinPlazo
+{
+    Pagado,
+
+    /// <summary>Lo inactivó una persona: la empresa no sigue con él, sin importar cuándo.</summary>
+    Inactivado,
+
+    /// <summary>Dejó de aparecer en la fuente antes de que el organismo recibiera la carta. No fue por ella: tampoco cuenta como favorable.</summary>
+    DejoDeAparecer,
+}
+
 /// <param name="RespuestaAutomatica">
 /// La dedujo FLIT porque dejó de aparecer en la fuente, esté o no confirmada: la del organismo la reemplaza. La que registró una persona, no,
 /// salvo que sea «sin respuesta de fondo».
 /// </param>
-/// <param name="SalioAntes">Sigue sin respuesta, pero dejó de aparecer en la fuente antes de que el organismo recibiera la carta: no cuenta como favorable ni se insiste por él.</param>
+/// <param name="SinPlazo">Espera respuesta, pero ya no se le vigila el plazo ni se insiste por él (<see cref="MotivoSinPlazo"/>). Vacío = sí, o ya contestaron.</param>
 public sealed record RenglonCartaDto(
     Guid DerechoPeticionId,
     Guid ComparendoId,
@@ -134,7 +146,7 @@ public sealed record RenglonCartaDto(
     string? RadicadoRespuesta,
     Guid? SoporteRespuestaId,
     bool RespuestaAutomatica,
-    bool SalioAntes);
+    string? SinPlazo);
 
 public sealed record AnexoDto(string Nombre, Guid ArchivoId);
 
