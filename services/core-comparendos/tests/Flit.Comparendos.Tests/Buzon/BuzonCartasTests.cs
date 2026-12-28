@@ -875,7 +875,8 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     [InlineData("authas=Internal; ", true)]
     [InlineData("authas=Internal; dkim=none;dmarc=none action=none header.from=flitsas.com", true)]
     [InlineData("authas=NoLeida; ", false)] // no se supo si entró de afuera
-    [InlineData("dmarc=none header.from=flitsas.com; dmarc=none header.from=flitsas.com", false)]
+    [InlineData("dmarc=none header.from=flitsas.com; arc=none (dmarc=[1,1,header.from=flitsas.com])", true)]
+    [InlineData("dmarc=none header.from=flitsas.com; dmarc=pass header.from=flitsas.com", false)]
     [InlineData("spf=none smtp.mailfrom=dmarc=pass.header.from=flitsas.com; dmarc=none header.from=flitsas.com", false)]
     [InlineData("authas=Anonymous; ", false)]
     [InlineData("authas=Anonymous; spf=pass; dmarc=pass action=none header.from=flitsas.com", false)]
@@ -951,6 +952,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     [InlineData("Final-Recipient: rfc822; noexiste@flitsas.com", true)]
     [InlineData("<noexiste@otro.test>: host mx.otro.test said: 550 5.1.1 User unknown", true)]
     [InlineData("Your message to noexiste@flitsas.com couldn't be delivered.", false)] // sin «Final-Recipient» se miran todas las direcciones
+    [InlineData("Your message to noexiste@flitsas.com couldn't be delivered.", true)] // el «Final-Recipient» lo puso el asunto
     public async Task ElReboteVerdaderoDeUnCorreoAjeno_NoTumbaLaCarta_YLoRevisaUnaPersona(string informe, bool enElAsunto)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
@@ -1020,6 +1022,58 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
         foreach (var b in buzones)
             (await SalidaAsync(e, b)).Estado.Should().Be(EstadoComunicacion.Rebotado);
+    }
+
+    /// <summary>El organismo rechaza a quien envía: el informe nombra nuestro buzón o una cuenta de servidor como si fueran destinatarios.</summary>
+    [Theory]
+    [InlineData("<{0}>: host mx.organismo said: 554 5.7.1\n    <{1}>: Sender address rejected: Access denied")]
+    [InlineData("Your message to {0} couldn't be delivered.\n<{1}>: Sender address rejected")]
+    [InlineData("<{0}>: host mx.organismo said: 554 5.7.1 Rejected\n<postmaster@mx.organismo.test>: contact us")]
+    public async Task UnReboteQueNombraNuestroBuzonOUnaCuentaDeServidor_TumbaLaCartaSolo(string informe)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string nuestro = "Peticiones@flitsas.com";
+        var e = await EnviadaAsync($"PROPIO{informe.Length}", 1);
+        var cuerpo = $"{string.Format(System.Globalization.CultureInfo.InvariantCulture, informe, Buzon, nuestro.ToLowerInvariant())}\n\nReceived: from flit\nTo: {Buzon}\nSubject: Derecho de petición {e.Radicado}\n";
+        var id = (await CorreoAsync("Undelivered Mail Returned to Sender", cuerpo, Servidor, ClasificacionCorreo.AcuseEntrega)).Id;
+
+        var opciones = Api.App.Services.GetRequiredService<OpcionesBuzon>();
+        var antes = opciones.Buzon;
+        opciones.Buzon = nuestro;
+        try
+        {
+            await AsociarAsync(id);
+        }
+        finally
+        {
+            opciones.Buzon = antes;
+        }
+
+        (await LeerCorreoAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
+    /// <summary>JULES: sin saber qué dijo el servidor, uno que firma como el organismo no se asocia solo.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("dmarc=none action=none header.from=movilidad.test", true)]
+    [InlineData("authas=NoLeida; ", false)]
+    [InlineData("authas=Anonymous; spf=pass smtp.mailfrom=atacante.test; dkim=pass header.d=atacante", false)]
+    public async Task LaRespuestaDeUnOrganismo_NoSeAsociaSolaSiNoSeSupoQueDijoElServidor(string? autenticacion, bool sola)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"SINSABER{autenticacion?.Length}", 1);
+        var id = (await CorreoAsync($"RE: Petición {e.Radicado}", "Va la respuesta.")).Id;
+        await Api.EnDbAsync(db => db.CorreosEntrantes.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.AutenticacionRemitente, autenticacion), Ct));
+
+        var correo = await AsociarAsync(id);
+
+        correo.Estado.Should().Be(sola ? EstadoCorreoEntrante.Asociado : EstadoCorreoEntrante.SinAsociar);
+        if (!sola)
+        {
+            AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoRemitenteNoVerificado);
+            AsociadorRespuesta.Candidatos(correo.DatosExtraidos).Should().ContainSingle("quien lo revisa ve de qué carta es");
+        }
     }
 
     [Fact]

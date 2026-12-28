@@ -164,13 +164,23 @@ public sealed class LecturaRespuestaTests
     [InlineData("dmarc=pass", "a@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData(Fixture07, "comunicaciones.oficiales@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("dmarc=fail action=quarantine", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)]
-    // JULES: con más de uno no se sabe cuál puso nuestro servidor y cuál venía en un valor de quien envía.
+    // JULES: con dos distintos no se sabe cuál puso nuestro servidor y cuál venía en un valor de quien envía. Repetido no es ambiguo.
+    [InlineData("dmarc=pass action=none header.from=x.gov.co;compauth=pass reason=100;arc=pass (0 oda=1 ltdi=1 spf=[1,1,smtp.mailfrom=x.gov.co] dkim=[1,1,header.d=x.gov.co] dmarc=[1,1,header.from=X.gov.co])", "a@x.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("dmarc=pass action=none header.from=x.gov.co;arc=pass (0 oda=1 ltdi=1 dmarc=[1,1,header.from=atacante.test])", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=pass header.from=x.gov.co; DMARC=Pass header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("dmarc=pass header.from=x.gov.co; dmarc=fail header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=none header.from=x.gov.co; dmarc=pass header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("spf=pass smtp.mailfrom=x; dmarc=pass header.from=x.gov.co; dmarc=fail", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("spf=pass smtp.helo=dmarc=pass; dmarc=none header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("spf=pass smtp.mailfrom=header.from=x.gov.co; dmarc=pass header.from=atacante.test", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("spf=pass header.from=x.gov.co; header.from=atacante.test", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("dmarc=none", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
-    [InlineData("spf=pass", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData("dmarc=temperror header.from=b.gov.co", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData("authas=Anonymous; dmarc=none header.from=b.gov.co", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData("authas=Anonymous; ", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)] // se leyó y no hay nada
+    [InlineData("spf=pass smtp.mailfrom=b.gov.co; dkim=pass header.d=", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)] // cortada antes del resultado
+    [InlineData("authas=Anonymous; spf=pass smtp.mailfrom=b.gov.co", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("authas=NoLeida; ", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData(null, "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
     public void ResultadoDmarc(string? cabecera, string remitente, AsociadorRespuesta.Dmarc esperado) =>
         AsociadorRespuesta.ResultadoDmarc(cabecera, remitente).Should().Be(esperado);

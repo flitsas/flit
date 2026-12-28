@@ -57,24 +57,25 @@ public static partial class AcusesEntrega
     /// «Final-Recipient: rfc822; x@y», «&lt;x@y&gt;:» al comienzo de línea (qmail/postfix) o, si no hay, todas las direcciones del
     /// informe. JULES: lo citado lo escribió quien envió; ahí no se busca nada.
     /// </summary>
-    public static HashSet<string> DestinatariosFallidos(string? cuerpo) => Nombrados(Informe(cuerpo)) is { Count: > 0 } dichos ? dichos : Correos(Informe(cuerpo));
+    public static HashSet<string> DestinatariosFallidos(string? cuerpo, string? buzonPropio = null)
+    {
+        var todas = DelInforme(cuerpo, buzonPropio);
+        var dichos = Nombrados(Informe(cuerpo));
+        dichos.IntersectWith(todas);
+        return dichos.Count > 0 ? dichos : todas;
+    }
 
     /// <summary>Para lo que confirma una persona, que ya leyó el correo: si el informe no nombra a nadie, lo que diga el texto entero.</summary>
-    public static HashSet<string> DestinatariosQueConfirmaAlguien(string? cuerpo) =>
-        DestinatariosFallidos(cuerpo) is { Count: > 0 } delInforme ? delInforme : Nombrados(Inicio(cuerpo, MaximoTexto));
+    public static HashSet<string> DestinatariosQueConfirmaAlguien(string? cuerpo, string? buzonPropio) =>
+        DestinatariosFallidos(cuerpo, buzonPropio) is { Count: > 0 } delInforme ? delInforme : Nombrados(Inicio(cuerpo, MaximoTexto));
 
     /// <summary>
-    /// JULES: las que nombra el informe y a las que este envío no se mandó. Con una sola, el rebote puede ser de otro correo que cita el
-    /// nuestro. Si el informe no dice a quién no llegó, se miran todas sus direcciones menos las de servidor y la nuestra, que salen en
-    /// cualquier informe. Otra de nuestro dominio sí cuenta: escribir a una que no existe es la forma más fácil de provocar un rebote.
+    /// JULES: todas las direcciones del informe, también las sueltas (una línea «Final-Recipient:» puede venir del asunto de quien envió, que
+    /// sale partido en líneas). Sin las de servidor ni la nuestra, que salen en cualquier informe. Otra de nuestro dominio sí cuenta:
+    /// escribir a una que no existe es la forma más fácil de provocar un rebote.
     /// </summary>
-    public static IReadOnlyList<string> Ajenas(string? cuerpo, IReadOnlySet<string> enviadoA, string? buzonPropio)
-    {
-        ArgumentNullException.ThrowIfNull(enviadoA);
-        var dichos = Nombrados(Informe(cuerpo));
-        return [.. (dichos.Count > 0 ? dichos : Correos(Informe(cuerpo)).Where(c => !RemitenteDeServidor(c) && !string.Equals(c, buzonPropio?.Trim(), StringComparison.OrdinalIgnoreCase)))
-            .Where(c => !enviadoA.Contains(c))];
-    }
+    public static HashSet<string> DelInforme(string? cuerpo, string? buzonPropio) =>
+        [.. Correos(Informe(cuerpo)).Where(c => !RemitenteDeServidor(c) && !string.Equals(c, buzonPropio?.Trim(), StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>La parte que escribió el servidor: hasta donde empieza el mensaje original.</summary>
     private static string Informe(string? cuerpo)
