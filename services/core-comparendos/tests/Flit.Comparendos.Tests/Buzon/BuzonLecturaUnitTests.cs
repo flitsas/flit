@@ -779,6 +779,29 @@ public sealed class BuzonLecturaUnitTests
         http.Pedidos.Where(p => p.Url.Contains("internetMessageHeaders", StringComparison.Ordinal)).Should().OnlyContain(p => p.Metodo == "GET");
     }
 
+    [Theory]
+    [InlineData("Anonymous", 0, "authas=Anonymous; spf=pass; dmarc=pass header.from=flitsas.com")]
+    [InlineData("Internal", 0, "authas=Internal; spf=pass; dmarc=pass header.from=flitsas.com")]
+    [InlineData("Anonymous", 1200, "authas=Anonymous; spf=pass; dmarc=pass header.from=flitsas.com")] // recortar no le quita por dónde entró
+    [InlineData("Internal", -1, "authas=Internal; ")] // sin la otra cabecera
+    public async Task El_real_guarda_tambien_por_donde_entro_el_correo(string entrada, int relleno, string esperado)
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ] }
+            """);
+        var otra = relleno < 0 ? string.Empty : $$"""{ "name": "Authentication-Results", "value": "spf=pass; dmarc=pass header.from=flitsas.com{{new string('x', relleno)}}" },""";
+        http.Responder("messages/AAA?$select=internetMessageHeaders", $$"""
+            { "internetMessageHeaders": [ {{otra}} { "name": "x-ms-exchange-organization-authas", "value": "{{entrada}}" } ] }
+            """);
+
+        var guardada = (await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken)).Mensajes.Single().AutenticacionRemitente;
+
+        guardada.Should().StartWith(esperado);
+        guardada!.Length.Should().Be(relleno > 0 ? 1000 : esperado.Length);
+    }
+
     [Fact]
     public async Task El_real_falla_entero_si_la_api_responde_error_y_reusa_el_token()
     {

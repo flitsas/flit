@@ -143,7 +143,8 @@ public static class BuzonEndpoints
             porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo,
             AsociadorRespuesta.ResultadoDmarc(x.AutenticacionRemitente, x.Remitente) == AsociadorRespuesta.Dmarc.Pasa,
             AsociadorRespuesta.Dominio(x.Remitente),
-            AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente))).ToList();
+            AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente),
+            AsociadorRespuesta.EsRebote(x))).ToList();
     }
 
     private static IQueryable<CandidatoDpDto> Candidatos(ComparendosDb db, IQueryable<DerechoPeticion> dps) =>
@@ -197,7 +198,10 @@ public static class BuzonEndpoints
             if (dp is not { FechaRadicacion: not null })
                 throw ReglaException.NoEncontrado("El derecho de petición enviado");
             await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
-            auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, correo.DerechoPeticionId), new CambioCampo("cartaId", null, correo.CartaId));
+            if (pedido.ConfirmaRebote)
+                await asociador.ConfirmarReboteAsync(correo, dp, ct).ConfigureAwait(false);
+            auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, correo.DerechoPeticionId), new CambioCampo("cartaId", null, correo.CartaId),
+                new CambioCampo("confirmaRebote", null, pedido.ConfirmaRebote));
             // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
             if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
                 auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
