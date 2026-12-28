@@ -60,7 +60,7 @@ public sealed class MembreteEnDocumentosTests(ApiConOcr api) : IClassFixture<Api
         var empresa = await EmpresaAsync(api, dp: true, cambio: true, ocr: true, reportes: true);
         if (renting)
         {
-            api.Empresas.Agregar(empresa, "Gestora de prueba", NitGestora, CanalCorreo.EmpresaApi);
+            api.Empresas.Agregar(empresa, "Gestora de prueba", CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
             api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
         }
 

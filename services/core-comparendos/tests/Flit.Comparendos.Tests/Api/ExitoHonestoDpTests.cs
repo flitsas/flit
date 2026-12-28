@@ -167,6 +167,85 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         (await ComparendoAsync(e)).Activo.Should().Be(!desaparece, "lo demás de la consulta sí se guarda");
     }
 
+    /// <summary>Cuatro comparendos con derecho de petición que la misma consulta va a cambiar: desde cinco los dejaría en revisión.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LaConsultaTomaLosComparendosEnElOrdenDeLasCartas_YNoSeTrabaConQuienGestionaUna(bool desaparecen)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var prefijo = desaparecen ? "FH-006" : "FH-007";
+        var e = await PrepararAsync($"{prefijo}1");
+        var numeros = Enumerable.Range(1, 4).Select(n => $"{prefijo}{n}").ToList();
+        api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Exitosa([.. numeros.Select(n => Item(n))]);
+        await CicloAsync(e);
+        var ids = await api.EnDbAsync(async db =>
+        {
+            var modelo = await db.DerechosPeticion.AsNoTracking().SingleAsync(d => d.Id == e.DpId, ct);
+            foreach (var id in await db.Comparendos.Where(c => c.TenantId == e.Empresa && c.Id != e.ComparendoId).Select(c => c.Id).ToListAsync(ct))
+            {
+                db.DerechosPeticion.Add(new DerechoPeticion
+                {
+                    Id = Guid.NewGuid(), TenantId = e.Empresa, ComparendoId = id, Radicado = $"DP-2026-{Guid.NewGuid():N}"[..20], OrganismoTransitoId = modelo.OrganismoTransitoId,
+                    EstadoLegalAlRadicar = "EnTiempo", Estado = EstadoDp.Enviado, FechaRadicacion = modelo.FechaRadicacion, CreadoEn = DateTimeOffset.UtcNow,
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+            return await db.Comparendos.Where(c => c.TenantId == e.Empresa).OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(ct);
+        });
+        ids.Should().HaveCount(4);
+        if (desaparecen)
+        {
+            // Se guardan otra vez, de uno en uno y al revés de sus ids: así los lee la consulta.
+            var fotos = await api.EnDbAsync(db => db.ComparendoFuentes.AsNoTracking().Where(f => f.TenantId == e.Empresa).OrderByDescending(f => f.ComparendoId).ToListAsync(ct));
+            fotos.Should().HaveCount(4);
+            await api.EnDbAsync(db => db.ComparendoFuentes.Where(f => f.TenantId == e.Empresa).ExecuteDeleteAsync(ct));
+            foreach (var foto in fotos)
+            {
+                await api.EnDbAsync(db =>
+                {
+                    db.ComparendoFuentes.Add(foto);
+                    return db.SaveChangesAsync(ct);
+                });
+            }
+
+            Ausente(e.Nit);
+        }
+        else
+        {
+            await DesaparecerAsync(e);
+            // Vuelven en el orden contrario al de sus ids.
+            var alReves = await api.EnDbAsync(db => db.Comparendos.Where(c => c.TenantId == e.Empresa).OrderByDescending(c => c.Id).Select(c => c.Numero).ToListAsync(ct));
+            api.Fuente.Respuestas[$"SimitNit:{e.Nit}"] = () => RespuestaFuente.Exitosa([.. alReves.Select(n => Item(n))]);
+        }
+
+        Task? ciclo = null;
+        await api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.comparendo c JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id WHERE c.id = {ids[0]} FOR UPDATE OF c, d", ct);
+            ciclo = CicloAsync(e);
+            var esperando = 0;
+            for (var i = 0; i < 200 && esperando == 0; i++)
+            {
+                await Task.Delay(50, ct);
+                esperando = await api.EnDbAsync(otra => otra.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync(ct));
+            }
+
+            esperando.Should().BePositive("la consulta espera el primero");
+            // Si la consulta ya tuviera alguno de los demás, esto fallaría en vez de esperar.
+            var libres = await db.Database.SqlQuery<Guid>($"SELECT c.id AS \"Value\" FROM comparendos.comparendo c JOIN comparendos.derecho_peticion d ON d.comparendo_id = c.id WHERE c.id = ANY({ids}) ORDER BY c.id FOR UPDATE OF c, d SKIP LOCKED").ToListAsync(ct);
+            libres.Should().HaveCount(4, "mientras espera no tiene ninguno tomado");
+            await tx.CommitAsync(ct);
+            return true;
+        }));
+        await ciclo!;
+
+        (await api.EnDbAsync(db => db.Comparendos.CountAsync(c => c.TenantId == e.Empresa && c.Activo, ct))).Should().Be(desaparecen ? 0 : 4);
+    }
+
     [Fact]
     public async Task AC2_Excepcion_ConPagoRegistrado_DesapareceYElDpSigueEnviado()
     {

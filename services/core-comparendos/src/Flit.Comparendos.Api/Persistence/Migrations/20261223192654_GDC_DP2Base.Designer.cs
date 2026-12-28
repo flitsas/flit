@@ -2134,6 +2134,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.HasIndex("ComparendoId")
                         .HasDatabaseName("ix_comunicacion_saliente_comparendo_id");
 
+                    b.HasIndex("CreadoEn")
+                        .HasDatabaseName("ix_comunicacion_saliente_por_enviar")
+                        .HasFilter("estado = 'Pendiente'");
+
                     b.HasIndex("TenantId", "CreadoEn")
                         .HasDatabaseName("ix_comunicacion_saliente_tenant_id_creado_en");
 
@@ -3201,6 +3205,9 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_derecho_peticion");
+
+                    b.HasIndex("CartaId")
+                        .HasDatabaseName("ix_derecho_peticion_carta_id");
 
                     b.HasIndex("ComparendoId")
                         .IsUnique()

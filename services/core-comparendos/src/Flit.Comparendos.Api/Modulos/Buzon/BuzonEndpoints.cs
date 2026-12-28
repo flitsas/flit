@@ -48,11 +48,13 @@ public static class BuzonEndpoints
     internal static async Task<CorreosOrganismoDto> ListaAsync(IQueryable<CorreoEntrante> q, ComparendosDb db, IBuzonCorreo buzon, CancellationToken ct)
     {
         var correos = await q.AsNoTracking().OrderByDescending(x => x.RecibidoEn).ToListAsync(ct).ConfigureAwait(false);
-        var adjuntos = await AdjuntosAsync(db, correos.Select(x => x.Id).ToList(), ct).ConfigureAwait(false);
+        var ids = correos.Select(x => x.Id).ToList();
+        var adjuntos = await AdjuntosAsync(db, ids, ct).ConfigureAwait(false);
+        var sinRegistrar = await SiguientePasoServicio.SinRegistrar(db).Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct).ConfigureAwait(false);
         var ultima = await db.BuzonEstado.AsNoTracking().Where(b => b.Id == 1).Select(b => b.UltimaLecturaEn).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         return new CorreosOrganismoDto(ultima, buzon.Conectado, correos.Select(x => new CorreoOrganismoDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, x.MetodoAsociacion, x.Confianza, x.SentidoSugerido,
-            adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo)).ToList());
+            adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo, sinRegistrar.Contains(x.Id))).ToList());
     }
 
     /// <summary>La gestora quita un correo mal asociado: vuelve a la bandeja del superadmin, sin empresa.</summary>

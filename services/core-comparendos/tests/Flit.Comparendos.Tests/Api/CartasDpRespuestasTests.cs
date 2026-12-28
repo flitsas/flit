@@ -285,6 +285,10 @@ public sealed class CartasDpRespuestasTests(ApiConCartas api) : PruebasDeCartas(
 
         await RegistrarAsync(empresa, id, new RespuestaCarta(Hoy, "OT-1", archivo, [new RespuestaRenglon(ids[0], Favorable)]));
         (await ConfirmablesAsync()).Should().BeEmpty("una persona ya lo leyó: el que no nombra sigue esperando");
+
+        // El que sí dice de cuál es cuenta solo para ese.
+        await CorreoAsync(empresa, id, (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[1]), SentidoRespuestaOt.Favorable);
+        (await ConfirmablesAsync()).Should().Equal(ids[1]);
     }
 
     [Fact]
@@ -365,6 +369,34 @@ public sealed class CartasDpRespuestasTests(ApiConCartas api) : PruebasDeCartas(
         (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/reintentar", null, Ct)).EnsureSuccessStatusCode();
         await ProcesarAsync();
         (await LeerAsync(id)).Dps.Should().OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaRadicacion == Hoy);
+    }
+
+    [Theory]
+    [InlineData("copia")] // sale, pero no es del organismo
+    [InlineData("otro buzón")] // es del organismo, pero vuelve a fallar
+    public async Task UnCorreoReintentadoQueNoLeLlegaAlOrganismo_NoRescataUnaCartaQueReboto(string cual)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync($"RESCATE{cual[..1]}", 1);
+        await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"), (Copia, cual == "copia" ? "Otro" : "Peticiones"));
+        Api.Fallan[Copia] = "ERROR";
+        var (id, _) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        (await RebotarAsync(empresa, id)).Should().BeTrue();
+        if (cual == "copia")
+            Api.Fallan.Clear();
+        var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id && m.Estado == EstadoComunicacion.Fallido).Select(m => m.Id).SingleAsync(Ct));
+
+        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar, Permisos.DpEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+
+        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).Estado.Should().Be(cual == "copia" ? EstadoComunicacion.Enviado : EstadoComunicacion.Fallido);
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Should().BeEquivalentTo(new { Estado = EstadoCartaDp.EnvioFallido, FechaRadicacion = (DateOnly?)null, FechaLimiteRespuestaOt = (DateOnly?)null });
+        carta.MotivoFallo.Should().Contain("el buzón no existe");
+        dps.Should().OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaLimiteRespuestaOt == null);
+        (await EventosAsync(ids, TipoEventoTimeline.DpEnviado)).Should().ContainSingle("solo la primera vez");
+        (await EventosAsync(ids, TipoEventoTimeline.DpEnvioFallido)).Should().ContainSingle("no vuelve a fallar: ya estaba fallida");
     }
 
     [Fact]

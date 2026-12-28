@@ -469,6 +469,19 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "ix_derecho_peticion_carta_id",
+                schema: "comparendos",
+                table: "derecho_peticion",
+                column: "carta_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_comunicacion_saliente_por_enviar",
+                schema: "comparendos",
+                table: "comunicacion_saliente",
+                column: "creado_en",
+                filter: "estado = 'Pendiente'");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_derecho_peticion_por_vencer",
                 schema: "comparendos",
                 table: "derecho_peticion",
@@ -809,7 +822,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     1, d.valor_al_radicar, d.correos_destino, '{}', d.representante_legal_id, d.peticionario_snapshot, d.documento_archivo_id,
                     '[]', d.envio_automatico, NULLIF(d.enviado_por, '00000000-0000-0000-0000-000000000000'),
                     CASE WHEN d.estado IN ('Enviado', 'Respondido')
-                         THEN (SELECT min(k.enviado_en) FROM comparendos.comunicacion_saliente k WHERE k.id = ANY (d.comunicacion_ids)) END,
+                         THEN (SELECT min(k.enviado_en) FROM comparendos.comunicacion_saliente k WHERE k.id = ANY (d.comunicacion_ids || d.comunicacion_id)) END,
                     d.fecha_radicacion, d.fecha_limite_respuesta_ot, d.radicado_organismo, 1, 0, d.creado_en, d.creado_por
                 FROM comparendos.derecho_peticion d
                 JOIN comparendos.comparendo c ON c.id = d.comparendo_id
@@ -859,6 +872,21 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Las cartas de antes repiten el id de su derecho de petición. Si hay otras, o insistencias, quitarlas borraría escritos que ya
+            // recibió un organismo: desde ese momento la única vuelta atrás es el respaldo.
+            migrationBuilder.Sql("""
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM comparendos.carta_dp_insistencia)
+                        OR EXISTS (SELECT 1 FROM comparendos.carta_dp k WHERE NOT EXISTS (SELECT 1 FROM comparendos.derecho_peticion d WHERE d.id = k.id)) THEN
+                        RAISE EXCEPTION 'Ya hay cartas o insistencias de la versión nueva: devolver esta migración las borraría. Usa el respaldo.';
+                    END IF;
+                END $$;
+
+                -- La versión anterior no conoce este trabajo y no arranca si lo encuentra.
+                DELETE FROM comparendos.trabajo_programado WHERE tipo = 'RegistroCamaras';
+                """);
+
             migrationBuilder.DropForeignKey(
                 name: "fk_comunicacion_saliente_carta_dp_insistencias_carta_insistenc",
                 schema: "comparendos",
@@ -919,6 +947,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "texto_dp_version",
                 schema: "comparendos");
+
+            migrationBuilder.DropIndex(
+                name: "ix_derecho_peticion_carta_id",
+                schema: "comparendos",
+                table: "derecho_peticion");
+
+            migrationBuilder.DropIndex(
+                name: "ix_comunicacion_saliente_por_enviar",
+                schema: "comparendos",
+                table: "comunicacion_saliente");
 
             migrationBuilder.DropIndex(
                 name: "ix_derecho_peticion_por_vencer",

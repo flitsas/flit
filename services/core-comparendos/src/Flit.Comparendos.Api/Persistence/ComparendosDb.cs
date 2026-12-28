@@ -655,6 +655,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.ResultadoPlataforma).HasMaxLength(60);
             e.HasIndex(x => new { x.TenantId, x.CreadoEn });
             e.HasIndex(x => new { x.TenantId, x.Tipo, x.Estado });
+            // La cola de salida: se mira cada pocos segundos y casi todo lo guardado ya salió.
+            e.HasIndex(x => x.CreadoEn).HasFilter("estado = 'Pendiente'").HasDatabaseName("ix_comunicacion_saliente_por_enviar");
             e.HasIndex(x => x.ComparendoId);
             e.HasIndex(x => x.CartaId).HasFilter("carta_id IS NOT NULL");
             e.HasIndex(x => x.CartaInsistenciaId).HasFilter("carta_insistencia_id IS NOT NULL");
@@ -694,6 +696,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.FechaRadicacion });
             e.HasIndex(x => new { x.TenantId, x.RespuestaSentido });
             e.HasIndex(x => new { x.TenantId, x.CartaId, x.Orden }).IsUnique();
+            // El buzón busca los de una carta antes de saber de qué empresa es el correo.
+            e.HasIndex(x => x.CartaId);
             // Lo vencido sin respuesta de fondo: Inicio, la bandeja, las cartas y la insistencia.
             e.HasIndex(x => new { x.TenantId, x.FechaLimiteRespuestaOt }).HasFilter("estado = 'Enviado' AND (respuesta_sentido IS NULL OR respuesta_sentido = 'SinFondo')").HasDatabaseName("ix_derecho_peticion_por_vencer");
             e.Property(x => x.Orden).HasDefaultValue(1);

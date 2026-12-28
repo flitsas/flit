@@ -174,7 +174,12 @@ public sealed partial class ServicioDp
             + (dp.RespuestaSentido is null ? "Vuelve a esperar la respuesta del organismo." : $"Vuelve a la anterior, que no resolvía de fondo (radicado {dp.RespuestaRadicadoOt}, {dp.RespuestaFecha:yyyy-MM-dd})."),
             actor, new { motivo, anterior }, "derecho_peticion", dp.Id);
 
-        // Si ya no aparece en ninguna fuente, la regla automática lo habría dejado por confirmar: se retoma desde cero.
+        await RetomarDesaparicionAsync(c, dp, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Si ya no aparece en ninguna fuente, la regla automática lo habría dejado favorable por confirmar: se retoma desde cero.</summary>
+    private async Task RetomarDesaparicionAsync(Comparendo c, DerechoPeticion dp, CancellationToken ct)
+    {
         // FOR SHARE (JULES): si la reconciliación lo está marcando presente, se espera a que termine y se lee lo nuevo.
         var fuentes = await db.Database.SqlQuery<bool>($"""
             SELECT f.presente AS "Value" FROM comparendos.comparendo_fuente f

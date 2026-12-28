@@ -35,7 +35,8 @@ public static partial class ValidadorTextoDp
         void Datos(string parte, IReadOnlyList<string> admite, params string[] textos)
         {
             foreach (var x in MotorPlantillas.Validar(admite.Contains, textos).Desconocidas)
-                faltan.Add(x.EndsWith(')') ? $"{parte} tiene una condición mal escrita o sin cerrar ({x.Split(' ')[0]})" : $"{parte} usa «{x}», que no se puede insertar ahí");
+                faltan.Add(x == MotorPlantillas.DosSino ? $"{parte} tiene dos «{{{{#sino}}}}» en la misma condición, y solo puede llevar uno"
+                    : x.EndsWith(')') ? $"{parte} tiene una condición mal escrita o sin cerrar ({x.Split(' ')[0]})" : $"{parte} usa «{x}», que no se puede insertar ahí");
             // Una llave de menos no es una variable para el motor: saldría escrita tal cual en la carta.
             if (textos.Any(t => Etiqueta().Replace(t, string.Empty) is var resto && (resto.Contains("{{", StringComparison.Ordinal) || resto.Contains("}}", StringComparison.Ordinal))))
                 faltan.Add($"{parte} tiene llaves sin cerrar");

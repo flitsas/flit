@@ -10,6 +10,7 @@ import {
 } from "@/components/membrete/reglas";
 import { VistaPrevia, VistaPreviaDoble, type VistaMembrete } from "@/components/membrete/VistaPrevia";
 import { useToast } from "@/components/Toast";
+import { SalidaConCambios } from "@/components/ui/SalidaConCambios";
 import { AVISO_CON_BOTON_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
 import { membrete, type EstadoMembrete, type Membrete, type PiezaMembrete } from "@/lib/membrete";
@@ -43,7 +44,13 @@ function Campo({ etiqueta, ayuda, error, children }: { etiqueta: string; ayuda: 
   );
 }
 
-function Publicar({ borrador, onPublicado, onCerrar }: { borrador: Membrete; onPublicado: (e: EstadoMembrete) => void; onCerrar: () => void }) {
+function Publicar({ borrador, onPublicado, onDevuelto, onCerrar }: {
+  borrador: Membrete;
+  onPublicado: (e: EstadoMembrete) => void;
+  /** Se resuelve en el borrador, no aquí: otra persona lo cambió, lo publicó o lo descartó. */
+  onDevuelto: (e: ApiError) => void;
+  onCerrar: () => void;
+}) {
   const [vistas, setVistas] = useState<Record<VistaMembrete, boolean>>({ documento: false, correo: false });
   return (
     <DialogoAprobar
@@ -54,9 +61,10 @@ function Publicar({ borrador, onPublicado, onCerrar }: { borrador: Membrete; onP
       bloqueo={vistas.documento && vistas.correo ? null : "Para publicar tienes que poder ver el documento y el correo."}
       onAprobar={async () => {
         try {
-          onPublicado(await membrete.publicar());
+          onPublicado(await membrete.publicar(borrador.revision));
         } catch (e) {
-          throw new Error(mensajeDe(e));
+          if (e instanceof ApiError && e.status === 409) onDevuelto(e);
+          else throw new Error(mensajeDe(e));
         }
       }}
       onCerrar={onCerrar}
@@ -249,7 +257,19 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
         </div>
       </div>
 
-      {publicando && <Publicar borrador={borrador} onPublicado={onPublicado} onCerrar={() => setPublicando(false)} />}
+      {publicando && (
+        <Publicar
+          borrador={borrador}
+          onPublicado={onPublicado}
+          onDevuelto={(e) => {
+            setPublicando(false);
+            fallo(e);
+          }}
+          onCerrar={() => setPublicando(false)}
+        />
+      )}
+      {/* Con un campo mal escrito no se guarda: se queda, y el campo dice qué corregir. */}
+      <SalidaConCambios sucio={sucio} onGuardar={async () => !conErrores && (await guardar())} />
     </div>
   );
 }

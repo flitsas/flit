@@ -199,6 +199,22 @@ public sealed class CartasDpTextoTests
         Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos))).Should().Contain("De persistir la falta de respuesta,", "sin ninguna respuesta queda como la referencia");
     }
 
+    [Fact(DisplayName = "Si el organismo avisó que está en estudio, la insistencia no dice que no informó una prórroga; lo demás queda igual")]
+    public void Insistencia_EnEstudio()
+    {
+        const string niega = "Tampoco se ha informado a la sociedad una prórroga";
+        var sin = Aplanar(RedactorDp.Insistencia(Texto, Insistencia(Todos))).ToList();
+        var con = Aplanar(RedactorDp.Insistencia(Texto, Insistencia(Todos) with { EnEstudio = new DateOnly(2027, 1, 15) })).ToList();
+
+        sin.Should().ContainSingle(x => x.Contains(niega));
+        con.Should().Equal(sin.Where(x => !x.Contains(niega, StringComparison.Ordinal)));
+        Plano(RedactorDp.Insistencia(Texto, Insistencia(Todos, sinFondo: 2) with { EnEstudio = new DateOnly(2027, 1, 15) })).Should().Contain("respecto del comparendo 2 del anexo no resuelve de fondo").And.NotContain("Tampoco se ha informado");
+
+        // Un abogado puede usar la fecha en su versión.
+        var propia = Texto with { Bloques = Texto.Bloques.ToDictionary(b => b.Key, b => b.Key == "insistencia.advertencia" ? "{{#si insistencia.en_estudio}}El {{insistencia.en_estudio}} avisó.{{/si}}" : b.Value) };
+        Plano(RedactorDp.Insistencia(propia, Insistencia(Todos) with { EnEstudio = new DateOnly(2027, 1, 15) })).Should().Contain("El 15 de enero de 2027 avisó.");
+    }
+
     [Theory(DisplayName = "Los días hábiles vencidos concuerdan, y con cero no se cuentan")]
     [InlineData(0, "A la fecha la sociedad no ha recibido respuesta de fondo.")]
     [InlineData(1, "A la fecha ha transcurrido 1 día hábil desde ese vencimiento sin que la sociedad haya recibido respuesta de fondo.")]

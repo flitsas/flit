@@ -24,4 +24,12 @@ public interface IRespuestasCarta
     /// <param name="insistenciaId">Vacío = rebotó la carta.</param>
     /// <param name="motivo">Neutro para el cliente: código y explicación, sin nombres de servidores.</param>
     Task<bool> MarcarReboteAsync(Guid tenantId, Guid cartaId, Guid? insistenciaId, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct);
+
+    /// <summary>
+    /// Un rebote que se le había asociado no era suyo. Si por él había fallado, vuelve a «Enviada» con las fechas que tenía; si alguien ya la
+    /// reintentó o la descartó, devuelve false y no toca nada. Mismas condiciones para llamarlo que <see cref="MarcarReboteAsync"/>.
+    /// </summary>
+    /// <param name="insistenciaId">Vacío = era de la carta.</param>
+    /// <param name="correos">Los correos al organismo que volvieron a «Enviado», ya guardados así.</param>
+    Task<bool> QuitarReboteAsync(Guid tenantId, Guid cartaId, Guid? insistenciaId, IReadOnlyCollection<Guid> correos, CancellationToken ct);
 }

@@ -167,7 +167,7 @@ public sealed class MembreteEnCorreosTests(ApiConOcr api) : IClassFixture<ApiCon
         (await MembreteEmpresaTests.SubirAsync(editor, "pie-correo", MembreteEmpresaTests.Imagen(1280, 120))).EnsureSuccessStatusCode();
         var previa = await (await editor.GetAsync($"{Base}/membrete/{version}/vista-previa-correo", Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
         previa.GetProperty("html").GetString().Should().Contain("width=\"180\"", "la vista previa muestra lo mismo que saldrá");
-        (await editor.PostAsync($"{Base}/membrete/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+        (await MembreteEmpresaTests.PublicarBorradorAsync(editor)).EnsureSuccessStatusCode();
 
         await using var scope = api.App.Services.CreateAsyncScope();
         var servicios = scope.ServiceProvider;
@@ -210,7 +210,7 @@ public sealed class MembreteEnCorreosTests(ApiConOcr api) : IClassFixture<ApiCon
         }
 
         await NoSirveAsync("encabezado-correo", "un borrador no existe para nadie de afuera");
-        (await editor.PostAsync($"{Base}/membrete/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+        (await MembreteEmpresaTests.PublicarBorradorAsync(editor)).EnsureSuccessStatusCode();
         foreach (var pieza in new[] { "encabezado", "pie", "fondo", "otra" })
             await NoSirveAsync(pieza, "con la hoja membretada se falsifica una carta");
 

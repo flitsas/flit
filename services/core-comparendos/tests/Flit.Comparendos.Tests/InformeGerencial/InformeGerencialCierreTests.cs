@@ -26,7 +26,7 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
         if (renting)
         {
             // HU #13882: el conjunto sale del enrutamiento de Trámites; «API Renting cliente» es Renting (como en AutorizacionMembreteTests).
-            api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", NitGestora, CanalCorreo.EmpresaApi);
+            api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", Flit.Comparendos.Api.Plataforma.CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
             api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(Flit.Comparendos.Api.Plataforma.CanalDeTramites.ClaveCache);
         }
 

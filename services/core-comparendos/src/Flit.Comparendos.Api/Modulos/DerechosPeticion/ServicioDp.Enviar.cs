@@ -27,10 +27,7 @@ public sealed partial class ServicioDp
             return await MarcarReboteAsync(dp.TenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
         if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
             return false;
-        var ids = dp.ComunicacionIds;
-        var ultimoEnvio = ids.Count == 0 ? null : await db.Comunicaciones.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .MaxAsync(x => (DateTimeOffset?)(x.EnviadoEn ?? x.CreadoEn), ct).ConfigureAwait(false);
-        if (ultimoEnvio is { } ue && recibidoEn <= ue)
+        if (await estadosCarta.SalioDespuesAsync(dp.TenantId, dp.ComunicacionIds, dp.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return false;
         var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
         dp.Estado = EstadoDp.EnvioFallido;
@@ -50,6 +47,17 @@ public sealed partial class ServicioDp
             return false;
         foreach (var (dp, _) in x.Renglones)
             await ReboteEnLoteAsync(dp, motivo, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>El rebote no era de esa carta: vuelve a «Enviada». No guarda.</summary>
+    internal async Task<bool> QuitarReboteAsync(Guid tenantId, Guid cartaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    {
+        if (await estadosCarta.NoRebotoAsync(tenantId, cartaId, correos, ct).ConfigureAwait(false) is not { } x)
+            return false;
+        // Al fallar perdió los favorables por desaparición, y los que desaparecieron mientras estuvo fallida no lo ganaron.
+        foreach (var (dp, c) in x.Renglones.Where(r => !r.Comparendo.Activo))
+            await RetomarDesaparicionAsync(c, dp, ct).ConfigureAwait(false);
         return true;
     }
 

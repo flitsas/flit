@@ -289,7 +289,7 @@ public sealed class AvisosTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         var (empresa, ids) = await PrepararAsync("AVR-1");
         var id = ids["AVR1"];
         // La empresa tiene «API Renting cliente» en Trámites (HU #13882).
-        api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", NitGestora, CanalCorreo.EmpresaApi);
+        api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
         api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
 
         await SchedulerAsync(empresa);
