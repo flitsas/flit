@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -170,15 +171,28 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
             || await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Descartada, ct).ConfigureAwait(false))
             return null;
         // Todos sus comparendos guardan los correos del último intento.
-        var ids = x.Renglones[0].Dp.ComunicacionIds;
-        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
-        if (recibidoEn <= ultimoEnvio)
+        if (await SalioDespuesAsync(tenantId, x.Renglones[0].Dp.ComunicacionIds, x.Carta.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return null;
 
         x.Carta.ActualizadoEn = reloj.Ahora;
         SinFechas(x);
         EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
         return x;
+    }
+
+    /// <summary>
+    /// Después de ese rebote salió otro correo para un buzón del organismo, y hasta donde se sabe le llegó: el rebote es de un envío anterior.
+    /// Las copias no cuentan, ni los buzones que tampoco lo recibieron: cada uno sale a su hora, y alguno sale después del rebote de otro.
+    /// </summary>
+    /// <param name="correos">Los del último intento.</param>
+    /// <param name="buzones">Los del organismo.</param>
+    internal async Task<bool> SalioDespuesAsync(Guid tenantId, IReadOnlyCollection<Guid> correos, IEnumerable<string> buzones, DateTimeOffset rebote, CancellationToken ct)
+    {
+        var posteriores = await db.Comunicaciones.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && correos.Contains(m.Id) && m.Estado != EstadoComunicacion.Rebotado && m.Estado != EstadoComunicacion.Fallido && (m.EnviadoEn ?? m.CreadoEn) >= rebote)
+            .Select(m => m.Destinatarios).ToListAsync(ct).ConfigureAwait(false);
+        var suyos = buzones.Select(b => b.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return posteriores.Exists(d => ServicioCorreo.Para(d).Any(b => suyos.Contains(b.Trim())));
     }
 
     /// <summary>Lo que registró una persona no era de esta carta: vuelve a estar por radicar, con el mismo documento.</summary>

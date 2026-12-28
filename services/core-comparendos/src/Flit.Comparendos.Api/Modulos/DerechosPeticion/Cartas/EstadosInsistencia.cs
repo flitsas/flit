@@ -220,11 +220,8 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             || !x.Renglones.Exists(r => r.Espera)
             // Una respuesta con fecha anterior a la insistencia es a la carta: no prueba que recibió la insistencia.
             || x.Renglones.Exists(r => r.Dp.RespuestaOrigen == OrigenRespuestaOt.Operador && r.Dp.RespuestaRegistradaEn > i.EnviadaEn && r.Dp.RespuestaFecha >= i.FechaRadicacion)
-            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
-            return false;
-        var ids = Correos(i);
-        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
-        if (recibidoEn <= (ultimoEnvio ?? i.EnviadaEn))
+            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false)
+            || await cartas.SalioDespuesAsync(tenantId, Correos(i), i.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return false;
 
         await VolverAlPlazoAnteriorAsync(x, ct).ConfigureAwait(false);

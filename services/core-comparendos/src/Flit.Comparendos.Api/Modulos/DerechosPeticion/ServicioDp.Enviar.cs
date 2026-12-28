@@ -27,10 +27,7 @@ public sealed partial class ServicioDp
             return await MarcarReboteAsync(dp.TenantId, cartaId, destinatario, motivo, recibidoEn, ct).ConfigureAwait(false);
         if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
             return false;
-        var ids = dp.ComunicacionIds;
-        var ultimoEnvio = ids.Count == 0 ? null : await db.Comunicaciones.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .MaxAsync(x => (DateTimeOffset?)(x.EnviadoEn ?? x.CreadoEn), ct).ConfigureAwait(false);
-        if (ultimoEnvio is { } ue && recibidoEn <= ue)
+        if (await estadosCarta.SalioDespuesAsync(dp.TenantId, dp.ComunicacionIds, dp.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return false;
         var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
         dp.Estado = EstadoDp.EnvioFallido;
