@@ -8,6 +8,11 @@ internal static class AutenticacionCorreo
 {
     public const int Maximo = 1000;
     private const string Marca = "authas=";
+
+    /// <summary>
+    /// No se pudieron leer las cabeceras. Vacío es otra cosa: se leyeron y el servidor no anotó nada, como en un correo que sale de adentro.
+    /// </summary>
+    public const string NoLeida = "authas=NoLeida; ";
     private const string Fin = "; ";
 
     /// <summary>Por dónde entró va primero: la otra cabecera se recorta, y quien envía la puede alargar.</summary>

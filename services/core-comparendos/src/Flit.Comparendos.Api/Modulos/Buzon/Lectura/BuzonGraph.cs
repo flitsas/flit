@@ -382,7 +382,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var adjuntos = conDetalle && Propiedad(m, "hasAttachments") is { ValueKind: JsonValueKind.True } && id.Length > 0
             ? await AdjuntosAsync(id, ct).ConfigureAwait(false)
             : [];
-        var autenticacion = conDetalle && id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : null;
+        var autenticacion = conDetalle && id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : AutenticacionCorreo.NoLeida;
         return new MensajeBuzon(messageId, remitente, Texto(m, "subject") ?? string.Empty, recibido, cuerpo, adjuntos)
         {
             AutenticacionRemitente = autenticacion,
@@ -401,8 +401,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         // JULES: por mensaje no se reintenta (la lectura no debe quedar minutos con la transacción abierta): si falla, la
         // carpeta queda incompleta y la próxima lectura lo repite.
         using var json = await GetJsonSiExisteAsync(url, ct).ConfigureAwait(false);
-        if (json is null || Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras)
-            return null;
+        // Todo correo recibido trae alguna cabecera: una lista vacía tampoco es una lectura.
+        if (json is null || Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras
+            || !cabeceras.EnumerateArray().Any(c => Texto(c, "name") is { Length: > 0 }))
+            return AutenticacionCorreo.NoLeida;
         string? Primera(string nombre) => cabeceras.EnumerateArray()
             .Where(c => string.Equals(Texto(c, "name"), nombre, StringComparison.OrdinalIgnoreCase)).Select(c => Texto(c, "value")).FirstOrDefault();
         return AutenticacionCorreo.Unir(Primera("X-MS-Exchange-Organization-AuthAs"), Primera("Authentication-Results"));

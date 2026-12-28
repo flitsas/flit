@@ -874,6 +874,9 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     [InlineData("spf=pass; dmarc=pass action=none header.from=flitsas.com", true)]
     [InlineData("authas=Internal; ", true)]
     [InlineData("authas=Internal; dkim=none;dmarc=none action=none header.from=flitsas.com", true)]
+    [InlineData("authas=NoLeida; ", false)] // no se supo si entró de afuera
+    [InlineData("dmarc=none header.from=flitsas.com; dmarc=none header.from=flitsas.com", false)]
+    [InlineData("spf=none smtp.mailfrom=dmarc=pass.header.from=flitsas.com; dmarc=none header.from=flitsas.com", false)]
     [InlineData("authas=Anonymous; ", false)]
     [InlineData("authas=Anonymous; spf=pass; dmarc=pass action=none header.from=flitsas.com", false)]
     [InlineData("spf=fail; dmarc=fail action=none header.from=flitsas.com", false)]
