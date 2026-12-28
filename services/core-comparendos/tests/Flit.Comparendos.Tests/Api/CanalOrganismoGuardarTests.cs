@@ -21,19 +21,19 @@ public sealed class CanalOrganismoGuardarTests(ApiConFuente api) : IClassFixture
     /// <summary>Uno del catálogo que nadie ha guardado.</summary>
     private Task<Guid> SinGuardarAsync() => api.EnDbAsync(db => db.OrganismosTransito.Where(o => !db.OrganismosCanalDp.Any(c => c.OrganismoTransitoId == o.Id)).OrderBy(o => o.Codigo).Select(o => o.Id).FirstAsync(Ct));
 
-    private Task<HttpResponseMessage> GuardarAsync(Guid organismo, string canal, CorreoOrganismoDto[] correos, string? instrucciones, bool comprobado) =>
+    private Task<HttpResponseMessage> GuardarAsync(Guid organismo, string canal, CorreoOrganismoDto[] correos, string? instrucciones, bool comprobado, string? enlace = null) =>
         api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true))
-            .PutAsJsonAsync($"/api/v1/comparendos/admin/canales-dp/{organismo}", new DatosCanalOrganismo(canal, correos, null, instrucciones, null, null, null, comprobado), Ct);
+            .PutAsJsonAsync($"/api/v1/comparendos/admin/canales-dp/{organismo}", new DatosCanalOrganismo(canal, correos, enlace, instrucciones, null, null, null, comprobado), Ct);
 
     [Fact]
     public async Task LaFechaDeComprobacion_SoloCambiaSiCambiaADondeSeEscribe()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var organismo = await SinGuardarAsync();
-        async Task<string?> GuardadoElAsync(int dia, string canal, CorreoOrganismoDto[] correos, string? instrucciones = null, bool comprobado = true)
+        async Task<string?> GuardadoElAsync(int dia, string canal, CorreoOrganismoDto[] correos, string? instrucciones = null, bool comprobado = true, string? enlace = null)
         {
             api.Reloj.Hoy(new DateOnly(2026, 11, dia));
-            var r = await GuardarAsync(organismo, canal, correos, instrucciones, comprobado);
+            var r = await GuardarAsync(organismo, canal, correos, instrucciones, comprobado, enlace);
             r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
             return (await r.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("comprobadoEn").GetString();
         }
@@ -46,6 +46,13 @@ public sealed class CanalOrganismoGuardarTests(ApiConFuente api) : IClassFixture
         (await GuardadoElAsync(6, "Presencial", dos, "Radicación en línea")).Should().Be("2026-11-06");
         (await GuardadoElAsync(7, "Presencial", dos, "Radicación en línea", comprobado: false)).Should().BeNull();
         (await GuardadoElAsync(9, "Presencial", dos, "Radicación en línea")).Should().Be("2026-11-09");
+
+        // Por portal se radica en el enlace; en los demás canales es solo un dato.
+        const string Uno = "https://tramites.movilidad.test/pqr", Otro = "https://pqr.movilidad.test/";
+        (await GuardadoElAsync(10, "Presencial", dos, "Radicación en línea", enlace: Uno)).Should().Be("2026-11-09");
+        (await GuardadoElAsync(11, "Portal", dos, "Radicación en línea", enlace: Uno)).Should().Be("2026-11-11");
+        (await GuardadoElAsync(12, "Portal", dos, "Elige «Peticiones»", enlace: Uno)).Should().Be("2026-11-11");
+        (await GuardadoElAsync(13, "Portal", dos, "Elige «Peticiones»", enlace: Otro)).Should().Be("2026-11-13");
     }
 
     [Fact]
