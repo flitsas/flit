@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Pagina from "@/app/(app)/admin/correos-organismo/page";
 import { ToastProvider } from "@/components/Toast";
+import { ApiError } from "@/lib/api";
 import type { CorreoSinAsociar } from "@/lib/buzon";
 
 // Épica #14915 (HU #15044): correos del organismo sin asociar, solo SuperAdmin. La API se simula por ruta.
@@ -14,8 +15,8 @@ vi.mock("@/components/ComparendosShell", () => ({
 
 const candidato = (n: number) => ({ derechoPeticionId: `dp${n}`, comparendoId: `c${n}`, empresa: `Empresa ${n}`, radicadoDp: `DA-${n}`, placa: `ABC12${n}`, numeroComparendo: `0500100000000${n}`, comparendos: n === 2 ? 12 : 1 });
 const lista: CorreoSinAsociar[] = [
-  { id: "m1", remitente: "Alcaldía", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", motivo: null, candidatos: [candidato(1), candidato(2)], adjuntos: [{ archivoId: "a1", nombre: "resp.pdf" }], cuerpo: "Señores FLIT:\nAdjuntamos la respuesta.", remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
-  { id: "m2", remitente: "Secretaría", asunto: "", recibidoEn: "2026-12-07T21:02:00Z", clasificacion: "Otro", motivo: "Sin pistas", candidatos: [], adjuntos: [], cuerpo: null, remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
+  { id: "m1", remitente: "Alcaldía", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", motivo: null, candidatos: [candidato(1), candidato(2)], adjuntos: [{ archivoId: "a1", nombre: "resp.pdf" }], cuerpo: "Señores FLIT:\nAdjuntamos la respuesta.", remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no", rebote: false },
+  { id: "m2", remitente: "Secretaría", asunto: "", recibidoEn: "2026-12-07T21:02:00Z", clasificacion: "Otro", motivo: "Sin pistas", candidatos: [], adjuntos: [], cuerpo: null, remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no", rebote: false },
 ];
 
 let respuestaBusqueda: () => unknown;
@@ -192,6 +193,36 @@ describe("Correos del organismo sin asociar", () => {
     fireEvent.click(within(dialogo).getByRole("checkbox", { name: /Confiar en este dominio/ }));
     fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: true } }));
+  });
+
+  it("un rebote se puede confirmar al asignarlo; sin marcar viaja en false", async () => {
+    const dialogo = await abrirAsignar({ rebote: true });
+    expect(within(dialogo).getByRole("checkbox", { name: /El correo sí rebotó: la carta no le llegó al organismo/ })).not.toBeChecked();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: false, confirmaRebote: false } }));
+  });
+
+  it("si confirmarlo no cambia el envío, dice por qué y deja asignarlo sin confirmar", async () => {
+    const dialogo = await abrirAsignar({ rebote: true });
+    const motivo = "El organismo ya le dio radicado a este envío, así que sí lo recibió. Asigna el correo sin confirmar el rebote.";
+    const normal = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { confirmaRebote?: boolean } }) => {
+      if (op?.body?.confirmaRebote) throw new ApiError(409, motivo, "REBOTE_SIN_EFECTO");
+      return normal(ruta, op);
+    });
+    const casilla = within(dialogo).getByRole("checkbox", { name: /El correo sí rebotó/ });
+    fireEvent.click(casilla);
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    expect(await within(dialogo).findByText(motivo)).toBeInTheDocument();
+    fireEvent.click(casilla);
+    expect(within(dialogo).queryByText(motivo)).toBeNull();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("si el correo no es un rebote no se pregunta", async () => {
+    const dialogo = await abrirAsignar({});
+    expect(within(dialogo).queryByText(/El correo sí rebotó/)).toBeNull();
   });
 
   it("«automatico»: sin casilla, aviso de dominio oficial y viaja en false", async () => {
