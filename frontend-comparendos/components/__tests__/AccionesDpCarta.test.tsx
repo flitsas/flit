@@ -9,8 +9,7 @@ import { apiFetch } from "@/lib/api";
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn() }));
 
 const TODOS = ["comparendos.dp.responder", "comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
-const montar = (dp: object, carta: object | null, permisos = TODOS) =>
-  render(
+const arbol = (dp: object, carta: object | null, permisos = TODOS) => (
     <ToastProvider>
       <AccionesDp
         ctx={
@@ -27,8 +26,9 @@ const montar = (dp: object, carta: object | null, permisos = TODOS) =>
           } as unknown as ContextoDetalle
         }
       />
-    </ToastProvider>,
-  );
+    </ToastProvider>
+);
+const montar = (...a: Parameters<typeof arbol>) => render(arbol(...a));
 const enlace = () => screen.queryByRole("link");
 const reintentarAqui = () => screen.queryByRole("button", { name: "Reintentar envío" });
 
@@ -91,11 +91,24 @@ describe("el derecho de petición va en una carta", () => {
   });
 
   it("si ya llegó la respuesta al buzón, se registra antes de insistir", async () => {
-    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "" };
+    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "", sinRegistrar: true };
     vi.mocked(apiFetch).mockResolvedValue({ correos: [correo], buzonConectado: true, ultimaLecturaBuzon: null });
     montar({ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" });
     await screen.findByText(/respuesta\.pdf/);
     expect(screen.queryByRole("link", { name: "Ver la carta vencida" })).toBeNull();
+  });
+
+  it("después de registrar un «sin fondo» desde el correo, vuelve a ofrecer la carta vencida y ya no ese correo", async () => {
+    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "" };
+    let sinRegistrar = true;
+    vi.mocked(apiFetch).mockImplementation(async () => ({ correos: [{ ...correo, sinRegistrar }], buzonConectado: true, ultimaLecturaBuzon: null }));
+    const dp = (respuesta: object | null) => arbol({ estado: "Enviado", respuesta }, { estado: "Enviada", limiteVigente: "2020-01-01" });
+    const { rerender } = render(dp(null));
+    await screen.findByRole("button", { name: /Confirmar y registrar/ });
+    sinRegistrar = false;
+    rerender(dp({ sentido: "SinFondo", origen: "Operador", respuestaRegistradaEn: "2026-12-21T15:00:00Z", respuestaArchivoId: "a1" }));
+    expect(await screen.findByRole("link", { name: "Ver la carta vencida" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirmar y registrar/ })).toBeNull();
   });
 
   it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {

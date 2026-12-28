@@ -335,7 +335,8 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       {/* Un correo asociado a una carta que falló o sigue por radicar impide descartarla: hay que verlo para poder quitarlo. */}
       {(enviada || seDescarta(carta.estado)) && (
         <CorreosOrganismo
-          key={`${carta.respondidos}:${carta.porConfirmar}:${rechazos}`}
+          // Al registrar o anular una respuesta cambia cuáles correos siguen sin registrar.
+          key={`${carta.porConfirmar}:${rechazos}:${d.comparendos.map((r) => r.soporteRespuestaId).join()}`}
           origen={{ tipo: "carta", id }}
           puedeRegistrar={puedeResponder}
           puedeDesasociar={puede(P.dpResponder)}

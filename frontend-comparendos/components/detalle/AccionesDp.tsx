@@ -438,6 +438,8 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
     <div className="flex flex-col gap-3">
       {conCorreos && (
         <CorreosOrganismo
+          // Al registrar o anular una respuesta cambia cuáles correos siguen sin registrar.
+          key={`${d.dp.respuesta?.respuestaRegistradaEn}:${d.dp.respuesta?.respuestaArchivoId}`}
           origen={{ tipo: "comparendo", id: d.id }}
           puedeRegistrar={puedeResponder}
           puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}

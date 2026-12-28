@@ -10,7 +10,7 @@ vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/
 
 const correo = (sentidoSugerido: string | null) => ({
   id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-11-20T15:00:00Z", clasificacion: "RespuestaFondo", sentidoSugerido, metodoAsociacion: null, confianza: null, resumen: null,
-  adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }],
+  adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], sinRegistrar: true,
 });
 let correos: unknown[] = [];
 const recargar = vi.fn();
