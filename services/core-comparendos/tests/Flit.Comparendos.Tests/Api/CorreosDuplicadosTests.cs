@@ -67,11 +67,38 @@ public sealed class CorteAlConfirmar : DbTransactionInterceptor
     /// <summary>Confirma y responde con un error que no se repite, una sola vez.</summary>
     public bool ConfirmaSinResponder { get; set; }
 
-    public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
-        Siempre ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _antes, 0) == 1 ? throw Corte() : base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+    {
+        if (DeUnCorreo(eventData))
+        {
+            if (Siempre)
+                throw new InvalidOperationException("Error de prueba");
+            if (Interlocked.Exchange(ref _antes, 0) == 1)
+                throw Corte();
+        }
 
-    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
-        ConfirmaSinResponder && !(ConfirmaSinResponder = false) ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+        return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+    }
+
+    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        if (DeUnCorreo(eventData))
+        {
+            if (ConfirmaSinResponder)
+            {
+                ConfirmaSinResponder = false;
+                throw new InvalidOperationException("Error de prueba");
+            }
+
+            if (Interlocked.Exchange(ref _despues, 0) == 1)
+                throw Corte();
+        }
+
+        return base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+    }
+
+    /// <summary>Los eventos de la plataforma confirman por su lado, en segundo plano: si cuentan, gastan el corte antes que el correo.</summary>
+    private static bool DeUnCorreo(DbContextEventData e) => e.Context!.ChangeTracker.Entries<ComunicacionSaliente>().Any();
 
     private static NpgsqlException Corte() => new("Corte de prueba", new IOException());
 }
