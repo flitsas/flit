@@ -25,7 +25,7 @@ import { apiDownload, ApiError } from "@/lib/api";
 import { permisoDeEnvio, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CorreoOrganismo } from "@/lib/buzon";
 import { cartasDp, type CartaDetalle, type Insistencia } from "@/lib/cartasDp";
-import { avisosDeCarta, conPlazo, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, sinPlazo, type AvisoCarta } from "@/lib/cartasVista";
+import { avisosDeCarta, conPlazo, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, siguenEnInsistencia, sinPlazo, type AvisoCarta } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { admiteRespuesta, seDescarta } from "@/lib/gestionCarta";
@@ -385,6 +385,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
           que="insistencia"
           envio={deInsistencia.i}
           organismo={carta.organismo}
+          siguen={siguenEnInsistencia(d, deInsistencia.i)}
           reintentar={() => cartasDp.reintentarInsistencia(id, deInsistencia.i.id)}
           onHecho={recargar}
           onCerrar={() => setDeInsistencia(null)}

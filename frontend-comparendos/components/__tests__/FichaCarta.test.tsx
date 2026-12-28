@@ -215,6 +215,26 @@ describe("ficha de la carta", () => {
   });
 });
 
+describe("reintentar una insistencia que no salió", () => {
+  const abrirDialogo = async (...renglones: Parameters<typeof renglonCarta>[1][]) => {
+    const comparendos = renglones.map((r, i) => renglonCarta(i + 1, r));
+    const i = insistencia(1, { estado: "EnvioFallido", canal: "Correo", total: comparendos.length, comparendoIds: comparendos.map((c) => c.comparendoId), motivoFallo: "El buzón está lleno", reintentable: true });
+    await abrir(detalle({ total: comparendos.length }, { comparendos, insistencias: [i] }));
+    fireEvent.click(screen.getByRole("button", { name: "Volver a enviar" }));
+    return screen.getByRole("dialog", { name: "¿Volver a enviar?" });
+  };
+
+  it("dice con cuántos sale: los que ya no siguen pendientes quedan fuera", async () => {
+    expect(await abrirDialogo({}, { sinPlazo: "Inactivado" }, { estado: "Respondido", sentido: "Favorable" })).toHaveTextContent("conserva su radicado y sale solo con el comparendo que sigue pendiente. Los otros 2 quedan fuera.");
+    cleanup();
+    expect(await abrirDialogo({}, {}, { sinPlazo: "Pagado" })).toHaveTextContent("conserva su radicado y sale con los 2 comparendos que siguen pendientes. El otro queda fuera.");
+  });
+
+  it("si todos siguen pendientes, salen todos", async () => {
+    expect(await abrirDialogo({}, {})).toHaveTextContent("conserva su radicado y sus 2 comparendos.");
+  });
+});
+
 describe("reintentar una carta que no salió", () => {
   const fallida = (canal = "Correo") => detalle({ estado: "EnvioFallido", canal }, { motivoFallo: "El buzón está lleno." });
 

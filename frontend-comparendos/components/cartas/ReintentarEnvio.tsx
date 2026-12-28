@@ -11,14 +11,22 @@ import { textoComparendos } from "@/lib/armarCarta";
 /** Qué hace el reintento según por dónde sale: por correo lo envía; por portal solo vuelve a armar el PDF. */
 export const accionReintento = (canal: string) => (canal === "Correo" ? "Volver a enviar" : "Volver a generar el PDF");
 
+/** Una carta sale igual o no sale; una insistencia se arma otra vez, solo con los que siguen pendientes. */
+function conQueSale(total: number, siguen: number): string {
+  if (siguen >= total) return `conserva su radicado y ${total === 1 ? "su comparendo" : `sus ${textoComparendos(total)}`}.`;
+  const fuera = total - siguen;
+  return `conserva su radicado y sale ${siguen === 1 ? "solo con el comparendo que sigue pendiente" : `con los ${textoComparendos(siguen)} que siguen pendientes`}. ${fuera === 1 ? "El otro queda" : `Los otros ${fuera} quedan`} fuera.`;
+}
+
 /**
  * Reintentar envía de verdad: antes se dice a quién sale y con qué radicado. FLIT usa los correos que el organismo tenga hoy
  * (una dirección mala es la causa más común), así que los de la vez anterior se muestran solo como eso. Sirve igual para la
  * carta y para una insistencia.
  */
-export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [], reintentar, onHecho, onCerrar }: {
+export function ReintentarEnvio({ que, envio, siguen = envio.total, organismo, correosAnteriores = [], reintentar, onHecho, onCerrar }: {
   que: "carta" | "insistencia";
   envio: { radicado: string; canal: string; total: number };
+  siguen?: number;
   organismo: string;
   correosAnteriores?: string[];
   reintentar: () => Promise<unknown>;
@@ -69,7 +77,7 @@ export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [],
     >
       <div className="flex flex-col gap-3 text-sm">
         <p>
-          La {que} <span className="whitespace-nowrap font-mono font-semibold">{envio.radicado}</span> conserva su radicado y {envio.total === 1 ? "su comparendo" : `sus ${textoComparendos(envio.total)}`}.
+          La {que} <span className="whitespace-nowrap font-mono font-semibold">{envio.radicado}</span> {conQueSale(envio.total, siguen)}
         </p>
         {porCorreo && (
           <p className="break-words">

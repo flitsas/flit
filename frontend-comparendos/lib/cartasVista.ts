@@ -234,6 +234,9 @@ export const insistenciaPendiente = (d: Pick<CartaDetalle, "insistencias">): Ins
 
 const deLaInsistencia = (d: CartaDetalle, i: Insistencia) => d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId));
 
+/** Con cuántos sale una insistencia si se vuelve a armar: la API deja fuera los demás. */
+export const siguenEnInsistencia = (d: CartaDetalle, i: Insistencia): number => deLaInsistencia(d, i).filter(conPlazo).length;
+
 /** Su PDF ya está armado y dejó de ser cierto (lo dice la API). La que falla por correo se arma otra vez al reintentar. */
 function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo" | "texto"> {
   const yaNo = deLaInsistencia(d, i).filter((r) => !esperaRespuesta(r));
