@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Flit.Comparendos.Api.Modulos.CambioContraventor;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -60,11 +61,17 @@ public sealed class CorteAlConfirmar : DbTransactionInterceptor
     /// <summary>Que la prueba no pase sin que el corte haya ocurrido.</summary>
     public bool Paso => (_antes, _despues) == (0, 0);
 
+    /// <summary>Un error que no se arregla repitiendo, mientras esté encendido.</summary>
+    public bool Siempre { get; set; }
+
+    /// <summary>Confirma y responde con un error que no se repite, una sola vez.</summary>
+    public bool ConfirmaSinResponder { get; set; }
+
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
-        Interlocked.Exchange(ref _antes, 0) == 1 ? throw Corte() : base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+        Siempre ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _antes, 0) == 1 ? throw Corte() : base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
 
     public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
-        Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+        ConfirmaSinResponder && !(ConfirmaSinResponder = false) ? throw new InvalidOperationException("Error de prueba") : Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
 
     private static NpgsqlException Corte() => new("Corte de prueba", new IOException());
 }
@@ -161,6 +168,69 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.ComunicacionIntentos.Where(i => i.ComunicacionId == ot).OrderBy(i => i.Numero).Select(i => i.Numero).ToListAsync(ct))).Should().Equal(1, 2);
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
         (await api.EnDbAsync(db => db.AvisosConductor.CountAsync(a => a.ComparendoId == comparendo && a.TipoAviso == TipoAviso.Aviso4, ct))).Should().Be(1);
+    }
+
+    /// <summary>REX (cierre): si anotar falla del todo, el correo salía otra vez cada 10 minutos, y los demás de la tanda no salían.</summary>
+    [Fact]
+    public async Task SiNoSePuedeAnotar_NoSaleOtraVez_NoFrenaALosDemas_YSeAnotaCuandoSePueda()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+        while (await despachador.DespacharPendientesAsync(ct) > 0)
+        {
+            // Lo que dejaron otras pruebas no cuenta.
+        }
+
+        Guid[] correos = [(await SolicitudConOtCaidoAsync("CCD-7", "anota1@example.test", ct)).ComunicacionOt, (await SolicitudConOtCaidoAsync("CCD-8", "anota2@example.test", ct)).ComunicacionOt];
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        Task<List<ComunicacionSaliente>> LeerAsync() => api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => correos.Contains(c.Id)).ToListAsync(ct));
+        var salieron = api.Reloj.Ahora;
+
+        api.Corte.Siempre = true;
+        try
+        {
+            for (var vez = 0; vez < 3; vez++)
+            {
+                await despachador.DespacharPendientesAsync(ct);
+                api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 2, "salen los dos, una sola vez");
+                (await LeerAsync()).Should().OnlyContain(c => c.Estado == EstadoComunicacion.Pendiente);
+                api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+            }
+        }
+        finally
+        {
+            api.Corte.Siempre = false;
+        }
+
+        await despachador.DespacharPendientesAsync(ct);
+        await despachador.DespacharPendientesAsync(ct);
+
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 2);
+        (await LeerAsync()).Should().OnlyContain(c => c.Estado == EstadoComunicacion.Enviado && c.EnviadoEn == salieron, "queda con la hora en que salió");
+        api.Envio.Enviados.GetValueOrDefault("anota1@example.test").Should().Be(1, "lo que dependía de ese correo se hace al anotarlo");
+        api.Envio.Enviados.GetValueOrDefault("anota2@example.test").Should().Be(1);
+    }
+
+    /// <summary>REX: el fallo quedó anotado, pero la base no alcanzó a responder. El siguiente intento tiene que enviar, no repetir la anotación.</summary>
+    [Fact]
+    public async Task SiElFalloSiQuedoAnotado_ElSiguienteIntentoEnviaDeVerdad()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (_, ot) = await SolicitudConOtCaidoAsync("CCD-9", "vuelta@example.test", ct);
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        api.Envio.CaerOt(1);
+        api.Corte.ConfirmaSinResponder = true;
+
+        await FluentActions.Awaiting(() => despachador.DespacharAsync(ot, ct)).Should().ThrowAsync<InvalidOperationException>();
+        (await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.Id == ot, ct))).CantidadReintentos.Should().Be(2, "el fallo sí quedó anotado");
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+
+        (await despachador.DespacharAsync(ot, ct)).Should().Be(EstadoComunicacion.Enviado);
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
+        (await api.EnDbAsync(db => db.ComunicacionIntentos.CountAsync(i => i.ComunicacionId == ot, ct))).Should().Be(3);
     }
 
     /// <summary>Quien lo pidió cierra la página mientras el correo sale, o cuando ya había salido.</summary>

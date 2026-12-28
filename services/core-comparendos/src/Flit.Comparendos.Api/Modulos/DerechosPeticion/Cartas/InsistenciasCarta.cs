@@ -150,7 +150,11 @@ public sealed partial class InsistenciasCarta(
         }, actor, ct);
     }
 
-    /// <summary>Se abandona una insistencia que nunca le llegó al organismo. Queda para consultarla, y ya se puede armar otra.</summary>
+    /// <summary>
+    /// Se abandona una insistencia que no le llegó al organismo. Queda para consultarla, y ya se puede armar otra. Con un correo suyo
+    /// asociado puede que sí la tenga: no se descarta mientras se pueda reintentar o radicar, que es la salida. El correo y las respuestas
+    /// registradas no se tocan.
+    /// </summary>
     internal Task DescartarAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, string? motivo, Actor actor, CancellationToken ct)
     {
         motivo = RadicacionCartas.ExigirMotivo(motivo, "Escribe por qué se descarta");
@@ -160,11 +164,13 @@ public sealed partial class InsistenciasCarta(
             if (i.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
                 throw ReglaException.Conflicto("INSISTENCIA_NO_DESCARTABLE", "Solo se descarta una insistencia que no llegó al organismo: con el envío fallido o por radicar.");
             await ExigirSinCorreoEnColaAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
-            if (await anulacion.EscribieronAsync(i, ct).ConfigureAwait(false))
+            var escribieron = await anulacion.EscribieronAsync(i, ct).ConfigureAwait(false);
+            var hayOtraSalida = x.Renglones.Exists(r => r.Va) && (i.Estado == EstadoCartaDp.PorRadicar || EstadosCarta.ReintentoPuedeServir(i));
+            if (escribieron && hayOtraSalida)
                 throw AnulacionRadicacion.InsistenciaConCorreo();
             auditoria.Registrar(tenantId, "carta_dp_insistencia", insistenciaId, "DESCARTAR",
                 new CambioCampo("estado", i.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", i.MotivoFallo, motivo));
-            estados.Descartada(x, motivo, actor);
+            estados.Descartada(x, motivo, actor, escribieron);
         }, actor, ct);
     }
 

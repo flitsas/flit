@@ -128,12 +128,13 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         Contar(x, TipoEventoTimeline.DpPorRadicar, $"El derecho de petición {x.Carta.Radicado} está listo para radicar en el portal del organismo.", Actor.Sistema, null);
     }
 
-    /// <summary>El organismo la tiene desde <paramref name="fecha"/>.</summary>
+    /// <summary>El organismo la tiene desde <paramref name="fecha"/>. Abrir la carta con sus filas: puede quedar alguno favorable por confirmar.</summary>
     /// <param name="antes">Solo si ya había estado enviada: conserva su hora y su plazo.</param>
-    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct, EnvioAnterior? antes = null)
+    /// <param name="salio">Cuándo le llegó por correo: puede anotarse más tarde, incluso otro día.</param>
+    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct, EnvioAnterior? antes = null, DateTimeOffset? salio = null)
     {
         var limite = antes?.FechaLimite ?? await LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
-        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (antes?.EnviadaEn ?? reloj.Ahora, null);
+        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (antes?.EnviadaEn ?? salio ?? reloj.Ahora, null);
         (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (fecha, limite);
         foreach (var (dp, c) in x.Renglones)
         {
@@ -143,7 +144,29 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         }
 
         Mover(x, EstadoCartaDp.Enviada);
-        Contar(x, evento, descripcion, actor, datos);
+        Contar(x, evento, descripcion, actor, datos, salio);
+        // La consulta solo marca los que ya están enviados: nadie miró los que dejaron de aparecer antes de que la carta quedara así.
+        foreach (var (dp, c) in x.Renglones.Where(r => !r.Comparendo.Activo))
+            await RetomarDesaparicionAsync(c, dp, fecha, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Si ya no aparece en ninguna fuente, la regla automática lo habría dejado favorable por confirmar: se retoma desde cero. Si dejó de
+    /// aparecer antes de que el organismo recibiera la carta no fue por ella, y queda como está (<see cref="LecturaCartas.SalioAntes"/>).
+    /// </summary>
+    /// <param name="recibida">Desde cuándo la tiene el organismo.</param>
+    internal async Task RetomarDesaparicionAsync(Comparendo c, DerechoPeticion dp, DateOnly? recibida, CancellationToken ct)
+    {
+        // FOR SHARE (JULES): si la reconciliación lo está marcando presente, se espera a que termine y se lee lo nuevo.
+        var fuentes = await db.ComparendoFuentes.FromSqlInterpolated($"SELECT * FROM comparendos.comparendo_fuente WHERE comparendo_id = {c.Id} AND tenant_id = {c.TenantId} FOR SHARE")
+            .AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        if (fuentes.Count == 0 || fuentes.Exists(f => f.Presente))
+            return;
+        // Cuando la última fuente dejó de traerlo, en hora de Colombia.
+        var salio = (fuentes.Max(f => f.AusenteDesde) ?? c.InactivadoEn) is { } instante ? ColombiaTime.DayOf(instante) : (DateOnly?)null;
+        if (salio < recibida || RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
+            return;
+        RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, reloj.Hoy, reloj.Ahora, timeline, salio);
     }
 
     /// <summary>Hasta cuándo tiene el organismo para contestar lo que recibió ese día. Las cartas de una tipología a mano conservan su plazo.</summary>
@@ -208,19 +231,19 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 
     /// <summary>
     /// El rebote que la hizo fallar no era suyo, y uno de sus correos al organismo vuelve a estar «Enviado»: queda enviada desde el día que
-    /// tenía. Devuelve la carta, o vacío (y no toca nada) si alguien ya la reintentó o la descartó.
+    /// tenía. Falso (y no toca nada) si alguien ya la reintentó o la descartó.
     /// </summary>
     /// <param name="correos">Los que volvieron a «Enviado».</param>
-    internal async Task<CartaAbierta?> NoRebotoAsync(Guid tenantId, Guid cartaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    internal async Task<bool> NoRebotoAsync(Guid tenantId, Guid cartaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
     {
         var x = await AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false);
         if (x is not { Carta.Estado: EstadoCartaDp.EnvioFallido, Renglones: [var primero, ..] }
             || await AntesDeFallarAsync(primero.Dp, TipoEventoTimeline.DpEnvioFallido, primero.Dp.ComunicacionIds, x.Carta.CorreosDestino, correos, ct).ConfigureAwait(false) is not { } antes)
-            return null;
+            return false;
         x.Carta.ActualizadoEn = reloj.Ahora;
         await EnviadaAsync(x, antes.Fecha, TipoEventoTimeline.DpEnviado, $"El rebote no era del derecho de petición {x.Carta.Radicado}: vuelve a estar enviado, desde el {antes.Fecha:yyyy-MM-dd}.",
             Actor.Sistema, new { x.Carta.Radicado }, ct, antes).ConfigureAwait(false);
-        return x;
+        return true;
     }
 
     /// <summary>
@@ -331,9 +354,9 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         }
     }
 
-    private void Contar(CartaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos)
+    private void Contar(CartaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, DateTimeOffset? cuando = null)
     {
         foreach (var (dp, c) in x.Renglones)
-            timeline.Agregar(c, evento, descripcion, actor, datos, "derecho_peticion", dp.Id);
+            timeline.Agregar(c, evento, descripcion, actor, datos, "derecho_peticion", dp.Id, cuando);
     }
 }

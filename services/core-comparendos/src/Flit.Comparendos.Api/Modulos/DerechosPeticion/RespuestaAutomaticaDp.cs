@@ -57,7 +57,8 @@ public static class RespuestaAutomaticaDp
     }
 
     /// <summary>Desaparece de todas las fuentes con el DP enviado: queda favorable por confirmar (no suma ahorro todavía).</summary>
-    public static void MarcarPorConfirmar(Comparendo c, DerechoPeticion dp, DateOnly hoy, DateTimeOffset ahora, Timeline timeline)
+    /// <param name="salio">Qué día dejó de aparecer, si se anota después.</param>
+    public static void MarcarPorConfirmar(Comparendo c, DerechoPeticion dp, DateOnly hoy, DateTimeOffset ahora, Timeline timeline, DateOnly? salio = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(dp);
@@ -70,7 +71,7 @@ public static class RespuestaAutomaticaDp
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.RespuestaOt;
         timeline.Agregar(c, TipoEventoTimeline.DpFavorablePorConfirmar,
-            $"Dejó de aparecer en la fuente con el DP {dp.Radicado} enviado: queda favorable por confirmar. Su valor no cuenta como ahorro todavía.",
+            $"Dejó de aparecer en la fuente {(salio is { } dia ? $"el {dia:yyyy-MM-dd}, " : string.Empty)}con el DP {dp.Radicado} enviado: queda favorable por confirmar. Su valor no cuenta como ahorro todavía.",
             Actor.Sistema, relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);
     }
 

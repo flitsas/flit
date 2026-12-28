@@ -144,24 +144,31 @@ public sealed class CartasDpMientrasTantoTests(ApiConCartas api) : PruebasDeCart
         Destinos(radicado).Should().BeEquivalentTo(cambio == "portal" ? [] : Buzones(cambio));
     }
 
-    [Fact]
-    public async Task SiReintentanLaInsistenciaAOtroBuzonMientrasSeArma_LoViejoNoSale()
+    [Theory]
+    [InlineData("otro buzón")]
+    [InlineData("contestaron por uno")]
+    public async Task SiReintentanLaInsistenciaCambiadaMientrasSeArma_LoViejoNoSale(string caso)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (id, cliente, _) = await EnviadaAsync("DEMORAINS", 1);
+        var buzones = caso == "otro buzón" ? "segundo" : string.Empty;
+        var (id, cliente, ids) = await EnviadaAsync($"DEMORAINS{buzones}", 2);
         await BuzonesAsync(string.Empty);
         Api.Reloj.Hoy(Vencida);
         (await InsistirAsync(cliente, id)).EnsureSuccessStatusCode();
         var insistencia = await Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().SingleAsync(i => i.CartaId == id, Ct));
         MientrasSeArma(insistencia.Radicado, async () =>
         {
-            await BuzonesAsync("segundo");
+            await BuzonesAsync(buzones);
+            if (caso == "contestaron por uno")
+                (await ResponderAsync(cliente, ids[0])).EnsureSuccessStatusCode();
             (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/insistencias/{insistencia.Id}/reintentar", null, Ct)).EnsureSuccessStatusCode();
         });
 
         await ProcesarAsync();
 
-        Destinos(insistencia.Radicado).Should().BeEquivalentTo(Buzones("segundo"));
+        Destinos(insistencia.Radicado).Should().BeEquivalentTo(Buzones(buzones));
+        Api.Insistidas.Last(s => s.Radicado == insistencia.Radicado).Original.Renglones.Select(r => r.ComparendoId).Should()
+            .BeEquivalentTo(caso == "contestaron por uno" ? [ids[1]] : ids, "el documento que salió es el que se armó después de reintentarla");
     }
 
     // ── Ayudas ──

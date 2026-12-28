@@ -9,6 +9,7 @@ using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Ingesta.Fuentes;
 using Flit.Comparendos.Api.Modulos.Trabajos;
+using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
@@ -794,12 +795,15 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         (await CartasAsync(empresa)).Should().HaveCount(9).And.OnlyContain(c => c.Estado == EstadoCartaDp.EnvioFallido);
     }
 
-    [Fact]
-    public async Task Las_que_fallan_siempre_no_detienen_a_las_nuevas_ni_tapan_a_las_demas_que_se_reintentan()
+    [Theory]
+    [InlineData(false)] // al armar el PDF
+    [InlineData(true)] // antes de volver a ponerla en cola: el intento se deshace entero
+    public async Task Las_que_fallan_siempre_no_detienen_a_las_nuevas_ni_tapan_a_las_demas_que_se_reintentan(bool alReintentar)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var empresa = await EmpresaListaAsync();
-        var ids = await DeVariosAsync(empresa, "SIEMPRE", EnvioAutomaticoDp.MaxErroresConsecutivos + 2);
+        await AlertasAsync(empresa);
+        var ids = await DeVariosAsync(empresa, alReintentar ? "SIEMPREB" : "SIEMPREA", EnvioAutomaticoDp.MaxErroresConsecutivos + 2);
         await MarcarAsync(ids[^1], pagado: true);
         Api.AlArmarTodas = _ => throw new InvalidOperationException("Falla de prueba.");
         await CorrerAsync(empresa);
@@ -810,16 +814,39 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
 
         // Desde aquí solo fallan las cinco primeras, por algo suyo; y hay una nueva.
         var malas = fallidas.Take(EnvioAutomaticoDp.MaxErroresConsecutivos).Select(c => c.Radicado).ToHashSet();
-        Api.AlArmarTodas = s => malas.Contains(s.Radicado) ? throw new InvalidOperationException("Falla de prueba.") : Task.CompletedTask;
+        Api.AlArmarTodas = s => !alReintentar && malas.Contains(s.Radicado) ? throw new InvalidOperationException("Falla de prueba.") : Task.CompletedTask;
+        await using var _ = alReintentar ? await SinPoderReintentarAsync(malas) : null;
         await MarcarAsync(ids[^1], pagado: false);
         Api.Reloj.Hoy(Hoy.AddDays(2));
         await CorrerAsync(empresa);
         (await EnviadosAsync(empresa)).Should().Equal([ids[^1]], "la nueva no espera a las otras, y los reintentos paran a las cinco seguidas");
+        (await ResumenAsync(empresa)).Should().ContainAll(malas).And.NotContain("Falla de prueba", "el detalle técnico no es para la empresa");
 
         Api.Reloj.Hoy(Hoy.AddDays(3));
         await CorrerAsync(empresa);
         (await EnviadosAsync(empresa)).Should().BeEquivalentTo([ids[^2], ids[^1]], "la sexta también tuvo su turno");
         (await CartasAsync(empresa)).Count(c => malas.Contains(c.Radicado) && c.Estado == EstadoCartaDp.EnvioFallido).Should().Be(malas.Count);
+    }
+
+    /// <summary>La base rechaza volver a poner en cola esas cartas, hasta que se suelte lo que devuelve.</summary>
+    private async Task<IAsyncDisposable> SinPoderReintentarAsync(IEnumerable<string> radicados)
+    {
+        const string Quitar = "DROP TRIGGER IF EXISTS prueba_no_reintenta ON comparendos.carta_dp; DROP FUNCTION IF EXISTS comparendos.prueba_no_reintenta();";
+        // Los radicados los genera FLIT: no hay texto de nadie en esta consulta.
+        var lista = string.Join(",", radicados.Select(r => $"'{r}'"));
+        await SqlAsync($"""
+            {Quitar}
+            CREATE FUNCTION comparendos.prueba_no_reintenta() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'Falla de prueba.'; END $f$;
+            CREATE TRIGGER prueba_no_reintenta BEFORE UPDATE ON comparendos.carta_dp FOR EACH ROW WHEN (NEW.estado = 'EnPreparacion' AND NEW.radicado IN ({lista})) EXECUTE FUNCTION comparendos.prueba_no_reintenta();
+            """);
+        return new AlSoltar(() => SqlAsync(Quitar));
+    }
+
+    private Task<int> SqlAsync(string sql) => Api.EnDbAsync(db => db.Database.ExecuteSqlRawAsync(sql, Ct));
+
+    private sealed class AlSoltar(Func<Task> algo) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await algo();
     }
 
     [Fact]
@@ -909,6 +936,48 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
 
         (await CartasAsync(empresa)).Should().HaveCount(2).And.OnlyContain(c => c.Estado == EstadoCartaDp.EnvioFallido);
         (await CorreosAsync(empresa)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("su correo rebotó después de la corrida", "el buzón no existe")]
+    [InlineData("volvería a fallar", "Los anexos pesan demasiado. Descarta esta carta y ármala de nuevo")]
+    public async Task La_que_fallo_despues_de_la_corrida_va_en_el_resumen_del_dia_siguiente_sin_reintentarse(string caso, string motivo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var empresa = await EmpresaListaAsync();
+        await AlertasAsync(empresa);
+        await DeVariosAsync(empresa, $"DESPUES{motivo.Length}", 1);
+        var rebota = caso.StartsWith("su correo", StringComparison.Ordinal);
+        Api.AlArmarTodas = _ => rebota ? Task.CompletedTask : throw new InvalidOperationException("Falla de prueba.");
+        await CorrerAsync(empresa);
+        Api.AlArmarTodas = null;
+        var id = (await CartasAsync(empresa)).Single().Id;
+        if (rebota)
+            await RebotarAsync(empresa, id, motivo);
+        else
+            await Api.EnDbAsync(db => db.CartasDp.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.MotivoFallo, motivo), Ct));
+        var (carta, correos) = ((await CartasAsync(empresa)).Single(), await CorreosAsync(empresa));
+        carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+
+        Api.Reloj.Hoy(Hoy.AddDays(1));
+        await CorrerAsync(empresa);
+
+        (await ResumenAsync(empresa)).Should().Contain(carta.Radicado).And.Contain($"{carta.MotivoFallo}.").And.Contain(motivo);
+        (await CartasAsync(empresa)).Should().ContainSingle().Which.Should().BeEquivalentTo(carta, "la decide una persona");
+        (await CorreosAsync(empresa)).Should().Be(correos);
+    }
+
+    private async Task RebotarAsync(Guid empresa, Guid carta, string motivo)
+    {
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            (await scope.ServiceProvider.GetRequiredService<IRespuestasCarta>().MarcarReboteAsync(empresa, carta, null, Buzon, motivo, Api.Reloj.Ahora.AddMinutes(5), Ct)).Should().BeTrue();
+            await db.SaveChangesAsync(Ct);
+            await tx.CommitAsync(Ct);
+        });
     }
 
     [Theory]

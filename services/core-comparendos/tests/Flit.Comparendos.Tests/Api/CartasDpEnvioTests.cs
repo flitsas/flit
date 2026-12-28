@@ -352,6 +352,26 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         Api.Enviados.Count(c => c.Asunto.Contains(antes.Radicado)).Should().Be(enviados);
     }
 
+    /// <summary>REX (cierre): desde la ficha no salía una carta que ya no es cierta, y desde el Centro de Mensajes sí.</summary>
+    [Fact]
+    public async Task DesdeElCentroDeMensajes_TampocoSaleUnaCartaQueYaNoEsCierta()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, _, ids) = await FallidaAsync("NOCIERTA", 2);
+        var (carta, _, _) = await LeerAsync(id);
+        var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).Select(m => m.Id).SingleAsync(Ct));
+        await Api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids[0]).ExecuteUpdateAsync(u => u.SetProperty(c => c.Pagado, true), Ct));
+        var enviados = Api.Enviados.Count(c => c.Asunto.Contains(carta.Radicado));
+
+        var r = await Mensajes(carta.TenantId).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CodigoAsync(r)).Should().Be("COMPARENDOS_YA_NO_APLICAN");
+        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).Estado.Should().Be(EstadoComunicacion.Fallido);
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        Api.Enviados.Count(c => c.Asunto.Contains(carta.Radicado)).Should().Be(enviados);
+    }
+
     [Fact]
     public async Task SiFaltaUnBuzonDelMismoIntento_SiSePuedeReintentarSuelto()
     {

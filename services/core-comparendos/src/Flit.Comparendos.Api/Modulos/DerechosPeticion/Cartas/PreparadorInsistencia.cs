@@ -37,7 +37,7 @@ public sealed class PreparadorInsistencia(
         var p = await ArmarAsync(tenantId, cartaId, pedido.ComparendoIds, ct).ConfigureAwait(false);
         return new PreparacionInsistenciaDto(
             p.Numero, p.Canal.Canal.ToString(), p.Canal.EnlacePortal, p.Canal.Instrucciones, p.Canal.Destino, p.Canal.Copia, p.Datos.VencioEl, p.Datos.HabilesVencidos,
-            [.. p.Renglones.Select(r => LecturaCartas.Renglon(r.Dp, r.Comparendo.Numero, r.Comparendo.Placa, r.Comparendo.FechaImposicion, r.Comparendo.CodigoInfraccion))], p.Bloqueos, p.Advertencias);
+            [.. p.Renglones.Select(r => LecturaCartas.Renglon(r.Dp, r.Comparendo, p.Carta))], p.Bloqueos, p.Advertencias);
     }
 
     /// <summary>Lo que necesita el compositor, con el radicado enmascarado y los mismos datos que se guardarían al enviarla.</summary>
@@ -110,7 +110,10 @@ public sealed class PreparadorInsistencia(
         var enEstudio = await EstadosInsistencia.EnEstudioAsync(db, tenantId, cartaId, elegidos.Select(r => r.Dp), ct).ConfigureAwait(false);
         if (enEstudio is { } dijo)
             advertencias = [$"El organismo escribió el {dijo.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} que está en estudio o que amplió el plazo. Lee ese correo: si amplió el plazo, espera a la nueva fecha.", .. advertencias];
-        advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosPagados(abiertos, reloj.Hoy)];
+        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
+        if (await HayCorreoSinAsociarAsync(abiertos, radicadaEl, ct).ConfigureAwait(false))
+            advertencias = ["Llegó un correo del organismo que podría ser la respuesta de esta carta y todavía no está asociado. Pide que lo revisen antes de insistir.", .. advertencias];
+        advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosQueNoVan(carta, abiertos, reloj.Hoy)];
         if (canal.Canal != CanalRadicacionDp.Correo)
             advertencias = [.. advertencias, $"Al radicarla, adjunta también el PDF de la carta {carta.Radicado}: la insistencia dice que va de nuevo."];
 
@@ -119,7 +122,6 @@ public sealed class PreparadorInsistencia(
         var filas = datosCarta is null
             ? [.. elegidos.Select(r => PreparadorCartas.Renglon(r.Comparendo, r.Dp.Orden, r.Dp.ValorAlRadicar, []))]
             : datosCarta.Renglones.Where(f => elegidos.Exists(r => r.Comparendo.Id == f.ComparendoId)).ToList();
-        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
         var vencioEl = carta.FechaLimiteRespuestaOt ?? elegidos.Min(r => r.Dp.FechaLimiteRespuestaOt)!.Value;
         var datos = new DatosInsistencia(
             new DatosDocumentoCarta(datosCarta?.Fecha ?? radicadaEl, destinatario, datosCarta?.Flota, filas),
@@ -130,6 +132,22 @@ public sealed class PreparadorInsistencia(
         return new InsistenciaPreparada(carta, (short)(ultima + 1), elegidos, canal, rl, peticionario, datos, texto?.VersionId, anexos, bloqueos, advertencias);
     }
 
+    /// <summary>
+    /// El buzón recibió, desde que se radicó la carta, un correo que no supo de quién es y que podría ser de ella. Todavía no es de ninguna
+    /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo no cuentan: no son una respuesta.
+    /// </summary>
+    /// <param name="renglones">Todos los de la carta: el candidato es uno por carta, no necesariamente uno por el que se insiste.</param>
+    private Task<bool> HayCorreoSinAsociarAsync(IEnumerable<RenglonAbierto> renglones, DateOnly radicadaEl, CancellationToken ct)
+    {
+        var desde = new DateTimeOffset(radicadaEl.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
+        var suyos = renglones.Select(r => r.Dp.Id.ToString()).ToArray();
+        return db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM comparendos.correo_entrante
+                           WHERE estado = 'SinAsociar' AND recibido_en >= {desde} AND clasificacion <> 'AcuseEntrega'
+                             AND datos_extraidos -> 'candidatos' ?| {suyos}) AS "Value"
+            """).SingleAsync(ct);
+    }
+
     /// <summary>Hay una respuesta del organismo sin registrar, y el escrito afirma que no contestó.</summary>
     internal static readonly Bloqueo PorRegistrar = new("RESPUESTA_POR_REGISTRAR", "Llegó una respuesta del organismo y nadie la ha registrado. Regístrala antes de insistir.");
 
@@ -138,7 +156,7 @@ public sealed class PreparadorInsistencia(
         db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Enviada && i.Estado != EstadoCartaDp.Descartada, ct);
 
     /// <summary>Por cuáles comparendos se insiste. Es la misma regla al preparar y, con el candado puesto, al enviar.</summary>
-    /// <param name="pedidos">Exactamente esos o ninguno. Vacío = todos los que siguen esperando, ya vencieron y no están pagados.</param>
+    /// <param name="pedidos">Exactamente esos o ninguno. Vacío = todos los que esperan con el plazo vencido, menos los pagados y los que dejaron de aparecer antes de que el organismo recibiera la carta.</param>
     internal static List<RenglonAbierto> Elegir(CartaDp carta, bool enCurso, IReadOnlyList<RenglonAbierto> renglones, IReadOnlyList<Guid>? pedidos, DateOnly hoy)
     {
         if (carta.Estado != EstadoCartaDp.Enviada)
@@ -146,15 +164,21 @@ public sealed class PreparadorInsistencia(
         if (enCurso)
             throw ReglaException.Conflicto("INSISTENCIA_EN_CURSO", "Esta carta ya tiene una insistencia sin terminar. Envíala o descártala antes de armar otra.");
         bool Vencio(RenglonAbierto r) => Vencido(r, hoy);
+        bool SalioAntes(RenglonAbierto r) => LecturaCartas.SalioAntes(r.Comparendo, carta.FechaRadicacion);
         if (pedidos is not { Count: > 0 })
         {
             var esperan = renglones.Where(r => LecturaCartas.EsperaRespuesta(r.Dp)).ToList();
             if (esperan.Count == 0)
                 throw ReglaException.Conflicto("SIN_PENDIENTES", "Ningún comparendo de esta carta espera respuesta del organismo.");
-            var sinPagar = esperan.Where(r => !r.Comparendo.Pagado).ToList();
-            if (sinPagar.Count == 0)
-                throw ReglaException.Conflicto("COMPARENDO_PAGADO", "Los comparendos de esta carta que esperan respuesta están marcados como pagados: no se insiste por ellos.");
-            return sinPagar.Where(Vencio).ToList() is { Count: > 0 } vencidos ? vencidos : throw SinVencer(sinPagar[0]);
+            var siguen = esperan.Where(r => !r.Comparendo.Pagado && !SalioAntes(r)).ToList();
+            if (siguen.Count == 0)
+            {
+                throw esperan.TrueForAll(r => r.Comparendo.Pagado)
+                    ? ReglaException.Conflicto("COMPARENDO_PAGADO", "Los comparendos de esta carta que esperan respuesta están marcados como pagados: no se insiste por ellos.")
+                    : ReglaException.Conflicto("COMPARENDO_SALIO_ANTES", $"Los comparendos de esta carta que esperan respuesta dejaron de aparecer antes de que el organismo la recibiera{(esperan.Exists(r => r.Comparendo.Pagado) ? " o están marcados como pagados" : string.Empty)}: no se insiste por ellos.");
+            }
+
+            return siguen.Where(Vencio).ToList() is { Count: > 0 } vencidos ? vencidos : throw SinVencer(siguen[0]);
         }
 
         var elegidos = renglones.Where(r => pedidos.Contains(r.Comparendo.Id)).ToList();
@@ -164,6 +188,8 @@ public sealed class PreparadorInsistencia(
             throw ReglaException.Conflicto("COMPARENDO_YA_CONTESTADO", $"El comparendo {contestado.Comparendo.Numero} ya no espera respuesta del organismo. Quítalo de la insistencia.");
         if (elegidos.Find(r => r.Comparendo.Pagado) is { } pagado)
             throw ReglaException.Conflicto("COMPARENDO_PAGADO", $"El comparendo {pagado.Comparendo.Numero} está marcado como pagado. Quítalo de la insistencia.");
+        if (elegidos.Find(SalioAntes) is { } salio)
+            throw ReglaException.Conflicto("COMPARENDO_SALIO_ANTES", $"El comparendo {salio.Comparendo.Numero} dejó de aparecer antes de que el organismo recibiera la carta. Quítalo de la insistencia.");
         return elegidos.Find(r => !Vencio(r)) is { } vigente ? throw SinVencer(vigente) : elegidos;
     }
 
@@ -181,10 +207,14 @@ public sealed class PreparadorInsistencia(
         _ => "Correo certificado",
     };
 
-    /// <summary>Por los que se habría insistido si no estuvieran pagados.</summary>
-    private static IEnumerable<string> DeLosPagados(List<RenglonAbierto> renglones, DateOnly hoy)
+    /// <summary>Por los que se habría insistido si no estuvieran pagados o no hubieran dejado de aparecer antes de tiempo.</summary>
+    private static IEnumerable<string> DeLosQueNoVan(CartaDp carta, List<RenglonAbierto> renglones, DateOnly hoy)
     {
-        var pagados = renglones.Where(r => r.Comparendo.Pagado && LecturaCartas.EsperaRespuesta(r.Dp) && Vencido(r, hoy)).ToList();
+        var vencidos = renglones.Where(r => LecturaCartas.EsperaRespuesta(r.Dp) && Vencido(r, hoy)).ToList();
+        var pagados = vencidos.Where(r => r.Comparendo.Pagado).ToList();
+        var salieron = vencidos.Where(r => !r.Comparendo.Pagado && LecturaCartas.SalioAntes(r.Comparendo, carta.FechaRadicacion)).ToList();
+        if (salieron.Count > 0)
+            yield return salieron.Count == 1 ? $"El comparendo {salieron[0].Comparendo.Numero} queda fuera: dejó de aparecer antes de que el organismo recibiera la carta." : $"{salieron.Count} comparendos quedan fuera: dejaron de aparecer antes de que el organismo recibiera la carta.";
         if (pagados.Count > 0)
             yield return pagados.Count == 1 ? $"El comparendo {pagados[0].Comparendo.Numero} queda fuera: está marcado como pagado." : $"{pagados.Count} comparendos quedan fuera: están marcados como pagados.";
     }
