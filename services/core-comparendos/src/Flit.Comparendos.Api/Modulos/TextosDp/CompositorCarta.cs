@@ -55,8 +55,8 @@ internal sealed class CompositorCarta(ComparendosDb db, ITextosDp textos, IMarca
         var propia = (await MarcaAsync(tenant, congelada, ct).ConfigureAwait(false)).Correo;
         var renting = config?.ConjuntoPlantillas == ConjuntoPlantillas.Renting;
         var html = renting && propia is null
-            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config!.EmpresaNombre, plantillas.Recursos)
-            : HtmlCorreo.Flit(correo.Cuerpo, config?.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting);
+            ? HtmlCorreo.RentingSistema(correo.Cuerpo, config!.EmpresaNombre, plantillas.Recursos, seResponde: true)
+            : HtmlCorreo.Flit(correo.Cuerpo, config?.EmpresaNombre, plantillas.Recursos, cierre: false, propia, conFlit: !renting, seResponde: true);
         return new CorreoCarta(correo.Asunto, html);
     }
 

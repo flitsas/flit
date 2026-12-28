@@ -174,11 +174,19 @@ export interface PlazoFila {
   texto: string | null;
 }
 
-/** Por qué no corre ningún plazo en una carta enviada. Al enviarla siempre queda uno: si falta y alguno espera, es que ya se pagó. null = sí corre. */
-export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">): string | null {
+/**
+ * Por qué no corre ningún plazo en una carta enviada. Los que todavía esperan se pagaron o dejaron de aparecer antes de que el organismo
+ * la recibiera; cuál de las dos solo se sabe con sus renglones, que la lista no trae. null = sí corre.
+ */
+export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">, renglones?: Pick<RenglonCarta, "salioAntes">[]): string | null {
   if (c.limiteVigente) return null;
   const { esperan } = respuestasDe(c);
-  return esperan === 0 ? "Nada pendiente" : esperan === 1 ? "El que falta ya se pagó" : "Los que faltan ya se pagaron";
+  if (esperan === 0) return "Nada pendiente";
+  const [faltan, sinVigilar, salio, pago] =
+    esperan === 1 ? ["El que falta", "no tiene plazo que vigilar", "dejó de aparecer", "ya se pagó"] : ["Los que faltan", "no tienen plazo que vigilar", "dejaron de aparecer", "ya se pagaron"];
+  if (!renglones) return `${faltan} ${sinVigilar}`;
+  const salieron = renglones.filter((r) => r.salioAntes).length;
+  return `${faltan} ${salieron === 0 ? pago : salieron < esperan ? `${salio} o ${pago}` : salio}`;
 }
 
 /** El plazo para responder, en la bandeja: la fecha que cuenta hoy, con lo que haya movido una insistencia. null = no corre ninguno. */
@@ -235,11 +243,11 @@ function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo"
 }
 
 /**
- * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta o, sin plazo corriendo en la carta, los que esperan ya se
- * pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
+ * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta, los que esperan dejaron de aparecer antes de la carta o,
+ * sin plazo corriendo en ella, ya se pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
  */
 const yaNoHaceFalta = (d: CartaDetalle, i: Insistencia): boolean =>
-  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r)));
+  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r) && !r.salioAntes));
 
 function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   const i = insistenciaPendiente(d);
@@ -248,9 +256,9 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   if (enCurso(i.estado))
     return [{ id: "insistenciaEnCurso", tono: "info", titulo: porCorreo ? "La insistencia va en camino" : "Estamos armando el PDF de la insistencia", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
   if (i.estado === "EnvioFallido" && yaNoHaceFalta(d, i))
-    return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "No queda ningún comparendo por el que insistir. Solo falta descartarla." }];
+    return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. Solo falta descartarla." }];
   if (i.estado === "EnvioFallido")
-    return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: conPunto(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+    return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: comoFrase(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
   if (!i.sigueCierta) return [{ id: "insistenciaContestada", tono: "warning", ...loQueCambio(d, i) }];
   return [{ id: "insistenciaPorRadicar", tono: "warning", titulo: "Falta radicar la insistencia en el organismo", texto: d.instrucciones ?? "Este organismo no recibe derechos de petición por correo: descarga el PDF y radícalo." }];
 }
@@ -261,7 +269,8 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
  */
 export const seInsiste = (c: Pick<CartaFila, "estado" | "puedeInsistir" | "porConfirmar">): boolean => c.estado === "Enviada" && c.puedeInsistir && !c.porConfirmar;
 
-const conPunto = (texto: string) => (/[.!?…]$/.test(texto) ? texto : `${texto}.`);
+/** El motivo de un fallo como frase entera: la API lo escribe para ir también a mitad de otra. */
+export const comoFrase = (texto: string) => `${texto.charAt(0).toUpperCase()}${texto.slice(1)}${/[.!?…]$/.test(texto) ? "" : "."}`;
 
 /** Qué pasa con la carta y qué sigue, de lo más urgente a lo menos. Vacío = solo queda esperar. */
 export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
@@ -270,7 +279,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   if (enCurso(carta.estado))
     return [{ id: "preparando", tono: "info", titulo: porCorreo ? "La carta va en camino" : "Estamos armando el PDF", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
   if (carta.estado === "EnvioFallido")
-    return [{ id: "fallida", tono: "error", titulo: porCorreo ? "La carta no salió" : "No se pudo armar el PDF", texto: conPunto(d.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+    return [{ id: "fallida", tono: "error", titulo: porCorreo ? "La carta no salió" : "No se pudo armar el PDF", texto: comoFrase(d.motivoFallo?.trim() || "No quedó registrado el motivo") }];
   if (carta.estado === "Descartada")
     return [{ id: "descartada", tono: "info", titulo: "Esta carta se descartó", texto: "Nunca llegó al organismo. Sus comparendos quedaron libres para otra carta." }];
   if (carta.estado === "PorRadicar")

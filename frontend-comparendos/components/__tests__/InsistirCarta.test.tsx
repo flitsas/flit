@@ -154,15 +154,20 @@ describe("el diálogo", () => {
     expect(boton("Enviar la insistencia", dialogo())).toBeDisabled();
   });
 
-  it("si algo cambió mientras tanto, se vuelve a revisar antes de enviar", async () => {
-    alGuardar = () => Promise.reject(new ApiError(409, "El comparendo 3 ya tiene respuesta."));
+  it.each([
+    ["COMPARENDO_YA_CONTESTADO", "El comparendo 3 ya no espera respuesta del organismo. Quítalo de la insistencia."],
+    ["COMPARENDO_PAGADO", "El comparendo 3 está marcado como pagado. Quítalo de la insistencia."],
+    ["COMPARENDO_SALIO_ANTES", "El comparendo 3 dejó de aparecer antes de que el organismo recibiera la carta. Quítalo de la insistencia."],
+  ])("si algo cambió mientras tanto (%s), se dice y se vuelve a revisar antes de enviar", async (codigo, mensaje) => {
+    alGuardar = () => Promise.reject(new ApiError(409, mensaje, codigo));
     await abrirInsistir();
     await tocar("Enviar la insistencia", dialogo());
-    expect(dialogo().getByText("El comparendo 3 ya tiene respuesta.")).toBeInTheDocument();
+    expect(dialogo().getByText(mensaje)).toBeInTheDocument();
     expect(dialogo().queryByRole("button", { name: "Enviar la insistencia" })).toBeNull();
     preparar = () => Promise.resolve({ ...PREPARADA, comparendos: PREPARADA.comparendos.slice(0, 2) });
     await tocar("Revisar de nuevo", dialogo());
-    expect(dialogo().queryByText("El comparendo 3 ya tiene respuesta.")).toBeNull();
+    expect(dialogo().queryByText(mensaje)).toBeNull();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Se insiste por 2 comparendos sin respuesta de fondo.");
     alGuardar = () => Promise.resolve(actual);
     await tocar("Enviar la insistencia", dialogo());
     expect(pedidos("/insistencias").at(-1)?.comparendoIds).toEqual(["c1", "c2"]);
@@ -279,6 +284,14 @@ describe("una insistencia que todavía no llega", () => {
     await tocar("Descartar insistencia", dialogo());
     expect(pedidos("/insistencias/i1/descartar")).toEqual([{ motivo: "Se pagó uno" }]);
     expect(screen.getByText("Insistencia descartada.")).toBeInTheDocument();
+  });
+
+  it("si no queda por quién insistir, al descartarla no promete otra", async () => {
+    const d = con({ estado: "EnvioFallido", reintentable: false });
+    await abrir({ ...d, carta: { ...d.carta, limiteVigente: null } });
+    await tocar("Descartar");
+    expect(screen.getByRole("dialog")).toHaveTextContent("La insistencia IDP-20261211-0001 no se vuelve a usar. No se puede deshacer.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("otra insistencia");
   });
 
   it("mientras sale lo dice y no pide nada", async () => {

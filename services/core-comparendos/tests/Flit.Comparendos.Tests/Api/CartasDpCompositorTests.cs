@@ -80,7 +80,7 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
             .Which.Status.Should().Be(404);
     }
 
-    [Fact(DisplayName = "El correo y la insistencia salen del mismo texto y con el marco de la empresa: el de Renting no cambia")]
+    [Fact(DisplayName = "El correo y la insistencia salen del mismo texto y con el marco de la empresa, y el pie no dice que no respondan")]
     public async Task CorreoEInsistencia_ConSuMarco()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -98,7 +98,9 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
         await ConApiPropiaAsync(empresa, NitGestora);
         (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("flit-banner-correo.png").And.NotContain("renting-cabecera");
         await ConApiPropiaAsync(empresa, CanalDeTramites.NitRenting);
-        (await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct))).Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner");
+        // Los dos piden contestar: el pie no puede decir «no lo respondas».
+        foreach (var renting in new[] { await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct)), await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct)) })
+            renting.Html.Should().Contain("renting-cabecera-dp.jpg").And.NotContain("flit-banner").And.Contain(">Gestora de prueba</p>").And.NotContain("no lo respondas");
 
         // El membrete de correo que publicó la empresa manda sobre los dos marcos, y con el canal de Renting no se menciona a FLIT.
         await api.EnDbAsync(async db =>
@@ -107,7 +109,7 @@ public sealed class CartasDpCompositorTests(ApiConFuente api) : IClassFixture<Ap
             return await db.SaveChangesAsync(Ct);
         });
         foreach (var propio in new[] { await ConCompositorAsync(c => c.CorreoCartaAsync(s, Ct)), await ConCompositorAsync(c => c.CorreoInsistenciaAsync(i, Ct)) })
-            propio.Html.Should().Contain("#7A1F3D").And.NotContain("renting-cabecera").And.NotContain("flit-banner").And.NotContain("soporte@flitsas.com");
+            propio.Html.Should().Contain("#7A1F3D").And.NotContain("renting-cabecera").And.NotContain("flit-banner").And.NotContain("soporte@flitsas.com").And.Contain(">Gestora de prueba</p>").And.NotContain("no lo respondas");
     }
 
     /// <summary>La empresa tiene «API Renting cliente» en Trámites. Lo que decide el marco se guarda al pedir su configuración, como al preparar una carta.</summary>
