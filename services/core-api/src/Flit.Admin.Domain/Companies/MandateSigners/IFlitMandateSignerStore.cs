@@ -21,8 +21,7 @@ public interface IFlitMandateSignerStore
     Task<IReadOnlyList<Guid>> ListIdsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// HU #15259 — compañías con vínculo activo a la ficha, por nombre, para el aviso de «el enlace vale para…». Vacía mientras
-    /// no existan las asignaciones del Mandatario de FLIT (HU #15263).
+    /// HU #15259 — compañías asignadas a la ficha (HU #15263), por nombre, para el aviso de «el enlace vale para…».
     /// </summary>
     Task<IReadOnlyList<FlitMandateSignerCompanyName>> ListCompanyNamesAsync(
         Guid id, CancellationToken cancellationToken = default);

@@ -59,8 +59,8 @@ internal sealed class FlitMandateSignerStore(FlitDbContext context) : IFlitManda
             async () =>
             {
                 var rows = await context.Tenants.AsNoTracking()
-                    .Where(t => context.MandateSignerCompanies.Any(
-                        c => c.MandateSignerId == id && c.IsActive && c.CompanyTenantId == t.Id))
+                    .Where(t => context.FlitMandataryAssignments.Any(
+                        a => a.MandateSignerId == id && a.IsActive && a.CompanyTenantId == t.Id))
                     .OrderBy(t => t.LegalName)
                     .Select(t => new { t.Id, t.LegalName })
                     .ToListAsync(cancellationToken)

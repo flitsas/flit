@@ -54,6 +54,8 @@ internal sealed class DbOrganismMandateSignerReader(FlitDbContext context) : IOr
             .Where(s => signerIds.Contains(s.Id)
                 && s.IsActive
                 && s.DeletedAt == null
+                // HU #15263 — el Mandatario de FLIT tampoco tiene compañía propietaria, pero no es del organismo.
+                && !s.IsFlit
                 && !_context.MandateSignerCompanies.Any(c => c.MandateSignerId == s.Id && c.IsActive))
             .Select(s => new { s.Id, s.FullName, s.TransitOfficeId })
             .ToDictionaryAsync(s => s.Id, cancellationToken)

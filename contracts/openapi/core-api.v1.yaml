@@ -1477,6 +1477,83 @@ paths:
           description: No existe, no es de FLIT o ya estaba inactivo.
         "409":
           description: No hay compañía Plataforma.
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsList
+      summary: Compañías asignadas al Mandatario de FLIT (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "`data[]` con `companyTenantId`, `name` y `assignedAt`."
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado`." }
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments/{companyTenantId}/preview:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsPreview
+      summary: Vista previa de asignar o quitar una compañía, sin efectos (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: operation, in: query, required: false, schema: { type: string, enum: [assign, remove], default: assign } }
+      responses:
+        "200":
+          description: Vista previa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/FlitAssignmentPreview" }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado`, `compania_no_encontrada` o `asignacion_no_encontrada`." }
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments/{companyTenantId}:
+    parameters:
+      - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: companyTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsAssign
+      summary: Asigna o reemplaza con una vista previa vigente (HU #15263)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previewFingerprint]
+              properties:
+                previewFingerprint: { type: string }
+      responses:
+        "200": { description: "Guardado. `data` = FlitAssignmentPreview aplicada." }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado` o `compania_no_encontrada`." }
+        "409": { description: "`vista_previa_desactualizada`; `preview` trae la actual. No se guardó nada." }
+    delete:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsRemove
+      summary: Quita la compañía con una vista previa `remove` vigente (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: previewFingerprint, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Quitada. `data` = FlitAssignmentPreview aplicada." }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`asignacion_no_encontrada`, `compania_no_encontrada` o `mandatario_flit_no_encontrado`." }
+        "409": { description: "`vista_previa_desactualizada`." }
   /api/v1/admin/mandate-signers/flit/{mandateSignerId}/identity-validation/resend:
     post:
       tags: [Admin · Mandatarios]
@@ -1485,7 +1562,7 @@ paths:
       description: >
         Pide al proveedor UN solo enlace al correo de la ficha; la validación nace en la compañía Plataforma y vale para
         todas las compañías y organismos. Se admite mientras la identidad no esté aprobada y vigente (incluye
-        `identity_expired`). `companies` trae las compañías con vínculo activo a la ficha (vacía hasta la HU #15263).
+        `identity_expired`). `companies` trae las compañías asignadas a la ficha (HU #15263).
       security:
         - bearerAuth: []
       parameters:
@@ -20065,6 +20142,41 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    FlitPreviewSigner:
+      type: object
+      properties:
+        status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+        mandateSignerId: { type: string, format: uuid, nullable: true }
+        fullName: { type: string, nullable: true, description: En not_applicable, el mandatario institucional. }
+        isFlit: { type: boolean }
+    FlitAssignmentPreview:
+      type: object
+      properties:
+        companyTenantId: { type: string, format: uuid }
+        companyName: { type: string }
+        mandateSignerId: { type: string, format: uuid }
+        operation: { type: string, enum: [assign, replace, remove, none] }
+        identityStatus: { type: string }
+        identityApproved: { type: boolean }
+        replaces:
+          type: object
+          nullable: true
+          properties:
+            mandateSignerId: { type: string, format: uuid }
+            fullName: { type: string }
+        warning: { type: string, nullable: true }
+        offices:
+          type: array
+          items:
+            type: object
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              transitOfficeName: { type: string }
+              assignmentMode: { type: string, enum: [signer, institutional, open] }
+              replaced: { type: boolean, description: false en institucional o abierto (no se reemplazan). }
+              current: { $ref: "#/components/schemas/FlitPreviewSigner" }
+              next: { $ref: "#/components/schemas/FlitPreviewSigner" }
+        fingerprint: { type: string }
     OrganismMandateSigner:
       type: object
       description: HU #15268 — mandatario creado por el organismo, visto por la compañía (solo lectura, datos mínimos).

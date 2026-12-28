@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Flit.Api.Endpoints;
 
+/// <summary>HU #15263 — huella de la vista previa que el Super Admin confirma.</summary>
+public sealed record FlitAssignmentConfirmation(string? PreviewFingerprint);
+
 /// <summary>
 /// HU #15258 — Mandatario de FLIT (ficha única sin organismo). SOLO Super Admin: el admin de compañía y el de
 /// organismo reciben 403. El documento y el correo son PII (Ley 1581): nunca en logs ni en mensajes de error.
@@ -38,6 +41,19 @@ public static class AdminFlitMandateSignersEndpoints
         group.MapPost("/{mandateSignerId:guid}/identity-validation/resend", ResendIdentityAsync)
             .WithName("AdminFlitMandateSignersResendIdentity")
             .WithSummary("Reenvía la validación de identidad del Mandatario de FLIT (un solo enlace)");
+
+        group.MapGet("/{mandateSignerId:guid}/assignments", ListAssignmentsAsync)
+            .WithName("AdminFlitMandateSignersAssignmentsList")
+            .WithSummary("Compañías asignadas al Mandatario de FLIT");
+        group.MapGet("/{mandateSignerId:guid}/assignments/{companyTenantId:guid}/preview", PreviewAssignmentAsync)
+            .WithName("AdminFlitMandateSignersAssignmentsPreview")
+            .WithSummary("Vista previa de asignar o quitar una compañía (no modifica nada)");
+        group.MapPut("/{mandateSignerId:guid}/assignments/{companyTenantId:guid}", AssignAsync)
+            .WithName("AdminFlitMandateSignersAssignmentsAssign")
+            .WithSummary("Asigna la compañía (o reemplaza a su Mandatario de FLIT) con una vista previa vigente");
+        group.MapDelete("/{mandateSignerId:guid}/assignments/{companyTenantId:guid}", RemoveAssignmentAsync)
+            .WithName("AdminFlitMandateSignersAssignmentsRemove")
+            .WithSummary("Quita la compañía con una vista previa vigente");
 
         return app;
     }
@@ -119,6 +135,80 @@ public static class AdminFlitMandateSignersEndpoints
             _ => Results.NotFound(new { code = "mandatario_flit_no_encontrado", message = "No existe el Mandatario de FLIT." }),
         };
     }
+
+    private static async Task<IResult> ListAssignmentsAsync(
+        Guid mandateSignerId,
+        [FromServices] FlitMandatarioAssignmentHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var assignments = await handler.ListAsync(mandateSignerId, cancellationToken).ConfigureAwait(false);
+        return assignments is null
+            ? ToResult(new FlitMandateSignerResult(FlitMandateSignerOutcome.NotFound))
+            : Results.Ok(new
+            {
+                data = assignments.Select(a => new
+                {
+                    companyTenantId = a.CompanyTenantId,
+                    name = a.CompanyName,
+                    assignedAt = a.AssignedAt,
+                }),
+            });
+    }
+
+    private static async Task<IResult> PreviewAssignmentAsync(
+        Guid mandateSignerId,
+        Guid companyTenantId,
+        [FromQuery] string? operation,
+        [FromServices] FlitMandatarioAssignmentHandler handler,
+        CancellationToken cancellationToken) =>
+        ToResult(await handler
+            .PreviewAsync(
+                mandateSignerId, companyTenantId,
+                string.Equals(operation, FlitMandatarioAssignmentHandler.RemoveOperation, StringComparison.OrdinalIgnoreCase),
+                cancellationToken)
+            .ConfigureAwait(false));
+
+    private static async Task<IResult> AssignAsync(
+        Guid mandateSignerId,
+        Guid companyTenantId,
+        FlitAssignmentConfirmation request,
+        HttpContext httpContext,
+        [FromServices] FlitMandatarioAssignmentHandler handler,
+        CancellationToken cancellationToken) =>
+        ToResult(await handler
+            .SaveAsync(
+                mandateSignerId, companyTenantId, remove: false, request.PreviewFingerprint,
+                MandateEndpointHelpers.ResolveUserId(httpContext.User), cancellationToken)
+            .ConfigureAwait(false));
+
+    private static async Task<IResult> RemoveAssignmentAsync(
+        Guid mandateSignerId,
+        Guid companyTenantId,
+        [FromQuery] string? previewFingerprint,
+        HttpContext httpContext,
+        [FromServices] FlitMandatarioAssignmentHandler handler,
+        CancellationToken cancellationToken) =>
+        ToResult(await handler
+            .SaveAsync(
+                mandateSignerId, companyTenantId, remove: true, previewFingerprint,
+                MandateEndpointHelpers.ResolveUserId(httpContext.User), cancellationToken)
+            .ConfigureAwait(false));
+
+    private static IResult ToResult(FlitAssignmentResult result) => result.Outcome switch
+    {
+        FlitAssignmentOutcome.Ok => Results.Ok(new { data = result.Preview }),
+        FlitAssignmentOutcome.StalePreview => Results.Conflict(new
+        {
+            code = "vista_previa_desactualizada",
+            message = "La configuración cambió. Revisa la vista previa actualizada; no se guardó nada.",
+            preview = result.Preview,
+        }),
+        FlitAssignmentOutcome.CompanyNotFound => Results.NotFound(
+            new { code = "compania_no_encontrada", message = "No existe la compañía." }),
+        FlitAssignmentOutcome.AssignmentNotFound => Results.NotFound(
+            new { code = "asignacion_no_encontrada", message = "La compañía no está asignada a este mandatario." }),
+        _ => Results.NotFound(new { code = "mandatario_flit_no_encontrado", message = "No existe el Mandatario de FLIT." }),
+    };
 
     private static IResult ToResult(FlitMandateSignerResult result) => result.Outcome switch
     {

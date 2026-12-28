@@ -151,6 +151,8 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
                 && a.IsActive
                 && s.IsActive
                 && s.DeletedAt == null
+                // HU #15263 — el Mandatario de FLIT no es un mandatario del organismo.
+                && !s.IsFlit
                 && !_context.MandateSignerCompanies.Any(x =>
                     x.MandateSignerId == s.Id && (x.IsActive || x.TransitOfficeId == transitOfficeId))
                 && (s.TransitOfficeId == transitOfficeId
