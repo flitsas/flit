@@ -24,6 +24,9 @@ public sealed class EnvioContado : IEnvioCorreo
 
     public ConcurrentDictionary<string, int> Enviados { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Lo que pasa justo cuando un correo ya salió.</summary>
+    public Action? AlSalir { get; set; }
+
     /// <summary>Cuántos correos a la radicación del OT fallan con «proveedor no disponible» antes de salir.</summary>
     public void CaerOt(int veces) => _caidasOt = veces;
 
@@ -34,6 +37,7 @@ public sealed class EnvioContado : IEnvioCorreo
         if (correo.DestinatarioEmail.StartsWith("radicacion@", StringComparison.Ordinal) && Interlocked.Decrement(ref _caidasOt) >= 0)
             return new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", "Sin conexión", false, null);
         Enviados.AddOrUpdate(correo.DestinatarioEmail, 1, (_, n) => n + 1);
+        AlSalir?.Invoke();
         return new ResultadoEnvioCorreo(ResultadoEnvioCorreo.Enviado, null, false, Guid.NewGuid().ToString());
     }
 }
@@ -149,6 +153,41 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.ComunicacionIntentos.Where(i => i.ComunicacionId == ot).OrderBy(i => i.Numero).Select(i => i.Numero).ToListAsync(ct))).Should().Equal(1, 2);
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
         (await api.EnDbAsync(db => db.AvisosConductor.CountAsync(a => a.ComparendoId == comparendo && a.TipoAviso == TipoAviso.Aviso4, ct))).Should().Be(1);
+    }
+
+    /// <summary>Quien lo pidió cierra la página cuando el correo ya había salido.</summary>
+    [Fact]
+    public async Task SiSeCancelaJustoDespuesDeEnviar_QuedaAnotado_YElOtNoLoRecibeOtraVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (comparendo, ot) = await SolicitudConOtCaidoAsync("CCD-4", "cancela@example.test", ct);
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+
+        // Cancelar antes sigue sirviendo: no sale nada.
+        await FluentActions.Awaiting(() => despachador.DespacharAsync(ot, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes);
+
+        using var pagina = new CancellationTokenSource();
+        api.Envio.AlSalir = pagina.Cancel;
+        try
+        {
+            (await despachador.DespacharAsync(ot, pagina.Token)).Should().Be(EstadoComunicacion.Enviado);
+        }
+        finally
+        {
+            api.Envio.AlSalir = null;
+        }
+
+        pagina.IsCancellationRequested.Should().BeTrue();
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+        await despachador.DespacharPendientesAsync(ct);
+        await despachador.DespacharPendientesAsync(ct);
+
+        (await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.Id == ot, ct))).Estado.Should().Be(EstadoComunicacion.Enviado);
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
+        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
     }
 
     /// <summary>Solicitud de cambio cuyo correo al OT quedó PENDIENTE por una caída transitoria; el reloj ya pasó la espera.</summary>

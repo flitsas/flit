@@ -11,6 +11,8 @@ let superAdmin = false;
 vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: { usuario: { id: "u1", esSuperAdmin: superAdmin }, permisos: ["comparendos.configuracion.ver", "comparendos.membrete.editar"], empresa: null }, cargando: false, error: null }),
 }));
+const push = vi.fn();
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push }) }));
 const apiFetch = vi.fn();
 const apiGetBlob = vi.fn();
 vi.mock("@/lib/api", async (original) => ({
@@ -21,7 +23,7 @@ vi.mock("@/lib/api", async (original) => ({
 
 const version = (n: number, m: Partial<Membrete> = {}): Membrete => ({
   id: `v${n}`, numero: n, estado: "Borrador", imagenes: [], margenSuperiorMm: null, margenInferiorMm: null, textoPieDocumento: null, colorCorreo: null, textoPieCorreo: null,
-  creadoEn: "2026-12-20T15:00:00Z", publicadoEn: null, publicadoPor: null, retiradoEn: null, ...m,
+  creadoEn: "2026-12-20T15:00:00Z", publicadoEn: null, publicadoPor: null, retiradoEn: null, revision: `r${n}`, ...m,
 });
 const imagen = (pieza: string, archivoId = `a-${pieza}`) => ({ pieza, archivoId, url: `/membrete/v2/imagenes/${pieza}?v=${archivoId}` });
 const vigente = version(1, { estado: "Publicado", publicadoEn: "2026-12-10T15:00:00Z", publicadoPor: "Ana Prueba", imagenes: [imagen("encabezado")] });
@@ -42,7 +44,7 @@ beforeEach(() => {
     const clave = `${o.method ?? "GET"} ${ruta}`;
     if (fallas[clave]) throw fallas[clave];
     const [, pieza] = /imagenes\/(.+)$/.exec(ruta) ?? [];
-    const cambiar = (m: Partial<Membrete>) => (estado = { ...estado, borrador: { ...estado.borrador!, ...m } }).borrador;
+    const cambiar = (m: Partial<Membrete>) => (estado = { ...estado, borrador: { ...estado.borrador!, ...m, revision: `${estado.borrador!.revision}+` } }).borrador;
     if (clave.startsWith("GET /membrete/")) return { asunto: "Ejemplo", html: "<p>Hola</p>" };
     if (clave === "GET /admin/empresas") return [{ id: "e1", nombre: "Empresa Uno" }];
     if (clave === "GET /membrete") return estado;
@@ -63,11 +65,12 @@ afterEach(() => {
   cleanup();
   apiFetch.mockReset();
   apiGetBlob.mockReset();
+  push.mockReset();
 });
 
 const abrir = async (e: Partial<EstadoMembrete> = {}) => {
   estado = estadoDe(e);
-  await act(async () => void render(<ToastProvider><Pagina /></ToastProvider>));
+  await act(async () => void render(<ToastProvider><a href="/bandeja">Bandeja</a><Pagina /></ToastProvider>));
 };
 const boton = (name: string | RegExp) => screen.getByRole("button", { name });
 const tocar = (name: string | RegExp) => act(async () => void fireEvent.click(boton(name)));
@@ -169,6 +172,20 @@ describe("la pantalla del membrete", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: /Lo que sale hoy: versión 1/ })).toBeInTheDocument());
   });
 
+  it("publica lo que se vio: si otra persona lo cambió, vuelve al borrador, lo dice y al actualizar lo muestra", async () => {
+    await abrir({ borrador: version(2) });
+    escribir("Texto de pie del correo", "Calle 1");
+    await tocar("Revisar y publicar");
+    fallas["POST /membrete/borrador/publicar"] = new ApiError(409, "Otra persona cambió este borrador.", "MEMBRETE_CAMBIO");
+    await act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Publicar membrete" })));
+    expect(apiFetch).toHaveBeenCalledWith("/membrete/borrador/publicar", { method: "POST", body: { revision: "r2+" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Otra persona cambió este borrador.")).toBeInTheDocument();
+    estado = estadoDe({ borrador: version(2, { textoPieCorreo: "Lo de la otra persona", revision: "r9" }) });
+    await tocar("Actualizar");
+    await waitFor(() => expect(screen.getByLabelText("Texto de pie del correo")).toHaveValue("Lo de la otra persona"));
+  });
+
   it("si otra persona creó el borrador antes, lo muestra", async () => {
     await abrir();
     fallas["POST /membrete/borrador"] = new ApiError(409, "Ya hay un borrador del membrete.", "BORRADOR_EXISTE");
@@ -219,6 +236,40 @@ describe("la pantalla del membrete", () => {
     await act(async () => void fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: "e1" } }));
     expect(apiFetch).toHaveBeenCalledWith("/membrete", expect.objectContaining({ query: { empresa: "e1" } }));
     expect(screen.getByText("La empresa no tiene un membrete propio")).toBeInTheDocument();
+  });
+});
+
+describe("salir con cambios sin guardar", () => {
+  /** jsdom no navega: basta con ver si se dejó pasar el clic. */
+  const salir = () => {
+    const enlace = screen.getByRole("link", { name: "Bandeja" });
+    enlace.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    return act(async () => void fireEvent.click(enlace));
+  };
+
+  it("pregunta antes de seguir un enlace, y puede guardar y salir; sin cambios no se mete", async () => {
+    await abrir({ borrador: version(2) });
+    await salir();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    escribir("Texto de pie del correo", "Calle 1");
+    await salir();
+    expect(within(screen.getByRole("dialog")).getByText("Tienes cambios sin guardar")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    await tocar("Guardar y salir");
+    expect(estado.borrador?.textoPieCorreo).toBe("Calle 1");
+    expect(push).toHaveBeenCalledWith("/bandeja");
+  });
+
+  it("con un campo mal escrito no guarda ni sale: dice qué corregir", async () => {
+    await abrir({ borrador: version(2) });
+    fireEvent.click(screen.getByRole("radio", { name: "Página completa" }));
+    escribir("Espacio libre arriba (milímetros)", "abc");
+    await salir();
+    await tocar("Guardar y salir");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pedidos()).not.toContain("PUT /membrete/borrador");
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByText("Escribe un número entero de 5 a 70.")).toBeInTheDocument();
   });
 });
 

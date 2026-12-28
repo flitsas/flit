@@ -919,8 +919,8 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         await CorrerAsync(empresa);
         (await ResumenAsync(empresa)).Should().Contain("flit-banner-correo.png");
 
-        // El conjunto sigue al canal que Trámites tiene para la empresa (HU #13882): «API Renting cliente» ⇒ conjunto Renting.
-        Api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", NitGestora, CanalCorreo.EmpresaApi);
+        // El conjunto sigue al canal que Trámites tiene para la empresa (HU #13882): «API Renting cliente» en Renting ⇒ conjunto Renting.
+        Api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
         Api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(CanalDeTramites.ClaveCache);
         Api.Reloj.Hoy(Hoy.AddDays(1));
         await CorrerAsync(empresa);

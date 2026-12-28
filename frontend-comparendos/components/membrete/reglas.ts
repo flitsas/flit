@@ -60,7 +60,10 @@ function colorCompleto(v: string): string | null {
   return c === "" ? null : /^[0-9A-F]{6}$/.test(c) ? `#${c}` : c;
 }
 
-export const haCambiado = (f: FormMembrete, m: Membrete): boolean => JSON.stringify(aDatos(f)) !== JSON.stringify(aDatos(aForm(m)));
+/** Un margen que no es un número también es un cambio: en JSON se vería igual que vacío. */
+const comparable = (f: FormMembrete) => JSON.stringify(aDatos(f), (_, v: unknown) => (Number.isNaN(v) ? "no es un número" : v));
+
+export const haCambiado = (f: FormMembrete, m: Membrete): boolean => comparable(f) !== comparable(aForm(m));
 
 export function erroresDe(f: FormMembrete): Partial<Record<keyof FormMembrete, string>> {
   const d = aDatos(f);
