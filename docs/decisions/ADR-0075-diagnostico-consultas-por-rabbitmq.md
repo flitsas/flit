@@ -486,6 +486,25 @@ Se toma la opción 1 (decisión del usuario, 2026-12-09):
   `consultas.diagnostico-runt` con 1 consumidor. `consultas.diagnostico` no acumula, y el AVALUO avanza mientras
   corre el RUNT, no después.
 
+## Enmienda C3-bis (Propuesto, 2026-12-11): contactos de liquidación por gRPC entre Diagnóstico e Impuestos (HU #14959, T2)
+
+**Status**: Propuesto. La acepta el Líder Técnico humano (regla FLIT 15); esta enmienda no pasa el ADR a Aceptado. Mientras siga en Propuesto, D4, D5 y D8 no pasan de DEV.
+**Origen**: `docs/impuestos/plan-correccion-flota-2026-12-10.md` §4b y §4d; decisiones D7=b y D8=a de `docs/impuestos/decisiones-flota.md`.
+
+Amplía la enmienda C3 (datos personales en claro, solo lo mínimo) a dos llamadas gRPC **síncronas** por la red interna, fuera del bus:
+
+1. **Resolución (D4).** `flit.impuestos.v1.ImpuestosService/ResolverContactoLiquidacion`: Diagnóstico pide, con el departamento del vehículo, el contacto de liquidación de la compañía (dirección, municipio, correo y teléfono **en claro** en la respuesta) para completar solo lo que el RUNT no trae (D7=b). Plazo de 2 s; si falla, sigue con el RUNT y lo registra en el intento de la celda (`origen_contacto = NO_DISPONIBLE`).
+2. **Administración (D8).** `ListarContactosLiquidacion`, `GuardarContactoLiquidacion`, `EliminarContactoLiquidacion` y `CoberturaContactosLiquidacion`: el BFF de Diagnóstico escribe y lee los contactos de las compañías que solo tienen Diagnóstico (D8=a), con los permisos de configuración de Diagnóstico. Los datos viajan en claro en la petición y la respuesta.
+
+Controles:
+
+- Token de servicio con audiencia `impuestos` y scope propio `platform.impuestos`; la empresa en `x-flit-tenant-id` (interceptor del SDK). Nunca un contacto de otra compañía.
+- **En reposo** los datos solo existen cifrados en `impuestos.contactos_liquidacion` (`@pii:high`, `impuestos.pii.v1`). Diagnóstico **no los guarda**: solo los usa en memoria para armar la solicitud y guarda el origen de cada campo (`RUNT`, `CONFIGURACION`, `NO_DISPONIBLE`) y el nombre del contacto.
+- Sin logs del contenido en ninguno de los dos servicios; solo ids, departamento y código de resultado.
+- Sin reintentos automáticos ni colas: no hay copia en outbox, cola ni DLQ (a diferencia de la enmienda C3).
+
+Riesgo aceptado (Ley 1581): quien pueda leer el tráfico de la red interna entre `core-diagnostico` y `core-impuestos` vería los datos de contacto de la compañía. Son datos de la compañía (sede, correo y teléfono de flota), no del propietario del vehículo.
+
 ## Pendientes fuera de este ADR
 
 - **Impuestos (acta §3.6). Enmienda C3 (Propuesto, 2026-11-04).** El servicio sigue fuera del repo. core-consultas es la

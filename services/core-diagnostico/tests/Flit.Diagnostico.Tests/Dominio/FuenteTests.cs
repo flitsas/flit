@@ -26,7 +26,7 @@ public sealed class FuenteTests
     public void Estados_motivos_y_disparadores_de_la_celda_son_los_del_plan()
     {
         Enum.GetValues<EstadoCelda>().Select(CodigosDeEnum.Codigo).Should().Equal("PENDIENTE", "EN_CURSO", "COMPLETADO", "ERROR", "NA");
-        Enum.GetValues<MotivoNa>().Select(CodigosDeEnum.Codigo).Should().Equal("SERVICIO_PUBLICO", "DEPARTAMENTO_NO_SOPORTADO", "SIN_DOCUMENTO_LOCATARIO");
+        Enum.GetValues<MotivoNa>().Select(CodigosDeEnum.Codigo).Should().Equal("SERVICIO_PUBLICO", "DEPARTAMENTO_NO_SOPORTADO", "SIN_DOCUMENTO_LOCATARIO", "YA_LIQUIDADA_HOY", "EN_CURSO_HOY");
         Enum.GetValues<DisparadorIntento>().Select(CodigosDeEnum.Codigo).Should().Equal("AUTO", "REPROCESO", "MANUAL", "SANEAMIENTO");
         Enum.GetValues<ServicioConsulta>().Select(CodigosDeEnum.Codigo).Should().Equal(
             "VERIFIK", "KYVERUM", "INTEMPO", "SMARTCLOUD", "FASECOLDA", "MERCADOLIBRE", "BASEGRAVABLE", "SCRAPING", "FLITFINES", "OTRO");

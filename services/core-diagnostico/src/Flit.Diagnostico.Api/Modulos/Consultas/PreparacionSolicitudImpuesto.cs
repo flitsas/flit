@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Consultas.Grpc.V1;
 using Flit.Diagnostico.Api.Modulos.Catalogos;
+using Flit.Diagnostico.Api.Modulos.Configuracion;
 using Flit.Diagnostico.Api.Modulos.Consultas.Fuentes;
 using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Domain.Catalogos;
@@ -14,23 +15,46 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// <summary>
 /// Lo que el impuesto puede pedir, o el cierre visible si falta un dato. El constructor publica solo cuando hay solicitud.
 /// <see cref="EjecutorCeldaImpuesto.SinConsultaAsync"/> usa el mismo cierre: una lista vacía ya no significa siempre N/A.
-/// El nombre del propietario se lee en memoria y no se guarda.
+/// El nombre del propietario se lee en memoria y no se guarda. Un vehículo de servicio público no paga impuesto (decisión del
+/// usuario 2026-11-26): con el servicio del vehículo, o el <c>tipo_servicio</c> de la respuesta del RUNT si el vehículo no lo
+/// guardó, público según <see cref="ReglasAplicabilidad.EsServicioPublico"/>, cierra en N/A <see cref="MotivoNa.ServicioPublico"/>
+/// antes que cualquier otra falta y sin consultar al proveedor (la misma regla que aplica <see cref="OrquestadorVehiculo"/> al
+/// liberar la celda; aquí cubre la republicación y el reproceso).
+/// <para>
+/// HU #14959 (D5, D7=b): con <paramref name="contactos"/>, después de leer el contacto del propietario en el RUNT pide a core-impuestos el
+/// contacto de liquidación de la compañía para el departamento del vehículo y completa SOLO la dirección, el correo y el teléfono que el
+/// RUNT no trae (<see cref="ContactoAplicadoImpuesto.Completar"/>). Si core-impuestos falla o no hay contacto, sigue con lo del RUNT;
+/// <see cref="Contacto"/> dice de dónde salió cada campo. Sin <paramref name="contactos"/> (el cierre sin consulta) no se llama.
+/// </para>
 /// </summary>
-internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRequest? Solicitud, ResultadoCelda? Cierre)
+internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRequest? Solicitud, ResultadoCelda? Cierre, ContactoAplicadoImpuesto? Contacto = null)
 {
     public static Task<PreparacionSolicitudImpuesto> PrepararAsync(
-        Persistence.DiagnosticoDb db, CeldaConsulta celda, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas, CancellationToken ct)
+        Persistence.DiagnosticoDb db, CeldaConsulta celda, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas,
+        IClienteContactosImpuesto? contactos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(celda);
-        return PrepararAsync(db, celda.TenantId, celda.VehiculoId, documentos, respuestas, ct);
+        return PrepararAsync(db, celda.TenantId, celda.VehiculoId, documentos, respuestas, contactos, ct);
     }
 
     public static async Task<PreparacionSolicitudImpuesto> PrepararAsync(
-        Persistence.DiagnosticoDb db, Guid tenantId, Guid vehiculoId, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas, CancellationToken ct)
+        Persistence.DiagnosticoDb db, Guid tenantId, Guid vehiculoId, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas,
+        IClienteContactosImpuesto? contactos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         var celda = new CeldaConsulta { TenantId = tenantId, VehiculoId = vehiculoId, Fuente = Fuente.ImpuestoDepartamental };
         var vehiculo = await db.Set<VehiculoDiagnostico>().SingleOrDefaultAsync(v => v.TenantId == tenantId && v.Id == vehiculoId, ct).ConfigureAwait(false);
+        string? jsonRunt = null;
+        var servicio = Limpio(vehiculo?.Servicio);
+        if (vehiculo is not null && servicio is null)
+        {
+            jsonRunt = await JsonRuntAsync(db, celda, respuestas, ct).ConfigureAwait(false);
+            servicio = LectorVehiculoImpuesto.Leer(jsonRunt)?.Servicio;
+        }
+
+        if (ReglasAplicabilidad.EsServicioPublico(servicio))
+            return new(null, ResultadoCelda.Na(MotivoNa.ServicioPublico));
+
         var placa = Limpio(vehiculo?.Placa);
         if (placa is null)
             return Cerrar(EjecutorCeldaImpuesto.SinPlaca, "El vehículo no tiene placa definitiva tras el RUNT.");
@@ -53,7 +77,7 @@ internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRe
         if (organismo is null || Limpio(organismo.Municipio) is not { } municipio || Limpio(organismo.DepartamentoNombre) is not { } departamentoNombre)
             return Cerrar(EjecutorCeldaImpuesto.OrganismoIncompleto, "El organismo no tiene municipio o nombre de departamento.");
 
-        var jsonRunt = await JsonRuntAsync(db, celda, respuestas, ct).ConfigureAwait(false);
+        jsonRunt ??= await JsonRuntAsync(db, celda, respuestas, ct).ConfigureAwait(false);
         if (LectorNombrePropietario.Leer(jsonRunt, documento) is not { } nombre)
             return Cerrar(EjecutorCeldaImpuesto.SinNombrePropietario, "La respuesta del RUNT no trae el nombre del propietario.");
 
@@ -85,12 +109,19 @@ internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRe
             solicitud.VehiculoClase = clase;
         if (vehiculoRunt?.Marca is { } marca)
             solicitud.VehiculoMarca = marca;
-        if (vehiculoRunt?.Servicio is { } servicio)
-            solicitud.VehiculoServicio = servicio;
+        if (vehiculoRunt?.Servicio is { } servicioRunt)
+            solicitud.VehiculoServicio = servicioRunt;
         if (vehiculoRunt?.Combustible is { } combustible)
             solicitud.VehiculoCombustible = combustible;
 
-        return new(solicitud, null);
+        ContactoAplicadoImpuesto? origenContacto = null;
+        if (contactos is not null)
+        {
+            var resolucion = await contactos.ResolverAsync(tenantId, departamento, ct).ConfigureAwait(false);
+            origenContacto = ContactoAplicadoImpuesto.Completar(solicitud, contacto, resolucion);
+        }
+
+        return new(solicitud, null, origenContacto);
     }
 
     private static PreparacionSolicitudImpuesto Cerrar(string tipo, string mensaje) =>

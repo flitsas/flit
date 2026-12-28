@@ -9,7 +9,9 @@ import { NotificacionPersistente } from "@flit/ui/NotificacionPersistente";
 import { HistorialSaneamiento } from "@/components/backoffice/HistorialSaneamiento";
 import { useSesion } from "@/components/DiagnosticoShell";
 import { BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiGetArchivo } from "@/lib/api";
+import { rutaHistorialSaneamientoPdfBackoffice } from "@/lib/backoffice/saneamientos";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { rotuloEmpresa, useNombresEmpresas } from "@/lib/backoffice/useNombresEmpresas";
 import { CabeceraGestion } from "./gestionSaneamiento/CabeceraGestion";
 import { ColumnaDeuda } from "./gestionSaneamiento/ColumnaDeuda";
@@ -83,13 +85,21 @@ export function GestionSaneamiento({ sid, empresa }: GestionSaneamientoProps) {
         <ColumnaGestion g={g} san={san} />
       </div>
       <section className={TARJETA_CLS} aria-label="Pie del saneamiento">
-        <HistorialSaneamiento historial={san.historial} usuarioSesionId={sesion?.usuario.id} />
+        <HistorialSaneamiento
+          historial={san.historial}
+          usuarioSesionId={sesion?.usuario.id}
+          onDescargarPdf={async () => {
+            const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdfBackoffice(sid, empresa), `saneamiento-${sid.slice(0, 8)}.pdf`);
+            guardarBlob(blob, filename);
+            return filename;
+          }}
+        />
       </section>
 
       <ModalesGestion g={g} />
 
       {g.conflicto && (
-        <div className="fixed right-4 top-20 z-[60] max-[640px]:inset-x-2">
+        <div className="fixed right-4 top-20 z-[60] max-sm:inset-x-2">
           <NotificacionPersistente
             titulo="Otra persona cambió este saneamiento"
             mensaje="Recarga para ver los cambios. Lo que escribiste en el concepto con error se conserva hasta que recargues."

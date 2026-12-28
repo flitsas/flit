@@ -188,6 +188,20 @@ internal sealed partial class SolicitudSaneamiento(
     }
 
     /// <summary>
+    /// Feature B (Oleada 5) — el MISMO detalle que ve la compañía (<see cref="DetalleAsync"/>: lote visible → vehículo del lote → saneamiento
+    /// no anulado) más la placa del vehículo para el PDF, leída en la compañía del lote.
+    /// </summary>
+    public async Task<(SaneamientoClienteDto Detalle, string? Placa)> DetalleConPlacaAsync(Guid id, Guid vid, CancellationToken ct)
+    {
+        var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
+        await VehiculoDelLoteAsync(cabecera, vid, ct).ConfigureAwait(false);
+        var detalle = await DetalleDeAsync(cabecera.TenantId, vid, ct).ConfigureAwait(false);
+        var placa = await db.Set<VehiculoDiagnostico>().AsNoTracking().Where(v => v.TenantId == cabecera.TenantId && v.Id == vid)
+            .Select(v => v.Placa ?? v.IdentificadorNorm).SingleAsync(ct).ConfigureAwait(false);
+        return (detalle, placa);
+    }
+
+    /// <summary>
     /// GET evidencia (AC47, SP-9, SP-18): lote visible → vehículo del lote → saneamiento no anulado → renglón no quitado con evidencia;
     /// cualquier eslabón que falte es 404. El nombre es <c>evidencia-{placa}-{fuente}.pdf</c>, nunca el original.
     /// </summary>

@@ -8,6 +8,7 @@ using Flit.Diagnostico.Api.Modulos.Catalogos;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Modulos.Consultas.Fuentes;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Tests.Aislamiento;
@@ -105,6 +106,33 @@ public sealed class EjecutorCeldaImpuestoTests
             .ConsultarAsync(empresa.Id, new SolicitudImpuesto("TST001", Departamento), ct);
         real.Servicio.Should().Be(ServicioConsulta.Verifik);
         JsonSerializer.Serialize(real.Resultado, EjecutorPorPersonas.Json).Should().NotContainAny(["verifik", "proveedor", "chequeo"]);
+    }
+
+    // HU #14959 — la vigencia con proceso fiscal y sin monto se guarda en el payload con procesos_fiscales y valor_por_confirmar;
+    // la otra, con [] y false.
+    [Fact]
+    public async Task El_payload_guarda_procesos_fiscales_y_valor_por_confirmar_de_cada_vigencia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var grpc = new ImpuestoGrpcFalso { ConProcesoFiscal = true };
+        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST002")], Alcance, null, null, ct);
+
+        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
+
+        var celda = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST002", Fuente.ImpuestoDepartamental, ct);
+        celda.Estado.Should().Be(EstadoCelda.Completado);
+        using var payload = JsonDocument.Parse(celda.Payload!);
+        var vigencias = payload.RootElement.GetProperty("vigencias").EnumerateArray().ToList();
+        vigencias.Select(v => (v.GetProperty("anio").GetInt32(), v.GetProperty("valor").GetInt64(), v.GetProperty("valor_por_confirmar").GetBoolean()))
+            .Should().Equal((2025, 0L, true), (2026, 150_000L, false));
+        var proceso = vigencias[0].GetProperty("procesos_fiscales").EnumerateArray().Should().ContainSingle().Subject;
+        (proceso.GetProperty("descripcion").GetString(), proceso.GetProperty("estado").GetString(), proceso.GetProperty("resolucion").GetString())
+            .Should().Be(("Cobro coactivo de prueba", "EN PROCESO", "RES-0001"));
+        proceso.TryGetProperty("codigo", out _).Should().BeFalse("un código ausente no se guarda");
+        vigencias[1].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
     }
 
     // AC1 (F09-C5) — dos compañías con la misma placa: cada consulta lleva en x-flit-tenant-id la empresa de su celda.
@@ -282,6 +310,60 @@ public sealed class EjecutorCeldaImpuestoTests
         (await MotorPersonas.IntentosAsync(empresa, celda.Id, ct)).Select(i => i.TipoError).Should().Equal(["TIMEOUT"], "la N/A no deja otro intento ni consumo");
     }
 
+    // Decisión del usuario 2026-11-26 — un vehículo de servicio público no paga impuesto: si al volver a publicar la celda el
+    // servicio del RUNT es «Público», queda N/A SERVICIO_PUBLICO sin otra llamada al proveedor ni otro intento.
+    [Fact]
+    public async Task Servicio_publico_al_republicar_queda_NA_SERVICIO_PUBLICO_sin_llamar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reloj = new RelojManual();
+        var grpc = new ImpuestoGrpcFalso();
+        await using var api = await ArrancarAsync(b =>
+        {
+            b.Services.AddSingleton<TimeProvider>(reloj);
+            grpc.RegistrarAdaptadorReal(b);
+        }, ct);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001")], Alcance, null, null, ct);
+        var procesador = Motor.Bus(api, maxReintentos: 1);
+        (await procesador.ProcesarLoteAsync(ct)).Should().Be(1);
+        grpc.Falla = StatusCode.DeadlineExceeded;
+        (await procesador.ProcesarLoteAsync(ct)).Should().Be(1, "el impuesto responde TIMEOUT y queda su reintento");
+        await using (var db = empresa.Db())
+        {
+            var vehiculo = await db.Set<VehiculoDiagnostico>().SingleAsync(v => v.DiagnosticoId == lote, ct);
+            vehiculo.Servicio = "Público";
+            await db.SaveChangesAsync(ct);
+        }
+
+        reloj.Avanzar(PoliticaReintentos.EsperaPorDefecto);
+        await MotorRunt.ProcesarTodoAsync(procesador, ct);
+
+        grpc.Llamadas.Should().ContainSingle("la republicación de un vehículo público no llama al proveedor");
+        var celda = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.ImpuestoDepartamental, ct);
+        (celda.Estado, celda.MotivoNa, celda.TipoError, celda.Payload)
+            .Should().Be((EstadoCelda.Na, (MotivoNa?)MotivoNa.ServicioPublico, (string?)null, (string?)null));
+        (await MotorPersonas.IntentosAsync(empresa, celda.Id, ct)).Select(i => i.TipoError).Should().Equal(["TIMEOUT"], "la N/A no deja otro intento ni consumo");
+    }
+
+    // Decisión del usuario 2026-11-26 — servicio particular: la consulta sale igual que antes y lleva el servicio del RUNT.
+    [Fact]
+    public async Task Servicio_particular_sigue_consultando_al_proveedor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var grpc = new ImpuestoGrpcFalso();
+        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001")], Alcance, null, null, ct);
+
+        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
+
+        grpc.Llamadas.Should().ContainSingle();
+        (await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.ImpuestoDepartamental, ct)).Estado.Should().Be(EstadoCelda.Completado);
+    }
+
     // Decisión del usuario 2026-11-23 (la API decide la cobertura) — core-consultas responde OK con el chequeo
     // impuesto_departamento_no_soportado: la celda cierra en N/A DEPARTAMENTO_NO_SOPORTADO tras una sola llamada, sin reintento
     // aunque MaxReintentos=3, sin payload ni tipo de error. Una N/A no deja fila en intentos_consulta (RegistroIntentos).
@@ -341,10 +423,11 @@ public sealed class EjecutorCeldaImpuestoTests
         reproceso.StatusCode.Should().Be(HttpStatusCode.Accepted, await reproceso.Content.ReadAsStringAsync(ct));
     }
 
-    // AC3 (F09-C5) — celda COMPLETADO: un segundo disparo del mismo lote no la reabre ni llama; otro lote de la misma compañía
-    // con la misma placa el mismo día reutiliza el dato con su fecha y hora, sin llamar.
+    // AC3 (F09-C5) — celda COMPLETADO: un segundo disparo del mismo lote no la reabre ni llama. Desde la HU #14959 (B8, D10.1) el
+    // impuesto ya no se reutiliza el mismo día: la de las 08:00 quedó con deuda, así que otro lote de la misma compañía con la misma
+    // placa a las 15:00 vuelve a consultar y su celda muestra esa consulta nueva (no una copia).
     [Fact]
-    public async Task Segundo_disparo_no_repite_una_celda_COMPLETADO_y_el_mismo_dia_se_reutiliza_sin_llamar()
+    public async Task Segundo_disparo_no_repite_una_celda_COMPLETADO_y_otro_lote_con_deuda_hoy_vuelve_a_consultar()
     {
         var ct = TestContext.Current.CancellationToken;
         var reloj = new RelojManual();
@@ -372,11 +455,11 @@ public sealed class EjecutorCeldaImpuestoTests
         var segundo = await SegundoLoteAsync(api, empresa, "TST001", ct);
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
 
-        grpc.Llamadas.Should().ContainSingle("ni el segundo disparo ni el otro lote del mismo día llaman al servidor");
-        var copia = await MotorPersonas.CeldaAsync(api, empresa, segundo, "TST001", Fuente.ImpuestoDepartamental, ct);
-        (copia.Estado, copia.ReutilizadaDeId, copia.Payload, copia.DatoObtenidoEn)
-            .Should().Be((EstadoCelda.Completado, (Guid?)original.Id, original.Payload, original.DatoObtenidoEn));
-        (await MotorPersonas.IntentosAsync(empresa, copia.Id, ct)).Should().ContainSingle().Which.DesdeCache.Should().BeTrue();
+        grpc.Llamadas.Should().HaveCount(2, "el segundo disparo no llama; el otro lote, con la de hoy en deuda, sí");
+        var nueva = await MotorPersonas.CeldaAsync(api, empresa, segundo, "TST001", Fuente.ImpuestoDepartamental, ct);
+        (nueva.Estado, nueva.ReutilizadaDeId).Should().Be((EstadoCelda.Completado, (Guid?)null));
+        nueva.DatoObtenidoEn.Should().BeAfter(original.DatoObtenidoEn!.Value, "es la consulta de las 15:00");
+        (await MotorPersonas.IntentosAsync(empresa, nueva.Id, ct)).Should().ContainSingle().Which.DesdeCache.Should().BeFalse();
     }
 
     [Fact]
@@ -541,6 +624,9 @@ public sealed class ImpuestoGrpcFalso : ConsultasService.ConsultasServiceClient
 
     public bool DatoParcial { get; set; }
 
+    /// <summary>HU #14959: la vigencia 2025 llega sin monto (valor_por_confirmar) y con un proceso fiscal.</summary>
+    public bool ConProcesoFiscal { get; init; }
+
     public IReadOnlyCollection<(string? Tenant, ConsultarImpuestoVehicularRequest Request)> Llamadas => _llamadas;
 
     /// <summary>Registra el adaptador real del impuesto sobre este cliente (antes que Program: gana al TryAdd).</summary>
@@ -573,7 +659,16 @@ public sealed class ImpuestoGrpcFalso : ConsultasService.ConsultasServiceClient
             respuesta.MontoInformado = true;
             respuesta.MontoTotal = 350_000;
             respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2026, Valor = 150_000, Pagada = false });
-            respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2025, Valor = 200_000, Pagada = false });
+            if (ConProcesoFiscal)
+            {
+                var conProceso = new VigenciaImpuesto { Anio = 2025, Valor = 0, Pagada = false, ValorPorConfirmar = true };
+                conProceso.ProcesosFiscales.Add(new ProcesoFiscalImpuesto { Descripcion = "Cobro coactivo de prueba", Estado = "EN PROCESO", Resolucion = "RES-0001" });
+                respuesta.Vigencias.Add(conProceso);
+            }
+            else
+            {
+                respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2025, Valor = 200_000, Pagada = false });
+            }
         }
 
         return new AsyncUnaryCall<ConsultarImpuestoVehicularResponse>(

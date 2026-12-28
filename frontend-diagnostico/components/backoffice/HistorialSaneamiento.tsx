@@ -1,4 +1,5 @@
 import { AYUDA_CLS } from "@/components/configuracion/estilos";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
 import type { EventoHistorialBackoffice } from "@/lib/backoffice/saneamientos";
 import type { EstadoSaneamiento, EventoSaneamiento } from "@/lib/saneamiento/api";
 import { ROTULO_FUENTE, etiquetaSaneamiento } from "@/lib/saneamiento/estados";
@@ -75,15 +76,24 @@ export interface HistorialSaneamientoProps {
   historial: readonly EventoHistorialBackoffice[];
   /** Id del usuario de la sesión (GET /sesion → usuario.id); sin él, ningún evento sale «Tú». */
   usuarioSesionId?: string | null;
+  /** Feature B (oleada 5) — descarga del historial en PDF; devuelve el nombre del archivo. Sin ella, no hay botón. */
+  onDescargarPdf?: () => Promise<string>;
 }
 
-export function HistorialSaneamiento({ historial, usuarioSesionId }: HistorialSaneamientoProps) {
+export function HistorialSaneamiento({ historial, usuarioSesionId, onDescargarPdf }: HistorialSaneamientoProps) {
   const lineas = lineasHistorial(historial);
   return (
     <section aria-labelledby="historial-saneamiento" className="flex flex-col gap-3">
-      <h2 id="historial-saneamiento" className="text-base font-semibold text-flit-primary">
-        Historial
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 id="historial-saneamiento" className="text-base font-semibold text-flit-primary">
+          Historial
+        </h2>
+        {onDescargarPdf ? (
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf aviso="izquierda" objeto="del historial del saneamiento" ariaLabel="Descargar PDF del historial del saneamiento" onDescargar={onDescargarPdf} />
+          </div>
+        ) : null}
+      </div>
       {lineas.length === 0 ? (
         <p className={AYUDA_CLS}>Sin eventos.</p>
       ) : (

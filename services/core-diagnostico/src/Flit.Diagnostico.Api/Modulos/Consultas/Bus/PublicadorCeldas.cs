@@ -17,7 +17,9 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 /// <list type="number">
 /// <item>Reutilización del mismo día (HU #13739, D-10; Q3 del diseño): si la misma compañía ya tiene hoy el dato de esa placa y
 /// fuente, se copia y la celda se cierra en la misma transacción, sin mensaje ni consumo. El reproceso (HU #13746, R-1) nunca
-/// reutiliza.</item>
+/// reutiliza. El impuesto automático de lote tampoco: sigue la regla del mismo día por resultado (<see cref="ReglaMismoDiaImpuesto"/>,
+/// HU #14959): si la última consulta de hoy de la placa quedó en paz y salvo o sin obligación, la celda se cierra N/A
+/// <c>YA_LIQUIDADA_HOY</c>; si sigue en curso, N/A <c>EN_CURSO_HOY</c> (D10.3); si quedó con deuda o en error, se publica.</item>
 /// <item>Las consultas las arma el <see cref="IConstructorSolicitud"/> de su fuente. Si no hay ninguna (sin vehículo, sin placa,
 /// sin personas, departamento no soportado) la celda se cierra con <see cref="IEjecutorCelda.SinConsultaAsync"/>.</item>
 /// <item>Si hay consultas: <c>trabajo_id</c> nuevo (UUIDv7, <see cref="CeldaConsulta.TrabajoId"/>), la celda queda EN_CURSO con
@@ -68,8 +70,12 @@ internal sealed partial class PublicadorCeldas(
 
         var ahora = reloj.GetUtcNow();
         var contexto = new ContextoCelda(CeldaEnCurso.De(celda), db);
+        // HU #14959 (B8, D10.1): el impuesto automático (sin reproceso ni «Verificar pago», y fuera del express) sigue la regla del
+        // mismo día por el resultado de la última consulta y nunca copia el dato de hoy: con deuda o en error hay que volver al portal.
+        var reglaDelDia = celda.Fuente == Fuente.ImpuestoDepartamental && celda.ReprocesoUsuarioId is null
+            && !await EsExpressAsync(celda.DiagnosticoId, ct).ConfigureAwait(false);
         // HU #13739 (D-10): el dato de hoy de la misma compañía se copia sin mensaje; HU #13746 (R-1): el reproceso nunca reutiliza.
-        if (celda.ReprocesoUsuarioId is null
+        if (celda.ReprocesoUsuarioId is null && !reglaDelDia
             && await ReutilizacionMismoDia.BuscarAsync(contexto, ahora, documentos, ct).ConfigureAwait(false) is { } reutilizado)
         {
             Reutilizada(log, celda.Id, celda.Fuente, reutilizado.ReutilizadaDeId!.Value);
@@ -112,6 +118,13 @@ internal sealed partial class PublicadorCeldas(
         }
 
         var esExpress = await EsExpressAsync(celda.DiagnosticoId, ct).ConfigureAwait(false);
+        if (reglaDelDia && await ReglaMismoDiaImpuesto.MotivoOmisionAsync(db, celda, ahora, ct).ConfigureAwait(false) is { } omision)
+        {
+            YaConsultadaHoy(log, celda.Id, omision);
+            await CerrarAsync(celda, ResultadoCelda.Na(omision), [], versionTablero, ct, recalcular).ConfigureAwait(false);
+            return 0;
+        }
+
         if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress && celda.Estado == EstadoCelda.Pendiente)
         {
             var departamento = await db.Set<VehiculoDiagnostico>().AsNoTracking()
@@ -232,6 +245,10 @@ internal sealed partial class PublicadorCeldas(
     [LoggerMessage(EventId = 137391, Level = LogLevel.Information,
         Message = "La celda {CeldaId} de impuesto espera cupo: el departamento {Departamento} llegó a su tope de placas en el scraper o el cupo total está lleno")]
     private static partial void EnEspera(ILogger logger, Guid celdaId, string? departamento);
+
+    [LoggerMessage(EventId = 137392, Level = LogLevel.Information,
+        Message = "La celda {CeldaId} de impuesto no se envía: la última consulta de hoy de la placa quedó en paz y salvo, sin obligación o en curso ({Motivo})")]
+    private static partial void YaConsultadaHoy(ILogger logger, Guid celdaId, MotivoNa motivo);
 
     [LoggerMessage(EventId = 137390, Level = LogLevel.Information, Message = "La celda {CeldaId} de {Fuente} reutilizó sin consumo el dato del mismo día de la celda {Original}")]
     private static partial void Reutilizada(ILogger logger, Guid celdaId, Fuente fuente, Guid original);

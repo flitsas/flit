@@ -8,6 +8,7 @@ import { API_PREFIX, ApiError, apiFetch } from "@/lib/api";
 import type { EstadoDiagnostico } from "@/lib/diagnosticos/api";
 import { MENSAJE_RANGO_GENERICO } from "@/lib/estadisticas/periodo";
 import type { EstadoCelda, FilaVehiculo } from "@/lib/tablero/api";
+import type { DocumentoPortalImpuesto } from "@/lib/tablero/detalle";
 import type { CatalogoReportesDto, FormatoExportacion, PaginaReporteDto, TipoReporte } from "./tipos";
 
 export type EstadoZip = "PENDIENTE" | "GENERANDO" | "LISTA" | "ERROR";
@@ -131,23 +132,44 @@ export function mensajeDescarga(error: unknown): string {
 // GET /diagnosticos/{id}/vehiculos/{vid}/impuesto/liquidaciones/{vigencia}: la API toma el id del archivo del payload
 // guardado; el navegador solo manda el vehículo y el año (o «consolidada»). Exige `diagnostico.reportes.descargar`.
 
-export type VigenciaLiquidacion = number | "consolidada" | "paz-y-salvo";
+/** Año, `consolidada`, `paz-y-salvo`, `constancia` (de consulta) o `documento-<n>` (n-ésimo documento del portal, 1 a 20). */
+export type VigenciaLiquidacion = number | "consolidada" | "paz-y-salvo" | "constancia" | `documento-${number}`;
+
+/** Lo que hace falta de un documento del portal para nombrar su archivo. */
+export type DocumentoNombrable = Pick<DocumentoPortalImpuesto, "tipo" | "anio">;
 
 /** URL del BFF del PDF de liquidación de una vigencia o de la consolidada. */
 export const urlLiquidacionImpuesto = (id: string, vid: string, vigencia: VigenciaLiquidacion): string =>
   `${API_PREFIX}${ruta(id, `/vehiculos/${encodeURIComponent(vid)}/impuesto/liquidaciones/${encodeURIComponent(String(vigencia))}`)}`;
 
-/** «liquidacion-<placa>-<año>.pdf»: la placa (o VIN) en mayúsculas y solo letras y dígitos. */
-export function nombreLiquidacionImpuesto(placa: string, vigencia: VigenciaLiquidacion): string {
+/**
+ * Nombre del archivo, con la placa (o VIN) en mayúsculas y solo letras y dígitos: «liquidacion-<placa>-<año>.pdf»,
+ * «constancia-<placa>.pdf», «historial-pagos-<placa>.pdf», «estado-cuenta-<placa>.pdf» o «notificacion-<placa>-<año o n>.pdf».
+ */
+export function nombreLiquidacionImpuesto(placa: string, vigencia: VigenciaLiquidacion, documento?: DocumentoNombrable): string {
   const limpia = placa.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (vigencia === "constancia") return `constancia-${limpia}.pdf`;
+  const posicion = typeof vigencia === "string" ? /^documento-(\d+)$/.exec(vigencia)?.[1] : undefined;
+  if (posicion && documento) {
+    if (documento.tipo === "HISTORIAL_PAGOS") return `historial-pagos-${limpia}.pdf`;
+    if (documento.tipo === "ESTADO_CUENTA") return `estado-cuenta-${limpia}.pdf`;
+    return `notificacion-${limpia}-${documento.anio ?? posicion}.pdf`;
+  }
   return `liquidacion-${limpia}-${vigencia}.pdf`;
 }
 
 /**
  * Baja por blob el PDF de liquidación con el nombre `liquidacion-<placa>-<año>.pdf` y devuelve ese nombre. Un error HTTP
  * lanza `ApiError` con el `code` del cuerpo y no descarga nada; con la sesión renovándose se rechaza (el botón no se cuelga).
+ * Un documento del portal (`documento-<n>`) se nombra por su tipo: pasar `documento`.
  */
-export async function descargarLiquidacionImpuesto(id: string, vid: string, vigencia: VigenciaLiquidacion, placa: string): Promise<string> {
+export async function descargarLiquidacionImpuesto(
+  id: string,
+  vid: string,
+  vigencia: VigenciaLiquidacion,
+  placa: string,
+  documento?: DocumentoNombrable,
+): Promise<string> {
   if (isReauthenticating()) throw new ApiError(401, "Sesión en renovación.", "SESION_RENOVANDO");
   const respuesta = await fetch(urlLiquidacionImpuesto(id, vid, vigencia), { method: "GET", cache: "no-store" });
   if (!respuesta.ok) {
@@ -155,7 +177,7 @@ export async function descargarLiquidacionImpuesto(id: string, vid: string, vige
     const datos = await leerError(respuesta);
     throw new ApiError(respuesta.status, "No se pudo descargar la liquidación.", datos?.code);
   }
-  const nombre = nombreLiquidacionImpuesto(placa, vigencia);
+  const nombre = nombreLiquidacionImpuesto(placa, vigencia, documento);
   guardar(await respuesta.blob(), nombre);
   return nombre;
 }

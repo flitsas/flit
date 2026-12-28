@@ -36,6 +36,24 @@ internal static class EndpointsTablero
         api.MapGet(RutaHistorial, Historial).RequirePermiso(Permisos.DiagnosticosVer).WithName("ObtenerHistorialDiagnostico");
         // HU #14563 M2: el detalle trae respuesta_proveedor, respuesta_fuente y personas; no se guarda en caché.
         api.MapGet(RutaDetalleCelda, Detalle).RequirePermiso(Permisos.DiagnosticosVer).SinCacheEnRespuesta().WithName("ObtenerDetalleCelda");
+        // Feature B (Oleada 5): PDF de la «Auditoría de consulta» de la celda (compañía): el mismo permiso que el detalle y, como las demás
+        // descargas, además reportes.descargar + DescargaSegura (decisión de S0). Sin respuesta de la fuente ni personas (JULES).
+        api.MapGet(RutaDetalleCelda + "/auditoria/pdf", (Guid id, Guid vid, string fuente, DetalleCelda detalle,
+                    Reportes.Tracking.IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+                Reportes.Tracking.DocumentoPdfRespuestas.EjecutarAsync(async () =>
+                    {
+                        var a = await detalle.AuditoriaAsync(id, vid, fuente, ct).ConfigureAwait(false);
+                        if (a.Auditoria is { } aud && aud.IntentosDetalle.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
+                            throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
+                        return (Reportes.Tracking.AuditoriaConsultaPdfMapper.Mapear(a.Fuente, a.RotuloIdentificador, a.Identificador, a.Estado, a.MotivoNa, a.DatoObtenidoEn, a.Reutilizada, a.Auditoria),
+                            Reportes.Tracking.AuditoriaConsultaPdfMapper.NombreArchivo(a.Fuente, vid));
+                    },
+                    generador, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFallo, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFuera,
+                    loggers.CreateLogger("AuditoriaConsultaPdf"), ct))
+            .RequirePermiso(Permisos.DiagnosticosVer)
+            .RequirePermiso(Permisos.ReportesDescargar)
+            .DescargaSegura()
+            .WithName("DescargarAuditoriaConsultaPdf");
         // HU #14805: sondeo en vivo del avance de celdas; no se guarda en caché.
         api.MapGet(RutaAvance, Avance).RequirePermiso(Permisos.DiagnosticosVer).SinCacheEnRespuesta().WithName("ObtenerAvanceDiagnostico");
     }

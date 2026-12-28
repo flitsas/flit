@@ -74,5 +74,22 @@ internal static class SaneamientoEndpoints
             .RequirePermiso(Permisos.ReportesDescargar)
             .DescargaSegura()
             .WithName("DescargarEvidenciaSaneamientoVehiculo");
+        // Feature B (Oleada 5): PDF del saneamiento tal como lo ve la compañía. La MISMA lectura y el mismo permiso que la pantalla
+        // (DiagnosticosVer) y, como las demás descargas del módulo, además reportes.descargar + DescargaSegura (decisión de S0).
+        api.MapGet(Ruta + "/historial/pdf", (Guid id, Guid vid, SolicitudSaneamiento solicitud,
+                    Reportes.Tracking.IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+                Reportes.Tracking.DocumentoPdfRespuestas.EjecutarAsync(async () =>
+                    {
+                        var (detalle, placa) = await solicitud.DetalleConPlacaAsync(id, vid, ct).ConfigureAwait(false);
+                        if (detalle.Historial.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas || detalle.Renglones.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
+                            throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
+                        return (Reportes.Tracking.SaneamientoPdfMapper.Compania(detalle, placa), Reportes.Tracking.SaneamientoPdfMapper.NombreArchivo(vid));
+                    },
+                    generador, Reportes.Tracking.DocumentoPdfMensajes.SaneamientoFallo, Reportes.Tracking.DocumentoPdfMensajes.SaneamientoFuera,
+                    loggers.CreateLogger("SaneamientoPdf"), ct))
+            .RequirePermiso(Permisos.DiagnosticosVer)
+            .RequirePermiso(Permisos.ReportesDescargar)
+            .DescargaSegura()
+            .WithName("DescargarSaneamientoVehiculoPdf");
     }
 }

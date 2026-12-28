@@ -270,7 +270,10 @@ DIAGNOSTICO_IDENTIDAD_ADDRESS=http://core-identity:8083   # obligatoria: vacía 
 La suscripción simulada es solo para pruebas en local y no se pone en ningún ambiente.
 
 El compose ya fija, sin variable del `.env`: `Diagnostico__Tramites__Address=http://core-api:${CORE_API_GRPC_PORT}`
-(sin ella `GET /tipos-tramite` responde 503) y `Diagnostico__Fuentes__ImpuestoDisponible=false`.
+(sin ella `GET /tipos-tramite` responde 503), `Diagnostico__Impuestos__Address=http://core-impuestos:${CORE_IMPUESTOS_GRPC_PORT:-8089}`
+(sin ella los contactos de impuesto responden 503 `IMPUESTOS_NO_DISPONIBLE`; hace falta el perfil `impuestos` y, en
+GitOps, copiar la clave al ConfigMap: [diagnostico-impuestos-grpc.md](../despliegue/diagnostico-impuestos-grpc.md))
+y `Diagnostico__Fuentes__ImpuestoDisponible=false`.
 
 ### 4.0 Impuesto (C3, sin encender)
 

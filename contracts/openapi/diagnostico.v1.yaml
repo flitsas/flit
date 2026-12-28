@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.9.0"
+  version: "1.14.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -75,13 +75,58 @@ info:
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
 
-    Versión 1.9.0 en release (1.14.0 en staging; épica 15107, impuesto dentro de Diagnóstico): cambio aditivo. El cierre fallido del portal distingue
+    Versión 1.11.0 (HU #14959, procesos fiscales del impuesto): cambio aditivo. Cada vigencia del impuesto, en DetalleCelda
+    (VigenciaImpuestoDetalle) y en el panel de deuda (FuenteDeuda.vigencias), trae procesos_fiscales (siempre arreglo de
+    ProcesoFiscalImpuesto {codigo, descripcion, estado, resolucion}, copiado del portal sin el nombre ni el documento del deudor;
+    la vigencia tiene proceso si no está vacío) y valor_por_confirmar (boolean): el portal no dio el monto de la vigencia, valor
+    sigue en 0 solo por compatibilidad y la pantalla y el PDF dicen «Por confirmar», nunca $ 0. Las celdas guardadas antes se
+    leen con [] y false. Ningún campo existente cambia de forma.
+
+    Versión 1.14.0 (épica 15107, impuesto dentro de Diagnóstico): cambio aditivo. El cierre fallido del portal distingue
     el status HTTP del contrato del scraper (`result.error.httpStatus`) y el texto del portal (`result.error.detail`).
     tipo_error del impuesto suma PORTAL_FALLO (el portal falló; 5xx o http_status sin número), PORTAL_CAMBIO (el portal
     cambió; 400 o parse_error), PORTAL_TIEMPO (el portal no respondió a tiempo), PORTAL_ACCESO (no se pudo ingresar; auth_failed
     u otro 4xx) y PLACA_NO_INSCRITA (la placa no está inscrita). Los cinco son definitivos: no se reintentan solos. La frase
     que ve la compañía es la misma de Impuestos. El código de status, la URL y el texto crudo del portal no viajan en la celda.
     Un portal_rejected sin ese status sigue en PORTAL_RECHAZO. Ningún campo existente cambia de forma.
+
+    Versión 1.13.0 (HU #14959, documentos del portal y constancia de consulta del impuesto; webhook §4.4 y §4.6): cambio
+    aditivo. ResultadoImpuestoDetalle trae documentos_portal (siempre arreglo, [] si no hay, en el orden del resultado; cada uno
+    DocumentoPortalImpuesto {tipo HISTORIAL_PAGOS, ESTADO_CUENTA o NOTIFICACION, anio, numero, fecha, descripcion, tiene_archivo})
+    y tiene_constancia_consulta (boolean): la constancia de consulta la emite el servicio cuando el portal no entrega paz y salvo
+    (hoy Antioquia al día); no es un documento oficial. El estado de cuenta no es paz y salvo. El id del archivo no viaja al
+    navegador. La descarga GET .../impuesto/liquidaciones/{vigencia} suma las vigencias constancia y documento-{n} (n de 1 a 20,
+    la posición 1-based en documentos_portal): el BFF resuelve el fileId del payload de la celda; sin documento, sin archivo o
+    sin constancia, 409 LIQUIDACION_NO_DISPONIBLE. Las celdas guardadas antes se leen con [] y false.
+
+    Versión 1.12.0 (HU #14959, contactos de liquidación del impuesto): ContactoImpuesto y ContactoImpuestoEntrada suman
+    departamentoDireccion (código DANE de dos dígitos del departamento de la dirección, o null) y celular (solo dígitos, hasta
+    10, o null); «al menos un dato» cuenta también el celular. El teléfono pasa a exactamente 7 dígitos: core-impuestos rechaza
+    otro largo con TELEFONO_INVALIDO. Códigos: CELULAR_INVALIDO (422, campo celular) es nuevo; un departamentoDireccion fuera del
+    catálogo es VALOR_INVALIDO (422, campo departamentoDireccion). ContactoImpuestoAplicado suma departamento (opcional; RUNT,
+    CONFIGURACION o NINGUNO): sin teléfono del RUNT el contacto completa con su celular y, si no lo tiene, con su teléfono; sin
+    departamento del RUNT, con el departamento de su dirección. Lo guardado antes no trae departamento.
+
+    Versión 1.10.0 (HU #14959, D8 y D5 del plan de corrección de flota, D8=a y D7=b): cambio aditivo. Rutas nuevas
+    GET y POST /configuracion/contactos-impuesto, PUT y DELETE /configuracion/contactos-impuesto/{id} y GET
+    /configuracion/contactos-impuesto/cobertura: los contactos de liquidación del impuesto de la compañía del token (uno por
+    departamento o «Todos los departamentos»), que viven en core-impuestos y el BFF lee y escribe por gRPC
+    (flit.impuestos.v1.ImpuestosService, token de svc-diagnostico con scope platform.impuestos). Ver con
+    diagnostico.configuracion.ver; crear, editar y borrar con diagnostico.configuracion.editar. Las claves de estas rutas van en
+    camelCase (forma del módulo contactosImpuesto del FE). Códigos nuevos: DEPARTAMENTO_YA_CONFIGURADO (409, con departamentos),
+    CONTACTO_GENERAL_EXISTE (409), CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, DEPARTAMENTO_NO_DISPONIBLE, CORREO_INVALIDO,
+    TELEFONO_INVALIDO (422), CONTACTO_NO_ENCONTRADO (404) e IMPUESTOS_NO_DISPONIBLE (503). DetalleCelda suma contacto_impuesto
+    (opcional, solo IMPUESTO_DEPARTAMENTAL): de dónde salió el contacto del propietario de la consulta, porque el contacto
+    configurado solo completa lo que el RUNT no trae. Ningún campo existente cambia de forma.
+
+    Versión 1.9.0 (HU #14959, B8 y B9 del plan de corrección de flota): cambio aditivo. Rutas nuevas GET
+    /diagnosticos/{id}/vehiculos/{vid}/impuesto/consultas (permiso diagnostico.diagnosticos.ver; esquema
+    ListaConsultasImpuesto) y POST /diagnosticos/{id}/vehiculos/{vid}/impuesto/verificar-pago (permiso
+    diagnostico.consultas.reprocesar; 202 VerificacionPagoImpuesto, 409 CONSULTA_EN_CURSO). motivo_na suma
+    YA_LIQUIDADA_HOY (rótulo «Ya consultado hoy: paz y salvo»): la carga automática no consulta el impuesto si la última
+    consulta de hoy (America/Bogota) de la placa en la compañía quedó en paz y salvo o sin obligación. motivo_na suma
+    también EN_CURSO_HOY (rótulo «Consulta de impuesto en curso hoy»): la carga automática tampoco la consulta si esa
+    última consulta de hoy sigue en curso. Con deuda o en error se consulta de nuevo. Ningún campo existente cambia de forma.
 
     Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
     (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
@@ -110,6 +155,10 @@ info:
     existente cambia.
     Versión 1.6.3 (HU #14752, 2026-11-27): el Excel del lote pasa a la plantilla 4 (columnas del reporte v1, datos personales de
     D3 en claro, ADR-0076 enmienda) y la descarga suma las cabeceras Pragma y X-Content-Type-Options; sin cambio de forma.
+    Versión 1.6.2 (decisión del usuario 2026-11-26): sin cambio de forma. Un vehículo de servicio público no paga impuesto:
+    la celda IMPUESTO_DEPARTAMENTAL queda en NA con motivo_na SERVICIO_PUBLICO (código sin cambios) también al volver a
+    publicarse o al reprocesarse, sin consultar al proveedor. Su motivo_na_etiqueta pasa a
+    «Vehículo de servicio público: no paga impuesto vehicular».
   license:
     name: Propietario FLIT
     url: https://flitsas.com
@@ -297,6 +346,217 @@ paths:
                 $ref: "#/components/schemas/ErrorRegla"
         "422":
           description: VALOR_FUERA_DE_CONJUNTO, POR_DEFECTO_FUERA_DE_HABILITADAS o VALOR_INVALIDO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/configuracion/contactos-impuesto:
+    get:
+      tags: [Configuracion]
+      operationId: listarContactosImpuesto
+      summary: Contactos de liquidación del impuesto de la compañía del token
+      description: >
+        Permiso diagnostico.configuracion.ver (HU #14959 D8, D8=a). Los contactos viven en core-impuestos; el BFF los lee por
+        gRPC (ListarContactosLiquidacion) con la compañía del token, nunca la de un parámetro. Primero el general («Todos los
+        departamentos»), luego por nombre. Datos de contacto en claro (enmienda C3-bis de ADR-0075). Funciona también para una
+        compañía que solo tiene Diagnóstico.
+      responses:
+        "200":
+          description: Contactos de la compañía (arreglo; vacío si no tiene).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContactoImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.configuracion.ver (sin cuerpo); sin compañía (`code` = SIN_EMPRESA) o compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "503":
+          description: IMPUESTOS_NO_DISPONIBLE — core-impuestos no respondió o el servicio no tiene su dirección configurada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+    post:
+      tags: [Configuracion]
+      operationId: crearContactoImpuesto
+      summary: Crea un contacto de liquidación del impuesto
+      description: >
+        Permiso diagnostico.configuracion.editar; sin él responde 403 sin llamar a core-impuestos. GuardarContactoLiquidacion por
+        gRPC con las reglas de core-impuestos: nombre de 1 a 80; al menos una dirección, un correo, un teléfono o un celular;
+        teléfono de 7 dígitos y celular de hasta 10; departamentos
+        habilitados o aplicaTodos; un departamento en un solo contacto y un solo contacto general por compañía. El contacto solo
+        completa los datos que el RUNT no trae (D7=b).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactoImpuestoEntrada"
+      responses:
+        "201":
+          description: Contacto creado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactoImpuesto"
+        "400":
+          description: El cuerpo no es JSON válido.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.configuracion.editar (sin cuerpo); SIN_EMPRESA o PRODUCTO_NO_HABILITADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: >
+            DEPARTAMENTO_YA_CONFIGURADO (un departamento elegido ya está en otro contacto; `departamentos` trae los códigos en
+            conflicto) o CONTACTO_GENERAL_EXISTE (ya hay un contacto para todos los departamentos).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorContactosImpuesto"
+        "422":
+          description: >
+            CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, DEPARTAMENTO_NO_DISPONIBLE, CORREO_INVALIDO, TELEFONO_INVALIDO,
+            CELULAR_INVALIDO (campo celular) o VALOR_INVALIDO (p. ej. campo departamentoDireccion), con `campo` si la regla es de
+            un campo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "503":
+          description: IMPUESTOS_NO_DISPONIBLE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/configuracion/contactos-impuesto/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [Configuracion]
+      operationId: actualizarContactoImpuesto
+      summary: Reemplaza un contacto de liquidación del impuesto
+      description: >
+        Permiso diagnostico.configuracion.editar; sin él responde 403 sin llamar a core-impuestos. Reemplaza nombre, datos y
+        departamentos con las mismas reglas del POST. Un contacto de otra compañía no existe para esta (404).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactoImpuestoEntrada"
+      responses:
+        "200":
+          description: Contacto guardado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactoImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.configuracion.editar (sin cuerpo); SIN_EMPRESA o PRODUCTO_NO_HABILITADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: CONTACTO_NO_ENCONTRADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: DEPARTAMENTO_YA_CONFIGURADO (con `departamentos`) o CONTACTO_GENERAL_EXISTE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorContactosImpuesto"
+        "422":
+          description: Las mismas reglas del POST, con `campo` si aplica.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "503":
+          description: IMPUESTOS_NO_DISPONIBLE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+    delete:
+      tags: [Configuracion]
+      operationId: eliminarContactoImpuesto
+      summary: Borra un contacto de liquidación del impuesto
+      description: >
+        Permiso diagnostico.configuracion.editar; sin él responde 403 sin llamar a core-impuestos. Sus departamentos pasan al
+        contacto general, si lo hay, o quedan sin configuración.
+      responses:
+        "204":
+          description: Contacto borrado.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.configuracion.editar (sin cuerpo); SIN_EMPRESA o PRODUCTO_NO_HABILITADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: CONTACTO_NO_ENCONTRADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "503":
+          description: IMPUESTOS_NO_DISPONIBLE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/configuracion/contactos-impuesto/cobertura:
+    get:
+      tags: [Configuracion]
+      operationId: coberturaContactosImpuesto
+      summary: Departamentos habilitados con el contacto que los cubre
+      description: >
+        Permiso diagnostico.configuracion.ver. CoberturaContactosLiquidacion por gRPC con la compañía del token: cada departamento
+        con impuesto habilitado y el contacto que lo cubre (el propio, el general o ninguno).
+      responses:
+        "200":
+          description: Cobertura de la compañía.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoberturaContactosImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.configuracion.ver (sin cuerpo); SIN_EMPRESA o PRODUCTO_NO_HABILITADO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "503":
+          description: IMPUESTOS_NO_DISPONIBLE.
           content:
             application/json:
               schema:
@@ -1569,17 +1829,21 @@ paths:
       - name: vigencia
         in: path
         required: true
-        description: Año AAAA, `consolidada` o `paz-y-salvo`.
+        description: >
+          Año AAAA, `consolidada`, `paz-y-salvo`, `constancia` (constancia de consulta, 1.13.0) o `documento-{n}` (n de 1 a 20:
+          posición 1-based en documentos_portal del detalle, 1.13.0).
         schema:
           type: string
-          pattern: '^(\d{4}|consolidada|paz-y-salvo)$'
+          pattern: '^(\d{4}|consolidada|paz-y-salvo|constancia|documento-([1-9]|1\d|20))$'
     get:
       tags: [Reportes]
       operationId: descargarLiquidacionImpuesto
       summary: PDF de liquidación de impuesto por vigencia
       description: >
         Permiso diagnostico.reportes.descargar y visibilidad AccesoLote. El fileId sale del payload de la celda
-        IMPUESTO_DEPARTAMENTAL en COMPLETADO; el cliente no lo envía. Nombre impuesto-{8 del id}-{placa}-{vigencia}.pdf.
+        IMPUESTO_DEPARTAMENTAL en COMPLETADO; el cliente no lo envía. Nombre impuesto-{8 del id}-{placa}-{vigencia}.pdf;
+        desde 1.13.0 constancia-{placa}.pdf, historial-pagos-{placa}.pdf, estado-cuenta-{placa}.pdf y
+        notificacion-{placa}-{anio o n}.pdf.
       responses:
         "200":
           description: application/pdf con Cache-Control no-store.
@@ -1599,7 +1863,8 @@ paths:
                 $ref: "#/components/schemas/ErrorRegla"
         "409":
           description: >
-            `LIQUIDACION_NO_DISPONIBLE` (celda no COMPLETADA o vigencia sin archivo) o `CREDENCIAL_NO_CONFIGURADA`.
+            `LIQUIDACION_NO_DISPONIBLE` (celda no COMPLETADA, vigencia sin archivo, documento-{n} sin documento o sin archivo, o
+            constancia ausente) o `CREDENCIAL_NO_CONFIGURADA`.
           content:
             application/json:
               schema:
@@ -2066,6 +2331,111 @@ paths:
                 $ref: "#/components/schemas/ErrorRegla"
         "409":
           description: "`code` = CELDA_MODIFICADA: una celda cambió mientras se pedía el reintento; volver a leer la grilla."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/consultas:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del lote.
+        schema:
+          type: string
+          format: uuid
+      - name: vid
+        in: path
+        required: true
+        description: Id del vehículo del lote.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Tablero]
+      operationId: listarConsultasImpuesto
+      summary: Consultas de impuesto del vehículo
+      description: >
+        HU #14959 (B9, D10 y D10.1). Permiso diagnostico.diagnosticos.ver. Cada consulta de la celda IMPUESTO_DEPARTAMENTAL del
+        vehículo, de la más reciente a la más antigua: cada intento terminado (COMPLETADO con tiene_deuda y monto_total del
+        resultado de ese intento, o ERROR) y, si la celda está en vuelo, la consulta EN_CURSO o PENDIENTE (id = su trabajo, fecha
+        = cuándo salió). Una consulta nueva de «Verificar pago» aparece primero. Diagnóstico solo muestra el resultado; no
+        registra pagos en el libro mayor de Impuestos. Sin caché.
+      responses:
+        "200":
+          description: Consultas de impuesto del vehículo (lista vacía si la celda aún no se consultó).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaConsultasImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.diagnosticos.ver; sin compañía (`code` = SIN_EMPRESA); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: el lote no existe, es de otra compañía o (con PROPIOS) de otro usuario, el vehículo no es del lote o no tiene consulta de impuesto."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/verificar-pago:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del lote.
+        schema:
+          type: string
+          format: uuid
+      - name: vid
+        in: path
+        required: true
+        description: Id del vehículo del lote.
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Tablero]
+      operationId: verificarPagoImpuesto
+      summary: Verifica el pago del impuesto con una consulta nueva
+      description: >
+        HU #14959 (B9, D10.1). Permiso diagnostico.consultas.reprocesar. Sin cuerpo: lo que venga se ignora. Publica una
+        consulta nueva del impuesto de la placa por el camino del reproceso: no reutiliza el dato de hoy ni aplica la regla del
+        mismo día, así que consulta aunque la de hoy haya quedado en paz y salvo. La consulta queda como un intento nuevo de
+        la celda (disparador=REPROCESO con el usuario del token) y aparece primero en GET …/impuesto/consultas. Si el lote
+        estaba COMPLETADO o INCOMPLETO vuelve a EN_PROCESO, como en el reproceso. Diagnóstico no registra pagos en el libro
+        mayor de Impuestos.
+      responses:
+        "202":
+          description: Consulta nueva en curso (o PENDIENTE si espera cupo del departamento o la RUNT del vehículo).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificacionPagoImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.consultas.reprocesar; sin compañía (`code` = SIN_EMPRESA) o sin usuario (`code` = SIN_USUARIO); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: el lote no existe, es de otra compañía o (con PROPIOS) de otro usuario, el vehículo no es del lote o no tiene consulta de impuesto."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: >
+            Nada cambia: `code` = CONSULTA_EN_CURSO (la consulta anterior del impuesto sigue en curso; esperar su resultado) o
+            CELDA_MODIFICADA (la consulta cambió mientras se pedía; volver a leer el detalle).
           content:
             application/json:
               schema:
@@ -6503,12 +6873,12 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO o SIN_DOCUMENTO_LOCATARIO."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY."
         motivo_na_etiqueta:
           type: string
           nullable: true
           description: Punto 5 (2026-11-11). Texto de negocio del motivo de N/A; null cuando motivo_na es null.
-          example: "El vehículo es de servicio público: esta consulta no aplica."
+          example: "Vehículo de servicio público: no paga impuesto vehicular"
         tipo_error:
           type: string
           nullable: true
@@ -6603,6 +6973,54 @@ components:
           type: integer
           minimum: 0
           description: Celdas que se reencolaron con un trabajo_id nuevo (0 si no había ninguna pegada).
+
+    ConsultaImpuesto:
+      type: object
+      description: Una consulta de impuesto del vehículo (HU #14959, B9).
+      required: [id, fecha, estado, tiene_deuda, monto_total]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id del intento; en la consulta en vuelo, el de su trabajo.
+        fecha:
+          type: string
+          format: date-time
+          description: Inicio de la consulta.
+        estado:
+          type: string
+          enum: [EN_CURSO, PENDIENTE, COMPLETADO, ERROR]
+        tiene_deuda:
+          type: boolean
+          nullable: true
+          description: true con deuda; false en paz y salvo o sin obligación; null sin resultado (en curso, pendiente o error).
+        monto_total:
+          type: integer
+          format: int64
+          nullable: true
+          description: Total en pesos que informó la consulta; null si no lo informó o no hay resultado.
+
+    ListaConsultasImpuesto:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: De la más reciente a la más antigua.
+          items:
+            $ref: "#/components/schemas/ConsultaImpuesto"
+
+    VerificacionPagoImpuesto:
+      type: object
+      required: [id, estado]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id de la consulta nueva (el mismo de GET …/impuesto/consultas).
+        estado:
+          type: string
+          description: Estado de la celda tras publicar (EN_CURSO; PENDIENTE si espera cupo o la RUNT).
 
     HistorialLote:
       type: object
@@ -7163,7 +7581,7 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO o SIN_DOCUMENTO_LOCATARIO."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY."
         tipo_error:
           type: string
           nullable: true
@@ -7176,7 +7594,7 @@ components:
             definitivo), CAPTCHA_BLOQUEADO (el portal bloqueó el ingreso; transitorio) y FUENTE_INACTIVA (el proveedor
             deshabilitó el departamento; transitorio). NO_CONFIRMADO_TIEMPO también es transitorio: se reintenta solo.
             SOLICITUD_INVALIDA (1.8.1): los datos enviados para la placa no son válidos; definitivo.
-            1.9.0 (1.14.0 en staging): PORTAL_FALLO, PORTAL_CAMBIO, PORTAL_TIEMPO, PORTAL_ACCESO y PLACA_NO_INSCRITA, definitivos, con la
+            1.14.0: PORTAL_FALLO, PORTAL_CAMBIO, PORTAL_TIEMPO, PORTAL_ACCESO y PLACA_NO_INSCRITA, definitivos, con la
             misma frase clara de Impuestos. El status HTTP y el texto del portal no salen en este contrato.
         dato_parcial:
           type: boolean
@@ -7198,6 +7616,12 @@ components:
               anio: { type: integer, nullable: true }
               texto: { type: string }
               codigo: { type: string, nullable: true }
+        contacto_impuesto:
+          description: >
+            HU #14959 (D5, D7=b; 1.10.0). Solo IMPUESTO_DEPARTAMENTAL, ausente en las demás fuentes o si la celda no armó una
+            consulta: de dónde salió el contacto del propietario que se envió al impuesto. Nunca trae los datos de contacto.
+          allOf:
+            - $ref: "#/components/schemas/ContactoImpuestoAplicado"
         auditoria:
           nullable: true
           description: >
@@ -7477,7 +7901,7 @@ components:
         Impuesto vehicular departamental. `tiene_deuda` confirma la deuda. `monto_total` es null y se omite cuando el
         servicio no informó valor: la pantalla, el PDF y el Excel dicen «Deuda sin valor informado», nunca `$ 0`.
         Sin deuda no trae fechas ni valores que no vinieron. Sin proveedor, transacción, origen ni departamento (R-20).
-      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo]
+      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo, documentos_portal, tiene_constancia_consulta]
       properties:
         tiene_deuda: { type: boolean, description: "true si la fuente confirmó deuda, también sin monto." }
         monto_total:
@@ -7509,14 +7933,40 @@ components:
           description: Por año ascendente; vacía si no registra vigencias.
           items:
             $ref: "#/components/schemas/VigenciaImpuestoDetalle"
+        documentos_portal:
+          type: array
+          maxItems: 20
+          description: >
+            1.13.0. Otros PDF del portal (historial de pagos, estado de cuenta, notificaciones; hoy Bolívar), en el orden del
+            resultado. Vacío si no hay. La posición 1-based es la n de la descarga documento-{n}. Ninguno es paz y salvo.
+          items:
+            $ref: "#/components/schemas/DocumentoPortalImpuesto"
+        tiene_constancia_consulta: { type: boolean, description: "1.13.0. Hay constancia de consulta (no oficial, no es paz y salvo); se descarga con la vigencia constancia." }
       example:
         tiene_deuda: true
         monto_total: 350000
         tiene_liquidacion_consolidada: false
         tiene_paz_y_salvo: false
+        tiene_constancia_consulta: false
+        documentos_portal:
+          - { tipo: HISTORIAL_PAGOS, anio: null, numero: null, fecha: null, descripcion: "Historial de pagos", tiene_archivo: true }
         vigencias:
           - { anio: 2025, valor: 180000, pagada: true, tiene_liquidacion: false }
           - { anio: 2026, valor: 350000, pagada: false, tiene_liquidacion: true }
+
+    DocumentoPortalImpuesto:
+      type: object
+      description: >
+        1.13.0. Un PDF del portal aparte de los recibos y del paz y salvo. Texto saneado como ProcesoFiscalImpuesto. Cada campo es
+        null si el portal no lo trae. tiene_archivo dice si se puede descargar con documento-{n}; el id del archivo no viaja.
+      required: [tipo, anio, numero, fecha, descripcion, tiene_archivo]
+      properties:
+        tipo: { type: string, enum: [HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION], description: "ESTADO_CUENTA no es paz y salvo." }
+        anio: { type: integer, nullable: true, description: "Vigencia del documento, si el portal la da (notificaciones)." }
+        numero: { type: string, nullable: true, maxLength: 64 }
+        fecha: { type: string, nullable: true, description: "AAAA-MM-DD, fecha de publicación." }
+        descripcion: { type: string, nullable: true, maxLength: 300 }
+        tiene_archivo: { type: boolean }
 
     UltimoPagoImpuestoDetalle:
       type: object
@@ -7527,14 +7977,40 @@ components:
 
     VigenciaImpuestoDetalle:
       type: object
-      required: [anio, valor, pagada, tiene_liquidacion]
+      required: [anio, valor, pagada, tiene_liquidacion, procesos_fiscales, valor_por_confirmar]
       properties:
         anio: { type: integer, example: 2026 }
-        valor: { type: integer, format: int64, description: "Pesos colombianos.", example: 350000 }
+        valor:
+          type: integer
+          format: int64
+          description: "Pesos colombianos. 0 cuando valor_por_confirmar es true: no es un monto informado."
+          example: 350000
         pagada: { type: boolean }
         referencia_pago: { type: string, nullable: true }
         fecha_vencimiento: { type: string, nullable: true, description: "AAAA-MM-DD" }
         tiene_liquidacion: { type: boolean }
+        procesos_fiscales:
+          type: array
+          maxItems: 20
+          description: >
+            1.11.0. Procesos fiscales o de cobro coactivo que el portal informa para la vigencia, en su orden. Vacío si no hay.
+            La vigencia tiene proceso si no está vacío; no ramificar por el texto de descripcion, que es del portal.
+          items:
+            $ref: "#/components/schemas/ProcesoFiscalImpuesto"
+        valor_por_confirmar: { type: boolean, description: "1.11.0. El portal no dio el monto: se muestra «Por confirmar», nunca $ 0." }
+      example: { anio: 2024, valor: 0, pagada: false, tiene_liquidacion: false, valor_por_confirmar: true, procesos_fiscales: [{ codigo: null, descripcion: "Proceso fiscal o cobro coactivo abierto", estado: null, resolucion: null }] }
+
+    ProcesoFiscalImpuesto:
+      type: object
+      description: >
+        1.11.0. Un proceso fiscal o de cobro coactivo de una vigencia, copiado del portal sin interpretarlo (sin nombre ni documento
+        del deudor). Texto saneado: sin caracteres de control y con los espacios colapsados. Cada campo es null si el portal no lo trae.
+      required: [codigo, descripcion, estado, resolucion]
+      properties:
+        codigo: { type: string, nullable: true, maxLength: 64 }
+        descripcion: { type: string, nullable: true, maxLength: 300 }
+        estado: { type: string, nullable: true, maxLength: 64, description: "Según el portal, p. ej. EN PROCESO o CERRADO." }
+        resolucion: { type: string, nullable: true, maxLength: 64 }
 
     ResultadoRuntPersonaDetalle:
       type: object
@@ -8109,11 +8585,18 @@ components:
           type: array
           items:
             type: object
-            required: [anio, valor, pagada]
+            required: [anio, valor, pagada, procesos_fiscales, valor_por_confirmar]
             properties:
               anio: { type: integer }
-              valor: { type: integer, format: int64 }
+              valor: { type: integer, format: int64, description: "0 cuando valor_por_confirmar es true: no es un monto informado." }
               pagada: { type: boolean }
+              procesos_fiscales:
+                type: array
+                maxItems: 20
+                description: 1.11.0. Procesos fiscales de la vigencia; vacío si no hay.
+                items:
+                  $ref: "#/components/schemas/ProcesoFiscalImpuesto"
+              valor_por_confirmar: { type: boolean }
         vence: { type: string }
 
     PanelDeuda:
@@ -8400,6 +8883,98 @@ components:
           type: array
           items: { $ref: "#/components/schemas/EmpresaUsuarios" }
 
+    ContactoImpuesto:
+      type: object
+      description: >
+        Contacto de liquidación del impuesto (HU #14959 D8). Claves en camelCase (módulo contactosImpuesto del FE). Datos en
+        claro; null si el contacto no tiene ese dato.
+      required: [id, nombre, aplicaTodos, departamentos, direccion, correo, telefono, departamentoDireccion, celular]
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string, maxLength: 80, example: General }
+        aplicaTodos:
+          type: boolean
+          description: Contacto de «Todos los departamentos» (uno por compañía); cubre los departamentos sin contacto propio.
+        departamentos:
+          type: array
+          description: Códigos DANE de dos dígitos, ordenados; vacío si aplicaTodos.
+          items: { type: string, example: "05" }
+        direccion: { type: string, nullable: true }
+        correo: { type: string, nullable: true }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
+
+    ContactoImpuestoEntrada:
+      type: object
+      description: Entrada de crear y reemplazar un contacto (HU #14959 D8).
+      required: [nombre, aplicaTodos, departamentos]
+      properties:
+        nombre: { type: string, minLength: 1, maxLength: 80 }
+        aplicaTodos: { type: boolean }
+        departamentos:
+          type: array
+          items: { type: string }
+        direccion: { type: string, nullable: true, maxLength: 200 }
+        correo: { type: string, nullable: true, maxLength: 254 }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
+
+    CoberturaContactosImpuesto:
+      type: object
+      description: >
+        Cobertura de los contactos (HU #14959 D8): «conContacto de totalDepartamentos departamentos con contacto; usanGeneral usan
+        el contacto general».
+      required: [totalDepartamentos, conContacto, usanGeneral, departamentos]
+      properties:
+        totalDepartamentos: { type: integer, description: Departamentos con impuesto habilitado. }
+        conContacto: { type: integer }
+        usanGeneral: { type: integer }
+        departamentos:
+          type: array
+          items:
+            type: object
+            required: [codigo, nombre, contactoId, contactoNombre]
+            properties:
+              codigo: { type: string, example: "05" }
+              nombre: { type: string, example: Antioquia }
+              contactoId: { type: string, format: uuid, nullable: true, description: Null si el departamento no tiene contacto. }
+              contactoNombre: { type: string, nullable: true }
+
+    ErrorContactosImpuesto:
+      type: object
+      description: ErrorRegla de un conflicto de contactos; DEPARTAMENTO_YA_CONFIGURADO trae los departamentos en conflicto.
+      required: [code, error]
+      properties:
+        code: { type: string, example: DEPARTAMENTO_YA_CONFIGURADO }
+        error: { type: string }
+        departamentos:
+          type: array
+          items: { type: string, example: "05" }
+
+    ContactoImpuestoAplicado:
+      type: object
+      description: >
+        De dónde salió el contacto del propietario en la consulta de impuesto (HU #14959 D5, D7=b): el contacto de la compañía
+        solo completa lo que el RUNT no trae.
+      required: [estado, contacto, direccion, correo, telefono]
+      properties:
+        estado:
+          type: string
+          enum: [APLICADO, SIN_CONFIGURACION, NO_DISPONIBLE]
+          description: >
+            APLICADO, la compañía tiene contacto para el departamento o el general; SIN_CONFIGURACION, no tiene; NO_DISPONIBLE,
+            core-impuestos no respondió en el plazo (2 s) y la consulta siguió con el RUNT.
+        contacto:
+          type: string
+          nullable: true
+          description: Nombre del contacto de la configuración (p. ej. General); null si estado no es APLICADO.
+        direccion: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
+        correo: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
+        telefono: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
+        departamento: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO], description: "1.12.0. Ausente en lo guardado antes." }
+
     ErrorRegla:
       type: object
       required: [code, error]
@@ -8508,7 +9083,7 @@ components:
             desde: { type: string, format: date }
             hasta: { type: string, format: date }
             granularidad: { type: string, enum: [DIA, SEMANA, MES], description: "DIA hasta 62 días, SEMANA (cubeta desde el lunes) hasta 183, si no MES." }
-        generado_en: { type: string, format: date-time, description: ISO 8601 con offset (-05:00). }
+        generado_en: { type: string, format: date-time, description: "ISO 8601 con offset (-05:00)." }
         resumen: { $ref: "#/components/schemas/ResumenEstadisticas" }
         serie:
           type: array

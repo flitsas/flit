@@ -163,8 +163,11 @@ límites `*_MEM_LIMIT` / `*_CPUS` (default `0` = sin límite).
 | `SVC_DIAGNOSTICO_CLIENT_SECRET` | `Platform__ServiceClient__ClientSecret` | sí | sí | vacío | `.env.prod.example` | Secreto de `svc-diagnostico`. | [diagnóstico](../suite/handoff-vps-diagnostico.md) |
 
 El secreto `diagnostico_dp_pfx` se monta en `/run/secrets/diagnostico_dp_pfx`. `Diagnostico__Tramites__Address` es fija
-(`http://core-api:${CORE_API_GRPC_PORT}`). La simulación ya no se declara en core-diagnostico: vive en core-consultas, y
-QA y PDN nunca la encienden.
+(`http://core-api:${CORE_API_GRPC_PORT}`). `Diagnostico__Impuestos__Address` también es fija
+(`http://core-impuestos:${CORE_IMPUESTOS_GRPC_PORT:-8089}`): no hay variable de `.env` ni secreto nuevo; en GitOps hay
+que copiar esa clave al ConfigMap de cada ambiente. El detalle está en
+[diagnostico-impuestos-grpc.md](diagnostico-impuestos-grpc.md). La simulación ya no se declara en core-diagnostico:
+vive en core-consultas, y QA y PDN nunca la encienden.
 
 **Tope de impuestos en vuelo por departamento** (solo en el código y `appsettings.json`, sin variable en el compose):
 `Diagnostico__Consultas__CupoImpuesto__Cupo` (8), `__MaxPorDepartamento` (1) y `__PorDepartamento__<código DANE>`
@@ -391,7 +394,8 @@ file-manager).
 `Impuestos__Organismos__IntervaloSincronizacion` (1 día), `Impuestos__Fuentes__VigenciaCache` (6 h),
 `Impuestos__Usuarios__PlazoRpcSegundos` (10), `Impuestos__Plataforma__EsperaInicialMs` (5000) y `__RegistrarManifiesto`
 (`true`), `Impuestos__Aprovisionamiento__TrabajadorActivo` y `Impuestos__Conciliacion__TrabajadorActivo` (`true`; las
-pruebas los apagan) y el resto de `Impuestos__Conciliacion__*` y `Impuestos__Ejecucion__*`.
+pruebas los apagan) y el resto de `Impuestos__Conciliacion__*` y `Impuestos__Ejecucion__*`, incluidos
+`Impuestos__Ejecucion__MaxPorDepartamento` (1) y `Impuestos__Ejecucion__PorDepartamento__<código DANE>` (solo 11=4).
 **Nunca en un ambiente:** `Impuestos__Identidad__SimularSuscripcionActiva` y `Impuestos__Archivos__GuardarEnMemoria`.
 
 ### 5.2 frontend-impuestos

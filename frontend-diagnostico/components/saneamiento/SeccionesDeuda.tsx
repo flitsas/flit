@@ -186,11 +186,18 @@ function ContenidoVigencia({ fuente }: { fuente: FuenteDeudaVigencia }) {
   return <p className="text-sm text-flit-primary">{`${texto} ${fechaCorta(fuente.vence)}`}</p>;
 }
 
+/** Motivo de una fuente que no aplica; el resto dice «No aplica para este vehículo.» (contrato 1.9.0 suma el impuesto del día). */
+const MOTIVOS_NA_PANEL: Partial<Record<string, string>> = {
+  SIN_DOCUMENTO_LOCATARIO: "No se consultó: el RUNT no reporta locatario.",
+  YA_LIQUIDADA_HOY: "Ya consultado hoy: paz y salvo",
+  EN_CURSO_HOY: "Consulta de impuesto en curso hoy",
+};
+
 function ContenidoFuente({ fuente, rotulo }: { fuente: FuenteDeudaPanel; rotulo: string }) {
   if (fuente.estado === "NO_APLICA") {
     return (
       <p className="text-sm text-flit-primary">
-        {fuente.motivo_na === "SIN_DOCUMENTO_LOCATARIO" ? "No se consultó: el RUNT no reporta locatario." : "No aplica para este vehículo."}
+        {(fuente.motivo_na && MOTIVOS_NA_PANEL[fuente.motivo_na]) || "No aplica para este vehículo."}
       </p>
     );
   }
