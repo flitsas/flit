@@ -23,6 +23,9 @@ internal sealed partial class CargaRegistroCamaras(ComparendosDb db, IHttpClient
     /// <summary>Los organismos nuestros que ese día tenían ubicaciones: 74 municipales y 57 departamentales.</summary>
     internal const int OrganismosConocidos = 131;
 
+    /// <summary>El 95 % de las conocidas: que retiren unas pocas no deja la primera carga bloqueada. Los organismos sí se piden completos.</summary>
+    internal const int MinimoPrimeraCarga = (UbicacionesConocidas * 95 / 100) + 1;
+
     public bool Atiende(TipoTrabajo tipo) => tipo == TipoTrabajo.RegistroCamaras;
 
     public async Task EjecutarAsync(SolicitudTrabajo solicitud, CancellationToken ct)
@@ -86,7 +89,7 @@ internal sealed partial class CargaRegistroCamaras(ComparendosDb db, IHttpClient
             return "El archivo es más viejo que la copia guardada.";
         var guardadas = await db.CamarasAutorizadas.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
         var primera = guardadas.Count == 0;
-        var esperadas = Math.Max(guardadas.Count, UbicacionesConocidas);
+        var esperadas = primera ? MinimoPrimeraCarga : Math.Max(guardadas.Count, UbicacionesConocidas);
         if (nuevas.Count < (primera ? esperadas : esperadas / 2))
             return $"El archivo trae {nuevas.Count} ubicaciones y se esperaban {(primera ? "al menos" : "cerca de")} {esperadas}.";
         if (primera)
