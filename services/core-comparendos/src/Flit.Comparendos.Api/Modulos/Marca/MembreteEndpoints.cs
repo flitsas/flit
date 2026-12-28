@@ -9,9 +9,14 @@ namespace Flit.Comparendos.Api.Modulos.Marca;
 /// <param name="Url">Dentro de la aplicación (con sesión).</param>
 public sealed record ImagenMembreteDto(string Pieza, Guid ArchivoId, string Url);
 
+/// <param name="Revision">Cambia cada vez que se guarda el borrador. Va de vuelta al publicar.</param>
 public sealed record MembreteDto(
     Guid Id, int Numero, string Estado, IReadOnlyList<ImagenMembreteDto> Imagenes, short? MargenSuperiorMm, short? MargenInferiorMm, string? TextoPieDocumento, string? ColorCorreo, string? TextoPieCorreo,
-    DateTimeOffset CreadoEn, DateTimeOffset? PublicadoEn, string? PublicadoPor, DateTimeOffset? RetiradoEn);
+    DateTimeOffset CreadoEn, DateTimeOffset? PublicadoEn, string? PublicadoPor, DateTimeOffset? RetiradoEn, string Revision);
+
+/// <summary>Se publica lo que se vio.</summary>
+/// <param name="Revision">La del borrador que se leyó. Si otra persona lo cambió, responde 409.</param>
+public sealed record PedidoPublicarMembrete(string Revision);
 
 /// <param name="Publicado">Vacío = la empresa sale con el de FLIT.</param>
 /// <param name="EsRenting">Renting conserva el suyo y no usa esta pantalla.</param>
@@ -48,10 +53,10 @@ public static class MembreteEndpoints
             .RequirePermiso(Permisos.MembreteEditar).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(MaximoPeticion));
         g.MapDelete("/borrador/imagenes/{pieza}", async (string pieza, UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
             Results.Ok(await membrete.QuitarImagenAsync(usuario.EmpresaOperacion(), pieza, ct).ConfigureAwait(false))).RequirePermiso(Permisos.MembreteEditar);
-        g.MapPost("/borrador/publicar", async (UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
+        g.MapPost("/borrador/publicar", async (PedidoPublicarMembrete p, UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
         {
             var empresa = usuario.EmpresaOperacion();
-            await membrete.PublicarAsync(empresa, ct).ConfigureAwait(false);
+            await membrete.PublicarAsync(empresa, p.Revision, ct).ConfigureAwait(false);
             return Results.Ok(await membrete.EstadoAsync(empresa, ct).ConfigureAwait(false));
         }).RequirePermiso(Permisos.MembreteEditar);
         g.MapPost("/retirar", async (UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>

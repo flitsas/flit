@@ -79,15 +79,22 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await SubirAsync(cliente, "encabezado-correo", Imagen(1280, 240))).EnsureSuccessStatusCode();
         (await SubirAsync(cliente, "pie-correo", Imagen(1280, 120, jpg: true), "pie.jpg", "image/jpeg")).EnsureSuccessStatusCode();
         (await cliente.PutAsJsonAsync($"{Ruta}/borrador", new { colorCorreo = "#8A1538", textoPieCorreo = "Carrera 7 # 1-23" }, Ct)).EnsureSuccessStatusCode();
-        (await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+        (await PublicarBorradorAsync(cliente)).EnsureSuccessStatusCode();
         return await api.EnDbAsync(db => db.MembretesEmpresa.Where(m => m.TenantId == empresa && m.Estado == EstadoMembrete.Publicado).Select(m => m.ClavePublica).SingleAsync(Ct));
+    }
+
+    /// <summary>Publica el borrador como está ahora mismo.</summary>
+    internal static async Task<HttpResponseMessage> PublicarBorradorAsync(HttpClient cliente)
+    {
+        var borrador = (await JsonAsync(await cliente.GetAsync(Ruta, Ct))).GetProperty("borrador");
+        return await cliente.PostAsJsonAsync($"{Ruta}/borrador/publicar", new { revision = borrador.GetProperty("revision").GetString() }, Ct);
     }
 
     private static async Task<JsonElement> PublicarAsync(HttpClient cliente, byte[] encabezado)
     {
         (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
         (await SubirAsync(cliente, "encabezado", encabezado)).EnsureSuccessStatusCode();
-        return await JsonAsync((await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct)).EnsureSuccessStatusCode());
+        return await JsonAsync((await PublicarBorradorAsync(cliente)).EnsureSuccessStatusCode());
     }
 
     [Fact]
@@ -106,7 +113,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         guardado.GetProperty("colorCorreo").GetString().Should().Be("#1A5FB4");
         (await MarcaAsync(empresa)).MembreteId.Should().BeNull("un borrador no cambia nada");
 
-        var estado = await JsonAsync(await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct));
+        var estado = await JsonAsync(await PublicarBorradorAsync(cliente));
         var v1 = estado.GetProperty("publicado").GetProperty("id").GetGuid();
         estado.GetProperty("borrador").ValueKind.Should().Be(JsonValueKind.Null);
         var marca = await MarcaAsync(empresa);
@@ -121,7 +128,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         copia.GetProperty("textoPieDocumento").GetString().Should().Be("Calle 1 # 2-3 Bogotá");
         (await SubirAsync(cliente, "encabezado", segunda, "otra.jpg", "image/jpeg")).EnsureSuccessStatusCode();
         (await MarcaAsync(empresa)).Documento!.BandaSuperior.Should().Equal(primera, "cambiar la copia no toca la publicada");
-        estado = await JsonAsync(await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct));
+        estado = await JsonAsync(await PublicarBorradorAsync(cliente));
         estado.GetProperty("historial").EnumerateArray().Select(h => h.GetProperty("estado").GetString()).Should().Equal("Publicado", "Retirado");
         (await MarcaAsync(empresa)).Documento!.BandaSuperior.Should().Equal(segunda);
         (await MarcaAsync(empresa, v1)).Documento!.BandaSuperior.Should().Equal(primera, "una carta vieja se vuelve a armar con la suya");
@@ -133,6 +140,31 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await CodigoAsync(await cliente.PostAsync($"{Ruta}/retirar", null, Ct))).Should().Be("SIN_MEMBRETE_PUBLICADO");
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(a => a.TenantId == empresa && a.Entidad == "membrete_empresa").Select(a => a.Accion).Distinct().ToListAsync(Ct)))
             .Should().BeEquivalentTo("CREAR", "ACTUALIZAR", "PUBLICAR", "RETIRAR");
+    }
+
+    [Fact]
+    public async Task SiOtraPersonaCambioElBorrador_NoSePublicaLoQueNadieVio()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, cliente) = await EmpresaEditoraAsync();
+        (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
+        var visto = (await JsonAsync(await SubirAsync(cliente, "encabezado", Imagen(1200, 140)))).GetProperty("revision").GetString();
+        var igual = await JsonAsync(await cliente.PutAsJsonAsync($"{Ruta}/borrador", new { }, Ct));
+        igual.GetProperty("revision").GetString().Should().Be(visto, "guardar sin cambiar nada no es un cambio");
+
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(1);
+        var otra = Imagen(1200, 150);
+        (await SubirAsync(api.Cliente(new UsuarioDePrueba(empresa, Editor)), "encabezado", otra)).EnsureSuccessStatusCode();
+        foreach (var pedido in new object[] { new { revision = visto }, new { } })
+        {
+            var r = await cliente.PostAsJsonAsync($"{Ruta}/borrador/publicar", pedido, Ct);
+            (r.StatusCode, await CodigoAsync(r)).Should().Be((HttpStatusCode.Conflict, "MEMBRETE_CAMBIO"));
+        }
+
+        (await MarcaAsync(empresa)).MembreteId.Should().BeNull();
+        // Al actualizar ve lo de la otra persona, y eso es lo que publica.
+        (await PublicarBorradorAsync(cliente)).EnsureSuccessStatusCode();
+        (await MarcaAsync(empresa)).Documento!.BandaSuperior.Should().Equal(otra);
     }
 
     [Fact]
@@ -238,7 +270,7 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         (await clienteTarde.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
         (await SubirAsync(clienteTarde, "encabezado", Imagen(1200, 140))).EnsureSuccessStatusCode();
         PasarAlCanalDeRenting(api, tarde);
-        (await CodigoAsync(await clienteTarde.PostAsync($"{Ruta}/borrador/publicar", null, Ct))).Should().Be("MEMBRETE_RENTING");
+        (await CodigoAsync(await PublicarBorradorAsync(clienteTarde))).Should().Be("MEMBRETE_RENTING");
         (await MarcaAsync(tarde)).Should().Be(new MarcaVigente(null, null, null));
     }
 
@@ -248,13 +280,13 @@ public sealed class MembreteEmpresaTests(ApiConFuente api) : IClassFixture<ApiCo
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (empresa, cliente) = await EmpresaEditoraAsync();
         (await cliente.PostAsync($"{Ruta}/borrador", null, Ct)).EnsureSuccessStatusCode();
-        (await CodigoAsync(await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct))).Should().Be("MEMBRETE_VACIO");
+        (await CodigoAsync(await PublicarBorradorAsync(cliente))).Should().Be("MEMBRETE_VACIO");
         (await SubirAsync(cliente, "encabezado", Imagen(1200, 140))).EnsureSuccessStatusCode();
         (await SubirAsync(cliente, "pie", Imagen(1200, 140))).EnsureSuccessStatusCode();
         var hoja = Imagen(850, 1100);
         Piezas(await JsonAsync(await SubirAsync(cliente, "fondo", hoja))).Should().Equal("fondo");
         (await cliente.PutAsJsonAsync($"{Ruta}/borrador", new { margenSuperiorMm = 35, margenInferiorMm = 25 }, Ct)).EnsureSuccessStatusCode();
-        (await cliente.PostAsync($"{Ruta}/borrador/publicar", null, Ct)).EnsureSuccessStatusCode();
+        (await PublicarBorradorAsync(cliente)).EnsureSuccessStatusCode();
         var documento = (await MarcaAsync(empresa)).Documento!;
         documento.Fondo.Should().Equal(hoja);
         (documento.FondoEnCarta, documento.MargenSuperiorCm, documento.MargenInferiorCm).Should().Be((true, 3.5f, 2.5f));

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Flit.Comparendos.Api.Modulos.Comun;
@@ -134,9 +135,11 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
         auditoria.Registrar(tenant, Entidad, m.Id, "DESCARTAR", new CambioCampo("numero", m.NumeroVersion, null));
     }, ct);
 
-    public Task PublicarAsync(Guid tenant, CancellationToken ct) => EnTransaccionAsync(async () =>
+    public Task PublicarAsync(Guid tenant, string? revision, CancellationToken ct) => EnTransaccionAsync(async () =>
     {
         var m = await BloquearBorradorAsync(tenant, ct).ConfigureAwait(false) ?? throw SinBorrador();
+        if (Revision(m) != revision)
+            throw ReglaException.Conflicto("MEMBRETE_CAMBIO", "Otra persona cambió este borrador mientras lo tenías abierto. Actualiza la página para ver lo último.");
         if (Piezas.All(p => ArchivoDe(m, p) is null) && m.TextoPieDocumento is null && m.ColorCorreo is null && m.TextoPieCorreo is null)
             throw new ReglaException("MEMBRETE_VACIO", "Carga al menos una imagen, un color o un texto de pie antes de publicar.");
         // El borrador puede ser de antes de pasar al canal de Renting.
@@ -220,7 +223,10 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
     private static MembreteDto Dto(MembreteEmpresa m) => new(
         m.Id, m.NumeroVersion, m.Estado.ToString(),
         [.. Piezas.Select(p => (Pieza: p, Archivo: ArchivoDe(m, p))).Where(x => x.Archivo is not null).Select(x => new ImagenMembreteDto(x.Pieza, x.Archivo!.Value, $"/membrete/{m.Id}/imagenes/{x.Pieza}?v={x.Archivo}"))],
-        m.MargenSuperiorMm, m.MargenInferiorMm, m.TextoPieDocumento, m.ColorCorreo, m.TextoPieCorreo, m.CreadoEn, m.PublicadoEn, m.PublicadoPorNombre, m.RetiradoEn);
+        m.MargenSuperiorMm, m.MargenInferiorMm, m.TextoPieDocumento, m.ColorCorreo, m.TextoPieCorreo, m.CreadoEn, m.PublicadoEn, m.PublicadoPorNombre, m.RetiradoEn, Revision(m));
+
+    /// <summary>En microsegundos, que es lo que conserva la base.</summary>
+    private static string Revision(MembreteEmpresa m) => ((m.ActualizadoEn ?? m.CreadoEn).UtcTicks / 10).ToString(CultureInfo.InvariantCulture);
 
     // ── Base ───────────────────────────────────────────────────────────────────────────────────────────────────────────
     private async Task<bool> EsRentingAsync(Guid tenant, CancellationToken ct) =>

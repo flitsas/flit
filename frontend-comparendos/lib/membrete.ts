@@ -24,6 +24,14 @@ export interface Membrete {
   publicadoEn: string | null;
   publicadoPor: string | null;
   retiradoEn: string | null;
+  /** Cambia cada vez que se guarda el borrador. Va de vuelta al publicar. */
+  revision: string;
+}
+
+/** Se publica lo que se vio. */
+export interface PedidoPublicarMembrete {
+  /** La del borrador que se leyó. Si otra persona lo cambió, responde 409. */
+  revision: string;
 }
 
 export interface EstadoMembrete {
@@ -59,7 +67,7 @@ export const membrete = {
     return apiFetch<Membrete>(`${RUTA}/borrador/imagenes/${pieza}`, { method: "POST", body: form });
   },
   quitarImagen: (pieza: PiezaMembrete) => apiFetch<Membrete>(`${RUTA}/borrador/imagenes/${pieza}`, { method: "DELETE" }),
-  publicar: () => apiFetch<EstadoMembrete>(`${RUTA}/borrador/publicar`, { method: "POST" }),
+  publicar: (revision: string) => apiFetch<EstadoMembrete>(`${RUTA}/borrador/publicar`, { method: "POST", body: { revision } satisfies PedidoPublicarMembrete }),
   retirar: () => apiFetch<EstadoMembrete>(`${RUTA}/retirar`, { method: "POST" }),
   vistaPrevia: (id: string, signal?: AbortSignal) => apiGetBlob(`${RUTA}/${id}/vista-previa.pdf`, undefined, signal),
   vistaPreviaCorreo: (id: string, signal?: AbortSignal) => apiFetch<{ asunto: string; html: string }>(`${RUTA}/${id}/vista-previa-correo`, { signal }),
