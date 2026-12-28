@@ -122,7 +122,7 @@ export interface CartaFila {
   fechaRadicacion: string | null;
   /** La de la carta, tal como salió. */
   fechaLimiteRespuesta: string | null;
-  /** La que cuenta hoy: la más próxima entre los que esperan, con lo que haya movido una insistencia. null = nadie espera. */
+  /** La que cuenta hoy: la más próxima entre los que esperan, con lo que haya movido una insistencia. Los pagados no cuentan. null = no corre ninguna. */
   limiteVigente: string | null;
   /** Pasó el plazo legal y queda al menos un comparendo sin respuesta. */
   plazoVencido: boolean;

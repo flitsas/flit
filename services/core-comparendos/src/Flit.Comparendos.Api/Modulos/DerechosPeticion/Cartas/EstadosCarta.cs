@@ -95,6 +95,14 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
             throw ReglaException.Conflicto("CORREO_EN_COLA", $"Todavía hay un correo de {de} por salir. Espera unos minutos y vuelve a intentarlo.");
     }
 
+    /// <summary>
+    /// Mientras se armaba, alguien la reintentó con otros datos o a otro lado: lo que se armó ya no es lo que hay que enviar. Los buzones se
+    /// miran aparte porque el documento solo nombra el primero.
+    /// </summary>
+    internal static bool Cambio(EnvioCartaDp armada, EnvioCartaDp ahora) =>
+        armada.DatosDocumento != ahora.DatosDocumento || armada.Canal != ahora.Canal
+        || !armada.CorreosDestino.SequenceEqual(ahora.CorreosDestino) || !armada.CorreosCopia.SequenceEqual(ahora.CorreosCopia);
+
     /// <summary>Queda en la cola del trabajo de fondo que arma el PDF.</summary>
     /// <param name="tomadaEn">Con valor = la arma ya quien llama: la cola solo la retoma si no termina.</param>
     internal static void EnPreparacion(CartaAbierta x, DateTimeOffset? tomadaEn = null)

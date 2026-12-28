@@ -13,6 +13,9 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 internal sealed record RenglonInsistencia(DerechoPeticion Dp, Comparendo Comparendo, CartaDpInsistenciaItem Item)
 {
     public bool Espera => LecturaCartas.EsperaRespuesta(Dp);
+
+    /// <summary>Todavía hay por qué insistir.</summary>
+    public bool Va => Espera && !Comparendo.Pagado;
 }
 
 /// <summary>Una insistencia con su carta y los comparendos por los que insiste, con el candado de la carta puesto.</summary>
@@ -71,15 +74,15 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>
-    /// Saca los comparendos que el organismo contestó después de armarla y revisa cuáles contestó sin resolver y si avisó que está en estudio.
-    /// Falso = el documento ya no dice la verdad y hay que hacerlo otra vez. Llamar solo si queda alguno esperando.
+    /// Saca los comparendos que se pagaron o que el organismo contestó después de armarla, y revisa cuáles contestó sin resolver y si avisó que está en estudio.
+    /// Falso = el documento ya no sirve y hay que hacerlo otra vez. Llamar solo si queda alguno por el que insistir.
     /// </summary>
     internal async Task<bool> PonerAlDiaAsync(InsistenciaAbierta x, CancellationToken ct)
     {
         var dps = x.Renglones.Select(r => r.Dp).ToList();
         var enEstudio = await EnEstudioAsync(db, x.Carta.TenantId, x.Carta.Id, dps, ct).ConfigureAwait(false);
-        var cierta = SigueCierta(x.Insistencia, dps, enEstudio);
-        foreach (var r in x.Renglones.Where(r => !r.Espera).ToList())
+        var cierta = x.Renglones.TrueForAll(r => r.Va) && SigueCierta(x.Insistencia, dps, enEstudio);
+        foreach (var r in x.Renglones.Where(r => !r.Va).ToList())
         {
             db.CartaDpInsistenciaItems.Remove(r.Item);
             x.Renglones.Remove(r);

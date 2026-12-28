@@ -75,6 +75,12 @@ public sealed record ExtrasContexto(
 /// </summary>
 public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calendario, Reloj reloj, IConfiguration configuration)
 {
+    /// <summary>
+    /// Épica #14915: donde el organismo debe responder, el mismo del «responder a». El de la empresa; si no tiene uno válido, el buzón que lee
+    /// FLIT (tramitesvehiculos@); el del representante solo si ese buzón se apagó en la configuración.
+    /// </summary>
+    internal string? CorreoDeRespuesta(ConfiguracionEmpresa? config, RepresentanteLegal? rl) => Correo.RemitenteDp.CorreoDeRespuesta(config?.CorreoRespuesta, configuration) ?? rl?.Correo;
+
     public async Task<Dictionary<string, string?>> DeAsync(Comparendo c, ExtrasContexto? extras, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
@@ -134,9 +140,7 @@ public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calend
             ["rl.firma_imagen"] = extras.FirmaPng is { Length: > 0 } firma ? $"<img src=\"data:image/png;base64,{Convert.ToBase64String(firma)}\" width=\"180\" />" : string.Empty,
             ["empresa.razon_social"] = config?.EmpresaNombre,
             ["empresa.nit"] = config?.EmpresaNit is { } empresaNit ? $"{empresaNit}-{Nit.DigitoVerificacion(empresaNit)}" : null,
-            // Épica #14915: donde el organismo debe responder. El de la empresa; si no tiene uno válido, el buzón de respuestas
-            // (tramitesvehiculos@, el mismo del «responder a»); el del representante solo si ese buzón se apagó en la configuración.
-            ["empresa.correo_respuesta"] = Flit.Comparendos.Api.Modulos.Correo.RemitenteDp.CorreoDeRespuesta(config?.CorreoRespuesta, configuration) ?? rl?.Correo,
+            ["empresa.correo_respuesta"] = CorreoDeRespuesta(config, rl),
             ["dp.radicado"] = extras.Radicado,
             ["dp.fecha"] = Formato.Fecha(extras.FechaDp ?? hoy),
             ["dp.tipologia_nombre"] = extras.Tipologia?.Nombre,

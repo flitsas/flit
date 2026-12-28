@@ -36,6 +36,9 @@ public sealed record CorreoNuevo
     public Guid? CreadoPor { get; init; }
 }
 
+/// <summary>Un correo con sus archivos ya guardados: solo falta ponerlo en cola con <see cref="ServicioCorreo.Registrar"/>.</summary>
+public sealed record CorreoPreparado(IReadOnlyList<ComunicacionSaliente> Correos, IReadOnlyList<ComunicacionAdjunto> Adjuntos);
+
 /// <summary>
 /// Registra correos en el Centro de Mensajes (§3.23) para que el <see cref="DespachadorCorreos"/> los envíe por la
 /// plataforma. La plataforma no maneja CC: va un correo por cada destinatario visible (para y CC), cada uno con su
@@ -49,7 +52,23 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
     /// <summary>URL pública de la app (enlaces del portal y píxel).</summary>
     public string AppUrl => (configuration["Comparendos:AppUrl"] ?? "http://127.0.0.1:4023").TrimEnd('/');
 
-    public async Task<IReadOnlyList<ComunicacionSaliente>> RegistrarAsync(CorreoNuevo correo, CancellationToken ct)
+    public async Task<IReadOnlyList<ComunicacionSaliente>> RegistrarAsync(CorreoNuevo correo, CancellationToken ct) =>
+        Registrar(await PrepararAsync(correo, ct).ConfigureAwait(false));
+
+    /// <summary>Pone en cola un correo ya preparado. Se puede repetir si la transacción se reintenta: son los mismos registros.</summary>
+    public IReadOnlyList<ComunicacionSaliente> Registrar(CorreoPreparado preparado)
+    {
+        ArgumentNullException.ThrowIfNull(preparado);
+        db.Comunicaciones.AddRange(preparado.Correos);
+        db.ComunicacionAdjuntos.AddRange(preparado.Adjuntos);
+        return preparado.Correos;
+    }
+
+    /// <summary>
+    /// Guarda los archivos del correo sin ponerlo en cola. Es para quien después toma candados: el almacén puede tardar un minuto por
+    /// archivo. Hay que guardar los cambios antes de abrir esa transacción.
+    /// </summary>
+    public async Task<CorreoPreparado> PrepararAsync(CorreoNuevo correo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
         var visibles = correo.Para.Concat(correo.Cc.Select(c => new Destinatario(c)))
@@ -66,6 +85,7 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
         var bcc = correo.Bcc.Where(b => !string.IsNullOrWhiteSpace(b)).Select(b => b.Trim().ToLowerInvariant())
             .Except(visibles.Select(v => v.Email.Trim().ToLowerInvariant())).Distinct().ToList();
         var lista = new List<ComunicacionSaliente>();
+        var suyos = new List<ComunicacionAdjunto>();
         foreach (var d in visibles)
         {
             var id = Guid.CreateVersion7();
@@ -96,13 +116,11 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
                 CreadoEn = reloj.Ahora,
                 CreadoPor = correo.CreadoPor,
             };
-            db.Comunicaciones.Add(c);
-            foreach (var (archivoId, nombre) in adjuntos)
-                db.ComunicacionAdjuntos.Add(new ComunicacionAdjunto { Id = Guid.CreateVersion7(), ComunicacionId = id, ArchivoId = archivoId, Nombre = nombre });
+            suyos.AddRange(adjuntos.Select(a => new ComunicacionAdjunto { Id = Guid.CreateVersion7(), ComunicacionId = id, ArchivoId = a.ArchivoId, Nombre = a.Nombre }));
             lista.Add(c);
         }
 
-        return lista;
+        return new CorreoPreparado(lista, suyos);
     }
 
     /// <summary>A quién va un correo ya registrado (el «para» de <c>destinatarios</c>; las copias son correos aparte).</summary>

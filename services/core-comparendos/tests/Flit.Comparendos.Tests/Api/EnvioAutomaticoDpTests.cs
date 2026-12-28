@@ -789,9 +789,37 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         (await ResumenAsync(empresa)).Should().Contain("se detuvo por errores repetidos").And.Contain("5 carta(s) no salieron").And.Contain(cartas[0].Radicado).And.NotContain("servicio de archivos no responde");
         (await UltimoResultadoAsync()).Should().Be(ResultadoCiclo.Fallido);
 
-        // Si sigue caído, la siguiente corrida se detiene con las mismas y no crea otras.
+        // Si sigue caído, la siguiente prueba con esas cinco y con las cuatro que faltaban: tampoco salen.
         await CorrerAsync(empresa);
-        (await CartasAsync(empresa)).Should().HaveCount(EnvioAutomaticoDp.MaxErroresConsecutivos);
+        (await CartasAsync(empresa)).Should().HaveCount(9).And.OnlyContain(c => c.Estado == EstadoCartaDp.EnvioFallido);
+    }
+
+    [Fact]
+    public async Task Las_que_fallan_siempre_no_detienen_a_las_nuevas_ni_tapan_a_las_demas_que_se_reintentan()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var empresa = await EmpresaListaAsync();
+        var ids = await DeVariosAsync(empresa, "SIEMPRE", EnvioAutomaticoDp.MaxErroresConsecutivos + 2);
+        await MarcarAsync(ids[^1], pagado: true);
+        Api.AlArmarTodas = _ => throw new InvalidOperationException("Falla de prueba.");
+        await CorrerAsync(empresa);
+        Api.Reloj.Hoy(Hoy.AddDays(1));
+        await CorrerAsync(empresa);
+        var fallidas = await CartasAsync(empresa);
+        fallidas.Should().HaveCount(EnvioAutomaticoDp.MaxErroresConsecutivos + 1).And.OnlyContain(c => c.Estado == EstadoCartaDp.EnvioFallido);
+
+        // Desde aquí solo fallan las cinco primeras, por algo suyo; y hay una nueva.
+        var malas = fallidas.Take(EnvioAutomaticoDp.MaxErroresConsecutivos).Select(c => c.Radicado).ToHashSet();
+        Api.AlArmarTodas = s => malas.Contains(s.Radicado) ? throw new InvalidOperationException("Falla de prueba.") : Task.CompletedTask;
+        await MarcarAsync(ids[^1], pagado: false);
+        Api.Reloj.Hoy(Hoy.AddDays(2));
+        await CorrerAsync(empresa);
+        (await EnviadosAsync(empresa)).Should().Equal([ids[^1]], "la nueva no espera a las otras, y los reintentos paran a las cinco seguidas");
+
+        Api.Reloj.Hoy(Hoy.AddDays(3));
+        await CorrerAsync(empresa);
+        (await EnviadosAsync(empresa)).Should().BeEquivalentTo([ids[^2], ids[^1]], "la sexta también tuvo su turno");
+        (await CartasAsync(empresa)).Count(c => malas.Contains(c.Radicado) && c.Estado == EstadoCartaDp.EnvioFallido).Should().Be(malas.Count);
     }
 
     [Fact]
