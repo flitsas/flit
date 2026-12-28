@@ -46,6 +46,21 @@ public sealed partial class InsistenciasCarta(
         }
 
         exigirPermiso(p.Renglones.Count);
+        await CrearAsync(p, pedido, actor, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>La que envía el sistema al vencerse el plazo. Queda tomada: la arma enseguida quien llama, para saber si salió.</summary>
+    /// <param name="antes">Se revisa con la transacción abierta. Si lanza, no se crea nada.</param>
+    internal async Task<Guid> CrearAutomaticaAsync(InsistenciaPreparada p, Func<Task> antes, CancellationToken ct)
+    {
+        var clave = Guid.CreateVersion7();
+        await CrearAsync(p, new PedidoInsistir(clave, [.. p.Renglones.Select(r => r.Comparendo.Id)]), Actor.Scheduler, antes, ct).ConfigureAwait(false);
+        return await db.CartaDpInsistencias.Where(i => i.TenantId == p.Carta.TenantId && i.ClaveSolicitud == clave).Select(i => i.Id).SingleAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task CrearAsync(InsistenciaPreparada p, PedidoInsistir pedido, Actor actor, Func<Task>? antes, CancellationToken ct)
+    {
+        var (tenantId, cartaId) = (p.Carta.TenantId, p.Carta.Id);
         if (p.Bloqueos.Count > 0)
             throw p.Bloqueos[0] == PreparadorInsistencia.PorRegistrar ? PorRegistrar() : new ReglaException(p.Bloqueos[0].Codigo, p.Bloqueos[0].Mensaje);
 
@@ -54,7 +69,7 @@ public sealed partial class InsistenciasCarta(
         var radicado = await servicio.AsignarRadicadoAsync(PreparadorCartas.PrefijoInsistencia, ct).ConfigureAwait(false);
         try
         {
-            await CrearConCandadoAsync(tenantId, cartaId, pedido, p, radicado, membrete, actor, ct).ConfigureAwait(false);
+            await CrearConCandadoAsync(tenantId, cartaId, pedido, p, radicado, membrete, actor, antes, ct).ConfigureAwait(false);
         }
         catch (DbUpdateException)
         {
@@ -65,9 +80,11 @@ public sealed partial class InsistenciasCarta(
         }
     }
 
-    private Task CrearConCandadoAsync(Guid tenantId, Guid cartaId, PedidoInsistir pedido, InsistenciaPreparada p, string radicado, Guid? membrete, Actor actor, CancellationToken ct) =>
+    private Task CrearConCandadoAsync(Guid tenantId, Guid cartaId, PedidoInsistir pedido, InsistenciaPreparada p, string radicado, Guid? membrete, Actor actor, Func<Task>? antes, CancellationToken ct) =>
         cartas.CambiarAsync(tenantId, cartaId, async x =>
         {
+            if (antes is not null)
+                await antes().ConfigureAwait(false);
             // La misma solicitud a la vez: la segunda esperó el candado y aquí ya ve lo que creó la primera.
             if (await YaCreadaAsync(tenantId, cartaId, pedido.ClaveSolicitud, ct).ConfigureAwait(false))
                 return;
@@ -107,7 +124,7 @@ public sealed partial class InsistenciasCarta(
                 throw PorRegistrar();
             PonerCanal(x, canal);
             await estados.PonerAlDiaAsync(x, ct).ConfigureAwait(false);
-            EstadosInsistencia.EnPreparacion(x);
+            EstadosInsistencia.EnPreparacion(x, Tomada(actor));
         }, actor, ct).ConfigureAwait(false);
     }
 
@@ -190,7 +207,13 @@ public sealed partial class InsistenciasCarta(
             """).ToListAsync(ct).ConfigureAwait(false);
         if (tomadas is not [var id])
             return false;
+        await ProcesarAsync(id, ct).ConfigureAwait(false);
+        return true;
+    }
 
+    /// <summary>Arma y despacha una insistencia que quien llama ya tomó.</summary>
+    internal async Task ProcesarAsync(Guid id, CancellationToken ct)
+    {
         var i = await db.CartaDpInsistencias.AsNoTracking().FirstAsync(x => x.Id == id, ct).ConfigureAwait(false);
         IReadOnlyList<Guid> correos = [];
         try
@@ -215,7 +238,6 @@ public sealed partial class InsistenciasCarta(
         // Ya están guardados: si uno falla aquí, los retoma el ciclo de correos.
         foreach (var m in correos)
             await despachador.DespacharAsync(m, ct).ConfigureAwait(false);
-        return true;
     }
 
     /// <summary>Arma el PDF por fuera de la transacción y, en una corta, deja el correo en cola o la insistencia por radicar.</summary>
@@ -255,6 +277,13 @@ public sealed partial class InsistenciasCarta(
             if (await estados.PorRegistrarAsync(i.TenantId, carta.Id, ct).ConfigureAwait(false))
             {
                 estados.EnvioFallido(x, "Llegó una respuesta del organismo y nadie la ha registrado: regístrala antes de insistir");
+                return;
+            }
+
+            // Una persona insistiría de todos modos después de leerlo; el sistema no lo decide.
+            if (x.Insistencia.EnvioAutomatico && x.Datos.EnEstudio is null && await EstadosInsistencia.EnEstudioAsync(db, i.TenantId, carta.Id, x.Renglones.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
+            {
+                estados.EnvioFallido(x, "El organismo escribió que está en estudio o que amplió el plazo: lee ese correo antes de insistir");
                 return;
             }
 
@@ -309,12 +338,18 @@ public sealed partial class InsistenciasCarta(
             Anexos = DatosCongelados.AJson(p.Anexos),
             EnviadoPor = actor.UsuarioId,
             ClaveSolicitud = solicitud,
+            EnvioAutomatico = EsAutomatico(actor),
+            TomadaEn = Tomada(actor),
             CreadoEn = reloj.Ahora,
             CreadoPor = actor.UsuarioId,
         };
         db.CartaDpInsistencias.Add(insistencia);
         db.CartaDpInsistenciaItems.AddRange(elegidos.Select(r => new CartaDpInsistenciaItem { InsistenciaId = insistencia.Id, DerechoPeticionId = r.Dp.Id, RespuestaAnterior = EstadosInsistencia.RespuestaAnterior(r.Dp) }));
     }
+
+    private static bool EsAutomatico(Actor actor) => actor.Tipo == ActorTipo.Scheduler;
+
+    private DateTimeOffset? Tomada(Actor actor) => EsAutomatico(actor) ? reloj.Ahora : null;
 
     private static void PonerCanal(InsistenciaAbierta x, CanalOrganismo canal)
     {

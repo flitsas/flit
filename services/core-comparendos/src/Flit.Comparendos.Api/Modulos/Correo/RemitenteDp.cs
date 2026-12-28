@@ -47,6 +47,14 @@ public static class RemitenteDp
     }
 
     /// <summary>
+    /// El organismo contesta al buzón que lee FLIT. Falso = a uno de la empresa, y FLIT no se entera de si contestó: no puede afirmar por su
+    /// cuenta que no lo hizo.
+    /// </summary>
+    /// <param name="correoRespuesta">El que dice la carta, o el que diría hoy.</param>
+    public static bool ContestaAFlit(string? correoRespuesta, CanalCorreo canal, IConfiguration configuration) =>
+        canal == CanalCorreo.FlitSmtp && CorreoDeRespuesta(null, configuration) is { } buzon && string.Equals(correoRespuesta?.Trim(), buzon, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// La dirección si es UNA sola y válida; si no, null. Notificaciones rechaza un «responder a» inválido, y un dato mal
     /// escrito en la empresa no debe dejar el DP sin enviar: se usa el de por defecto.
     /// </summary>

@@ -1176,6 +1176,12 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("enviado_por");
 
+                    b.Property<bool>("EnvioAutomatico")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("envio_automatico");
+
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -1285,6 +1291,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
 
                     b.HasIndex("TenantId", "CartaId")
                         .HasDatabaseName("ix_carta_dp_insistencia_tenant_id_carta_id");
+
+                    b.HasIndex("TenantId", "CreadoEn")
+                        .HasDatabaseName("ix_carta_dp_insistencia_automaticas")
+                        .HasFilter("envio_automatico");
 
                     b.HasIndex("TenantId", "ClaveSolicitud", "ParteSolicitud")
                         .IsUnique()
@@ -2366,6 +2376,12 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasDefaultValue((short)50)
                         .HasColumnName("dp_automatico_tope_diario");
+
+                    b.Property<bool>("DpInsistenciaAutomaticaActiva")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("dp_insistencia_automatica_activa");
 
                     b.Property<string>("EmpresaNit")
                         .HasMaxLength(15)

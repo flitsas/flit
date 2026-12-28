@@ -67,11 +67,12 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Queda en la cola del trabajo de fondo que arma el PDF. Los correos de antes ya no son los suyos: ninguno puede volver a salir.</summary>
-    internal static void EnPreparacion(InsistenciaAbierta x)
+    /// <param name="tomadaEn">Con valor = la arma ya quien llama: la cola solo la retoma si no termina.</param>
+    internal static void EnPreparacion(InsistenciaAbierta x, DateTimeOffset? tomadaEn = null)
     {
         var i = x.Insistencia;
         x.Datos = x.Datos with { Correos = [] };
-        (i.Estado, i.Intentos, i.TomadaEn, i.MotivoFallo) = (EstadoCartaDp.EnPreparacion, 0, null, null);
+        (i.Estado, i.Intentos, i.TomadaEn, i.MotivoFallo) = (EstadoCartaDp.EnPreparacion, 0, tomadaEn, null);
     }
 
     /// <summary>

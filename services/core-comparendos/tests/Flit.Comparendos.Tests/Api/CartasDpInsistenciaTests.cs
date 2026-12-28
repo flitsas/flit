@@ -1837,49 +1837,11 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         await db.SaveChangesAsync(Ct);
     }
 
-    private Task<CartaDpInsistencia> InsistenciaAsync(Guid carta) => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().Where(i => i.CartaId == carta).OrderByDescending(i => i.Numero).FirstAsync(Ct));
-
-    /// <summary>Registra lo que contestó el organismo, con el PDF de un correo o con uno propio.</summary>
-    private async Task ResponderAsync(Guid empresa, Guid carta, (Guid Comparendo, string Sentido)[] renglones, string radicado = "OT-1", Guid? archivo = null, DateOnly? fecha = null)
-    {
-        await using var scope = Api.App.Services.CreateAsyncScope();
-        var pdf = archivo ?? await PdfAsync(empresa);
-        await scope.ServiceProvider.GetRequiredService<IRespuestasCarta>().RegistrarAsync(empresa, carta, new RespuestaCarta(fecha ?? Hoy, radicado, pdf, [.. renglones.Select(r => new RespuestaRenglon(r.Comparendo, r.Sentido))]), Actor.Sistema, Ct);
-        await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
-    }
-
     private async Task<bool> RebotarAsync(Guid empresa, Guid carta, Guid? insistencia, DateTimeOffset? recibido = null)
     {
         await using var scope = Api.App.Services.CreateAsyncScope();
         var r = await scope.ServiceProvider.GetRequiredService<IRespuestasCarta>().MarcarReboteAsync(empresa, carta, insistencia, Buzon, "el buzón no existe", recibido ?? Api.Reloj.Ahora.AddHours(2), Ct);
         await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
         return r;
-    }
-
-    private async Task<Guid> PdfAsync(Guid empresa)
-    {
-        await using var scope = Api.App.Services.CreateAsyncScope();
-        var id = await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().GuardarAsync(empresa, "correo_entrante", "r.pdf", "application/pdf", Encoding.ASCII.GetBytes($"%PDF-1.4 {Guid.NewGuid()}"), Ct);
-        await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
-        return id;
-    }
-
-    /// <summary>Un correo del organismo que el buzón ya asoció. Devuelve su PDF.</summary>
-    private async Task<Guid> RecibidoAsync(Guid empresa, Guid carta, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sugerido, bool conPdf = true, DerechoPeticion? dp = null, Guid? insistencia = null)
-    {
-        var archivo = await PdfAsync(empresa);
-        await Api.EnDbAsync(async db =>
-        {
-            var id = Guid.CreateVersion7();
-            db.CorreosEntrantes.Add(new CorreoEntrante
-            {
-                Id = id, MessageId = $"<{id}@movilidad.test>", Remitente = Buzon, Asunto = "Respuesta", RecibidoEn = Api.Reloj.Ahora, CreadoEn = Api.Reloj.Ahora, AsociadoEn = Api.Reloj.Ahora, Clasificacion = clasificacion, SentidoSugerido = sugerido,
-                Estado = EstadoCorreoEntrante.Asociado, TenantId = empresa, CartaId = carta, CartaInsistenciaId = insistencia, DerechoPeticionId = dp?.Id, ComparendoId = dp?.ComparendoId,
-            });
-            if (conPdf)
-                db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto { Id = Guid.CreateVersion7(), CorreoId = id, ArchivoId = archivo, Nombre = "r.pdf", ContentType = "application/pdf", TamanoBytes = 1, Sha256 = new string('0', 64) });
-            return await db.SaveChangesAsync(Ct);
-        });
-        return archivo;
     }
 }

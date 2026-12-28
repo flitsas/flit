@@ -73,16 +73,6 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         return empresa;
     }
 
-    private async Task FirmaAsync(Guid empresa, Guid representante)
-    {
-        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-        using var firma = new MultipartFormDataContent { { new ByteArrayContent(Convert.FromBase64String(png)) { Headers = { ContentType = new MediaTypeHeaderValue("image/png") } }, "archivo", "firma.png" } };
-        (await Api.Cliente(new UsuarioDePrueba(empresa, Operador)).PostAsync($"{Raiz}/representantes/{representante}/documentos/firma", firma, Ct)).EnsureSuccessStatusCode();
-    }
-
-    private async Task AlertasAsync(Guid empresa) =>
-        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionEditar])).PutAsJsonAsync($"{Raiz}/configuracion/correo", new { canalCorreo = "FlitSmtp", correosAlertaOperativa = new[] { "alertas@gestora.test" } }, Ct)).EnsureSuccessStatusCode();
-
     /// <summary>Comparendos viejos de un mismo propietario ante un mismo organismo: caben en una carta. Devuelve los de la empresa por número.</summary>
     private Task<Dictionary<string, Guid>> ComparendosAsync(Guid empresa, string prefijo, int cantidad) =>
         IngresarAsync(Api, empresa, [.. Enumerable.Range(1, cantidad).Select(i => Viejo($"{prefijo}-{i}"))]);
@@ -135,15 +125,6 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         return c;
     }
 
-    private Task CorrerAsync(Guid? empresa) => CorrerConAsync(empresa, Ct);
-
-    private async Task CorrerConAsync(Guid? empresa, CancellationToken ct)
-    {
-        await using var scope = Api.App.Services.CreateAsyncScope();
-        var ejecutor = scope.ServiceProvider.GetServices<IEjecutorTrabajo>().OfType<EnvioAutomaticoDp>().Single();
-        await ejecutor.EjecutarAsync(new SolicitudTrabajo(TipoTrabajo.EnvioAutomaticoDp, Disparo.Programado, empresa), ct);
-    }
-
     private Task<List<CartaDp>> CartasAsync(Guid empresa) =>
         Api.EnDbAsync(db => db.CartasDp.AsNoTracking().Where(c => c.TenantId == empresa).OrderBy(c => c.CreadoEn).ThenBy(c => c.Radicado).ToListAsync(Ct));
 
@@ -156,14 +137,6 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         .Where(t => t.TenantId == empresa && t.Tipo == TipoEventoTimeline.DpAutomaticoOmitido).Select(t => new LineaDeTiempo(t.ComparendoId, t.Descripcion, t.Datos!)).ToListAsync(Ct));
 
     private sealed record LineaDeTiempo(Guid Comparendo, string Descripcion, string Datos);
-
-    /// <summary>El último resumen que se le envió a la empresa, tal como se lee.</summary>
-    private async Task<string> ResumenAsync(Guid empresa)
-    {
-        var archivo = await Api.EnDbAsync(db => db.Comunicaciones.Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp).OrderByDescending(c => c.CreadoEn).Select(c => c.CuerpoHtmlArchivoId).FirstAsync(Ct));
-        await using var scope = Api.App.Services.CreateAsyncScope();
-        return WebUtility.HtmlDecode(Encoding.UTF8.GetString((await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().LeerAsync(archivo, Ct))!.Value.Contenido));
-    }
 
     private Task<ResultadoCiclo?> UltimoResultadoAsync() => Api.EnDbAsync(db => db.TrabajosProgramados.Where(t => t.Tipo == TipoTrabajo.EnvioAutomaticoDp).Select(t => t.UltimoResultado).SingleAsync(Ct));
 

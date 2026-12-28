@@ -35,7 +35,13 @@ public sealed class ConfiguracionEmpresa : Auditada
     /// </summary>
     public bool DpAutomaticoActivo { get; set; }
 
-    /// <summary>HU #14614: cuántos derechos de petición como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
+    /// <summary>
+    /// DP 2.0: el sistema insiste solo, una vez por carta, cuando el organismo dejó vencer el plazo. Nace apagado, solo lo enciende el
+    /// SuperAdmin y no depende de <see cref="DpAutomaticoActivo"/>.
+    /// </summary>
+    public bool DpInsistenciaAutomaticaActiva { get; set; }
+
+    /// <summary>HU #14614: cuántas cartas e insistencias como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
     public short DpAutomaticoTopeDiario { get; set; } = 50;
 
     /// <summary>DP 2.0: si entrega sus vehículos a terceros o los usa ella. Vacío = no lo ha dicho, y la carta no afirma nada sobre la tenencia. Es la de su

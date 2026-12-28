@@ -1,4 +1,5 @@
 using System.Net;
+using Flit.Comparendos.Api.Modulos.Buzon;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
@@ -22,12 +23,13 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 /// Envío automático de derechos de petición (Epic #14606; en cartas desde DP 2.0). Una corrida por día hábil (y «Ejecutar ahora» del
 /// SuperAdmin, que SÍ envía correos): en cada empresa que lo tiene encendido y con un texto aprobado, arma las cartas de sus comparendos
 /// pendientes con <see cref="PreparadorCartas"/> y las envía por correo. Apagado por defecto: sin <c>DpAutomaticoActivo</c> no toca nada.
+/// Con su propio interruptor (<c>DpInsistenciaAutomaticaActiva</c>), también insiste en las cartas vencidas.
 /// </summary>
 /// <remarks>
 /// <para>Es más estricto que una persona: espera mientras una fotomulta tenga el 50 % de descuento (todavía se puede trasladar al
 /// conductor), exige representante con firma, y solo escribe a organismos marcados que reciben por correo.</para>
 /// <para>No duplica: los comparendos de cada carta se reclaman con <c>FOR UPDATE SKIP LOCKED</c>; si otro tiene alguno, la carta se arma
-/// en la siguiente corrida. El tope diario cuenta cartas y se mira en la misma transacción, con un candado por empresa: dos corridas a la
+/// en la siguiente corrida. El tope diario cuenta cartas e insistencias y se mira en la misma transacción, con un candado por empresa: dos corridas a la
 /// vez no lo pasan. Lo que no cabe queda para el siguiente día hábil, empezando por los comparendos más antiguos.</para>
 /// </remarks>
 public sealed partial class EnvioAutomaticoDp(
@@ -35,6 +37,10 @@ public sealed partial class EnvioAutomaticoDp(
     PreparadorCartas preparador,
     EnvioCartas envio,
     ProcesadorCartas procesador,
+    PreparadorInsistencia preparadorInsistencia,
+    InsistenciasCarta insistencias,
+    IBuzonCorreo buzon,
+    IConfiguration configuration,
     CanalesDp canales,
     ITextosDp textos,
     CalendarioService calendario,
@@ -77,10 +83,10 @@ public sealed partial class EnvioAutomaticoDp(
     {
         ArgumentNullException.ThrowIfNull(solicitud);
         var empresas = await db.ConfiguracionesEmpresa.AsNoTracking()
-            .Where(e => e.DpAutomaticoActivo && e.HasRightPetitionModule && (solicitud.TenantId == null || e.TenantId == solicitud.TenantId))
-            .Select(e => e.TenantId).ToListAsync(ct).ConfigureAwait(false);
+            .Where(e => (e.DpAutomaticoActivo || e.DpInsistenciaAutomaticaActiva) && e.HasRightPetitionModule && (solicitud.TenantId == null || e.TenantId == solicitud.TenantId))
+            .Select(e => new { e.TenantId, Cartas = e.DpAutomaticoActivo, Insistencias = e.DpInsistenciaAutomaticaActiva }).ToListAsync(ct).ConfigureAwait(false);
         int bien = 0, mal = 0;
-        foreach (var tenant in empresas)
+        foreach (var (tenant, conCartas, conInsistencias) in empresas.Select(e => (e.TenantId, e.Cartas, e.Insistencias)))
         {
             try
             {
@@ -93,8 +99,8 @@ public sealed partial class EnvioAutomaticoDp(
                     continue;
                 }
 
-                var r = await EmpresaAsync(tenant, ct).ConfigureAwait(false);
-                LogResumen(logger, tenant, r.Enviadas, r.SinSalir.Count, r.Omitidos.Count, r.Rescatadas, r.TopeAlcanzado);
+                var r = await EmpresaAsync(tenant, conCartas, conInsistencias, ct).ConfigureAwait(false);
+                LogResumen(logger, tenant, r.Enviadas, r.SinSalir.Count, r.Omitidos.Count, r.Insistidas, r.SinInsistir.Count, r.Rescatadas, r.TopeAlcanzado);
                 if (r.Detenida)
                     mal++;
                 else
@@ -134,6 +140,13 @@ public sealed partial class EnvioAutomaticoDp(
         public List<Omision> Omitidos { get; } = [];
         public List<(string Radicado, string Motivo)> SinSalir { get; } = [];
         public List<OrganismoBloqueado> Bloqueados { get; } = [];
+        public int Insistidas { get; set; }
+
+        /// <summary>Se llegó al tope de hoy o apagaron la insistencia a mitad de la corrida.</summary>
+        public bool SinMasInsistencias { get; set; }
+
+        /// <summary>Cartas vencidas en las que el sistema no insistió y tiene que decidir una persona.</summary>
+        public List<(string Radicado, string Motivo)> SinInsistir { get; } = [];
 
         /// <summary>Comparendos que esperan porque la empresa no tiene un texto aprobado.</summary>
         public int SinTexto { get; set; }
@@ -145,9 +158,21 @@ public sealed partial class EnvioAutomaticoDp(
         public bool Anotar(bool salio) => !(Detenida = (_erroresSeguidos = salio ? 0 : _erroresSeguidos + 1) >= MaxErroresConsecutivos);
     }
 
-    private async Task<Corrida> EmpresaAsync(Guid tenant, CancellationToken ct)
+    private async Task<Corrida> EmpresaAsync(Guid tenant, bool conCartas, bool conInsistencias, CancellationToken ct)
     {
         var r = new Corrida(tenant) { Rescatadas = await RescatarSinReaccionAsync(tenant, ct).ConfigureAwait(false) };
+        // Primero las insistencias: su plazo ya venció y son pocas al lado de lo pendiente.
+        if (conInsistencias)
+            await InsistirAsync(r, ct).ConfigureAwait(false);
+        if (conCartas)
+            await CartasAsync(r, ct).ConfigureAwait(false);
+        await AvisarAsync(r, ct).ConfigureAwait(false);
+        return r;
+    }
+
+    private async Task CartasAsync(Corrida r, CancellationToken ct)
+    {
+        var tenant = r.Tenant;
         // Una carta por radicar o fallida todavía no marca el comparendo; una petición de antes de FLIT lo marca sin tener fila aquí.
         var pendientes = db.Comparendos.AsNoTracking()
             .Where(c => c.TenantId == tenant && c.Activo && !c.Pagado && !c.TieneDp && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id));
@@ -161,9 +186,6 @@ public sealed partial class EnvioAutomaticoDp(
             await ReintentarAsync(r, ct).ConfigureAwait(false);
             await EnviarAsync(r, pendientes.Where(c => c.OrganismoTransitoId != null && admitidos.Contains(c.OrganismoTransitoId.Value)), ct).ConfigureAwait(false);
         }
-
-        await AvisarAsync(r, ct).ConfigureAwait(false);
-        return r;
     }
 
     /// <summary>Los organismos a los que se les puede escribir. Los demás quedan en el resumen, con lo que hay que corregir.</summary>
@@ -296,7 +318,7 @@ public sealed partial class EnvioAutomaticoDp(
             var (ahora, _) = await preparador.AgruparAsync(r.Tenant, new PedidoPreparar([.. g.Items.Select(x => x.Comparendo.Id)]), ct).ConfigureAwait(false);
             if (ahora is not [var actual] || actual.Carta.Clave != g.Carta.Clave || Impedimento(actual) is not null || actual.Items.Any(x => espera(x.Comparendo)))
                 return true;
-            carta = (await envio.CrearAsync(r.Tenant, [actual], [], Guid.CreateVersion7(), Actor.Scheduler, () => ExigirCupoAsync(r.Tenant, ct), ct).ConfigureAwait(false)).Cartas[0].Id;
+            carta = (await envio.CrearAsync(r.Tenant, [actual], [], Guid.CreateVersion7(), Actor.Scheduler, () => ExigirCupoAsync(r.Tenant, insistencia: false, ct), ct).ConfigureAwait(false)).Cartas[0].Id;
         }
         catch (ReglaException ex) when (ex.Codigo is SinCupo or Apagado)
         {
@@ -351,16 +373,18 @@ public sealed partial class EnvioAutomaticoDp(
     /// Con la transacción de la carta abierta: el candado por empresa hace que el conteo y la carta nueva no se pisen entre corridas, y
     /// apagar el interruptor, el módulo o bajar el tope a mitad de una corrida la corta en la siguiente carta.
     /// </summary>
-    private async Task ExigirCupoAsync(Guid tenant, CancellationToken ct)
+    private async Task ExigirCupoAsync(Guid tenant, bool insistencia, CancellationToken ct)
     {
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 14606))", ct).ConfigureAwait(false);
         var cfg = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant)
-            .Select(e => new { e.DpAutomaticoActivo, e.HasRightPetitionModule, e.DpAutomaticoTopeDiario }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (cfg is not { DpAutomaticoActivo: true, HasRightPetitionModule: true })
+            .Select(e => new { Activo = insistencia ? e.DpInsistenciaAutomaticaActiva : e.DpAutomaticoActivo, e.HasRightPetitionModule, e.DpAutomaticoTopeDiario }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (cfg is not { Activo: true, HasRightPetitionModule: true })
             throw ReglaException.Conflicto(Apagado, "El envío automático se apagó.");
         var inicioHoy = InicioDeHoy();
-        if (await db.CartasDp.CountAsync(c => c.TenantId == tenant && c.EnvioAutomatico && c.CreadoEn >= inicioHoy, ct).ConfigureAwait(false) >= cfg.DpAutomaticoTopeDiario)
-            throw ReglaException.Conflicto(SinCupo, "Se llegó al tope de cartas de hoy.");
+        var deHoy = await db.CartasDp.CountAsync(c => c.TenantId == tenant && c.EnvioAutomatico && c.CreadoEn >= inicioHoy, ct).ConfigureAwait(false)
+            + await db.CartaDpInsistencias.CountAsync(i => i.TenantId == tenant && i.EnvioAutomatico && i.CreadoEn >= inicioHoy, ct).ConfigureAwait(false);
+        if (deHoy >= cfg.DpAutomaticoTopeDiario)
+            throw ReglaException.Conflicto(SinCupo, "Se llegó al tope de envíos de hoy.");
     }
 
     private DateTimeOffset InicioDeHoy() => new DateTimeOffset(reloj.Hoy.ToDateTime(TimeOnly.MinValue), Domain.Tiempo.ColombiaTime.Offset).ToUniversalTime();
@@ -424,7 +448,7 @@ public sealed partial class EnvioAutomaticoDp(
     /// </summary>
     private async Task AvisarAsync(Corrida r, CancellationToken ct)
     {
-        if (r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, Rescatadas: 0, SinTexto: 0, Detenida: false })
+        if (r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, SinInsistir.Count: 0, Rescatadas: 0, SinTexto: 0, Detenida: false })
             return;
         var inicioHoy = InicioDeHoy();
         if (await db.Comunicaciones.AnyAsync(x => x.TenantId == r.Tenant && x.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp && x.CreadoEn >= inicioHoy, ct).ConfigureAwait(false))
@@ -446,7 +470,8 @@ public sealed partial class EnvioAutomaticoDp(
             Tipo = TipoComunicacion.ResumenEnvioAutomaticoDp,
             Plantilla = "comparendos.resumen_envio_automatico_dp",
             Para = para,
-            Asunto = "Derechos de petición automáticos: hay comparendos sin enviar",
+            Asunto = r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, SinTexto: 0 } && r.SinInsistir.Count > 0 ? "Derechos de petición automáticos: hay cartas vencidas por revisar"
+                : "Derechos de petición automáticos: hay comparendos sin enviar",
             Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", $"{Cuerpo(r)}{enlace}", config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
             Canal = CanalCorreo.FlitSmtp,
             RemitenteNombre = marcaFlit ? "FLIT Comparendos" : config.RemitenteNombre ?? config.EmpresaNombre,
@@ -485,6 +510,13 @@ public sealed partial class EnvioAutomaticoDp(
 
         if (r.SinSalir.Count > 0)
             partes.Add($"<p>{r.SinSalir.Count} carta(s) no salieron. Revísalas en Cartas, donde se pueden reintentar o descartar:</p>{Lista(r.SinSalir.Select(x => $"<b>{E(x.Radicado)}</b>: {E(x.Motivo)}"), r.SinSalir.Count)}");
+        if (r.SinInsistir.Count > 0)
+        {
+            var motivos = r.SinInsistir.GroupBy(x => x.Motivo).OrderByDescending(g => g.Count()).ToList();
+            partes.Add($"<p>El plazo para responder venció en {r.SinInsistir.Count} carta(s) y FLIT no insistió por su cuenta. Revísalas en Cartas a organismos:</p>"
+                + Lista(motivos.Select(g => $"<b>{g.Count()}</b> carta(s): {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(x => x.Radicado)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span>"), motivos.Count));
+        }
+
         if (r.Bloqueados.Count > 0)
         {
             partes.Add($"<p>Hay {r.Bloqueados.Sum(b => b.Comparendos)} comparendo(s) pendientes que el envío automático no toca porque su organismo no puede recibir derechos de petición por correo:</p>"
@@ -496,8 +528,8 @@ public sealed partial class EnvioAutomaticoDp(
         return string.Concat(partes);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Envío automático de DP, empresa {Empresa}: {Enviadas} cartas enviadas, {SinSalir} sin salir, {Omitidos} comparendos omitidos, {Rescatadas} sin reacción; tope alcanzado: {Tope}.")]
-    private static partial void LogResumen(ILogger logger, Guid empresa, int enviadas, int sinSalir, int omitidos, int rescatadas, bool tope);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Envío automático de DP, empresa {Empresa}: {Enviadas} cartas enviadas, {SinSalir} sin salir, {Omitidos} comparendos omitidos, {Insistidas} insistencias enviadas, {SinInsistir} cartas vencidas sin insistir, {Rescatadas} sin reacción; tope alcanzado: {Tope}.")]
+    private static partial void LogResumen(ILogger logger, Guid empresa, int enviadas, int sinSalir, int omitidos, int insistidas, int sinInsistir, int rescatadas, bool tope);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Envío automático de DP: la empresa {Empresa} se saltó porque su producto Comparendos no está habilitado o Identidad no respondió.")]
     private static partial void LogProductoNoHabilitado(ILogger logger, Guid empresa);

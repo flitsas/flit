@@ -1,14 +1,18 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Flit.Comparendos.Api.Infraestructura.Archivos;
+using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.TextosDp;
+using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -313,4 +317,69 @@ public abstract class PruebasDeCartas(ApiConCartas api)
     private protected static async Task<JsonElement> JsonAsync(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>(Ct);
 
     private protected static async Task<string?> CodigoAsync(HttpResponseMessage r) => (await JsonAsync(r)).GetProperty("code").GetString();
+
+    private protected async Task FirmaAsync(Guid empresa, Guid representante)
+    {
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        using var firma = new MultipartFormDataContent { { new ByteArrayContent(Convert.FromBase64String(png)) { Headers = { ContentType = new MediaTypeHeaderValue("image/png") } }, "archivo", "firma.png" } };
+        (await Api.Cliente(new UsuarioDePrueba(empresa, Operador)).PostAsync($"{Raiz}/representantes/{representante}/documentos/firma", firma, Ct)).EnsureSuccessStatusCode();
+    }
+
+    private protected async Task AlertasAsync(Guid empresa) =>
+        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionEditar])).PutAsJsonAsync($"{Raiz}/configuracion/correo", new { canalCorreo = "FlitSmtp", correosAlertaOperativa = new[] { "alertas@gestora.test" } }, Ct)).EnsureSuccessStatusCode();
+
+    private protected Task CorrerAsync(Guid? empresa) => CorrerConAsync(empresa, Ct);
+
+    private protected async Task CorrerConAsync(Guid? empresa, CancellationToken ct)
+    {
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var ejecutor = scope.ServiceProvider.GetServices<IEjecutorTrabajo>().OfType<EnvioAutomaticoDp>().Single();
+        await ejecutor.EjecutarAsync(new SolicitudTrabajo(TipoTrabajo.EnvioAutomaticoDp, Disparo.Programado, empresa), ct);
+    }
+
+    /// <summary>El último resumen que se le envió a la empresa, tal como se lee.</summary>
+    private protected async Task<string> ResumenAsync(Guid empresa)
+    {
+        var archivo = await Api.EnDbAsync(db => db.Comunicaciones.Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp).OrderByDescending(c => c.CreadoEn).Select(c => c.CuerpoHtmlArchivoId).FirstAsync(Ct));
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        return WebUtility.HtmlDecode(Encoding.UTF8.GetString((await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().LeerAsync(archivo, Ct))!.Value.Contenido));
+    }
+
+    private protected Task<CartaDpInsistencia> InsistenciaAsync(Guid carta) => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().Where(i => i.CartaId == carta).OrderByDescending(i => i.Numero).FirstAsync(Ct));
+
+    /// <summary>Registra lo que contestó el organismo, con el PDF de un correo o con uno propio.</summary>
+    private protected async Task ResponderAsync(Guid empresa, Guid carta, (Guid Comparendo, string Sentido)[] renglones, string radicado = "OT-1", Guid? archivo = null, DateOnly? fecha = null)
+    {
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var pdf = archivo ?? await PdfRecibidoAsync(empresa);
+        await scope.ServiceProvider.GetRequiredService<IRespuestasCarta>().RegistrarAsync(empresa, carta, new RespuestaCarta(fecha ?? Hoy, radicado, pdf, [.. renglones.Select(r => new RespuestaRenglon(r.Comparendo, r.Sentido))]), Actor.Sistema, Ct);
+        await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
+    }
+
+    private protected async Task<Guid> PdfRecibidoAsync(Guid empresa)
+    {
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var id = await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().GuardarAsync(empresa, "correo_entrante", "r.pdf", "application/pdf", Encoding.ASCII.GetBytes($"%PDF-1.4 {Guid.NewGuid()}"), Ct);
+        await scope.ServiceProvider.GetRequiredService<ComparendosDb>().SaveChangesAsync(Ct);
+        return id;
+    }
+
+    /// <summary>Un correo del organismo que el buzón ya asoció. Devuelve su PDF.</summary>
+    private protected async Task<Guid> RecibidoAsync(Guid empresa, Guid carta, ClasificacionCorreo clasificacion, SentidoRespuestaOt? sugerido, bool conPdf = true, DerechoPeticion? dp = null, Guid? insistencia = null)
+    {
+        var archivo = await PdfRecibidoAsync(empresa);
+        await Api.EnDbAsync(async db =>
+        {
+            var id = Guid.CreateVersion7();
+            db.CorreosEntrantes.Add(new CorreoEntrante
+            {
+                Id = id, MessageId = $"<{id}@movilidad.test>", Remitente = Buzon, Asunto = "Respuesta", RecibidoEn = Api.Reloj.Ahora, CreadoEn = Api.Reloj.Ahora, AsociadoEn = Api.Reloj.Ahora, Clasificacion = clasificacion, SentidoSugerido = sugerido,
+                Estado = EstadoCorreoEntrante.Asociado, TenantId = empresa, CartaId = carta, CartaInsistenciaId = insistencia, DerechoPeticionId = dp?.Id, ComparendoId = dp?.ComparendoId,
+            });
+            if (conPdf)
+                db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto { Id = Guid.CreateVersion7(), CorreoId = id, ArchivoId = archivo, Nombre = "r.pdf", ContentType = "application/pdf", TamanoBytes = 1, Sha256 = new string('0', 64) });
+            return await db.SaveChangesAsync(Ct);
+        });
+        return archivo;
+    }
 }

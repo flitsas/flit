@@ -105,6 +105,9 @@ public sealed class CartaDpInsistencia : EnvioCartaDp
 
     /// <summary>1, 2, 3… dentro de su carta.</summary>
     public short Numero { get; set; }
+
+    /// <summary>La envió el sistema porque venció el plazo, no una persona. Cuenta en el tope diario.</summary>
+    public bool EnvioAutomatico { get; set; }
 }
 
 /// <summary>Qué comparendos llevó una insistencia.</summary>

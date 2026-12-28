@@ -1,4 +1,5 @@
 using System.Globalization;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
@@ -66,12 +67,7 @@ public sealed class PreparadorInsistencia(
         if (pedidos?.Count > PreparadorCartas.MaximoSeleccion)
             throw new ReglaException("SELECCION_INVALIDA", $"Selecciona hasta {PreparadorCartas.MaximoSeleccion} comparendos.");
         var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
-        var renglones = await (from d in db.DerechosPeticion.AsNoTracking()
-                               join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
-                               where d.TenantId == tenantId && d.CartaId == cartaId && c.TenantId == tenantId
-                               orderby d.Orden
-                               select new { d, c }).ToListAsync(ct).ConfigureAwait(false);
-        List<RenglonAbierto> abiertos = [.. renglones.Select(x => new RenglonAbierto(x.d, x.c))];
+        var abiertos = await RenglonesAsync(tenantId, cartaId, ct).ConfigureAwait(false);
         var elegidos = Elegir(carta, await EnCursoAsync(tenantId, cartaId, ct).ConfigureAwait(false), abiertos, pedidos, reloj.Hoy);
 
         var config = await capacidades.DeAsync(tenantId, ct).ConfigureAwait(false);
@@ -110,7 +106,7 @@ public sealed class PreparadorInsistencia(
         var enEstudio = await EstadosInsistencia.EnEstudioAsync(db, tenantId, cartaId, elegidos.Select(r => r.Dp), ct).ConfigureAwait(false);
         if (enEstudio is { } dijo)
             advertencias = [$"El organismo escribió el {dijo.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} que está en estudio o que amplió el plazo. Lee ese correo: si amplió el plazo, espera a la nueva fecha.", .. advertencias];
-        var radicadaEl = carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
+        var radicadaEl = RadicadaEl(carta);
         if (await HayCorreoSinAsociarAsync(abiertos, radicadaEl, ct).ConfigureAwait(false))
             advertencias = ["Llegó un correo del organismo que podría ser la respuesta de esta carta y todavía no está asociado. Pide que lo revisen antes de insistir.", .. advertencias];
         advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosQueNoVan(carta, abiertos, reloj.Hoy)];
@@ -132,6 +128,56 @@ public sealed class PreparadorInsistencia(
         return new InsistenciaPreparada(carta, (short)(ultima + 1), elegidos, canal, rl, peticionario, datos, texto?.VersionId, anexos, bloqueos, advertencias);
     }
 
+    private async Task<List<RenglonAbierto>> RenglonesAsync(Guid tenantId, Guid cartaId, CancellationToken ct) =>
+        [.. (await (from d in db.DerechosPeticion.AsNoTracking()
+                    join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                    where d.TenantId == tenantId && d.CartaId == cartaId && c.TenantId == tenantId
+                    orderby d.Orden
+                    select new { d, c }).ToListAsync(ct).ConfigureAwait(false)).Select(x => new RenglonAbierto(x.d, x.c))];
+
+    /// <summary>
+    /// Lo que una persona tiene que leer antes de insistir. A ella se le advierte y decide; el envío automático no puede decidir, así que no
+    /// insiste. Vacío = no hay nada por leer.
+    /// </summary>
+    internal async Task<string?> PorLeerAsync(CartaDp carta, CancellationToken ct)
+    {
+        var renglones = await RenglonesAsync(carta.TenantId, carta.Id, ct).ConfigureAwait(false);
+        if (await lectura.PorConfirmarAsync(carta.TenantId, carta.Id, ct).ConfigureAwait(false))
+            return PorRegistrar.Mensaje;
+        if (await EstadosInsistencia.EnEstudioAsync(db, carta.TenantId, carta.Id, renglones.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
+            return "El organismo escribió que está en estudio o que amplió el plazo: lee ese correo y decide si insistes.";
+        if (await db.CorreosEntrantes.AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.Estado == EstadoCorreoEntrante.Asociado
+            && (c.Clasificacion == ClasificacionCorreo.Otro || c.Clasificacion == ClasificacionCorreo.SinClasificar), ct).ConfigureAwait(false))
+            return "Llegó un correo del organismo que FLIT no reconoció como respuesta: léelo y decide si insistes.";
+        return await HayCorreoSinAsociarAsync(renglones, RadicadaEl(carta), ct).ConfigureAwait(false) || await EscribioSinAsociarAsync(carta, ct).ConfigureAwait(false)
+            ? "Llegó un correo del organismo que podría ser la respuesta y todavía no está asociado: pide que lo revisen antes de insistir."
+            : null;
+    }
+
+    /// <summary>
+    /// Desde que se radicó la carta, el organismo mandó un correo que sigue sin dueño aunque no se sepa de qué trata: el que llegó hace un
+    /// momento o el que no se pudo leer no tienen candidatos, y pueden ser la respuesta.
+    /// </summary>
+    private async Task<bool> EscribioSinAsociarAsync(CartaDp carta, CancellationToken ct)
+    {
+        var desde = Desde(RadicadaEl(carta));
+        var remitentes = await db.CorreosEntrantes.AsNoTracking()
+            .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde && c.Clasificacion != ClasificacionCorreo.AcuseEntrega)
+            .Select(c => c.Remitente).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        if (remitentes.Count == 0)
+            return false;
+        var suyos = carta.CorreosDestino.Concat(carta.CorreosCopia).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dominios = suyos.Select(AsociadorRespuesta.Dominio).OfType<string>().Concat(await db.OrganismosTransitoDominio.AsNoTracking()
+            .Where(o => o.OrganismoTransitoId == carta.OrganismoTransitoId && o.Origen != AsociadorRespuesta.OrigenDescarga).Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        dominios.ExceptWith(AsociadorRespuesta.DominiosGenericos);
+        return remitentes.Any(r => suyos.Contains(r.Trim()) || (AsociadorRespuesta.Dominio(r) is { } d && dominios.Contains(d)));
+    }
+
+    private static DateTimeOffset Desde(DateOnly dia) => new DateTimeOffset(dia.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
+
+    /// <summary>El día en que el organismo tuvo la carta.</summary>
+    private static DateOnly RadicadaEl(CartaDp carta) => carta.FechaRadicacion ?? ColombiaTime.DayOf(carta.EnviadaEn ?? carta.CreadoEn);
+
     /// <summary>
     /// El buzón recibió, desde que se radicó la carta, un correo que no supo de quién es y que podría ser de ella. Todavía no es de ninguna
     /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo no cuentan: no son una respuesta.
@@ -139,7 +185,7 @@ public sealed class PreparadorInsistencia(
     /// <param name="renglones">Todos los de la carta: el candidato es uno por carta, no necesariamente uno por el que se insiste.</param>
     private Task<bool> HayCorreoSinAsociarAsync(IEnumerable<RenglonAbierto> renglones, DateOnly radicadaEl, CancellationToken ct)
     {
-        var desde = new DateTimeOffset(radicadaEl.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
+        var desde = Desde(radicadaEl);
         var suyos = renglones.Select(r => r.Dp.Id.ToString()).ToArray();
         return db.Database.SqlQuery<bool>($"""
             SELECT EXISTS (SELECT 1 FROM comparendos.correo_entrante

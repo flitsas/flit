@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -133,6 +134,76 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
         }, ct)).EnsureSuccessStatusCode();
 
         (await ConfiguracionAsync(empresa)).GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeFalse();
+    }
+
+    // ---------- DP 2.0: la insistencia tiene su propio interruptor ----------
+
+    [Fact]
+    public async Task La_insistencia_nace_apagada_y_se_enciende_sin_tocar_el_envio_de_cartas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = await EmpresaAsync(api, dp: true);
+        async Task<(bool Cartas, bool Insistencia, int Tope)> QuedaAsync()
+        {
+            var c = await ConfiguracionAsync(empresa);
+            return (c.GetProperty("dpAutomaticoActivo").GetBoolean(), c.GetProperty("dpInsistenciaAutomaticaActiva").GetBoolean(), c.GetProperty("dpAutomaticoTopeDiario").GetInt32());
+        }
+
+        (await QuedaAsync()).Should().Be((false, false, 50));
+        foreach (var (pedido, queda) in new (object, (bool, bool, int))[]
+        {
+            (new { insistenciaActiva = true }, (false, true, 50)),
+            (new { activo = true }, (true, true, 50)),
+            (new { insistenciaActiva = false }, (true, false, 50)),
+        })
+        {
+            api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(1);
+            (await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", pedido, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await QuedaAsync()).Should().Be(queda);
+        }
+
+        var auditoria = await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(a => a.TenantId == empresa && a.Entidad == "configuracion_empresa").OrderBy(a => a.RegistradoEn).ToListAsync(ct));
+        auditoria.TakeLast(3).Select(a => a.Accion).Should().Equal("ACTIVAR", "ACTIVAR", "DESACTIVAR");
+        auditoria[^1].Cambios.Should().Contain("dp_insistencia_automatica_activa").And.NotContain("dp_automatico_activo");
+    }
+
+    [Fact]
+    public async Task Sin_el_modulo_la_insistencia_no_se_enciende_y_al_quitarlo_se_apaga()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var sin = await EmpresaAsync(api, dp: false);
+        var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{sin}/envio-automatico-dp", new { insistenciaActiva = true }, ct);
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await r.Content.ReadAsStringAsync(ct)).Should().Contain("CAPACIDAD_DP_INACTIVA");
+
+        var empresa = await EmpresaAsync(api, dp: true);
+        (await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { insistenciaActiva = true }, ct)).EnsureSuccessStatusCode();
+        (await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/capacidades", new
+        {
+            hasRightPetitionModule = false, allowsContravenerConsultation = false, allowsContravenerChange = false, hasOcrAccess = false, hasReportesModule = false,
+            tipoIntegracionConductor = "Manual", requiereRepresentanteLegal = true,
+        }, ct)).EnsureSuccessStatusCode();
+        (await ConfiguracionAsync(empresa)).GetProperty("dpInsistenciaAutomaticaActiva").GetBoolean().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("juridica@gestora.test", CanalCorreo.FlitSmtp, false)]
+    [InlineData(null, CanalCorreo.EmpresaApi, false)]
+    [InlineData("TramitesVehiculos@flitsas.com", CanalCorreo.FlitSmtp, true)]
+    public async Task Si_los_organismos_contestan_donde_FLIT_no_lee_la_insistencia_no_se_enciende(string? correo, CanalCorreo canal, bool enciende)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = await EmpresaAsync(api, dp: true);
+        await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(e => e.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(e => e.CorreoRespuesta, correo).SetProperty(e => e.CanalCorreo, canal), ct));
+
+        var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { insistenciaActiva = true }, ct);
+
+        r.StatusCode.Should().Be(enciende ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+        if (!enciende)
+            (await r.Content.ReadAsStringAsync(ct)).Should().Contain("RESPUESTAS_FUERA_DE_FLIT");
     }
 
     // ---------- AC3: permiso ----------

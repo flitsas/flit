@@ -98,7 +98,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, i == fallida && reintentable,
-                i == ultima && anulable, i != porRadicar || cierta,
+                i == ultima && anulable, i != porRadicar || cierta, i.EnvioAutomatico,
                 [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }

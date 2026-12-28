@@ -279,6 +279,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             // HU #14614: las empresas que ya existen quedan con el envío automático apagado y el tope en 50.
             e.Property(x => x.DpAutomaticoActivo).HasDefaultValue(false);
             e.Property(x => x.DpAutomaticoTopeDiario).HasDefaultValue((short)50);
+            e.Property(x => x.DpInsistenciaAutomaticaActiva).HasDefaultValue(false);
         });
         m.Entity<IdentificacionMonitoreada>(e =>
         {
@@ -780,7 +781,10 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         {
             e.ToTable("carta_dp_insistencia", t => t.HasCheckConstraint("ck_carta_dp_insistencia_total", "total BETWEEN 1 AND 250"));
             EnvioCarta(e);
+            e.Property(x => x.EnvioAutomatico).HasDefaultValue(false);
             e.HasIndex(x => new { x.CartaId, x.Numero }).IsUnique();
+            // Tope diario del envío automático, que también cuenta insistencias.
+            e.HasIndex(x => new { x.TenantId, x.CreadoEn }).HasFilter("envio_automatico").HasDatabaseName("ix_carta_dp_insistencia_automaticas");
             // Una sola insistencia a medias por carta: dos personas no la envían a la vez.
             e.HasIndex(x => x.CartaId).IsUnique().HasFilter("estado IN ('EnPreparacion', 'Enviando', 'PorRadicar', 'EnvioFallido')").HasDatabaseName("ux_carta_dp_insistencia_abierta");
             e.HasOne<CartaDp>().WithMany().HasForeignKey(x => new { x.TenantId, x.CartaId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
