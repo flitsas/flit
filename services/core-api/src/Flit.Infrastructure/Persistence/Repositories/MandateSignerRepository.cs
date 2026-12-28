@@ -168,7 +168,8 @@ internal sealed partial class MandateSignerRepository : IMandateSignerRepository
             .FirstOrDefaultAsync(s => s.Id == data.MandateSignerId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (signer is null || !signer.IsActive || signer.DeletedAt is not null)
+        // HU #15258 — el Mandatario de FLIT solo se gestiona por su propio puerto (IFlitMandateSignerStore).
+        if (signer is null || signer.IsFlit || !signer.IsActive || signer.DeletedAt is not null)
         {
             return false;
         }
@@ -231,7 +232,7 @@ internal sealed partial class MandateSignerRepository : IMandateSignerRepository
             ? await ReemplazarOrganismosAsync(
                     signer.Id, data.TransitOfficeIds, now, cancellationToken)
                 .ConfigureAwait(false)
-            : await OrganismosActivosAsync(signer.Id, signer.TransitOfficeId, cancellationToken)
+            : await OrganismosActivosAsync(signer.Id, signer.TransitOfficeId!.Value, cancellationToken)
                 .ConfigureAwait(false);
 
         // La asignación a compañías vive por (organismo, compañía): el conjunto deseado es el producto
@@ -300,7 +301,7 @@ internal sealed partial class MandateSignerRepository : IMandateSignerRepository
             .ConfigureAwait(false);
 
         // Idempotente: no existe, ya eliminado o (inactivar) ya inactivo => nada que hacer (404).
-        if (signer is null || signer.DeletedAt is not null || (!delete && !signer.IsActive))
+        if (signer is null || signer.IsFlit || signer.DeletedAt is not null || (!delete && !signer.IsActive))
         {
             return MandateSignerLifecycleResult.NotApplied;
         }
@@ -556,7 +557,7 @@ internal sealed partial class MandateSignerRepository : IMandateSignerRepository
 
         if (primario is null)
         {
-            _context.MandateSignerTransitOffices.Add(NewOffice(signer.Id, signer.TransitOfficeId, now));
+            _context.MandateSignerTransitOffices.Add(NewOffice(signer.Id, signer.TransitOfficeId!.Value, now));
             return;
         }
 

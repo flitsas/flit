@@ -1163,6 +1163,139 @@ paths:
         "502":
           description: El proveedor rechazó el envío de forma definitiva (`code = proveedor_error`).
 
+  /api/v1/admin/mandate-signers/flit:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersList
+      summary: Lista los Mandatarios de FLIT (HU #15258)
+      description: Solo SuperAdmin. Fichas únicas de la plataforma, sin organismo; activas primero.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Fichas de FLIT.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FlitMandateSigner"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersCreate
+      summary: Registra un Mandatario de FLIT (HU #15258)
+      description: >
+        Solo SuperAdmin. Persona natural que firma con validación de identidad, sin organismo. No envía el enlace de
+        validación: la ficha nace con `identityStatus = none` (pendiente de validación).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlitMandateSignerRequest"
+      responses:
+        "201":
+          description: Ficha creada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "409":
+          description: >
+            `mandatario_flit_duplicado` (ya hay una ficha con esa identificación) o `plataforma_sin_compania`.
+        "422":
+          description: Datos inválidos o tipo no permitido (jurídica, baúl de firmas, formato en blanco).
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}:
+    parameters:
+      - name: mandateSignerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersGet
+      summary: Ficha de un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Ficha.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe o no es de FLIT.
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersUpdate
+      summary: Edita un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlitMandateSignerRequest"
+      responses:
+        "200":
+          description: Ficha actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o está inactiva.
+        "409":
+          description: Otra ficha de FLIT tiene esa identificación, o no hay compañía Plataforma.
+        "422":
+          description: Datos inválidos o tipo no permitido.
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/inactivate:
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersInactivate
+      summary: Inactiva un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mandateSignerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Inactivado.
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o ya estaba inactivo.
+        "409":
+          description: No hay compañía Plataforma.
   /api/v1/admin/mandate-signers/identity-validation-report:
     get:
       tags: [Admin · Mandatarios]
@@ -21452,6 +21585,45 @@ components:
           type: string
           format: uuid
           nullable: true
+    FlitMandateSignerRequest:
+      type: object
+      required: [fullName, documentNumber, email]
+      properties:
+        fullName: { type: string, maxLength: 200 }
+        documentType: { type: string, maxLength: 10, default: CC }
+        documentNumber: { type: string, maxLength: 50 }
+        email: { type: string, format: email, maxLength: 200 }
+        signerModel: { type: string, enum: [natural], nullable: true }
+        signatureMethod: { type: string, enum: [biometria], nullable: true }
+        validityKind: { type: string, enum: [fixed, range], default: fixed }
+        validFrom: { type: string, format: date, nullable: true }
+        validTo: { type: string, format: date, nullable: true }
+    FlitMandateSigner:
+      type: object
+      required: [id, isFlit, fullName, documentType, identityStatus, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        isFlit: { type: boolean, enum: [true] }
+        fullName: { type: string }
+        documentType: { type: string }
+        documentNumber: { type: string }
+        email: { type: string }
+        signerModel: { type: string, enum: [natural] }
+        signatureMethod: { type: string, enum: [biometria] }
+        validityKind: { type: string, enum: [fixed, range] }
+        validFrom: { type: string, format: date, nullable: true }
+        validTo: { type: string, format: date, nullable: true }
+        isActive: { type: boolean }
+        identityStatus: { type: string, enum: [none, pending, valid, expired, identity_expired] }
+        identityValidUntil: { type: string, format: date-time, nullable: true }
+        integrityHash: { type: string }
+        registeredAt: { type: string, format: date-time }
+    FlitMandateSignerEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/FlitMandateSigner"
     MandateIdentityAffectedRow:
       type: object
       description: HU #13247. Mandatario con biometría sin validación propia aprobada (incluye correo, PII).

@@ -224,7 +224,8 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
                 {
                     Origin = originBySigner.GetValueOrDefault(signer.Id, MandateSignerOriginRules.Organismo),
                     Id = signer.Id,
-                    TransitOfficeId = signer.TransitOfficeId,
+                    TransitOfficeId = signer.TransitOfficeId ?? Guid.Empty,
+                    IsFlit = signer.IsFlit,
                     OfficeCompanies = associatedBySigner.GetValueOrDefault(signer.Id, []),
                     TransitOfficeIds = officesBySigner.GetValueOrDefault(signer.Id, []),
                     PhysicalSignatureOfficeIds = physicalBySigner.GetValueOrDefault(signer.Id, []),
@@ -746,7 +747,8 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
         return new MandateSignerItem
         {
             Id = signer.Id,
-            TransitOfficeId = signer.TransitOfficeId,
+            TransitOfficeId = signer.TransitOfficeId ?? Guid.Empty,
+            IsFlit = signer.IsFlit,
             FullName = signer.FullName,
             DocumentType = signer.DocumentType,
             DocumentNumber = signer.DocumentNumber,

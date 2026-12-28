@@ -9,7 +9,12 @@ namespace Flit.Admin.Domain.Companies.MandateSigners;
 public sealed class MandateSignerItem
 {
     public Guid Id { get; init; }
+    /// <summary><see cref="Guid.Empty"/> en el Mandatario de FLIT (sin organismo).</summary>
     public Guid TransitOfficeId { get; init; }
+
+    /// <summary>HU #15258 — Mandatario de FLIT (ficha de la plataforma, sin organismo).</summary>
+    public bool IsFlit { get; init; }
+
     public string FullName { get; init; } = string.Empty;
 
     /// <summary>Tipo de documento (ADR-0036). Insumo del descriptor de validación de identidad.</summary>

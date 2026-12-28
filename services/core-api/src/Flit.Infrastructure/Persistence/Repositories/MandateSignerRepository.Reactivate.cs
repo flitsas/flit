@@ -21,7 +21,7 @@ internal sealed partial class MandateSignerRepository
             .ConfigureAwait(false);
 
         // Idempotente: 404 si no existe, está eliminado (no se reactiva) o ya estaba activo.
-        if (signer is null || signer.IsActive || signer.DeletedAt is not null)
+        if (signer is null || signer.IsFlit || signer.IsActive || signer.DeletedAt is not null)
         {
             return MandateSignerLifecycleResult.NotApplied;
         }
@@ -249,7 +249,7 @@ internal sealed partial class MandateSignerRepository
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var wanted = retiredOffices.Append(signer.TransitOfficeId).Distinct().ToHashSet();
+        var wanted = retiredOffices.Append(signer.TransitOfficeId!.Value).Distinct().ToHashSet();
         var rows = await _context.MandateSignerTransitOffices
             .Where(o => o.MandateSignerId == signer.Id)
             .ToListAsync(cancellationToken)

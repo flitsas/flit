@@ -32,6 +32,8 @@ internal sealed class DbMandateIdentityAffectedReader : IMandateIdentityAffected
     {
         var query = _context.MandateSigners.AsNoTracking()
             .Where(s => s.IsActive
+                // HU #15258 — el reporte es del módulo por organismo: el Mandatario de FLIT no tiene organismo.
+                && s.TransitOfficeId != null
                 && s.DeletedAt == null
                 && s.SignerModel == MandateSignerModels.Natural
                 && (s.SignatureMethod == MandateSignatureMethods.Biometria
@@ -42,7 +44,7 @@ internal sealed class DbMandateIdentityAffectedReader : IMandateIdentityAffected
         }
 
         var signers = await query
-            .Select(s => new { s.Id, s.FullName, s.Email, s.TransitOfficeId, s.DocumentType, s.DocumentNumber })
+            .Select(s => new { s.Id, s.FullName, s.Email, TransitOfficeId = s.TransitOfficeId!.Value, s.DocumentType, s.DocumentNumber })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         if (signers.Count == 0)
