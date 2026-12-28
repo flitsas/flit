@@ -5,16 +5,8 @@ using Xunit;
 namespace Flit.Tramites.Application.Tests.UseCases.ProcedureInstances;
 
 /// <summary>
-/// Bug #15233 — guarda de código fuente: el field_value <c>transit_office_id</c> y la columna
-/// <c>procedure_instances.transit_office_id</c> no pueden volver a separarse por un camino de escritura nuevo.
-///
-/// <para>Inventaría por archivo los sitios de producción que CREAN filas de field_values (EF o SQL crudo) y los
-/// UPDATE crudos. Un sitio nuevo rompe la prueba y obliga a decidir: o sincroniza la columna o no puede
-/// escribir esa clave.</para>
-///
-/// <para>NO detecta: llamar desde un archivo ya inventariado a un upsert genérico existente pasando la clave del
-/// organismo; modificar <c>ValueText</c> de una fila ya cargada; SQL de migraciones/DDL, triggers o procesos
-/// externos; SQL construido con otro texto.</para>
+/// Bug #15233 — inventario de sitios que crean field_values o los actualizan en crudo: uno nuevo rompe la prueba.
+/// No detecta upserts desde un archivo ya inventariado, cambios de <c>ValueText</c>, DDL ni procesos externos.
 /// </summary>
 public sealed class OrganismoDeBorradorEscrituraGuardTests
 {
