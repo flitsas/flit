@@ -326,7 +326,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
               cifra={limite ? formatoFecha(limite) : "—"}
               icono="tiempo"
               pendiente={carta.plazoVencido}
-              pie={sinPlazo(carta) ?? (carta.plazoVencido ? "Vencido" : "Último día del organismo")}
+              pie={sinPlazo(carta, d.comparendos) ?? (carta.plazoVencido ? "Vencido" : "Último día del organismo")}
             />
           </>
         )}

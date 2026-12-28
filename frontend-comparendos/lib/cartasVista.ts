@@ -174,11 +174,19 @@ export interface PlazoFila {
   texto: string | null;
 }
 
-/** Por qué no corre ningún plazo en una carta enviada. Al enviarla siempre queda uno: si falta y alguno espera, es que ya se pagó. null = sí corre. */
-export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">): string | null {
+/**
+ * Por qué no corre ningún plazo en una carta enviada. Los que todavía esperan se pagaron o dejaron de aparecer antes de que el organismo
+ * la recibiera; cuál de las dos solo se sabe con sus renglones, que la lista no trae. null = sí corre.
+ */
+export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">, renglones?: Pick<RenglonCarta, "salioAntes">[]): string | null {
   if (c.limiteVigente) return null;
   const { esperan } = respuestasDe(c);
-  return esperan === 0 ? "Nada pendiente" : esperan === 1 ? "El que falta ya se pagó" : "Los que faltan ya se pagaron";
+  if (esperan === 0) return "Nada pendiente";
+  const [faltan, sinVigilar, salio, pago] =
+    esperan === 1 ? ["El que falta", "no tiene plazo que vigilar", "dejó de aparecer", "ya se pagó"] : ["Los que faltan", "no tienen plazo que vigilar", "dejaron de aparecer", "ya se pagaron"];
+  if (!renglones) return `${faltan} ${sinVigilar}`;
+  const salieron = renglones.filter((r) => r.salioAntes).length;
+  return `${faltan} ${salieron === 0 ? pago : salieron < esperan ? `${salio} o ${pago}` : salio}`;
 }
 
 /** El plazo para responder, en la bandeja: la fecha que cuenta hoy, con lo que haya movido una insistencia. null = no corre ninguno. */
@@ -235,11 +243,11 @@ function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo"
 }
 
 /**
- * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta o, sin plazo corriendo en la carta, los que esperan ya se
- * pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
+ * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta, los que esperan dejaron de aparecer antes de la carta o,
+ * sin plazo corriendo en ella, ya se pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
  */
 const yaNoHaceFalta = (d: CartaDetalle, i: Insistencia): boolean =>
-  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r)));
+  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r) && !r.salioAntes));
 
 function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   const i = insistenciaPendiente(d);

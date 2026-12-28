@@ -194,6 +194,14 @@ describe("ficha de la carta", () => {
     expect(screen.queryByText("Vencido")).toBeNull();
   });
 
+  it("del que dejó de aparecer antes de que el organismo recibiera la carta lo dice en su renglón y en el plazo", async () => {
+    await abrir(detalle({ total: 2, respondidos: 1, favorables: 1, limiteVigente: null }, { comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2, { salioAntes: true })] }));
+    const nota = "Dejó de aparecer antes de que el organismo recibiera la carta.";
+    expect(within(filas()[0]).queryByText(nota)).toBeNull();
+    expect(within(filas()[1]).getByText(nota)).toBeInTheDocument();
+    expect(screen.getByText("El que falta dejó de aparecer")).toBeInTheDocument();
+  });
+
   it("muestra las insistencias con su plazo y los correos con su estado", async () => {
     await abrir(detalle({ insistencias: 1 }, { insistencias: [insistencia(1)], correos: [{ id: "m1", asunto: "Derecho de petición", destinatarios: ["peticiones@ejemplo.test"], estado: "Enviado", enviadoEn: "2026-12-01T15:00:00Z", error: null }] }));
     expect(within(screen.getByRole("region", { name: "Insistencias" })).getByText(/Plazo hasta el 05/)).toBeInTheDocument();

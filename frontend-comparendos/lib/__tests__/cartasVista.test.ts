@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   avisosDeCarta, contarArgumentos, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, LISTA_POR_DEFECTO, listaAFiltros,
-  listaAParams, listaDeParams, opcionesEstadoCarta, pieDeVencidas, plazoDeFila, respuestasDe, seInsiste, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
+  listaAParams, listaDeParams, opcionesEstadoCarta, pieDeVencidas, plazoDeFila, respuestasDe, seInsiste, sinPlazo, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
 } from "@/lib/cartasVista";
 import type { CartaFila, Insistencia, RenglonCarta } from "@/lib/cartasDp";
 import { detalle, fila, insistencia, renglonCarta } from "./cartas-ejemplo";
@@ -66,10 +66,20 @@ describe("qué decir de cada carta", () => {
     expect(plazoDeFila(fila())).toMatchObject({ etiqueta: null, texto: expect.stringMatching(/^Hasta el 23 /) });
     expect(plazoDeFila(fila({ plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido", tono: "danger" }, texto: expect.stringMatching(/^23 /) });
     expect(plazoDeFila(fila({ total: 1, respondidos: 1, favorables: 1, limiteVigente: null }))).toEqual({ etiqueta: null, texto: "Nada pendiente" });
-    // Los que esperan están pagados: no corre plazo, pero no se dice que nadie espera.
-    const pagados = { total: 5, respondidos: 3, favorables: 2, sinFondo: 1, limiteVigente: null };
-    expect(plazoDeFila(fila(pagados))).toEqual({ etiqueta: null, texto: "Los que faltan ya se pagaron" });
-    expect(plazoDeFila(fila({ ...pagados, total: 3, insistencias: 1 }))).toEqual({ etiqueta: { texto: "Con insistencia", tono: "info" }, texto: "El que falta ya se pagó" });
+    // Los que esperan se pagaron o salieron antes: no corre plazo, pero no se dice que nadie espera. La lista no trae cuál de las dos.
+    const sinVigilar = { total: 5, respondidos: 3, favorables: 2, sinFondo: 1, limiteVigente: null };
+    expect(plazoDeFila(fila(sinVigilar))).toEqual({ etiqueta: null, texto: "Los que faltan no tienen plazo que vigilar" });
+    expect(plazoDeFila(fila({ ...sinVigilar, total: 3, insistencias: 1 }))).toEqual({ etiqueta: { texto: "Con insistencia", tono: "info" }, texto: "El que falta no tiene plazo que vigilar" });
+  });
+
+  it("en la ficha sí se sabe por qué los que faltan no tienen plazo", () => {
+    const motivo = (...salioAntes: boolean[]) => sinPlazo(fila({ total: salioAntes.length + 1, respondidos: 1, favorables: 1, limiteVigente: null }), [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), ...salioAntes.map((x, n) => renglonCarta(n + 2, { salioAntes: x }))]);
+    expect(motivo(false)).toBe("El que falta ya se pagó");
+    expect(motivo(true)).toBe("El que falta dejó de aparecer");
+    expect(motivo(false, false)).toBe("Los que faltan ya se pagaron");
+    expect(motivo(true, true)).toBe("Los que faltan dejaron de aparecer");
+    expect(motivo(true, false)).toBe("Los que faltan dejaron de aparecer o ya se pagaron");
+    expect(motivo()).toBe("Nada pendiente");
   });
 
   it("después de insistir, la fecha es la que cuenta hoy y no la de la carta", () => {
@@ -154,6 +164,8 @@ describe("qué decir de cada carta", () => {
     expect(con(["c1", "c2"], [si, si])).toEqual(yaNo);
     // El que espera no iba en la insistencia.
     expect(con(["c1"], [si, {}])).toEqual(yaNo);
+    // El otro dejó de aparecer antes de que el organismo recibiera la carta: por ese no se insiste, aunque la carta tenga otro con plazo.
+    expect(con(["c1", "c2"], [si, { salioAntes: true }, {}])).toEqual(yaNo);
     // Sin plazo corriendo en la carta, los que esperan ya se pagaron.
     expect(con(["c1", "c2"], [si, {}], {}, { limiteVigente: null })).toEqual(yaNo);
     // Queda alguno: lo que pasa es que volvería a fallar, y manda el motivo.

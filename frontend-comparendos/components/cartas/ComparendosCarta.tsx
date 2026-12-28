@@ -86,6 +86,7 @@ export function ComparendosCarta({ cartaId, comparendos, argumentos: alegados, e
       render: (r) => (
         <span className="flex flex-col items-start gap-1 max-lg:items-end">
           <Estado e={situacionRenglon(r)} />
+          {r.salioAntes && <span className="block max-w-56 text-xs text-muted-foreground max-lg:text-right">Dejó de aparecer antes de que el organismo recibiera la carta.</span>}
           {(r.fechaRespuesta || r.radicadoRespuesta) && (
             <span className="text-xs text-muted-foreground">
               {[r.fechaRespuesta && formatoFecha(r.fechaRespuesta), r.radicadoRespuesta && `Radicado ${r.radicadoRespuesta}`].filter(Boolean).join(" · ")}
