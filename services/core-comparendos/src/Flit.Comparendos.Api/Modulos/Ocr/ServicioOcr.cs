@@ -548,7 +548,7 @@ public sealed partial class ServicioOcr(
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // El comparendo ya está registrado; el job diario reintentará. Sin datos personales: el mensaje puede traer
             // placa o documento, así que solo se registran los ids y el tipo de error.

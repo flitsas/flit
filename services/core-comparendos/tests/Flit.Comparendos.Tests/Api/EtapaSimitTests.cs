@@ -358,13 +358,15 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
         (await api.EnDbAsync(db => db.Resoluciones.CountAsync(r => r.TenantId == empresa))).Should().Be(0);
     }
 
-    [Fact]
-    public async Task Resoluciones_SiLaConsultaFalla_ElCicloSigueConLosComparendos()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // HttpClient avisa que venció su plazo con una cancelación
+    public async Task Resoluciones_SiLaConsultaFalla_ElCicloSigueConLosComparendos(bool seDemora)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (empresa, nit) = await EmpresaConNitAsync(consultarResoluciones: true);
         api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("R-0130")]);
-        api.Resoluciones[nit] = () => RespuestaResoluciones.Error("Verifik no respondió.");
+        api.Resoluciones[nit] = () => seDemora ? throw new TaskCanceledException("HttpClient.Timeout") : RespuestaResoluciones.Error("Verifik no respondió.");
 
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
 
