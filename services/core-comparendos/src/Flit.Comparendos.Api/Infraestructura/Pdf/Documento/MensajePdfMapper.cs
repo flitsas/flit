@@ -68,7 +68,7 @@ public static class MensajePdfMapper
         ["PROVEEDOR_NO_DISPONIBLE"] = "El servicio de envío no estaba disponible",
         ["TIEMPO_AGOTADO"] = "El envío tardó demasiado y no se completó",
         ["CONFIGURACION_INCOMPLETA"] = "La cuenta de salida no tiene la configuración completa",
-        ["YA_NO_APLICA"] = "No salió: el organismo ya había contestado o se envió otra",
+        ["YA_NO_APLICA"] = "No salió: lo que decía ya no era cierto o se envió otra",
     };
 
     public static string NombreArchivo(Guid id) => $"mensaje-{id.ToString("N")[..8]}";
