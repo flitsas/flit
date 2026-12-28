@@ -174,6 +174,37 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         (await JsonAsync(await PrepararAsync(cliente, id))).GetProperty("comparendos").EnumerateArray().Should().ContainSingle().Which.GetProperty("comparendoId").GetGuid().Should().Be(ids[0]);
     }
 
+    /// <summary>Una carta con uno que espera y uno pagado, y otra solo con uno que salió antes: vencido hay uno, se mire donde se mire.</summary>
+    [Fact]
+    public async Task ElReporte_LaListaDeCartasYLaBandeja_CuentanLosMismosVencidos()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync("TRESCUENTAS", 3);
+        var (lector, deOtra) = (await ConReportesAsync(empresa), await ConReportesAsync(await EmpresaAsync(Api, dp: true)));
+        await CanalAsync(CanalRadicacionDp.Portal);
+        Guid[] cartas = [(await CrearAsync(cliente, ids[..2])).Id, (await CrearAsync(cliente, ids[2..])).Id];
+        await ProcesarAsync();
+        await SoloQuedanAsync(empresa, LaNocheAnterior, "TRESCUENTAS-1", "TRESCUENTAS-2");
+        Api.Reloj.Hoy(Recibida);
+        foreach (var carta in cartas)
+            await RadicadaAsync(cliente, carta);
+        var limite = (await LeerAsync(cartas[0])).Carta.FechaLimiteRespuestaOt!.Value;
+        Api.Reloj.Hoy(limite.AddDays(1));
+        static async Task<(int Reporte, Guid[] Listados, int Cartas, int Bandeja)> VencidosAsync(HttpClient lector)
+        {
+            var reporte = (await lector.GetFromJsonAsync<JsonElement>($"{Raiz}/reportes/dp?desde=2026-10-01&hasta=2026-10-31", Ct)).GetProperty("dp");
+            return (reporte.GetProperty("totalVencidos").GetInt32(), [.. reporte.GetProperty("vencidos").EnumerateArray().Select(v => v.GetProperty("comparendoId").GetGuid()).Order()],
+                (await lector.GetFromJsonAsync<JsonElement>($"{Raiz}/cartas-dp/resumen", Ct)).GetProperty("vencidas").GetInt32(),
+                (await lector.GetFromJsonAsync<JsonElement>($"{Raiz}/comparendos?activos=todos&sinRespuestaFueraDePlazo=true", Ct)).GetProperty("total").GetInt32());
+        }
+
+        (await VencidosAsync(lector)).Should().BeEquivalentTo((2, ids[..2].Order().ToArray(), 1, 2), "todavía no se ha pagado ninguno");
+        await Api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids[1]).ExecuteUpdateAsync(u => u.SetProperty(c => c.Pagado, true), Ct));
+
+        (await VencidosAsync(lector)).Should().BeEquivalentTo((1, ids[..1], 1, 1));
+        (await VencidosAsync(deOtra)).Should().BeEquivalentTo((0, Array.Empty<Guid>(), 0, 0));
+    }
+
     [Fact]
     public async Task AlAnularSuRespuesta_ElQueSalioAntesTampocoCuenta()
     {
@@ -198,6 +229,16 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         var (id, _) = await CrearAsync(cliente, ids);
         await ProcesarAsync();
         return (id, cliente, ids, empresa, prefijo);
+    }
+
+    private async Task<HttpClient> ConReportesAsync(Guid empresa)
+    {
+        (await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/capacidades", new
+        {
+            hasRightPetitionModule = true, allowsContravenerConsultation = false, allowsContravenerChange = false, hasOcrAccess = false, hasReportesModule = true,
+            tipoIntegracionConductor = "Manual", conjuntoPlantillas = "Flit", requiereRepresentanteLegal = true,
+        }, Ct)).EnsureSuccessStatusCode();
+        return Api.Cliente(new UsuarioDePrueba(empresa, [.. Operador, Permisos.ReportesVer]));
     }
 
     /// <summary>Una consulta de verdad en ese momento, que solo trae esos.</summary>
