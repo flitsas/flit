@@ -72,6 +72,16 @@ internal sealed class DbOrganismMandateSignerReader(FlitDbContext context) : IOr
                 .ConfigureAwait(false))
             .ToHashSet();
 
+        // HU #15269 — el que tuvo vínculo propietario en ese organismo (aunque esté retirado) no es del organismo:
+        // mismo criterio con el que el directorio decide quién firma.
+        var formerlyOwned = (await _context.MandateSignerCompanies
+                .AsNoTracking()
+                .Where(c => signerIds.Contains(c.MandateSignerId))
+                .Select(c => new { SignerId = c.MandateSignerId, c.TransitOfficeId })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToHashSet();
+
         var officeIds = pairs.Select(p => p.TransitOfficeId).Distinct().ToList();
         var officeNames = await _context.TransitOffices
             .AsNoTracking()
@@ -85,6 +95,7 @@ internal sealed class DbOrganismMandateSignerReader(FlitDbContext context) : IOr
             .. pairs
                 .Where(p => signers.TryGetValue(p.SignerId, out var s)
                     && officeNames.ContainsKey(p.TransitOfficeId)
+                    && !formerlyOwned.Contains(new { p.SignerId, p.TransitOfficeId })
                     && (s.TransitOfficeId == p.TransitOfficeId
                         || bridge.Contains(new { p.SignerId, p.TransitOfficeId })))
                 .Select(p => new OrganismMandateSigner(

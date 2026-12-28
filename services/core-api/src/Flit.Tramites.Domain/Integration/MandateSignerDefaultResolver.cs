@@ -75,7 +75,8 @@ public sealed record MandateSignerPrelacion(
 /// Resuelve el mandatario que firma el mandato (ADR-0066, enmienda parcial de ADR-0036). Función PURA y única:
 /// la pantalla, el PDF, la aprobación y el gate de radicación la usan, así que el firmante es el mismo en los
 /// cuatro sitios. Niveles: Explícita → OT para la compañía → propio de la compañía → asociado de otra compañía
-/// (HU #13180) → default del OT → Ninguno.
+/// (HU #13180) → default del OT → Ninguno. El mandatario del organismo asignado o asociado a la compañía va en el
+/// nivel «OT para la compañía» y prevalece sobre el propio (HU #15269, ADR-0080).
 /// </summary>
 public static class MandateSignerDefaultResolver
 {
@@ -192,6 +193,13 @@ public static class MandateSignerDefaultResolver
             if (grupo.Count == 0)
             {
                 continue;
+            }
+
+            // HU #15269 (ADR-0080) — el mandatario del organismo prevalece sobre los vínculos con compañía
+            // propietaria, también los que quedaron con origen organismo o super_admin.
+            if (nivel == MandateSignerLevel.OtParaCompania && grupo.Any(c => c.DelOrganismo))
+            {
+                grupo = [.. grupo.Where(c => c.DelOrganismo)];
             }
 
             if (grupo.Count == 1)

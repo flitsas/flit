@@ -893,11 +893,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`).
+          description: >
+            Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`), o alguno de los que
+            volverían está en un organismo que ya configuró el suyo para esa compañía
+            (`mandatario_del_organismo_existente`, HU #15269). En ambos casos no se cambia nada.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
 
   /api/v1/admin/companies/{tenantId}/mandate-signers:
     get:
@@ -1194,11 +1197,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`).
+          description: >
+            Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`), o alguno de los que
+            volverían está en un organismo que ya configuró el suyo para esa compañía
+            (`mandatario_del_organismo_existente`, HU #15269). En ambos casos no se cambia nada.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
 
   /api/v1/admin/mandate-signers/physical-signature-migration-report:
     get:

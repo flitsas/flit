@@ -28,6 +28,7 @@ public sealed class CreateMandateSignerHandler
     private readonly IMandateSignerIdentityLauncher? _identityLauncher;
     private readonly IMandatarioAssociableCompanies? _associable;
     private readonly IOtUserClientScopeResolver? _clientScope;
+    private readonly IOrganismMandateSignerReader? _organismReader;
 
     /// <summary>Medio de firma resuelto en el alta desde el OT (solo el nombre, sin datos del baúl).</summary>
     public const string MeansVault = "baul";
@@ -52,8 +53,10 @@ public sealed class CreateMandateSignerHandler
         ISignatureVaultReader? vaultReader = null,
         IMandateSignerIdentityLauncher? identityLauncher = null,
         IMandatarioAssociableCompanies? associable = null,
-        IOtUserClientScopeResolver? clientScope = null)
+        IOtUserClientScopeResolver? clientScope = null,
+        IOrganismMandateSignerReader? organismReader = null)
     {
+        _organismReader = organismReader;
         _clientScope = clientScope;
         _associable = associable;
         _vaultReader = vaultReader;
@@ -191,6 +194,10 @@ public sealed class CreateMandateSignerHandler
         {
             return CreateMandateSignerResult.Invalid(errors);
         }
+
+        await MandateSignerAssociationRules.EnsureNoOrganismSignerAsync(
+                _organismReader, companyIds, command.OfficeCompanies, [], cancellationToken)
+            .ConfigureAwait(false);
 
         var registeredAt = DateTimeOffset.UtcNow;
         var fullName = profile.FullName;
