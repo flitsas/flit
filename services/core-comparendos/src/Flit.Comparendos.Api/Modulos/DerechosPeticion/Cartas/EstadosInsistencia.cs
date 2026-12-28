@@ -144,7 +144,7 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         if (x.Renglones.Where(r => !r.Va).ToList() is { Count: > 0 } fuera)
             return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"{(fuera.Count == 1 ? $"El comparendo {fuera[0].Comparendo.Numero}" : $"{fuera.Count} comparendos")} de la insistencia {i.Radicado} {PreparadorInsistencia.PorQueNoVan([.. fuera.Select(r => LecturaCartas.SinPlazo(r.Comparendo, r.Recibida)!.Value)])}, y este correo todavía insiste por {(fuera.Count == 1 ? "él" : "ellos")}. {QueHacer(x)}");
         if (!SigueCierta(i, dps, await EnEstudioAsync(db, tenantId, cartaId, dps, ct).ConfigureAwait(false)))
-            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"Después de armar la insistencia {i.Radicado}, el organismo escribió que está en estudio o que amplió el plazo, y este correo dice que no. Lee ese correo: si amplió el plazo, descarta la insistencia; si no, reinténtala desde la ficha de su carta.");
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"Después de armar la insistencia {i.Radicado}, el organismo escribió que está en estudio o que amplió el plazo, y este correo dice que no. {(i.Estado == EstadoCartaDp.EnvioFallido ? "Lee ese correo: si amplió el plazo, descarta la insistencia; si no, reinténtala desde la ficha de su carta." : QueHacer(x))}");
         return await PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false) ? InsistenciasCarta.PorRegistrar() : null;
     }
 
@@ -242,15 +242,17 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         var correos = (await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
             .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
             .Where(m => DelOrganismo(m.Destinatarios)).ToList();
-        if (correos.Exists(m => m.Estado == EstadoComunicacion.Pendiente))
+        // Una fallida no espera a los demás: este ya le llegó. Si los esperara y fallaran, nadie volvería a mirar que llegó y saldría dos veces.
+        if (i.Estado == EstadoCartaDp.Enviando && correos.Exists(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
         var recibidos = correos.Count(m => Recibido(m.Estado));
+        var fallidos = correos.Count(m => m.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado);
         if (recibidos > 0)
         {
             var salio = correos.Where(m => Recibido(m.Estado)).Min(m => m.EnviadoEn) ?? reloj.Ahora;
             await EnviadaAsync(x, ColombiaTime.DayOf(salio),
                 $"Insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado} enviada a {string.Join(", ", i.CorreosDestino)}{(i.Total > 1 ? $", por {i.Total} comparendos" : string.Empty)}."
-                + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no la recibieron (ver el Centro de Mensajes)." : string.Empty),
+                + (fallidos > 0 ? $" {fallidos} de {correos.Count} buzones del organismo no la recibieron (ver el Centro de Mensajes)." : string.Empty),
                 Actor.Sistema, new { i.Radicado, i.Numero, destinatarios = i.CorreosDestino }, ct, salio: salio).ConfigureAwait(false);
         }
         else

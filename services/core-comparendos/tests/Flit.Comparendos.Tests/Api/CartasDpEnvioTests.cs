@@ -328,6 +328,42 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "si no, alguien la volvería a mandar");
     }
 
+    /// <summary>REX: esperaba al otro correo y, cuando ese fallaba, ya nadie miraba que este sí llegó: la carta decía «no salió» y reintentarla la mandaba dos veces.</summary>
+    [Fact]
+    public async Task SiSeReenvianLosDosCorreosSueltos_LaCartaQuedaEnviadaApenasLlegaUno()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string otro = "otro@movilidad.test";
+        var (empresa, cliente, ids) = await ListaAsync("DOSSUELTOS", 1);
+        await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"), (otro, "Peticiones"));
+        (Api.Fallan[Buzon], Api.Fallan[otro]) = ("ERROR", "ERROR");
+        var (id, _) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        var correos = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).ToListAsync(Ct));
+        Guid De(string buzon) => correos.Single(m => ServicioCorreo.Para(m.Destinatarios).Contains(buzon)).Id;
+        async Task ReenviarAsync(string buzon) => (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{De(buzon)}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+
+        Api.Fallan[otro] = "TIEMPO_AGOTADO"; // pasajero: queda en cola
+        await ReenviarAsync(otro);
+        Api.Fallan.TryRemove(Buzon, out string? _);
+        await ReenviarAsync(Buzon);
+
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Estado.Should().Be(EstadoCartaDp.Enviada, "a un buzón del organismo ya le llegó");
+        dps.Should().OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt != null);
+        (await Api.EnDbAsync(db => db.Timeline.Where(t => t.ComparendoId == ids[0] && t.Tipo == TipoEventoTimeline.DpEnviado).Select(t => t.Descripcion).SingleAsync(Ct)))
+            .Should().NotContain("no lo recibieron", "el otro sigue en cola");
+
+        Api.Fallan[otro] = "ERROR";
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(2);
+        (await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharAsync(De(otro), Ct)).Should().Be(EstadoComunicacion.Fallido);
+
+        (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        (await cliente.PostAsync($"{Raiz}/cartas-dp/{id}/reintentar", null, Ct)).StatusCode.Should().Be(HttpStatusCode.Conflict, "el organismo la recibiría dos veces");
+        Api.Enviados.Count(c => c.Asunto.Contains(carta.Radicado) && c.DestinatarioEmail == Buzon).Should().Be(1);
+    }
+
     [Theory]
     [InlineData("enviada otra vez")]
     [InlineData("en preparación")]

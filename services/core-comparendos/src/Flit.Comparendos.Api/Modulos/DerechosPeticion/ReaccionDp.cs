@@ -99,9 +99,11 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
             .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
             .Where(m => DelOrganismo(m.Destinatarios)).ToList();
-        if (correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
+        // Una fallida no espera a los demás: este ya le llegó. Si los esperara y fallaran, nadie volvería a mirar que llegó y saldría dos veces.
+        if (x.Carta.Estado == EstadoCartaDp.Enviando && correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
         var recibidos = correos.Count(m => Recibido(m.Estado));
+        var fallidos = correos.Count(m => m.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado);
         if (recibidos > 0)
         {
             var (radicado, destinos) = (x.Carta.Radicado, x.Carta.CorreosDestino);
@@ -109,7 +111,7 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
             var salio = correos.Where(m => Recibido(m.Estado)).Min(m => m.EnviadoEn) ?? reloj.Ahora;
             await estados.EnviadaAsync(x, ColombiaTime.DayOf(salio), TipoEventoTimeline.DpEnviado,
                 $"Derecho de petición {radicado} enviado a {string.Join(", ", destinos)}{(x.Carta.Total > 1 ? $", en una carta con {x.Carta.Total} comparendos" : string.Empty)}."
-                + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty),
+                + (fallidos > 0 ? $" {fallidos} de {correos.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty),
                 Actor.Sistema, new { radicado, destinatarios = destinos }, ct, salio: salio).ConfigureAwait(false);
         }
         else

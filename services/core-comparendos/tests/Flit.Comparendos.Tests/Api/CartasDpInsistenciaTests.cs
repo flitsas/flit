@@ -889,6 +889,40 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await LeerAsync(id)).Dps.Should().OnlyContain(d => d.FechaLimiteRespuestaOt == NuevoLimite);
     }
 
+    /// <summary>REX: igual que en la carta. Si se esperan los demás y fallan, la insistencia dice «no salió» y reintentarla la manda dos veces.</summary>
+    [Fact]
+    public async Task SiSeReenvianLosDosCorreosSueltos_QuedaEnviadaApenasLlegaUno()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string otro = "otro@movilidad.test";
+        var (id, cliente, ids, empresa) = await EnviadaAsync("DOSSUELTOS", 1);
+        await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"), (otro, "Peticiones"));
+        Api.Reloj.Hoy(Vencida);
+        (Api.Fallan[Buzon], Api.Fallan[otro]) = ("ERROR", "ERROR");
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        i.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        var correos = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id).ToListAsync(Ct));
+        Guid De(string buzon) => correos.Single(m => ServicioCorreo.Para(m.Destinatarios).Contains(buzon)).Id;
+        async Task ReenviarAsync(string buzon) => (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{De(buzon)}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+
+        Api.Fallan[otro] = "TIEMPO_AGOTADO"; // pasajero: queda en cola
+        await ReenviarAsync(otro);
+        Api.Fallan.TryRemove(Buzon, out string? _);
+        await ReenviarAsync(Buzon);
+
+        (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, FechaLimiteRespuestaOt = NuevoLimite, MotivoFallo = (string?)null });
+        (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaEnviada)).Should().ContainSingle().Which.Should().NotContain("no la recibieron", "el otro sigue en cola");
+
+        Api.Fallan[otro] = "ERROR";
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(2);
+        (await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharAsync(De(otro), Ct)).Should().Be(EstadoComunicacion.Fallido);
+
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Enviada);
+        (await ReintentarAsync(cliente, id, i.Id)).StatusCode.Should().Be(HttpStatusCode.Conflict, "el organismo la recibiría dos veces");
+        Api.Enviados.Count(c => c.Asunto == $"Insistencia {i.Radicado}" && c.DestinatarioEmail == Buzon).Should().Be(1);
+    }
+
     [Theory]
     [InlineData("contestada", "INSISTENCIA_CAMBIO")]
     [InlineData("contestada sin resolver", "INSISTENCIA_CAMBIO")]
@@ -931,7 +965,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var error = await JsonAsync(r);
         error.GetProperty("code").GetString().Should().Be(codigo);
-        if (caso is "contestada" or "pagada" or "inactivada a mano")
+        if (codigo == "INSISTENCIA_CAMBIO")
             error.GetProperty("error").GetString().Should().EndWith("Ya le llegó al organismo por otro de sus buzones: no hace falta reenviarla.");
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}" && c.DestinatarioEmail == "otro@movilidad.test");
     }
