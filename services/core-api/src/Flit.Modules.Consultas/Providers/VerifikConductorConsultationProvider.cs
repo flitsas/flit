@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Certifications;
 using Microsoft.Extensions.Options;
@@ -18,7 +19,8 @@ namespace Flit.Infrastructure.Consultations;
 internal sealed class VerifikConductorConsultationProvider(
     HttpClient http,
     IOptions<VerifikOptions> verifikOptions,
-    IOptions<ConsultationProviderModeOptions> modeOptions) : IConsultationProvider
+    IOptions<ConsultationProviderModeOptions> modeOptions,
+    ILogger<VerifikConductorConsultationProvider>? logger = null) : IConsultationProvider
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -148,7 +150,7 @@ internal sealed class VerifikConductorConsultationProvider(
                 },
             },
         };
-        return VerifikConductorResultMapper.Map(mock);
+        return VerifikConductorResultMapper.Map(mock) with { Simulado = true };
     }
 
     // Persona no hallada (404): sin campos de nombre + check unknown → el caller lo trata como
@@ -158,8 +160,15 @@ internal sealed class VerifikConductorConsultationProvider(
             [new ConsultationCheck("conductor", "Persona en RUNT", "unknown", Key_, "Persona no encontrada en RUNT")],
             []);
 
-    /// <summary>El <c>ProviderUnavailable</c> de siempre, con la clase del fallo (resolvedor del Diagnóstico).</summary>
-    private static ConsultationResult ProviderUnavailable(FalloProveedor fallo) => ProviderUnavailable() with { Fallo = fallo };
+    /// <summary>El <c>ProviderUnavailable</c> de siempre, con la clase del fallo (resolvedor del Diagnóstico) y su traza.</summary>
+    private ConsultationResult ProviderUnavailable(FalloProveedor fallo)
+    {
+        // Solo clase y código HTTP: la URL lleva el documento y la cabecera la llave.
+        if (logger is not null)
+            VerifikConductorLog.ConsultaFallida(logger, fallo.Codigo, fallo.HttpStatus);
+
+        return ProviderUnavailable() with { Fallo = fallo };
+    }
 
     // No se pudo consultar la persona en el RUNT (no-200/timeout/red/respuesta ilegible).
     // Check "error" (contrato consistente); el lookup de persona solo lee HydratedFields y cae
@@ -179,4 +188,12 @@ internal sealed class VerifikConductorConsultationProvider(
         ctx.FieldValues.TryGetValue(key, out var v) ? v : null;
 
     private const string Key_ = "verifik_conductor";
+}
+
+/// <summary>Traza técnica de la consulta de persona en Verifik. Nunca lleva documento ni llaves.</summary>
+internal static partial class VerifikConductorLog
+{
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "verifik_conductor no pudo consultar: {Causa} (HTTP {Status}).")]
+    public static partial void ConsultaFallida(ILogger logger, string causa, int? status);
 }

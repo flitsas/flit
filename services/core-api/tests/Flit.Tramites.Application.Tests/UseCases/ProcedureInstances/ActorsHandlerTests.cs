@@ -1032,6 +1032,51 @@ public sealed class ActorsHandlerTests
             Arg.Any<KyverumVerifyStartRequest>(), Arg.Any<CancellationToken>());
     }
 
+    // ── Bug #15224: el certificado de identidad sigue a la persona ─────────────
+
+    [Theory]
+    [InlineData("456", "system", false)] // cambia la persona: su certificado sale del expediente
+    [InlineData("123", "system", true)]  // misma persona: se conserva
+    [InlineData("456", "user", true)]    // lo que subió una persona a mano no se toca
+    [InlineData("456", "admin", true)]
+    public async Task Put_CambiaLaPersona_RetiraSoloElCertificadoGeneradoDeLaAnterior(
+        string documentoNuevo, string origen, bool seConserva)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, modalidad: "matricula_inicial");
+        instance.Actors.Add(new ProcedureInstanceActor
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            ProcedureInstanceId = id,
+            ActorType = "comprador",
+            DocumentType = "CC",
+            DocumentNumber = "123",
+            FullName = "Juan Comprador",
+            Email = "comprador@x.com",
+            ProcedureEntityId = BuyerEntityId,
+            Ordinal = 1,
+        });
+        var certificado = new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            ProcedureInstanceId = id,
+            Tipo = IdentityCertificateAttachmentTipo.For("comprador", 1),
+            Source = origen,
+        };
+        instance.Attachments.Add(certificado);
+        _repo.GetByIdWithBiometricsAndActorsAsync(id, tenant, ct).Returns(instance);
+
+        var (_, error) = await _put.HandleAsync(id, tenant, new PutActorsRequest([Comprador(documentoNuevo)]), ct);
+
+        error.Should().BeNull();
+        instance.Attachments.Contains(certificado).Should().Be(seConserva);
+        _repo.Received(seConserva ? 0 : 1).RemoveAttachment(certificado);
+    }
+
     // ── HU #11061: mecanismo de firma elegido ──────────────────────────────────
 
     /// <summary>

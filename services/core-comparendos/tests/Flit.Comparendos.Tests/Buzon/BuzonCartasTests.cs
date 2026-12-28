@@ -13,6 +13,7 @@ using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Tests.Api;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -466,6 +467,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var dp = new DerechoPeticion { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
         await FluentActions.Awaiting(() => asociador.AplicarAsociacionAsync(new CorreoEntrante(), dp, MetodoAsociacionCorreo.Manual, 1m, Flit.Comparendos.Api.Modulos.Comparendos.Actor.Sistema, Ct))
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
+        await FluentActions.Awaiting(() => asociador.QuitarAsociacionAsync(new CorreoEntrante(), "x", Ct)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
     }
 
     // ---------------- rebotes ----------------
@@ -522,6 +524,174 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     private async Task<CorreoEntrante> ReboteAsync(Enviada e, string buzon, DateTimeOffset? recibido = null) =>
         await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, buzon), Servidor, ClasificacionCorreo.AcuseEntrega, recibido)).Id);
 
+    /// <summary>El correo del último envío que salió a ese buzón.</summary>
+    private async Task<ComunicacionSaliente> SalidaAsync(Enviada e, string buzon)
+    {
+        var dp = (await LeerAsync(e.Id)).Dps[0];
+        return (await Api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(m => dp.ComunicacionIds.Contains(m.Id)).ToListAsync(Ct)))
+            .Single(m => m.Destinatarios.Contains($"\"para\": [{{\"email\": \"{buzon}\"", StringComparison.Ordinal));
+    }
+
+    private async Task CambiarCorreoAsync(Enviada e, string buzon, Action<UpdateSettersBuilder<ComunicacionSaliente>> cambio)
+    {
+        var id = (await SalidaAsync(e, buzon)).Id;
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.Id == id).ExecuteUpdateAsync(cambio, Ct))).Should().Be(1);
+    }
+
+    /// <summary>La carta sigue «Enviando»: a un buzón ya salió y el correo del otro todavía se reintenta.</summary>
+    private async Task<Enviada> EnviandoAsync(string prefijo)
+    {
+        var e = await EnviadaAsync(prefijo, 2, aDosBuzones: true);
+        await CambiarCorreoAsync(e, Copia, u => u.SetProperty(m => m.Estado, EstadoComunicacion.Pendiente).SetProperty(m => m.EnviadoEn, (DateTimeOffset?)null).SetProperty(m => m.ProximoIntentoEn, Recibido.AddDays(30)));
+        await Api.EnDbAsync(async db =>
+        {
+            await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Estado, EstadoCartaDp.Enviando).SetProperty(c => c.FechaRadicacion, (DateOnly?)null).SetProperty(c => c.EnviadaEn, (DateTimeOffset?)null), Ct);
+            return await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.Estado, EstadoDp.Enviando).SetProperty(d => d.FechaRadicacion, (DateOnly?)null), Ct);
+        });
+        return e;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RebotaUnBuzonYElOtroFallaAlSalir_LaCartaFalla_EnCualquierOrden(bool primeroRebota)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviandoAsync($"ORDEN{primeroRebota}");
+        var otro = (await SalidaAsync(e, Copia)).Id;
+        if (primeroRebota)
+        {
+            await ReboteAsync(e, Buzon);
+            (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviando, "el correo del otro todavía puede llegar");
+            await TerminarAsync(otro, () => Task.CompletedTask, EstadoComunicacion.Fallido);
+        }
+        else
+        {
+            await TerminarAsync(otro, () => Task.CompletedTask, EstadoComunicacion.Fallido);
+            (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "a un buzón sí le salió");
+            await ReboteAsync(e, Buzon);
+        }
+
+        var (carta, dps, _) = await LeerAsync(e.Id);
+        (carta.Estado, carta.FechaRadicacion).Should().Be((EstadoCartaDp.EnvioFallido, null));
+        dps.Should().OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaRadicacion == null);
+    }
+
+    [Fact]
+    public async Task ElOtroBuzonFallaMientrasSeLeeElRebote_LaCartaFallaIgual()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviandoAsync("CRUCE");
+        Task? rebote = null;
+        // El rebote se evalúa con la carta «Enviando» y espera a que termine de cerrarse el otro correo, que la deja «Enviada».
+        await TerminarAsync((await SalidaAsync(e, Copia)).Id, async () =>
+        {
+            rebote = ReboteAsync(e, Buzon);
+            await EsperandoCandadoAsync(1, rebote);
+        }, EstadoComunicacion.Fallido);
+        await rebote!;
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
+    [Fact]
+    public async Task ElCorreoQueRebotoDejaDeDecirEnviado_YDesasociarLoDevuelve()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("MARCA", 2, aDosBuzones: true);
+        var antes = await SalidaAsync(e, Buzon);
+
+        var rebote = await ReboteAsync(e, Buzon);
+
+        var marcado = await SalidaAsync(e, Buzon);
+        (marcado.Estado, marcado.MotivoFallo, marcado.EnviadoEn).Should().Be((EstadoComunicacion.Rebotado, "550 5.1.1, el buzón del organismo no existe", antes.EnviadoEn));
+        (await SalidaAsync(e, Copia)).Estado.Should().Be(EstadoComunicacion.Enviado);
+
+        (await DesasociarAsync(e.Cliente, e.Id, rebote.Id)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await SalidaAsync(e, Buzon)).Should().BeEquivalentTo(antes);
+        // Ese rebote ya no cuenta.
+        await ReboteAsync(e, Copia);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Theory]
+    [InlineData(EstadoComunicacion.Abierto)]
+    [InlineData(EstadoComunicacion.Entregado)]
+    public async Task UnCorreoAbiertoOEntregado_NoSePisa(EstadoComunicacion estado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"NOPISA{estado}", 1, aDosBuzones: true);
+        await CambiarCorreoAsync(e, Buzon, u => u.SetProperty(m => m.Estado, estado));
+
+        await ReboteAsync(e, Buzon);
+
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(estado);
+    }
+
+    [Fact]
+    public async Task UnCorreoConVariosDestinatarios_SoloQuedaRebotadoSiRebotaronTodos()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("VARIOS", 1);
+        var id = (await SalidaAsync(e, Buzon)).Id;
+        await CambiarCorreoAsync(e, Buzon, u => u.SetProperty(m => m.Destinatarios, $$"""{"para":[{"email":"{{Buzon}}"},{"email":"{{Copia}}"}]}"""));
+        Task<EstadoComunicacion> EstadoAsync() => Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.Id == id).Select(m => m.Estado).SingleAsync(Ct));
+
+        // El mensaje original, que viene citado, nombra también al otro: sin él, el rebote se descarta por ajeno.
+        var deUno = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, Copia)}\nTo: {Buzon}", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+        deUno.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoAsync()).Should().Be(EstadoComunicacion.Enviado);
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon, Copia), Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+        (await EstadoAsync()).Should().Be(EstadoComunicacion.Rebotado);
+    }
+
+    [Fact]
+    public async Task SiRebotaUnaCopia_SuCorreoLoDice_YLaCartaSigueEnviada()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const string deLaEmpresa = "archivo@gestora.test";
+        var e = await EnviadaAsync("COPIA", 1);
+        var copia = await SalidaAsync(e, Buzon);
+        copia.Id = Guid.CreateVersion7();
+        copia.Destinatarios = $$"""{"para":[{"email":"{{deLaEmpresa}}"}]}""";
+        await Api.EnDbAsync(async db =>
+        {
+            db.Comunicaciones.Add(copia);
+            await db.SaveChangesAsync(Ct);
+            var dp = await db.DerechosPeticion.SingleAsync(d => d.CartaId == e.Id, Ct);
+            dp.ComunicacionIds = [.. dp.ComunicacionIds, copia.Id];
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        // El mensaje original, que viene citado, nombra también al organismo.
+        var rebote = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, deLaEmpresa)}\nTo: {Buzon}", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+
+        AsociadorRespuesta.MotivoGuardado(rebote.DatosExtraidos).Should().StartWith("Rebotó una copia");
+        (await SalidaAsync(e, deLaEmpresa)).Estado.Should().Be(EstadoComunicacion.Rebotado);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Fact]
+    public async Task DesasociarDesdeElComparendo_EsperaALaCarta()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("ORDENDES", 1);
+        var (id, _) = await CorreoAsync($"RE: Petición {e.Radicado}");
+        await AsociarAsync(id);
+        Task<HttpResponseMessage>? pedido = null;
+        await ConLaCartaOcupadaAsync(e.Id, async db =>
+        {
+            pedido = e.Cliente.PostAsync($"{Raiz}/comparendos/{e.Comparendos[0]}/correos-organismo/{id}/desasociar", null, Ct);
+            await EsperandoCandadoAsync(1, pedido);
+            // Quien tiene la carta sigue con sus comparendos: si el otro ya los tuviera, se bloquearían entre sí.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.comparendo WHERE id = {e.Comparendos[0]} FOR UPDATE NOWAIT", Ct);
+        });
+
+        (await pedido!).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await LeerCorreoAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+    }
+
     [Fact]
     public async Task DosRebotesALaVez_TambienSeSuman()
     {
@@ -546,10 +716,12 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var e = await EnviadaAsync("ANTERIOR", 2, aDosBuzones: true);
         await ReboteAsync(e, Buzon);
         // A ese buzón se le volvió a escribir después del rebote.
-        var dp = (await LeerAsync(e.Id)).Dps[0];
-        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => dp.ComunicacionIds.Contains(m.Id) && EF.Functions.JsonContains(m.Destinatarios, $$"""{"para":[{"email":"{{Buzon}}"}]}"""))
-            .ExecuteUpdateAsync(u => u.SetProperty(m => m.EnviadoEn, Recibido.AddHours(1)), Ct))).Should().Be(1);
+        await CambiarCorreoAsync(e, Buzon, u => u.SetProperty(m => m.Estado, EstadoComunicacion.Enviado).SetProperty(m => m.EnviadoEn, Recibido.AddHours(1)));
 
+        // Un rebote del correo anterior que llega tarde no dice nada del nuevo.
+        var tarde = await ReboteAsync(e, Buzon);
+        AsociadorRespuesta.MotivoGuardado(tarde.DatosExtraidos).Should().StartWith("Rebote de un envío anterior");
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
         await ReboteAsync(e, Copia, Recibido.AddHours(2));
         (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "al otro se le reenvió y no ha rebotado");
         await ReboteAsync(e, Buzon, Recibido.AddHours(3));
@@ -613,6 +785,62 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             new(2026, 11, 6, 15, 0, 0, TimeSpan.Zero))).Id);
         (rebote.Estado, rebote.CartaId, rebote.CartaInsistenciaId).Should().Be((EstadoCorreoEntrante.Asociado, e.Id, i.Id), rebote.DatosExtraidos);
         (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Theory]
+    [InlineData(true, EstadoComunicacion.Fallido, EstadoCartaDp.EnvioFallido)]
+    [InlineData(false, EstadoComunicacion.Fallido, EstadoCartaDp.EnvioFallido)]
+    [InlineData(true, EstadoComunicacion.Enviado, EstadoCartaDp.Enviada)]
+    [InlineData(false, EstadoComunicacion.Enviado, EstadoCartaDp.Enviada)]
+    public async Task RebotaUnBuzonDeUnaInsistenciaEnviando_DecideElOtro_EnCualquierOrden(bool primeroRebota, EstadoComunicacion otroTermina, EstadoCartaDp queda)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"INSENV{primeroRebota}{(int)otroTermina}", 2, aDosBuzones: true);
+        var (carta, _, _) = await LeerAsync(e.Id);
+        Api.Reloj.Hoy(new DateOnly(2026, 11, 4));
+        var enviada = Api.Reloj.Ahora;
+        (await e.Cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{e.Id}/insistencias", new { claveSolicitud = Guid.NewGuid() }, Ct)).EnsureSuccessStatusCode();
+        await ProcesarAsync();
+        // Como si a un buzón ya hubiera salido y el correo del otro todavía se reintentara.
+        var otro = await Api.EnDbAsync(async db =>
+        {
+            var suyos = await db.Comunicaciones.Where(m => m.CartaId == e.Id && m.CartaInsistenciaId != null).ToListAsync(Ct);
+            suyos.Should().HaveCount(2).And.OnlyContain(m => m.Estado == EstadoComunicacion.Enviado);
+            var pendiente = suyos.Single(m => m.Destinatarios.Contains($"\"para\": [{{\"email\": \"{Copia}\"", StringComparison.Ordinal));
+            (pendiente.Estado, pendiente.EnviadoEn, pendiente.ProximoIntentoEn) = (EstadoComunicacion.Pendiente, null, enviada.AddDays(30));
+            var i = await db.CartaDpInsistencias.SingleAsync(x => x.CartaId == e.Id, Ct);
+            (i.Estado, i.EnviadaEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviando, null, null, null);
+            foreach (var dp in await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ToListAsync(Ct))
+                (dp.FechaRadicacion, dp.FechaLimiteRespuestaOt) = (carta.FechaRadicacion, carta.FechaLimiteRespuestaOt);
+            await db.SaveChangesAsync(Ct);
+            return pendiente.Id;
+        });
+        Task<CartaDpInsistencia> InsistenciaAsync() => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().SingleAsync(x => x.CartaId == e.Id, Ct));
+        var radicado = (await InsistenciaAsync()).Radicado;
+        async Task RebotaAsync() => (await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega, enviada.AddHours(1))).Id))
+            .CartaInsistenciaId.Should().NotBeNull();
+
+        if (primeroRebota)
+        {
+            await RebotaAsync();
+            (await InsistenciaAsync()).Estado.Should().Be(EstadoCartaDp.Enviando, "el correo del otro todavía puede llegar");
+            await TerminarAsync(otro, () => Task.CompletedTask, otroTermina);
+        }
+        else
+        {
+            await TerminarAsync(otro, () => Task.CompletedTask, otroTermina);
+            (await InsistenciaAsync()).Estado.Should().Be(EstadoCartaDp.Enviada, "todavía no se sabe que el primero rebotó");
+            await RebotaAsync();
+        }
+
+        var insistencia = await InsistenciaAsync();
+        insistencia.Estado.Should().Be(queda);
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == insistencia.Id && m.Id != otro).Select(m => m.Estado).SingleAsync(Ct))).Should().Be(EstadoComunicacion.Rebotado);
+        var (despues, dps, _) = await LeerAsync(e.Id);
+        despues.Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, carta.FechaRadicacion, carta.FechaLimiteRespuestaOt }, "la carta no cambia");
+        var plazo = queda == EstadoCartaDp.Enviada ? insistencia.FechaLimiteRespuestaOt : carta.FechaLimiteRespuestaOt;
+        plazo.Should().NotBeNull();
+        dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt == plazo);
     }
 
     // ---------------- lectura ----------------

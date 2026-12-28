@@ -58,6 +58,12 @@ public sealed class SyncPropagacionHijasMigrationTests(PostgresDatabaseFixture f
             "UPDATE tramites.procedure_instance_commercial SET valor_venta = 2000 WHERE procedure_instance_id = @id",
             "DELETE FROM tramites.procedure_instance_commercial WHERE procedure_instance_id = @id"
         },
+        {
+            "prenda",
+            "INSERT INTO tramites.procedure_instance_prenda (id, tenant_id, procedure_instance_id, decision, accion_familia) VALUES ('5a5a5a5a-000a-4000-8000-000000000001', @tenant, @id, 'registrar', 'constitucion')",
+            "UPDATE tramites.procedure_instance_prenda SET acreedor_nombre = 'BANCO EJEMPLO' WHERE procedure_instance_id = @id",
+            "DELETE FROM tramites.procedure_instance_prenda WHERE procedure_instance_id = @id"
+        },
     };
 
     [PostgresTheory]

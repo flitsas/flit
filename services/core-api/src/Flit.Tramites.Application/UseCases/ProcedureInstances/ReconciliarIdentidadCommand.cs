@@ -17,7 +17,8 @@ public sealed class ReconciliarIdentidadHandler(
     IProcedureInstanceRepository repo,
     IKyverumVerifyClient kyverum,
     IdentityValidationResultApplier applier,
-    IIdentityValidationAuditLog audit)
+    IIdentityValidationAuditLog audit,
+    IBiometricRowLock? rowLock = null)
 {
     public async Task<(ReconciliarIdentidadResult? Result, string? Error)> HandleAsync(
         Guid instanceId, Guid tenantId, Guid validationId, CancellationToken ct = default)
@@ -101,6 +102,29 @@ public sealed class ReconciliarIdentidadHandler(
         if (status is null)
             return (new ReconciliarIdentidadResult(v.Status, false), null); // Kyverum no conoce el id.
 
+        // Bug #15224 — se aplica bajo el bloqueo de la fila y sobre la fila releída: si entre la consulta y el guardado
+        // activaron el flujo manual, el resultado de Kyverum no la pisa.
+        var kyverumId = v.KyverumVerificationId;
+        Func<CancellationToken, Task<(ReconciliarIdentidadResult? Result, string? Error)>> aplicar = async c =>
+        {
+            if (rowLock is not null)
+            {
+                var actual = await repo.GetBiometricByIdAsync(v.Id, c);
+                if (actual is null
+                    || !string.Equals(actual.Provider, BiometricProviders.Kyverum, StringComparison.OrdinalIgnoreCase)
+                    || actual.KyverumVerificationId != kyverumId)
+                    return (new ReconciliarIdentidadResult(actual?.Status ?? v.Status, false), null);
+                v = actual;
+            }
+
+            return await AplicarAsync(v, status, c);
+        };
+        return rowLock is null ? await aplicar(ct) : await rowLock.RunLockedAsync(v.Id, aplicar, ct);
+    }
+
+    private async Task<(ReconciliarIdentidadResult? Result, string? Error)> AplicarAsync(
+        ProcedureInstanceBiometricValidation v, KyverumVerifyStatus status, CancellationToken ct)
+    {
         bool updated;
         try
         {

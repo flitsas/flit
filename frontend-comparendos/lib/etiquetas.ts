@@ -274,6 +274,8 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   Aviso4: "Aviso 4 (cambio de contraventor)",
   Evidencia: "Documento del comparendo al conductor",
   DpOt: "Derecho de petición al OT",
+  InsistenciaDpOt: "Insistencia al OT",
+  ResumenEnvioAutomaticoDp: "Resumen del envío automático",
   CambioContraventorOt: "Cambio de contraventor al OT",
   AlertaFalloIntegracion: "Alerta de integración",
   AlertaFalloOcr: "Alerta de OCR",

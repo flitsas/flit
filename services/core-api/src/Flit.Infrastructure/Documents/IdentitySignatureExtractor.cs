@@ -39,12 +39,19 @@ internal sealed class IdentitySignatureExtractor : IIdentitySignatureExtractor
                     var colors = Candidate.IsSignatureShaped(width, height)
                         ? PdfXObjectPngDecoder.CountVisibleColors(png, Candidate.LowPaletteMax)
                         : int.MaxValue;
+                    // Opción A: el relleno se mide sobre la tinta de documento, no sobre el RGB
+                    // opaco del XObject (RasterToPng aún no aplica /SMask). El logo FLIT relleno
+                    // (~30 %) pierde frente a la rúbrica de trazo fino (~3 %).
+                    var fill = Candidate.IsSignatureShaped(width, height)
+                        ? PdfXObjectPngDecoder.VisibleFillRatio(PdfXObjectPngDecoder.ToDocumentInk(png))
+                        : 1;
                     var candidate = new Candidate(
                         png,
                         width,
                         height,
                         PdfXObjectPngDecoder.HasTransparencyMask(dict),
-                        colors);
+                        colors,
+                        fill);
                     if (bestAny is null || candidate.Beats(bestAny))
                         bestAny = candidate;
                     if (candidate.LooksLikeSignature && (bestSignature is null || candidate.Beats(bestSignature)))
@@ -141,8 +148,8 @@ internal sealed class IdentitySignatureExtractor : IIdentitySignatureExtractor
     /// <summary>
     /// Bug #13304 — además de tinta visible exige fondo transparente y paleta baja: el logo «Verify»
     /// persistido por error deja de valer y la captura lo re-extrae (autocorrección).
+    /// El logo FLIT 900x291 con /SMask también queda fuera por relleno alto.
     /// </summary>
-    /// <summary>Expone la regla de forma de la rúbrica a las pruebas.</summary>
     internal static bool IsSignatureShapedForTests(int width, int height) => Candidate.IsSignatureShaped(width, height);
 
     public bool IsUsableInk(byte[] imageBytes) =>
@@ -227,11 +234,11 @@ internal sealed class IdentitySignatureExtractor : IIdentitySignatureExtractor
     }
 
     /// <summary>
-    /// Bug #13304 — señal principal: transparencia (/SMask o /Mask) y luego paleta baja; aspecto y área
-    /// quedan como desempate. Kyverum añadió un logo de cabecera 676x200 opaco y de color continuo que,
-    /// por aspecto, le ganaba a la rúbrica 672x270 con /SMask.
+    /// Bug #13304 — señal principal: transparencia (/SMask o /Mask) y luego paleta baja.
+    /// El relleno de tinta desempata antes que el aspecto: un logo de marca con /SMask es más
+    /// apaisado que la rúbrica y, si empataba en puntaje, ganaba por aspecto.
     /// </summary>
-    private sealed record Candidate(byte[] Png, int Width, int Height, bool HasMask, int Colors)
+    private sealed record Candidate(byte[] Png, int Width, int Height, bool HasMask, int Colors, double Fill)
     {
         /// <summary>
         /// Umbral para ORDENAR candidatos: la rúbrica cruda de Kyverum trae ~20 colores y un logo o una
@@ -256,17 +263,18 @@ internal sealed class IdentitySignatureExtractor : IIdentitySignatureExtractor
         /// omitía para todas las partes y el mandatario. El nuevo tope deja fuera las fotos de la cédula en cualquier
         /// orientación (1280x960 = ~1,23 millones), que así no se decodifican completas (Bug #13304).
         /// </summary>
-        public const long MaxSignatureArea = 1_000_000;
+        public const long MaxSignatureArea = PdfXObjectPngDecoder.MaxSignatureArea;
 
-        public static bool IsSignatureShaped(int width, int height)
+        public static bool IsSignatureShaped(int width, int height) =>
+            PdfXObjectPngDecoder.IsSignatureShaped(width, height);
+
+        public bool Beats(Candidate other)
         {
-            var area = (long)width * height;
-            return width >= 200 && height >= 40 && height < width && area is >= 8_000 and <= MaxSignatureArea;
+            if (Score != other.Score)
+                return Score > other.Score;
+            if (Math.Abs(Fill - other.Fill) > 0.05)
+                return Fill < other.Fill;
+            return Aspect > other.Aspect || (Math.Abs(Aspect - other.Aspect) <= 0.15 && Area < other.Area);
         }
-
-        public bool Beats(Candidate other) =>
-            Score != other.Score
-                ? Score > other.Score
-                : Aspect > other.Aspect || (Math.Abs(Aspect - other.Aspect) <= 0.15 && Area < other.Area);
     }
 }

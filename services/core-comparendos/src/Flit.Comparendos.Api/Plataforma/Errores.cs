@@ -42,9 +42,6 @@ public sealed class ReglaException : Exception
 
     public static ReglaException Conflicto(string codigo, string mensaje) => new(codigo, mensaje, StatusCodes.Status409Conflict);
 
-    /// <summary>DP 2.0: ruta acordada cuya pieza todavía no se integra. Responde 501 y no hace nada; no debe quedar ninguna al cerrar el sprint.</summary>
-    public static ReglaException EnConstruccion(string pieza) => new("EN_CONSTRUCCION", $"Esta función todavía no está disponible (pieza {pieza}).", StatusCodes.Status501NotImplemented);
-
     public static ReglaException Prohibido(string codigo, string mensaje) => new(codigo, mensaje, StatusCodes.Status403Forbidden);
 }
 

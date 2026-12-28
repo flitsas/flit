@@ -16,6 +16,18 @@ public static class RuntPersonaConsultada
 {
     public const string Tipo = "runt_persona_consultada";
 
+    /// <summary>
+    /// El RUNT respondió pero no tiene datos de la persona. No satisface el gate por sí sola: habilita la
+    /// confirmación manual de ese documento en ese trámite.
+    /// </summary>
+    public const string TipoSinDatos = "runt_persona_sin_datos";
+
+    /// <summary>
+    /// El usuario confirmó bajo su responsabilidad los nombres de una persona sin datos en el RUNT. Cuenta
+    /// como consulta para el gate de actores.
+    /// </summary>
+    public const string TipoConfirmadaManual = "runt_persona_confirmada_manual";
+
     /// <summary>Clave de comparación: tipo y número normalizados, sin espacios ni mayúsculas.</summary>
     public static string Key(string? documentType, string? documentNumber) =>
         $"{documentType?.Trim().ToUpperInvariant()}|{documentNumber?.Trim().ToUpperInvariant()}";
@@ -26,6 +38,35 @@ public static class RuntPersonaConsultada
             documentType = documentType.Trim().ToUpperInvariant(),
             documentNumber = documentNumber.Trim(),
         });
+
+    /// <summary>Payload de <see cref="TipoConfirmadaManual"/>: el documento más los nombres confirmados.</summary>
+    public static string PayloadConfirmacion(string documentType, string documentNumber, string nombres, string apellidos) =>
+        JsonSerializer.Serialize(new
+        {
+            documentType = documentType.Trim().ToUpperInvariant(),
+            documentNumber = documentNumber.Trim(),
+            nombres,
+            apellidos,
+        });
+
+    /// <summary>
+    /// Documentos cuya ÚLTIMA respuesta del RUNT fue «sin datos». Recibe los eventos
+    /// <see cref="Tipo"/> y <see cref="TipoSinDatos"/> del trámite, del más reciente al más antiguo.
+    /// </summary>
+    public static IReadOnlySet<string> ClavesSinDatosVigentes(IEnumerable<(string Tipo, string? Payload)> recientesPrimero)
+    {
+        ArgumentNullException.ThrowIfNull(recientesPrimero);
+
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        var sinDatos = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (tipo, payload) in recientesPrimero)
+        {
+            if (KeyFromPayload(payload) is { } key && vistos.Add(key) && tipo == TipoSinDatos)
+                sinDatos.Add(key);
+        }
+
+        return sinDatos;
+    }
 
     /// <summary>
     /// Lee la clave del payload de un evento. Devuelve <c>null</c> si el payload no tiene la forma
