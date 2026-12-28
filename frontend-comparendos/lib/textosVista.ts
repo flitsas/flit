@@ -176,7 +176,7 @@ const DATOS: Record<string, string> = {
   "carta.comparendo": "Número del comparendo, si es uno solo",
   "carta.valor": "Valor total",
   "carta.datos": "Qué datos trae el anexo",
-  "carta.flota": "Tipo de flota (Propia o Arrendada)",
+  "carta.flota": "Quién tiene los vehículos («Arrendada» si son sus clientes)",
   "carta.de_camara": "Los detectados por cámara",
   "carta.sin_notificar": "Los que no tienen notificación",
   "argumento.letra": "Letra del argumento",

@@ -445,7 +445,7 @@ public sealed partial class AsociadorRespuesta(
 
             var corroboran = candidatosPorPista.Count(kv => kv.Key.Metodo != metodo && kv.Value.Contains(elegido));
             var confianza = Math.Min(0.99m, ConfianzaBase(metodo) + (0.05m * corroboran));
-            var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion || lectura?.Tipo == TipoRespuestaLeida.AcuseRadicacion;
+            var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion || lecturas.Exists(l => l.Lectura!.Tipo == TipoRespuestaLeida.AcuseRadicacion);
             return Fin(DecisionAsociacion.Asociar, null, [elegido]) with
             {
                 DerechoPeticionId = elegido, Metodo = metodo, Confianza = confianza,

@@ -9,6 +9,7 @@ import { ParteTexto } from "@/components/textos/ParteTexto";
 import { VerTexto } from "@/components/textos/VistaTexto";
 import { useToast } from "@/components/Toast";
 import { AVISO_CON_BOTON_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { SalidaConCambios } from "@/components/ui/SalidaConCambios";
 import { ApiError } from "@/lib/api";
 import { textosDp, type AlcanceTexto, type EstadoTextos, type VersionTexto } from "@/lib/textosDp";
@@ -152,32 +153,34 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
       {/* Arriba y en su sitio: pegada al borde de abajo tapaba el texto y competía con el menú. Los avisos van con los botones que los causan. */}
       <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
         {fallo && (
-          <InlineAlert
-            tone="error"
-            className={`${AVISO_CON_BOTON_CLS} max-h-[35dvh] overflow-y-auto`}
-            action={
-              fallo.cambio ? (
-                <button type="button" className={`${controlCls(false)} max-sm:h-11`} disabled={ocupado !== null} onClick={traerUltimo}>
-                  {ocupado === "traer" ? "Un momento…" : "Traer lo último y conservar lo mío"}
-                </button>
-              ) : undefined
-            }
-          >
-            {fallo.problemas.length > 0 ? (
-              <>
-                Antes de aprobar, corrige esto:
-                <ul className="m-0 mt-1 flex list-disc flex-col gap-0.5 pl-4">
-                  {fallo.problemas.map((p) => (
-                    <li key={p} className="wrap-anywhere">{p}</li>
-                  ))}
-                </ul>
-              </>
-            ) : fallo.cambio ? (
-              "Otra persona cambió, aprobó o descartó este borrador mientras lo tenías abierto. Lo que escribiste sigue aquí."
-            ) : (
-              <span className="wrap-anywhere">{fallo.mensaje}</span>
-            )}
-          </InlineAlert>
+          <AvisoVisible enPagina>
+            <InlineAlert
+              tone="error"
+              className={`${AVISO_CON_BOTON_CLS} max-h-[35dvh] overflow-y-auto`}
+              action={
+                fallo.cambio ? (
+                  <button type="button" className={`${controlCls(false)} max-sm:h-11`} disabled={ocupado !== null} onClick={traerUltimo}>
+                    {ocupado === "traer" ? "Un momento…" : "Traer lo último y conservar lo mío"}
+                  </button>
+                ) : undefined
+              }
+            >
+              {fallo.problemas.length > 0 ? (
+                <>
+                  Antes de aprobar, corrige esto:
+                  <ul className="m-0 mt-1 flex list-disc flex-col gap-0.5 pl-4">
+                    {fallo.problemas.map((p) => (
+                      <li key={p} className="wrap-anywhere">{p}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : fallo.cambio ? (
+                "Otra persona cambió, aprobó o descartó este borrador mientras lo tenías abierto. Lo que escribiste sigue aquí."
+              ) : (
+                <span className="wrap-anywhere">{fallo.mensaje}</span>
+              )}
+            </InlineAlert>
+          </AvisoVisible>
         )}
         {chocan.length > 0 && (
           <InlineAlert tone="warning">

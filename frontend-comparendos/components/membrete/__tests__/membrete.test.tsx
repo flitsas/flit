@@ -162,11 +162,15 @@ describe("la pantalla del membrete", () => {
   it("si otra persona ya lo publicó, lo dice y ofrece actualizar", async () => {
     await abrir({ borrador: version(2) });
     fallas["PUT /membrete/borrador"] = new ApiError(409, "No hay un borrador del membrete.", "SIN_BORRADOR");
+    const aLaVista = vi.fn<(this: Element) => void>();
+    Element.prototype.scrollIntoView = aLaVista;
     escribir("Color de títulos y botones", "8a1538");
     await tocar("Guardar cambios");
     expect(screen.getByText("No hay un borrador del membrete.")).toBeInTheDocument();
-    // El aviso va en la barra que siempre está a la vista: detrás de ella no se leía.
-    expect(boton("Actualizar").closest(".sticky")).toBe(boton("Guardar cambios").closest(".sticky"));
+    // Con los botones que lo causan, y a la vista aunque se haya bajado por el formulario.
+    expect(boton("Guardar cambios").closest(".bg-card")).toContainElement(boton("Actualizar"));
+    expect(aLaVista.mock.instances.at(-1)).toContainElement(boton("Actualizar"));
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     estado = estadoDe({ publicado: vigente });
     await tocar("Actualizar");
     await waitFor(() => expect(screen.getByRole("heading", { name: /Lo que sale hoy: versión 1/ })).toBeInTheDocument());

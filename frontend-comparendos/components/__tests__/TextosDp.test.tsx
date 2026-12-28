@@ -32,7 +32,10 @@ const conContenido = (v: VersionTexto, c: ContenidoTexto): VersionTexto => ({
   bloques: v.bloques.map((b) => ({ ...b, texto: c.bloques[b.clave] ?? "" })),
 });
 
+const aLaVista = vi.fn<(this: Element) => void>();
+
 beforeEach(() => {
+  Element.prototype.scrollIntoView = aLaVista;
   superAdmin = false;
   permisos = ["comparendos.dp.generar", "comparendos.dp.textos"];
   estado = estadoTextos();
@@ -75,6 +78,8 @@ afterEach(() => {
   apiFetch.mockReset();
   apiGetBlob.mockReset();
   push.mockReset();
+  aLaVista.mockReset();
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
 const abrir = async (Pagina = TextoDeLosDp) => {
@@ -198,8 +203,9 @@ describe("el texto de la empresa", () => {
     await tocar("Guardar cambios");
     expect(screen.getByText(/Lo que escribiste sigue aquí/)).toBeInTheDocument();
     expect(caja("Petición").value).toBe("Lo mío en A.");
-    // En la misma barra de los botones: suelto encima de ella quedaba tapado.
-    expect(boton("Traer lo último y conservar lo mío").closest(".sticky")).toBe(boton("Guardar cambios").closest(".sticky"));
+    // Con los botones que lo causan, y a la vista aunque se haya bajado por el texto.
+    expect(boton("Guardar cambios").closest(".bg-card")).toContainElement(boton("Traer lo último y conservar lo mío"));
+    expect(aLaVista.mock.instances.at(-1)).toContainElement(boton("Traer lo último y conservar lo mío"));
     await tocar("Traer lo último y conservar lo mío");
     expect(screen.getByText(/Otra persona también cambió esta parte.*A · Prescripción/)).toBeInTheDocument();
     expect(caja("Petición").value).toBe("Lo mío en A.");

@@ -324,22 +324,27 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     }
 
     [Theory]
-    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.RespuestaFondo)]
-    [InlineData("fondo", "acuse_radicacion", ClasificacionCorreo.RespuestaFondo)]
-    [InlineData("acuse_radicacion", "en_estudio", ClasificacionCorreo.EnEstudio)]
-    [InlineData("en_estudio", "fondo", ClasificacionCorreo.RespuestaFondo)]
-    [InlineData("otro", "acuse_radicacion", ClasificacionCorreo.AcuseRadicacion)]
-    public async Task ConLaConstanciaYLaRespuestaEnElMismoCorreo_MandaLaRespuesta(string primero, string segundo, ClasificacionCorreo espera)
+    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.Otro, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("fondo", "acuse_radicacion", ClasificacionCorreo.Otro, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("acuse_radicacion", "en_estudio", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.EnEstudio)]
+    [InlineData("en_estudio", "fondo", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("otro", "acuse_radicacion", ClasificacionCorreo.Otro, ClasificacionCorreo.AcuseRadicacion)]
+    public async Task ConLaConstanciaYLaRespuestaEnElMismoCorreo_MandaLaRespuesta(string primero, string segundo, ClasificacionCorreo parecia, ClasificacionCorreo espera)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var a = await DpAsync(await EmpresaAsync());
         var (m1, m2) = ($"uno{Guid.NewGuid():N}", $"dos{Guid.NewGuid():N}");
-        (api.Lectura.PorMarcador[m1], api.Lectura.PorMarcador[m2]) = (Lectura(radDp: a.Radicado, tipo: primero), Lectura(radDp: a.Radicado, tipo: segundo));
+        var delOrganismo = $"2026{Aleatorio(8)}";
+        string Leido(string tipo) => Lectura(radOrg: tipo == "acuse_radicacion" ? delOrganismo : null, radDp: a.Radicado, tipo: tipo);
+        (api.Lectura.PorMarcador[m1], api.Lectura.PorMarcador[m2]) = (Leido(primero), Leido(segundo));
 
-        var id = await CorreoAsync(OkRemitente, "Radicación exitosa", "Ver adjuntos.", clasificacion: ClasificacionCorreo.AcuseRadicacion, marcadoresPdf: [m1, m2]);
+        var id = await CorreoAsync(OkRemitente, "Respuesta", "Ver adjuntos.", clasificacion: parecia, marcadoresPdf: [m1, m2]);
         (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
 
         (await LeerCorreoAsync(id)).Clasificacion.Should().Be(espera);
+        var guardado = await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == a.DpId).Select(d => d.RadicadoOrganismo).SingleAsync(Ct));
+        guardado.Should().Be(primero == "en_estudio" ? null : delOrganismo, "el radicado que trae la constancia no se pierde");
     }
 
     [Fact]

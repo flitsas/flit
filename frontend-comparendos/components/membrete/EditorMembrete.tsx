@@ -10,6 +10,7 @@ import {
 } from "@/components/membrete/reglas";
 import { VistaPrevia, VistaPreviaDoble, type VistaMembrete } from "@/components/membrete/VistaPrevia";
 import { useToast } from "@/components/Toast";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { SalidaConCambios } from "@/components/ui/SalidaConCambios";
 import { AVISO_CON_BOTON_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
@@ -163,9 +164,11 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
       {/* Arriba y en su sitio: pegada al borde de abajo tapaba el formulario y competía con el menú. El aviso va con los botones que lo causan. */}
       <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
         {error && (
-          <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
-            {error.mensaje}
-          </InlineAlert>
+          <AvisoVisible enPagina>
+            <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
+              {error.mensaje}
+            </InlineAlert>
+          </AvisoVisible>
         )}
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <p id="estado-borrador" role="status" className="text-xs font-semibold text-muted-foreground sm:mr-auto">
