@@ -62,10 +62,13 @@ public class ApiConOcr : ApiConFuente
 {
     public OcrDePrueba Ocr { get; } = new();
 
+    public EnvioContado Envio { get; } = new() { DemoraMs = 0 };
+
     protected override void Reemplazar(IServiceCollection services)
     {
         base.Reemplazar(services);
         services.AddSingleton<IProveedorOcr>(Ocr);
+        services.AddScoped<Flit.Comparendos.Api.Modulos.Correo.IEnvioCorreo>(_ => Envio);
     }
 
     /// <summary>Corre las evaluaciones de prompt pendientes.</summary>

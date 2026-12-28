@@ -253,6 +253,41 @@ public sealed partial class OcrAsociarTests
         (await EvidenciasAsync(comparendo)).Should().ContainSingle().Which.Estado.Should().Be(EstadoComunicacion.Pendiente);
     }
 
+    /// <summary>Notificaciones tarda más que el plazo: la pantalla no la espera, y el correo termina de salir por detrás, una sola vez.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task EnviarAlAsociar_ConNotificacionesLento_RespondePendiente_YElCorreoSaleUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (empresa, cliente, comparendo) = await ComparendoAsync("EVI-16");
+        await ConConductorAsync(cliente, comparendo, "lento@example.test");
+        var (_, doc) = await SubirAsync(cliente, "EVI-16", "evi-lento");
+        await using var scope = api.App.Services.CreateAsyncScope();
+        async Task<EstadoComunicacion> EstadoAsync() => (await EvidenciasAsync(comparendo)).Should().ContainSingle().Which.Estado;
+
+        var contesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Envio.AlEntregar = () => contesta.Task;
+        try
+        {
+            var r = await ServicioConPlazo(scope.ServiceProvider, plantillasLentas: false, despachoLento: false, segundos: 4)
+                .EnviarAlAsociarAsync(comparendo, empresa, doc.ArchivoId, reemplazo: false, Actor.Sistema, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+            r.Should().Be(new ResultadoEvidencia(ResultadoEvidencia.Pendiente, null));
+            (await EstadoAsync()).Should().Be(EstadoComunicacion.Pendiente);
+        }
+        finally
+        {
+            api.Envio.AlEntregar = null;
+            contesta.SetResult();
+        }
+
+        for (var i = 0; i < 100 && await EstadoAsync() == EstadoComunicacion.Pendiente; i++)
+            await Task.Delay(100, ct);
+        (await EstadoAsync()).Should().Be(EstadoComunicacion.Enviado);
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+        await api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharPendientesAsync(ct);
+        api.Envio.Enviados.GetValueOrDefault("lento@example.test").Should().Be(1);
+    }
+
     /// <summary>
     /// Un tiempo de espera interno del transporte (TaskCanceledException con el token propio AÚN vivo) no puede escapar como un 500:
     /// la asociación ya está confirmada. Registro: Omitido con su nota. Despacho: Pendiente (el correo ya está registrado).

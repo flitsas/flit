@@ -126,7 +126,9 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
             {
                 correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
                 reloj.Restart();
-                r = await envio.EnviarAsync(c.TenantId, correo, ct).ConfigureAwait(false);
+                // Desde que se entrega no se corta: si quien lo pidió cierra la página, el correo puede haber salido sin que quede anotado, y saldría
+                // otra vez. El límite de tiempo lo pone el cliente de Notificaciones (Modulos.cs).
+                r = await envio.EnviarAsync(c.TenantId, correo, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -143,7 +145,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         // una transacción que bloquea la fila del correo: si otro camino ya lo cerró, no se reacciona dos veces. Si la base se cae al confirmar,
         // la estrategia de reintentos de Npgsql repite todo el bloque; cada vuelta lee otra vez el correo y las reacciones en un contexto nuevo,
         // porque el anterior ya da por guardado lo que se perdió (y el correo saldría otra vez) y conserva lo que agregó (y quedaría dos veces).
-        // Desde aquí nada se cancela: si quien lo pidió cierra la página y el envío no queda anotado, el organismo lo recibe dos veces.
+        // Aquí tampoco se cancela nada, por lo mismo que arriba.
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var limpio = scopes.CreateAsyncScope();

@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
@@ -24,6 +25,11 @@ public sealed class EnvioContado : IEnvioCorreo
 
     public ConcurrentDictionary<string, int> Enviados { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Lo que pasa justo cuando se entrega un correo, antes de que salga.</summary>
+    public Func<Task>? AlEntregar { get; set; }
+
+    public int DemoraMs { get; set; } = 150;
+
     /// <summary>Lo que pasa justo cuando un correo ya salió.</summary>
     public Action? AlSalir { get; set; }
 
@@ -33,7 +39,9 @@ public sealed class EnvioContado : IEnvioCorreo
     public async Task<ResultadoEnvioCorreo> EnviarAsync(Guid? tenantId, CorreoParaEnviar correo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
-        await Task.Delay(150, ct);
+        if (AlEntregar is { } alEntregar)
+            await alEntregar();
+        await Task.Delay(DemoraMs, ct);
         if (correo.DestinatarioEmail.StartsWith("radicacion@", StringComparison.Ordinal) && Interlocked.Decrement(ref _caidasOt) >= 0)
             return new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", "Sin conexión", false, null);
         Enviados.AddOrUpdate(correo.DestinatarioEmail, 1, (_, n) => n + 1);
@@ -155,13 +163,15 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.AvisosConductor.CountAsync(a => a.ComparendoId == comparendo && a.TipoAviso == TipoAviso.Aviso4, ct))).Should().Be(1);
     }
 
-    /// <summary>Quien lo pidió cierra la página cuando el correo ya había salido.</summary>
-    [Fact]
-    public async Task SiSeCancelaJustoDespuesDeEnviar_QuedaAnotado_YElOtNoLoRecibeOtraVez()
+    /// <summary>Quien lo pidió cierra la página mientras el correo sale, o cuando ya había salido.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SiSeCancelaMientrasSale_ODespues_QuedaAnotado_YElOtNoLoRecibeOtraVez(bool mientrasSale)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var (comparendo, ot) = await SolicitudConOtCaidoAsync("CCD-4", "cancela@example.test", ct);
+        var (comparendo, ot) = await SolicitudConOtCaidoAsync($"CCD-4{(mientrasSale ? 1 : 0)}", $"cancela{(mientrasSale ? 1 : 0)}@example.test", ct);
         var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
         var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
 
@@ -170,14 +180,17 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes);
 
         using var pagina = new CancellationTokenSource();
-        api.Envio.AlSalir = pagina.Cancel;
+        if (mientrasSale)
+            api.Envio.AlEntregar = pagina.CancelAsync;
+        else
+            api.Envio.AlSalir = pagina.Cancel;
         try
         {
             (await despachador.DespacharAsync(ot, pagina.Token)).Should().Be(EstadoComunicacion.Enviado);
         }
         finally
         {
-            api.Envio.AlSalir = null;
+            (api.Envio.AlEntregar, api.Envio.AlSalir) = (null, null);
         }
 
         pagina.IsCancellationRequested.Should().BeTrue();
@@ -188,6 +201,50 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.Id == ot, ct))).Estado.Should().Be(EstadoComunicacion.Enviado);
         api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
+    }
+
+    /// <summary>El servidor se apaga con dos correos tomados: termina el que está saliendo, y el otro sale una sola vez cuando vence la marca.</summary>
+    [Fact]
+    public async Task SiElServidorSeApaga_TerminaElQueEstaSaliendo_YElOtroSaleDespuesUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+        while (await despachador.DespacharPendientesAsync(ct) > 0)
+        {
+            // Lo que dejaron otras pruebas no puede ser el correo que está saliendo.
+        }
+
+        Guid[] correos = [(await SolicitudConOtCaidoAsync("CCD-5", "apaga1@example.test", ct)).ComunicacionOt, (await SolicitudConOtCaidoAsync("CCD-6", "apaga2@example.test", ct)).ComunicacionOt];
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        int Salieron() => api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test") - antes;
+        Task<List<EstadoComunicacion>> EstadosAsync() => api.EnDbAsync(db => db.Comunicaciones.Where(c => correos.Contains(c.Id)).Select(c => c.Estado).ToListAsync(ct));
+
+        var saliendo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Envio.AlEntregar = () =>
+        {
+            saliendo.TrySetResult();
+            return Task.CompletedTask;
+        };
+        using (var servidor = new DespachadorCorreos(api.App.Services.GetRequiredService<IServiceScopeFactory>(), api.Reloj, NullLogger<DespachadorCorreos>.Instance))
+        {
+            await servidor.StartAsync(ct);
+            await saliendo.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await servidor.StopAsync(ct);
+        }
+
+        api.Envio.AlEntregar = null;
+        Salieron().Should().Be(1);
+        (await EstadosAsync()).Should().BeEquivalentTo([EstadoComunicacion.Enviado, EstadoComunicacion.Pendiente]);
+
+        // El servidor vuelve: mientras dure la marca no lo toca nadie.
+        await despachador.DespacharPendientesAsync(ct);
+        Salieron().Should().Be(1);
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+        await despachador.DespacharPendientesAsync(ct);
+        await despachador.DespacharPendientesAsync(ct);
+        Salieron().Should().Be(2);
+        (await EstadosAsync()).Should().AllBeEquivalentTo(EstadoComunicacion.Enviado);
     }
 
     /// <summary>Solicitud de cambio cuyo correo al OT quedó PENDIENTE por una caída transitoria; el reloj ya pasó la espera.</summary>
