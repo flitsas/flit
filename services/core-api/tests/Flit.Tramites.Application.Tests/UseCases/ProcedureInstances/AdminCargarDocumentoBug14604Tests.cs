@@ -111,11 +111,11 @@ public sealed class AdminCargarDocumentoBug14604Tests
         };
 
     private AdminCargarDocumentoHandler Handler() =>
-        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog)), new AttachmentValidator(_catalog), _improntas);
+        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog), new AttachmentValidator(_catalog), _improntas);
 
     private static AdminCargarDocumentoInput Input(
         string tipo = "soat", string? observacion = "El usuario aportó el SOAT correcto", string mime = "application/pdf") =>
-        new(tipo, observacion, "soat_nuevo.pdf", mime, 1024, new MemoryStream(Encoding.UTF8.GetBytes("pdf")));
+        new(tipo, observacion, "soat_nuevo.pdf", mime, 1024, new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.7")));
 
     // ── Cualquier estado ────────────────────────────────────────────────────────────────────────
 
@@ -207,7 +207,7 @@ public sealed class AdminCargarDocumentoBug14604Tests
                 new("rtm", "Revisión técnico-mecánica", false, 2),
             });
 
-        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog))
+        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog)
             .HandleAsync(_id, _tenant, _ct);
 
         error.Should().BeNull();
@@ -217,7 +217,7 @@ public sealed class AdminCargarDocumentoBug14604Tests
     [Fact]
     public async Task Tipos_TramiteInexistente_NotFound()
     {
-        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog))
+        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog)
             .HandleAsync(_id, _tenant, _ct);
 
         tipos.Should().BeNull();
@@ -369,16 +369,17 @@ public sealed class AdminCargarDocumentoBug14604Tests
     }
 
     [Fact]
-    public async Task LoGeneradoPorElSistema_NoSeMarcaHistorico()
+    public async Task LoGeneradoPorElSistema_TambienSeReemplaza()
     {
+        // HU #15250 — antes quedaba vigente junto al nuevo.
         var delSistema = Adjunto("soat", source: "system");
-        Instance(TramiteEstado.Aprobado, delSistema);
+        var instance = Instance(TramiteEstado.Aprobado, delSistema);
 
         var (result, _) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
 
-        result!.PreviousAttachmentIds.Should().BeEmpty();
-        delSistema.IsHistorico.Should().BeFalse();
-        _versiones.Should().BeEmpty();
+        result!.PreviousAttachmentIds.Should().Equal(delSistema.Id);
+        _versiones.Should().ContainSingle().Which.Id.Should().Be(delSistema.Id);
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result.AttachmentId);
     }
 
     [Fact]
@@ -439,21 +440,18 @@ public sealed class AdminCargarDocumentoBug14604Tests
     // ── Validaciones heredadas ──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task BloqueadoPorFlito_Responde409_SinTocarNada()
+    public async Task LoCargadoPorFlito_TambienSeReemplaza()
     {
+        // HU #15250 — «gana quien carga primero» sigue para el gestor, no para el Super Admin con motivo.
         var deFlito = Adjunto(ExternalAttachmentRules.LiquidacionImpuesto, provider: ExternalAttachmentRules.Provider);
-        Instance(TramiteEstado.Aprobado, deFlito);
-        Matriz((ExternalAttachmentRules.LiquidacionImpuesto, "Liquidación del impuesto"));
+        var instance = Instance(TramiteEstado.Aprobado, deFlito);
 
         var (result, error) = await Handler().HandleAsync(
             _id, _tenant, Input(tipo: ExternalAttachmentRules.LiquidacionImpuesto), _userId, _ct);
 
-        result.Should().BeNull();
-        error.Should().Be(ExternalAttachmentRules.BlockedCode);
-        deFlito.IsHistorico.Should().BeFalse();
-        _versiones.Should().BeEmpty();
-        _repo.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
-        _storage.Saved.Should().BeEmpty();
+        error.Should().BeNull();
+        _versiones.Should().ContainSingle().Which.Provider.Should().Be(ExternalAttachmentRules.Provider);
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result!.AttachmentId);
     }
 
     [Fact]

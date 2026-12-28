@@ -28,10 +28,13 @@ public sealed class ProcedureInstanceAttachmentVersion
     public string Motivo { get; init; } = string.Empty;
     public Guid? ReplacementAttachmentId { get; init; }
 
-    /// <summary>Copia el adjunto reemplazado con los datos del reemplazo. El binario es el mismo (misma ruta).</summary>
+    /// <summary>
+    /// Copia el adjunto reemplazado con los datos del reemplazo. El binario es el mismo (misma ruta). Sin
+    /// <paramref name="replacementAttachmentId"/> es un retiro sin reemplazo (HU #15250).
+    /// </summary>
     public static ProcedureInstanceAttachmentVersion From(
         ProcedureInstanceAttachment anterior,
-        Guid replacementAttachmentId,
+        Guid? replacementAttachmentId,
         string motivo,
         DateTimeOffset replacedAt,
         Guid? replacedBy)

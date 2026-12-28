@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Flit.Tramites.Application.Storage;
+using Flit.Tramites.Application.UseCases.CargaDocumentos;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.ExternalSync;
 using Flit.Tramites.Domain.Repositories;
+using Flit.Tramites.Domain.Tramites.Catalog;
 
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 
@@ -16,7 +18,12 @@ public sealed record AdminCargarDocumentoInput(
     string Filename,
     string Mimetype,
     long SizeBytes,
-    Stream Content);
+    Stream Content,
+    /// <summary>
+    /// HU #15250 — adjunto que se reemplaza. Sin él salen todos los vigentes del tipo; con él solo ese (tipos con varios
+    /// adjuntos, p. ej. «Otros documentos»).
+    /// </summary>
+    Guid? AttachmentId = null);
 
 /// <summary>Resultado de la carga: el adjunto nuevo y los que quedaron como versión anterior.</summary>
 public sealed record AdminCargarDocumentoResult(
@@ -26,12 +33,15 @@ public sealed record AdminCargarDocumentoResult(
     IReadOnlyList<Guid> PreviousAttachmentIds);
 
 /// <summary>
-/// Bug #14604 — «Tipos de documento que el admin puede cargar»: los de la matriz documental del tipo de trámite de la
-/// instancia, ya con las reglas condicionales aplicadas. Es la MISMA fuente que el checklist del wizard
-/// (<see cref="GetChecklistHandler"/>): matriz viva del gestor, sin los documentos que genera el sistema. No depende
-/// del estado del trámite.
+/// «Tipos de documento que el Super Admin puede cargar»: los de la matriz documental del tipo de trámite (misma fuente
+/// que el checklist del wizard, <see cref="GetChecklistHandler"/>) y, además (HU #15250), los de todo adjunto que el
+/// trámite ya tiene: generados por el sistema, personalizados por la compañía, otros adjuntos y los de FLITO. Los
+/// consolidados quedan fuera: tienen su propia carga. No depende del estado del trámite.
 /// </summary>
-public sealed class AdminDocumentoTiposHandler(GetChecklistHandler checklist)
+public sealed class AdminDocumentoTiposHandler(
+    GetChecklistHandler checklist,
+    IProcedureInstanceRepository repo,
+    IDocumentTypeCatalog? documentTypes = null)
 {
     public async Task<(IReadOnlyList<AdminDocumentoTipoDto>? Result, string? Error)> HandleAsync(
         Guid id,
@@ -43,40 +53,64 @@ public sealed class AdminDocumentoTiposHandler(GetChecklistHandler checklist)
             return (null, error ?? "not_found");
 
         var tipos = response.Items
-            .Where(i => !string.IsNullOrWhiteSpace(i.DocTipo))
+            .Where(i => !string.IsNullOrWhiteSpace(i.DocTipo) && !AttachmentRetiro.EsDelSistema(i.DocTipo.Trim()))
             .GroupBy(i => i.DocTipo!.Trim().ToLowerInvariant())
             .Select(g => new AdminDocumentoTipoDto(
                 g.Key,
                 string.IsNullOrWhiteSpace(g.First().Label) ? g.Key : g.First().Label))
             .ToList();
+
+        var instance = await repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).ConfigureAwait(false);
+        var otros = (instance?.Attachments ?? [])
+            .Select(a => a.Tipo.Trim().ToLowerInvariant())
+            .Where(t => t.Length > 0 && !AttachmentRetiro.EsDelSistema(t))
+            .Distinct()
+            .Except(tipos.Select(t => t.Tipo))
+            .ToList();
+        if (otros.Count > 0)
+        {
+            var nombres = documentTypes is null
+                ? null
+                : await documentTypes.ListNamesAsync(ct).ConfigureAwait(false);
+            tipos.AddRange(otros.Select(t => new AdminDocumentoTipoDto(t, Nombre(t, nombres))));
+        }
+
         return (tipos, null);
+    }
+
+    /// <summary>Nombre del catálogo; los códigos fuera de él (p. ej. con sufijo de parte) se muestran legibles.</summary>
+    private static string Nombre(string tipo, IReadOnlyDictionary<string, string>? nombres)
+    {
+        if (nombres is not null && nombres.TryGetValue(tipo, out var nombre) && !string.IsNullOrWhiteSpace(nombre))
+            return nombre;
+        var legible = tipo.Replace('_', ' ');
+        return char.ToUpperInvariant(legible[0]) + legible[1..];
     }
 }
 
 /// <summary>
-/// Bug #14604 — «Cargar documento» del admin FLIT sobre un trámite en CUALQUIER estado (incluidos aprobado, anulado y
-/// revocado). Acción administrativa con permiso propio (<c>AdminTramiteCargarDocumento</c>): NO reutiliza ni relaja
-/// <see cref="AttachmentRules.AllowsUploadInState"/>, que sigue siendo el gate del gestor.
+/// Bug #14604 / HU #15250 — cambio de documento por el Super Admin sobre un trámite en CUALQUIER estado (incluidos
+/// aprobado, anulado y revocado). NO reutiliza ni relaja <see cref="AttachmentRules.AllowsUploadInState"/>, que sigue
+/// siendo el gate del gestor. El rol lo exige el endpoint.
 ///
 /// <para>Reglas:
-/// (1) solo tipos habilitados para el tipo de trámite (<see cref="AdminDocumentoTiposHandler"/>);
-/// (2) observación obligatoria;
-/// (3) el adjunto vigente anterior del mismo tipo NO se pierde: pasa al almacén reservado
-/// (<see cref="ProcedureInstanceAttachmentVersion"/>, HU #15249) con motivo, autor, fecha y hash, y sale de la tabla de
-/// adjuntos en el mismo guardado; el binario no se borra. Excepción: el que una solicitud de revocatoria referencia se
-/// queda en el trámite como <see cref="ProcedureInstanceAttachment.IsHistorico"/>.
-/// A diferencia de la subida del gestor, aquí aplica a TODOS los
-/// tipos, incluidos los «bolsa» (<see cref="AttachmentRules.TiposMultiples"/>, p. ej. «Otros documentos»): la acción se
-/// llama «Actualizar documento» y el modal le promete al admin «El documento actual quedará como versión anterior» sin
-/// distinguir tipo (Bug #14604, novedad QA 2026-11-19). La versión anterior queda fuera del consolidado;
-/// no choca con el Bug #14570 («Otro» bolsa visible), que solo gobierna la subida del gestor (añade sin retirar nada).
-/// Lo que generó el sistema o personalizó la compañía no se retira;
-/// (4) «gana quien carga primero» (HU #13265): si FLITO ya cargó ese tipo, se responde 409 igual que al gestor;
+/// (1) cualquier documento del trámite (<see cref="AdminDocumentoTiposHandler"/>), menos los consolidados;
+/// (2) motivo obligatorio (viaja como <c>observacion</c>);
+/// (3) queda un solo vigente: sale todo vigente del mismo tipo, sea cual sea su origen (usuario, sistema, compañía,
+/// FLITO), al almacén reservado (<see cref="ProcedureInstanceAttachmentVersion"/>, HU #15249) con motivo, autor, fecha y
+/// hash, en el mismo guardado; el binario no se borra. Con <see cref="AdminCargarDocumentoInput.AttachmentId"/> sale solo
+/// ese. Excepción: el que una solicitud de revocatoria referencia se queda en el trámite como
+/// <see cref="ProcedureInstanceAttachment.IsHistorico"/>;
+/// (4) el contenido debe corresponder al formato declarado; el hash lo calcula el almacenamiento en el servidor;
 /// (5) trazabilidad: evento propio <c>documento_cargado_admin</c> en la bitácora, con el estado del trámite al cargar.</para>
 ///
+/// <para>Guardado: un solo <c>SaveChanges</c>. EF envía los borrados y actualizaciones de adjuntos antes que las altas,
+/// requisito del trigger «gana quien carga primero» (DDL 131) al reemplazar un documento de FLITO; lo fija la prueba
+/// contra PostgreSQL real.</para>
+///
 /// <para>El consolidado no se regenera aquí: al guardar el adjunto, <c>ConsolidadoVigenciaTracker</c> baja las marcas de
-/// vigencia (en cualquier estado) y la próxima entrega lo reconstruye (en estado final, por obsolescencia —
-/// <c>EntregarConsolidadoHandler</c>). Un consolidado cargado a mano (<c>Source="user"</c>) prevalece, como siempre.</para>
+/// vigencia (en cualquier estado) y la próxima entrega lo reconstruye. Un consolidado cargado a mano
+/// (<c>Source="user"</c>) prevalece, como siempre.</para>
 /// </summary>
 public sealed class AdminCargarDocumentoHandler(
     IProcedureInstanceRepository repo,
@@ -93,6 +127,10 @@ public sealed class AdminCargarDocumentoHandler(
     public const string TipoNoHabilitado = "tipo_no_habilitado";
     /// <summary>HU #15249 — otro cambió el documento mientras se guardaba: no se aplicó nada.</summary>
     public const string CambioSimultaneo = "documento_modificado_simultaneamente";
+    /// <summary>HU #15250 — el <c>attachmentId</c> indicado no es un adjunto vigente de ese tipo en el trámite.</summary>
+    public const string AdjuntoNoEncontrado = "adjunto_no_encontrado";
+    /// <summary>HU #15250 — el contenido del archivo no corresponde al formato declarado.</summary>
+    public const string ContenidoInvalido = "contenido_invalido";
 
     /// <summary>Máximo de la observación (caracteres, ya recortada).</summary>
     public const int MaxObservacion = 1000;
@@ -118,43 +156,54 @@ public sealed class AdminCargarDocumentoHandler(
         if (instance is null)
             return (null, "not_found");
 
-        var validationError = validator is not null
-            ? await validator.ValidateAsync(input.Tipo, input.Mimetype, input.SizeBytes, ct).ConfigureAwait(false)
-            : AttachmentRules.Validate(input.Tipo, input.Mimetype, input.SizeBytes);
-        if (validationError is not null)
-            return (null, validationError);
-
         var tipo = input.Tipo.Trim().ToLowerInvariant();
+        if (AttachmentRetiro.EsDelSistema(tipo))
+            return (null, TipoNoHabilitado);
 
         var (habilitados, tiposError) = await tiposHabilitados.HandleAsync(id, tenantId, ct).ConfigureAwait(false);
         if (tiposError is not null || habilitados is null)
             return (null, tiposError ?? "not_found");
-        if (!habilitados.Any(t => string.Equals(t.Tipo, tipo, StringComparison.OrdinalIgnoreCase)))
+        var habilitado = habilitados.Any(t => string.Equals(t.Tipo, tipo, StringComparison.OrdinalIgnoreCase));
+
+        var validationError = validator is not null
+            ? await validator.ValidateAsync(tipo, input.Mimetype, input.SizeBytes, ct).ConfigureAwait(false)
+            : AttachmentRules.Validate(tipo, input.Mimetype, input.SizeBytes);
+        // Un documento que el trámite ya tiene puede no estar en el catálogo (p. ej. con sufijo de parte): se le aplican
+        // los límites generales.
+        if (validationError == "invalid_tipo" && habilitado)
+            validationError = AttachmentRules.Validate("otro", input.Mimetype, input.SizeBytes);
+        if (validationError is not null)
+            return (null, validationError);
+        if (!habilitado)
             return (null, TipoNoHabilitado);
 
-        // HU #13265 — «gana quien carga primero»: el admin tampoco pisa lo que FLITO cargó.
-        if (AttachmentRules.BloqueadoPorFlito(instance.Attachments, tipo))
-            return (null, ExternalAttachmentRules.BlockedCode);
+        using var contenido = new MemoryStream();
+        await input.Content.CopyToAsync(contenido, ct).ConfigureAwait(false);
+        var formato = CargaDocumentosFormato.Detectar(
+            contenido.GetBuffer().AsSpan(0, (int)Math.Min(contenido.Length, CargaDocumentosFormato.BytesCabecera)));
+        if (!string.Equals(formato, input.Mimetype.Trim(), StringComparison.OrdinalIgnoreCase))
+            return (null, ContenidoInvalido);
+        contenido.Position = 0;
 
-        // Los vigentes del mismo tipo se reemplazan. A diferencia de la subida del gestor, aquí
-        // aplica también a los tipos «bolsa» (Bug #14604, novedad QA): «Actualizar documento» siempre reemplaza. Lo
-        // generado por el sistema o personalizado por la compañía tiene su propio ciclo de vida y no se toca.
+        // Salen los vigentes del mismo tipo, sea cual sea su origen (o solo el indicado).
         var previos = instance.Attachments
             .Where(a => !a.IsHistorico
                         && string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(a.Source, "system", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(a.Source, "company", StringComparison.OrdinalIgnoreCase))
+                        && (input.AttachmentId is null || a.Id == input.AttachmentId))
             .ToList();
+        if (input.AttachmentId is not null && previos.Count == 0)
+            return (null, AdjuntoNoEncontrado);
 
         // Trazabilidad: lo que estaba en la casilla antes de la carga (el documento efectivo de ese tipo; en un
         // trámite revocado puede ser uno ya histórico), para que el historial diga qué archivo se reemplazó.
         var reemplazados = instance.Attachments
             .Efectivos()
-            .Where(a => string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase))
+            .Where(a => string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase)
+                        && (input.AttachmentId is null || a.Id == input.AttachmentId))
             .ToList();
 
         var filename = string.IsNullOrWhiteSpace(input.Filename) ? "file" : input.Filename.Trim();
-        var stored = await storage.SaveAsync(id, tipo, filename, input.Content, ct).ConfigureAwait(false);
+        var stored = await storage.SaveAsync(id, tipo, filename, contenido, ct).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
         var attachment = new ProcedureInstanceAttachment
@@ -225,15 +274,11 @@ public sealed class AdminCargarDocumentoHandler(
 
         try
         {
-            if (!await UploadAttachmentHandler.SaveGanaElPrimeroAsync(repo, ct).ConfigureAwait(false))
-            {
-                // FLITO cargó ese tipo entre la lectura y el guardado: el binario recién subido no lo referencia nadie.
-                storage.Delete(stored.StoragePath);
-                return (null, ExternalAttachmentRules.BlockedCode);
-            }
+            await repo.SaveChangesAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (repo.IsConcurrentWriteConflict(ex))
         {
+            // Incluye a FLITO cargando ese tipo entre la lectura y el guardado (DDL 131, 23505).
             storage.Delete(stored.StoragePath);
             return (null, CambioSimultaneo);
         }

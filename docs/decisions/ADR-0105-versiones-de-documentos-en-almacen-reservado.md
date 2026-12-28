@@ -26,6 +26,13 @@ conserve sin quedar a la vista de otros roles.
 6. **El `Down` no hace nada**: la tabla es evidencia. Revertir no la borra ni devuelve a la vista lo reservado.
 7. La auditoría de impronta firmada del adjunto movido recibe el mismo soft-delete que en las demás rutas de reemplazo.
 
+## Ampliación HU #15250 (vías de escritura)
+- El cambio con motivo cubre cualquier documento (usuario, sistema, compañía, FLITO) menos los consolidados.
+- En las vías del asistente, un Super Admin no reemplaza sin motivo: subida, presign y registro responden
+  `motivo_requerido` y remiten a «Actualizar documento»; la carga masiva no reemplaza. Adjuntar sin retirar nada sigue
+  igual. El borrado exige motivo y es un retiro al almacén, sin id de reemplazo. Los demás roles no cambian.
+- Quedan fuera las regeneraciones y los borrados de rebote (HU #15251).
+
 ## Alternativa descartada
 **Marca en la misma tabla** (columna «reservado»): obliga a filtrar cada lectura de adjuntos (detalle, descargas,
 consolidado, PDF, API externa, red, organismo); una sola omisión expone el documento, y la inmutabilidad tendría que

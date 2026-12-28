@@ -84,7 +84,7 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
 
         // Reemplazo: solo con la marca explícita que la persona dejó sobre un «ya cargado» en la revisión (decision_replace) y que
         // sigue siendo un «ya cargado» marcado con el estado de AHORA. Un archivo marcado «incluir» sin esa marca nunca reemplaza.
-        var reemplazoMarcado = archivo.DecisionReplace && e.Reemplazar;
+        var reemplazoMarcado = archivo.DecisionReplace && e.Reemplazar && PuedeReemplazar(lote.RequestedRoleCode);
         var yaCargado = ResolverYaCargado(tipo, vigentes, reemplazoMarcado);
         if (yaCargado is not null)
             return await CerrarAsync(lote, archivo, Fallido(yaCargado), ahora, ct).ConfigureAwait(false);
@@ -115,7 +115,8 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
             contenido,
             Provider: null,
             ocrStatus,
-            ocrReason);
+            ocrReason,
+            ExigeMotivoParaReemplazar: !PuedeReemplazar(lote.RequestedRoleCode));
         var (resultado, error) = await subir
             .HandleAsync(tramite.Ref.Id, tramite.Ref.TenantId, entrada, lote.RequestedByUserId, ct).ConfigureAwait(false);
 
@@ -124,6 +125,15 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
             : Fallido(MotivoDe(error));
         return await CerrarAsync(lote, archivo, cierre, ahora, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// HU #15250 — el lote no pide motivo: el de un Super Admin nunca reemplaza (queda <c>ya_cargado</c>); para cambiar el
+    /// documento usa «Actualizar documento».
+    /// </summary>
+    internal static bool PuedeReemplazar(string? rolesDelSolicitante) =>
+        !(rolesDelSolicitante ?? string.Empty)
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// ÚNICO punto donde se decide qué pasa con un tipo que el trámite YA tiene (HU #15005, opción C), con lo vigente LEÍDO AHORA:
@@ -215,6 +225,7 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
     internal static string MotivoDe(string? error) => error switch
     {
         "not_draft" => CargaDocumentosMotivos.EstadoNoEditable,
+        AttachmentRules.MotivoRequerido => CargaDocumentosMotivos.YaCargado,
         "not_found" => CargaDocumentosMotivos.TramiteNoDisponible,
         ExternalAttachmentRules.BlockedCode => CargaDocumentosMotivos.YaCargadoFlito,
         "invalid_tipo" or "invalid_mime" or "file_too_large" or "missing_file" => CargaDocumentosMotivos.TipoNoCargable,

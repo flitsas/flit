@@ -43,4 +43,17 @@ internal sealed class DocumentTypeCatalog(FlitDbContext db) : IDocumentTypeCatal
             .ConfigureAwait(false);
         return new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
     }
+
+    public async Task<IReadOnlyDictionary<string, string>> ListNamesAsync(CancellationToken ct = default)
+    {
+        var rows = await db.DocumentTypes
+            .AsNoTracking()
+            .Select(d => new { d.Code, d.Name })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        // Puede haber códigos que solo difieren en mayúsculas (p. ej. «SOAT» del seed OT): gana el primero.
+        return rows
+            .GroupBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase);
+    }
 }
