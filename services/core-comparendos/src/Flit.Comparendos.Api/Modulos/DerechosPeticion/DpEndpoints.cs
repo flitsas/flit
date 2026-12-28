@@ -65,8 +65,10 @@ public static class DpEndpoints
             throw ServicioDp.SentidoInvalido();
         if (!DateOnly.TryParse(form["fecha"].ToString(), System.Globalization.CultureInfo.InvariantCulture, out var fecha))
             throw new ReglaException("FECHA_INVALIDA", "Escribe la fecha de la respuesta.");
-        await ConCandadoAsync(id, acceso, db, (c, dp) =>
-            servicio.RegistrarRespuestaAsync(c, dp, form["radicadoOt"].ToString(), fecha, sentido, form.Files.GetFile("archivo"), Actor.De(usuario), ct), ct).ConfigureAwait(false);
+        var radicado = form["radicadoOt"].ToString();
+        var tenant = (await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false)).TenantId;
+        var archivo = await servicio.SubirRespuestaAsync(tenant, id, radicado, fecha, sentido, form.Files.GetFile("archivo"), Actor.De(usuario), ct).ConfigureAwait(false);
+        await ConCandadoAsync(id, acceso, db, (c, dp) => servicio.RegistrarRespuestaAsync(c, dp, radicado, fecha, sentido, archivo, Actor.De(usuario), ct), ct).ConfigureAwait(false);
         return Results.NoContent();
     }
 

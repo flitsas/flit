@@ -122,10 +122,8 @@ public sealed class EnvioCartas(
         var anterior = carta.DatosDocumento is null;
         if (anterior && carta.TipologiaId is null)
             throw ReglaException.Conflicto("CARTA_NO_REINTENTABLE", "Esta carta es anterior y no guarda los datos para volver a enviarla.");
-        var cambiaron = anterior ? [] : await preparador.YaNoAplicanAsync(carta, ct).ConfigureAwait(false);
-        if (cambiaron.Count > 0)
-            throw ReglaException.Conflicto("COMPARENDOS_YA_NO_APLICAN",
-                $"Esta carta ya no se puede enviar igual. {string.Join(" ", cambiaron.Take(10).Select(f => $"{f.Numero}: {f.Motivo}"))}{(cambiaron.Count > 10 ? $" Y {cambiaron.Count - 10} más." : string.Empty)} Descártala y arma otra.");
+        if (!anterior)
+            await ExigirQueApliquenAsync(carta, ct).ConfigureAwait(false);
         var canal = (await canales.DeAsync([carta.OrganismoTransitoId], ct).ConfigureAwait(false))[carta.OrganismoTransitoId];
         if (canal is { Canal: CanalRadicacionDp.Correo, Destino.Count: 0 })
             throw new ReglaException("OT_SIN_CORREO", "El organismo de tránsito no tiene correo de radicación.");
@@ -134,9 +132,11 @@ public sealed class EnvioCartas(
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var x = await estados.AbrirAsync(tenantId, cartaId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
-            // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces.
+            var x = await estados.AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
+            // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces, y nadie paga un comparendo entre la revisión y el envío.
             ExigirFallida(x.Carta);
+            if (!anterior)
+                await ExigirQueApliquenAsync(x.Carta, ct).ConfigureAwait(false);
             await EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaId == cartaId), ct).ConfigureAwait(false);
             (x.Carta.ActualizadoEn, x.Carta.ActualizadoPor) = (reloj.Ahora, actor.UsuarioId);
             PonerCanal(x, canal);
@@ -175,27 +175,34 @@ public sealed class EnvioCartas(
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        var nuevo = carta.Canal == CanalRadicacionDp.Correo ? await CorreoAsync(carta, solicitud, documentoId.Value, ct).ConfigureAwait(false) : null;
+        CorreoPreparado? porSalir = null;
+        if (carta.Canal == CanalRadicacionDp.Correo)
+        {
+            porSalir = await correo.PrepararAsync(await CorreoAsync(carta, solicitud, documentoId.Value, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
         return await db.Database.CreateExecutionStrategy().ExecuteAsync<IReadOnlyList<Guid>>(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             var x = await estados.AbrirAsync(carta.TenantId, cartaId, ct).ConfigureAwait(false);
-            // Si tardó tanto que otro la tomó y ya la despachó, aquí no hay nada que hacer: el correo sale una sola vez.
-            if (x is null || x.Carta.Estado != EstadoCartaDp.EnPreparacion)
+            // Si tardó tanto que otro la tomó y ya la despachó, o alguien la reintentó con otra dirección, aquí no hay nada que hacer: el
+            // correo sale una sola vez, y a donde va hoy.
+            if (x is null || x.Carta.Estado != EstadoCartaDp.EnPreparacion || EstadosCarta.Cambio(carta, x.Carta))
                 return [];
             (x.Carta.DocumentoArchivoId, x.Carta.TextoVersionId, x.Carta.MembreteId) = (documentoId, textoId, membreteId);
             foreach (var (dp, _) in x.Renglones)
                 dp.DocumentoArchivoId = documentoId;
 
             List<Guid> ids = [];
-            if (nuevo is null)
+            if (porSalir is null)
             {
                 estados.PorRadicar(x);
             }
             else
             {
-                ids = [.. (await correo.RegistrarAsync(nuevo, ct).ConfigureAwait(false)).Select(m => m.Id)];
+                ids = [.. correo.Registrar(porSalir).Select(m => m.Id)];
                 EstadosCarta.Enviando(x, ids);
             }
 
@@ -440,6 +447,14 @@ public sealed class EnvioCartas(
             .Select(c => new CartaCreadaDto(c.Id, c.Radicado, c.Estado.ToString(), c.Total)).ToListAsync(ct);
 
     private static CartaCreadaDto Dto(CartaDp c) => new(c.Id, c.Radicado, c.Estado.ToString(), c.Total);
+
+    private async Task ExigirQueApliquenAsync(CartaDp carta, CancellationToken ct)
+    {
+        var cambiaron = await preparador.YaNoAplicanAsync(carta, ct).ConfigureAwait(false);
+        if (cambiaron.Count > 0)
+            throw ReglaException.Conflicto("COMPARENDOS_YA_NO_APLICAN",
+                $"Esta carta ya no se puede enviar igual. {string.Join(" ", cambiaron.Take(10).Select(f => $"{f.Numero}: {f.Motivo}"))}{(cambiaron.Count > 10 ? $" Y {cambiaron.Count - 10} más." : string.Empty)} Descártala y arma otra.");
+    }
 
     private static void ExigirFallida(CartaDp carta)
     {

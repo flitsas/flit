@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Infraestructura.Archivos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -46,6 +47,9 @@ public sealed class ApiConCartas : ApiConProductos
     /// <summary>Lo que pasa cada vez que un correo se entrega al transporte.</summary>
     public Action? AlEnviar { get; set; }
 
+    /// <summary>Lo que pasa mientras el almacén guarda un archivo, con el tipo del archivo.</summary>
+    public Func<string, Task>? AlGuardar { get; set; }
+
     public CorteAlConfirmar Corte { get; } = new();
 
     /// <summary>Radicados que se arman con el compositor de verdad.</summary>
@@ -56,6 +60,7 @@ public sealed class ApiConCartas : ApiConProductos
         base.Reemplazar(services);
         services.AddScoped<IEnvioCorreo>(_ => new Envio(this));
         services.ConfigureDbContext<ComparendosDb>(o => o.AddInterceptors(Corte));
+        services.AddScoped<IAlmacenArchivos>(s => new Almacen(this, new AlmacenEnBase(s.GetRequiredService<ComparendosDb>())));
         services.AddScoped<ITextosDp>(s => new Textos(this, ActivatorUtilities.CreateInstance<ServicioTextosDp>(s)));
         services.AddScoped<IMarcaEmpresa>(s => new Marca(this, s.GetRequiredService<MarcaEmpresa>()));
         services.AddScoped<ICompositorCarta>(s => new Compositor(this, s.GetRequiredService<ITextosDp>(), ActivatorUtilities.CreateInstance<CompositorCarta>(s)));
@@ -71,6 +76,18 @@ public sealed class ApiConCartas : ApiConProductos
             api.Enviados.Enqueue(correo);
             return Task.FromResult(new ResultadoEnvioCorreo(ResultadoEnvioCorreo.Enviado, null, false, Guid.NewGuid().ToString()));
         }
+    }
+
+    private sealed class Almacen(ApiConCartas api, IAlmacenArchivos real) : IAlmacenArchivos
+    {
+        public async Task<ArchivoGuardado> GuardarAsync(Guid empresaId, string tipo, string nombre, string contentType, byte[] contenido, CancellationToken ct)
+        {
+            if (api.AlGuardar is { } algo)
+                await algo(tipo);
+            return await real.GuardarAsync(empresaId, tipo, nombre, contentType, contenido, ct);
+        }
+
+        public Task<byte[]?> LeerAsync(string referencia, CancellationToken ct) => real.LeerAsync(referencia, ct);
     }
 
     private sealed class Textos(ApiConCartas api, ITextosDp real) : ITextosDp

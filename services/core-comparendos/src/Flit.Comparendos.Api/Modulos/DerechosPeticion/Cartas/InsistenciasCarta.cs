@@ -224,13 +224,19 @@ public sealed partial class InsistenciasCarta(
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        var nuevo = i.Canal == CanalRadicacionDp.Correo ? await CorreoAsync(carta, i, solicitud, documentoId.Value, ct).ConfigureAwait(false) : null;
+        CorreoPreparado? porSalir = null;
+        if (i.Canal == CanalRadicacionDp.Correo)
+        {
+            porSalir = await correo.PrepararAsync(await CorreoAsync(carta, i, solicitud, documentoId.Value, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
         IReadOnlyList<Guid> correos = [];
         await estados.CambiarAsync(i.TenantId, carta.Id, i.Id, async x =>
         {
             correos = [];
             // Si tardó tanto que otro la tomó y ya la despachó, o la rehízo, aquí no hay nada que hacer: el correo sale una sola vez.
-            if (x.Insistencia.Estado != EstadoCartaDp.EnPreparacion || x.Insistencia.DatosDocumento != i.DatosDocumento)
+            if (x.Insistencia.Estado != EstadoCartaDp.EnPreparacion || EstadosCarta.Cambio(i, x.Insistencia))
                 return;
             if (!x.Renglones.Exists(r => r.Espera))
             {
@@ -252,13 +258,13 @@ public sealed partial class InsistenciasCarta(
             }
 
             (x.Insistencia.DocumentoArchivoId, x.Insistencia.TextoVersionId, x.Insistencia.MembreteId) = (documentoId, textoId, membreteId);
-            if (nuevo is null)
+            if (porSalir is null)
             {
                 EstadosInsistencia.PorRadicar(x);
                 return;
             }
 
-            correos = [.. (await correo.RegistrarAsync(nuevo, ct).ConfigureAwait(false)).Select(m => m.Id)];
+            correos = [.. correo.Registrar(porSalir).Select(m => m.Id)];
             EstadosInsistencia.Enviando(x, correos);
         }, Actor.Sistema, ct).ConfigureAwait(false);
         return correos;
