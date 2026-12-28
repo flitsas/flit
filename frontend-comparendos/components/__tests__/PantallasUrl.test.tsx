@@ -125,13 +125,28 @@ describe("Centro de mensajes: volver y escritura", () => {
     expect(llamadas("/mensajes").every((q) => q.empresa === undefined)).toBe(true);
   });
 
+  it("DP 2.0: reintentar se ofrece solo si el servidor dice que esa persona puede", async () => {
+    qs = "mensaje=m1";
+    const normal = apiFetch.getMockImplementation()!;
+    let puede = false;
+    apiFetch.mockImplementation((ruta: string) => (ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido", motivoFallo: "El buzón está lleno", puedeReintentar: puede })) : normal(ruta)));
+    // Falló y tiene el permiso de los avisos, pero es una carta y no puede enviarlas.
+    const { unmount } = render(<ToastProvider><CentroMensajes /></ToastProvider>);
+    expect(await screen.findByText(/El buzón está lleno/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar envío" })).toBeNull();
+    unmount();
+    puede = true;
+    render(<ToastProvider><CentroMensajes /></ToastProvider>);
+    expect(await screen.findByRole("button", { name: "Reintentar envío" })).toBeEnabled();
+  });
+
   it("DP 2.0: si la carta ya se volvió a enviar, el rechazo del reintento se dice y queda a la vista", async () => {
     qs = "mensaje=m1";
     const normal = apiFetch.getMockImplementation()!;
     const motivo = "La carta DP-1 se volvió a enviar después de este correo. Mira en qué va desde su ficha.";
     apiFetch.mockImplementation((ruta: string) => {
       if (ruta === "/mensajes/m1/reintentar") return Promise.reject(new ApiError(409, motivo, "CORREO_REEMPLAZADO"));
-      return ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido" })) : normal(ruta);
+      return ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido", puedeReintentar: true })) : normal(ruta);
     });
     const vistos: (string | null)[] = [];
     Element.prototype.scrollIntoView = function () {

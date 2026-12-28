@@ -640,6 +640,8 @@ export interface MensajeDetalle {
   plantillaClave: string;
   adjuntos: { archivoId: string; nombre: string; contentType: string; tamanoBytes: number }[];
   intentos: { numero: number; resultadoPlataforma: string | null; mensaje: string | null; duracionMs: number; intentadoEn: string }[];
+  /** Falló y quien lo mira puede volver a enviarlo. */
+  puedeReintentar: boolean;
 }
 
 /**
