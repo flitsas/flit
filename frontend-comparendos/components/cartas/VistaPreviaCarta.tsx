@@ -6,8 +6,8 @@ import { BOTON_PRIMARIO_CLS } from "@/components/ui/estilos";
 import { cartasDp, type CartaPreparada, type PedidoVistaPrevia } from "@/lib/cartasDp";
 import { useCarga } from "@/lib/useCarga";
 
-// Uno debajo del otro (hasta xl) el documento deja ver que sigue el correo.
-const MARCO_CLS = "h-[38dvh] min-h-64 xl:h-[60dvh] w-full rounded-xl border border-border";
+// Uno debajo del otro (hasta xl) el documento deja ver que sigue el correo. Lado a lado caben sin otra barra que la suya.
+const MARCO_CLS = "h-[38dvh] min-h-64 xl:h-[min(60dvh,calc(100dvh-23.5rem))] w-full rounded-xl border border-border";
 
 /** El PDF y el correo tal como saldrían. No envía nada ni reserva radicado. */
 export function VistaPreviaCarta({ carta, pedido, zClassName, onCerrar }: { carta: CartaPreparada; pedido: PedidoVistaPrevia; zClassName: string; onCerrar: () => void }) {

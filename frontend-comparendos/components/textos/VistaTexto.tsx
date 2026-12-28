@@ -8,7 +8,7 @@ import { textosDp, type FormatoTexto, type VersionTextoResumen } from "@/lib/tex
 import type { VistaTexto as Vista } from "@/lib/textosVista";
 import { useCarga } from "@/lib/useCarga";
 
-const MARCO_CLS = "h-[48dvh] min-h-64 w-full rounded-xl border border-border sm:h-[56dvh]";
+const MARCO_CLS = "h-[min(48dvh,calc(100dvh-31rem))] min-h-64 w-full rounded-xl border border-border sm:h-[min(56dvh,calc(100dvh-25rem))]";
 const vistaDe = (formato: FormatoTexto, correo: boolean): Vista => (correo ? (formato === "carta" ? "correoCarta" : "correoInsistencia") : formato);
 
 function Correo({ version, formato, onCargada }: { version: VersionTextoResumen; formato: FormatoTexto; onCargada: () => void }) {
@@ -45,7 +45,7 @@ export function VistaTexto({ version, inicial = "carta", onCargada }: { version:
         />
       </div>
       {/* El alto no cambia al pasar de uno a otro. */}
-      <div className="flex min-h-72 min-w-0 flex-col gap-2 sm:min-h-[60dvh]">
+      <div className="flex min-h-72 min-w-0 flex-col gap-2 sm:min-h-[min(60dvh,calc(100dvh-23rem))]">
         {correo ? (
           <Correo key={vista} version={version} formato={formato} onCargada={cargada} />
         ) : (

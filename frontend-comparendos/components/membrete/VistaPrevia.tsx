@@ -67,7 +67,7 @@ export function VistaPreviaDoble({ version, onCargada }: { version: Membrete; on
       {(["documento", "correo"] as const).map((vista) => (
         <section key={vista} aria-label={vista === "documento" ? "Documento" : "Correo"} className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-semibold">{vista === "documento" ? "Documento" : "Correo"}</h3>
-          <Muestra version={version} vista={vista} marco="h-[38dvh] min-h-64 xl:h-[52dvh]" onCargada={onCargada} />
+          <Muestra version={version} vista={vista} marco="h-[38dvh] min-h-64 xl:h-[min(52dvh,calc(100dvh-25rem))]" onCargada={onCargada} />
         </section>
       ))}
     </div>
@@ -91,7 +91,7 @@ export function VerVersion({ version, titulo, onCerrar }: { version: Membrete; t
         </div>
       }
     >
-      <VistaPrevia version={version} marco="h-[52dvh] min-h-64" />
+      <VistaPrevia version={version} marco="h-[min(52dvh,calc(100dvh-25rem))] min-h-64" />
     </Modal>
   );
 }

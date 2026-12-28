@@ -32,7 +32,8 @@ export function VerDocumento({ titulo, descripcion, clave, cargar, zClassName, o
       }
     >
       <div className="flex flex-col gap-2">
-        <VisorPdf clave={clave} cargar={cargar} titulo={titulo} className="h-[48dvh] min-h-64 sm:h-[60dvh] w-full rounded-xl border border-border" />
+        {/* Lo que se resta es lo demás del diálogo: en una ventana baja, la única barra es la del PDF. */}
+        <VisorPdf clave={clave} cargar={cargar} titulo={titulo} className="h-[48dvh] min-h-64 sm:h-[min(60dvh,calc(100dvh-22rem))] w-full rounded-xl border border-border" />
       </div>
     </Modal>
   );
