@@ -31,7 +31,7 @@ const TONO_MARCA = { corregir: "text-[color:var(--badge-warning-fg)]", sinGuarda
 /**
  * El borrador, una parte a la vez: son 34 y juntas no se pueden leer, menos en un celular. Se guarda todo junto y nada sale hasta aprobarlo.
  */
-export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobado }: {
+export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobado, onRevision }: {
   alcance: AlcanceTexto;
   estado: EstadoTextos;
   inicial: VersionTexto;
@@ -40,6 +40,8 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
   /** El de FLIT, cuando se edita el de una empresa. */
   flit: VersionTexto | null;
   onAprobado: (e: EstadoTextos) => void;
+  /** La revisión que quedó a la vista al guardar o al traer lo último: con ella se descarta. */
+  onRevision: (revision: string) => void;
 }) {
   const toast = useToast();
   const [version, setVersion] = useState(inicial);
@@ -92,6 +94,7 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
     try {
       const guardada = await textosDp.guardarBorrador(alcance, { contenido: aContenido(enviado), nota: version.version.nota, revision: version.version.revision });
       setVersion(guardada);
+      onRevision(guardada.version.revision);
       // Lo que se haya escrito mientras se guardaba no se pierde.
       setForm((f) => unir(enviado, f, aForm(guardada), partes).form);
       return true;
@@ -109,6 +112,7 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
       const ultima = await textosDp.crearBorrador(alcance, null);
       const r = unir(leido, form, aForm(ultima), partes);
       setVersion(ultima);
+      onRevision(ultima.version.revision);
       setForm(r.form);
       setChocan(r.chocan);
       setFallo(null);

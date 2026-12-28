@@ -1,7 +1,7 @@
 // Épica #14915: la respuesta del organismo que llega por correo. Tipos de las rutas congeladas en
 // services/core-comparendos/.../Modulos/Buzon/ContratoBuzon.cs y textos para la gestora. El cliente nunca ve cómo se
 // lee el buzón ni con qué se lee el PDF: solo «Sugerencia automática».
-import { esSentidoRespuesta, type SentidoRespuesta } from "@/lib/dp";
+import type { SentidoRespuesta } from "@/lib/dp";
 import type { Etiqueta } from "@/lib/etiquetas";
 
 export interface AdjuntoCorreo {
@@ -23,6 +23,8 @@ export interface CorreoOrganismo {
   adjuntos: AdjuntoCorreo[];
   /** Texto plano del correo; se muestra tal cual (nunca como HTML). */
   cuerpo: string | null;
+  /** Es la respuesta del organismo y nadie la ha registrado: la misma regla de «Respuesta por registrar» y del freno de la insistencia. */
+  sinRegistrar: boolean;
 }
 
 /** `GET /comparendos/{id}/correos-organismo`. */
@@ -102,16 +104,8 @@ export function textoAsociacion(metodo: string | null, confianza: number | null)
   return `${pista} · coincidencia ${nivel}`;
 }
 
-/**
- * ¿Se ofrece «Confirmar y registrar respuesta»? Hace falta un PDF y que sea la respuesta del organismo: una respuesta de
- * fondo (con o sin sentido sugerido: si la lectura no lo dedujo, la gestora lo elige) u «Otro» con un sentido sugerido.
- * Los acuses (de entrega y de radicación) y «En estudio» no son la respuesta: nunca.
- */
-export function puedeConfirmarDesdeCorreo(c: CorreoOrganismo): boolean {
-  if (c.adjuntos.length === 0) return false;
-  if (c.clasificacion === "RespuestaFondo") return true;
-  return c.clasificacion === "Otro" && esSentidoRespuesta(c.sentidoSugerido);
-}
+/** ¿Se ofrece «Confirmar y registrar respuesta»? Qué correo es la respuesta y si ya se registró lo dice la API; aquí hace falta su PDF. */
+export const puedeConfirmarDesdeCorreo = (c: Pick<CorreoOrganismo, "adjuntos" | "sinRegistrar">): boolean => c.adjuntos.length > 0 && c.sinRegistrar;
 
 /** El correo más útil primero: respuesta de fondo, luego en estudio, luego el resto; dentro de cada uno, el más reciente. */
 export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {

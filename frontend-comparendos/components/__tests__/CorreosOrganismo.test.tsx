@@ -38,6 +38,7 @@ const conCorreo: CorreosOrganismo = {
       sentidoSugerido: "Desfavorable",
       adjuntos: [{ archivoId: "a1", nombre: "respuesta-organismo.pdf" }],
       cuerpo: "Cordial saludo.\n\nAdjuntamos la respuesta <b>de fondo</b>.",
+      sinRegistrar: true,
     },
   ],
 };
@@ -124,7 +125,7 @@ describe("Respuesta del organismo por correo", () => {
   });
 
   it("acuse de radicación con PDF: sin botón de confirmar ni la nota", async () => {
-    correos = unCorreo({ clasificacion: "AcuseRadicacion", sentidoSugerido: "Favorable" });
+    correos = unCorreo({ clasificacion: "AcuseRadicacion", sentidoSugerido: "Favorable", sinRegistrar: false });
     montar(ctx());
     await screen.findByTestId("correos-organismo");
     expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
@@ -132,7 +133,7 @@ describe("Respuesta del organismo por correo", () => {
   });
 
   it("en estudio con PDF: sin botón de confirmar ni la nota", async () => {
-    correos = unCorreo({ clasificacion: "EnEstudio", sentidoSugerido: null });
+    correos = unCorreo({ clasificacion: "EnEstudio", sentidoSugerido: null, sinRegistrar: false });
     montar(ctx());
     await screen.findByText(/la solicitud está en estudio/);
     expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();

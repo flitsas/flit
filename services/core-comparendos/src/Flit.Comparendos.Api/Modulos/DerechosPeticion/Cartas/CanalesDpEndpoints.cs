@@ -62,14 +62,25 @@ public static class CanalesDpEndpoints
         if (cambios.Length == 0)
             return Results.Ok(Dto(ot, fila));
 
+        // La fecha dice cuándo se comprobó a dónde se escribe: corregir otra cosa no la mueve.
+        var comprobadoEn = !nuevo.Comprobado ? null
+            : fila is { Comprobado: true, ComprobadoEn: { } antes } && fila.Canal == nuevo.Canal && Texto(fila) == Texto(nuevo) ? antes : (DateOnly?)reloj.Hoy;
         if (fila is null)
             db.OrganismosCanalDp.Add(fila = new OrganismoCanalDp { OrganismoTransitoId = organismo, CreadoEn = reloj.Ahora, CreadoPor = usuario.Id });
         (fila.Canal, fila.Correos, fila.EnlacePortal, fila.Instrucciones) = (nuevo.Canal, nuevo.Correos, nuevo.EnlacePortal, nuevo.Instrucciones);
         (fila.SitioOficial, fila.NombreOficial, fila.Direccion) = (nuevo.SitioOficial, nuevo.NombreOficial, nuevo.Direccion);
-        (fila.Comprobado, fila.ComprobadoEn, fila.Origen) = (nuevo.Comprobado, nuevo.Comprobado ? reloj.Hoy : null, OrigenManual);
+        (fila.Comprobado, fila.ComprobadoEn, fila.Origen) = (nuevo.Comprobado, comprobadoEn, OrigenManual);
         (fila.ActualizadoEn, fila.ActualizadoPor) = (reloj.Ahora, usuario.Id);
         auditoria.Registrar(null, "organismo_canal_dp", organismo, "ACTUALIZAR", cambios);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            throw ReglaException.Conflicto("CANAL_CAMBIO", "Otra persona acaba de guardar este organismo. Actualiza la página para ver lo último.");
+        }
+
         return Results.Ok(Dto(ot, fila));
     }
 

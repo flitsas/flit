@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pedidoRespuestaDesdeCorreo, puedeConfirmarDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
+import { pedidoRespuestaDesdeCorreo } from "@/lib/buzon";
 import { hrefCartas } from "@/lib/cartasVista";
 import { armarRespuestaDp, erroresRespuestaDp, esSentidoRespuesta, puedeRegistrarRespuestaDp, vistaRespuestaDp, type DetalleParaDp } from "@/lib/dp";
 import { etiquetasAplicadas, elegirResultadoDp, filtrosAParams, filtrosDeParams, FILTROS_VACIOS, RESULTADOS_DP, TEXTO_RESULTADO_DP } from "@/lib/filtros";
@@ -28,12 +28,6 @@ describe("registrar la respuesta", () => {
     expect(puedeRegistrarRespuestaDp(conRespuesta("SinFondo"))).toBe(true);
     expect(puedeRegistrarRespuestaDp(conRespuesta("Desfavorable", "Respondido"))).toBe(false);
     expect(puedeRegistrarRespuestaDp(conRespuesta("SinFondo", "EnvioFallido"))).toBe(false);
-  });
-
-  it("el correo clasificado como «Otro» se puede registrar si la lectura sugiere «Sin respuesta de fondo»", () => {
-    const correo = (sentidoSugerido: string | null) => ({ clasificacion: "Otro", sentidoSugerido, adjuntos: [{ archivoId: "a1", nombre: "r.pdf" }] }) as unknown as CorreoOrganismo;
-    expect(puedeConfirmarDesdeCorreo(correo("SinFondo"))).toBe(true);
-    expect(puedeConfirmarDesdeCorreo(correo(null))).toBe(false);
   });
 });
 

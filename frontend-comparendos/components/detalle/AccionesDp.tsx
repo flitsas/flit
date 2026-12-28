@@ -372,10 +372,11 @@ function AnularDp({ ctx, que, onCerrar }: { ctx: ContextoDetalle; que: QueAnular
 }
 
 /** La carta sale entera: lo que le falte se hace en su ficha, y aquí va el enlace. null = nada pendiente, o sin permiso. */
-function pendienteDeCarta(dp: NonNullable<ContextoDetalle["detalle"]["dp"]>, puede: (permiso: string) => boolean, llegoRespuesta: boolean): string | null {
+function pendienteDeCarta(dp: NonNullable<ContextoDetalle["detalle"]["dp"]>, puede: (permiso: string) => boolean, llegoRespuesta: boolean, pagado: boolean): string | null {
   const { carta } = dp;
   if (!carta) return null;
-  if (venceSinRespuesta(dp, diaColombia())) return !llegoRespuesta && puede(permisoDeEnvio(carta.total)) ? "Ver la carta vencida" : null;
+  // Por uno pagado no se insiste.
+  if (venceSinRespuesta(dp, diaColombia())) return !llegoRespuesta && !pagado && puede(permisoDeEnvio(carta.total)) ? "Ver la carta vencida" : null;
   if (!seGestionaEnLaCarta(dp)) return null;
   if (dp.estado === "PorRadicar") return puede(P.dpEnviar) ? "Radicar la carta" : null;
   if (dp.estado !== "EnvioFallido") return null;
@@ -421,7 +422,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const enLaCarta = seGestionaEnLaCarta(d.dp);
   const puedeReintentar = !enLaCarta && d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
   // Con una respuesta en el buzón se registra primero: la insistencia afirma que no contestaron.
-  const enSuFicha = pendienteDeCarta(d.dp, (p) => tienePermiso(ctx.sesion, p), !!correoConfirmable);
+  const enSuFicha = pendienteDeCarta(d.dp, (p) => tienePermiso(ctx.sesion, p), !!correoConfirmable, d.pagado);
   // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
   const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
   const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
@@ -438,6 +439,8 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
     <div className="flex flex-col gap-3">
       {conCorreos && (
         <CorreosOrganismo
+          // Al registrar o anular una respuesta cambia cuáles correos siguen sin registrar.
+          key={`${d.dp.respuesta?.respuestaRegistradaEn}:${d.dp.respuesta?.respuestaArchivoId}`}
           origen={{ tipo: "comparendo", id: d.id }}
           puedeRegistrar={puedeResponder}
           puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}

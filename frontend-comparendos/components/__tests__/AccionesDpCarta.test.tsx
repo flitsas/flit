@@ -9,14 +9,13 @@ import { apiFetch } from "@/lib/api";
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn() }));
 
 const TODOS = ["comparendos.dp.responder", "comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
-const montar = (dp: object, carta: object | null, permisos = TODOS) =>
-  render(
+const arbol = (dp: object, carta: object | null, permisos = TODOS, pagado = false) => (
     <ToastProvider>
       <AccionesDp
         ctx={
           {
             detalle: {
-              id: "c1", activo: true, pagado: false, pago: null, fuentes: [],
+              id: "c1", activo: true, pagado, pago: null, fuentes: [],
               dp: {
                 id: "d1", radicado: "DP-1", tipologia: null, estado: "EnvioFallido", fechaRadicacion: "2026-11-04T15:00:00Z", respuesta: null, ...dp,
                 carta: carta && { id: "k1", estado: "EnvioFallido", canal: "Correo", total: 12, reintentable: true, limiteVigente: null, argumentos: [], insistencias: 0, ...carta },
@@ -27,8 +26,9 @@ const montar = (dp: object, carta: object | null, permisos = TODOS) =>
           } as unknown as ContextoDetalle
         }
       />
-    </ToastProvider>,
-  );
+    </ToastProvider>
+);
+const montar = (...a: Parameters<typeof arbol>) => render(arbol(...a));
 const enlace = () => screen.queryByRole("link");
 const reintentarAqui = () => screen.queryByRole("button", { name: "Reintentar envío" });
 
@@ -90,12 +90,35 @@ describe("el derecho de petición va en una carta", () => {
     vi.useRealTimers();
   });
 
+  it("por uno pagado no se insiste, aunque su plazo haya vencido", () => {
+    const vencida = [{ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" }] as const;
+    montar(...vencida);
+    expect(enlace()).toHaveTextContent("Ver la carta vencida");
+    cleanup();
+    montar(...vencida, TODOS, true);
+    expect(enlace()).toBeNull();
+    expect(screen.getByRole("button", { name: "Registrar respuesta del organismo" })).toBeInTheDocument();
+  });
+
   it("si ya llegó la respuesta al buzón, se registra antes de insistir", async () => {
-    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "" };
+    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "", sinRegistrar: true };
     vi.mocked(apiFetch).mockResolvedValue({ correos: [correo], buzonConectado: true, ultimaLecturaBuzon: null });
     montar({ estado: "Enviado" }, { estado: "Enviada", limiteVigente: "2020-01-01" });
     await screen.findByText(/respuesta\.pdf/);
     expect(screen.queryByRole("link", { name: "Ver la carta vencida" })).toBeNull();
+  });
+
+  it("después de registrar un «sin fondo» desde el correo, vuelve a ofrecer la carta vencida y ya no ese correo", async () => {
+    const correo = { id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-20T15:00:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: null, adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "" };
+    let sinRegistrar = true;
+    vi.mocked(apiFetch).mockImplementation(async () => ({ correos: [{ ...correo, sinRegistrar }], buzonConectado: true, ultimaLecturaBuzon: null }));
+    const dp = (respuesta: object | null) => arbol({ estado: "Enviado", respuesta }, { estado: "Enviada", limiteVigente: "2020-01-01" });
+    const { rerender } = render(dp(null));
+    await screen.findByRole("button", { name: /Confirmar y registrar/ });
+    sinRegistrar = false;
+    rerender(dp({ sentido: "SinFondo", origen: "Operador", respuestaRegistradaEn: "2026-12-21T15:00:00Z", respuestaArchivoId: "a1" }));
+    expect(await screen.findByRole("link", { name: "Ver la carta vencida" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirmar y registrar/ })).toBeNull();
   });
 
   it("sin permiso no se ofrece; con varios comparendos reintentar pide el de envío masivo", () => {

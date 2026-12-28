@@ -22,6 +22,12 @@ describe("canal de un organismo", () => {
     expect(repartirCorreos([correos[0]]).destino).toEqual([]);
   });
 
+  it("un correo con dos usos recibe la carta si uno es de peticiones, en cualquier orden, y no va además en copia", () => {
+    const pqr = { correo: "pqr@ejemplo.test", uso: "Peticiones" };
+    const tambien = { correo: "PQR@ejemplo.test", uso: "NotificacionesJudiciales" };
+    for (const correos of [[pqr, tambien], [tambien, pqr]]) expect(repartirCorreos(correos)).toMatchObject({ destino: ["pqr@ejemplo.test"], copia: [], sobran: 0 });
+  });
+
   it("viaja limpio: sin espacios, en minúscula y sin renglones vacíos", () => {
     const d = normalizarCanal(datos({ correos: [{ correo: " Uno@Ejemplo.test ", uso: "Peticiones" }, { correo: "", uso: "Peticiones" }], instrucciones: "  ", direccion: " Calle 1 " }));
     expect(d.correos).toEqual([{ correo: "uno@ejemplo.test", uso: "Peticiones" }]);

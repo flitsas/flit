@@ -209,8 +209,34 @@ describe("la pantalla del membrete", () => {
     await tocar("Descartar borrador");
     expect(pedidos()).not.toContain("DELETE /membrete/borrador");
     await act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar borrador" })));
+    expect(apiFetch).toHaveBeenCalledWith("/membrete/borrador", { method: "DELETE", query: { revision: "r2" } });
     expect(screen.queryByRole("region", { name: "Borrador" })).toBeNull();
     expect(boton("Preparar cambios")).toBeInTheDocument();
+  });
+
+  it("descarta lo último que se vio; si otra persona lo cambió, no lo descarta, lo dice y muestra lo suyo", async () => {
+    await abrir({ borrador: version(2) });
+    escribir("Texto de pie del correo", "Calle 1");
+    await tocar("Guardar cambios");
+    fallas["DELETE /membrete/borrador"] = new ApiError(409, "Otra persona cambió este borrador.", "MEMBRETE_CAMBIO");
+    estado = estadoDe({ borrador: version(2, { textoPieCorreo: "Lo de la otra persona", revision: "r9" }) });
+    await tocar("Descartar borrador");
+    await act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar borrador" })));
+    expect(apiFetch).toHaveBeenCalledWith("/membrete/borrador", { method: "DELETE", query: { revision: "r2+" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/^No se descartó: otra persona cambió el borrador/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Texto de pie del correo")).toHaveValue("Lo de la otra persona"));
+  });
+
+  it("si otra persona ya lo publicó, no dice «descartado»: muestra que ya es lo que sale hoy", async () => {
+    await abrir({ borrador: version(2) });
+    fallas["DELETE /membrete/borrador"] = new ApiError(409, "No hay un borrador del membrete.", "SIN_BORRADOR");
+    estado = estadoDe({ publicado: vigente });
+    await tocar("Descartar borrador");
+    await act(async () => void fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Descartar borrador" })));
+    expect(screen.getByText(/^El borrador ya no estaba: otra persona lo publicó o lo descartó/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Lo que sale hoy: versión 1/ })).toBeInTheDocument());
+    expect(screen.queryByText("Borrador descartado.")).toBeNull();
   });
 
   it("Renting solo ve el aviso, aunque haya un borrador de antes", async () => {

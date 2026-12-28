@@ -873,15 +873,22 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // Las cartas de antes repiten el id de su derecho de petición. Si hay otras, o insistencias, quitarlas borraría escritos que ya
-            // recibió un organismo: desde ese momento la única vuelta atrás es el respaldo.
+            // recibió un organismo. Y una de antes pudo quedar con un estado, una respuesta o un evento que la versión anterior no sabe leer.
+            // Desde ese momento la única vuelta atrás es el respaldo.
             migrationBuilder.Sql("""
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM comparendos.carta_dp_insistencia)
-                        OR EXISTS (SELECT 1 FROM comparendos.carta_dp k WHERE NOT EXISTS (SELECT 1 FROM comparendos.derecho_peticion d WHERE d.id = k.id)) THEN
-                        RAISE EXCEPTION 'Ya hay cartas o insistencias de la versión nueva: devolver esta migración las borraría. Usa el respaldo.';
+                        OR EXISTS (SELECT 1 FROM comparendos.carta_dp k WHERE NOT EXISTS (SELECT 1 FROM comparendos.derecho_peticion d WHERE d.id = k.id))
+                        OR EXISTS (SELECT 1 FROM comparendos.derecho_peticion d WHERE d.estado = 'PorRadicar' OR d.respuesta_sentido = 'SinFondo')
+                        OR EXISTS (SELECT 1 FROM comparendos.timeline_evento t
+                                   WHERE t.tipo IN ('DpPorRadicar', 'DpRadicado', 'DpInsistenciaEnviada', 'DpInsistenciaFallida', 'DpDescartado')) THEN
+                        RAISE EXCEPTION 'Ya hay cartas, insistencias o respuestas de la versión nueva: al devolver esta migración se perderían, o la anterior no podría leerlas. Usa el respaldo.';
                     END IF;
                 END $$;
+
+                -- Solo es una sugerencia, y la pone sola la lectura del buzón: la versión anterior no la sabe leer.
+                UPDATE comparendos.correo_entrante SET sentido_sugerido = NULL WHERE sentido_sugerido = 'SinFondo';
 
                 -- La versión anterior no conoce este trabajo y no arranca si lo encuentra.
                 DELETE FROM comparendos.trabajo_programado WHERE tipo = 'RegistroCamaras';

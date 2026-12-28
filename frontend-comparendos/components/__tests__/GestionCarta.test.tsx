@@ -22,7 +22,7 @@ const TODOS = ["comparendos.dp.enviar", "comparendos.dp.enviar_masivo", "compare
 const correos: CorreosOrganismo = {
   ultimaLecturaBuzon: "2026-12-13T15:20:00Z",
   buzonConectado: true,
-  correos: [{ id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: "Desfavorable", adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "Texto" }],
+  correos: [{ id: "m1", remitente: "Organismo", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", metodoAsociacion: "RadicadoDp", confianza: 0.9, sentidoSugerido: "Desfavorable", adjuntos: [{ archivoId: "a1", nombre: "respuesta.pdf" }], cuerpo: "Texto", sinRegistrar: true }],
 };
 let actual: CartaDetalle;
 let delBuzon: () => Promise<unknown>;
@@ -136,6 +136,28 @@ describe("registrar la respuesta desde la ficha", () => {
     await tocar("Registrar respuesta", dialogo());
     expect(enviado("/respuesta-desde-correo")).toHaveLength(0);
     expect((enviado("/cartas-dp/k1/respuestas")[0] as FormData).get("radicadoOt")).toBe("R-77");
+  });
+
+  it("el correo que ya se registró no se ofrece otra vez: el formulario abre en blanco", async () => {
+    const d = detalle({ porConfirmar: true }, { comparendos: [renglonCarta(1), renglonCarta(2)] });
+    delBuzon = () => Promise.resolve(correos);
+    await abrir(d);
+    await tocar(/Confirmar y registrar respuesta/);
+    fireEvent.change(dialogo().getByLabelText("Radicado de la respuesta"), { target: { value: "R-1" } });
+    await tocar("Sin respuesta de fondo", dialogo());
+    // Al guardar, la carta vuelve con la respuesta y el buzón dice que ese correo ya se registró.
+    alGuardar = () => {
+      actual = { ...d, comparendos: d.comparendos.map((r) => ({ ...r, sentido: "SinFondo", soporteRespuestaId: "a1" })) };
+      delBuzon = () => Promise.resolve({ ...correos, correos: [{ ...correos.correos[0], sinRegistrar: false }] });
+      return Promise.resolve(actual);
+    };
+    await tocar("Registrar respuesta", dialogo());
+    expect(enviado("/respuesta-desde-correo")).toHaveLength(1);
+    expect(screen.getByText("Respuesta del organismo por correo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
+    await tocar("Registrar la respuesta");
+    expect(dialogo().queryByLabelText("PDF de la respuesta")).toBeNull();
+    expect(dialogo().getByRole("button", { name: /Elegir PDF/ })).toBeInTheDocument();
   });
 
   it("cerrar con comparendos marcados pregunta antes; sin marcas cierra", async () => {

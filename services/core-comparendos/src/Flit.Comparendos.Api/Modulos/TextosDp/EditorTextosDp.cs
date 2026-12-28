@@ -106,11 +106,10 @@ internal sealed class EditorTextosDp(ComparendosDb db, Capacidades capacidades, 
         return await DtoAsync(guardada!, ct).ConfigureAwait(false);
     }
 
-    public Task DescartarAsync(Guid? tenant, CancellationToken ct) => EnTransaccionAsync(async () =>
+    /// <summary>Nunca salió nada con un borrador: se puede borrar. Solo el que se vio: si alguien lo cambió o lo aprobó, responde 409.</summary>
+    public Task DescartarAsync(Guid? tenant, string? revision, CancellationToken ct) => EnTransaccionAsync(async () =>
     {
-        // Nunca salió nada con un borrador: se puede borrar. Si ya no está, no hay nada que hacer.
-        if (await Bloqueada(tenant, EstadoTextoDp.Borrador).SingleOrDefaultAsync(ct).ConfigureAwait(false) is not { } v)
-            return;
+        var v = await BloquearBorradorAsync(tenant, revision, ct).ConfigureAwait(false);
         db.TextosDpVersion.Remove(v);
         auditoria.Registrar(tenant, Entidad, v.Id, "DESCARTAR", new CambioCampo("numero", v.NumeroVersion, null));
     }, ct);

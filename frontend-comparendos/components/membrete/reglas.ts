@@ -96,6 +96,14 @@ export function revisarImagen(archivo: File): string | null {
   return null;
 }
 
+/** Un borrador que no se descartó porque ya no es el que se veía; null si falló por otra cosa. La pantalla se recarga sola: no se pide actualizar. */
+export function noSeDescarto(e: unknown, uso: "aprobó" | "publicó"): string | null {
+  if (!(e instanceof ApiError) || e.status !== 409) return null;
+  return e.code === "SIN_BORRADOR"
+    ? `El borrador ya no estaba: otra persona lo ${uso} o lo descartó. Esto es lo último.`
+    : "No se descartó: otra persona cambió el borrador mientras lo tenías abierto. Esto es lo último; revísalo antes de descartarlo.";
+}
+
 /** Lo que respondió FLIT. Sin respuesta, el navegador da un mensaje en inglés que no ayuda. */
 export const mensajeDe = (e: unknown): string =>
   e instanceof ApiError ? e.message : "Se perdió la conexión. Actualiza la página para ver en qué quedó y vuelve a intentar.";

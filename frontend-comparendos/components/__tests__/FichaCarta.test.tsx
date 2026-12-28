@@ -183,6 +183,17 @@ describe("ficha de la carta", () => {
     expect(screen.queryByText(/Alega/)).toBeNull();
   });
 
+  it("sin plazo corriendo dice por qué: nadie espera, o los que esperan ya se pagaron", async () => {
+    const conRespuesta = { total: 3, respondidos: 3, favorables: 3, limiteVigente: null };
+    await abrir(detalle(conRespuesta));
+    expect(screen.getByText("Nada pendiente")).toBeInTheDocument();
+    cleanup();
+    await abrir(detalle({ ...conRespuesta, respondidos: 1, favorables: 1 }));
+    expect(screen.getByText("Los que faltan ya se pagaron")).toBeInTheDocument();
+    expect(screen.queryByText("Nada pendiente")).toBeNull();
+    expect(screen.queryByText("Vencido")).toBeNull();
+  });
+
   it("muestra las insistencias con su plazo y los correos con su estado", async () => {
     await abrir(detalle({ insistencias: 1 }, { insistencias: [insistencia(1)], correos: [{ id: "m1", asunto: "Derecho de petición", destinatarios: ["peticiones@ejemplo.test"], estado: "Enviado", enviadoEn: "2026-12-01T15:00:00Z", error: null }] }));
     expect(within(screen.getByRole("region", { name: "Insistencias" })).getByText(/Plazo hasta el 05/)).toBeInTheDocument();

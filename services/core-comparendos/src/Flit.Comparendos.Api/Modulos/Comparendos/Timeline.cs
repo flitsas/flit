@@ -91,4 +91,8 @@ public sealed class Timeline(ComparendosDb db, Reloj reloj)
 
         return [.. vigentes];
     }
+
+    /// <summary>Después de ese momento salió una insistencia por este comparendo y el organismo la tiene.</summary>
+    internal bool SeInsistioDespues(DerechoPeticion dp, DateTimeOffset momento) => db.CartaDpInsistencias.Any(i => i.TenantId == dp.TenantId && i.CartaId == dp.CartaId
+        && i.Estado == EstadoCartaDp.Enviada && i.EnviadaEn > momento && db.CartaDpInsistenciaItems.Any(x => x.InsistenciaId == i.Id && x.DerechoPeticionId == dp.Id));
 }

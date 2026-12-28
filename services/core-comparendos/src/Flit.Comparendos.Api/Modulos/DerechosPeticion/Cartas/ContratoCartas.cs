@@ -75,8 +75,8 @@ public sealed record EnvioCartasDto(IReadOnlyList<CartaCreadaDto> Cartas, IReadO
 
 /// <param name="SinValor">Comparendos que no traen valor: si hay alguno, <c>ValorTotal</c> no es el total de la carta.</param>
 /// <param name="FechaLimiteRespuesta">La de la carta, tal como salió.</param>
-/// <param name="LimiteVigente">La que cuenta hoy: la más próxima entre los que esperan respuesta, con lo que haya movido una insistencia. Vacío = nadie espera.</param>
-/// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo sin respuesta.</param>
+/// <param name="LimiteVigente">La que cuenta hoy: la más próxima entre los que esperan respuesta, con lo que haya movido una insistencia. Los pagados no cuentan. Vacío = no corre ninguno.</param>
+/// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo sin respuesta y sin pagar.</param>
 /// <param name="Insistencias">Sin contar las descartadas.</param>
 /// <param name="PuedeInsistir">Vencida o con respuestas sin fondo, y sin una insistencia en camino.</param>
 public sealed record CartaFilaDto(

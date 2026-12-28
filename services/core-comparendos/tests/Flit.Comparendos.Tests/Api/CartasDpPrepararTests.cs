@@ -150,6 +150,17 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
     // ── Audiencia, notificación y acto ──
 
     [Fact]
+    public async Task SinCorreoDeLaEmpresaNiDelRepresentante_NoSeBloquea_PorqueContestanAlBuzonDeFlit()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync("SINCORREOS", 1);
+        await Api.EnDbAsync(db => db.RepresentantesLegales.Where(r => r.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(r => r.Correo, (string?)null), Ct));
+
+        foreach (var tipologia in new Guid?[] { null, await HabilitarAsync(empresa, "DA") })
+            Codigos(await UnaAsync(cliente, ids, tipologia), "bloqueos").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task UnEscritoAMano_SaleConSuPlantilla_AunqueNoHayaTextoAprobado()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);

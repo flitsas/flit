@@ -101,8 +101,8 @@ public sealed partial class InsistenciasCarta(
             if (canal is { Canal: CanalRadicacionDp.Correo, Destino.Count: 0 })
                 throw new ReglaException("OT_SIN_CORREO", "El organismo de tránsito no tiene correo de radicación.");
             await ExigirSinCorreoEnColaAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
-            if (!x.Renglones.Exists(r => r.Espera))
-                throw ReglaException.Conflicto("SIN_PENDIENTES", "Los comparendos de esta insistencia ya no esperan respuesta. Descártala.");
+            if (!x.Renglones.Exists(r => r.Va))
+                throw ReglaException.Conflicto("SIN_PENDIENTES", "Los comparendos de esta insistencia ya no esperan respuesta o ya están pagados. Descártala.");
             if (await estados.PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false))
                 throw PorRegistrar();
             PonerCanal(x, canal);
@@ -240,9 +240,9 @@ public sealed partial class InsistenciasCarta(
             // Si tardó tanto que otro la tomó y ya la despachó, o la rehízo, aquí no hay nada que hacer: el correo sale una sola vez.
             if (x.Insistencia.Estado != EstadoCartaDp.EnPreparacion || EstadosCarta.Cambio(i, x.Insistencia))
                 return;
-            if (!x.Renglones.Exists(r => r.Espera))
+            if (!x.Renglones.Exists(r => r.Va))
             {
-                estados.Descartada(x, "Sus comparendos dejaron de esperar respuesta antes de que saliera", Actor.Sistema);
+                estados.Descartada(x, "Sus comparendos dejaron de esperar respuesta o se pagaron antes de que saliera", Actor.Sistema);
                 return;
             }
 

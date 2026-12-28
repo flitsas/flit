@@ -123,7 +123,8 @@ export const textosDp = {
   version: (id: string, signal?: AbortSignal) => apiFetch<VersionTexto>(`${RUTA}/versiones/${id}`, { signal }),
   crearBorrador: (a: AlcanceTexto, desdeId: string | null) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "POST", query: alcance(a), body: { desdeId } satisfies PedidoBorradorTexto }),
   guardarBorrador: (a: AlcanceTexto, datos: DatosTexto) => apiFetch<VersionTexto>(`${RUTA}/borrador`, { method: "PUT", query: alcance(a), body: datos }),
-  descartarBorrador: (a: AlcanceTexto) => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE", query: alcance(a) }),
+  /** `revision`: la del borrador que se leyó. Si alguien lo cambió o lo aprobó, responde 409 y no borra nada. */
+  descartarBorrador: (a: AlcanceTexto, revision: string) => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE", query: { ...alcance(a), revision } }),
   aprobar: (a: AlcanceTexto, nota: string, revision: string) => apiFetch<EstadoTextos>(`${RUTA}/borrador/aprobar`, { method: "POST", query: alcance(a), body: { nota, revision } satisfies PedidoAprobarTexto }),
   usarFlit: () => apiFetch<EstadoTextos>(`${RUTA}/usar-flit`, { method: "POST" }),
   vistaPrevia: (id: string, formato: FormatoTexto, signal?: AbortSignal) => apiGetBlob(`${RUTA}/versiones/${id}/vista-previa.pdf`, { formato }, signal),
