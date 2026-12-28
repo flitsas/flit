@@ -109,7 +109,8 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         {
             // El detalle técnico de cada correo queda en el Centro de Mensajes.
             estados.EnvioFallido(x, correos.All(m => m.Estado == EstadoComunicacion.Rebotado)
-                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)");
+                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)",
+                fallo: new FalloDeCorreo(deEsteIntento));
         }
 
         foreach (var (dp, _) in x.Renglones)

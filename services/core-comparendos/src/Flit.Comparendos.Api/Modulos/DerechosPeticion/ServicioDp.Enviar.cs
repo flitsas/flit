@@ -50,6 +50,17 @@ public sealed partial class ServicioDp
         return true;
     }
 
+    /// <summary>El rebote no era de esa carta: vuelve a «Enviada». No guarda.</summary>
+    internal async Task<bool> QuitarReboteAsync(Guid tenantId, Guid cartaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    {
+        if (await estadosCarta.NoRebotoAsync(tenantId, cartaId, correos, ct).ConfigureAwait(false) is not { } x)
+            return false;
+        // Al fallar perdió los favorables por desaparición, y los que desaparecieron mientras estuvo fallida no lo ganaron.
+        foreach (var (dp, c) in x.Renglones.Where(r => !r.Comparendo.Activo))
+            await RetomarDesaparicionAsync(c, dp, ct).ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>GIA: el ítem del lote sigue a la ficha, igual que cuando falla el envío (ReaccionDp.ReflejarEnLoteAsync).</summary>
     private async Task ReboteEnLoteAsync(DerechoPeticion dp, string motivo, CancellationToken ct)
     {
