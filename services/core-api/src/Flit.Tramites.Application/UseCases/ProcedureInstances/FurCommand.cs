@@ -71,7 +71,8 @@ public sealed class GenerarFurHandler(
     IIdentitySignatureCapture? identitySignatureCapture = null,
     IIdentitySignatureExtractor? identitySignatureExtractor = null,
     IMandateFormatTemplateProvider? mandateFormatTemplates = null,
-    IIdentityLetterService? identityLetterService = null)
+    IIdentityLetterService? identityLetterService = null,
+    ActorNameBreakdownReader? nameBreakdownReader = null)
     : IExpedienteHotDocumentsRegenerator, IMandatoRegenerador
 {
     /// <summary>Bug #15224 — evento de bitácora: faltó un certificado de identidad al generar.</summary>
@@ -404,7 +405,12 @@ public sealed class GenerarFurHandler(
         // una función pura y síncrona.
         var nombresRlDirectorio = await ResolverNombresDelDirectorioAsync(instance, signatureRoles, ct);
 
-        var data = AssembleData(instance, codigo, profile, signatureRoles, fv, identidadValidada, sellosIdentidad, prendaMarking, acreedorPrenda, acreedorPrendaDocumento, entidadLevantamiento, acreedorLevantamientoNombreDual, acreedorLevantamientoDocumentoDual, firmaImagenes, firmaBaulMetadatos, classification.Format, nombresRlDirectorio, classification.FieldToFill, firmaIdentidadImagenes);
+        // Bug #15211 — apellidos estructurados de cada parte natural (se leen de base, sin llamar al RUNT).
+        var desgloses = nameBreakdownReader is null
+            ? null
+            : await nameBreakdownReader.ReadAsync(instance, ct);
+
+        var data = AssembleData(instance, codigo, profile, signatureRoles, fv, identidadValidada, sellosIdentidad, prendaMarking, acreedorPrenda, acreedorPrendaDocumento, entidadLevantamiento, acreedorLevantamientoNombreDual, acreedorLevantamientoDocumentoDual, firmaImagenes, firmaBaulMetadatos, classification.Format, nombresRlDirectorio, classification.FieldToFill, firmaIdentidadImagenes, desgloses);
 
         // HU #14547 — a partir de aquí solo el mandato: ni FUR, ni compraventa, ni solicitud, ni certificados.
         if (soloMandato)
@@ -1099,17 +1105,18 @@ public sealed class GenerarFurHandler(
         FurTemplateFormat templateFormat,
         IReadOnlyDictionary<string, string>? nombresRlDirectorio = null,
         string? fieldToFill = null,
-        IReadOnlyDictionary<string, byte[]>? firmaIdentidadImagenes = null)
+        IReadOnlyDictionary<string, byte[]>? firmaIdentidadImagenes = null,
+        IReadOnlyDictionary<ProcedureInstanceActor, DriverNames>? desgloses = null)
     {
         var partes = new List<DocumentParte>(3);
-        AddParte(partes, instance, "comprador", nombresRlDirectorio);
+        AddParte(partes, instance, "comprador", nombresRlDirectorio, desgloses);
         // ADR-0051 Decisión 1 — RequiresSeller sigue significando exactamente lo mismo que hoy: hay
         // parte vendedora en el FUR. Solo deja de leerse a través de `esTraspaso` (igualdad exacta de
         // código con TRASPASO_STANDARD).
         if (profile.RequiresSeller)
-            AddParte(partes, instance, "vendedor", nombresRlDirectorio);
+            AddParte(partes, instance, "vendedor", nombresRlDirectorio, desgloses);
         if (instance.Actors.Any(x => string.Equals(x.ActorType, "locatario", StringComparison.OrdinalIgnoreCase)))
-            AddParte(partes, instance, "locatario", nombresRlDirectorio);
+            AddParte(partes, instance, "locatario", nombresRlDirectorio, desgloses);
 
         var sellos = instance.Signatures
             .Where(s => s.Estado == SignatureEstados.Firmada)
@@ -2166,7 +2173,8 @@ public sealed class GenerarFurHandler(
         List<DocumentParte> partes,
         ProcedureInstance instance,
         string rol,
-        IReadOnlyDictionary<string, string>? nombresRlDirectorio = null)
+        IReadOnlyDictionary<string, string>? nombresRlDirectorio = null,
+        IReadOnlyDictionary<ProcedureInstanceActor, DriverNames>? desgloses = null)
     {
         var actors = instance.Actors
             .Where(x => string.Equals(x.ActorType, rol, StringComparison.OrdinalIgnoreCase))
@@ -2174,19 +2182,20 @@ public sealed class GenerarFurHandler(
             .ToList();
         if (actors.Count == 0)
         {
-            AppendParte(partes, rol, null, nombresRlDirectorio);
+            AppendParte(partes, rol, null, nombresRlDirectorio, null);
             return;
         }
 
         foreach (var a in actors)
-            AppendParte(partes, rol, a, nombresRlDirectorio);
+            AppendParte(partes, rol, a, nombresRlDirectorio, desgloses?.GetValueOrDefault(a));
     }
 
     private static void AppendParte(
         List<DocumentParte> partes,
         string rol,
         ProcedureInstanceActor? a,
-        IReadOnlyDictionary<string, string>? nombresRlDirectorio)
+        IReadOnlyDictionary<string, string>? nombresRlDirectorio,
+        DriverNames? desglose)
     {
         var (ciudad, direccion, rl) = ParseActorMetadata(a?.Metadata);
         // HU #10688 — persona jurídica (tipo juridical o documento NIT): la razón social no se trocea en el FUR.
@@ -2213,7 +2222,8 @@ public sealed class GenerarFurHandler(
             RepresentanteLegalTipoDoc: Trim(rl?.TipoDocumento),
             RepresentanteLegalDocumento: Trim(rl?.NumeroDocumento),
             Ordinal: a?.Ordinal > 0 ? a.Ordinal : 1,
-            OwnershipPercentage: a?.OwnershipPercentage));
+            OwnershipPercentage: a?.OwnershipPercentage,
+            Desglose: desglose));
     }
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -22,7 +22,7 @@ public static class VerifikConductorResultMapper
     {
         var data = response.Data;
 
-        var names = ResolveNames(data);
+        var names = DriverNameResolver.CompleteSurnames(ResolveNames(data), data?.FullName);
         var fullName = DriverNameResolver.ResolveFullName(data?.FullName, names);
         var found = names.HasAny || fullName.Length > 0;
 

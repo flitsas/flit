@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text;
 using Flit.Infrastructure.Documents.Fur;
 using Flit.Tramites.Application.Documents;
+using Flit.Tramites.Application.UseCases.Consultations;
 using FluentAssertions;
 using PdfSharpCore.Fonts;
 using Xunit;
@@ -402,6 +403,49 @@ public sealed class FurOverlayDocumentGeneratorTests
         values["vehicle_buyer_first_last_name"].Text.Should().Be("PEREZ");
         values["vehicle_buyer_second_last_name"].Text.Should().Be("GOMEZ");
         values["vehicle_buyer_name"].Text.Should().Be("JUAN CARLOS");
+    }
+
+    [Theory]
+    // Bug #15211 — sin desglose: las partículas no se quedan como apellido suelto.
+    [InlineData("ANA MARIA GOMEZ RESTREPO DE LA CRUZ", "RESTREPO", "DE LA CRUZ", "ANA MARIA GOMEZ")]
+    [InlineData("ANA GOMEZ DE LOS RIOS", "GOMEZ", "DE LOS RIOS", "ANA")]
+    [InlineData("ANA GOMEZ SAN MARTIN", "GOMEZ", "SAN MARTIN", "ANA")]
+    [InlineData("Ana Gomez de la Cruz", "GOMEZ", "DE LA CRUZ", "ANA")]
+    [InlineData("ANA DE LA CRUZ", "DE LA CRUZ", "", "ANA")]
+    [InlineData("ANA GOMEZ", "GOMEZ", "", "ANA")]
+    public void FurFieldMapper_SinDesglose_AgrupaParticulas(string full, string ap1, string ap2, string nombres) =>
+        AssertComprador(new DocumentParte("comprador", full, "1234567890", null, DocumentType: "CC"), ap1, ap2, nombres);
+
+    [Fact]
+    public void FurFieldMapper_ConDesgloseCoherente_MandaElDesglose() =>
+        AssertComprador(
+            new DocumentParte("comprador", "ANA MARIA GOMEZ RESTREPO DE LA CRUZ", "1234567890", null,
+                DocumentType: "CC", Desglose: new DriverNames("ANA", "MARIA", "GOMEZ", "RESTREPO")),
+            "GOMEZ RESTREPO", "DE LA CRUZ", "ANA MARIA");
+
+    [Fact]
+    public void FurFieldMapper_ConDesgloseDeOtroNombre_UsaElRespaldo() =>
+        AssertComprador(
+            new DocumentParte("comprador", "JUAN CARLOS PEREZ GOMEZ", "1234567890", null,
+                DocumentType: "CC", Desglose: new DriverNames("ANA", "", "URIBE", "ARANGO")),
+            "PEREZ", "GOMEZ", "JUAN CARLOS");
+
+    private static void AssertComprador(DocumentParte comprador, string ap1, string ap2, string nombres)
+    {
+        var data = TraspasoData() with
+        {
+            Partes =
+            [
+                new DocumentParte("vendedor", "VENDEDOR TEST", "1000445459", null, DocumentType: "CC"),
+                comprador,
+            ],
+        };
+
+        var values = FurFieldMapper.Map(data);
+
+        values["vehicle_buyer_first_last_name"].Text.Should().Be(ap1);
+        values["vehicle_buyer_second_last_name"].Text.Should().Be(ap2);
+        values["vehicle_buyer_name"].Text.Should().Be(nombres);
     }
 
     [Fact]
