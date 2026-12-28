@@ -6,6 +6,7 @@ using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Buzon;
 using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -615,6 +616,74 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var (carta, dps, _) = await LeerAsync(e.Id);
         (carta.Estado, carta.FechaRadicacion).Should().Be((EstadoCartaDp.EnvioFallido, null));
         dps.Should().OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaRadicacion == null);
+    }
+
+    /// <summary>
+    /// REX: al primero le salió, así que ya está «Enviada»; ese rebota mientras el otro sigue en cola y el otro tampoco sale. Si nadie la vuelve
+    /// a mirar, corre el plazo de algo que el organismo no tiene y se insiste diciendo que se radicó.
+    /// </summary>
+    [Theory]
+    [InlineData(false, EstadoComunicacion.Fallido, false, EstadoCartaDp.EnvioFallido)]
+    [InlineData(false, EstadoComunicacion.Fallido, true, EstadoCartaDp.Enviada)]
+    [InlineData(false, EstadoComunicacion.Enviado, false, EstadoCartaDp.Enviada)]
+    [InlineData(true, EstadoComunicacion.Fallido, false, EstadoCartaDp.EnvioFallido)]
+    [InlineData(true, EstadoComunicacion.Fallido, true, EstadoCartaDp.Enviada)]
+    [InlineData(true, EstadoComunicacion.Enviado, false, EstadoCartaDp.Enviada)]
+    public async Task YaEnviada_RebotaUnBuzonYElOtroTerminaDespues(bool insistencia, EstadoComunicacion otroTermina, bool conRadicado, EstadoCartaDp queda)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"YAENV{(insistencia ? "I" : "C")}{(int)otroTermina}{(conRadicado ? "R" : "S")}", 2, aDosBuzones: true);
+        var (antes, _, _) = await LeerAsync(e.Id);
+        if (insistencia)
+        {
+            Api.Reloj.Hoy(new DateOnly(2026, 11, 4));
+            (await e.Cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{e.Id}/insistencias", new { claveSolicitud = Guid.NewGuid() }, Ct)).EnsureSuccessStatusCode();
+            await ProcesarAsync();
+        }
+
+        Task<CartaDpInsistencia> InsistenciaAsync() => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().SingleAsync(i => i.CartaId == e.Id, Ct));
+        async Task<EstadoCartaDp> EstadoAsync() => insistencia ? (await InsistenciaAsync()).Estado : (await LeerAsync(e.Id)).Carta.Estado;
+        var salio = Api.Reloj.Ahora;
+        var otro = await Api.EnDbAsync(async db =>
+        {
+            var suyos = await db.Comunicaciones.Where(m => m.CartaId == e.Id && (m.CartaInsistenciaId != null) == insistencia).ToListAsync(Ct);
+            suyos.Should().HaveCount(2);
+            var pendiente = suyos.Single(m => ServicioCorreo.Para(m.Destinatarios).Contains(Copia));
+            (pendiente.Estado, pendiente.EnviadoEn, pendiente.ProximoIntentoEn) = (EstadoComunicacion.Pendiente, null, salio.AddDays(30));
+            await db.SaveChangesAsync(Ct);
+            return pendiente.Id;
+        });
+        var radicado = insistencia ? (await InsistenciaAsync()).Radicado : e.Radicado;
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(radicado, Buzon), Servidor, ClasificacionCorreo.AcuseEntrega, insistencia ? salio.AddHours(1) : null)).Id);
+        (await EstadoAsync()).Should().Be(EstadoCartaDp.Enviada, "el correo del otro todavía puede llegar");
+        (await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == e.Id && (m.CartaInsistenciaId != null) == insistencia && m.Id != otro).Select(m => m.Estado).SingleAsync(Ct))).Should().Be(EstadoComunicacion.Rebotado);
+        if (conRadicado && insistencia)
+            await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(i => i.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.RadicadoOrganismo, "OT-2026-9"), Ct));
+        else if (conRadicado)
+            await RadicadoOtAsync(e, "OT-2026-9");
+
+        await TerminarAsync(otro, () => Task.CompletedTask, otroTermina);
+
+        (await EstadoAsync()).Should().Be(queda);
+        var fallo = await EventosAsync(e.Comparendos, insistencia ? TipoEventoTimeline.DpInsistenciaFallida : TipoEventoTimeline.DpEnvioFallido);
+        var (carta, dps, _) = await LeerAsync(e.Id);
+        if (queda == EstadoCartaDp.Enviada)
+        {
+            fallo.Should().BeEmpty();
+            return;
+        }
+
+        fallo.Should().HaveCount(2).And.OnlyContain(x => x.Contains("rebotó o no se pudo enviar") && x.Contains(Buzon) && x.Contains(Copia));
+        if (insistencia)
+        {
+            carta.Estado.Should().Be(EstadoCartaDp.Enviada, "la carta no cambia");
+            dps.Should().OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt == antes.FechaLimiteRespuestaOt, "vuelven al plazo de la carta");
+        }
+        else
+        {
+            carta.FechaRadicacion.Should().BeNull();
+            dps.Should().OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaLimiteRespuestaOt == null);
+        }
     }
 
     [Fact]

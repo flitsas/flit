@@ -205,6 +205,12 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         Contar(x, TipoEventoTimeline.DpEnvioFallido, $"No se pudo enviar el derecho de petición {x.Carta.Radicado}: {motivo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, fallo);
     }
 
+    /// <summary>El motivo cuando ningún buzón la recibió y no fue por lo mismo en todos.</summary>
+    internal const string RebotoONoSalio = "rebotó o no se pudo enviar";
+
+    /// <summary>Ese correo ya no le va a llegar a su buzón. Uno en cola todavía puede.</summary>
+    internal static bool NoLlego(EstadoComunicacion estado) => estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado;
+
     /// <summary>
     /// El correo con que salió la carta no le llegó al organismo: queda con el envío fallido, para reintentarla o descartarla. Devuelve la
     /// carta, o vacío (y no toca nada) si salió por otro medio, ya no espera respuesta, el organismo contestó o se volvió a enviar después.

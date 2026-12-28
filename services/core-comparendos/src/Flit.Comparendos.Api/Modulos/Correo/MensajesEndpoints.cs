@@ -102,8 +102,10 @@ public static class MensajesEndpoints
                               join f in db.Archivos.AsNoTracking() on a.ArchivoId equals f.Id
                               where a.ComunicacionId == id
                               select new { a.ArchivoId, a.Nombre, f.ContentType, f.TamanoBytes }).ToListAsync(ct).ConfigureAwait(false);
-        var intentos = await db.ComunicacionIntentos.AsNoTracking().Where(i => i.ComunicacionId == id).OrderBy(i => i.Numero)
-            .Select(i => new { i.Numero, i.ResultadoPlataforma, i.Mensaje, i.DuracionMs, i.IntentadoEn }).ToListAsync(ct).ConfigureAwait(false);
+        // Al reenviarlo a mano la cuenta guardada vuelve a empezar en 1: se muestran en el orden en que pasaron, numerados de corrido.
+        var intentos = (await db.ComunicacionIntentos.AsNoTracking().Where(i => i.ComunicacionId == id).OrderBy(i => i.IntentadoEn).ThenBy(i => i.Numero)
+            .Select(i => new { i.ResultadoPlataforma, i.Mensaje, i.DuracionMs, i.IntentadoEn }).ToListAsync(ct).ConfigureAwait(false))
+            .Select((i, n) => new { Numero = n + 1, i.ResultadoPlataforma, i.Mensaje, i.DuracionMs, i.IntentadoEn }).ToList();
         var plantilla = c.PlantillaVersionId is { } vid
             ? await db.PlantillaVersiones.AsNoTracking().Where(v => v.Id == vid).Select(v => new { v.PlantillaId, v.NumeroVersion }).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             : null;
@@ -118,7 +120,7 @@ public static class MensajesEndpoints
             c.RemitenteNombre,
             c.Destinatarios,
             c.Asunto,
-            html = html is { } h ? Encoding.UTF8.GetString(h.Contenido) : null,
+            html = html is { } h ? ServicioCorreo.SinPixel(Encoding.UTF8.GetString(h.Contenido), c.Id) : null,
             estado = c.Estado.ToString(),
             c.CantidadReintentos,
             c.ProximoIntentoEn,
@@ -157,7 +159,7 @@ public static class MensajesEndpoints
 
     /// <summary>
     /// Feature B (Oleada 3) — PDF del mensaje: la misma guarda que el detalle, la lectura del Super Admin queda anotada (es una copia
-    /// que sale del sistema), los intentos en el orden de la pantalla (por número) y el número del comparendo buscado con el filtro de
+    /// que sale del sistema), los intentos en el orden de la pantalla (por fecha) y el número del comparendo buscado con el filtro de
     /// la empresa del mensaje. Sin el cuerpo ni datos técnicos (<see cref="MensajePdfMapper"/>).
     /// </summary>
     private static Task<IResult> Pdf(Guid id, UsuarioActual usuario, ComparendosDb db, IDocumentoPdfGenerador generador, IMarcaEmpresa marca, ILoggerFactory loggers, CancellationToken ct) =>
@@ -166,7 +168,7 @@ public static class MensajesEndpoints
             var c = await VisibleAsync(db, usuario, id, ct).ConfigureAwait(false);
             if (c.TenantId is { } empresa)
                 usuario.AnotarLectura(empresa);
-            var intentos = await db.ComunicacionIntentos.AsNoTracking().Where(i => i.ComunicacionId == id).OrderBy(i => i.Numero)
+            var intentos = await db.ComunicacionIntentos.AsNoTracking().Where(i => i.ComunicacionId == id).OrderBy(i => i.IntentadoEn).ThenBy(i => i.Numero)
                 .Take(DocumentoPdfRespuestas.TopeFilas + 1).ToListAsync(ct).ConfigureAwait(false);
             if (intentos.Count > DocumentoPdfRespuestas.TopeFilas)
                 throw new DocumentoPdfDemasiadoGrandeException();

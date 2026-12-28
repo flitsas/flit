@@ -83,7 +83,7 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         if (await estados.AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false) is not { Renglones.Count: > 0 } x)
             return;
         // Desde el Centro de Mensajes se puede reintentar un correo suelto: si llega, una carta fallida queda enviada.
-        if (x.Carta.Estado is not (EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido))
+        if (x.Carta.Estado is not (EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido or EstadoCartaDp.Enviada))
             return;
         var deEsteIntento = x.Renglones[0].Dp.ComunicacionIds;
         if (!deEsteIntento.Contains(comunicacion.Id))
@@ -99,11 +99,21 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
             .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
             .Where(m => DelOrganismo(m.Destinatarios)).ToList();
+        if (x.Carta.Estado == EstadoCartaDp.Enviada)
+        {
+            // Rebotó el que la dejó enviada mientras este seguía en cola, y este tampoco salió: no la tiene nadie. Con radicado sí la recibió.
+            if (x.Carta.RadicadoOrganismo is null && DelOrganismo(comunicacion.Destinatarios) && correos.TrueForAll(m => EstadosCarta.NoLlego(m.Estado))
+                && await estados.RebotadaAsync(tenantId, cartaId, string.Join(", ", x.Carta.CorreosDestino), EstadosCarta.RebotoONoSalio, reloj.Ahora, ct).ConfigureAwait(false) is not null)
+                foreach (var (dp, _) in x.Renglones)
+                    await ReflejarEnLoteAsync(dp, x.Carta.MotivoFallo, ct).ConfigureAwait(false);
+            return;
+        }
+
         // Una fallida no espera a los demás: este ya le llegó. Si los esperara y fallaran, nadie volvería a mirar que llegó y saldría dos veces.
         if (x.Carta.Estado == EstadoCartaDp.Enviando && correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
         var recibidos = correos.Count(m => Recibido(m.Estado));
-        var fallidos = correos.Count(m => m.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado);
+        var fallidos = correos.Count(m => EstadosCarta.NoLlego(m.Estado));
         if (recibidos > 0)
         {
             var (radicado, destinos) = (x.Carta.Radicado, x.Carta.CorreosDestino);

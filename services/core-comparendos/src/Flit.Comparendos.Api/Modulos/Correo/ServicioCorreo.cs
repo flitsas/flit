@@ -140,6 +140,17 @@ public sealed class ServicioCorreo(ComparendosDb db, Comun.RegistroArchivos arch
         return cierre >= 0 ? html.Insert(cierre, pixel) : html + pixel;
     }
 
+    /// <summary>El mismo correo para mirarlo desde FLIT: con el píxel, abrirlo aquí contaría como si lo hubiera abierto quien lo recibió.</summary>
+    internal static string SinPixel(string html, Guid comunicacionId)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        var direccion = html.IndexOf($"/publico/t/{comunicacionId:N}.gif", StringComparison.Ordinal);
+        if (direccion < 0)
+            return html;
+        var (desde, hasta) = (html.LastIndexOf("<img", direccion, StringComparison.OrdinalIgnoreCase), html.IndexOf('>', direccion));
+        return desde < 0 || hasta < 0 ? html : html.Remove(desde, hasta - desde + 1);
+    }
+
     public Task<Guid> GuardarAsync(Guid? tenantId, string dominio, string nombre, string contentType, byte[] contenido, CancellationToken ct) =>
         archivos.GuardarAsync(tenantId, dominio, nombre, contentType, contenido, ct);
 }

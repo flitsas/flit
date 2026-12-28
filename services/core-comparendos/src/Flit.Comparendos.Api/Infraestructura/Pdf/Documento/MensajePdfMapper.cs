@@ -73,7 +73,7 @@ public static class MensajePdfMapper
 
     public static string NombreArchivo(Guid id) => $"mensaje-{id.ToString("N")[..8]}";
 
-    /// <param name="intentos">Los intentos de envío, en el orden de la pantalla (por número).</param>
+    /// <param name="intentos">Los intentos de envío, en el orden de la pantalla (por fecha).</param>
     /// <param name="numeroComparendo">Número del comparendo asociado (buscado con el filtro de empresa del mensaje), o null.</param>
     public static DocumentoPdf Mapear(ComunicacionSaliente c, IReadOnlyList<ComunicacionIntento> intentos, int adjuntos, string? numeroComparendo)
     {
@@ -135,14 +135,15 @@ public static class MensajePdfMapper
         {
             (c.CreadoEn, 0, new TarjetaPdf("Correo registrado", [new CampoTarjeta("Fecha y hora", FechaColombia.FechaHora(c.CreadoEn))], Color: ColorSistema)),
         };
-        foreach (var i in intentos)
+        // Al reenviarlo a mano la cuenta guardada vuelve a empezar en 1: aquí van numerados de corrido, como en la pantalla.
+        foreach (var (n, i) in intentos.Index())
         {
             var exito = string.Equals(i.ResultadoPlataforma, "ENVIADO", StringComparison.Ordinal);
             var resultado = DocumentoPdfTexto.Presente(i.ResultadoPlataforma) is null
                 ? "Sin respuesta registrada"
                 : DocumentoPdfTexto.DeListaBlanca(Resultado, i.ResultadoPlataforma) ?? "Resultado no reconocido";
             lista.Add((i.IntentadoEn, 1, new TarjetaPdf(
-                $"Intento de envío {i.Numero.ToString(CultureInfo.InvariantCulture)}",
+                $"Intento de envío {(n + 1).ToString(CultureInfo.InvariantCulture)}",
                 [new CampoTarjeta("Fecha y hora", FechaColombia.FechaHora(i.IntentadoEn)), new CampoTarjeta("Resultado", resultado)],
                 exito ? null : "No se envió", !exito, ColorSistema)));
         }

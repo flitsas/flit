@@ -228,7 +228,7 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     internal async Task TerminoCorreoAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, ComunicacionSaliente comunicacion, CancellationToken ct)
     {
         // Con el candado de la carta: si dos correos terminan a la vez, el segundo espera y ya ve cómo quedó el primero.
-        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido } i } x)
+        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.Enviando or EstadoCartaDp.EnvioFallido or EstadoCartaDp.Enviada } i } x)
             return;
         var deEsteIntento = Correos(i);
         var destino = i.CorreosDestino.Select(c => c.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -242,11 +242,19 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         var correos = (await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
             .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
             .Where(m => DelOrganismo(m.Destinatarios)).ToList();
+        if (i.Estado == EstadoCartaDp.Enviada)
+        {
+            // Igual que en la carta: rebotó el que la dejó enviada mientras este seguía en cola, y este tampoco salió.
+            if (i.RadicadoOrganismo is null && DelOrganismo(comunicacion.Destinatarios) && correos.TrueForAll(m => EstadosCarta.NoLlego(m.Estado)))
+                await RebotadaAsync(tenantId, cartaId, insistenciaId, string.Join(", ", i.CorreosDestino), EstadosCarta.RebotoONoSalio, reloj.Ahora, ct).ConfigureAwait(false);
+            return;
+        }
+
         // Una fallida no espera a los demás: este ya le llegó. Si los esperara y fallaran, nadie volvería a mirar que llegó y saldría dos veces.
         if (i.Estado == EstadoCartaDp.Enviando && correos.Exists(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
         var recibidos = correos.Count(m => Recibido(m.Estado));
-        var fallidos = correos.Count(m => m.Estado is EstadoComunicacion.Fallido or EstadoComunicacion.Rebotado);
+        var fallidos = correos.Count(m => EstadosCarta.NoLlego(m.Estado));
         if (recibidos > 0)
         {
             var salio = correos.Where(m => Recibido(m.Estado)).Min(m => m.EnviadoEn) ?? reloj.Ahora;

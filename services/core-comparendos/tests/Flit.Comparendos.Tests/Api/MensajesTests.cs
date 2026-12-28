@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -45,9 +48,40 @@ public sealed class MensajesTests(ApiDePrueba api) : IClassFixture<ApiDePrueba>
         internas.GetProperty("items").EnumerateArray().Should().OnlyContain(m => m.GetProperty("tipo").GetString() == "AlertaFalloIntegracion");
 
         var detalle = await cliente.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/mensajes/{id}", ct);
-        detalle.GetProperty("html").GetString().Should().Contain($"/publico/t/{id:N}.gif");
+        detalle.GetProperty("html").GetString().Should().Be("<html><body><p>Hola</p></body></html>", "mirarlo desde FLIT no cuenta como si lo hubiera abierto el destinatario");
+        (await GuardadoAsync(id)).Should().Contain($"/publico/t/{id:N}.gif", "el que sale sí lo lleva");
         detalle.GetProperty("avisoApertura").GetString().Should().Contain("no constituye prueba");
         (await api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.MensajesVer])).GetAsync($"/api/v1/comparendos/mensajes/{id}", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private async Task<string> GuardadoAsync(Guid id)
+    {
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var archivo = await scope.ServiceProvider.GetRequiredService<ComparendosDb>().Comunicaciones.Where(c => c.Id == id).Select(c => c.CuerpoHtmlArchivoId).SingleAsync();
+        return Encoding.UTF8.GetString((await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().LeerAsync(archivo, CancellationToken.None))!.Value.Contenido);
+    }
+
+    /// <summary>Al reenviarlo a mano la cuenta guardada vuelve a empezar en 1: se veía #1, #1, #2, sin saber cuál fue el último.</summary>
+    [Fact]
+    public async Task Detalle_LosIntentosVanPorFecha_NumeradosDeCorrido()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = Guid.NewGuid();
+        var id = await RegistrarAsync(empresa, TipoComunicacion.Aviso1);
+        await using (var scope = api.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+            var inicio = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.Zero);
+            foreach (var (minuto, numero, resultado) in new (int, short, string)[] { (0, 1, "TIEMPO_AGOTADO"), (1, 2, "ERROR"), (30, 1, "ENVIADO") })
+                db.ComunicacionIntentos.Add(new ComunicacionIntento { Id = Guid.CreateVersion7(), ComunicacionId = id, Numero = numero, ResultadoPlataforma = resultado, IntentadoEn = inicio.AddMinutes(minuto) });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var detalle = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MensajesVer])).GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/mensajes/{id}", ct);
+
+        detalle.GetProperty("intentos").EnumerateArray().Select(i => (i.GetProperty("numero").GetInt32(), i.GetProperty("resultadoPlataforma").GetString()))
+            .Should().Equal((1, "TIEMPO_AGOTADO"), (2, "ERROR"), (3, "ENVIADO"));
     }
 
     [Fact]
