@@ -1,6 +1,8 @@
 using System.Globalization;
+using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -46,6 +48,28 @@ internal sealed record DatosRadicacion(DateOnly Fecha, string RadicadoOrganismo,
             throw new ReglaException("FECHA_INVALIDA", $"La fecha de radicación debe estar entre el día en que se armó la {que} y hoy.");
     }
 
+    /// <summary>
+    /// Guarda la constancia. Viaja al organismo con la insistencia, así que se mira cómo empieza el archivo y no solo su extensión. Un PDF
+    /// cifrado sí entra: lo sube una persona de la empresa, no llega de afuera como en el buzón.
+    /// </summary>
+    public async Task<Guid> GuardarSoporteAsync(RegistroArchivos archivos, Guid tenantId, Actor actor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(archivos);
+        var inicio = new byte[1024];
+        await using (var archivo = Soporte.OpenReadStream())
+            inicio = inicio[..await archivo.ReadAtLeastAsync(inicio, inicio.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false)];
+        var esOtraCosa = RegistroArchivos.TipoDe(Soporte) switch
+        {
+            "application/pdf" => FiltroAdjuntos.MotivoContenido(inicio) == "firma-no-pdf",
+            "image/jpeg" or "image/png" => inicio.Length > 0 && !ImagenMembrete.EsImagen(inicio),
+            _ => false,
+        };
+        if (esOtraCosa)
+            throw new ReglaException("SOPORTE_INVALIDO", "La constancia no es un PDF, JPG o PNG, aunque su nombre lo diga. Ábrela, guárdala en uno de esos formatos y vuelve a adjuntarla.");
+        // La extensión, el archivo vacío y el peso los revisa el registro.
+        return await archivos.SubirAsync(tenantId, "radicacion_dp", Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
+    }
+
     public string PorDonde => Medio switch
     {
         CanalRadicacionDp.Portal => "en el portal del organismo",
@@ -55,7 +79,7 @@ internal sealed record DatosRadicacion(DateOnly Fecha, string RadicadoOrganismo,
 }
 
 /// <summary>DP 2.0: lo que hace una persona con una carta que FLIT no pudo entregar: decir que la radicó, o descartarla.</summary>
-public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, RegistroArchivos archivos, Auditoria auditoria, Reloj reloj)
+public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, AnulacionRadicacion anulacion, RegistroArchivos archivos, Auditoria auditoria, Reloj reloj)
 {
     public const int MaximoMotivo = 200;
 
@@ -65,7 +89,7 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
         ExigirPorRadicar(carta);
         d.ExigirFecha(carta.CreadoEn, reloj.Hoy);
-        var soporte = await archivos.SubirAsync(tenantId, "radicacion_dp", d.Soporte, RegistroArchivos.Documentos, ct, actor.UsuarioId).ConfigureAwait(false);
+        var soporte = await d.GuardarSoporteAsync(archivos, tenantId, actor, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await estados.CambiarAsync(tenantId, cartaId, async x =>
         {
@@ -90,13 +114,8 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
         motivo = ExigirMotivo(motivo, "Escribe por qué se anula la radicación");
         return estados.CambiarAsync(tenantId, cartaId, async x =>
         {
-            if (!EstadosCarta.RadicadaAMano(x.Carta))
-                throw ReglaException.Conflicto("RADICACION_NO_ANULABLE", "Solo se anula la radicación que registró una persona, mientras la carta esté enviada.");
-            if (x.Renglones.Any(r => EstadosCarta.Contestado(r.Dp)))
-                throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Esta carta ya tiene una respuesta registrada. Si está mal, anula primero la respuesta.");
-            if (await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == tenantId && i.CartaId == cartaId && i.Estado != EstadoCartaDp.Descartada, ct).ConfigureAwait(false))
-                throw ReglaException.Conflicto("CARTA_CON_INSISTENCIA", "Ya se insistió sobre esta carta con esa radicación: no se puede anular.");
-            await ExigirSinCorreoDelOrganismoAsync(x, ct).ConfigureAwait(false);
+            if (await anulacion.ImpedimentoAsync(x.Carta, [.. x.Renglones.Select(r => r.Dp)], ct).ConfigureAwait(false) is { } impide)
+                throw impide;
 
             auditoria.Registrar(tenantId, "carta_dp", cartaId, "ANULAR_RADICACION",
                 new CambioCampo("radicadoOrganismo", x.Carta.RadicadoOrganismo, null), new CambioCampo("fechaRadicacion", x.Carta.FechaRadicacion, null),
@@ -117,7 +136,10 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             if (x.Carta.Estado is not (EstadoCartaDp.EnvioFallido or EstadoCartaDp.PorRadicar))
                 throw ReglaException.Conflicto("CARTA_NO_DESCARTABLE", "Solo se descarta una carta que no llegó al organismo: con el envío fallido o por radicar.");
             await EstadosCarta.ExigirSinCorreoEnColaAsync(db.Comunicaciones.Where(m => m.TenantId == tenantId && m.CartaId == cartaId), ct).ConfigureAwait(false);
-            var recibidos = await ExigirSinCorreoDelOrganismoAsync(x, ct).ConfigureAwait(false);
+            // Si el organismo escribió sobre la carta, la recibió.
+            var recibidos = await anulacion.Recibidos(x.Carta, x.Renglones.Select(r => r.Dp)).ToListAsync(ct).ConfigureAwait(false);
+            if (recibidos.Exists(m => m.Clasificacion != ClasificacionCorreo.AcuseEntrega))
+                throw AnulacionRadicacion.CartaConCorreo();
 
             // Los avisos del servidor de correo (rebotes y acuses) se quedan con la carta: sus derechos de petición se borran.
             foreach (var m in recibidos)
@@ -126,22 +148,13 @@ public sealed class RadicacionCartas(ComparendosDb db, EstadosCarta estados, Reg
             auditoria.Registrar(tenantId, "carta_dp", cartaId, "DESCARTAR",
                 new CambioCampo("estado", x.Carta.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", x.Carta.MotivoFallo, motivo),
                 new CambioCampo("comparendos", string.Join(", ", x.Renglones.Select(r => r.Comparendo.Numero)), null));
-            estados.Descartada(x, motivo, actor);
+            await estados.DescartadaAsync(x, motivo, actor, ct).ConfigureAwait(false);
         }, actor, ct);
     }
 
     /// <summary>Por qué se descarta o se anula, sin espacios de más. Vale para la carta y para la insistencia.</summary>
     internal static string ExigirMotivo(string? motivo, string pregunta) => motivo?.Trim() is { Length: > 0 and <= MaximoMotivo } limpio ? limpio
         : throw new ReglaException("MOTIVO_REQUERIDO", $"{pregunta} (hasta {MaximoMotivo} caracteres).");
-
-    /// <summary>Si el organismo escribió sobre la carta, la recibió. Devuelve los avisos del servidor de correo, que no prueban nada.</summary>
-    private async Task<List<CorreoEntrante>> ExigirSinCorreoDelOrganismoAsync(CartaAbierta x, CancellationToken ct)
-    {
-        var suyos = x.Renglones.Select(r => r.Dp.Id).ToList();
-        var recibidos = await db.CorreosEntrantes.Where(m => m.CartaId == x.Carta.Id || (m.DerechoPeticionId != null && suyos.Contains(m.DerechoPeticionId.Value))).ToListAsync(ct).ConfigureAwait(false);
-        return recibidos.All(m => m.Clasificacion == ClasificacionCorreo.AcuseEntrega) ? recibidos
-            : throw ReglaException.Conflicto("CARTA_CON_RESPUESTA", "Hay un correo del organismo asociado a esta carta: puede que sí la haya recibido. Si no es de esta carta, quítale la asociación y vuelve a intentarlo.");
-    }
 
     private static void ExigirPorRadicar(CartaDp carta)
     {

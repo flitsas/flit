@@ -32,7 +32,7 @@ const enviado = (sufijo: string) => apiFetch.mock.calls.filter(([r, o]) => Strin
 beforeEach(() => {
   superAdmin = false;
   permisos = TODOS;
-  delBuzon = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+  delBuzon = () => Promise.resolve({ buzonConectado: false, ultimaLecturaBuzon: null, correos: [] });
   alGuardar = () => Promise.resolve(actual);
   apiFetch.mockImplementation((ruta: string, o?: { method?: string }) => {
     if (ruta === "/cartas-dp/preparar") return Promise.resolve({ cartas: [], fuera: [] });
@@ -177,15 +177,15 @@ describe("radicar a mano", () => {
     expect(Object.fromEntries(form)).toEqual({ fecha: "2026-12-02", radicadoOrganismo: "2026-55", medio: "Portal", soporte: constancia });
   });
 
-  it("lo que todavía no está disponible se dice, sin cerrar ni fingir que se guardó", async () => {
-    alGuardar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+  it("un rechazo se dice sin cerrar ni fingir que se guardó, y se puede corregir", async () => {
+    alGuardar = () => Promise.reject(new ApiError(422, "La fecha es anterior a la carta."));
     await abrir(portal());
     await tocar("Ya la radiqué");
     fireEvent.change(dialogo().getByLabelText("Número de radicado del organismo"), { target: { value: "1" } });
     adjuntar(constancia);
     await tocar("Registrar radicación", dialogo());
-    expect(dialogo().getByText("Esta función todavía no está disponible.")).toBeInTheDocument();
-    expect(dialogo().getByRole("button", { name: "Registrar radicación" })).toBeDisabled();
+    expect(dialogo().getByText("La fecha es anterior a la carta.")).toBeInTheDocument();
+    expect(dialogo().getByRole("button", { name: "Registrar radicación" })).toBeEnabled();
   });
 });
 

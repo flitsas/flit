@@ -165,6 +165,8 @@ describe("la pantalla del membrete", () => {
     escribir("Color de títulos y botones", "8a1538");
     await tocar("Guardar cambios");
     expect(screen.getByText("No hay un borrador del membrete.")).toBeInTheDocument();
+    // El aviso va en la barra que siempre está a la vista: detrás de ella no se leía.
+    expect(boton("Actualizar").closest(".sticky")).toBe(boton("Guardar cambios").closest(".sticky"));
     estado = estadoDe({ publicado: vigente });
     await tocar("Actualizar");
     await waitFor(() => expect(screen.getByRole("heading", { name: /Lo que sale hoy: versión 1/ })).toBeInTheDocument());

@@ -100,6 +100,7 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
             (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRegistradaEn) = (SentidoRespuestaOt.FavorablePorConfirmar, OrigenRespuestaOt.AutomaticaDesaparicion, Api.Reloj.Ahora);
             return await db.SaveChangesAsync(Ct);
         });
+        await RecibidoAsync(id, ids[1], porLaCarta: true, ClasificacionCorreo.AcuseEntrega, "Entregado: derecho de petición"); // tampoco prueba que la recibió el organismo
         (await FichaAsync(cliente, id)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().BeTrue();
 
         var r = await AnularAsync(cliente, id, " Era de otra carta ");
@@ -126,7 +127,9 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
     [InlineData("por radicar", "RADICACION_NO_ANULABLE")]
     [InlineData("por correo", "RADICACION_NO_ANULABLE")]
     [InlineData("con respuesta", "CARTA_CON_RESPUESTA")]
+    [InlineData("confirmado", "CARTA_CON_RESPUESTA")]
     [InlineData("con correo del organismo", "CARTA_CON_RESPUESTA")]
+    [InlineData("con correo de un comparendo", "CARTA_CON_RESPUESTA")]
     [InlineData("con insistencia", "CARTA_CON_INSISTENCIA")]
     [InlineData("de otra empresa", "NO_ENCONTRADO")]
     public async Task NoSeAnulaLaRadicacion_SiYaSirvioDeBaseParaAlgo(string caso, string codigo)
@@ -153,21 +156,29 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         {
             if (caso == "con respuesta")
                 await db.DerechosPeticion.Where(d => d.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.SinFondo).SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.Operador), Ct);
+            if (caso == "confirmado")
+                await db.DerechosPeticion.Where(d => d.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.Favorable).SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.AutomaticaDesaparicion)
+                    .SetProperty(d => d.ConfirmadaEn, Api.Reloj.Ahora).SetProperty(d => d.ConfirmacionMotivo, "Ya no aparece"), Ct);
             if (caso == "con insistencia")
                 db.CartaDpInsistencias.Add(new CartaDpInsistencia { Id = Guid.CreateVersion7(), TenantId = antes.Carta.TenantId, CartaId = id, Numero = 1, Radicado = $"IDP-{Guid.NewGuid():N}"[..30], Estado = EstadoCartaDp.EnvioFallido, Total = 1, CreadoEn = Api.Reloj.Ahora });
             return await db.SaveChangesAsync(Ct);
         });
-        if (caso == "con correo del organismo")
-            await RecibidoAsync(id, ids[0], porLaCarta: true, ClasificacionCorreo.Otro, "Respuesta");
+        if (caso.StartsWith("con correo", StringComparison.Ordinal))
+            await RecibidoAsync(id, ids[0], porLaCarta: caso == "con correo del organismo", ClasificacionCorreo.Otro, "Respuesta");
+        var renglones = (await LeerAsync(id)).Dps;
         if (caso == "de otra empresa")
             cliente = Api.Cliente(new UsuarioDePrueba(await ComparendosDePrueba.EmpresaAsync(Api, dp: true), Operador));
         else
-            (await FichaAsync(cliente, id)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(caso is "sin motivo" or "con correo del organismo", "la ficha solo ofrece lo que va a funcionar");
+            (await FichaAsync(cliente, id)).GetProperty("puedeAnularRadicacion").GetBoolean().Should().Be(caso == "sin motivo", "la ficha solo ofrece lo que va a funcionar");
 
         var r = await AnularAsync(cliente, id, caso == "sin motivo" ? "  " : "Me equivoqué");
 
         (await CodigoAsync(r)).Should().Be(codigo);
-        (await LeerAsync(id)).Carta.Should().BeEquivalentTo(antes.Carta);
+        if (caso == "confirmado")
+            (await r.Content.ReadAsStringAsync(Ct)).Should().Contain("Anula primero la confirmaci");
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Should().BeEquivalentTo(antes.Carta);
+        dps.Should().BeEquivalentTo(renglones, "ni el sentido ni quién lo confirmó se pierden");
     }
 
     [Fact]
@@ -302,7 +313,7 @@ public sealed class CartasDpPortalTests(ApiConCartas api) : PruebasDeCartas(api)
         await PonerAsync(EstadoComunicacion.Fallido);
         (await DescartarAsync(cliente, id)).EnsureSuccessStatusCode();
 
-        var r = await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+        var r = await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodigoAsync(r)).Should().Be("CARTA_DESCARTADA");
         (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).Estado.Should().Be(EstadoComunicacion.Fallido);

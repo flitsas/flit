@@ -476,7 +476,7 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
               header: "Código",
               render: (t) => <span className="font-mono font-semibold">{t.codigo}</span>,
             },
-            { key: "nombre", header: "Tipología", render: (t) => t.nombre },
+            { key: "nombre", header: "Escrito", render: (t) => t.nombre },
             {
               key: "estados",
               header: "Procede en",
@@ -601,7 +601,7 @@ export default function Empresas() {
       <section className="flex flex-col gap-4">
         <Encabezado
           titulo="Parametrizador por empresa"
-          descripcion="Qué capacidades de Comparendos tiene cada empresa y qué tipologías de DP puede usar."
+          descripcion="Qué tiene contratado cada empresa en Comparendos y qué otros escritos puede enviar a mano."
           acciones={
             <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setNueva(true)}>
               <Icono nombre="mas" className="h-3.5 w-3.5" />

@@ -146,6 +146,9 @@ public abstract class PruebasDeCartas(ApiConCartas api)
 
     private protected HttpClient Super => Api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
 
+    /// <summary>Quien reenvía cartas desde el Centro de Mensajes.</summary>
+    private protected HttpClient Mensajes(Guid empresa) => Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar, Permisos.DpEnviar, Permisos.DpEnviarMasivo]));
+
     /// <summary>Una empresa lista para enviar, con sus comparendos, ante un organismo que recibe por correo.</summary>
     private protected async Task<(Guid Empresa, HttpClient Cliente, Guid[] Comparendos)> ListaAsync(string prefijo, int cuantos, bool conRepresentante = true, bool viejos = false)
     {

@@ -496,8 +496,6 @@ export interface Tipologia {
   activo: boolean;
   habilitada: boolean | null;
   empresasHabilitadas: number | null;
-  /** Marcada para el envío automático en la empresa elegida; null si no se pidió con empresa. */
-  automatizable?: boolean | null;
 }
 
 export interface Representante {
@@ -640,6 +638,8 @@ export interface MensajeDetalle {
   plantillaClave: string;
   adjuntos: { archivoId: string; nombre: string; contentType: string; tamanoBytes: number }[];
   intentos: { numero: number; resultadoPlataforma: string | null; mensaje: string | null; duracionMs: number; intentadoEn: string }[];
+  /** Falló y quien lo mira puede volver a enviarlo. */
+  puedeReintentar: boolean;
 }
 
 /**

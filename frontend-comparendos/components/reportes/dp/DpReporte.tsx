@@ -62,10 +62,10 @@ function Tabla<T>({ titulo, filas, columnas, clave, vacio, minWidth, onFila, pie
 }
 
 const Enviados = ({ f }: { f: { enviados: number; cartas?: number | null } }) => (
-  <>
+  <span>
     {n(f.enviados)}
     <EnCartas enviados={f.enviados} cartas={f.cartas} />
-  </>
+  </span>
 );
 
 const COLUMNAS_FILA = (primera: string): DataTableColumn<FilaDp>[] => [

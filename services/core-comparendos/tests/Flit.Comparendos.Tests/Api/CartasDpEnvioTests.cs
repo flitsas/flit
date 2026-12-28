@@ -323,7 +323,7 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         Api.Fallan.TryRemove(Buzon, out string? _);
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id).Select(m => m.Id).SingleAsync(Ct));
 
-        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
 
         (await LeerAsync(id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "si no, alguien la volvería a mandar");
     }
@@ -344,7 +344,7 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
             await ProcesarAsync();
         var enviados = Api.Enviados.Count(c => c.Asunto.Contains(antes.Radicado));
 
-        var r = await Api.Cliente(new UsuarioDePrueba(antes.TenantId, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{viejo}/reintentar", null, Ct);
+        var r = await Mensajes(antes.TenantId).PostAsync($"{Raiz}/mensajes/{viejo}/reintentar", null, Ct);
 
         r.StatusCode.Should().Be(HttpStatusCode.Conflict, "el organismo la recibiría dos veces");
         (await CodigoAsync(r)).Should().Be("CORREO_REEMPLAZADO");
@@ -365,7 +365,7 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
         Api.Fallan.Clear();
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == id && m.Estado == EstadoComunicacion.Fallido).Select(m => m.Id).SingleAsync(Ct));
 
-        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
+        (await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct)).EnsureSuccessStatusCode();
 
         Api.Enviados.Count(c => c.Asunto.Contains(radicado) && c.DestinatarioEmail == "otro@movilidad.test").Should().Be(1);
     }
@@ -393,7 +393,7 @@ public sealed class CartasDpEnvioTests(ApiConCartas api) : PruebasDeCartas(api),
             return m.Id;
         });
 
-        var r = await Api.Cliente(new UsuarioDePrueba(carta.TenantId, [Permisos.AvisosEnviar])).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+        var r = await Mensajes(carta.TenantId).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
 
         if (codigo is null)
             r.EnsureSuccessStatusCode();

@@ -190,7 +190,7 @@ function Confirmar({ cartas, zClassName, onEnviar, onRevisar, onCerrar }: {
   onCerrar: () => void;
 }) {
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; cambio: boolean; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; cambio: boolean } | null>(null);
   const r = resumirEnvio(cartas);
   const accion = accionEnvio(r);
   const enviar = async () => {
@@ -204,7 +204,6 @@ function Confirmar({ cartas, zClassName, onEnviar, onRevisar, onCerrar }: {
         // Sin respuesta del servidor no se sabe si alcanzó a crearlas; la clave de la solicitud evita el doble envío.
         mensaje: e instanceof ApiError ? e.message : "Se perdió la conexión. Puedes intentar de nuevo: las cartas no se envían dos veces.",
         cambio: estado === 409 || estado === 422,
-        disponible: estado !== 501,
       });
       setOcupado(false);
     }
@@ -227,7 +226,7 @@ function Confirmar({ cartas, zClassName, onEnviar, onRevisar, onCerrar }: {
               Revisar de nuevo
             </button>
           ) : (
-            <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || error?.disponible === false} onClick={enviar}>
+            <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado} onClick={enviar}>
               {ocupado ? "Creando las cartas…" : accion}
             </button>
           )}
@@ -249,7 +248,7 @@ function Confirmar({ cartas, zClassName, onEnviar, onRevisar, onCerrar }: {
         </p>
         {error && (
           <AvisoVisible>
-            <InlineAlert tone={error.disponible ? "error" : "info"} compact>
+            <InlineAlert tone="error" compact>
               {error.mensaje}
             </InlineAlert>
           </AvisoVisible>

@@ -142,6 +142,50 @@ public sealed class IdentitySignatureExtractorTests
     // sintéticos: solo imitan la estructura de imágenes, sin datos reales.
     // ---------------------------------------------------------------------------------------------
 
+    // Certificado Kyverum dic 2026 (FT1-0001850): logo FLIT 900x291 con /SMask y paleta baja, más
+    // apaisado que la rúbrica 1236x540. Empataban en puntaje y el logo ganaba por aspecto.
+    [Fact]
+    public void LayoutDic2026_LogoFlitConSMaskYRubrica_EligeLaRubricaPorRellenoBajo()
+    {
+        var crop = new IdentitySignatureExtractor().TryExtract(BuildPdf(LayoutDic2026()));
+
+        crop.Should().NotBeNull("la rúbrica de trazo fino debe ganarle al logo FLIT relleno");
+        using var decoded = Image.Load<Rgba32>(crop!.PngBytes);
+        decoded.Width.Should().Be(1236, "debe elegir la rúbrica 1236x540 y no el logo 900x291");
+        decoded.Height.Should().Be(540);
+        new IdentitySignatureExtractor().IsUsableInk(crop.PngBytes).Should().BeTrue();
+    }
+
+    [Fact]
+    public void LayoutDic2026_LogoFlitPersistidoConSMask_NoEsTintaUsable()
+    {
+        var logo = FlitLogoInkPng(900, 291);
+        new IdentitySignatureExtractor().IsUsableInk(logo).Should().BeFalse(
+            "el logo FLIT persistido por error debe invalidarse para recapturar la rúbrica");
+    }
+
+    [Fact]
+    public async Task LayoutDic2026_Autocorreccion_LogoFlitPersistido_RecapturaLaRubrica()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (sut, store) = CaptureWithRealExtractor();
+        var v = KyverumValidation("s3://logo-flit");
+        store.OpenReadAsync("s3://logo-flit", Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(FlitLogoInkPng(900, 291)));
+        byte[]? saved = null;
+        store.SaveAsync(v.TenantId, Arg.Do<byte[]>(b => saved = b), Arg.Any<CancellationToken>())
+            .Returns(new StoredIdentitySignature("s3://rubrica", "beef"));
+
+        var outcome = await sut.EnsureFromPdfAsync(v, BuildPdf(LayoutDic2026()), ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured);
+        v.SignatureImagePath.Should().Be("s3://rubrica");
+        saved.Should().NotBeNull();
+        using var decoded = Image.Load<Rgba32>(saved!);
+        decoded.Width.Should().Be(1236);
+        decoded.Height.Should().Be(540);
+    }
+
     [Fact]
     public void Bug13304_LayoutNuevo_LogoOpacoDeColorContinuoYRubricaConSMask_EligeLaRubrica()
     {
@@ -176,6 +220,8 @@ public sealed class IdentitySignatureExtractorTests
 
     [Theory]
     [InlineData(1192, 540, true)]
+    [InlineData(1236, 540, true)]
+    [InlineData(900, 291, true)]
     [InlineData(672, 270, true)]
     [InlineData(1280, 960, false)]
     [InlineData(960, 1280, false)]
@@ -390,6 +436,63 @@ public sealed class IdentitySignatureExtractorTests
         }
 
         return transparent;
+    }
+
+    /// <summary>Layout Kyverum 2026-12: logo FLIT 900x291 con /SMask + rúbrica 1236x540 con /SMask.</summary>
+    private static PdfImageSpec[] LayoutDic2026()
+    {
+        var rubric = KyverumRubric(1236, 540, out var rubricMask);
+        var logo = FlitLogoRgb(900, 291, out var logoMask);
+        var photo = PhotoJpeg(1280, 960);
+        return
+        [
+            new PdfImageSpec("/ImVerify", 676, 200, LogoRgb(676, 200), "/DeviceRGB", "/FlateDecode"),
+            new PdfImageSpec("/ImFlit", 900, 291, logo, "/DeviceRGB", "/FlateDecode", logoMask),
+            new PdfImageSpec("/ImFoto1", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto2", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto3", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImSig", 1236, 540, rubric, "/DeviceRGB", "/FlateDecode", rubricMask),
+            new PdfImageSpec("/ImQr", 132, 132, QrGray(132), "/DeviceGray", "/FlateDecode"),
+        ];
+    }
+
+    /// <summary>Logo de marca relleno (~30 %) con paleta baja y /SMask, como el de Kyverum dic 2026.</summary>
+    private static byte[] FlitLogoRgb(int width, int height, out byte[] mask)
+    {
+        var rgb = new byte[width * height * 3];
+        mask = new byte[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * width + x) * 3;
+                var filled = y >= height / 5 && y < height * 4 / 5 && x >= width / 10 && x < width * 9 / 10;
+                rgb[i] = filled ? (byte)20 : (byte)0;
+                rgb[i + 1] = filled ? (byte)40 : (byte)0;
+                rgb[i + 2] = filled ? (byte)90 : (byte)0;
+                mask[y * width + x] = filled ? (byte)255 : (byte)0;
+            }
+        }
+
+        return rgb;
+    }
+
+    /// <summary>PNG ya convertido a tinta del logo FLIT persistido: fondo transparente y relleno alto.</summary>
+    private static byte[] FlitLogoInkPng(int width, int height)
+    {
+        using var image = new Image<Rgba32>(width, height);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var filled = y >= height / 5 && y < height * 4 / 5 && x >= width / 10 && x < width * 9 / 10;
+                image[x, y] = filled ? new Rgba32(18, 18, 18, 255) : new Rgba32(0, 0, 0, 0);
+            }
+        }
+
+        using var ms = new MemoryStream();
+        image.Save(ms, new PngEncoder { ColorType = PngColorType.RgbWithAlpha });
+        return ms.ToArray();
     }
 
     /// <summary>Layout Kyverum 2026-10: logo de cabecera opaco + 3 fotos DCT + rúbrica con /SMask + QR.</summary>

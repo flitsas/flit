@@ -39,7 +39,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
   const [pagina, setPagina] = useState(1);
   const [ocupado, setOcupado] = useState(false);
   const [intentos, setIntentos] = useState(0);
-  const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; otraVez: boolean } | null>(null);
 
   const adjunto = correo?.adjuntos.find((a) => a.archivoId === archivoId);
   const respuestas = respuestasMarcadas(renglones, marcas);
@@ -62,7 +62,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
       onHecho();
       onCerrar();
     } catch (e) {
-      setError(e instanceof ApiError ? { mensaje: e.message, disponible: e.status !== 501 } : { mensaje: "Se perdió la conexión. Cierra y mira si la respuesta quedó registrada antes de intentar de nuevo.", disponible: false });
+      setError(e instanceof ApiError ? { mensaje: e.message, otraVez: true } : { mensaje: "Se perdió la conexión. Cierra y mira si la respuesta quedó registrada antes de intentar de nuevo.", otraVez: false });
       onHecho();
     } finally {
       setOcupado(false);
@@ -86,7 +86,7 @@ export function ResponderCarta({ d, correo, onHecho, onCerrar }: { d: CartaDetal
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || error?.disponible === false}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || error?.otraVez === false}>
             {ocupado ? "Guardando…" : "Registrar respuesta"}
           </button>
         </div>
