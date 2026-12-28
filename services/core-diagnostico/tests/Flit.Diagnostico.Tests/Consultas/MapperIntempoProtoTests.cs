@@ -305,8 +305,8 @@ public sealed class MapperIntempoProtoTests
         }
     }
 
-    // AC3 (F10-C10) — la celda RUNT guarda el código del mapa explícito (HTTP_5XX, AUTENTICACION, ESTADO_NO_OK), no el de
-    // CodigosDeEnum. Sin reintentos para que el transitorio quede en ERROR al primer intento. PostgreSQL real.
+    // AC3 (F10-C10) — la celda RUNT guarda el código del mapa explícito (HTTP_5XX, AUTENTICACION, VEHICULO_NO_REGISTRADO desde
+    // HU #14872 H-08), no el de CodigosDeEnum. Sin reintentos para que el transitorio quede en ERROR al primer intento. PostgreSQL real.
     [Fact]
     public async Task Celda_RUNT_guarda_el_codigo_del_mapa_explicito()
     {
@@ -332,7 +332,7 @@ public sealed class MapperIntempoProtoTests
         {
             ["TST511"] = (EstadoCelda.Error, "HTTP_5XX"),
             ["TST512"] = (EstadoCelda.Error, "AUTENTICACION"),
-            ["TST513"] = (EstadoCelda.Error, "ESTADO_NO_OK"),
+            ["TST513"] = (EstadoCelda.Error, "VEHICULO_NO_REGISTRADO"),
         });
         codigos.Values.Select(v => v.TipoError).Should().OnlyContain(c => ClasificadorErrores.EsConocido(c));
     }
