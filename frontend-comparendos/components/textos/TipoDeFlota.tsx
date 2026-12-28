@@ -27,7 +27,7 @@ export function TipoDeFlota({ empresa, puedeEditar }: { empresa: string | null; 
     setError(null);
     try {
       setGuardadas(await textosDp.guardarFlota({ nit: f.nit, tipoFlota }));
-      toast.show(`Guardado para ${f.nombre ?? f.nit}. Vale para las cartas nuevas.`, "success");
+      toast.show(`Guardado para ${f.nombre ?? f.nit}: vale para las cartas nuevas.`, "success");
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
