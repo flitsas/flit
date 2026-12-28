@@ -62,6 +62,7 @@ public sealed class ValidadorTextoDpTests
     [InlineData("carta.apertura", "Hola {{insistencia.radicado}}", "usa «insistencia.radicado»")]
     [InlineData("carta.apertura", "Hola {{ Empresa Nombre }}", "que no se puede insertar ahí")]
     [InlineData("carta.apertura", "{{#si carta.varios}}Hola", "condición mal escrita o sin cerrar")]
+    [InlineData("carta.apertura", "{{#si carta.varios}}a{{#sino}}b{{#sino}}c{{/si}}", "tiene dos «{{#sino}}» en la misma condición")]
     [InlineData("carta.apertura", "Hola {{empresa.nombre}", "tiene llaves sin cerrar")]
     [InlineData("carta.apertura", "Hola empresa.nombre}}", "tiene llaves sin cerrar")]
     public void Faltantes_DeUnBloque(string clave, string texto, string dice) => ValidadorTextoDp.Faltantes(Con(clave, texto)).Should().ContainSingle().Which.Should().StartWith("«").And.Contain(dice);

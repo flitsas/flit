@@ -64,6 +64,8 @@ export interface CorreoSinAsociar {
   dominioRemitente: string | null;
   /** Lo decide la API: «automatico» (oficial y verificado, se aprende solo), «opcional» (la casilla manda) o «no». */
   aprendizajeDominio: "automatico" | "opcional" | "no";
+  /** El mensaje dice que un correo no se entregó: al asignarlo se puede confirmar (`confirmaRebote`). */
+  rebote: boolean;
 }
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {

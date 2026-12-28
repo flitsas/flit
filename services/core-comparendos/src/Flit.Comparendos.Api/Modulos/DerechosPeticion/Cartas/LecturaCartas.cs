@@ -76,6 +76,10 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var impide = ultima is null ? await anulacion.ImpedimentoAsync(carta, [.. renglones.Select(x => x.D)], ct).ConfigureAwait(false)
             : await anulacion.ImpedimentoAsync(ultima, De(ultima), ct).ConfigureAwait(false);
         var anulable = impide is null;
+        // Solo una puede estar por radicar.
+        var porRadicar = insistencias.Find(i => i.Estado == EstadoCartaDp.PorRadicar);
+        var cierta = porRadicar is null
+            || EstadosInsistencia.SigueCierta(porRadicar, De(porRadicar), await EstadosInsistencia.EnEstudioAsync(db, carta.TenantId, carta.Id, De(porRadicar), ct).ConfigureAwait(false));
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
@@ -86,7 +90,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
             [.. insistencias.Select(i => new InsistenciaDto(
                 i.Id, i.Numero, i.Radicado, i.Canal.ToString(), i.Estado.ToString(), i.Total, i.CreadoEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt, i.RadicadoOrganismo, i.DocumentoArchivoId,
                 i.SoporteRadicacionArchivoId, i.MotivoFallo, EstadosCarta.ReintentoPuedeServir(i),
-                i == ultima && anulable, i.Estado != EstadoCartaDp.PorRadicar || EstadosInsistencia.SigueCierta(i, De(i)),
+                i == ultima && anulable, i != porRadicar || cierta,
                 [.. items.Where(x => x.InsistenciaId == i.Id).OrderBy(x => x.Orden).Select(x => x.ComparendoId)]))],
             [.. correos.Select(m => new CorreoEnviadoDto(m.Id, m.Asunto, ServicioCorreo.Para(m.Destinatarios), m.Estado.ToString(), m.EnviadoEn, m.MotivoFallo))]);
     }

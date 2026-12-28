@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -70,12 +71,14 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>
-    /// Saca los comparendos que el organismo contestó después de armarla y revisa cuáles contestó sin resolver. Falso = el documento ya no
-    /// dice la verdad y hay que hacerlo otra vez. Llamar solo si queda alguno esperando.
+    /// Saca los comparendos que el organismo contestó después de armarla y revisa cuáles contestó sin resolver y si avisó que está en estudio.
+    /// Falso = el documento ya no dice la verdad y hay que hacerlo otra vez. Llamar solo si queda alguno esperando.
     /// </summary>
-    internal bool PonerAlDia(InsistenciaAbierta x)
+    internal async Task<bool> PonerAlDiaAsync(InsistenciaAbierta x, CancellationToken ct)
     {
-        var cierta = SigueCierta(x);
+        var dps = x.Renglones.Select(r => r.Dp).ToList();
+        var enEstudio = await EnEstudioAsync(db, x.Carta.TenantId, x.Carta.Id, dps, ct).ConfigureAwait(false);
+        var cierta = SigueCierta(x.Insistencia, dps, enEstudio);
         foreach (var r in x.Renglones.Where(r => !r.Espera).ToList())
         {
             db.CartaDpInsistenciaItems.Remove(r.Item);
@@ -87,16 +90,34 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         if (cierta)
             return true;
         var (datos, siguen) = (x.Datos, x.Renglones.Select(r => r.Comparendo.Id).ToHashSet());
-        x.Datos = datos with { Carta = datos.Carta with { Renglones = [.. datos.Carta.Renglones.Where(r => siguen.Contains(r.ComparendoId))] }, SinFondo = SinFondo(x.Renglones.Select(r => r.Dp)) };
+        x.Datos = datos with { Carta = datos.Carta with { Renglones = [.. datos.Carta.Renglones.Where(r => siguen.Contains(r.ComparendoId))] }, SinFondo = SinFondo(x.Renglones.Select(r => r.Dp)), EnEstudio = enEstudio };
         (x.Insistencia.Total, x.Insistencia.DocumentoArchivoId) = (siguen.Count, null);
         return false;
     }
 
-    /// <summary>Desde que se armó, el organismo no ha contestado por ninguno de sus comparendos: ni resolviendo ni sin resolver.</summary>
-    internal static bool SigueCierta(CartaDpInsistencia i, IReadOnlyCollection<DerechoPeticion> suyos) =>
-        suyos.All(LecturaCartas.EsperaRespuesta) && SinFondo(suyos).ToHashSet().SetEquals(DatosCongelados.Leer<DatosInsistencia>(i.DatosDocumento!).SinFondo);
+    /// <summary>
+    /// Desde que se armó, el organismo no ha contestado por ninguno de sus comparendos, ni resolviendo ni sin resolver, ni avisó por primera
+    /// vez que está en estudio: el escrito dice que no informó una prórroga.
+    /// </summary>
+    /// <param name="enEstudio">El de hoy (<see cref="EnEstudioAsync"/>).</param>
+    internal static bool SigueCierta(CartaDpInsistencia i, IReadOnlyCollection<DerechoPeticion> suyos, DateOnly? enEstudio)
+    {
+        var datos = DatosCongelados.Leer<DatosInsistencia>(i.DatosDocumento!);
+        return suyos.All(LecturaCartas.EsperaRespuesta) && SinFondo(suyos).ToHashSet().SetEquals(datos.SinFondo) && (enEstudio is null || datos.EnEstudio is not null);
+    }
 
-    private static bool SigueCierta(InsistenciaAbierta x) => SigueCierta(x.Insistencia, [.. x.Renglones.Select(r => r.Dp)]);
+    /// <summary>
+    /// Cuándo escribió por última vez el organismo que la petición está en estudio o que amplió el plazo, sobre toda la carta, una de sus
+    /// insistencias o alguno de estos comparendos. Vacío = no lo ha dicho.
+    /// </summary>
+    internal static async Task<DateOnly?> EnEstudioAsync(ComparendosDb db, Guid tenantId, Guid cartaId, IEnumerable<DerechoPeticion> suyos, CancellationToken ct)
+    {
+        var dps = suyos.Select(d => d.Id).ToList();
+        var recibido = await db.CorreosEntrantes
+            .Where(m => m.TenantId == tenantId && m.Clasificacion == ClasificacionCorreo.EnEstudio && (m.DerechoPeticionId == null ? m.CartaId == cartaId : dps.Contains(m.DerechoPeticionId.Value)))
+            .MaxAsync(m => (DateTimeOffset?)m.RecibidoEn, ct).ConfigureAwait(false);
+        return recibido is { } r ? ColombiaTime.DayOf(r) : null;
+    }
 
     /// <summary>
     /// Por qué un correo suyo ya no puede salir; null = puede. Entre que se arma y sale pasan minutos (los reintentos) o días (el Centro de
@@ -113,8 +134,11 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"La insistencia {i.Radicado} se volvió a enviar después de este correo. Mira en qué va desde la ficha de su carta.");
         if (await HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
             return ReglaException.Conflicto("CORREO_REEMPLAZADO", $"Después de la insistencia {i.Radicado} se armó otra. Mira en qué va desde la ficha de su carta.");
-        if (!SigueCierta(x))
+        var dps = x.Renglones.Select(r => r.Dp).ToList();
+        if (!SigueCierta(i, dps, enEstudio: null))
             return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"El organismo ya contestó por algún comparendo de la insistencia {i.Radicado}, y este correo dice que no. Si quedan pendientes, reinténtala desde la ficha de su carta.");
+        if (!SigueCierta(i, dps, await EnEstudioAsync(db, tenantId, cartaId, dps, ct).ConfigureAwait(false)))
+            return ReglaException.Conflicto("INSISTENCIA_CAMBIO", $"Después de armar la insistencia {i.Radicado}, el organismo escribió que está en estudio o que amplió el plazo, y este correo dice que no. Lee ese correo: si amplió el plazo, descarta la insistencia; si no, reinténtala desde la ficha de su carta.");
         return await PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false) ? InsistenciasCarta.PorRegistrar() : null;
     }
 
@@ -147,11 +171,12 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     internal static void PorRadicar(InsistenciaAbierta x) => (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.PorRadicar, null);
 
     /// <summary>El organismo la tiene desde <paramref name="fecha"/>: a los que siguen esperando les corre un plazo nuevo.</summary>
-    internal async Task EnviadaAsync(InsistenciaAbierta x, DateOnly fecha, string descripcion, Actor actor, object datos, CancellationToken ct)
+    /// <param name="antes">Solo si ya había estado enviada: conserva su hora y su plazo.</param>
+    internal async Task EnviadaAsync(InsistenciaAbierta x, DateOnly fecha, string descripcion, Actor actor, object datos, CancellationToken ct, EnvioAnterior? antes = null)
     {
         var i = x.Insistencia;
-        var limite = await cartas.LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
-        (i.Estado, i.EnviadaEn, i.MotivoFallo, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviada, reloj.Ahora, null, fecha, limite);
+        var limite = antes?.FechaLimite ?? await cartas.LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
+        (i.Estado, i.EnviadaEn, i.MotivoFallo, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviada, antes?.EnviadaEn ?? reloj.Ahora, null, fecha, limite);
         foreach (var r in x.Renglones.Where(r => r.Espera))
         {
             (r.Dp.FechaRadicacion, r.Dp.FechaLimiteRespuestaOt) = (fecha, limite);
@@ -163,12 +188,13 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
     /// <param name="reintentable">Falso = fallaría igual: hay que corregir la causa, descartarla y armar otra.</param>
-    internal void EnvioFallido(InsistenciaAbierta x, string motivo, bool reintentable = true)
+    /// <param name="fallo">Solo si falló por sus correos.</param>
+    internal void EnvioFallido(InsistenciaAbierta x, string motivo, bool reintentable = true, FalloDeCorreo? fallo = null)
     {
         var i = x.Insistencia;
         (i.Estado, i.MotivoFallo) = (EstadoCartaDp.EnvioFallido, EstadosCarta.Motivo(motivo, reintentable, "insistencia"));
         Contar(x, TipoEventoTimeline.DpInsistenciaFallida,
-            $"No se pudo enviar la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: {i.MotivoFallo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, null);
+            $"No se pudo enviar la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: {i.MotivoFallo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, fallo);
     }
 
     /// <summary>Nunca le llegó al organismo. Los plazos no se tocan: todavía no los había movido.</summary>
@@ -214,7 +240,8 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         {
             // El detalle técnico de cada correo queda en el Centro de Mensajes.
             EnvioFallido(x, correos.TrueForAll(e => e == EstadoComunicacion.Rebotado)
-                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)");
+                ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)",
+                fallo: new FalloDeCorreo(deEsteIntento));
         }
     }
 
@@ -228,15 +255,29 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             || !x.Renglones.Exists(r => r.Espera)
             // Una respuesta con fecha anterior a la insistencia es a la carta: no prueba que recibió la insistencia.
             || x.Renglones.Exists(r => r.Dp.RespuestaOrigen == OrigenRespuestaOt.Operador && r.Dp.RespuestaRegistradaEn > i.EnviadaEn && r.Dp.RespuestaFecha >= i.FechaRadicacion)
-            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false))
-            return false;
-        var ids = Correos(i);
-        var ultimoEnvio = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && ids.Contains(m.Id)).MaxAsync(m => (DateTimeOffset?)(m.EnviadoEn ?? m.CreadoEn), ct).ConfigureAwait(false);
-        if (recibidoEn <= (ultimoEnvio ?? i.EnviadaEn))
+            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false)
+            || await cartas.SalioDespuesAsync(tenantId, Correos(i), i.CorreosDestino, recibidoEn, ct).ConfigureAwait(false))
             return false;
 
+        var fallo = new FalloDeCorreo(Correos(i), i.EnviadaEn, i.FechaRadicacion, i.FechaLimiteRespuestaOt);
         await VolverAlPlazoAnteriorAsync(x, ct).ConfigureAwait(false);
-        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación");
+        EnvioFallido(x, $"el correo no le llegó al organismo ({destinatario}): {motivo}. Revisa su correo de radicación", fallo: fallo);
+        return true;
+    }
+
+    /// <summary>
+    /// El rebote que la hizo fallar no era suyo: queda enviada desde el día que tenía, y a los que siguen esperando les vuelve a correr ese
+    /// plazo. Falso (y no toca nada) si alguien ya la reintentó o la descartó. No puede haber otra: con una fallida no se insiste.
+    /// </summary>
+    /// <param name="correos">Los que volvieron a «Enviado».</param>
+    internal async Task<bool> NoRebotoAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
+    {
+        if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.EnvioFallido } i, Renglones: [var primero, ..] } x
+            || await cartas.AntesDeFallarAsync(primero.Dp, TipoEventoTimeline.DpInsistenciaFallida, Correos(i), i.CorreosDestino, correos, ct).ConfigureAwait(false) is not { } antes)
+            return false;
+        i.ActualizadoEn = reloj.Ahora;
+        await EnviadaAsync(x, antes.Fecha, $"El rebote no era de la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: vuelve a estar enviada, desde el {antes.Fecha:yyyy-MM-dd}.",
+            Actor.Sistema, new { i.Radicado, i.Numero }, ct, antes).ConfigureAwait(false);
         return true;
     }
 

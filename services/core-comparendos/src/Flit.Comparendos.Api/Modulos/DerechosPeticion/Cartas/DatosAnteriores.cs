@@ -37,7 +37,7 @@ internal static partial class DatosAnteriores
             1, d.valor_al_radicar, d.correos_destino, ARRAY[]::text[], d.representante_legal_id, d.peticionario_snapshot, d.documento_archivo_id,
             '[]', d.envio_automatico, NULLIF(d.enviado_por, '00000000-0000-0000-0000-000000000000'),
             CASE WHEN d.estado IN ('Enviado', 'Respondido')
-                 THEN (SELECT min(m.enviado_en) FROM comparendos.comunicacion_saliente m WHERE m.id = ANY (d.comunicacion_ids)) END,
+                 THEN (SELECT min(m.enviado_en) FROM comparendos.comunicacion_saliente m WHERE m.id = ANY (d.comunicacion_ids || d.comunicacion_id)) END,
             d.fecha_radicacion, d.fecha_limite_respuesta_ot, d.radicado_organismo, 1, 0, d.creado_en, d.creado_por
         FROM comparendos.derecho_peticion d
         JOIN comparendos.comparendo c ON c.id = d.comparendo_id
@@ -60,7 +60,7 @@ internal static partial class DatosAnteriores
     private const string PonerAlDia = """
         UPDATE comparendos.carta_dp k SET estado = e.debe, motivo_fallo = NULL, tomada_en = NULL,
             enviada_en = CASE WHEN e.debe = 'Enviada'
-                THEN COALESCE((SELECT min(m.enviado_en) FROM comparendos.comunicacion_saliente m WHERE m.id = ANY (d.comunicacion_ids)), k.enviada_en) END,
+                THEN COALESCE((SELECT min(m.enviado_en) FROM comparendos.comunicacion_saliente m WHERE m.id = ANY (d.comunicacion_ids || d.comunicacion_id)), k.enviada_en) END,
             fecha_radicacion = d.fecha_radicacion, fecha_limite_respuesta_ot = d.fecha_limite_respuesta_ot, radicado_organismo = d.radicado_organismo,
             correos_destino = d.correos_destino, documento_archivo_id = d.documento_archivo_id, actualizado_en = now()
         FROM comparendos.derecho_peticion d
@@ -99,8 +99,11 @@ internal static partial class DatosAnteriores
     public static async Task<DatosCompletados?> CompletarAsync(ComparendosDb db, ILogger logger, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
+        var tiempoNormal = db.Database.GetCommandTimeout();
         try
         {
+            // Más que lo normal, pero dentro de los cinco minutos que tiene el servidor para arrancar.
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(2));
             var hecho = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -118,6 +121,8 @@ internal static partial class DatosAnteriores
             }).ConfigureAwait(false);
             if (hecho != DatosCompletados.Nada)
                 LogCompletados(logger, hecho.SinCarta, hecho.Atrasadas, hecho.CorreosEnviados, hecho.CorreosRecibidos, hecho.EnviosMasivos);
+            if (await db.DerechosPeticion.CountAsync(d => d.CartaId == null, ct).ConfigureAwait(false) is > 0 and var sinCarta)
+                LogSinCarta(logger, sinCarta);
             return hecho;
         }
 #pragma warning disable CA1031 // Un servidor caído es peor que unas filas atrasadas.
@@ -127,10 +132,17 @@ internal static partial class DatosAnteriores
             LogFallo(logger, ex);
             return null;
         }
+        finally
+        {
+            db.Database.SetCommandTimeout(tiempoNormal);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Se completó lo que escribió la versión anterior: {SinCarta} derechos de petición sin carta, {Atrasadas} cartas atrasadas, {Enviados} correos enviados, {Recibidos} correos recibidos y {Masivos} envíos masivos en curso.")]
     private static partial void LogCompletados(ILogger logger, int sinCarta, int atrasadas, int enviados, int recibidos, int masivos);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Cuantos} derechos de petición siguen sin carta y no se ven en la lista de cartas: su organismo no está en el catálogo o su radicado ya es de otra.")]
+    private static partial void LogSinCarta(ILogger logger, int cuantos);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "No se pudo completar lo que escribió la versión anterior; se vuelve a intentar en el siguiente arranque.")]
     private static partial void LogFallo(ILogger logger, Exception ex);

@@ -31,11 +31,33 @@ describe("registrar la respuesta por comparendo", () => {
   });
 
   it("se puede pegar la lista del organismo, y dice cuáles no están en la carta", () => {
-    expect(buscarRenglones(tres, " ")).toEqual({ encontrados: tres, faltan: [] });
+    expect(buscarRenglones(tres, " ")).toEqual({ encontrados: tres, faltan: [], repetidos: [] });
     expect(buscarRenglones(tres, "abc002").encontrados.map((r) => r.comparendoId)).toEqual(["c2"]);
     const { encontrados, faltan } = buscarRenglones(tres, "ABC003, abc001;\n99999999 abc001");
     expect(encontrados.map((r) => r.comparendoId)).toEqual(["c1", "c3"]);
     expect(faltan).toEqual(["99999999"]);
+  });
+
+  it("de una lista solo encuentra la placa o el número completos, o el final desde 6 dígitos", () => {
+    const con = (n: number, numero: string, placa: string) => renglonCarta(n, { numero, placa });
+    const carta = [con(1, "11001000000041123456", "KYT101"), con(2, "11001000000042123456", "KYT102"), con(3, "11001000000041777888", "RYZ-103")];
+    const buscar = (texto: string, renglones = carta) => {
+      const { encontrados, ...resto } = buscarRenglones(renglones, texto, carta);
+      return { ids: encontrados.map((r) => r.comparendoId), ...resto };
+    };
+    // La «y» no trae las placas con Y, ni el «1» casi todo.
+    expect(buscar("777888 y RYZ103")).toEqual({ ids: ["c3"], faltan: [], repetidos: [] });
+    expect(buscar("KYT101, 1")).toEqual({ ids: ["c1"], faltan: ["1"], repetidos: [] });
+    expect(buscar("77888 KYT10")).toEqual({ ids: [], faltan: ["77888", "KYT10"], repetidos: [] });
+    // El número con guiones o entre paréntesis es el mismo.
+    expect(buscar("(11001-000000041123456). KYT102")).toEqual({ ids: ["c1", "c2"], faltan: [], repetidos: [] });
+    // Dos terminan igual: ninguno, aunque uno ya tenga respuesta y no se pueda marcar.
+    expect(buscar("123456 777888")).toEqual({ ids: ["c3"], faltan: [], repetidos: ["123456"] });
+    expect(buscar("123456 777888", carta.slice(1))).toEqual({ ids: ["c3"], faltan: [], repetidos: ["123456"] });
+    expect(buscar("KYT101 777888", carta.slice(1))).toEqual({ ids: ["c3"], faltan: ["KYT101"], repetidos: [] });
+    // Uno solo sigue buscando cualquier parte.
+    expect(buscar("kyt").ids).toEqual(["c1", "c2"]);
+    expect(buscar("sin numeros")).toEqual({ ids: [], faltan: ["SIN", "NUMEROS"], repetidos: [] });
   });
 
   it("la sugerencia del correo se marca sola solo con un comparendo", () => {

@@ -3,6 +3,7 @@ import {
   avisosDeCarta, contarArgumentos, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, LISTA_POR_DEFECTO, listaAFiltros,
   listaAParams, listaDeParams, opcionesEstadoCarta, pieDeVencidas, plazoDeFila, respuestasDe, seInsiste, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
 } from "@/lib/cartasVista";
+import type { RenglonCarta } from "@/lib/cartasDp";
 import { detalle, fila, insistencia, renglonCarta } from "./cartas-ejemplo";
 
 const OT = "11111111-2222-3333-4444-555555555555";
@@ -121,7 +122,7 @@ describe("qué decir de cada carta", () => {
   it("una insistencia por radicar que ya contestaron pide descartarla, y dice por cuántos", () => {
     const si = { estado: "Respondido", sentido: "Desfavorable" };
     const con = (estado: string, ids: string[], contestados: number[]) =>
-      avisosDeCarta(detalle({ plazoVencido: true }, { comparendos: [1, 2, 3].map((n) => renglonCarta(n, contestados.includes(n) ? si : {})), insistencias: [insistencia(1, { estado, comparendoIds: ids })] }))[0];
+      avisosDeCarta(detalle({ plazoVencido: true }, { comparendos: [1, 2, 3].map((n) => renglonCarta(n, contestados.includes(n) ? si : {})), insistencias: [insistencia(1, { estado, comparendoIds: ids, sigueCierta: !ids.some((x) => contestados.includes(Number(x.slice(1)))) })] }))[0];
     expect(con("PorRadicar", ["c1", "c2", "c3"], [])).toMatchObject({ id: "insistenciaPorRadicar" });
     expect(con("PorRadicar", ["c1", "c2", "c3"], [2])).toMatchObject({ id: "insistenciaContestada", titulo: "El organismo ya respondió por 1 de los 3 comparendos de la insistencia", texto: expect.stringMatching(/descártala y arma otra, para no reclamar por el que ya tiene respuesta/) });
     expect(con("PorRadicar", ["c1", "c2", "c3"], [1, 2])).toMatchObject({ texto: expect.stringMatching(/por los que ya tienen respuesta/) });
@@ -129,9 +130,26 @@ describe("qué decir de cada carta", () => {
     expect(con("PorRadicar", ["c1"], [1])).toMatchObject({ titulo: "El organismo ya respondió" });
     // El que contestaron no iba en la insistencia.
     expect(con("PorRadicar", ["c1", "c2"], [3])).toMatchObject({ id: "insistenciaPorRadicar" });
-    // Sin respuesta de fondo sigue pendiente, y la que falló se arma de nuevo al reintentarla.
-    expect(avisosDeCarta(detalle({}, { comparendos: [renglonCarta(1, { sentido: "SinFondo" })], insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: ["c1"] })] }))[0]).toMatchObject({ id: "insistenciaPorRadicar" });
+    // La que falló se arma de nuevo al reintentarla.
     expect(con("EnvioFallido", ["c1", "c2"], [1])).toMatchObject({ id: "insistenciaFallida" });
+  });
+
+  it("la insistencia que dejó de ser cierta no se radica, aunque todos sus comparendos sigan esperando", () => {
+    const con = (sigueCierta: boolean, ...renglones: Partial<RenglonCarta>[]) =>
+      avisosDeCarta(detalle({}, { comparendos: renglones.map((r, n) => renglonCarta(n + 1, r)), insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: renglones.map((_, n) => `c${n + 1}`), sigueCierta })] }))[0];
+    // Contestaron sin fondo antes de armarla: el escrito ya lo dice.
+    expect(con(true, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaPorRadicar" });
+    // Contestaron sin fondo después de armarla.
+    expect(con(false, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaContestada", titulo: "El escrito de la insistencia ya no es exacto", texto: expect.stringMatching(/descártala y arma otra\.$/) });
+    // El que ya tiene respuesta no iba en la insistencia: no se cuenta.
+    expect(avisosDeCarta(detalle({}, { comparendos: [renglonCarta(1, { sentido: "SinFondo" }), renglonCarta(2, { estado: "Respondido", sentido: "Favorable" })], insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: ["c1"], sigueCierta: false })] }))[0])
+      .toMatchObject({ titulo: "El escrito de la insistencia ya no es exacto" });
+    // Dejó de aparecer en la fuente: no se dice que el organismo respondió.
+    const desaparecio = { estado: "Respondido", sentido: "FavorablePorConfirmar", respuestaAutomatica: true };
+    expect(con(false, desaparecio, {})).toMatchObject({ titulo: "1 de los 2 comparendos de la insistencia ya no espera respuesta", texto: "No la radiques: descártala y arma otra sin ese comparendo." });
+    expect(con(false, desaparecio, desaparecio, {})).toMatchObject({ titulo: "2 de los 3 comparendos de la insistencia ya no esperan respuesta", texto: "No la radiques: descártala y arma otra sin esos comparendos." });
+    expect(con(false, desaparecio, desaparecio)).toMatchObject({ titulo: "Los comparendos de la insistencia ya no esperan respuesta", texto: "No la radiques: descártala." });
+    expect(con(false, desaparecio)).toMatchObject({ titulo: "El comparendo de la insistencia ya no espera respuesta" });
   });
 
   it("en la lista y en Inicio se distingue en cuáles falta insistir", () => {

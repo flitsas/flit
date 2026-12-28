@@ -38,7 +38,7 @@ public static class SiguientePasoServicio
     /// Ids (de entre los dados) con un correo asociado a su DP, de la misma empresa, con adjunto y que sea una respuesta del
     /// organismo <see cref="SinRegistrar">sin registrar</see> (misma regla que <c>puedeConfirmarDesdeCorreo</c> de lib/buzon.ts).
     /// DP 2.0: si el correo solo dice de qué carta es, cuenta para todos sus comparendos.
-    /// Una sola consulta por lote, sin N+1; siempre cruzada con la empresa del comparendo.
+    /// Dos consultas por lote, sin N+1; siempre cruzadas con la empresa del comparendo.
     /// </summary>
     public static async Task<HashSet<Guid>> ConConfirmableAsync(ComparendosDb db, IReadOnlyCollection<Guid> comparendoIds, CancellationToken ct)
     {
@@ -46,15 +46,21 @@ public static class SiguientePasoServicio
         ArgumentNullException.ThrowIfNull(comparendoIds);
         if (comparendoIds.Count == 0)
             return [];
-        var ids = await (from k in SinRegistrar(db)
-                         from d in db.DerechosPeticion.AsNoTracking()
+        var dps = await (from d in db.DerechosPeticion.AsNoTracking()
                          join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
-                         where comparendoIds.Contains(d.ComparendoId)
-                             && k.TenantId == c.TenantId && d.TenantId == c.TenantId
-                             && (k.DerechoPeticionId == d.Id || (k.DerechoPeticionId == null && k.CartaId != null && k.CartaId == d.CartaId))
-                             && db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
-                         select c.Id).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        return [.. ids];
+                         where comparendoIds.Contains(d.ComparendoId) && d.TenantId == c.TenantId
+                         select new { d.Id, d.CartaId, d.ComparendoId, d.TenantId }).ToListAsync(ct).ConfigureAwait(false);
+        if (dps.Count == 0)
+            return [];
+        // Con los ids ya leídos entra por los índices del correo. En una sola consulta, Postgres revisa todos los correos de la empresa.
+        var (suyos, cartas) = (dps.Select(d => d.Id).ToList(), dps.Where(d => d.CartaId != null).Select(d => d.CartaId!.Value).Distinct().ToList());
+        var correos = await SinRegistrar(db)
+            .Where(k => ((k.DerechoPeticionId != null && suyos.Contains(k.DerechoPeticionId.Value)) || (k.CartaId != null && cartas.Contains(k.CartaId.Value)))
+                && db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id))
+            .Select(k => new { k.TenantId, k.DerechoPeticionId, k.CartaId }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var deUno = correos.Where(k => k.DerechoPeticionId != null).Select(k => (k.TenantId, k.DerechoPeticionId)).ToHashSet();
+        var deCarta = correos.Where(k => k.DerechoPeticionId == null).Select(k => (k.TenantId, k.CartaId)).ToHashSet();
+        return [.. dps.Where(d => deUno.Contains((d.TenantId, d.Id)) || (d.CartaId != null && deCarta.Contains((d.TenantId, d.CartaId)))).Select(d => d.ComparendoId)];
     }
 
     /// <summary>
@@ -72,7 +78,7 @@ public static class SiguientePasoServicio
                 || (k.Clasificacion == ClasificacionCorreo.Otro
                     && (k.SentidoSugerido == SentidoRespuestaOt.Favorable || k.SentidoSugerido == SentidoRespuestaOt.Desfavorable || k.SentidoSugerido == SentidoRespuestaOt.SinFondo)))
             && !db.DerechosPeticion.Any(d => d.TenantId == k.TenantId
-                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && (d.CartaId == k.CartaId || db.DerechosPeticion.Any(o => o.Id == k.DerechoPeticionId && o.CartaId == d.CartaId))))
+                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && d.CartaId == k.CartaId))
                 && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
                     ? db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id && (d.RespuestaArchivoId == a.ArchivoId
                         // Lo que anota ServicioDp.AplicarRespuesta, y lo que anota ServicioDp.AnularRespuestaAsync.

@@ -73,6 +73,12 @@ describe("lo que hay que corregir antes de aprobar", () => {
     expect(hechos('{{#si carta.varios == "sí"}}x{{/si}}')).toEqual([]);
   });
 
+  it("una condición lleva un solo «sino»; cada una de las anidadas, el suyo", () => {
+    for (const dos of ["{{#si carta.varios}}a{{#sino}}b{{#sino}}c{{/si}}", "{{#si carta.varios}}a{{#si empresa.nombre}}b{{#sino}}c{{#sino}}d{{/si}}{{/si}}"])
+      expect(hechos(dos)).toEqual(["Hay una condición con dos «{{#sino}}»: solo puede llevar uno."]);
+    expect(hechos("{{#si carta.varios}}a{{#si empresa.nombre}}b{{#sino}}c{{/si}}{{#sino}}d{{/si}}{{#si carta.varios}}e{{#sino}}f{{/si}}")).toEqual([]);
+  });
+
   it("solo puede quedar vacío el bloque que la API marca como opcional", () => {
     expect(hechos("  \n ")).toEqual(["Está vacía."]);
     expect(problemasDe(conBloque(form, "insistencia.advertencia", ""), v, "insistencia.advertencia")).toEqual([]);
