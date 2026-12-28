@@ -448,7 +448,8 @@ public sealed class EnvioCartas(
 
     private static CartaCreadaDto Dto(CartaDp c) => new(c.Id, c.Radicado, c.Estado.ToString(), c.Total);
 
-    private async Task ExigirQueApliquenAsync(CartaDp carta, CancellationToken ct)
+    /// <summary>Lo que afirma la carta tiene que seguir siendo cierto cada vez que se vuelve a enviar, desde su ficha o desde el Centro de Mensajes.</summary>
+    internal async Task ExigirQueApliquenAsync(CartaDp carta, CancellationToken ct)
     {
         var cambiaron = await preparador.YaNoAplicanAsync(carta, ct).ConfigureAwait(false);
         if (cambiaron.Count > 0)
