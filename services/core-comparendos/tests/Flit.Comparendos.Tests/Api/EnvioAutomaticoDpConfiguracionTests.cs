@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Flit.Comparendos.Api.Plataforma;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 
@@ -49,6 +50,44 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
         var config = await ConfiguracionAsync(empresa);
         config.GetProperty("dpAutomaticoActivo").GetBoolean().Should().BeTrue();
         config.GetProperty("dpAutomaticoTopeDiario").GetInt32().Should().Be(80);
+    }
+
+    [Fact]
+    public async Task Guardar_solo_el_tope_no_enciende_lo_que_otra_persona_apago()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = await EmpresaAsync(api, dp: true);
+        async Task<(bool Activo, int Tope)> GuardarAsync(object pedido)
+        {
+            api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(1);
+            var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", pedido, ct);
+            r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+            var queda = await r.Content.ReadFromJsonAsync<JsonElement>(ct);
+            return (queda.GetProperty("dpAutomaticoActivo").GetBoolean(), queda.GetProperty("dpAutomaticoTopeDiario").GetInt32());
+        }
+
+        (await GuardarAsync(new { activo = true, topeDiario = 50 })).Should().Be((true, 50));
+        (await GuardarAsync(new { topeDiario = 60 })).Should().Be((true, 60), "el tope tampoco lo apaga");
+        (await GuardarAsync(new { activo = false })).Should().Be((false, 60), "apagarlo no cambia el tope");
+        // Quien abrió la pantalla cuando estaba encendido guarda el tope.
+        (await GuardarAsync(new { topeDiario = 20 })).Should().Be((false, 20));
+
+        var auditoria = await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(a => a.TenantId == empresa && a.Entidad == "configuracion_empresa").OrderBy(a => a.RegistradoEn).ToListAsync(ct));
+        auditoria.TakeLast(4).Select(a => a.Accion).Should().Equal("ACTIVAR", "ACTUALIZAR", "DESACTIVAR", "ACTUALIZAR");
+        auditoria[^1].Cambios.Should().Contain("dp_automatico_tope_diario").And.NotContain("dp_automatico_activo");
+    }
+
+    [Fact]
+    public async Task Sin_encendido_ni_tope_no_hay_nada_que_guardar()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api, dp: true);
+
+        var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { }, TestContext.Current.CancellationToken);
+
+        r.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("SIN_CAMBIOS");
     }
 
     [Theory]

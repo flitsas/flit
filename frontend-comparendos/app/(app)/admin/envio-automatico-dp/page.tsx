@@ -59,7 +59,7 @@ function Celda({ titulo, children, ancha = false }: { titulo: string; children: 
  * El interruptor se guarda solo: nada queda encendido o apagado «sin guardar». Encenderlo se confirma, porque desde ahí salen cartas sin
  * que nadie las mire. Guardar es del tope.
  */
-function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresaId: string; onGuardado: () => void }) {
+function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresaId: string; onGuardado: (config: ConfiguracionEmpresa) => void }) {
   const toast = useToast();
   const { config, textos } = datos;
   const activoGuardado = config.dpAutomaticoActivo ?? false;
@@ -73,15 +73,15 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
   const invalido = tope.trim() === "" ? errorTope(Number.NaN) : errorTope(numero);
   const sinCambios = numero === topeGuardado;
 
-  /** Un solo PUT para los dos campos del contrato: cada acción manda el valor nuevo y el otro tal como está guardado. */
-  const guardar = async (nuevoActivo: boolean, nuevoTope: number, aviso: string) => {
+  /** Cada acción manda solo lo suyo: lo que no va, el servidor no lo toca. Lo otro pudo cambiarlo otra persona desde que se abrió. */
+  const guardar = async (cambio: { activo?: boolean; topeDiario?: number }, aviso: string) => {
     setOcupado(true);
     setError(null);
     try {
-      await apiFetch(`/admin/empresas/${empresaId}/envio-automatico-dp`, { method: "PUT", body: { activo: nuevoActivo, topeDiario: nuevoTope } });
+      const queda = await apiFetch<ConfiguracionEmpresa>(`/admin/empresas/${empresaId}/envio-automatico-dp`, { method: "PUT", body: cambio });
       toast.show(aviso, "success");
       setConfirmando(false);
-      onGuardado();
+      onGuardado(queda);
     } catch (e) {
       setError(mensajeError(e, "No se pudo guardar el envío automático."));
     } finally {
@@ -92,7 +92,7 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
   const alternar = (v: boolean) => {
     setError(null);
     if (v) setConfirmando(true);
-    else void guardar(false, topeGuardado, "Envío automático apagado.");
+    else void guardar({ activo: false }, "Envío automático apagado.");
   };
 
   const encendido = activoGuardado && !sinModulo;
@@ -138,7 +138,7 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
               type="button"
               className={`${BOTON_PRIMARIO_CLS} h-10`}
               disabled={ocupado || sinModulo || invalido !== null || sinCambios}
-              onClick={() => guardar(activoGuardado, numero, "Tope diario guardado.")}
+              onClick={() => guardar({ topeDiario: numero }, "Tope diario guardado.")}
             >
               {ocupado ? "Guardando…" : "Guardar"}
             </button>
@@ -168,7 +168,7 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
               <button type="button" className={controlCls(false)} onClick={() => setConfirmando(false)} disabled={ocupado}>
                 Volver
               </button>
-              <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => void guardar(true, topeGuardado, "Envío automático encendido.")} disabled={ocupado}>
+              <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => void guardar({ activo: true, topeDiario: topeGuardado }, "Envío automático encendido.")} disabled={ocupado}>
                 {ocupado ? "Encendiendo…" : "Encender"}
               </button>
             </div>
@@ -223,11 +223,36 @@ function TextoDeLaEmpresa({ textos }: { textos: EstadoTextos }) {
   );
 }
 
+/** Lo de una empresa. Va con `key`: al elegir otra empieza de cero, y nunca se ven los datos de una con los botones de la otra. */
+function EnvioDeEmpresa({ empresaId }: { empresaId: string }) {
+  const carga = useCarga(`envio-automatico-dp:${empresaId}`, (signal) => cargarDatos(empresaId, signal));
+  // Después de guardar se ve lo que respondió el servidor.
+  const [config, setConfig] = useState<ConfiguracionEmpresa | null>(null);
+  const datos = carga.datos && { ...carga.datos, config: config ?? carga.datos.config };
+  return (
+    <>
+      {carga.estado === "loading" && <VehicleLoader label="Cargando el envío automático…" />}
+      {carga.estado === "error" && (
+        <InlineAlert tone="error">
+          {carga.error}{" "}
+          <button type="button" className="underline" onClick={carga.recargar}>
+            Reintentar
+          </button>
+        </InlineAlert>
+      )}
+      {datos && (
+        <>
+          <Interruptores key={`${datos.config.dpAutomaticoActivo}:${datos.config.dpAutomaticoTopeDiario}`} datos={datos} empresaId={empresaId} onGuardado={setConfig} />
+          <TextoDeLaEmpresa textos={datos.textos} />
+        </>
+      )}
+    </>
+  );
+}
+
 /** Pantalla del SuperAdmin para el envío automático de derechos de petición (Epic #14606, HU #14614). */
 export default function EnvioAutomaticoDp() {
   const [empresaId, setEmpresaId] = useState<string | null>(null);
-  const carga = useCarga(empresaId ? `envio-automatico-dp:${empresaId}` : null, (signal) => cargarDatos(empresaId!, signal));
-  const datos = carga.datos;
 
   return (
     <Requiere superAdmin>
@@ -237,21 +262,10 @@ export default function EnvioAutomaticoDp() {
           descripcion="Elige una empresa para encenderle o apagarle el envío automático de cartas y fijar el tope diario."
         />
         <SelectorEmpresa valor={empresaId} onCambio={setEmpresaId} />
-        {!empresaId && <EstadoVacio titulo="Elige una empresa" mensaje="Selecciona una empresa para ver y cambiar su envío automático de derechos de petición." />}
-        {empresaId && carga.estado === "loading" && <VehicleLoader label="Cargando el envío automático…" />}
-        {empresaId && carga.estado === "error" && (
-          <InlineAlert tone="error">
-            {carga.error}{" "}
-            <button type="button" className="underline" onClick={carga.recargar}>
-              Reintentar
-            </button>
-          </InlineAlert>
-        )}
-        {empresaId && datos && (
-          <>
-            <Interruptores key={`${empresaId}:${datos.config.dpAutomaticoActivo}:${datos.config.dpAutomaticoTopeDiario}`} datos={datos} empresaId={empresaId} onGuardado={carga.recargar} />
-            <TextoDeLaEmpresa key={empresaId} textos={datos.textos} />
-          </>
+        {empresaId ? (
+          <EnvioDeEmpresa key={empresaId} empresaId={empresaId} />
+        ) : (
+          <EstadoVacio titulo="Elige una empresa" mensaje="Selecciona una empresa para ver y cambiar su envío automático de derechos de petición." />
         )}
       </section>
     </Requiere>
