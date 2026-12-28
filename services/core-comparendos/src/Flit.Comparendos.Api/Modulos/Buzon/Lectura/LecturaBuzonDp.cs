@@ -242,11 +242,13 @@ public sealed partial class LecturaBuzonDp(
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(c => c.Intentos, c => c.Intentos + 1)
                     .SetProperty(c => c.UltimoError, c => error ?? c.UltimoError), ct).ConfigureAwait(false);
-            await db.CorreosEntrantes.Where(c => c.Id == p.Id && c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos >= MaximoIntentos)
-                .ExecuteUpdateAsync(u => u
-                    .SetProperty(c => c.Estado, EstadoCorreoEntrante.SinAsociar)
-                    .SetProperty(c => c.DatosExtraidos, SinMasIntentos), ct).ConfigureAwait(false);
         }
+
+        // También los que se agotaron antes de que existiera esta regla.
+        await db.CorreosEntrantes.Where(c => c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos >= MaximoIntentos)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.Estado, EstadoCorreoEntrante.SinAsociar)
+                .SetProperty(c => c.DatosExtraidos, SinMasIntentos), ct).ConfigureAwait(false);
     }
 
     /// <summary>

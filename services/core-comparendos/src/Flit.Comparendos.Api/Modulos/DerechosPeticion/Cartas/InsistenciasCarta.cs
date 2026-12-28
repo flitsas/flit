@@ -213,7 +213,7 @@ public sealed partial class InsistenciasCarta(
             return false;
         // La automática llega a la cola solo si se interrumpió, y aquí nadie vuelve a mirar el interruptor, el buzón ni lo que haya por leer.
         if (await db.CartaDpInsistencias.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id && i.EnvioAutomatico, ct).ConfigureAwait(false) is { } automatica)
-            await FallarAsync(automatica, "Se interrumpió antes de salir; el sistema la revisa otra vez en la siguiente corrida", reintentable: true, ct).ConfigureAwait(false);
+            await FallarAsync(automatica, "Se interrumpió antes de salir", reintentable: true, ct).ConfigureAwait(false);
         else
             await ProcesarAsync(id, ct).ConfigureAwait(false);
         return true;

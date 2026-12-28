@@ -343,11 +343,26 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     }
 
     [Theory]
+    [InlineData(EstadoComunicacion.Entregado)]
+    [InlineData(EstadoComunicacion.Abierto)]
+    public async Task SiElOrganismoAbrioLaCartaYNoContesto_TambienInsiste(EstadoComunicacion estado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var x = await EnviadaAsync($"ABRIO{(int)estado}");
+        await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaId == x.Carta).ExecuteUpdateAsync(u => u.SetProperty(m => m.Estado, estado), Ct));
+
+        await CorrerElAsync(Tercero, x.Empresa);
+
+        (await InsistenciasAsync(x.Empresa)).Should().ContainSingle();
+    }
+
+    [Theory]
     [InlineData("de otro remitente")]
     [InlineData("aviso del servidor de correo")]
     [InlineData("descartado")]
     [InlineData("acuse de radicación")]
     [InlineData("acuse de radicación sin asociar")]
+    [InlineData("acuse de radicación sin asociar, con candidato")]
     [InlineData("acaba de llegar de otro remitente")]
     public async Task UnCorreoQueNoEsSuRespuesta_NoLaFrena(string caso)
     {
@@ -360,6 +375,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
             "aviso del servidor de correo" => SueltoAsync("postmaster@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseEntrega),
             "descartado" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.Descartado),
             "acuse de radicación sin asociar" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion),
+            "acuse de radicación sin asociar, con candidato" => SueltoAsync("pqrs@movilidad.test", EstadoCorreoEntrante.SinAsociar, ClasificacionCorreo.AcuseRadicacion, candidatos: (await LeerAsync(x.Carta)).Dps[0].Id),
             "acaba de llegar de otro remitente" => SueltoAsync("alguien@otraentidad.test", EstadoCorreoEntrante.Pendiente, hace: TimeSpan.FromMinutes(5)),
             _ => RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.AcuseRadicacion, null),
         };
@@ -504,6 +520,24 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     }
 
     [Fact]
+    public async Task LosErroresDeLosReintentos_NoSeSumanALosDeLasNuevas()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        const int Fallidas = EnvioAutomaticoDp.MaxErroresConsecutivos - 1;
+        var (empresa, _, cartas) = await VariasAsync("SUMA", Fallidas + 2);
+        await ConfigurarAsync(empresa, new { topeDiario = Fallidas });
+        Api.AlArmarTodas = _ => throw new InvalidOperationException("se cayó");
+        await CorrerElAsync(Tercero, empresa);
+        await ConfigurarAsync(empresa, new { topeDiario = 50 });
+        var van = 0;
+        Api.AlArmarTodas = _ => ++van <= Fallidas + 1 ? throw new InvalidOperationException("se cayó") : Task.CompletedTask;
+
+        await CorrerElAsync(Siguiente, empresa);
+
+        (await InsistenciasAsync(empresa)).Where(i => i.Estado == EstadoCartaDp.Enviada).Select(i => i.CartaId).Should().Equal(cartas[^1].Id);
+    }
+
+    [Fact]
     public async Task SiUnaCartaVencidaNoSePuedeRevisar_SalenLasDemas()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
@@ -601,6 +635,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
         // Hay cupo para dos: salen dos de las que fallaron, y la que falta y la nueva esperan.
         await ConfigurarAsync(empresa, new { topeDiario = 2 });
         await CorrerElAsync(Siguiente, empresa);
+        (await ResumenAsync(empresa)).Should().Contain("carta(s): Quedó para la siguiente corrida: se llegó al tope de hoy");
         await CorrerAsync(empresa);
         (await InsistenciasAsync(empresa)).Select(i => i.Estado).Should().BeEquivalentTo([EstadoCartaDp.Enviada, EstadoCartaDp.Enviada, EstadoCartaDp.EnvioFallido]);
 

@@ -394,6 +394,20 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
     }
 
     [Fact]
+    public async Task El_que_ya_estaba_agotado_tambien_pasa_a_la_bandeja()
+    {
+        Saltar();
+        api.Asociaciones.SinEfecto = true;
+        api.Buzon.Mensajes.Add(Organismo("<g@org>"));
+        await CorrerAsync();
+        await api.EnDbAsync(db => db.CorreosEntrantes.ExecuteUpdateAsync(u => u.SetProperty(c => c.Intentos, LecturaBuzonDp.MaximoIntentos), Ct));
+
+        await CorrerAsync();
+
+        (await api.EnDbAsync(db => db.CorreosEntrantes.Select(c => c.Estado).SingleAsync(Ct))).Should().Be(EstadoCorreoEntrante.SinAsociar);
+    }
+
+    [Fact]
     public async Task Una_asociacion_que_no_cambia_el_correo_tambien_se_corta_a_los_tres_intentos()
     {
         Saltar();

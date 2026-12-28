@@ -62,6 +62,7 @@ public sealed partial class EnvioAutomaticoDp(
 
     private const string SinCupo = "TOPE_DIARIO";
     private const string Apagado = "ENVIO_AUTOMATICO_APAGADO";
+    private const string TopeDeHoy = "se llegó al tope de hoy";
 
     /// <summary>No son para avisar: no hay nada que corregir, o alguien ya se encargó.</summary>
     private static readonly string[] EnSilencio = ["SIN_ARGUMENTOS", "YA_TIENE_DP", "COMPARENDO_PAGADO", "COMPARENDO_INACTIVO"];
@@ -247,7 +248,7 @@ public sealed partial class EnvioAutomaticoDp(
         var seguidas = 0;
         var reintentables = fallidas.Where(x => !x.TuvoCorreo && EstadosCarta.Reintentable(x.Carta)).Select(x => x.Carta).ToList();
         var correcciones = await CorreccionesAsync([.. reintentables.Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
-        foreach (var carta in reintentables)
+        foreach (var (n, carta) in reintentables.Index())
         {
             var volvio = false;
             if (correcciones[carta.OrganismoTransitoId].Correccion is { } correccion)
@@ -264,6 +265,8 @@ public sealed partial class EnvioAutomaticoDp(
             catch (ReglaException ex) when (ex.Codigo is SinCupo or Apagado)
             {
                 r.TopeAlcanzado = ex.Codigo == SinCupo;
+                if (r.TopeAlcanzado)
+                    r.SinSalir.AddRange(reintentables.Skip(n).Select(c => (c.Radicado, $"Quedó para la siguiente corrida: {TopeDeHoy}.")));
                 return;
             }
             catch (ReglaException ex)

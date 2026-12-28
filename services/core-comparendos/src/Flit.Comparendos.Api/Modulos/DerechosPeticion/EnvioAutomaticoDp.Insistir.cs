@@ -73,7 +73,8 @@ public sealed partial class EnvioAutomaticoDp
         var sinLeer = await BuzonSinLeerAsync(ct).ConfigureAwait(false);
         var ids = porReintentar.Select(x => x.Carta.Id).Concat(vencidas.Select(c => c.Id)).ToList();
         var porFlit = (await db.Comunicaciones.AsNoTracking()
-            .Where(m => m.TenantId == r.Tenant && m.CartaId != null && ids.Contains(m.CartaId.Value) && m.Tipo == TipoComunicacion.DpOt && m.Estado == EstadoComunicacion.Enviado
+            .Where(m => m.TenantId == r.Tenant && m.CartaId != null && ids.Contains(m.CartaId.Value) && m.Tipo == TipoComunicacion.DpOt
+                && (m.Estado == EstadoComunicacion.Enviado || m.Estado == EstadoComunicacion.Entregado || m.Estado == EstadoComunicacion.Abierto)
                 && (m.CanalCorreo == null || m.CanalCorreo == CanalCorreo.FlitSmtp))
             .Select(m => m.CartaId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         async Task<string?> FrenoAsync(CartaDp carta) =>
@@ -84,8 +85,7 @@ public sealed partial class EnvioAutomaticoDp
                 ? "El organismo contesta a un correo de la empresa que FLIT no lee: revisa si ya respondió y, si no, insiste desde la ficha de la carta."
             : sinLeer ?? await preparadorInsistencia.PorLeerAsync(carta, ct).ConfigureAwait(false);
 
-        // Van demasiadas seguidas sin salir: casi seguro es un servicio caído, y las demás quedan para otro día.
-        void Dejar(IEnumerable<CartaDp> resto) => r.SinInsistir.AddRange(resto.Select(c => (c.Radicado, "Quedó para la siguiente corrida: antes fallaron varias seguidas.")));
+        void Dejar(IEnumerable<CartaDp> resto, string motivo) => r.SinInsistir.AddRange(resto.Select(c => (c.Radicado, $"Quedó para la siguiente corrida: {motivo}.")));
 
         var seguidas = 0;
         foreach (var (n, x) in porReintentar.Index())
@@ -96,12 +96,18 @@ public sealed partial class EnvioAutomaticoDp
                 return x.Insistencia.Id;
             }, ct).ConfigureAwait(false);
             if (r.SinMasInsistencias)
+            {
+                if (r.TopeAlcanzado)
+                    Dejar(porReintentar.Skip(n).Select(y => y.Carta), TopeDeHoy);
                 return;
+            }
+
             seguidas = Seguidas(seguidas, salio);
+            // Van demasiadas seguidas sin salir: casi seguro es un servicio caído, y las demás quedan para otro día.
             if (seguidas == MaxErroresConsecutivos)
             {
                 // Pueden fallar por algo suyo: no detienen a las que nunca se han intentado.
-                Dejar(porReintentar.Skip(n + 1).Select(y => y.Carta));
+                Dejar(porReintentar.Skip(n + 1).Select(y => y.Carta), VariasFallaron);
                 break;
             }
         }
@@ -131,12 +137,14 @@ public sealed partial class EnvioAutomaticoDp
             seguidas = Seguidas(seguidas, salio);
             if (seguidas == MaxErroresConsecutivos)
             {
-                Dejar(vencidas.Skip(n + 1));
+                Dejar(vencidas.Skip(n + 1), VariasFallaron);
                 r.InsistenciasDetenidas = true;
                 return;
             }
         }
     }
+
+    private const string VariasFallaron = "antes fallaron varias seguidas";
 
     /// <summary>Las que se frenan no dicen nada de si el servicio está caído.</summary>
     private static int Seguidas(int van, bool? salio) => salio switch { null => van, true => 0, false => van + 1 };

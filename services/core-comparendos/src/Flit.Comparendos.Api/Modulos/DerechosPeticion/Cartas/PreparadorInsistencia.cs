@@ -193,7 +193,7 @@ public sealed class PreparadorInsistencia(
 
     /// <summary>
     /// El buzón recibió, desde que se radicó la carta, un correo que no supo de quién es y que podría ser de ella. Todavía no es de ninguna
-    /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo no cuentan: no son una respuesta.
+    /// empresa: de aquí no sale nada suyo, solo que existe. Los avisos del servidor de correo y los acuses de radicación sin PDF no cuentan: no son una respuesta.
     /// </summary>
     /// <param name="renglones">Todos los de la carta: el candidato es uno por carta, no necesariamente uno por el que se insiste.</param>
     private Task<bool> HayCorreoSinAsociarAsync(IEnumerable<RenglonAbierto> renglones, DateOnly radicadaEl, CancellationToken ct)
@@ -203,6 +203,7 @@ public sealed class PreparadorInsistencia(
         return db.Database.SqlQuery<bool>($"""
             SELECT EXISTS (SELECT 1 FROM comparendos.correo_entrante
                            WHERE estado = 'SinAsociar' AND recibido_en >= {desde} AND clasificacion <> 'AcuseEntrega'
+                             AND (clasificacion <> 'AcuseRadicacion' OR EXISTS (SELECT 1 FROM comparendos.correo_entrante_adjunto a WHERE a.correo_id = correo_entrante.id))
                              AND datos_extraidos -> 'candidatos' ?| {suyos}) AS "Value"
             """).SingleAsync(ct);
     }

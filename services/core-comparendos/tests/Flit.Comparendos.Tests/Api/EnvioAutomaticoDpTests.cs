@@ -979,6 +979,25 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
     }
 
     [Fact]
+    public async Task Las_fallidas_que_no_caben_en_el_tope_van_en_el_resumen()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var empresa = await EmpresaListaAsync();
+        await AlertasAsync(empresa);
+        await DeVariosAsync(empresa, "NOCABEN", 2);
+        Api.AlArmarTodas = _ => throw new InvalidOperationException("Falla de prueba.");
+        await CorrerAsync(empresa);
+        Api.AlArmarTodas = null;
+        await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 1 }, Ct);
+        Api.Reloj.Hoy(Hoy.AddDays(1));
+
+        await CorrerAsync(empresa);
+
+        var espera = (await CartasAsync(empresa)).Should().ContainSingle(c => c.Estado == EstadoCartaDp.EnvioFallido).Subject;
+        (await ResumenAsync(empresa)).Should().Contain("1 carta(s) no salieron").And.Contain(espera.Radicado).And.Contain("se llegó al tope de hoy");
+    }
+
+    [Fact]
     public async Task Apagarlo_mientras_reintenta_detiene_los_demas_reintentos()
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);

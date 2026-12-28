@@ -182,11 +182,11 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
         <Celda titulo="Cómo salen las insistencias">
           <ul className={REGLAS_CLS}>
             <li>Va por los comparendos de la carta que siguen esperando respuesta.</li>
-            <li>Si alguien ya insistió en esa carta, las siguientes las decide una persona. También las de cartas anteriores a esta versión.</li>
             <li>Solo escribe a los mismos organismos que admite el envío de cartas.</li>
             <li>No sale si hay un correo del organismo por revisar, si avisó que está en estudio o si ese día FLIT no pudo leer el buzón.</li>
             <li>Tampoco si la carta no salió por el correo de FLIT o el organismo contesta donde FLIT no lee: no sabríamos si ya respondió.</li>
-            <li>Lo que frene por uno de estos motivos llega en el resumen del día, para que decida una persona.</li>
+            <li>Lo que frene por uno de esos motivos llega en el resumen del día, para que decida una persona.</li>
+            <li>No toca las cartas que ya tienen una insistencia ni las anteriores a esta versión: esas las decide una persona desde la ficha, y no van en el resumen.</li>
           </ul>
         </Celda>
       </div>
