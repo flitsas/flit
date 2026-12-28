@@ -243,13 +243,12 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
 
     /// <summary>
     /// El rebote que la hizo fallar no era suyo: queda enviada desde el día que tenía, y a los que siguen esperando les vuelve a correr ese
-    /// plazo. Falso (y no toca nada) si alguien ya la reintentó o la descartó, o si ya hay otra.
+    /// plazo. Falso (y no toca nada) si alguien ya la reintentó o la descartó. No puede haber otra: con una fallida no se insiste.
     /// </summary>
     /// <param name="correos">Los que volvieron a «Enviado».</param>
     internal async Task<bool> NoRebotoAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, IReadOnlyCollection<Guid> correos, CancellationToken ct)
     {
         if (await AbrirAsync(tenantId, cartaId, insistenciaId, ct).ConfigureAwait(false) is not { Insistencia: { Estado: EstadoCartaDp.EnvioFallido } i, Renglones: [var primero, ..] } x
-            || await HayOtraDespuesAsync(i, ct).ConfigureAwait(false)
             || await cartas.AntesDeFallarAsync(primero.Dp, TipoEventoTimeline.DpInsistenciaFallida, Correos(i), i.CorreosDestino, correos, ct).ConfigureAwait(false) is not { } antes)
             return false;
         i.ActualizadoEn = reloj.Ahora;

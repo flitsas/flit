@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -39,6 +40,12 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 {
     /// <summary>Días hábiles que tiene el organismo para contestar una carta con argumentos.</summary>
     public const int PlazoHabiles = 15;
+
+    /// <summary>
+    /// Cuánto antes del envío puede venir fechado su propio rebote. El envío se anota cuando el servidor termina de contestar, y el buzón
+    /// fecha sin fracciones de segundo: un rechazo inmediato queda «antes» de lo que rechaza.
+    /// </summary>
+    internal static readonly TimeSpan MargenRebote = TimeSpan.FromMinutes(2);
 
     /// <summary>La carta, bloqueada hasta que termine la transacción de quien llama. Vacío si no es de esa empresa.</summary>
     /// <param name="conSusFilas">También bloquea sus comparendos y derechos de petición: compite con quien confirma o anula respuestas de a una.</param>
@@ -226,7 +233,7 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         if (alOrganismo.Count == 0)
             return null;
         var salio = alOrganismo.Min(m => m.Salio);
-        return new EnvioAnterior(f.EnviadaEn ?? salio, f.FechaRadicacion ?? DateOnly.FromDateTime(ColombiaTime.From(salio).DateTime), f.FechaLimite);
+        return new EnvioAnterior(f.EnviadaEn ?? salio, f.FechaRadicacion ?? ColombiaTime.DayOf(salio), f.FechaLimite);
     }
 
     private static bool VaA(string destinatarios, IEnumerable<string> buzones)
@@ -243,8 +250,9 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
     /// <param name="buzones">Los del organismo.</param>
     internal async Task<bool> SalioDespuesAsync(Guid tenantId, IReadOnlyCollection<Guid> correos, IEnumerable<string> buzones, DateTimeOffset rebote, CancellationToken ct)
     {
+        var desde = rebote + MargenRebote;
         var posteriores = await db.Comunicaciones.AsNoTracking()
-            .Where(m => m.TenantId == tenantId && correos.Contains(m.Id) && m.Estado != EstadoComunicacion.Rebotado && m.Estado != EstadoComunicacion.Fallido && (m.EnviadoEn ?? m.CreadoEn) >= rebote)
+            .Where(m => m.TenantId == tenantId && correos.Contains(m.Id) && m.Estado != EstadoComunicacion.Rebotado && m.Estado != EstadoComunicacion.Fallido && (m.EnviadoEn ?? m.CreadoEn) > desde)
             .Select(m => m.Destinatarios).ToListAsync(ct).ConfigureAwait(false);
         return posteriores.Exists(d => VaA(d, buzones));
     }
