@@ -270,7 +270,7 @@ public sealed partial class AsociadorRespuesta(
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
-        var rebotados = EsRebote(correo) ? AcusesEntrega.DestinatariosFallidos(correo.Cuerpo) : [];
+        var rebotados = EsRebote(correo) ? AcusesEntrega.DestinatariosQueConfirmaAlguien(correo.Cuerpo) : [];
         var destinos = correo.CartaInsistenciaId is { } insistencia
             ? await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == insistencia).Select(i => i.CorreosDestino).SingleAsync(ct).ConfigureAwait(false)
             : dp.CorreosDestino;
@@ -341,6 +341,8 @@ public sealed partial class AsociadorRespuesta(
     public const string MotivoReboteDesconocido = "Rebote de un servidor que no es el nuestro ni el del organismo: lo revisa el superadmin.";
     public const string MotivoReboteSinComprobar = "Rebote que dice venir de nuestro servidor de correo, pero no se pudo comprobar: lo revisa el superadmin.";
     public const string MotivoReboteMuchosRadicados = "Rebote que cita más de 5 radicados: lo revisa el superadmin.";
+    public const string MotivoReboteOtraDireccion = "Rebote que nombra una dirección a la que no se mandó este envío: puede ser de otro correo. Lo revisa el superadmin.";
+    public const string MotivoReboteSinDireccion = "Rebote que no dice a qué buzón no llegó: lo revisa el superadmin.";
 
     /// <summary>
     /// HU #15048: decide qué haría la asociación con el correo SIN escribir nada (ni base ni almacén): solo lee la base, lee
@@ -510,6 +512,11 @@ public sealed partial class AsociadorRespuesta(
         if (servidorNuestro ? !EntroDeAdentro(correo.AutenticacionRemitente, correo.Remitente)
             : ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Pasa || !await RemitenteVerificadoAsync(correo.Remitente, elegido, ct).ConfigureAwait(false))
             return LoRevisaAlguien(!rebote ? "Acuse de un remitente no verificado: lo revisa el superadmin." : servidorNuestro ? MotivoReboteSinComprobar : MotivoReboteDesconocido);
+        // JULES: un rebote verdadero, de un correo ajeno que cita el radicado y el buzón, no puede tumbar la carta.
+        if (rebote && fallidos.Count == 0)
+            return LoRevisaAlguien(MotivoReboteSinDireccion);
+        if (rebote && AcusesEntrega.Ajenas(correo.Cuerpo, await EnviadoAAsync(elegido, deInsistencia, ct).ConfigureAwait(false), opcionesBuzon?.Buzon).Count > 0)
+            return LoRevisaAlguien(MotivoReboteOtraDireccion);
         var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, deInsistencia?.Radicado ?? elegido.Radicado, "texto");
         var rebotados = fallidos.Where(destinosDp.Contains).ToList();
         var esReboteDelDp = rebote && rebotados.Count > 0;
@@ -568,6 +575,24 @@ public sealed partial class AsociadorRespuesta(
         // Todos los comparendos de una carta guardan los correos de su último intento.
         var ids = dp.ComunicacionIds;
         return db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == dp.TenantId && (insistenciaId == null ? ids.Contains(m.Id) : m.CartaInsistenciaId == insistenciaId));
+    }
+
+    /// <summary>Todas las direcciones a las que se mandó la carta (o la insistencia) en cualquier intento, con sus copias.</summary>
+    private async Task<HashSet<string>> EnviadoAAsync(DerechoPeticion dp, CartaDpInsistencia? insistencia, CancellationToken ct)
+    {
+        var (ids, carta, insistenciaId) = (dp.ComunicacionIds, dp.CartaId, insistencia?.Id);
+        var copias = insistencia?.CorreosCopia ?? await db.CartasDp.Where(c => c.Id == carta).Select(c => c.CorreosCopia).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? [];
+        var correos = await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == dp.TenantId && (insistenciaId != null ? m.CartaInsistenciaId == insistenciaId
+            : ids.Contains(m.Id) || (carta != null && m.CartaId == carta && m.CartaInsistenciaId == null))).Select(m => m.Destinatarios).ToListAsync(ct).ConfigureAwait(false);
+        return Buzones([.. insistencia?.CorreosDestino ?? dp.CorreosDestino, .. copias, .. correos.SelectMany(Direcciones)]);
+    }
+
+    /// <summary>«Para», «cc» y «bcc» de un correo ya registrado.</summary>
+    private static List<string> Direcciones(string destinatarios)
+    {
+        using var doc = JsonDocument.Parse(destinatarios);
+        return [.. doc.RootElement.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).SelectMany(p => p.Value.EnumerateArray())
+            .Select(x => x.ValueKind == JsonValueKind.Object ? x.GetProperty("email").GetString() : x.GetString()).OfType<string>()];
     }
 
     private static List<string> Para(string destinatarios) => [.. Correo.ServicioCorreo.Para(destinatarios).Select(b => b.Trim().ToLowerInvariant())];
@@ -833,14 +858,17 @@ public sealed partial class AsociadorRespuesta(
     /// <summary>
     /// Sobre la PRIMERA cabecera Authentication-Results (la que puso nuestro servidor; s3 guarda solo esa):
     /// «dmarc=pass»/«dmarc=bestguesspass» con <c>header.from</c> igual al dominio del remitente (o padre de él) → pasa;
-    /// un pass de otro dominio o «dmarc=fail» → falla; sin dmarc (o none/temperror…) → desconocido.
+    /// un pass de otro dominio o «dmarc=fail» → falla; sin dmarc (o none/temperror…) → desconocido. JULES: antes del resultado van valores
+    /// en los que influye quien envía; con más de un «dmarc=» o de un «header.from=» no se sabe cuál puso el servidor → falla.
     /// </summary>
     public static Dmarc ResultadoDmarc(string? autenticacion, string? remitente)
     {
-        var m = DmarcRegex().Match(autenticacion ?? string.Empty);
-        if (!m.Success)
+        var dichos = DmarcRegex().Matches(autenticacion ?? string.Empty);
+        if (dichos.Count > 1 || HeaderFromRegex().Count(autenticacion ?? string.Empty) > 1)
+            return Dmarc.Falla;
+        if (dichos.Count == 0)
             return Dmarc.Desconocido;
-        switch (m.Groups[1].Value.ToLowerInvariant())
+        switch (dichos[0].Groups[1].Value.ToLowerInvariant())
         {
             case "fail":
                 return Dmarc.Falla;
@@ -858,15 +886,17 @@ public sealed partial class AsociadorRespuesta(
 
     /// <summary>
     /// Un correo que firma nuestro servidor salió de adentro, donde no se verifica: vale con dmarc=pass, con none y sin cabecera. No vale con otro
-    /// resultado, con una cabecera que no lo trae (se guarda recortada, y quien envía la puede alargar) ni si el servidor anotó que entró de afuera.
+    /// resultado, con una cabecera que no lo trae (se guarda recortada, y quien envía la puede alargar), si el servidor anotó que entró de afuera
+    /// ni si las cabeceras no se pudieron leer.
     /// </summary>
     internal static bool EntroDeAdentro(string? autenticacion, string? remitente)
     {
         var (entrada, resultados) = Lectura.AutenticacionCorreo.Separar(autenticacion);
-        if (string.Equals(entrada, "Anonymous", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(entrada, "Anonymous", StringComparison.OrdinalIgnoreCase) || autenticacion == Lectura.AutenticacionCorreo.NoLeida)
             return false;
-        return resultados.Length == 0 || ResultadoDmarc(resultados, remitente) == Dmarc.Pasa
-            || (DmarcRegex().Matches(resultados) is { Count: > 0 } dichos && dichos.All(m => m.Groups[1].Value.Equals("none", StringComparison.OrdinalIgnoreCase)));
+        var dmarc = ResultadoDmarc(resultados, remitente);
+        return resultados.Length == 0 || dmarc == Dmarc.Pasa
+            || (dmarc == Dmarc.Desconocido && DmarcRegex().Match(resultados) is { Success: true } dicho && dicho.Groups[1].Value.Equals("none", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Host completo del remitente («x@correo.medellin.gov.co» → «correo.medellin.gov.co»).</summary>

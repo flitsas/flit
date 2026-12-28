@@ -11,7 +11,7 @@ public sealed record MensajeBuzon(
 {
     /// <summary>
     /// F0e (aviso a la coordinadora): cabecera Authentication-Results que puso el servidor receptor (la primera, la de más
-    /// arriba), y por dónde entró si lo dijo (<see cref="Lectura.AutenticacionCorreo"/>). Null si no se supo. Va a
+    /// arriba), y por dónde entró si lo dijo (<see cref="Lectura.AutenticacionCorreo"/>). Null si no anotó nada; si no se pudo leer, lleva su marca. Va a
     /// <c>correo_entrante.autenticacion_remitente</c>; nunca a logs.
     /// </summary>
     public string? AutenticacionRemitente { get; init; }

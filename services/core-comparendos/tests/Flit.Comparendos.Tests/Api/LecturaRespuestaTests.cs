@@ -164,6 +164,11 @@ public sealed class LecturaRespuestaTests
     [InlineData("dmarc=pass", "a@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData(Fixture07, "comunicaciones.oficiales@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("dmarc=fail action=quarantine", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    // JULES: con más de uno no se sabe cuál puso nuestro servidor y cuál venía en un valor de quien envía.
+    [InlineData("spf=pass smtp.mailfrom=x; dmarc=pass header.from=x.gov.co; dmarc=fail", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("spf=pass smtp.helo=dmarc=pass; dmarc=none header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("spf=pass smtp.mailfrom=header.from=x.gov.co; dmarc=pass header.from=atacante.test", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("spf=pass header.from=x.gov.co; header.from=atacante.test", "a@x.gov.co", AsociadorRespuesta.Dmarc.Falla)]
     [InlineData("dmarc=none", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
     [InlineData("spf=pass", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
     [InlineData(null, "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]

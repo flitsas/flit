@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Flit.Comparendos.Api.Modulos.Buzon;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -770,6 +771,7 @@ public sealed class BuzonLecturaUnitTests
                 { "name": "Authentication-Results", "value": "atacante.test; dmarc=pass" }
               ] }
             """);
+        http.Responder("messages/BBB?$select=internetMessageHeaders", """{ "internetMessageHeaders": [ { "name": "Received", "value": "from x" } ] }""");
 
         var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
 
@@ -777,6 +779,29 @@ public sealed class BuzonLecturaUnitTests
         uno.Should().HaveLength(1000).And.StartWith("spf=pass; dmarc=pass header.from=transito.gov.co").And.NotContain("atacante");
         lectura.Mensajes.Single(m => m.MessageId == "<dos@org>").AutenticacionRemitente.Should().BeNull();
         http.Pedidos.Where(p => p.Url.Contains("internetMessageHeaders", StringComparison.Ordinal)).Should().OnlyContain(p => p.Metodo == "GET");
+    }
+
+    /// <summary>JULES: sin saber qué anotó el servidor, un rebote «nuestro» no puede pasar por interno.</summary>
+    [Theory]
+    [InlineData("{}", HttpStatusCode.NotFound)]
+    [InlineData("{}", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": null }""", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": [] }""", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": [ null, { "name": 1 } ] }""", HttpStatusCode.OK)]
+    public async Task El_real_marca_las_cabeceras_que_no_pudo_leer(string respuesta, HttpStatusCode estado)
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ] }
+            """);
+        http.Responder("messages/AAA?$select=internetMessageHeaders", respuesta, estado);
+
+        var guardada = (await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken)).Mensajes.Single().AutenticacionRemitente;
+
+        guardada.Should().Be(AutenticacionCorreo.NoLeida);
+        AsociadorRespuesta.EntroDeAdentro(guardada, "MAILER-DAEMON@mx.flitsas.com").Should().BeFalse();
+        AsociadorRespuesta.ResultadoDmarc(guardada, "a@transito.gov.co").Should().Be(AsociadorRespuesta.Dmarc.Desconocido, "el correo de un organismo se trata como hasta hoy");
     }
 
     [Theory]

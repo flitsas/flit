@@ -54,19 +54,37 @@ public static partial class AcusesEntrega
 
     /// <summary>
     /// A quién no se entregó, según la parte del informe (no el mensaje original citado, que trae TODOS los destinatarios):
-    /// «Final-Recipient: rfc822; x@y», «&lt;x@y&gt;:» al comienzo de línea (qmail/postfix) o, si no hay, las direcciones del
-    /// texto antes de donde empieza el mensaje original.
+    /// «Final-Recipient: rfc822; x@y», «&lt;x@y&gt;:» al comienzo de línea (qmail/postfix) o, si no hay, todas las direcciones del
+    /// informe. JULES: lo citado lo escribió quien envió; ahí no se busca nada.
     /// </summary>
-    public static HashSet<string> DestinatariosFallidos(string? cuerpo)
+    public static HashSet<string> DestinatariosFallidos(string? cuerpo) => Nombrados(Informe(cuerpo)) is { Count: > 0 } dichos ? dichos : Correos(Informe(cuerpo));
+
+    /// <summary>Para lo que confirma una persona, que ya leyó el correo: si el informe no nombra a nadie, lo que diga el texto entero.</summary>
+    public static HashSet<string> DestinatariosQueConfirmaAlguien(string? cuerpo) =>
+        DestinatariosFallidos(cuerpo) is { Count: > 0 } delInforme ? delInforme : Nombrados(Inicio(cuerpo, MaximoTexto));
+
+    /// <summary>
+    /// JULES: las que nombra el informe y a las que este envío no se mandó. Con una sola, el rebote puede ser de otro correo que cita el
+    /// nuestro. Si el informe no dice a quién no llegó, se miran todas sus direcciones menos las de servidor y la nuestra, que salen en
+    /// cualquier informe. Otra de nuestro dominio sí cuenta: escribir a una que no existe es la forma más fácil de provocar un rebote.
+    /// </summary>
+    public static IReadOnlyList<string> Ajenas(string? cuerpo, IReadOnlySet<string> enviadoA, string? buzonPropio)
+    {
+        ArgumentNullException.ThrowIfNull(enviadoA);
+        var dichos = Nombrados(Informe(cuerpo));
+        return [.. (dichos.Count > 0 ? dichos : Correos(Informe(cuerpo)).Where(c => !RemitenteDeServidor(c) && !string.Equals(c, buzonPropio?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Where(c => !enviadoA.Contains(c))];
+    }
+
+    /// <summary>La parte que escribió el servidor: hasta donde empieza el mensaje original.</summary>
+    private static string Informe(string? cuerpo)
     {
         var texto = Inicio(cuerpo, MaximoTexto);
-        var dsn = FinalRecipient().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
-        dsn.UnionWith(LineaQmail().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()));
-        if (dsn.Count > 0)
-            return dsn;
-        var corte = InicioOriginal().Match(texto);
-        return Correos(corte.Success ? texto[..corte.Index] : texto);
+        return InicioOriginal().Match(texto) is { Success: true } corte ? texto[..corte.Index] : texto;
     }
+
+    private static HashSet<string> Nombrados(string texto) =>
+        [.. FinalRecipient().Matches(texto).Concat(LineaQmail().Matches(texto)).Select(m => m.Groups[1].Value.ToLowerInvariant())];
 
     /// <summary>Motivo corto del rebote (código y texto del servidor), sin direcciones, hasta 150 caracteres.</summary>
     public static string MotivoCorto(string? cuerpo)
