@@ -309,10 +309,13 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     await screen.findByTestId("detalle-cabecera");
     const shell = screen.getByTestId("shell-scroll");
     Object.defineProperties(shell, { scrollTop: { value: 900, configurable: true }, clientHeight: { value: 600, configurable: true }, scrollHeight: { value: 1500, configurable: true } });
-    act(() => {
-      shell.dispatchEvent(new Event("scroll"));
+    // Se repite el gesto: con el equipo cargado, el primero puede llegar antes de que la barra empiece a escuchar.
+    await waitFor(() => {
+      act(() => {
+        shell.dispatchEvent(new Event("scroll"));
+      });
+      expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location");
     });
-    expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location");
   });
 
   it("al llegar al fondo marca la última sección aunque no alcance a subir", async () => {
