@@ -106,13 +106,15 @@ public sealed partial class ServicioDp
 
     /// <summary>Vuelve a la respuesta sin fondo que otra había reemplazado: el organismo sí contestó, aunque no resolvió. Si no era de esas, no hace nada.</summary>
     /// <param name="cual">0 = la última registrada; 1 = la de antes.</param>
-    internal static void RecuperarSinFondo(Comparendo c, DerechoPeticion dp, IReadOnlyList<RespuestaGuardada?> registradas, int cual)
+    internal static void RecuperarSinFondo(Comparendo c, DerechoPeticion dp, Timeline timeline, int cual)
     {
+        var registradas = timeline.RespuestasSinAnular(dp);
         if (registradas.Count <= cual || registradas[cual] is not { Respuesta: { Sentido: nameof(SentidoRespuestaOt.SinFondo) } r } anterior)
             return;
         (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId) = (SentidoRespuestaOt.SinFondo, OrigenRespuestaOt.Operador, r.RadicadoOt, r.Fecha, r.ArchivoId);
         (dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (anterior.En, anterior.Por);
-        c.EstadoGestion = EstadoGestion.RespuestaOt;
+        // Si después se insistió, lo último que pasó es la insistencia y no esa respuesta.
+        c.EstadoGestion = timeline.SeInsistioDespues(dp, anterior.En) ? EstadoGestion.DpEnviado : EstadoGestion.RespuestaOt;
     }
 
     private static string EnTexto(SentidoRespuestaOt? sentido) => sentido switch
@@ -161,7 +163,7 @@ public sealed partial class ServicioDp
         (dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (null, null);
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.DpEnviado;
-        RecuperarSinFondo(c, dp, timeline.RespuestasSinAnular(dp), 1);
+        RecuperarSinFondo(c, dp, timeline, 1);
 
         auditoria.Registrar(c.TenantId, "derecho_peticion", dp.Id, "anular_respuesta",
             new CambioCampo("estado", anterior.estado, EstadoDp.Enviado.ToString()), new CambioCampo("respuestaSentido", anterior.sentido, dp.RespuestaSentido?.ToString()),

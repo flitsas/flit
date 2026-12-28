@@ -133,8 +133,8 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     private IQueryable<CartaDp> Vencidas(IQueryable<CartaDp> q)
     {
         var hoy = reloj.Hoy;
-        // El plazo se mira en cada comparendo: una insistencia lo mueve solo a los que incluyó.
-        return q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && d.FechaLimiteRespuestaOt < hoy));
+        // El plazo se mira en cada comparendo: una insistencia lo mueve solo a los que incluyó. Por uno pagado ya no se insiste.
+        return q.Where(c => c.Estado == EstadoCartaDp.Enviada && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && d.FechaLimiteRespuestaOt < hoy && db.Comparendos.Any(x => x.Id == d.ComparendoId && !x.Pagado)));
     }
 
     /// <summary>
@@ -202,13 +202,16 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var ots = cartas.Select(c => c.OrganismoTransitoId).Distinct().ToList();
         var organismos = await db.OrganismosTransito.AsNoTracking().Where(o => ots.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var empresas = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => tenants.Contains(e.TenantId)).ToDictionaryAsync(e => e.TenantId, e => e.EmpresaNombre, ct).ConfigureAwait(false);
-        var cuentas = (await db.DerechosPeticion.AsNoTracking().Where(d => tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value))
-                .GroupBy(d => d.CartaId!.Value)
-                .Select(g => new Cuenta(g.Key, g.Count(), g.Count(d => d.RespuestaSentido != null), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable),
-                    g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.SinFondo),
+        var cuentas = (await (from d in db.DerechosPeticion.AsNoTracking()
+                              join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                              where tenants.Contains(d.TenantId) && d.CartaId != null && ids.Contains(d.CartaId.Value)
+                              select new { CartaId = d.CartaId!.Value, d.Estado, Sentido = d.RespuestaSentido, d.ValorAlRadicar, d.FechaLimiteRespuestaOt, c.Pagado })
+                .GroupBy(d => d.CartaId)
+                .Select(g => new Cuenta(g.Key, g.Count(), g.Count(d => d.Sentido != null), g.Count(d => d.Sentido == SentidoRespuestaOt.Favorable),
+                    g.Count(d => d.Sentido == SentidoRespuestaOt.Desfavorable), g.Count(d => d.Sentido == SentidoRespuestaOt.SinFondo),
                     g.Count(d => d.ValorAlRadicar == null),
-                    // La misma regla de Pendientes(): la insistencia mueve el plazo de los comparendos que incluyó.
-                    g.Min(d => d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) ? d.FechaLimiteRespuestaOt : null)))
+                    // La misma regla de Vencidas(): la insistencia mueve el plazo de los comparendos que incluyó, y el de uno pagado no cuenta.
+                    g.Min(d => !d.Pagado && d.Estado == EstadoDp.Enviado && (d.Sentido == null || d.Sentido == SentidoRespuestaOt.SinFondo) ? d.FechaLimiteRespuestaOt : null)))
                 .ToListAsync(ct).ConfigureAwait(false)).ToDictionary(x => x.CartaId);
         var insistencias = await db.CartaDpInsistencias.AsNoTracking().Where(i => ids.Contains(i.CartaId) && i.Estado != EstadoCartaDp.Descartada).GroupBy(i => i.CartaId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
         var deEstas = db.CartasDp.AsNoTracking().Where(c => ids.Contains(c.Id));

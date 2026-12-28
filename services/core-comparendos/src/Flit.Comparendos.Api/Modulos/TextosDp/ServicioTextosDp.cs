@@ -46,10 +46,10 @@ internal sealed class ServicioArgumentosDp(ComparendosDb db, ITextosDp textos, I
         var veredictos = hechos.Count == 0 ? new Dictionary<Guid, VeredictoCamara>() : await camaras.DeAsync(hechos, ct).ConfigureAwait(false);
         var apagados = (await textos.VigenteAsync(tenantId, ct).ConfigureAwait(false))?.Contenido.Argumentos.Where(a => !a.Activo).Select(a => a.Letra).ToHashSet() ?? [];
         var ids = comparendos.Select(c => c.Id).ToList();
-        // Un comparendo puede tener varias resoluciones: cuenta la más antigua con fecha, que es la que dice si se decidió a tiempo.
+        // Un comparendo puede tener varias resoluciones: la más antigua dice si se decidió a tiempo. Si alguna no trae fecha cuenta esa: pudo ser la primera, y no se afirma que salió tarde.
         var resoluciones = (await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == tenantId && r.ComparendoId != null && ids.Contains(r.ComparendoId.Value))
                 .Select(r => new { r.ComparendoId, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false))
-            .GroupBy(r => r.ComparendoId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(r => r.FechaResolucion is null).ThenBy(r => r.FechaResolucion).First());
+            .GroupBy(r => r.ComparendoId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(r => r.FechaResolucion is not null).ThenBy(r => r.FechaResolucion).First());
         return comparendos.ToDictionary(c => c.Id, c => (IReadOnlyList<ArgumentoAplicable>)[.. EvaluadorArgumentos.Evaluar(
             new DatosArgumentos(c.FechaImposicion, c.CodigoInfraccion, c.EsFotomulta, resoluciones.GetValueOrDefault(c.Id)?.Numero, resoluciones.GetValueOrDefault(c.Id)?.FechaResolucion, c.NumeroCoactivo, c.FechaCoactivo,
                 veredictos.TryGetValue(c.Id, out var v) ? v : null), hoy).Where(a => !apagados.Contains(a.Letra))]);

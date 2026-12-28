@@ -108,7 +108,7 @@ public static class RespuestaAutomaticaDp
         c.EstadoGestion = EstadoGestion.DpEnviado;
         // El archivo de la respuesta solo lo pone una persona: si está, el organismo ya había contestado sin resolver.
         if (dp.RespuestaArchivoId is not null)
-            ServicioDp.RecuperarSinFondo(c, dp, timeline.RespuestasSinAnular(dp), 0);
+            ServicioDp.RecuperarSinFondo(c, dp, timeline, 0);
 
         var porque = evento switch
         {
