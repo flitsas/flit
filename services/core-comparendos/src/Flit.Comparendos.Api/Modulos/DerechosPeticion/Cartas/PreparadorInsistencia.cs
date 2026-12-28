@@ -86,7 +86,7 @@ public sealed class PreparadorInsistencia(
         if (carta.SoporteRadicacionArchivoId is { } soporte && pesos.ContainsKey(soporte))
             anexos.Insert(0, new AnexoDto(Constancia, soporte));
         var laCarta = carta.DocumentoArchivoId is { } pdf && pesos.TryGetValue(pdf, out var peso) ? peso : (long?)null;
-        var correoRespuesta = config.CorreoRespuesta ?? rl?.Correo;
+        var correoRespuesta = cartas.CorreoDeRespuesta(config, rl);
 
         List<Bloqueo> bloqueos = [];
         void Si(bool condicion, string codigo, string mensaje)

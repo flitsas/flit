@@ -292,7 +292,7 @@ public sealed class EnvioCartas(
     private CartaDp Crear(Guid tenantId, CartaNueva nueva, Guid solicitud, short parte, Actor actor, Dictionary<Guid, Comparendo> comparendos, Func<Comparendo, string> estadoLegal)
     {
         var g = nueva.Grupo;
-        var (peticionario, datos) = PreparadorCartas.Congelar(g, reloj.Hoy);
+        var (peticionario, datos) = preparador.Congelar(g, reloj.Hoy);
         var carta = new CartaDp
         {
             Id = Guid.CreateVersion7(),

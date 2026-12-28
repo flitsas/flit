@@ -8,10 +8,13 @@ using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Api.Semillas;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Tests.Dp;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -256,6 +259,32 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var correos = Api.Enviados.Where(c => c.Asunto == $"Insistencia {Api.Insistidas.Last().Radicado}").ToList();
         correos.Select(c => c.DestinatarioEmail).Should().BeEquivalentTo(Buzon, "juridica@empresa.test");
         correos.Should().OnlyContain(c => c.ResponderA == "respuestas@empresa.test");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("respuestas@empresa.test")]
+    public async Task LaCartaYLaInsistencia_PidenContestarAlMismoCorreoDelResponderA(string? deLaEmpresa)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (empresa, cliente, ids) = await ListaAsync($"CONTESTAR{deLaEmpresa?.Length}", 1);
+        await Api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(c => c.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(c => c.CorreoRespuesta, deLaEmpresa), Ct));
+        var (id, radicado) = await CrearAsync(cliente, ids);
+        await ProcesarAsync();
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+
+        // El buzón que lee FLIT, no el correo del representante.
+        var correo = deLaEmpresa ?? RemitenteDp.ResponderAPorDefecto;
+        var (texto, carta, insistencia) = (TextosDpSemilla.Contenido(), Api.Armadas.First(a => a.Radicado == radicado), Api.Insistidas.Last());
+        foreach (var dice in new[]
+        {
+            CartasDpTextoTests.Plano(RedactorDp.Carta(texto, carta, null)), RedactorDp.CorreoCarta(texto, carta).Cuerpo,
+            CartasDpTextoTests.Plano(RedactorDp.Insistencia(texto, insistencia)), RedactorDp.CorreoInsistencia(texto, insistencia).Cuerpo,
+        })
+            dice.Should().Contain(correo).And.NotContain("rl@gestora.test");
+        foreach (var asunto in new[] { $"Petición {radicado}", $"Insistencia {insistencia.Radicado}" })
+            Api.Enviados.Where(c => c.Asunto == asunto).Should().NotBeEmpty().And.OnlyContain(c => c.ResponderA == correo);
     }
 
     [Fact]

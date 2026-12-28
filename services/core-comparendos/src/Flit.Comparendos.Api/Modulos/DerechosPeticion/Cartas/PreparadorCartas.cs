@@ -4,6 +4,7 @@ using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
+using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -46,8 +47,14 @@ internal sealed record SituacionComparendo(Comparendo Comparendo, string? Propie
 /// </remarks>
 public sealed class PreparadorCartas(
     ComparendosDb db, Capacidades capacidades, ResolutorRepresentante resolutor, CanalesDp canales, IArgumentosDp argumentos, ITextosDp textos, RegistroArchivos archivos,
-    CalendarioService calendario, ServicioDp servicio, EscritosAMano escritos, Reloj reloj)
+    CalendarioService calendario, ServicioDp servicio, EscritosAMano escritos, IConfiguration configuration, Reloj reloj)
 {
+    /// <summary>
+    /// A dónde pide la carta que contesten, que es el mismo «responder a» del correo con que sale (<see cref="RemitenteDp.CorreoDeRespuesta"/>):
+    /// el de la empresa o, si no tiene, el buzón que lee FLIT. El del representante, solo si ese buzón se apagó en la configuración.
+    /// </summary>
+    internal string? CorreoDeRespuesta(ConfiguracionEmpresa config, RepresentanteLegal? rl) => RemitenteDp.CorreoDeRespuesta(config.CorreoRespuesta, configuration) ?? rl?.Correo;
+
     public const string PrefijoCarta = "DP";
     public const string PrefijoInsistencia = "IDP";
     public const string RadicadoVistaPrevia = "DP-XXXXXXXXXXXX-XXX";
@@ -101,13 +108,13 @@ public sealed class PreparadorCartas(
     }
 
     /// <summary>Todo lo que afirma la carta, para guardarlo con ella.</summary>
-    internal static (PeticionarioCongelado Peticionario, DatosDocumentoCarta Datos) Congelar(GrupoCarta g, DateOnly fecha)
+    internal (PeticionarioCongelado Peticionario, DatosDocumentoCarta Datos) Congelar(GrupoCarta g, DateOnly fecha)
     {
         var rl = g.Representante;
         var peticionario = new PeticionarioCongelado(
             g.Carta.PropietarioNombre ?? string.Empty,
             EsNit(g.Items[0].Comparendo) ? Nit.ConDigito(g.Carta.PropietarioDocumento) ?? g.Carta.PropietarioDocumento : g.Carta.PropietarioDocumento,
-            rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, g.Config.CorreoRespuesta ?? rl?.Correo ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
+            rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, CorreoDeRespuesta(g.Config, rl) ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
         var datos = new DatosDocumentoCarta(
             fecha, new DestinatarioCarta(g.Canal.Nombre, g.Canal.Organismo.Municipio, g.Canal.Direccion, g.Canal.CorreoEnLaCarta), g.Flota,
             [.. g.Items.Select((x, i) => Renglon(x.Comparendo, i + 1, x.Comparendo.ValorTotal, [.. x.Argumentos.Select(a => a.Letra)]))]);
@@ -253,7 +260,7 @@ public sealed class PreparadorCartas(
         Si(!config.HasRightPetitionModule, "CAPACIDAD_DP_INACTIVA", "Tu empresa no tiene habilitados los derechos de petición.");
         Si(texto is null, "SIN_TEXTO_APROBADO", "No hay un texto aprobado para los derechos de petición.");
         Si(rl is null && config.RequiereRepresentanteLegal, "SIN_REPRESENTANTE_LEGAL", "No hay un representante legal activo del propietario con permiso para firmar derechos de petición.");
-        Si((rl is not null || !config.RequiereRepresentanteLegal) && string.IsNullOrWhiteSpace(config.CorreoRespuesta ?? rl?.Correo), "SIN_CORREO_RESPUESTA", "No hay un correo para recibir la respuesta del organismo: configura el de la empresa o el del representante legal.");
+        Si((rl is not null || !config.RequiereRepresentanteLegal) && string.IsNullOrWhiteSpace(CorreoDeRespuesta(config, rl)), "SIN_CORREO_RESPUESTA", "No hay un correo para recibir la respuesta del organismo: configura el de la empresa o el del representante legal.");
         bloqueos.AddRange(DelCorreo(canal, anexos.Sum(a => pesos[a.ArchivoId])));
         return Componer(propietario, items, parte, partes, canal, config, [.. anexos.Select(a => new AnexoDto(ServicioDp.EtiquetaAnexo(a.Nombre), a.ArchivoId))], nombres, bloqueos, advertencias) with { TextoVersionId = texto };
     }
