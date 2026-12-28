@@ -23,7 +23,8 @@ namespace Flit.Comparendos.Tests.Buzon;
 public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), IClassFixture<ApiConCartas>
 {
     private const string Organismo = "respuestas@movilidad.test", Servidor = "MAILER-DAEMON@mx.flitsas.com";
-    private static readonly DateTimeOffset Recibido = new(2026, 10, 20, 15, 0, 0, TimeSpan.Zero);
+    /// <summary>Cuatro días después de enviar (<see cref="PruebasDeCartas.Hoy"/>): un rebote que llega después de siete ya no cuenta.</summary>
+    private static readonly DateTimeOffset Recibido = new(2026, 10, 13, 15, 0, 0, TimeSpan.Zero);
 
     private sealed record Enviada(Guid Id, string Radicado, Guid Empresa, HttpClient Cliente, Guid[] Comparendos);
 
@@ -78,7 +79,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     private static Task<HttpResponseMessage> ResponderAsync(HttpClient cliente, Guid carta, Guid correo, Guid archivo, params (Guid Comparendo, string Sentido)[] renglones) =>
         cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{carta}/respuesta-desde-correo",
-            new { correoId = correo, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-20", renglones = renglones.Select(r => new { comparendoId = r.Comparendo, sentido = r.Sentido }) }, Ct);
+            new { correoId = correo, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-13", renglones = renglones.Select(r => new { comparendoId = r.Comparendo, sentido = r.Sentido }) }, Ct);
 
     private static Task<HttpResponseMessage> DesasociarAsync(HttpClient cliente, Guid carta, Guid correo) => cliente.PostAsync($"{Raiz}/cartas-dp/{carta}/correos-organismo/{correo}/desasociar", null, Ct);
 
@@ -86,6 +87,18 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         [.. (await cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/{ruta}/correos-organismo", Ct)).GetProperty("correos").EnumerateArray().Select(c => c.GetProperty("id").GetGuid())];
 
     private Task<CartaDpInsistencia> InsistirAsync(Enviada e, string buzon) => InsistenciaDePrueba.EnviadaAsync(Api, e.Id, buzon);
+
+    /// <summary>La insistencia que sale por el camino real, con su correo, el 4 de noviembre. Queda a la espera de su rebote del día 6.</summary>
+    private async Task<CartaDpInsistencia> InsistirDeVerdadAsync(Enviada e)
+    {
+        Api.Reloj.Hoy(new DateOnly(2026, 11, 4));
+        (await e.Cliente.PostAsJsonAsync($"{Raiz}/cartas-dp/{e.Id}/insistencias", new { claveSolicitud = Guid.NewGuid() }, Ct)).EnsureSuccessStatusCode();
+        await ProcesarAsync();
+        Api.Reloj.Hoy(new DateOnly(2026, 11, 12));
+        var i = await Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().SingleAsync(x => x.CartaId == e.Id, Ct));
+        i.Estado.Should().Be(EstadoCartaDp.Enviada);
+        return i;
+    }
 
     private static string Rebote(string radicado, params string[] buzones) =>
         $"This is the mail system.\n\n{string.Join("\n", buzones.Select(b => $"<{b}>: host mx.organismo said: 550 5.1.1 <{b}>: Recipient address rejected: User unknown"))}\n\nSubject: Derecho de petición {radicado}\n";
@@ -255,7 +268,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
             (SentidoRespuestaOt.Favorable, archivo, "OT-9"), (SentidoRespuestaOt.SinFondo, archivo, "OT-9"), (null, null, null));
         (await CodigoAsync(await DesasociarAsync(e.Cliente, e.Id, id))).Should().Be("CORREO_CON_RESPUESTA");
         // La ruta de siempre, por comparendo, también sirve con el correo de su carta.
-        (await e.Cliente.PostAsJsonAsync($"{Raiz}/comparendos/{e.Comparendos[2]}/dp/respuesta-desde-correo", new { correoId = id, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-20", sentido = "Desfavorable" }, Ct))
+        (await e.Cliente.PostAsJsonAsync($"{Raiz}/comparendos/{e.Comparendos[2]}/dp/respuesta-desde-correo", new { correoId = id, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-13", sentido = "Desfavorable" }, Ct))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
@@ -317,7 +330,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         await AsociarAsync(id);
 
         var r = await MientrasOtroRespondeAsync(e, archivo, () => e.Cliente.PostAsJsonAsync($"{Raiz}/comparendos/{e.Comparendos[0]}/dp/respuesta-desde-correo",
-            new { correoId = id, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-20", sentido = "Desfavorable" }, Ct));
+            new { correoId = id, archivoId = archivo, radicadoOt = "OT-9", fecha = "2026-10-13", sentido = "Desfavorable" }, Ct));
 
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await LeerAsync(e.Id)).Dps[0].RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
@@ -381,8 +394,8 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- asignar a mano ----------------
 
-    private async Task<HttpResponseMessage> AsignarAsync(Guid correo, Enviada e) =>
-        await Super.PostAsJsonAsync($"{Raiz}/buzon/correos/{correo}/asignar", new { derechoPeticionId = (await LeerAsync(e.Id)).Dps[0].Id }, Ct);
+    private async Task<HttpResponseMessage> AsignarAsync(Guid correo, Enviada e, bool? confirmaRebote = null) =>
+        await Super.PostAsJsonAsync($"{Raiz}/buzon/correos/{correo}/asignar", new { derechoPeticionId = (await LeerAsync(e.Id)).Dps[0].Id, confirmaRebote = confirmaRebote ?? false }, Ct);
 
     private async Task<Guid> SinAsociarAsync()
     {
@@ -493,7 +506,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         correo.Estado.Should().Be(cuenta ? EstadoCorreoEntrante.Asociado : EstadoCorreoEntrante.SinAsociar);
         if (!cuenta)
         {
-            AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoReboteDesconocido);
+            AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(servidor == Servidor ? AsociadorRespuesta.MotivoReboteSinComprobar : AsociadorRespuesta.MotivoReboteDesconocido);
             AsociadorRespuesta.Candidatos(correo.DatosExtraidos).Should().ContainSingle("lo revisa una persona, que ve de qué carta es");
             (await EmpresaDelArchivoAsync(archivo)).Should().BeNull();
         }
@@ -841,6 +854,251 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var plazo = queda == EstadoCartaDp.Enviada ? insistencia.FechaLimiteRespuestaOt : carta.FechaLimiteRespuestaOt;
         plazo.Should().NotBeNull();
         dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt == plazo);
+    }
+
+    /// <summary>Lo que anotó nuestro servidor al recibir un correo que firma él mismo. Uno falso que llega de afuera da «fail».</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("dmarc=none action=none header.from=flitsas.com", true)]
+    [InlineData("spf=pass; dmarc=pass action=none header.from=flitsas.com", true)]
+    [InlineData("authas=Internal; ", true)]
+    [InlineData("authas=Internal; dkim=none;dmarc=none action=none header.from=flitsas.com", true)]
+    [InlineData("authas=Anonymous; ", false)]
+    [InlineData("authas=Anonymous; spf=pass; dmarc=pass action=none header.from=flitsas.com", false)]
+    [InlineData("spf=fail; dmarc=fail action=none header.from=flitsas.com", false)]
+    [InlineData("dmarc=temperror header.from=flitsas.com", false)]
+    [InlineData("dmarc=permerror header.from=flitsas.com", false)]
+    [InlineData("dmarc=otracosa header.from=flitsas.com", false)]
+    [InlineData("dmarc=pass header.from=atacante.test", false)]
+    [InlineData("dmarc=none header.from=flitsas.com; dmarc=fail header.from=flitsas.com", false)]
+    [InlineData("spf=pass smtp.mailfrom=atacante.test; dkim=pass header.d=atacante.test", false)] // la cabecera quedó cortada antes del resultado
+    public void UnReboteDeNuestroServidor_CuentaSiNoSeSabeQueEntroDeAfuera(string? autenticacion, bool cuenta) =>
+        AsociadorRespuesta.EntroDeAdentro(autenticacion, Servidor).Should().Be(cuenta);
+
+    [Theory]
+    [InlineData(0, 0, true)] // a los 7 días justos
+    [InlineData(0, 1, false)]
+    [InlineData(1, 0, false)]
+    public async Task UnReboteDespuesDeSieteDias_SoloSeAsocia(int dias, int minutos, bool cuenta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"TARDE{dias}{minutos}", 2);
+        var salio = (await SalidaAsync(e, Buzon)).EnviadoEn!.Value;
+
+        var rebote = await ReboteAsync(e, Buzon, salio.AddDays(7 + dias).AddMinutes(minutos));
+
+        (rebote.Estado, rebote.CartaId).Should().Be((EstadoCorreoEntrante.Asociado, e.Id));
+        (AsociadorRespuesta.MotivoGuardado(rebote.DatosExtraidos) == AsociadorRespuesta.NotaReboteTarde).Should().Be(!cuenta);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(cuenta ? EstadoCartaDp.EnvioFallido : EstadoCartaDp.Enviada);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(cuenta ? EstadoComunicacion.Rebotado : EstadoComunicacion.Enviado);
+    }
+
+    [Fact]
+    public async Task ElPlazoEsDeCadaBuzon_YDelUltimoCorreoQueSeLeMando()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("TARDEDOS", 2, aDosBuzones: true);
+        // Al segundo buzón se le volvió a escribir 5 días después.
+        await CambiarCorreoAsync(e, Copia, u => u.SetProperty(m => m.EnviadoEn, Recibido.AddDays(5)));
+
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote(e.Radicado, Buzon, Copia), Servidor, ClasificacionCorreo.AcuseEntrega, Recibido.AddDays(9))).Id);
+
+        ((await SalidaAsync(e, Buzon)).Estado, (await SalidaAsync(e, Copia)).Estado).Should().Be((EstadoComunicacion.Enviado, EstadoComunicacion.Rebotado));
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada, "del otro no se sabe");
+    }
+
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public async Task UnReboteQueCitaMuchosRadicados_LoRevisaUnaPersona(int cuantos, bool cuenta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"MUCHOS{cuantos}", 2);
+        var inventados = string.Join(' ', Enumerable.Range(1, cuantos - 1).Select(i => $"DP-261009999901-00{i}"));
+        PistasDeTexto.Extraer($"{inventados} {e.Radicado}").RadicadosDp.Should().HaveCount(cuantos);
+
+        var correo = await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", $"{Rebote(e.Radicado, Buzon)}{inventados}", Servidor, ClasificacionCorreo.AcuseEntrega)).Id);
+
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(cuenta ? EstadoCartaDp.EnvioFallido : EstadoCartaDp.Enviada);
+        correo.Estado.Should().Be(cuenta ? EstadoCorreoEntrante.Asociado : EstadoCorreoEntrante.SinAsociar);
+        if (!cuenta)
+        {
+            AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be(AsociadorRespuesta.MotivoReboteMuchosRadicados);
+            AsociadorRespuesta.Candidatos(correo.DatosExtraidos).Should().ContainSingle();
+        }
+    }
+
+    [Fact]
+    public async Task SiElOrganismoYaDioRadicado_ElReboteNoCambiaNada()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("CONRADICADO", 2);
+        await RadicadoOtAsync(e, "OT-2026-1");
+
+        var rebote = await ReboteAsync(e, Buzon);
+
+        (rebote.Estado, rebote.CartaId).Should().Be((EstadoCorreoEntrante.Asociado, e.Id));
+        AsociadorRespuesta.MotivoGuardado(rebote.DatosExtraidos).Should().Be(AsociadorRespuesta.NotaReboteRadicado);
+        var (carta, dps, _) = await LeerAsync(e.Id);
+        (carta.Estado, carta.RadicadoOrganismo).Should().Be((EstadoCartaDp.Enviada, "OT-2026-1"));
+        dps.Should().OnlyContain(d => d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt != null);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
+    }
+
+    [Fact]
+    public async Task SiElRadicadoLlegaMientrasSeLeeElRebote_TampocoCambiaNada()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("RADICAALAVEZ", 2);
+        Task<CorreoEntrante>? rebote = null;
+        await Api.EnDbAsync(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Ct);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM comparendos.carta_dp WHERE id = {e.Id} FOR UPDATE", Ct);
+            rebote = ReboteAsync(e, Buzon);
+            await EsperandoCandadoAsync(1, rebote);
+            await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.RadicadoOrganismo, "OT-2026-2"), Ct);
+            await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.RadicadoOrganismo, "OT-2026-2"), Ct);
+            await tx.CommitAsync(Ct);
+        }));
+
+        AsociadorRespuesta.MotivoGuardado((await rebote!).DatosExtraidos).Should().Be(AsociadorRespuesta.NotaReboteRadicado);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnUnaInsistencia_CuentaSuRadicado_NoElDeLaCarta(bool laInsistenciaTieneRadicado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"RADINS{laInsistenciaTieneRadicado}", 2);
+        await RadicadoOtAsync(e, "OT-2026-3");
+        var i = await InsistirDeVerdadAsync(e);
+        if (laInsistenciaTieneRadicado)
+            await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(x => x.Id == i.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.RadicadoOrganismo, "OT-2026-4"), Ct));
+
+        await AsociarAsync((await CorreoAsync("Undelivered Mail Returned to Sender", Rebote($"{i.Radicado} sobre {e.Radicado}", Buzon), Servidor, ClasificacionCorreo.AcuseEntrega,
+            new(2026, 11, 6, 15, 0, 0, TimeSpan.Zero))).Id);
+
+        (await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(x => x.Id == i.Id).Select(x => x.Estado).SingleAsync(Ct))).Should().Be(laInsistenciaTieneRadicado ? EstadoCartaDp.Enviada : EstadoCartaDp.EnvioFallido);
+    }
+
+    private Task RadicadoOtAsync(Enviada e, string radicado) => Api.EnDbAsync(async db =>
+    {
+        await db.CartasDp.Where(c => c.Id == e.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.RadicadoOrganismo, radicado), Ct);
+        await db.DerechosPeticion.Where(d => d.CartaId == e.Id).ExecuteUpdateAsync(u => u.SetProperty(d => d.RadicadoOrganismo, radicado), Ct);
+    });
+
+    // ---------------- rebotes que confirma una persona ----------------
+
+    /// <summary>Un rebote que no se pudo comprobar, en la bandeja del superadmin.</summary>
+    private async Task<Guid> SinComprobarAsync(string cuerpo, DateTimeOffset? recibido = null)
+    {
+        var id = (await CorreoAsync("Undelivered Mail Returned to Sender", cuerpo, "postmaster@otro.test", ClasificacionCorreo.AcuseEntrega, recibido)).Id;
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        return id;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // las reglas que buscan uno falso no se le aplican a lo que ya miró una persona
+    public async Task SiUnaPersonaConfirmaElRebote_LaCartaFalla_YSePuedeReintentar(bool tarde)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"CONFIRMA{tarde}", 2);
+        var id = await SinComprobarAsync(Rebote(e.Radicado, Buzon), tarde ? Recibido.AddDays(20) : null);
+        var bandeja = await Super.GetFromJsonAsync<JsonElement>($"{Raiz}/buzon/sin-asociar", Ct);
+        bandeja.EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == id).GetProperty("rebote").GetBoolean().Should().BeTrue("con eso la pantalla ofrece confirmarlo");
+
+        (await AsignarAsync(id, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var correo = await LeerCorreoAsync(id);
+        (correo.Estado, correo.CartaId, correo.MetodoAsociacion).Should().Be((EstadoCorreoEntrante.Asociado, e.Id, MetodoAsociacionCorreo.Manual));
+        AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Contain("pasa a envío fallido");
+        var (carta, dps, _) = await LeerAsync(e.Id);
+        carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+        dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == EstadoDp.EnvioFallido && d.FechaLimiteRespuestaOt == null);
+        (await EventosAsync(e.Comparendos, TipoEventoTimeline.DpEnvioFallido)).Should().HaveCount(2).And.OnlyContain(x => x.Contains(Buzon) && x.Contains("550 5.1.1"));
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Rebotado);
+        var auditado = await Api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(a => a.EntidadId == id.ToString() && a.Accion == "asignar").Select(a => a.Cambios).SingleAsync(Ct));
+        auditado.Should().Contain("confirmaRebote");
+
+        (await e.Cliente.PostAsync($"{Raiz}/cartas-dp/{e.Id}/reintentar", null, Ct)).IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ElReboteConfirmadoDeUnBuzon_SeSumaConElDelOtro_YDesasociarLoDevuelve()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("CONFIRMADOS", 2, aDosBuzones: true);
+        var uno = await SinComprobarAsync(Rebote(e.Radicado, Buzon));
+        (await AsignarAsync(uno, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        AsociadorRespuesta.MotivoGuardado((await LeerCorreoAsync(uno)).DatosExtraidos).Should().StartWith("Rebote de 1 de 2 buzones");
+        ((await SalidaAsync(e, Buzon)).Estado, (await LeerAsync(e.Id)).Carta.Estado).Should().Be((EstadoComunicacion.Rebotado, EstadoCartaDp.Enviada));
+
+        (await DesasociarAsync(e.Cliente, e.Id, uno)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await SalidaAsync(e, Buzon)).Estado.Should().Be(EstadoComunicacion.Enviado);
+        (await AsignarAsync(uno, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await ReboteAsync(e, Copia);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
+    }
+
+    [Fact]
+    public async Task ElReboteConfirmadoDeUnaInsistencia_EsDeElla_NoDeLaCarta()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("CONFIRMAINS", 2);
+        var i = await InsistirDeVerdadAsync(e);
+        var id = await SinComprobarAsync(Rebote($"{i.Radicado} sobre {e.Radicado}", Buzon), new(2026, 11, 6, 15, 0, 0, TimeSpan.Zero));
+
+        (await AsignarAsync(id, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(x => x.Id == i.Id).Select(x => x.Estado).SingleAsync(Ct))).Should().Be(EstadoCartaDp.EnvioFallido);
+        (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviada);
+    }
+
+    [Theory]
+    [InlineData("radicado", "ya le dio radicado")]
+    [InlineData("respuesta", "ya respondió")]
+    [InlineData("anterior", "envío anterior")]
+    [InlineData("ajeno", "no nombra un buzón")]
+    [InlineData("confirmación", "no nombra un buzón")]
+    public async Task SiConfirmarElReboteNoCambiariaElEnvio_LoDice_YNoAsignaNada(string caso, string porQue)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"SINEFECTO{caso.Length}", 2);
+        var cuerpo = caso == "ajeno" ? $"{Rebote(e.Radicado, "otro@ajeno.test")}To: {Buzon}" : Rebote(e.Radicado, Buzon);
+        Guid id;
+        if (caso == "confirmación")
+        {
+            id = (await CorreoAsync("Delivered: Petición", $"Se entregó a {Buzon} la petición {e.Radicado}.", "postmaster@otro.test", ClasificacionCorreo.AcuseEntrega)).Id;
+            (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        }
+        else
+            id = await SinComprobarAsync(cuerpo);
+        if (caso == "radicado")
+            await RadicadoOtAsync(e, "OT-2026-5");
+        else if (caso == "anterior")
+            await CambiarCorreoAsync(e, Buzon, u => u.SetProperty(m => m.EnviadoEn, Recibido.AddHours(1)));
+        else if (caso == "respuesta")
+        {
+            var (respuesta, archivo) = await CorreoAsync(e.Radicado);
+            await AsociarAsync(respuesta);
+            (await ResponderAsync(e.Cliente, e.Id, respuesta, archivo, (e.Comparendos[0], "Favorable"))).EnsureSuccessStatusCode();
+        }
+
+        var r = await AsignarAsync(id, e, confirmaRebote: true);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var error = await JsonAsync(r);
+        error.GetProperty("code").GetString().Should().Be("REBOTE_SIN_EFECTO");
+        string.Join(' ', error.EnumerateObject().Select(p => p.Value.ToString())).Should().Contain(porQue);
+        (await LeerCorreoAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        ((await LeerAsync(e.Id)).Carta.Estado, (await SalidaAsync(e, Buzon)).Estado).Should().Be((EstadoCartaDp.Enviada, EstadoComunicacion.Enviado));
+        (await AsignarAsync(id, e)).StatusCode.Should().Be(HttpStatusCode.NoContent, "sin confirmarlo se asigna como siempre");
     }
 
     // ---------------- lectura ----------------
