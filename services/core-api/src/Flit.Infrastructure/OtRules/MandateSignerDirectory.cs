@@ -49,6 +49,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
         public DateOnly? ValidTo { get; init; }
         public bool IsActive { get; init; }
         public string Origen { get; init; } = string.Empty;
+        public bool DelOrganismo { get; init; }
     }
 
     /// <summary>Identidad de un mandatario: su estado (ADR-0050), certificado y hasta cuándo vale.</summary>
@@ -140,8 +141,36 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // HU #15269 (ADR-0080) — el mandatario DEL ORGANISMO (sin compañía propietaria) asociado a la del trámite:
+        // no tiene vínculo propietario, así que la consulta anterior no lo ve. El default general no entra por aquí.
+        var delOrganismo = await (
+            from a in _context.MandateSignerAssociatedCompanies.AsNoTracking()
+            join s in _context.MandateSigners.AsNoTracking() on a.MandateSignerId equals s.Id
+            where a.TransitOfficeId == transitOfficeId
+                && a.AssociatedCompanyTenantId == companyTenantId
+                && a.IsActive
+                && s.IsActive
+                && s.DeletedAt == null
+                && !_context.MandateSignerCompanies.Any(x =>
+                    x.MandateSignerId == s.Id && (x.IsActive || x.TransitOfficeId == transitOfficeId))
+                && (s.TransitOfficeId == transitOfficeId
+                    || _context.MandateSignerTransitOffices.Any(o =>
+                        o.MandateSignerId == s.Id && o.TransitOfficeId == transitOfficeId && o.IsActive))
+            select new SignerRow
+            {
+                Id = s.Id, FullName = s.FullName, DocumentNumber = s.DocumentNumber, UserId = s.UserId,
+                SignatureVaultId = s.SignatureVaultId, DocumentType = s.DocumentType, SignerModel = s.SignerModel,
+                SignatureMethod = s.SignatureMethod, ValidityKind = s.ValidityKind, ValidFrom = s.ValidFrom,
+                ValidTo = s.ValidTo, IsActive = s.IsActive,
+                Origen = MandateSignerOrigins.Organismo,
+                DelOrganismo = true,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         var signers = propios
             .Concat(asociados.DistinctBy(x => x.Id))
+            .Concat(delOrganismo.DistinctBy(x => x.Id))
             .ToList();
 
         if (signers.Count == 0)
@@ -192,7 +221,8 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
                     VaultTenantIds: tenantsVinculados.GetValueOrDefault(s.Id),
                     RubricaIdentidadPath: vigentes.GetValueOrDefault(s.Id)?.RubricaPath,
                     SelloIdentidad: SelloDe(vigentes.GetValueOrDefault(s.Id), s.ValidityKind, s.ValidTo),
-                    RubricaIdentidadManual: EsManual(vigentes.GetValueOrDefault(s.Id)));
+                    RubricaIdentidadManual: EsManual(vigentes.GetValueOrDefault(s.Id)),
+                    DelOrganismo: s.DelOrganismo);
             }),
         ];
     }
