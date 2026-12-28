@@ -179,7 +179,7 @@ function Configuracion({ empresa }: { empresa: string | null }) {
           </div>
           {!f.correoRespuesta.trim() && (
             <InlineAlert tone="warning" compact>
-              Sin este correo usamos el del representante legal. Si tampoco hay, no se podrán radicar derechos de petición ni pedir cambios de contraventor para vehículos de la empresa.
+              Sin este correo, el organismo contesta los derechos de petición al buzón de FLIT. Para pedir un cambio de contraventor hace falta este correo o el del representante legal.
               {verRepresentantes && (
                 <>
                   {" "}

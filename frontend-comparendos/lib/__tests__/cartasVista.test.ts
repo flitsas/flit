@@ -3,7 +3,7 @@ import {
   avisosDeCarta, contarArgumentos, debeDescartarse, elegirTarjeta, esperaRespuesta, filtrarRenglones, filtrosDeRenglones, hayFiltros, leerFiltroRenglones, LISTA_POR_DEFECTO, listaAFiltros,
   listaAParams, listaDeParams, opcionesEstadoCarta, pieDeVencidas, plazoDeFila, respuestasDe, seInsiste, situacionRenglon, tarjetaActiva, TARJETAS_CARTAS,
 } from "@/lib/cartasVista";
-import type { RenglonCarta } from "@/lib/cartasDp";
+import type { CartaFila, Insistencia, RenglonCarta } from "@/lib/cartasDp";
 import { detalle, fila, insistencia, renglonCarta } from "./cartas-ejemplo";
 
 const OT = "11111111-2222-3333-4444-555555555555";
@@ -136,6 +136,24 @@ describe("qué decir de cada carta", () => {
     expect(con("PorRadicar", ["c1", "c2"], [3])).toMatchObject({ id: "insistenciaPorRadicar" });
     // La que falló se arma de nuevo al reintentarla.
     expect(con("EnvioFallido", ["c1", "c2"], [1])).toMatchObject({ id: "insistenciaFallida" });
+  });
+
+  it("una insistencia que falló y ya no tiene por quién insistir dice que solo falta descartarla", () => {
+    const con = (comparendoIds: string[], renglones: Partial<RenglonCarta>[], extra: Partial<Insistencia> = {}, carta: Partial<CartaFila> = {}) =>
+      avisosDeCarta(detalle({ plazoVencido: true, ...carta }, { comparendos: renglones.map((r, n) => renglonCarta(n + 1, r)), insistencias: [insistencia(1, { estado: "EnvioFallido", motivoFallo: "El correo rebotó", reintentable: false, comparendoIds, ...extra })] }))[0];
+    const [si, sinFondo] = [{ estado: "Respondido", sentido: "Favorable" }, { sentido: "SinFondo" }];
+    const yaNo = { id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "No queda ningún comparendo por el que insistir. Solo falta descartarla." };
+    const noSalio = { id: "insistenciaFallida", tono: "error", titulo: "La insistencia no salió", texto: "El correo rebotó." };
+    expect(con(["c1", "c2"], [si, si])).toEqual(yaNo);
+    // El que espera no iba en la insistencia.
+    expect(con(["c1"], [si, {}])).toEqual(yaNo);
+    // Sin plazo corriendo en la carta, los que esperan ya se pagaron.
+    expect(con(["c1", "c2"], [si, {}], {}, { limiteVigente: null })).toEqual(yaNo);
+    // Queda alguno: lo que pasa es que volvería a fallar, y manda el motivo.
+    expect(con(["c1", "c2"], [si, {}])).toEqual(noSalio);
+    expect(con(["c1", "c2"], [si, sinFondo])).toEqual(noSalio);
+    // Si reintentar sirve, no se manda a descartar.
+    expect(con(["c1"], [si], { reintentable: true })).toEqual(noSalio);
   });
 
   it("la insistencia que dejó de ser cierta no se radica, aunque todos sus comparendos sigan esperando", () => {

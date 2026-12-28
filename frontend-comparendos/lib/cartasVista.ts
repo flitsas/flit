@@ -234,12 +234,21 @@ function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo"
   };
 }
 
+/**
+ * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta o, sin plazo corriendo en la carta, los que esperan ya se
+ * pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
+ */
+const yaNoHaceFalta = (d: CartaDetalle, i: Insistencia): boolean =>
+  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r)));
+
 function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   const i = insistenciaPendiente(d);
   if (!i) return [];
   const porCorreo = i.canal === "Correo";
   if (enCurso(i.estado))
     return [{ id: "insistenciaEnCurso", tono: "info", titulo: porCorreo ? "La insistencia va en camino" : "Estamos armando el PDF de la insistencia", texto: "Esta página se actualiza sola. Puedes seguir con otra cosa." }];
+  if (i.estado === "EnvioFallido" && yaNoHaceFalta(d, i))
+    return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "No queda ningún comparendo por el que insistir. Solo falta descartarla." }];
   if (i.estado === "EnvioFallido")
     return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: conPunto(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
   if (!i.sigueCierta) return [{ id: "insistenciaContestada", tono: "warning", ...loQueCambio(d, i) }];
