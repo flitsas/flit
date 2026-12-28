@@ -4,22 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { SearchableSelect } from "@flit/ui";
 import { Icono } from "@flit/ui/Icono";
 import { ChipFiltro, EMBUDO_CLS } from "@flit/ui/ChipsFiltro";
-import { rutaKit } from "@flit/ui/iconos-mapas";
 import { controlCls, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import type { ResumenCartas } from "@/lib/cartasDp";
-import { cuentaDeTarjeta, elegirTarjeta, hayFiltros, LISTA_POR_DEFECTO, opcionesEstadoCarta, tarjetaActiva, TARJETAS_CARTAS, type EstadoListaCartas, type TarjetaCartas } from "@/lib/cartasVista";
+import { cuentaDeTarjeta, elegirTarjeta, hayFiltros, LISTA_POR_DEFECTO, opcionesEstadoCarta, tarjetaActiva, TARJETAS_CARTAS, type EstadoListaCartas } from "@/lib/cartasVista";
 import type { Organismo, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 import { textoCartas } from "@/lib/armarCarta";
-
-const DISCO: Record<TarjetaCartas, string> = {
-  porRadicar: rutaKit("estado-preparado"),
-  envioFallido: rutaKit("estado-rechazado"),
-  porConfirmar: rutaKit("estado-entregado"),
-  vencidas: rutaKit("estado-pendiente"),
-  enCurso: rutaKit("estado-revocado"),
-};
 
 /** Lo que pide atención hoy. Clic filtra; segundo clic suelta. Sin conteo todavía, un guion: un 0 diría que no hay. */
 export function TarjetasCartas({ resumen, estado, onCambio }: { resumen: ResumenCartas | null; estado: EstadoListaCartas; onCambio: (e: EstadoListaCartas) => void }) {
@@ -37,7 +28,6 @@ export function TarjetasCartas({ resumen, estado, onCambio }: { resumen: Resumen
             cifra={n === null ? "—" : n.toLocaleString("es-CO")}
             // En celular la etiqueta más larga ocupa tres líneas: todas las reservan y las cifras quedan alineadas.
             etiqueta={<span className="block max-sm:min-h-12">{t.texto}</span>}
-            icono={DISCO[t.id]}
           />
         );
       })}

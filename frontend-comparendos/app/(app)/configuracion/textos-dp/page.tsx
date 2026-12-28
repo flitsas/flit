@@ -16,7 +16,7 @@ export default function TextoDeLosDp() {
   return (
     <Requiere permiso={P.dpGenerar}>
       <section className="flex flex-col gap-6">
-        <Encabezado titulo="Texto de los derechos de petición" descripcion="El texto con que salen las cartas y las insistencias de tu empresa." />
+        <Encabezado ilustracion="documentos" titulo="Texto de los derechos de petición" descripcion="El texto con que salen las cartas y las insistencias de tu empresa." />
         {esSuper && <SelectorEmpresa valor={empresa} onCambio={setEmpresa} />}
         {esSuper && !empresa ? (
           <EstadoVacio titulo="Elige una empresa" mensaje="Selecciona una empresa para ver con qué texto salen sus cartas. El de FLIT se edita en Administración." />

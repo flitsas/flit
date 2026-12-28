@@ -8,13 +8,14 @@ import { INPUT_CLS } from "@/components/ui/estilos";
 import { textosDp, type FlotaPropietario, type TipoFlota } from "@/lib/textosDp";
 import { useCarga } from "@/lib/useCarga";
 
+/** Solo dos: con «Propia» la carta sale igual que sin indicar nada, y ofrecer las tres confundía. */
 const OPCIONES: { valor: TipoFlota | ""; texto: string }[] = [
-  { valor: "", texto: "Sin definir" },
-  { valor: "Arrendada", texto: "Los entrega a terceros" },
-  { valor: "Propia", texto: "Los usa el propietario" },
+  { valor: "", texto: "Sin indicar" },
+  { valor: "Arrendada", texto: "Sus clientes" },
 ];
+const elegida = (f: FlotaPropietario) => (f.tipoFlota === "Arrendada" ? "Arrendada" : "");
 
-/** Quién tiene los vehículos de cada propietario. La carta lo afirma, así que sin definir no dice nada. */
+/** Si los vehículos de cada propietario los tienen sus clientes. La carta lo afirma, así que sin indicarlo no dice nada. */
 export function TipoDeFlota({ empresa, puedeEditar }: { empresa: string | null; puedeEditar: boolean }) {
   const toast = useToast();
   const flotas = useCarga(`tipo-flota:${empresa ?? "propia"}`, (signal) => textosDp.flotas(signal, empresa ?? undefined));
@@ -40,7 +41,8 @@ export function TipoDeFlota({ empresa, puedeEditar }: { empresa: string | null; 
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">Quién tiene los vehículos</h2>
         <p className="text-sm text-muted-foreground">
-          Si el propietario los entrega a terceros, la carta lo dice en su defensa. Sin definir, la carta no afirma nada sobre eso.
+          Cuando un propietario entrega sus vehículos en arriendo, leasing o renting, quien los conduce es el cliente. Elige «Sus clientes» y la carta lo dirá en su defensa.
+          Si no es el caso o no estás seguro, déjalo en «Sin indicar»: la carta no dirá nada sobre eso.
         </p>
       </div>
       {error && <InlineAlert tone="error" compact>{error}</InlineAlert>}
@@ -69,13 +71,13 @@ export function TipoDeFlota({ empresa, puedeEditar }: { empresa: string | null; 
           },
           {
             key: "tipo",
-            header: "Los vehículos",
+            header: "Los vehículos los tienen",
             render: (f) =>
               puedeEditar ? (
                 <select
                   className={`${INPUT_CLS} max-sm:h-11 sm:w-60`}
                   aria-label={`Quién tiene los vehículos de ${f.nombre ?? f.nit}`}
-                  value={f.tipoFlota ?? ""}
+                  value={elegida(f)}
                   disabled={ocupado !== null}
                   onChange={(e) => void guardar(f, (e.target.value || null) as TipoFlota | null)}
                 >
@@ -86,7 +88,7 @@ export function TipoDeFlota({ empresa, puedeEditar }: { empresa: string | null; 
                   ))}
                 </select>
               ) : (
-                OPCIONES.find((o) => o.valor === (f.tipoFlota ?? ""))?.texto
+                OPCIONES.find((o) => o.valor === elegida(f))?.texto
               ),
           },
         ]}

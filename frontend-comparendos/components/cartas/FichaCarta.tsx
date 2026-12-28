@@ -306,13 +306,12 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
       ))}
 
       <div className={METRICAS_GRID_CLS}>
-        <TarjetaMetrica etiqueta="Comparendos" cifra={carta.total.toLocaleString("es-CO")} icono="comparendos" pie={enviada ? textoValor({ valor: carta.valorTotal, sinValor: carta.sinValor, total: carta.total }) : undefined} />
+        <TarjetaMetrica etiqueta="Comparendos" cifra={carta.total.toLocaleString("es-CO")} pie={enviada ? textoValor({ valor: carta.valorTotal, sinValor: carta.sinValor, total: carta.total }) : undefined} />
         {/* Antes de llegar al organismo no hay respuestas ni plazo que contar. */}
         {!enviada ? (
           <TarjetaMetrica
             etiqueta="Valor"
             cifra={carta.sinValor < carta.total ? formatoPesos(carta.valorTotal) : "—"}
-            icono="pagos"
             pie={carta.sinValor === 0 ? undefined : carta.sinValor < carta.total ? `${textoComparendos(carta.sinValor)} sin valor` : "Sin valor en la fuente"}
           />
         ) : (
@@ -320,13 +319,11 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
             <TarjetaMetrica
               etiqueta="Con respuesta"
               cifra={`${respuestas.contestados.toLocaleString("es-CO")} de ${carta.total.toLocaleString("es-CO")}`}
-              icono="finalizados"
               pie={respuestas.detalle.join(" · ") || "El organismo no ha respondido"}
             />
             <TarjetaMetrica
               etiqueta="Plazo para responder"
               cifra={limite ? formatoFecha(limite) : "—"}
-              icono="tiempo"
               pendiente={carta.plazoVencido}
               pie={sinPlazo(carta, d.comparendos) ?? (carta.plazoVencido ? "Vencido" : "Último día del organismo")}
             />

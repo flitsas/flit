@@ -160,6 +160,34 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {/* Arriba y en su sitio: pegada al borde de abajo tapaba el formulario y competía con el menú. El aviso va con los botones que lo causan. */}
+      <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
+        {error && (
+          <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
+            {error.mensaje}
+          </InlineAlert>
+        )}
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <p id="estado-borrador" role="status" className="text-xs font-semibold text-muted-foreground sm:mr-auto">
+            {razon ?? (sucio ? "Tienes cambios sin guardar." : "Todo guardado. Nada cambia hasta que lo publiques.")}
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <button
+              type="button"
+              className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
+              disabled={!sucio || conErrores || ocupado !== null}
+              onClick={async () => {
+                if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
+              }}
+            >
+              {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
+            </button>
+            <button type="button" className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:h-11 max-sm:px-2`} disabled={razon !== null || ocupado !== null} aria-describedby="estado-borrador" onClick={revisar}>
+              Revisar y publicar
+            </button>
+          </div>
+        </div>
+      </div>
       <p className="text-xs text-muted-foreground">Las imágenes van en PNG o JPG, de máximo 400 KB y 5.000 píxeles por lado.</p>
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
@@ -226,35 +254,6 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
           </div>
           <VistaPrevia version={borrador} />
         </section>
-      </div>
-
-      {/* El aviso va en la misma barra: debajo de ella no se veía. Antes de `lg` el menú es un botón redondo abajo al centro y la barra queda justo encima. */}
-      <div className="sticky bottom-[calc(-2rem+env(safe-area-inset-bottom))] z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
-        {error && (
-          <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
-            {error.mensaje}
-          </InlineAlert>
-        )}
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <p id="estado-borrador" role="status" className="text-xs font-semibold text-muted-foreground sm:mr-auto">
-            {razon ?? (sucio ? "Tienes cambios sin guardar." : "Todo guardado. Nada cambia hasta que lo publiques.")}
-          </p>
-          <div className="grid grid-cols-2 gap-2 sm:flex">
-            <button
-              type="button"
-              className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
-              disabled={!sucio || conErrores || ocupado !== null}
-              onClick={async () => {
-                if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
-              }}
-            >
-              {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
-            </button>
-            <button type="button" className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:h-11 max-sm:px-2`} disabled={razon !== null || ocupado !== null} aria-describedby="estado-borrador" onClick={revisar}>
-              Revisar y publicar
-            </button>
-          </div>
-        </div>
       </div>
 
       {publicando && (

@@ -149,78 +149,8 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <details className="rounded-xl border border-border bg-card px-4 py-1 text-sm">
-        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-flit-brand-ink sm:min-h-9">Cómo se lee lo que está entre llaves</summary>
-        <ul className="m-0 flex list-disc flex-col gap-1.5 pb-3 pl-5 leading-relaxed">
-          <li>
-            <code className="font-mono text-xs">{"{{empresa.nombre}}"}</code> es un dato que FLIT llena en cada carta. Se agregan con «Insertar un dato».
-          </li>
-          <li>
-            Lo que está entre <code className="font-mono text-xs">{"{{#si …}}"}</code> y <code className="font-mono text-xs">{"{{/si}}"}</code> solo sale cuando ese dato existe. Después de{" "}
-            <code className="font-mono text-xs">{"{{#sino}}"}</code> va lo que sale cuando no.
-          </li>
-          <li>Así una misma frase sirve para uno o varios comparendos, y la carta no afirma algo que no consta.</li>
-        </ul>
-      </details>
-
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <label className={`${ETIQUETA_CLS} lg:hidden`}>
-          Parte del texto
-          <select className={`${INPUT_CLS} h-11`} value={clave} onChange={(e) => setClave(e.target.value)}>
-            {grupos.map((g) => (
-              <optgroup key={g} label={g}>
-                {partes.filter((p) => p.grupo === g).map((p) => (
-                  <option key={p.clave} value={p.clave}>
-                    {[p.nombre, marcaDe(p)?.texto.toLowerCase()].filter(Boolean).join(" — ")}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <nav aria-label="Partes del texto" className="hidden max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 lg:sticky lg:top-4 lg:flex">
-          {grupos.map((g) => (
-            <div key={g} className="flex flex-col gap-0.5">
-              <p className="px-2 text-xs font-semibold text-muted-foreground">{g}</p>
-              {partes.filter((p) => p.grupo === g).map((p) => {
-                const marca = marcaDe(p);
-                const actual = p.clave === clave;
-                return (
-                  <button
-                    key={p.clave}
-                    type="button"
-                    aria-current={actual || undefined}
-                    className={`flex min-h-9 items-center justify-between gap-2 rounded-[9px] px-2 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-[var(--di-action)] ${actual ? "bg-secondary font-semibold text-flit-brand-ink" : "hover:bg-[color:var(--kit-hover)]"}`}
-                    onClick={() => ir(p.clave)}
-                  >
-                    <span className="min-w-0">{p.nombre}</span>
-                    {marca && <span className={`shrink-0 text-[11px] font-semibold ${marca.cls}`}>{marca.texto}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        <section aria-label={nombreDeParte(parte)} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 md:p-5">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h3 ref={titulo} tabIndex={-1} className="scroll-mt-24 text-base font-semibold outline-none">
-              {parte.nombre}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {parte.grupo} · parte {indice + 1} de {partes.length}
-            </p>
-          </div>
-          <ParteTexto key={clave} clave={clave} form={form} leido={leido} version={version} base={base} nombreBase={nombreBase} onForm={setForm} />
-          <div className="grid min-w-0 grid-cols-2 items-center justify-between gap-2 border-t border-border pt-4 sm:flex">
-            {vecina(partes[indice - 1], true)}
-            {vecina(partes[indice + 1], false)}
-          </div>
-        </section>
-      </div>
-
-      {/* Los avisos van en la misma barra: debajo de ella no se veían. Antes de `lg` el menú es un botón redondo abajo al centro y la barra queda justo encima. */}
-      <div className="sticky bottom-[calc(-2rem+env(safe-area-inset-bottom))] z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
+      {/* Arriba y en su sitio: pegada al borde de abajo tapaba el texto y competía con el menú. Los avisos van con los botones que los causan. */}
+      <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
         {fallo && (
           <InlineAlert
             tone="error"
@@ -288,6 +218,75 @@ export function EditorTexto({ alcance, estado, inicial, vigente, flit, onAprobad
             </button>
           </div>
         </div>
+      </div>
+      <details className="rounded-xl border border-border bg-card px-4 py-1 text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-flit-brand-ink sm:min-h-9">Cómo se lee lo que está entre llaves</summary>
+        <ul className="m-0 flex list-disc flex-col gap-1.5 pb-3 pl-5 leading-relaxed">
+          <li>
+            <code className="font-mono text-xs">{"{{empresa.nombre}}"}</code> es un dato que FLIT llena en cada carta. Se agregan con «Insertar un dato».
+          </li>
+          <li>
+            Lo que está entre <code className="font-mono text-xs">{"{{#si …}}"}</code> y <code className="font-mono text-xs">{"{{/si}}"}</code> solo sale cuando ese dato existe. Después de{" "}
+            <code className="font-mono text-xs">{"{{#sino}}"}</code> va lo que sale cuando no.
+          </li>
+          <li>Así una misma frase sirve para uno o varios comparendos, y la carta no afirma algo que no consta.</li>
+        </ul>
+      </details>
+
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <label className={`${ETIQUETA_CLS} lg:hidden`}>
+          Parte del texto
+          <select className={`${INPUT_CLS} h-11`} value={clave} onChange={(e) => setClave(e.target.value)}>
+            {grupos.map((g) => (
+              <optgroup key={g} label={g}>
+                {partes.filter((p) => p.grupo === g).map((p) => (
+                  <option key={p.clave} value={p.clave}>
+                    {[p.nombre, marcaDe(p)?.texto.toLowerCase()].filter(Boolean).join(" — ")}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <nav aria-label="Partes del texto" className="hidden max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 [scrollbar-color:var(--di-border)_transparent] [scrollbar-width:thin] lg:sticky lg:top-4 lg:flex">
+          {grupos.map((g) => (
+            <div key={g} className="flex flex-col gap-0.5">
+              <p className="px-2 text-xs font-semibold text-muted-foreground">{g}</p>
+              {partes.filter((p) => p.grupo === g).map((p) => {
+                const marca = marcaDe(p);
+                const actual = p.clave === clave;
+                return (
+                  <button
+                    key={p.clave}
+                    type="button"
+                    aria-current={actual || undefined}
+                    className={`flex min-h-9 items-center justify-between gap-2 rounded-[9px] px-2 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-[var(--di-action)] ${actual ? "bg-secondary font-semibold text-flit-brand-ink" : "hover:bg-[color:var(--kit-hover)]"}`}
+                    onClick={() => ir(p.clave)}
+                  >
+                    <span className="min-w-0">{p.nombre}</span>
+                    {marca && <span className={`shrink-0 text-[11px] font-semibold ${marca.cls}`}>{marca.texto}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <section aria-label={nombreDeParte(parte)} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 md:p-5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 ref={titulo} tabIndex={-1} className="scroll-mt-24 text-base font-semibold outline-none">
+              {parte.nombre}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {parte.grupo} · parte {indice + 1} de {partes.length}
+            </p>
+          </div>
+          <ParteTexto key={clave} clave={clave} form={form} leido={leido} version={version} base={base} nombreBase={nombreBase} onForm={setForm} />
+          <div className="grid min-w-0 grid-cols-2 items-center justify-between gap-2 border-t border-border pt-4 sm:flex">
+            {vecina(partes[indice - 1], true)}
+            {vecina(partes[indice + 1], false)}
+          </div>
+        </section>
       </div>
 
       {abierto === "ver" && <VerTexto version={version.version} titulo="Así queda el borrador" inicial={vistaDeParte(clave)} onCerrar={() => setAbierto(null)} />}
