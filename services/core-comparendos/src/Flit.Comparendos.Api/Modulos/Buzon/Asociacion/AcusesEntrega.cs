@@ -42,15 +42,11 @@ public static partial class AcusesEntrega
     public static HashSet<string> Correos(string? texto) =>
         CorreoRegex().Matches(Inicio(texto, MaximoTexto)).Select(m => m.Value.Trim('.').ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
 
-    private static readonly string[] RemitentesServidor = ["mailer-daemon", "postmaster", "microsoftexchange", "no-reply-dsn", "mail-daemon", "mailerdaemon"];
-
-    /// <summary>JULES: el remitente es una cuenta de servidor de correo (quien emite los rebotes de verdad).</summary>
-    public static bool RemitenteDeServidor(string? remitente)
-    {
-        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
-        var local = r.Contains('@', StringComparison.Ordinal) ? r[..r.IndexOf('@', StringComparison.Ordinal)] : r;
-        return RemitentesServidor.Any(s => local.StartsWith(s, StringComparison.Ordinal));
-    }
+    /// <summary>
+    /// JULES: es la dirección de una cuenta de servidor de correo (quien emite los rebotes de verdad). La cuenta completa: «postmaster-x@» la
+    /// puede inventar cualquiera.
+    /// </summary>
+    public static bool RemitenteDeServidor(string? remitente) => CuentaDeServidor().IsMatch((remitente ?? string.Empty).Trim());
 
     /// <summary>
     /// A quién no se entregó, según la parte del informe (no el mensaje original citado, que trae TODOS los destinatarios):
@@ -133,6 +129,9 @@ public static partial class AcusesEntrega
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, 200)]
     private static partial Regex CorreoRegex();
+
+    [GeneratedRegex(@"^(?:mailer-daemon|mailerdaemon|mail-daemon|postmaster|no-reply-dsn|microsoftexchange[0-9a-f]+)(?:@|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
+    private static partial Regex CuentaDeServidor();
 
     [GeneratedRegex(@"(?im)^\s*(?:Final|Original)-Recipient:\s*rfc822;\s*<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?", RegexOptions.CultureInvariant, 200)]
     private static partial Regex FinalRecipient();
