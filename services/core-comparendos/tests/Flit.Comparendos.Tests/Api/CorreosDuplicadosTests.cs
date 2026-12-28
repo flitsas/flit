@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Flit.Comparendos.Api.Modulos.CambioContraventor;
@@ -8,7 +9,9 @@ using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 
@@ -35,14 +38,36 @@ public sealed class EnvioContado : IEnvioCorreo
     }
 }
 
+/// <summary>Un corte de la base justo al confirmar, una sola vez: antes de confirmar, o después (sí confirmó, pero no alcanzó a responder).</summary>
+public sealed class CorteAlConfirmar : DbTransactionInterceptor
+{
+    private int _antes, _despues;
+
+    public void Preparar(bool siConfirmo) => (_antes, _despues) = siConfirmo ? (0, 1) : (1, 0);
+
+    /// <summary>Que la prueba no pase sin que el corte haya ocurrido.</summary>
+    public bool Paso => (_antes, _despues) == (0, 0);
+
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+        Interlocked.Exchange(ref _antes, 0) == 1 ? throw Corte() : base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+
+    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+        Interlocked.Exchange(ref _despues, 0) == 1 ? throw Corte() : base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+
+    private static NpgsqlException Corte() => new("Corte de prueba", new IOException());
+}
+
 public sealed class ApiConEnvioContado : ApiConFuente
 {
     public EnvioContado Envio { get; } = new();
+
+    public CorteAlConfirmar Corte { get; } = new();
 
     protected override void Reemplazar(IServiceCollection services)
     {
         base.Reemplazar(services);
         services.AddScoped<IEnvioCorreo>(_ => Envio);
+        services.ConfigureDbContext<ComparendosDb>(o => o.AddInterceptors(Corte));
     }
 }
 
@@ -56,12 +81,13 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         var ct = TestContext.Current.CancellationToken;
         var (comparendo, ot) = await SolicitudConOtCaidoAsync("CCD-1", "doble@example.test", ct);
         var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
 
         // La llamada directa (el botón) y el ciclo del despachador compiten por el mismo correo.
         await Task.WhenAll(despachador.DespacharAsync(ot, ct), despachador.DespacharAsync(ot, ct), despachador.DespacharPendientesAsync(ct));
         await despachador.DespacharPendientesAsync(ct);
 
-        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(1);
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
         api.Envio.Enviados.GetValueOrDefault("doble@example.test").Should().Be(1);
         var intentos = await api.EnDbAsync(db => db.ComunicacionIntentos.Where(i => i.ComunicacionId == ot).OrderBy(i => i.Numero).Select(i => i.Numero).ToListAsync(ct));
         intentos.Should().Equal(1, 2);
@@ -98,6 +124,33 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SiLaBaseSeCaeAlAnotarElEnvio_ElOtNoLoRecibeOtraVez_YSaleUnSoloAviso4(bool siConfirmo)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var conductor = $"corte{siConfirmo}@example.test".ToLowerInvariant();
+        var (comparendo, ot) = await SolicitudConOtCaidoAsync($"CCD-3{(siConfirmo ? 1 : 0)}", conductor, ct);
+        var antes = api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test");
+        var despachador = api.App.Services.GetRequiredService<DespachadorCorreos>();
+
+        api.Corte.Preparar(siConfirmo);
+        (await despachador.DespacharAsync(ot, ct)).Should().Be(EstadoComunicacion.Enviado);
+        api.Corte.Paso.Should().BeTrue();
+        // Pasó la concesión de 10 minutos: si no quedó anotado, el ciclo lo manda otra vez.
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+        await despachador.DespacharPendientesAsync(ct);
+        await despachador.DespacharPendientesAsync(ct);
+
+        api.Envio.Enviados.GetValueOrDefault("radicacion@movilidad.test").Should().Be(antes + 1);
+        api.Envio.Enviados.GetValueOrDefault(conductor).Should().Be(1);
+        (await api.EnDbAsync(db => db.ComunicacionIntentos.Where(i => i.ComunicacionId == ot).OrderBy(i => i.Numero).Select(i => i.Numero).ToListAsync(ct))).Should().Equal(1, 2);
+        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.ComparendoId == comparendo && c.Tipo == TipoComunicacion.Aviso4, ct))).Should().Be(1);
+        (await api.EnDbAsync(db => db.AvisosConductor.CountAsync(a => a.ComparendoId == comparendo && a.TipoAviso == TipoAviso.Aviso4, ct))).Should().Be(1);
+    }
+
     /// <summary>Solicitud de cambio cuyo correo al OT quedó PENDIENTE por una caída transitoria; el reloj ya pasó la espera.</summary>
     private async Task<(Guid Comparendo, Guid ComunicacionOt)> SolicitudConOtCaidoAsync(string numero, string correoConductor, CancellationToken ct)
     {
@@ -125,5 +178,43 @@ public sealed class CorreosDuplicadosTests(ApiConEnvioContado api) : IClassFixtu
         (await api.EnDbAsync(db => db.Comunicaciones.SingleAsync(c => c.Id == ot, ct))).Estado.Should().Be(EstadoComunicacion.Pendiente);
         api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(2);
         return (id, ot);
+    }
+}
+
+/// <summary>Lo mismo con una carta, que al cerrarse cuenta lo que pasó en cada uno de sus comparendos.</summary>
+public sealed class CorreoDeCartaSinRepetirTests(ApiConCartas api) : PruebasDeCartas(api), IClassFixture<ApiConCartas>
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SiLaBaseSeCaeAlAnotarElEnvio_CadaComparendoLoCuentaUnaVez(bool siConfirmo, bool falla)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (_, cliente, ids) = await ListaAsync($"CORTE{(siConfirmo ? 1 : 0)}{(falla ? 1 : 0)}", 2);
+        var (id, radicado) = await CrearAsync(cliente, ids);
+        if (falla)
+            Api.Fallan[Buzon] = "ERROR";
+        var salidas = 0;
+        Api.AlEnviar = () =>
+        {
+            if (++salidas == 1)
+                Api.Corte.Preparar(siConfirmo);
+        };
+
+        await ProcesarAsync();
+        Api.Corte.Paso.Should().BeTrue();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(11);
+        await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharPendientesAsync(Ct);
+        Api.AlEnviar = null;
+
+        salidas.Should().Be(1, "el correo ya había salido");
+        Api.Enviados.Count(c => c.Asunto.Contains(radicado, StringComparison.Ordinal)).Should().Be(falla ? 0 : 1);
+        var (carta, dps, _) = await LeerAsync(id);
+        carta.Estado.Should().Be(falla ? EstadoCartaDp.EnvioFallido : EstadoCartaDp.Enviada);
+        dps.Should().HaveCount(2).And.OnlyContain(d => d.Estado == (falla ? EstadoDp.EnvioFallido : EstadoDp.Enviado));
+        (await EventosAsync(ids, falla ? TipoEventoTimeline.DpEnvioFallido : TipoEventoTimeline.DpEnviado)).Should().HaveCount(2, "uno por comparendo");
+        (await Api.EnDbAsync(db => db.ComunicacionIntentos.CountAsync(i => db.Comunicaciones.Any(m => m.Id == i.ComunicacionId && m.CartaId == id), Ct))).Should().Be(1);
     }
 }

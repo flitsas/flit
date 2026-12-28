@@ -392,7 +392,8 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
 
     /// <summary>
     /// La cabecera Authentication-Results que puso el servidor receptor: la primera de la lista (las de más abajo las pudo
-    /// escribir cualquiera que envió el correo). Se pide aparte porque el delta no garantiza devolver las cabeceras.
+    /// escribir cualquiera que envió el correo). Y si dijo por dónde entró: esa la borra el servidor cuando la trae un correo de
+    /// afuera. Se pide aparte porque el delta no garantiza devolver las cabeceras.
     /// </summary>
     private async Task<string?> AutenticacionAsync(string idMensaje, CancellationToken ct)
     {
@@ -402,13 +403,9 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         using var json = await GetJsonSiExisteAsync(url, ct).ConfigureAwait(false);
         if (json is null || Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras)
             return null;
-        foreach (var c in cabeceras.EnumerateArray())
-        {
-            if (string.Equals(Texto(c, "name"), "Authentication-Results", StringComparison.OrdinalIgnoreCase))
-                return Texto(c, "value") is { Length: > 0 } v ? (v.Length > 1000 ? v[..1000] : v) : null;
-        }
-
-        return null;
+        string? Primera(string nombre) => cabeceras.EnumerateArray()
+            .Where(c => string.Equals(Texto(c, "name"), nombre, StringComparison.OrdinalIgnoreCase)).Select(c => Texto(c, "value")).FirstOrDefault();
+        return AutenticacionCorreo.Unir(Primera("X-MS-Exchange-Organization-AuthAs"), Primera("Authentication-Results"));
     }
 
     /// <summary>Solo archivos (no elementos anidados como otro correo) y no incrustados en el cuerpo; sin descargar el contenido.</summary>
