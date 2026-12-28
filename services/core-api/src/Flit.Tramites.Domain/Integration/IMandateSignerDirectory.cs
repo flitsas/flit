@@ -83,7 +83,12 @@ public sealed record MandateSignerCandidate(
     /// Bug #14661 — la rúbrica de <see cref="RubricaIdentidadPath"/> viene de una validación MANUAL: un PNG de fondo blanco
     /// opaco que se prepara (fondo transparente) antes de estamparlo en el mandato, igual que la firma manual de las partes.
     /// </summary>
-    bool RubricaIdentidadManual = false)
+    bool RubricaIdentidadManual = false,
+    /// <summary>
+    /// HU #15269 (ADR-0080) — mandatario del organismo (sin compañía propietaria) asociado a la compañía del
+    /// trámite. En su nivel prevalece sobre los vínculos con compañía propietaria.
+    /// </summary>
+    bool DelOrganismo = false)
 {
     /// <summary>
     /// Tenants donde buscar su firma del baúl, en orden: primero el de la compañía del trámite (comportamiento

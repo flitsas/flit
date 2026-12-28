@@ -318,6 +318,7 @@ Flit.Admin.Domain.Companies.MandateSigners.IMandateSignerLinkCollapseReader => F
 Flit.Admin.Domain.Companies.MandateSigners.IMandateSignerProcedureReassigner => Flit.Infrastructure.OtRules.MandateSignerProcedureReassigner (Scoped)
 Flit.Admin.Domain.Companies.MandateSigners.IMandateSignerReader => Flit.Infrastructure.Persistence.Repositories.DbMandateSignerReader (Scoped)
 Flit.Admin.Domain.Companies.MandateSigners.IMandateSignerRepository => Flit.Infrastructure.Persistence.Repositories.MandateSignerRepository (Scoped)
+Flit.Admin.Domain.Companies.MandateSigners.IOrganismMandateSignerReader => Flit.Infrastructure.Persistence.Repositories.DbOrganismMandateSignerReader (Scoped)
 Flit.Admin.Domain.Companies.MandateSigners.IPhysicalSignatureMigrationReader => Flit.Infrastructure.Persistence.Repositories.DbPhysicalSignatureMigrationReader (Scoped)
 Flit.Admin.Domain.Companies.MandateSigners.IRepresentedAssociationRetirementStore => Flit.Infrastructure.Persistence.Repositories.RepresentedAssociationRetirementStore (Scoped)
 Flit.Admin.Domain.Companies.Settings.ITenantPolicyResolver => Flit.Admin.Domain.Companies.Settings.SnapshotTenantPolicyResolver (Singleton)
