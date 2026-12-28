@@ -892,6 +892,8 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     [Theory]
     [InlineData("contestada", "INSISTENCIA_CAMBIO")]
     [InlineData("contestada sin resolver", "INSISTENCIA_CAMBIO")]
+    [InlineData("pagada", "INSISTENCIA_CAMBIO")]
+    [InlineData("inactivada a mano", "INSISTENCIA_CAMBIO")]
     [InlineData("avisó que está en estudio", "INSISTENCIA_CAMBIO")]
     [InlineData("sin registrar", "RESPUESTA_POR_REGISTRAR")]
     [InlineData("hay otra después", "CORREO_REEMPLAZADO")]
@@ -910,6 +912,10 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id && m.Estado == EstadoComunicacion.Fallido).Select(m => m.Id).SingleAsync(Ct));
         if (caso.StartsWith("contestada", StringComparison.Ordinal))
             await ResponderAsync(empresa, id, [(ids[0], caso == "contestada" ? Favorable : SinFondo)]);
+        if (caso == "pagada")
+            await PagarAsync(ids[0]);
+        if (caso == "inactivada a mano")
+            await InactivarAsync(empresa, ids[0]);
         if (caso == "sin registrar")
             await RecibidoAsync(empresa, id, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable);
         if (caso.StartsWith("avisó", StringComparison.Ordinal))
@@ -923,15 +929,56 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var r = await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
 
         r.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await CodigoAsync(r)).Should().Be(codigo);
+        var error = await JsonAsync(r);
+        error.GetProperty("code").GetString().Should().Be(codigo);
+        if (caso is "contestada" or "pagada" or "inactivada a mano")
+            error.GetProperty("error").GetString().Should().EndWith("Ya le llegó al organismo por otro de sus buzones: no hace falta reenviarla.");
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}" && c.DestinatarioEmail == "otro@movilidad.test");
     }
 
-    [Fact]
-    public async Task UnCorreoQueSeReintentaSolo_NoSaleSiMientrasTantoContestaron()
+    /// <summary>Falló del todo: el Centro de Mensajes no la reenvía con uno que ya no va, y dice cómo seguir desde la ficha.</summary>
+    [Theory]
+    [InlineData(false, "está marcado como pagado, y este correo todavía insiste por él. Reinténtala desde la ficha")]
+    [InlineData(true, "se inactivaron a mano o están marcados como pagados, y este correo todavía insiste por ellos. Ya no queda ninguno por el que insistir: descártala desde la ficha")]
+    public async Task DesdeElCentroDeMensajes_NoSaleSiAlgunoYaNoVa_YDiceComoSeguir(bool todos, string mensaje)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var (id, cliente, ids, empresa) = await EnviadaAsync("ESPERATURNO", 2);
+        var (id, cliente, ids, empresa, i) = await FallidaInsistenciaAsync($"YANOVA{todos}", 2);
+        var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id).Select(m => m.Id).SingleAsync(Ct));
+        await PagarAsync(ids[0]);
+        if (todos)
+            await InactivarAsync(empresa, ids[1]);
+
+        var r = await Mensajes(empresa).PostAsync($"{Raiz}/mensajes/{correo}/reintentar", null, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var error = await JsonAsync(r);
+        (error.GetProperty("code").GetString(), error.GetProperty("error").GetString()!.Contains(mensaje, StringComparison.Ordinal)).Should().Be(("INSISTENCIA_CAMBIO", true), error.ToString());
+        Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}");
+
+        // Lo que dice el mensaje se puede hacer.
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("reintentable").GetBoolean().Should().Be(!todos);
+        if (todos)
+        {
+            (await CodigoAsync(await ReintentarAsync(cliente, id, i.Id))).Should().Be("SIN_PENDIENTES");
+            (await DescartarAsync(cliente, id, i.Id)).EnsureSuccessStatusCode();
+            return;
+        }
+
+        (await ReintentarAsync(cliente, id, i.Id)).EnsureSuccessStatusCode();
+        await ProcesarAsync();
+        (await InsistenciaAsync(id)).Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, Total = 1 });
+        Api.Insistidas.Last(s => s.Radicado == i.Radicado).Original.Renglones.Should().ContainSingle().Which.ComparendoId.Should().Be(ids[1]);
+    }
+
+    [Theory]
+    [InlineData("contestaron", "ya contestó")]
+    [InlineData("se pagó", "está marcado como pagado")]
+    [InlineData("se inactivó", "se inactivó a mano")]
+    public async Task UnCorreoQueSeReintentaSolo_NoSaleSiMientrasTantoCambio(string caso, string motivo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"ESPERATURNO{caso.Length}", 2);
         Api.Reloj.Hoy(Vencida);
         Api.Fallan[Buzon] = "TIEMPO_AGOTADO"; // pasajero: vuelve a intentarlo al minuto
         await InsistidaAsync(cliente, id);
@@ -939,13 +986,13 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         var i = await InsistenciaAsync(id);
         i.Estado.Should().Be(EstadoCartaDp.Enviando);
         var correo = await Api.EnDbAsync(db => db.Comunicaciones.Where(m => m.CartaInsistenciaId == i.Id).Select(m => m.Id).SingleAsync(Ct));
-        await ResponderAsync(empresa, id, [(ids[0], Favorable)]);
+        await (caso switch { "contestaron" => ResponderAsync(empresa, id, [(ids[0], Favorable)]), "se pagó" => PagarAsync(ids[0]), _ => InactivarAsync(empresa, ids[0]) });
         Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(2);
 
         (await Api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharAsync(correo, Ct)).Should().Be(EstadoComunicacion.Fallido);
 
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {i.Radicado}");
-        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).MotivoFallo.Should().Contain("ya contestó");
+        (await Api.EnDbAsync(db => db.Comunicaciones.SingleAsync(m => m.Id == correo, Ct))).MotivoFallo.Should().Contain(motivo);
         (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.EnvioFallido);
         (await LeerAsync(id)).Dps.Should().OnlyContain(d => d.FechaLimiteRespuestaOt == Vence);
 

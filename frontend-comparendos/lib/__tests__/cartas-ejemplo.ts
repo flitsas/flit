@@ -49,7 +49,7 @@ export const fila = (extra: Partial<CartaFila> = {}): CartaFila => ({
 
 export const renglonCarta = (n: number, extra: Partial<RenglonCarta> = {}): RenglonCarta => ({
   derechoPeticionId: `d${n}`, comparendoId: `c${n}`, orden: n, numero: `0500100000${String(n).padStart(10, "0")}`, placa: `ABC${String(n).padStart(3, "0")}`, fecha: "2024-03-05", codigo: "C29", valor: 500000,
-  argumentos: ["C"], estado: "Enviado", sentido: null, fechaRespuesta: null, radicadoRespuesta: null, soporteRespuestaId: null, respuestaAutomatica: false, salioAntes: false,
+  argumentos: ["C"], estado: "Enviado", sentido: null, fechaRespuesta: null, radicadoRespuesta: null, soporteRespuestaId: null, respuestaAutomatica: false, sinPlazo: null,
   ...extra,
 });
 

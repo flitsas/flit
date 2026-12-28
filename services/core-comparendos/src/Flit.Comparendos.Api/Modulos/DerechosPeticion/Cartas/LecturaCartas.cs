@@ -87,7 +87,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
                                                           join d in db.DerechosPeticion.AsNoTracking() on i.DerechoPeticionId equals d.Id
                                                           join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
                                                           where i.InsistenciaId == fallida.Id && d.TenantId == carta.TenantId
-                                                          select new { d, c, i }).ToListAsync(ct).ConfigureAwait(false)).Exists(r => new RenglonInsistencia(r.d, r.c, r.i).Va);
+                                                          select new { d, c, i }).ToListAsync(ct).ConfigureAwait(false)).Exists(r => new RenglonInsistencia(r.d, r.c, r.i, carta.FechaRadicacion).Va);
         return new CartaDetalleDto(
             fila, canal?.EnlacePortal, canal?.Instrucciones, carta.CorreosDestino, carta.CorreosCopia, representante,
             texto is null ? null : $"{(texto.TenantId is null ? "FLIT" : "Propia")} · versión {texto.NumeroVersion}", tipologia, carta.RadicadoOrganismo, carta.DocumentoArchivoId, carta.SoporteRadicacionArchivoId,
@@ -105,7 +105,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
 
     internal static RenglonCartaDto Renglon(DerechoPeticion d, Comparendo c, CartaDp carta) => new(
         d.Id, d.ComparendoId, d.Orden, c.Numero, c.Placa, c.FechaImposicion, c.CodigoInfraccion, d.ValorAlRadicar, d.Argumentos, d.Estado.ToString(), d.RespuestaSentido?.ToString(),
-        d.RespuestaFecha, d.RespuestaRadicadoOt, d.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(d), EsperaRespuesta(d) && SalioAntes(c, carta.FechaRadicacion));
+        d.RespuestaFecha, d.RespuestaRadicadoOt, d.RespuestaArchivoId, RespuestaAutomaticaDp.EsAutomatica(d), EsperaRespuesta(d) ? SinPlazo(c, carta.FechaRadicacion)?.ToString() : null);
 
     /// <summary>De qué carta es el derecho de petición de un comparendo. Vacío = nació sin carta.</summary>
     public async Task<CartaDelComparendoDto?> DelComparendoAsync(DerechoPeticion dp, Comparendo c, CancellationToken ct)
@@ -119,7 +119,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var insistencias = await db.CartaDpInsistencias.AsNoTracking()
             .CountAsync(i => i.CartaId == id && i.TenantId == dp.TenantId && i.Estado != EstadoCartaDp.Descartada && db.CartaDpInsistenciaItems.Any(x => x.InsistenciaId == i.Id && x.DerechoPeticionId == dp.Id), ct).ConfigureAwait(false);
         return new CartaDelComparendoDto(
-            carta.Id, carta.Estado.ToString(), carta.Canal.ToString(), carta.Total, EstadosCarta.Reintentable(carta), EsperaRespuesta(dp) && !SalioAntes(c, carta.FechaRadicacion) ? dp.FechaLimiteRespuestaOt : null,
+            carta.Id, carta.Estado.ToString(), carta.Canal.ToString(), carta.Total, EstadosCarta.Reintentable(carta), EsperaRespuesta(dp) && SinPlazo(c, carta.FechaRadicacion) is null ? dp.FechaLimiteRespuestaOt : null,
             await ArgumentosAsync(dp.TenantId, [.. dp.Argumentos.Order(StringComparer.Ordinal)], contenido, ct).ConfigureAwait(false), insistencias);
     }
 
@@ -140,16 +140,21 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         db.DerechosPeticion.Where(d => d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo));
 
     /// <summary>
-    /// Dejó de aparecer en la fuente antes de que el organismo recibiera la carta. No fue por ella, así que no cuenta como favorable; y ya
-    /// no hay por qué insistir. Si vuelve a aparecer, deja de ser cierto.
+    /// Por qué no hay plazo que vigilar ni se insiste por él, aunque el organismo no haya contestado. Vacío = sí hay. Es la regla de la ficha,
+    /// la lista de cartas, la bandeja, el reporte y la insistencia; su respuesta siempre se puede registrar. Si el que dejó de aparecer vuelve,
+    /// deja de ser cierto.
     /// </summary>
     /// <param name="recibida">La fecha de la carta, no la del comparendo: esa la mueve una insistencia.</param>
-    internal static bool SalioAntes(Comparendo c, DateOnly? recibida) =>
-        c is { Activo: false, MotivoInactivacion: MotivoInactivacion.DesaparecidoFuente, InactivadoEn: { } salio } && ColombiaTime.DayOf(salio) < recibida;
+    internal static MotivoSinPlazo? SinPlazo(Comparendo c, DateOnly? recibida) => c switch
+    {
+        { Pagado: true } => MotivoSinPlazo.Pagado,
+        { Activo: false, MotivoInactivacion: MotivoInactivacion.InactivadoOperador } => MotivoSinPlazo.Inactivado,
+        { Activo: false, MotivoInactivacion: MotivoInactivacion.DesaparecidoFuente, InactivadoEn: { } salio } when ColombiaTime.DayOf(salio) < recibida => MotivoSinPlazo.DejoDeAparecer,
+        _ => null,
+    };
 
     /// <summary>
-    /// Los que tienen un plazo que vigilar: esperan respuesta, no están pagados y no dejaron de aparecer antes de que el organismo
-    /// recibiera la carta (la misma regla de <see cref="SalioAntes"/>).
+    /// Los que tienen un plazo que vigilar: esperan respuesta y no hay motivo para dejarlos (la misma regla de <see cref="SinPlazo"/>).
     /// </summary>
     internal static IQueryable<DerechoPeticion> ConPlazo(ComparendosDb db) =>
         from d in db.DerechosPeticion
@@ -157,8 +162,9 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         join k in db.CartasDp on d.CartaId equals k.Id into suya
         from k in suya.DefaultIfEmpty()
         where d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo) && !c.Pagado
-            && (c.Activo || c.MotivoInactivacion != MotivoInactivacion.DesaparecidoFuente || c.InactivadoEn == null || k.FechaRadicacion == null
-                || DateOnly.FromDateTime(c.InactivadoEn.Value.UtcDateTime.AddHours(-5)) >= k.FechaRadicacion)
+            && (c.Activo || (c.MotivoInactivacion != MotivoInactivacion.InactivadoOperador
+                && (c.MotivoInactivacion != MotivoInactivacion.DesaparecidoFuente || c.InactivadoEn == null || k.FechaRadicacion == null
+                    || DateOnly.FromDateTime(c.InactivadoEn.Value.UtcDateTime.AddHours(-5)) >= k.FechaRadicacion)))
         select d;
 
     private IQueryable<CartaDp> Vencidas(IQueryable<CartaDp> q)

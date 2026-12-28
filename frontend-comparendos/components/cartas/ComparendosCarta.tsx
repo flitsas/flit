@@ -9,7 +9,7 @@ import { rutaDetalle } from "@/components/detalle/ruta";
 import { SearchInput } from "@/components/SearchInput";
 import { apiDownload } from "@/lib/api";
 import type { CartaDetalle, RenglonCarta } from "@/lib/cartasDp";
-import { contarArgumentos, filtrarRenglones, filtrosDeRenglones, leerFiltroRenglones, situacionRenglon, type FiltroRenglones } from "@/lib/cartasVista";
+import { contarArgumentos, filtrarRenglones, filtrosDeRenglones, leerFiltroRenglones, SIN_PLAZO, situacionRenglon, type FiltroRenglones } from "@/lib/cartasVista";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { useToast } from "@/components/Toast";
 
@@ -86,7 +86,7 @@ export function ComparendosCarta({ cartaId, comparendos, argumentos: alegados, e
       render: (r) => (
         <span className="flex flex-col items-start gap-1 max-lg:items-end">
           <Estado e={situacionRenglon(r)} />
-          {r.salioAntes && <span className="block max-w-56 text-xs text-muted-foreground max-lg:text-right">Dejó de aparecer antes de que el organismo recibiera la carta.</span>}
+          {r.sinPlazo && <span className="block max-w-56 text-xs text-muted-foreground max-lg:text-right">{SIN_PLAZO[r.sinPlazo].nota}</span>}
           {(r.fechaRespuesta || r.radicadoRespuesta) && (
             <span className="text-xs text-muted-foreground">
               {[r.fechaRespuesta && formatoFecha(r.fechaRespuesta), r.radicadoRespuesta && `Radicado ${r.radicadoRespuesta}`].filter(Boolean).join(" · ")}

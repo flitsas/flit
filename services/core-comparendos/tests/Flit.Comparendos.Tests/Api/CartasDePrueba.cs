@@ -166,6 +166,10 @@ public abstract class PruebasDeCartas(ApiConCartas api)
     /// <summary>Quien reenvía cartas desde el Centro de Mensajes.</summary>
     private protected HttpClient Mensajes(Guid empresa) => Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.AvisosEnviar, Permisos.DpEnviar, Permisos.DpEnviarMasivo]));
 
+    /// <summary>Como lo hace una persona desde el detalle.</summary>
+    private protected async Task InactivarAsync(Guid empresa, Guid comparendo) =>
+        (await Api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ComparendoInactivar])).PostAsJsonAsync($"{Raiz}/comparendos/{comparendo}/inactivar", new { motivo = "La empresa no sigue con él" }, Ct)).EnsureSuccessStatusCode();
+
     /// <summary>Una empresa lista para enviar, con sus comparendos, ante un organismo que recibe por correo.</summary>
     private protected async Task<(Guid Empresa, HttpClient Cliente, Guid[] Comparendos)> ListaAsync(string prefijo, int cuantos, bool conRepresentante = true, bool viejos = false)
     {

@@ -102,7 +102,7 @@ public sealed partial class InsistenciasCarta(
                 throw new ReglaException("OT_SIN_CORREO", "El organismo de tránsito no tiene correo de radicación.");
             await ExigirSinCorreoEnColaAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
             if (!x.Renglones.Exists(r => r.Va))
-                throw ReglaException.Conflicto("SIN_PENDIENTES", "Los comparendos de esta insistencia ya no esperan respuesta o ya están pagados. Descártala.");
+                throw ReglaException.Conflicto("SIN_PENDIENTES", "Ya no hay que insistir por ninguno de los comparendos de esta insistencia. Descártala.");
             if (await estados.PorRegistrarAsync(tenantId, cartaId, ct).ConfigureAwait(false))
                 throw PorRegistrar();
             PonerCanal(x, canal);
@@ -248,7 +248,7 @@ public sealed partial class InsistenciasCarta(
                 return;
             if (!x.Renglones.Exists(r => r.Va))
             {
-                estados.Descartada(x, "Sus comparendos dejaron de esperar respuesta o se pagaron antes de que saliera", Actor.Sistema);
+                estados.Descartada(x, "Sus comparendos dejaron de esperar respuesta, se pagaron o se inactivaron antes de que saliera", Actor.Sistema);
                 return;
             }
 

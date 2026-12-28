@@ -1,5 +1,5 @@
 // Lógica pura de la bandeja y la ficha de las cartas (DP 2.0, S4.2): filtros en la URL y qué decirle a la gestora de cada carta.
-import type { CartaDetalle, CartaFila, FiltrosCartas, Insistencia, RenglonCarta, ResumenCartas } from "@/lib/cartasDp";
+import type { CartaDetalle, CartaFila, FiltrosCartas, Insistencia, MotivoSinPlazo, RenglonCarta, ResumenCartas } from "@/lib/cartasDp";
 import { ESTADO_CARTA, estadoDp, resultadoDp, type Etiqueta } from "@/lib/etiquetas";
 import type { LectorParams } from "@/lib/filtros";
 import { formatoFecha } from "@/lib/format/date";
@@ -174,19 +174,26 @@ export interface PlazoFila {
   texto: string | null;
 }
 
+/** Por qué ya no se vigila el plazo de un comparendo: la nota de su renglón, y cómo se dice de uno y de varios. */
+export const SIN_PLAZO: Record<MotivoSinPlazo, { nota: string; uno: string; varios: string }> = {
+  DejoDeAparecer: { nota: "Dejó de aparecer antes de que el organismo recibiera la carta.", uno: "dejó de aparecer", varios: "dejaron de aparecer" },
+  Inactivado: { nota: "Se inactivó a mano.", uno: "se inactivó a mano", varios: "se inactivaron a mano" },
+  Pagado: { nota: "Ya se pagó.", uno: "ya se pagó", varios: "ya se pagaron" },
+};
+
 /**
- * Por qué no corre ningún plazo en una carta enviada. Los que todavía esperan se pagaron o dejaron de aparecer antes de que el organismo
- * la recibiera; cuál de las dos solo se sabe con sus renglones, que la lista no trae. null = sí corre.
+ * Por qué no corre ningún plazo en una carta enviada, aunque falte alguno por contestar. El motivo solo lo dicen sus renglones, que la
+ * lista no trae. null = sí corre.
  */
-export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">, renglones?: Pick<RenglonCarta, "salioAntes">[]): string | null {
+export function sinPlazo(c: Cuentas & Pick<CartaFila, "limiteVigente">, renglones: RenglonCarta[] = []): string | null {
   if (c.limiteVigente) return null;
   const { esperan } = respuestasDe(c);
   if (esperan === 0) return "Nada pendiente";
-  const [faltan, sinVigilar, salio, pago] =
-    esperan === 1 ? ["El que falta", "no tiene plazo que vigilar", "dejó de aparecer", "ya se pagó"] : ["Los que faltan", "no tienen plazo que vigilar", "dejaron de aparecer", "ya se pagaron"];
-  if (!renglones) return `${faltan} ${sinVigilar}`;
-  const salieron = renglones.filter((r) => r.salioAntes).length;
-  return `${faltan} ${salieron === 0 ? pago : salieron < esperan ? `${salio} o ${pago}` : salio}`;
+  const [faltan, forma] = esperan === 1 ? (["El que falta", "uno"] as const) : (["Los que faltan", "varios"] as const);
+  const motivos = renglones.filter(esperaRespuesta).map((r) => r.sinPlazo);
+  if (motivos.length === 0 || motivos.includes(null)) return `${faltan} ${esperan === 1 ? "no tiene" : "no tienen"} plazo que vigilar`;
+  const frases = Object.entries(SIN_PLAZO).filter(([m]) => motivos.includes(m as MotivoSinPlazo)).map(([, x]) => x[forma]);
+  return `${faltan} ${new Intl.ListFormat("es", { type: "disjunction" }).format(frases)}`;
 }
 
 /** El plazo para responder, en la bandeja: la fecha que cuenta hoy, con lo que haya movido una insistencia. null = no corre ninguno. */
@@ -202,6 +209,9 @@ export function plazoDeFila(c: CartaFila): PlazoFila | null {
 
 /** Espera respuesta de fondo: la misma regla de la API (`LecturaCartas.Pendientes`). */
 export const esperaRespuesta = (r: Pick<RenglonCarta, "estado" | "sentido">) => r.estado === "Enviado" && (r.sentido === null || r.sentido === "SinFondo");
+
+/** Por los que se puede insistir cuando vence el plazo. */
+export const conPlazo = (r: Pick<RenglonCarta, "estado" | "sentido" | "sinPlazo">) => esperaRespuesta(r) && !r.sinPlazo;
 
 /** En qué va cada comparendo de la carta. */
 export function situacionRenglon(r: Pick<RenglonCarta, "estado" | "sentido">): Etiqueta {
@@ -222,9 +232,11 @@ export const debeDescartarse = (d: CartaDetalle): boolean => d.carta.estado === 
 /** La insistencia que todavía no llega al organismo. Hay una sola a la vez: mientras exista no se puede insistir de nuevo. */
 export const insistenciaPendiente = (d: Pick<CartaDetalle, "insistencias">): Insistencia | null => d.insistencias.find((i) => i.estado !== "Enviada" && i.estado !== "Descartada") ?? null;
 
+const deLaInsistencia = (d: CartaDetalle, i: Insistencia) => d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId));
+
 /** Su PDF ya está armado y dejó de ser cierto (lo dice la API). La que falla por correo se arma otra vez al reintentar. */
 function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo" | "texto"> {
-  const yaNo = d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId) && !esperaRespuesta(r));
+  const yaNo = deLaInsistencia(d, i).filter((r) => !esperaRespuesta(r));
   // Todos siguen esperando, pero el escrito dice otra cosa. La API no dice cuál de las tres pasó.
   if (yaNo.length === 0)
     return { titulo: "El escrito de la insistencia ya no es exacto", texto: "Después de armarlo, el organismo contestó sin resolver, avisó que está en estudio o amplió el plazo, o se anuló una respuesta registrada. No la radiques: revisa sus correos, descártala y arma otra si hace falta." };
@@ -242,12 +254,8 @@ function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo"
   };
 }
 
-/**
- * Falló y no queda por quién insistir: ninguno de sus comparendos espera respuesta, los que esperan dejaron de aparecer antes de la carta o,
- * sin plazo corriendo en ella, ya se pagaron. Si queda alguno manda el motivo: volvería a fallar, o justo los suyos se pagaron y la API no lo dice por comparendo.
- */
-const yaNoHaceFalta = (d: CartaDetalle, i: Insistencia): boolean =>
-  !i.reintentable && (d.carta.limiteVigente === null || !d.comparendos.some((r) => i.comparendoIds.includes(r.comparendoId) && esperaRespuesta(r) && !r.salioAntes));
+/** No queda por quién insistir. Si queda alguno, en una que falló manda el motivo: volvería a fallar. */
+const yaNoHaceFalta = (d: CartaDetalle, i: Insistencia): boolean => !i.reintentable && !deLaInsistencia(d, i).some(conPlazo);
 
 function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
   const i = insistenciaPendiente(d);
@@ -259,6 +267,9 @@ function avisoDeInsistencia(d: CartaDetalle): AvisoCarta[] {
     return [{ id: "insistenciaFallida", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. Solo falta descartarla." }];
   if (i.estado === "EnvioFallido")
     return [{ id: "insistenciaFallida", tono: "error", titulo: porCorreo ? "La insistencia no salió" : "No se pudo armar el PDF de la insistencia", texto: comoFrase(i.motivoFallo?.trim() || "No quedó registrado el motivo") }];
+  // Si contestaron por todos, eso es lo que se dice. «Contestada» deja registrarla: pudo radicarse antes de que se pagaran.
+  if (yaNoHaceFalta(d, i) && deLaInsistencia(d, i).some(esperaRespuesta))
+    return [{ id: "insistenciaContestada", tono: "warning", titulo: "Esta insistencia ya no hace falta", texto: "Ya no hay que insistir por ninguno de sus comparendos. No la radiques: descártala." }];
   if (!i.sigueCierta) return [{ id: "insistenciaContestada", tono: "warning", ...loQueCambio(d, i) }];
   return [{ id: "insistenciaPorRadicar", tono: "warning", titulo: "Falta radicar la insistencia en el organismo", texto: d.instrucciones ?? "Este organismo no recibe derechos de petición por correo: descarga el PDF y radícalo." }];
 }
@@ -292,7 +303,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   // Con una insistencia a medias lo que sigue es terminarla: el plazo vencido ya está en su tarjeta.
   if (carta.plazoVencido && deInsistencia.length === 0) {
     const limite = carta.limiteVigente;
-    const n = respuestasDe(carta).esperan;
+    const n = d.comparendos.filter(conPlazo).length;
     avisos.push({
       id: "vencida",
       tono: "warning",

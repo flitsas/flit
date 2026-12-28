@@ -527,7 +527,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
                     new SiguientePasoServicio.DatosConductor(x.TieneConductor, x.CorreoConductor), x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
                 s.HabilesRestantesDescuento,
-                !c.Pagado && x.Dp is { FechaLimiteRespuestaOt: { } limite } && Domain.Operacion.CalculadorSiguientePaso.EsperaRespuesta(x.Dp.Estado, x.Dp.RespuestaSentido) && !LecturaCartas.SalioAntes(c, x.Dp.Recibida) && limite < h.Dia
+                x.Dp is { FechaLimiteRespuestaOt: { } limite } && Domain.Operacion.CalculadorSiguientePaso.EsperaRespuesta(x.Dp.Estado, x.Dp.RespuestaSentido) && LecturaCartas.SinPlazo(c, x.Dp.Recibida) is null && limite < h.Dia
                     ? new PlazoRespuestaDp(limite, h.Dia.DayNumber - limite.DayNumber) : null);
         }).ToList();
     }
