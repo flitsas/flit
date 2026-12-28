@@ -1074,6 +1074,49 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
             (await CodigoAsync(r)).Should().Be(codigo);
     }
 
+    [Theory]
+    [InlineData("contestaron por todos", true)]
+    [InlineData("falta uno, pero está pagado", true)]
+    [InlineData("falta uno", false)]
+    public async Task SiContestaronCitandola_YYaNoQuedaPorQuienInsistir_SeDescartaSinPerderLoQueLlego(string caso, bool seDescarta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"CITADA{caso.Length}", 2);
+        Api.Reloj.Hoy(Vencida);
+        await InsistidaAsync(cliente, id);
+        var i = await InsistenciaAsync(id);
+        // Rebota el buzón principal, pero la copia sí llega y contestan citando la insistencia.
+        (await RebotarAsync(empresa, id, i.Id)).Should().BeTrue();
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddHours(3);
+        var pdf = await RecibidoAsync(empresa, id, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable, insistencia: i.Id);
+        await ResponderAsync(empresa, id, [.. ids.Take(caso == "contestaron por todos" ? 2 : 1).Select(c => (c, Favorable))], archivo: pdf, fecha: Vencida);
+        if (caso.EndsWith("pagado", StringComparison.Ordinal))
+            await PagarAsync(ids[1]);
+        async Task<(List<DerechoPeticion>, List<Comparendo>, CorreoEntrante)> LoQueLlegoAsync()
+        {
+            var (_, dps, comparendos) = await LeerAsync(id);
+            return (dps, comparendos, await Api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(m => m.CartaInsistenciaId == i.Id, Ct)));
+        }
+
+        var antes = await LoQueLlegoAsync();
+
+        (await FichaAsync(cliente, id)).GetProperty("insistencias")[0].GetProperty("reintentable").GetBoolean().Should().Be(!seDescarta);
+        var r = await DescartarAsync(cliente, id, i.Id, "Ya contestaron");
+
+        (await LoQueLlegoAsync()).Should().BeEquivalentTo(antes, o => o.Excluding(m => m.Name == nameof(Comparendo.UltimoEventoEn)), "descartar solo se anota en la línea de tiempo");
+        if (!seDescarta)
+        {
+            (await CodigoAsync(r)).Should().Be("INSISTENCIA_CON_RESPUESTA");
+            (await ReintentarAsync(cliente, id, i.Id)).StatusCode.Should().Be(HttpStatusCode.OK, "es la salida que ofrece la ficha");
+            return;
+        }
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Descartada);
+        var carta = (await LeerAsync(id)).Carta.Radicado;
+        (await EventosAsync(ids, TipoEventoTimeline.DpInsistenciaFallida)).Where(e => e.Contains("Se descartó")).Should().HaveCount(2).And.OnlyContain(e => e.EndsWith($"{carta}: Ya contestaron."), "no se afirma que no les llegó");
+    }
+
     // ── Portal ──
 
     [Fact]

@@ -200,11 +200,12 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
             $"No se pudo enviar la insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado}: {i.MotivoFallo}.{(reintentable ? " Se puede reintentar con el mismo radicado." : string.Empty)}", Actor.Sistema, fallo);
     }
 
-    /// <summary>Nunca le llegó al organismo. Los plazos no se tocan: todavía no los había movido.</summary>
-    internal void Descartada(InsistenciaAbierta x, string motivo, Actor actor)
+    /// <summary>Los plazos no se tocan: no los había movido, o ya volvieron al que tenían cuando rebotó.</summary>
+    /// <param name="escribieron">El organismo escribió sobre ella: no se afirma que no le llegó.</param>
+    internal void Descartada(InsistenciaAbierta x, string motivo, Actor actor, bool escribieron = false)
     {
         (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
-        Contar(x, TipoEventoTimeline.DpInsistenciaFallida, $"Se descartó la insistencia {x.Insistencia.Radicado} del derecho de petición {x.Carta.Radicado}, que no llegó al organismo: {motivo}.",
+        Contar(x, TipoEventoTimeline.DpInsistenciaFallida, $"Se descartó la insistencia {x.Insistencia.Radicado} del derecho de petición {x.Carta.Radicado}{(escribieron ? string.Empty : ", que no llegó al organismo")}: {motivo}.",
             actor, new { x.Insistencia.Radicado, motivo });
     }
 
