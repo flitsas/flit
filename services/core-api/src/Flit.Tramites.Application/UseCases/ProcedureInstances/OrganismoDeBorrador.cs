@@ -7,15 +7,8 @@ using Flit.Tramites.Domain.Tramites.Services;
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 
 /// <summary>
-/// Bug #15233 — mientras el trámite está en BORRADOR, la columna <c>TransitOfficeId</c> (la que leen reportes,
-/// métricas y bandejas) sigue al field_value <c>transit_office_id</c> (el que muestran listado, detalle y FUR).
-/// Fuera de borrador no hace nada: en rechazado/subsanación la columna cambia al reenviar.
-///
-/// <para>La columna solo apunta a un organismo que pasaría la radicación (grant de la compañía y organismo
-/// operativo). Si el elegido no pasa, o se vació, queda en <c>null</c>: nunca conserva el anterior.</para>
-///
-/// <para>Si el trámite no tiene la fila <c>transit_office_id</c> no se toca: hay borradores (integración) que
-/// nacen con la columna y sin el field_value.</para>
+/// Bug #15233 — en borrador la columna sigue al field_value; en subsanación cambia al reenviar. Un organismo sin
+/// grant o no operativo la deja en <c>null</c>. Sin la fila del field_value no se toca (integración).
 /// </summary>
 internal static class OrganismoDeBorrador
 {

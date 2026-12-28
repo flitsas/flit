@@ -1,16 +1,6 @@
--- Bug #15233 — la columna del organismo (transit_office_id) de borradores y anulados se alinea con el
--- field_value transit_office_id, que es lo que muestran listado, detalle y FUR. Los reportes leen la columna.
---
--- Solo borradores, y anulados que NUNCA se radicaron (sin submitted_at ni paso por un estado del organismo:
--- la columna de un anulado radicado conserva el organismo que lo recibió). Sin borrado lógico, con un field_value que sea un uuid del catálogo.
--- No toca las claves transit_office_actual_* ni _destino_*, ni ningún otro estado, ni los field_values, ni
--- updated_at (no reordena listados).
---
--- Respaldo: el trigger de auditoría guarda la fila completa anterior en audit.audit_logs
--- (schema_name='tramites', table_name='procedure_instances', action='U'; old_data->>'transit_office_id').
--- Todas las filas de la reparación comparten changed_at.
---
--- Idempotente y reaplicable: en la segunda pasada no queda ninguna fila distinta.
+-- Bug #15233 — alinea transit_office_id (lo leen los reportes) con el field_value (listado, detalle, FUR).
+-- Solo borradores y anulados NUNCA radicados, con un uuid del catálogo. No toca updated_at.
+-- Respaldo: audit.audit_logs (old_data->>'transit_office_id'). Idempotente.
 SET LOCAL row_security = off;
 
 WITH candidatos AS (
