@@ -13,6 +13,7 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
 import { Interruptor } from "@/components/ui/Interruptor";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { CANAL_CORREO, estadoComunicacion, opciones, TIPO_COMUNICACION } from "@/lib/etiquetas";
@@ -141,7 +142,11 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
               </button>
             )}
             {m.estado === "Rebotado" && <InlineAlert tone="warning" compact>Rebotó: la dirección no existe. Corrige el correo del destinatario en vez de reintentar.</InlineAlert>}
-            {error && <InlineAlert tone="error" compact>{error}</InlineAlert>}
+            {error && (
+              <AvisoVisible>
+                <InlineAlert tone="error" compact>{error}</InlineAlert>
+              </AvisoVisible>
+            )}
           </aside>
         </div>
       )}

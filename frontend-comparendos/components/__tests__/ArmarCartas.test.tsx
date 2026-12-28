@@ -125,14 +125,15 @@ describe("ArmarCartas (S4.1)", () => {
     await waitFor(() => expect(apiFetch.mock.calls.filter(([r]) => r === "/cartas-dp/preparar")).toHaveLength(2));
   });
 
-  it("mientras el envío no exista (501) lo dice y no finge que salió", async () => {
+  it("si el servidor falla al enviar lo dice, no finge que salió y deja volver a intentarlo", async () => {
     simular({ cartas: [A] });
-    envio = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible.", "EN_CONSTRUCCION"));
+    envio = () => Promise.reject(new ApiError(500, "El servicio de comparendos no respondió."));
     const onCerrar = montar(["c1", "c2"]);
     fireEvent.click(await screen.findByRole("button", { name: "Enviar 1 carta" }));
     const dialogo = screen.getByRole("dialog", { name: "¿Enviar 1 carta?" });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Enviar 1 carta" }));
-    await within(dialogo).findByText("Esta función todavía no está disponible.");
+    await within(dialogo).findByText("El servicio de comparendos no respondió.");
+    expect(within(dialogo).getByRole("button", { name: "Enviar 1 carta" })).toBeEnabled();
     expect(screen.queryByText(/quedó creada/)).toBeNull();
     fireEvent.click(within(dialogo).getByRole("button", { name: "Volver" }));
     fireEvent.click(boton("Cancelar"));

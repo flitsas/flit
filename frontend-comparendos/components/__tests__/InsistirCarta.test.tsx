@@ -47,7 +47,7 @@ beforeEach(() => {
   apiFetch.mockImplementation((ruta: string, o?: Opciones) => {
     if (ruta.endsWith("/insistencias/preparar")) return preparar(o?.body?.comparendoIds);
     if (o?.method === "POST") return alGuardar(ruta);
-    return ruta.endsWith("/correos-organismo") ? Promise.reject(new ApiError(501, "Esta función todavía no está disponible.")) : Promise.resolve(actual);
+    return ruta.endsWith("/correos-organismo") ? Promise.resolve({ buzonConectado: false, ultimaLecturaBuzon: null, correos: [] }) : Promise.resolve(actual);
   });
 });
 afterEach(() => {
@@ -168,15 +168,30 @@ describe("el diálogo", () => {
     expect(pedidos("/insistencias").at(-1)?.comparendoIds).toEqual(["c1", "c2"]);
   });
 
+  it("al revisar de nuevo, lo que se había quitado sigue quitado y se vuelve a preguntar por lo que queda", async () => {
+    alGuardar = () => Promise.reject(new ApiError(409, "Llegó una respuesta y nadie la ha registrado.", "RESPUESTA_POR_REGISTRAR"));
+    await abrirInsistir();
+    await tocar("Ver o quitar comparendos", dialogo());
+    await quitar(2);
+    await tocar("Enviar la insistencia", dialogo());
+    expect(dialogo().getByText("Llegó una respuesta y nadie la ha registrado.")).toBeInTheDocument();
+    const antes = pedidos("/insistencias/preparar").length;
+    alGuardar = () => Promise.resolve(actual);
+    await tocar("Revisar de nuevo", dialogo());
+    expect(pedidos("/insistencias/preparar").slice(antes)).toEqual(expect.arrayContaining([{ comparendoIds: ["c1", "c3"] }]));
+    await tocar("Enviar la insistencia", dialogo());
+    expect(pedidos("/insistencias").at(-1)?.comparendoIds).toEqual(["c1", "c3"]);
+  });
+
   it("el motivo del fallo queda a la vista aunque el diálogo esté lleno", async () => {
     const ver = vi.fn();
     Element.prototype.scrollIntoView = ver;
-    alGuardar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    alGuardar = () => Promise.reject(new ApiError(500, "El servicio no respondió."));
     await abrirInsistir();
     expect(ver).not.toHaveBeenCalled();
     await tocar("Enviar la insistencia", dialogo());
     expect(ver).toHaveBeenCalledTimes(1);
-    expect(boton("Enviar la insistencia", dialogo())).toBeDisabled();
+    expect(boton("Enviar la insistencia", dialogo())).toBeEnabled();
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
@@ -208,10 +223,10 @@ describe("el diálogo", () => {
     expect(boton("Enviar la insistencia", dialogo())).toBeEnabled();
   });
 
-  it("lo que todavía no está disponible se dice, y no se puede enviar", async () => {
-    preparar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+  it("si no se pudo preparar lo dice, y no se puede enviar", async () => {
+    preparar = () => Promise.reject(new ApiError(500, "El servicio no respondió."));
     await abrirInsistir();
-    expect(dialogo().getByText("Esta función todavía no está disponible.")).toBeInTheDocument();
+    expect(dialogo().getByText("El servicio no respondió.")).toBeInTheDocument();
     expect(dialogo().queryByRole("button", { name: /insistencia/ })).toBeNull();
   });
 });
@@ -228,6 +243,18 @@ describe("una insistencia que todavía no llega", () => {
     await tocar("Volver a enviar", dialogo());
     expect(pedidos("/insistencias/i1/reintentar")).toHaveLength(1);
     expect(screen.getByText("La insistencia va en camino otra vez.")).toBeInTheDocument();
+  });
+
+  it("por radicar, pero el organismo ya contestó por uno: lo dice y la salida es descartarla", async () => {
+    const d = con({ estado: "PorRadicar", canal: "Portal", documentoId: "doc2", comparendoIds: ["c1", "c2"] });
+    await abrir({ ...d, comparendos: [renglonCarta(1, { estado: "Respondido", sentido: "Favorable" }), renglonCarta(2)] });
+    expect(screen.getByText("El organismo ya respondió por 1 de los 2 comparendos de la insistencia")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Abrir el portal" })).toBeNull();
+    expect(boton("Ya la radiqué")).toBeInTheDocument();
+    await tocar("Descartar");
+    fireEvent.change(dialogo().getByRole("textbox"), { target: { value: "Ya contestaron por uno" } });
+    await act(async () => void fireEvent.click(dialogo().getAllByRole("button").at(-1)!));
+    expect(pedidos("/insistencias/i1/descartar")).toEqual([{ motivo: "Ya contestaron por uno" }]);
   });
 
   it("por radicar: se abre su PDF, no el de la carta, y se registra la radicación en ella", async () => {

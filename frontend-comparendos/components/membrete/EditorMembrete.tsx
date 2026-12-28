@@ -10,7 +10,7 @@ import {
 } from "@/components/membrete/reglas";
 import { VistaPrevia, VistaPreviaDoble, type VistaMembrete } from "@/components/membrete/VistaPrevia";
 import { useToast } from "@/components/Toast";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
+import { AVISO_CON_BOTON_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
 import { membrete, type EstadoMembrete, type Membrete, type PiezaMembrete } from "@/lib/membrete";
 
@@ -220,30 +220,32 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
         </section>
       </div>
 
-      {error && (
-        <InlineAlert tone="error" action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
-          {error.mensaje}
-        </InlineAlert>
-      )}
-
-      <div className="sticky bottom-3 z-10 flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] sm:flex-row sm:flex-wrap sm:items-center">
-        <p id="estado-borrador" role="status" className="text-xs font-semibold text-muted-foreground sm:mr-auto">
-          {razon ?? (sucio ? "Tienes cambios sin guardar." : "Todo guardado. Nada cambia hasta que lo publiques.")}
-        </p>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button
-            type="button"
-            className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
-            disabled={!sucio || conErrores || ocupado !== null}
-            onClick={async () => {
-              if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
-            }}
-          >
-            {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
-          </button>
-          <button type="button" className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:h-11 max-sm:px-2`} disabled={razon !== null || ocupado !== null} aria-describedby="estado-borrador" onClick={revisar}>
-            Revisar y publicar
-          </button>
+      {/* El aviso va en la misma barra: debajo de ella no se veía. Antes de `lg` no hay menú inferior y baja hasta el borde. */}
+      <div className="sticky -bottom-24 z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
+        {error && (
+          <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
+            {error.mensaje}
+          </InlineAlert>
+        )}
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <p id="estado-borrador" role="status" className="text-xs font-semibold text-muted-foreground sm:mr-auto">
+            {razon ?? (sucio ? "Tienes cambios sin guardar." : "Todo guardado. Nada cambia hasta que lo publiques.")}
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <button
+              type="button"
+              className={`${controlCls(false)} justify-center max-sm:h-11 max-sm:px-2`}
+              disabled={!sucio || conErrores || ocupado !== null}
+              onClick={async () => {
+                if (await guardar()) toast.show("Cambios guardados en el borrador.", "success");
+              }}
+            >
+              {ocupado === "guardar" ? "Guardando…" : "Guardar cambios"}
+            </button>
+            <button type="button" className={`${BOTON_PRIMARIO_CLS} justify-center max-sm:h-11 max-sm:px-2`} disabled={razon !== null || ocupado !== null} aria-describedby="estado-borrador" onClick={revisar}>
+              Revisar y publicar
+            </button>
+          </div>
         </div>
       </div>
 

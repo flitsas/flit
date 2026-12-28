@@ -34,7 +34,7 @@ beforeEach(() => {
   permisos = ["comparendos.dp.enviar", "comparendos.dp.enviar_masivo"];
   reintentar = () => Promise.resolve(detalle());
   apiFetch.mockImplementation((ruta: string) => {
-    if (ruta.endsWith("/correos-organismo")) return Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    if (ruta.endsWith("/correos-organismo")) return Promise.resolve({ buzonConectado: false, ultimaLecturaBuzon: null, correos: [] });
     return ruta.endsWith("/reintentar") ? reintentar() : respuesta();
   });
 });

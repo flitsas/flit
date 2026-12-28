@@ -183,8 +183,8 @@ describe("Respuesta del organismo por correo", () => {
     expect(screen.queryByRole("button", { name: "No es de este comparendo" })).toBeNull();
   });
 
-  it("si la ruta todavía no responde (501) el bloque no aparece y el resto del panel sigue", async () => {
-    correos = new Error("No implementado");
+  it("si los correos no se pudieron leer, el bloque no aparece y el resto del panel sigue", async () => {
+    correos = new Error("El servicio no respondió.");
     montar(ctx());
     expect(await screen.findByRole("button", { name: /Registrar respuesta del organismo/ })).toBeInTheDocument();
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/comparendos/c1/correos-organismo", expect.anything()));
