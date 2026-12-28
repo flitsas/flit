@@ -710,6 +710,14 @@ public interface IProcedureInstanceRepository
     Task<IReadOnlySet<string>> ListRuntNoDataDocumentKeysAsync(
         Guid id, Guid tenantId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Payloads de las confirmaciones manuales de persona del trámite (nombres y apellidos digitados),
+    /// de la más reciente a la más antigua. Lo usa el FUR como desglose del nombre (Bug #15211).
+    /// </summary>
+    Task<IReadOnlyList<string>> ListRuntManualConfirmationPayloadsAsync(
+        Guid id, Guid tenantId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
     /// <summary>Último snapshot de preflight de la instancia (por created_at desc), o null.</summary>
     Task<ProcedureInstancePreflightSnapshot?> GetLatestPreflightAsync(Guid id, Guid tenantId, CancellationToken ct = default);
 

@@ -121,7 +121,7 @@ public sealed class NombresRepresentanteEnDocumentosTests
         var partes = new List<DocumentParte>();
         var addParte = typeof(GenerarFurHandler)
             .GetMethod("AddParte", BindingFlags.NonPublic | BindingFlags.Static)!;
-        addParte.Invoke(null, [partes, instance, "comprador", directorio]);
+        addParte.Invoke(null, [partes, instance, "comprador", directorio, null]);
         return partes;
     }
 
