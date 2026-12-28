@@ -97,7 +97,7 @@ describe("ficha de la carta", () => {
   it("sin PDF todavía no ofrece verlo ni descargarlo", async () => {
     await abrir(detalle({ estado: "EnPreparacion" }, { documentoId: null }));
     expect(screen.queryByRole("button", { name: "Ver el PDF" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Descargar el PDF de la carta" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Descargar PDF de la carta" })).toBeNull();
   });
 
   it("descarga el PDF con el radicado de nombre; un segundo clic no lo pide dos veces y un fallo se dice", async () => {
@@ -105,7 +105,9 @@ describe("ficha de la carta", () => {
     const pdf = new Blob(["%PDF"]);
     let soltar = () => {};
     apiGetBlob.mockImplementation(() => new Promise((r) => (soltar = () => r(pdf))));
-    const boton = () => screen.getByRole("button", { name: "Descargar el PDF de la carta" });
+    const boton = () => screen.getByRole("button", { name: "Descargar PDF de la carta" });
+    // Con control por voz se dice lo que se ve: el nombre del botón contiene su texto.
+    expect(boton().getAttribute("aria-label")).toContain(boton().textContent);
     fireEvent.click(boton());
     fireEvent.click(boton());
     expect(apiGetBlob).toHaveBeenCalledTimes(1);

@@ -236,7 +236,7 @@ export default function Representantes() {
       <section className="flex flex-col gap-4">
         <Encabezado
           titulo="Representantes legales"
-          descripcion="Firman los derechos de petición y las solicitudes de cambio de contraventor. El de un NIT gana sobre el de la empresa."
+          descripcion="Firman los derechos de petición y las solicitudes de cambio de contraventor. Cada NIT necesita el suyo: el de la empresa firma solo lo que está a nombre de ella."
           acciones={
             puedeGestionar && (
               <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setEditar("nuevo")}>

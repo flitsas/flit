@@ -338,7 +338,7 @@ function Centro() {
               </div>
             ),
           },
-          { key: "dest", header: "Destinatarios", render: (m) => resumenDestinatarios(leerDestinatarios(m.destinatarios)) },
+          { key: "dest", header: "Destinatarios", render: (m) => <span className="max-lg:wrap-anywhere">{resumenDestinatarios(leerDestinatarios(m.destinatarios))}</span> },
           { key: "asunto", header: "Asunto", render: (m) => <span className="line-clamp-2">{m.asunto}</span> },
           {
             key: "estado",
