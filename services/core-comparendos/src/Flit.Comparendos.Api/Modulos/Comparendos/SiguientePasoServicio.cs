@@ -77,14 +77,16 @@ public static class SiguientePasoServicio
             && (k.Clasificacion == ClasificacionCorreo.RespuestaFondo
                 || (k.Clasificacion == ClasificacionCorreo.Otro
                     && (k.SentidoSugerido == SentidoRespuestaOt.Favorable || k.SentidoSugerido == SentidoRespuestaOt.Desfavorable || k.SentidoSugerido == SentidoRespuestaOt.SinFondo)))
-            && !db.DerechosPeticion.Any(d => d.TenantId == k.TenantId
-                && (d.Id == k.DerechoPeticionId || (d.CartaId != null && d.CartaId == k.CartaId))
-                && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
+            // El suyo y los de su carta se buscan por separado, cada uno por su índice. En un solo «o», Postgres cruza cada correo con todos
+            // los derechos de petición de la empresa.
+            && !db.DerechosPeticion.Where(d => d.TenantId == k.TenantId && d.Id == k.DerechoPeticionId)
+                .Concat(db.DerechosPeticion.Where(d => d.TenantId == k.TenantId && d.CartaId != null && d.CartaId == k.CartaId))
+                .Any(d => db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id)
                     ? db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == k.Id && (d.RespuestaArchivoId == a.ArchivoId
                         // Lo que anota ServicioDp.AplicarRespuesta, y lo que anota ServicioDp.AnularRespuestaAsync.
                         || db.Timeline.Any(r => r.ComparendoId == d.ComparendoId && r.RelacionadoId == d.Id && r.Tipo == TipoEventoTimeline.DpRespuestaRegistrada
                             && EF.Functions.JsonContains(r.Datos!, "{\"archivoId\":\"" + a.ArchivoId.ToString() + "\"}")
                             && !db.Timeline.Any(x => x.ComparendoId == d.ComparendoId && x.RelacionadoId == d.Id && x.Tipo == TipoEventoTimeline.DpRespuestaAnulada && x.OcurridoEn >= r.OcurridoEn
                                 && EF.Functions.JsonContains(x.Datos!, "{\"anterior\":{\"archivoId\":\"" + a.ArchivoId.ToString() + "\"}}")))))
-                    : d.RespuestaOrigen == OrigenRespuestaOt.Operador && d.RespuestaRegistradaEn > k.AsociadoEn)));
+                    : d.RespuestaOrigen == OrigenRespuestaOt.Operador && d.RespuestaRegistradaEn > k.AsociadoEn));
 }

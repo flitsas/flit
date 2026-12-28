@@ -493,19 +493,26 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
     public async Task<List<FilaBandeja>> ProyectarAsync(IQueryable<Comparendo> q, Hoy h, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(h);
-        var filas = await q.Select(c => new
-        {
-            c,
-            Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
-            Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
-            Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
-            TieneConductor = c.Contraventor != null,
-            CorreoConductor = c.Contraventor == null ? null : c.Contraventor.Correo,
-            NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
-            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt, Recibida = db.CartasDp.Where(k => k.Id == d.CartaId).Select(k => k.FechaRadicacion).FirstOrDefault() }).FirstOrDefault(),
-            // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
-            FechaPago = c.Pagado ? db.Pagos.Where(p => p.ComparendoId == c.Id).Select(p => (DateOnly?)p.FechaPago).FirstOrDefault() : null,
-        }).ToListAsync(ct).ConfigureAwait(false);
+        // El derecho de petición (uno por comparendo, por su índice único) y su carta entran como uniones. Pedidos como un objeto con
+        // FirstOrDefault(), EF numera los de todas las empresas y Postgres puede repetirlo por cada fila.
+        var filas = await (from c in q
+                           join d0 in db.DerechosPeticion on new { c.TenantId, ComparendoId = c.Id } equals new { d0.TenantId, d0.ComparendoId } into suyo
+                           from d in suyo.DefaultIfEmpty()
+                           join k0 in db.CartasDp on new { d.TenantId, Id = d.CartaId } equals new { k0.TenantId, Id = (Guid?)k0.Id } into suya
+                           from k in suya.DefaultIfEmpty()
+                           select new
+                           {
+                               c,
+                               Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
+                               Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
+                               Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
+                               TieneConductor = c.Contraventor != null,
+                               CorreoConductor = c.Contraventor == null ? null : c.Contraventor.Correo,
+                               NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
+                               Dp = d == null ? null : new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt, Recibida = k == null ? null : k.FechaRadicacion },
+                               // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
+                               FechaPago = c.Pagado ? db.Pagos.Where(p => p.ComparendoId == c.Id).Select(p => (DateOnly?)p.FechaPago).FirstOrDefault() : null,
+                           }).ToListAsync(ct).ConfigureAwait(false);
         // Frente 4: una sola consulta por lote para saber qué comparendos de la página tienen un correo por confirmar.
         var conCorreo = await SiguientePasoServicio.ConConfirmableAsync(db, filas.Select(x => x.c.Id).ToList(), ct).ConfigureAwait(false);
 
