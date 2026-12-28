@@ -20,6 +20,13 @@ public interface IFlitMandateSignerStore
     /// <summary>Fichas de FLIT no eliminadas: activas primero, luego por nombre.</summary>
     Task<IReadOnlyList<Guid>> ListIdsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// HU #15259 — compañías con vínculo activo a la ficha, por nombre, para el aviso de «el enlace vale para…». Vacía mientras
+    /// no existan las asignaciones del Mandatario de FLIT (HU #15263).
+    /// </summary>
+    Task<IReadOnlyList<FlitMandateSignerCompanyName>> ListCompanyNamesAsync(
+        Guid id, CancellationToken cancellationToken = default);
+
     /// <exception cref="FlitMandateSignerDuplicateException">Carrera contra el índice único por documento.</exception>
     Task<Guid> CreateAsync(SaveFlitMandateSignerData data, CancellationToken cancellationToken = default);
 
@@ -31,6 +38,9 @@ public interface IFlitMandateSignerStore
     Task<bool> InactivateAsync(
         Guid id, Guid platformTenantId, Guid? changedBy, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Compañía asociada al Mandatario de FLIT.</summary>
+public sealed record FlitMandateSignerCompanyName(Guid CompanyTenantId, string Name);
 
 /// <summary>Datos ya validados de la ficha. <c>DocumentNumber</c>/<c>Email</c> son PII: no loguear.</summary>
 public sealed record SaveFlitMandateSignerData(

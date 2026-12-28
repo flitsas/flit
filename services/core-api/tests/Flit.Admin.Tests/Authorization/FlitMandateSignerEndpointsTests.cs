@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Flit.Infrastructure.Persistence.Entities.Admin;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Infrastructure.Persistence.Sql;
+using Flit.Tramites.Domain.Entities;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +19,20 @@ public sealed class FlitMandateSignerEndpointsTests(WebApplicationFactory<Progra
     private const string Url = "/api/v1/admin/mandate-signers/flit";
 
     private readonly string _document = $"9{Random.Shared.Next(10000000, 99999999)}";
+
+    /// <summary>Las validaciones lanzadas apuntan a la ficha (FK): se borran antes que el mandatario.</summary>
+    public override void Dispose()
+    {
+        using (var db = NewDb())
+        {
+            db.ProcedureInstanceBiometricValidations
+                .Where(v => v.MandateSignerId != null && _signerIds.Contains(v.MandateSignerId.Value))
+                .ExecuteDelete();
+        }
+
+        base.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     private object Ana() => new
     {
@@ -133,6 +149,114 @@ public sealed class FlitMandateSignerEndpointsTests(WebApplicationFactory<Progra
         await using var db = NewDb();
         (await db.MandateSigners.AsNoTracking().Where(s => s.DocumentNumber == _document).Select(s => s.Id)
             .ToListAsync(Ct)).Should().Equal(id);
+    }
+
+    private async Task<JsonElement> FichaAsync(Guid id) =>
+        (await (await _client.GetAsync($"{Url}/{id}", Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("data");
+
+    private Task<HttpResponseMessage> ResendAsync(Guid id) =>
+        _client.PostAsync($"{Url}/{id}/identity-validation/resend", null, Ct);
+
+    private async Task<List<ProcedureInstanceBiometricValidation>> ValidacionesAsync(Guid id)
+    {
+        await using var db = NewDb();
+        return await db.ProcedureInstanceBiometricValidations.AsNoTracking()
+            .Where(v => v.MandateSignerId == id).ToListAsync(Ct);
+    }
+
+    /// <summary>Vínculos puestos a mano: la asignación del de FLIT llega en la HU #15263.</summary>
+    private async Task LinkAsync(Guid signerId, params Guid[] companies)
+    {
+        await using var db = NewDb();
+        foreach (var company in companies)
+        {
+            db.MandateSignerCompanies.Add(new MandateSignerCompany
+            {
+                Id = Guid.NewGuid(), MandateSignerId = signerId, TransitOfficeId = _officeA, CompanyTenantId = company,
+                IsActive = true, ConfiguredByScope = "super_admin", CreatedAt = DateTimeOffset.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Reenviar_lanza_un_solo_enlace_en_la_Plataforma_devuelve_las_companias_y_queda_en_curso()
+    {
+        var id = await CreateAnaAsync();
+        await LinkAsync(id, _companyA, _companyB, _head);
+
+        var response = await ResendAsync(id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        body.GetProperty("identityStatus").GetString().Should().Be("pending");
+        body.GetProperty("companies").EnumerateArray().Should().HaveCount(3);
+        var validation = (await ValidacionesAsync(id)).Should().ContainSingle().Which;
+        await using var db = NewDb();
+        (await db.Tenants.AsNoTracking().SingleAsync(t => t.Id == validation.TenantId, Ct)).TenantType.Should().Be("FLIT");
+
+        // Asociar otra compañía no envía otro enlace ni cambia el estado.
+        await LinkAsync(id, _child);
+        (await ValidacionesAsync(id)).Should().ContainSingle();
+        (await FichaAsync(id)).GetProperty("identityStatus").GetString().Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task Aprobada_vale_y_bloquea_el_reenvio_hasta_que_vence()
+    {
+        var id = await CreateAnaAsync();
+        (await ResendAsync(id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var db = NewDb();
+        await db.ProcedureInstanceBiometricValidations.Where(v => v.MandateSignerId == id).ExecuteUpdateAsync(
+            u => u.SetProperty(v => v.Status, BiometricEstados.Aprobado)
+                .SetProperty(v => v.ValidatedAt, DateTimeOffset.UtcNow),
+            Ct);
+        await LinkAsync(id, _companyA);
+
+        (await FichaAsync(id)).GetProperty("identityStatus").GetString().Should().Be("valid");
+        var conflict = await ResendAsync(id);
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await conflict.Content.ReadAsStringAsync(Ct)).Should().Contain("identidad_ya_aprobada");
+        (await ValidacionesAsync(id)).Should().ContainSingle();
+
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        await db.MandateSigners.Where(s => s.Id == id).ExecuteUpdateAsync(
+            u => u.SetProperty(s => s.ValidityKind, "range")
+                .SetProperty(s => s.ValidFrom, (DateOnly?)yesterday.AddDays(-30))
+                .SetProperty(s => s.ValidTo, (DateOnly?)yesterday),
+            Ct);
+        (await FichaAsync(id)).GetProperty("identityStatus").GetString().Should().Be("identity_expired");
+        (await ResendAsync(id)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData("compania")]
+    [InlineData("organismo")]
+    public async Task Otros_perfiles_no_reenvian(string perfil)
+    {
+        var id = await CreateAnaAsync();
+        await LinkAsync(id, _companyA);
+        if (perfil == "compania")
+        {
+            AuthenticateCompanyA();
+        }
+        else
+        {
+            AuthenticateOt();
+        }
+
+        (await ResendAsync(id)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var porSuRuta = perfil == "compania"
+            ? Company(_companyA, id, "/identity-validation/resend")
+            : Hub(id, "/identity-validation/resend");
+        (await _client.PostAsync(porSuRuta, null, Ct)).StatusCode
+            .Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+
+        // Ni el Super Admin lo reenvía por las rutas de compañía u organismo: solo por la de FLIT.
+        AuthenticateSuperAdmin();
+        (await _client.PostAsync(porSuRuta, null, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ValidacionesAsync(id)).Should().BeEmpty();
     }
 
     [Fact]
