@@ -328,11 +328,14 @@ describe("anular una radicación mal registrada", () => {
     expect(correos()).toBeGreaterThan(antes);
   });
 
-  it("el motivo de una insistencia descartada se nombra y no sale como error; el de una que falló, sí", async () => {
-    await abrir(detalle({}, { insistencias: [insistencia(1, { estado: "Descartada", motivoFallo: "Ya contestaron" }), insistencia(2, { id: "i2", estado: "EnvioFallido", motivoFallo: "El buzón no existe" })] }));
-    expect(screen.getByText("Motivo: Ya contestaron")).not.toHaveClass("text-destructive");
-    expect(screen.queryByText("Ya contestaron")).toBeNull();
-    expect(screen.getByText("El buzón no existe")).toHaveClass("text-destructive");
+  it("el motivo de una insistencia descartada se nombra tal cual y no sale como error; el de una que falló sí, y como frase", async () => {
+    await abrir(detalle({}, { insistencias: [insistencia(1, { estado: "Descartada", motivoFallo: "ya contestaron" }), insistencia(2, { id: "i2", estado: "EnvioFallido", motivoFallo: "el buzón no existe" })] }));
+    expect(screen.getByText("Motivo: ya contestaron")).not.toHaveClass("text-destructive");
+    expect(screen.queryByText(/^ya contestaron/i)).toBeNull();
+    // También lo dice el aviso de arriba: aquí se mira el de su renglón.
+    const enSuRenglon = screen.getAllByText("El buzón no existe.").filter((e) => e.closest("li"));
+    expect(enSuRenglon).toHaveLength(1);
+    expect(enSuRenglon[0]).toHaveClass("text-destructive");
   });
 
   it("la de una insistencia va en su renglón, con su propia ruta", async () => {
