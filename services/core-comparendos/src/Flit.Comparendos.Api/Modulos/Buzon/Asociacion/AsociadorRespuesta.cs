@@ -861,14 +861,14 @@ public sealed partial class AsociadorRespuesta(
     /// «dmarc=pass»/«dmarc=bestguesspass» con <c>header.from</c> igual al dominio del remitente (o padre de él) → pasa;
     /// un pass de otro dominio o «dmarc=fail» → falla; none, temperror… o sin cabecera → desconocido. JULES: antes del resultado van valores
     /// en los que influye quien envía. Con dos «dmarc=» o dos «header.from=» distintos no se sabe cuál puso el servidor, y una cabecera sin
-    /// «dmarc=» quedó cortada antes de llegar a él → falla, igual que si no se pudo leer. Repetido no es ambiguo: Microsoft puede escribir
+    /// «dmarc=» quedó cortada antes de llegar a él → falla, igual que si no se pudo leer o llegó al máximo que se guarda. Repetido no es ambiguo: Microsoft puede escribir
     /// otra vez el dominio dentro de «arc=pass (…)».
     /// </summary>
     public static Dmarc ResultadoDmarc(string? autenticacion, string? remitente)
     {
         var (_, resultados) = Lectura.AutenticacionCorreo.Separar(autenticacion);
         var dichos = DmarcRegex().Matches(resultados);
-        if (autenticacion == Lectura.AutenticacionCorreo.NoLeida || Distintos(dichos) > 1 || Distintos(HeaderFromRegex().Matches(resultados)) > 1)
+        if (Lectura.AutenticacionCorreo.Incompleta(autenticacion) || Distintos(dichos) > 1 || Distintos(HeaderFromRegex().Matches(resultados)) > 1)
             return Dmarc.Falla;
         if (dichos.Count == 0)
             return string.IsNullOrWhiteSpace(resultados) ? Dmarc.Desconocido : Dmarc.Falla;
@@ -894,12 +894,12 @@ public sealed partial class AsociadorRespuesta(
     /// <summary>
     /// Un correo que firma nuestro servidor salió de adentro, donde no se verifica: vale con dmarc=pass, con none y sin cabecera. No vale con otro
     /// resultado, con una cabecera que no lo trae (se guarda recortada, y quien envía la puede alargar), si el servidor anotó que entró de afuera
-    /// ni si las cabeceras no se pudieron leer.
+    /// ni si las cabeceras no se pudieron leer o quedaron cortadas.
     /// </summary>
     internal static bool EntroDeAdentro(string? autenticacion, string? remitente)
     {
         var (entrada, resultados) = Lectura.AutenticacionCorreo.Separar(autenticacion);
-        if (string.Equals(entrada, "Anonymous", StringComparison.OrdinalIgnoreCase) || autenticacion == Lectura.AutenticacionCorreo.NoLeida)
+        if (string.Equals(entrada, "Anonymous", StringComparison.OrdinalIgnoreCase) || Lectura.AutenticacionCorreo.Incompleta(autenticacion))
             return false;
         var dmarc = ResultadoDmarc(resultados, remitente);
         return resultados.Length == 0 || dmarc == Dmarc.Pasa

@@ -185,6 +185,21 @@ public sealed class LecturaRespuestaTests
     public void ResultadoDmarc(string? cabecera, string remitente, AsociadorRespuesta.Dmarc esperado) =>
         AsociadorRespuesta.ResultadoDmarc(cabecera, remitente).Should().Be(esperado);
 
+    /// <summary>JULES: quien envía mete un resultado bueno en un valor y alarga la cabecera para que el del servidor no alcance a guardarse.</summary>
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData("Internal", 0, true)]
+    [InlineData(null, 1200, false)]
+    [InlineData("Internal", 1200, false)]
+    public void UnaCabeceraCortada_NoPruebaNada(string? entrada, int relleno, bool vale)
+    {
+        var alargada = relleno == 0 ? string.Empty : $"{new string('x', relleno)}; dmarc=fail";
+        var guardada = Flit.Comparendos.Api.Modulos.Buzon.Lectura.AutenticacionCorreo.Unir(entrada, $"spf=pass; dmarc=pass header.from=flitsas.com; dkim=pass header.d=x{alargada}");
+
+        AsociadorRespuesta.ResultadoDmarc(guardada, "a@flitsas.com").Should().Be(vale ? AsociadorRespuesta.Dmarc.Pasa : AsociadorRespuesta.Dmarc.Falla);
+        AsociadorRespuesta.EntroDeAdentro(guardada, "a@flitsas.com").Should().Be(vale);
+    }
+
     [Theory]
     [InlineData("a@sec.gov.co", "dmarc=pass header.from=sec.gov.co", "automatico")]
     [InlineData("a@1cero1.com", "dmarc=pass header.from=1cero1.com", "opcional")]
