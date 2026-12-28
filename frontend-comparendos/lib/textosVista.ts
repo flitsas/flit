@@ -199,6 +199,7 @@ const DATOS: Record<string, string> = {
   "insistencia.vencio": "Cuándo venció el plazo",
   "insistencia.habiles": "Días hábiles vencidos",
   "insistencia.sin_fondo": "Los que respondieron sin resolver",
+  "insistencia.en_estudio": "Cuándo avisó que está en estudio",
   "insistencia.total_carta": "Cuántos llevaba la carta",
   "insistencia.parcial": "Si se insiste solo por algunos",
   "insistencia.silencio": "Si no respondió nada",

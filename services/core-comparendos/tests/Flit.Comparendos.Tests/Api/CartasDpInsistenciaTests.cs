@@ -484,6 +484,100 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         Api.Enviados.Should().NotContain(c => c.Asunto == $"Insistencia {otro}");
     }
 
+    // ── El organismo avisó que está en estudio o que amplió el plazo ──
+
+    [Theory]
+    [InlineData("sobre la carta", true)]
+    [InlineData("sobre una insistencia anterior", true)]
+    [InlineData("sobre un comparendo que va", true)]
+    [InlineData("sobre un comparendo que no va", false)]
+    [InlineData("de otra empresa", false)]
+    [InlineData("otra cosa", false)]
+    public async Task SiAvisoQueEstaEnEstudio_SeAdvierteSinBloquear_YElEscritoNoNiegaLaProrroga(string caso, bool avisa)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync($"ESTUDIO{caso.Length}", 2);
+        Guid? anterior = null;
+        if (caso == "sobre una insistencia anterior")
+        {
+            Api.Reloj.Hoy(Vencida);
+            await InsistidaAsync(cliente, id);
+            anterior = (await InsistenciaAsync(id)).Id;
+        }
+
+        Api.Reloj.Hoy(new DateOnly(2026, 11, 20));
+        var dps = (await LeerAsync(id)).Dps;
+        await RecibidoAsync(caso == "de otra empresa" ? Guid.NewGuid() : empresa, id, caso == "otra cosa" ? ClasificacionCorreo.Otro : ClasificacionCorreo.EnEstudio, null, insistencia: anterior,
+            dp: caso switch { "sobre un comparendo que va" => dps.Single(d => d.ComparendoId == ids[0]), "sobre un comparendo que no va" => dps.Single(d => d.ComparendoId == ids[1]), _ => null });
+        Api.Reloj.Hoy(new DateOnly(2026, 11, 27));
+
+        var p = await JsonAsync(await PrepararAsync(cliente, id, [ids[0]]));
+        p.GetProperty("bloqueos").GetArrayLength().Should().Be(0);
+        const string aviso = "El organismo escribió el 20/11/2026 que está en estudio o que amplió el plazo. Lee ese correo: si amplió el plazo, espera a la nueva fecha.";
+        p.GetProperty("advertencias").EnumerateArray().Select(a => a.GetString()).Contains(aviso).Should().Be(avisa);
+
+        await InsistidaAsync(cliente, id, ids[0]);
+        (await InsistenciaAsync(id)).Estado.Should().Be(EstadoCartaDp.Enviada);
+        CartasDpTextoTests.Plano(RedactorDp.Insistencia(TextosDpSemilla.Contenido(), Api.Insistidas.Last())).Contains("Tampoco se ha informado", StringComparison.Ordinal).Should().Be(!avisa);
+    }
+
+    [Fact]
+    public async Task SiAvisaQueEstaEnEstudio_EntreQueSePreparaYSeEnvia_NoSale()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, _, empresa) = await EnviadaAsync("ESTUDIOANTES", 1);
+        Api.Reloj.Hoy(Vencida);
+        Api.AlLeerMarca = () => RecibidoAsync(empresa, id, ClasificacionCorreo.EnEstudio, null);
+
+        var r = await InsistirAsync(cliente, id);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CodigoAsync(r)).Should().Be("INSISTENCIA_CAMBIO");
+        (await Api.EnDbAsync(db => db.CartaDpInsistencias.CountAsync(i => i.CartaId == id, Ct))).Should().Be(0);
+        // Al armarla otra vez ya se vio el aviso, y sale.
+        await InsistidaAsync(cliente, id);
+        Api.Insistidas.Last().EnEstudio.Should().Be(Vencida);
+    }
+
+    [Fact]
+    public async Task SiAvisaQueEstaEnEstudio_MientrasSeArma_ElEscritoSeRehace()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, _, empresa) = await EnviadaAsync("ESTUDIOARMANDO", 1);
+        Api.Reloj.Hoy(Vencida);
+        (await InsistirAsync(cliente, id)).EnsureSuccessStatusCode();
+        var radicado = (await InsistenciaAsync(id)).Radicado;
+        var veces = 0;
+        Api.AlArmar[radicado] = () => veces++ == 0 ? RecibidoAsync(empresa, id, ClasificacionCorreo.EnEstudio, null) : Task.CompletedTask;
+
+        await ProcesarAsync();
+
+        ((await InsistenciaAsync(id)).Estado, veces).Should().Be((EstadoCartaDp.Enviada, 2));
+        Api.Insistidas.Where(s => s.Radicado == radicado).Select(s => s.EnEstudio).Should().Equal(null, Vencida);
+        Api.Enviados.Count(c => c.Asunto == $"Insistencia {radicado}").Should().Be(1, "el documento viejo no llegó a salir");
+    }
+
+    [Fact]
+    public async Task PorRadicar_SiAvisaDespuesQueEstaEnEstudio_ElEscritoYaNoEsCierto()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, _, empresa) = await EnviadaAsync("ESTUDIOPORTAL", 1);
+        await CanalAsync(CanalRadicacionDp.Portal);
+        Api.Reloj.Hoy(Vencida);
+        async Task<bool> CiertaAsync() => (await FichaAsync(cliente, id)).GetProperty("insistencias").EnumerateArray().Single(i => i.GetProperty("estado").GetString() == "PorRadicar").GetProperty("sigueCierta").GetBoolean();
+        await InsistidaAsync(cliente, id);
+        (await CiertaAsync()).Should().BeTrue();
+
+        await RecibidoAsync(empresa, id, ClasificacionCorreo.EnEstudio, null);
+        (await CiertaAsync()).Should().BeFalse("el escrito dice que no informó una prórroga");
+
+        (await DescartarAsync(cliente, id, (await InsistenciaAsync(id)).Id)).EnsureSuccessStatusCode();
+        await InsistidaAsync(cliente, id);
+        (await CiertaAsync()).Should().BeTrue("se armó sabiéndolo y no lo niega");
+        await RecibidoAsync(empresa, id, ClasificacionCorreo.EnEstudio, null);
+        (await CiertaAsync()).Should().BeTrue("otro aviso igual no cambia lo que dice");
+    }
+
     // ── Una respuesta que nadie ha registrado ──
 
     [Theory]
@@ -657,6 +751,7 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
     [Theory]
     [InlineData("contestada", "INSISTENCIA_CAMBIO")]
     [InlineData("contestada sin resolver", "INSISTENCIA_CAMBIO")]
+    [InlineData("avisó que está en estudio", "INSISTENCIA_CAMBIO")]
     [InlineData("sin registrar", "RESPUESTA_POR_REGISTRAR")]
     [InlineData("hay otra después", "CORREO_REEMPLAZADO")]
     public async Task ElCentroDeMensajes_NoReenviaUnEscritoQueYaNoEsCierto(string caso, string codigo)
@@ -676,6 +771,8 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
             await ResponderAsync(empresa, id, [(ids[0], caso == "contestada" ? Favorable : SinFondo)]);
         if (caso == "sin registrar")
             await RecibidoAsync(empresa, id, ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable);
+        if (caso.StartsWith("avisó", StringComparison.Ordinal))
+            await RecibidoAsync(empresa, id, ClasificacionCorreo.EnEstudio, null);
         if (caso == "hay otra después")
         {
             Api.Reloj.Hoy(new DateOnly(2026, 11, 27));

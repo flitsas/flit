@@ -28,7 +28,7 @@ public static class CatalogoTextoDp
     private static readonly string[] Respuesta = ["respuesta.direccion", "respuesta.ciudad", "respuesta.correo"];
 
     private static readonly string[] DeInsistencia =
-        ["insistencia.radicado", "insistencia.fecha", "insistencia.presentada", "insistencia.canal", "insistencia.radicado_organismo", "insistencia.vencio", "insistencia.habiles", "insistencia.sin_fondo",
+        ["insistencia.radicado", "insistencia.fecha", "insistencia.presentada", "insistencia.canal", "insistencia.radicado_organismo", "insistencia.vencio", "insistencia.habiles", "insistencia.sin_fondo", "insistencia.en_estudio",
             "insistencia.total_carta", "insistencia.parcial", "insistencia.silencio", "insistencia.con_anexo"];
 
     /// <summary>Lo que se puede insertar en los párrafos de un argumento.</summary>

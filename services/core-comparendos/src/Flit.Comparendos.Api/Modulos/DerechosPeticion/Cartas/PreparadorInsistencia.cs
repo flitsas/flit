@@ -1,3 +1,4 @@
+using System.Globalization;
 using Flit.Comparendos.Api.Modulos.Calendario;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
@@ -58,7 +59,7 @@ public sealed class PreparadorInsistencia(
 
     private async Task<SolicitudInsistencia> SolicitudAsync(CartaDp carta, string radicado, short numero, PeticionarioCongelado p, DatosInsistencia d, IReadOnlyList<AnexoDto> anexos, CancellationToken ct) => new(
         await cartas.SolicitudAsync(carta.TenantId, carta.Radicado, p, d.Carta, anexos, ct).ConfigureAwait(false),
-        radicado, numero, d.Fecha, d.Canal, d.RadicadaEl, d.RadicadoOrganismo, d.VencioEl, d.HabilesVencidos, d.SinFondo, d.TotalCarta, d.ConAnexo);
+        radicado, numero, d.Fecha, d.Canal, d.RadicadaEl, d.RadicadoOrganismo, d.VencioEl, d.HabilesVencidos, d.SinFondo, d.TotalCarta, d.ConAnexo, d.EnEstudio);
 
     internal async Task<InsistenciaPreparada> ArmarAsync(Guid tenantId, Guid cartaId, IReadOnlyList<Guid>? pedidos, CancellationToken ct)
     {
@@ -105,6 +106,9 @@ public sealed class PreparadorInsistencia(
         Si(laCarta is null, "SIN_DOCUMENTO_CARTA", "No encontramos el PDF de la carta original, que tiene que ir con la insistencia.");
         bloqueos.AddRange(PreparadorCartas.DelCorreo(canal, (laCarta ?? 0) + anexos.Sum(a => pesos[a.ArchivoId]), "La carta original y los anexos"));
 
+        var enEstudio = await EstadosInsistencia.EnEstudioAsync(db, tenantId, cartaId, elegidos.Select(r => r.Dp), ct).ConfigureAwait(false);
+        if (enEstudio is { } dijo)
+            advertencias = [$"El organismo escribió el {dijo.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} que está en estudio o que amplió el plazo. Lee ese correo: si amplió el plazo, espera a la nueva fecha.", .. advertencias];
         advertencias = [.. advertencias, .. PreparadorCartas.DelCanal(canal), .. DeLosComparendos(elegidos)];
         if (canal.Canal != CanalRadicacionDp.Correo)
             advertencias = [.. advertencias, $"Al radicarla, adjunta también el PDF de la carta {carta.Radicado}: la insistencia dice que va de nuevo."];
@@ -119,7 +123,7 @@ public sealed class PreparadorInsistencia(
         var datos = new DatosInsistencia(
             new DatosDocumentoCarta(datosCarta?.Fecha ?? radicadaEl, destinatario, datosCarta?.Flota, filas),
             reloj.Hoy, NombreCanal(carta.Canal), radicadaEl, carta.RadicadoOrganismo, vencioEl, (await calendario.ActualAsync(ct).ConfigureAwait(false)).HabilesTranscurridos(vencioEl, reloj.Hoy),
-            EstadosInsistencia.SinFondo(elegidos.Select(r => r.Dp)), carta.Total, ConAnexo: datosCarta is not null && carta.TipologiaId is null, Correos: []);
+            EstadosInsistencia.SinFondo(elegidos.Select(r => r.Dp)), carta.Total, ConAnexo: datosCarta is not null && carta.TipologiaId is null, Correos: [], enEstudio);
         var peticionario = new PeticionarioCongelado(nombre ?? string.Empty, documento, rl?.Nombres, rl?.NumeroDocumento, rl?.Cargo, correoRespuesta ?? string.Empty, rl?.DireccionNotificacion, rl?.CiudadNotificacion, rl?.FirmaArchivoId);
         var ultima = await db.CartaDpInsistencias.Where(i => i.TenantId == tenantId && i.CartaId == cartaId).MaxAsync(i => (short?)i.Numero, ct).ConfigureAwait(false) ?? 0;
         return new InsistenciaPreparada(carta, (short)(ultima + 1), elegidos, canal, rl, peticionario, datos, texto?.VersionId, anexos, bloqueos, advertencias);
