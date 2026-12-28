@@ -33,13 +33,18 @@ import {
   resumenTiposPorCompania,
 } from "@/lib/plataforma/mandato-templates";
 import { useToast } from "@/components/admin/Toast";
+import { FlitMandatarioPanel } from "@/components/admin/plataforma/flit-mandatario/FlitMandatarioPanel";
+import { usePermissions } from "@/hooks/usePermissions";
 
 /**
  * Configurador SuperAdmin — plantillas + config por OT (Plataforma → Mandatos).
  */
 export function MandatosCatalogPanel() {
   const router = useRouter();
-  const [seccion, setSeccion] = useState<"formatos" | "organismos" | "simulador">("formatos");
+  const [seccion, setSeccion] = useState<"formatos" | "organismos" | "simulador" | "flit">("formatos");
+  const { isSuperAdmin } = usePermissions();
+  // La pestaña de FLIT consulta al abrirla por primera vez, no al entrar a la pantalla.
+  const [flitVisitada, setFlitVisitada] = useState(false);
   const { show: showToast } = useToast();
   const formatos = useMandatoFormatos();
   const [search, setSearch] = useState("");
@@ -244,7 +249,10 @@ export function MandatosCatalogPanel() {
       <SectionTabs
         ariaLabel="Secciones de mandatos de la plataforma"
         active={seccion}
-        onChange={setSeccion}
+        onChange={(id) => {
+          setSeccion(id);
+          if (id === "flit") setFlitVisitada(true);
+        }}
         tabs={[
           {
             id: "formatos",
@@ -355,6 +363,15 @@ export function MandatosCatalogPanel() {
       <MandatoSimuladorPanel offices={rows} />
             ),
           },
+          ...(isSuperAdmin
+            ? [
+                {
+                  id: "flit" as const,
+                  label: "Mandatario de FLIT",
+                  content: flitVisitada ? <FlitMandatarioPanel /> : null,
+                },
+              ]
+            : []),
         ]}
       />
 
