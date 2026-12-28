@@ -228,8 +228,8 @@ export function EditorMembrete({ borrador, onBorrador, onPublicado, onRecargar }
         </section>
       </div>
 
-      {/* El aviso va en la misma barra: debajo de ella no se veía. Antes de `lg` no hay menú inferior y baja hasta el borde. */}
-      <div className="sticky -bottom-24 z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
+      {/* El aviso va en la misma barra: debajo de ella no se veía. Antes de `lg` el menú es un botón redondo abajo al centro y la barra queda justo encima. */}
+      <div className="sticky bottom-[calc(-2rem+env(safe-area-inset-bottom))] z-10 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-[var(--kit-sombra)] lg:bottom-3">
         {error && (
           <InlineAlert tone="error" className={AVISO_CON_BOTON_CLS} action={error.yaNoEsta ? <button type="button" className={controlCls(false)} onClick={onRecargar}>Actualizar</button> : undefined}>
             {error.mensaje}
