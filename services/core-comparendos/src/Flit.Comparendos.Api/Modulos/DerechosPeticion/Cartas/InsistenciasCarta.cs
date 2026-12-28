@@ -103,7 +103,7 @@ public sealed partial class InsistenciasCarta(
     /// Vuelve a poner en cola una insistencia cuyo envío falló, con el mismo radicado, texto, membrete y firmante. Los correos del
     /// organismo son los de hoy, y los comparendos que contestó mientras tanto ya no van.
     /// </summary>
-    public async Task ReintentarAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, Action<int> exigirPermiso, Actor actor, CancellationToken ct)
+    public async Task ReintentarAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, Action<int> exigirPermiso, Actor actor, CancellationToken ct, Func<Task>? antes = null)
     {
         ArgumentNullException.ThrowIfNull(exigirPermiso);
         ArgumentNullException.ThrowIfNull(actor);
@@ -112,6 +112,8 @@ public sealed partial class InsistenciasCarta(
         await estados.CambiarAsync(tenantId, cartaId, insistenciaId, async x =>
         {
             exigirPermiso(x.Insistencia.Total);
+            if (antes is not null)
+                await antes().ConfigureAwait(false);
             // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces.
             if (!EstadosCarta.ReintentoPuedeServir(x.Insistencia))
                 throw ReglaException.Conflicto("INSISTENCIA_NO_REINTENTABLE", x.Insistencia.Estado == EstadoCartaDp.EnvioFallido ? "Esta insistencia volvería a fallar. Descártala y arma otra." : "Solo se reintenta una insistencia cuyo envío falló.");
@@ -124,6 +126,8 @@ public sealed partial class InsistenciasCarta(
                 throw PorRegistrar();
             PonerCanal(x, canal);
             await estados.PonerAlDiaAsync(x, ct).ConfigureAwait(false);
+            // La que reintenta una persona ya la decidió ella: el sistema no la frena ni la vuelve a tomar.
+            x.Insistencia.EnvioAutomatico &= EsAutomatico(actor);
             EstadosInsistencia.EnPreparacion(x, Tomada(actor));
         }, actor, ct).ConfigureAwait(false);
     }
@@ -207,7 +211,11 @@ public sealed partial class InsistenciasCarta(
             """).ToListAsync(ct).ConfigureAwait(false);
         if (tomadas is not [var id])
             return false;
-        await ProcesarAsync(id, ct).ConfigureAwait(false);
+        // La automática llega a la cola solo si se interrumpió, y aquí nadie vuelve a mirar el interruptor, el buzón ni lo que haya por leer.
+        if (await db.CartaDpInsistencias.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id && i.EnvioAutomatico, ct).ConfigureAwait(false) is { } automatica)
+            await FallarAsync(automatica, "Se interrumpió antes de salir; el sistema la revisa otra vez en la siguiente corrida", reintentable: true, ct).ConfigureAwait(false);
+        else
+            await ProcesarAsync(id, ct).ConfigureAwait(false);
         return true;
     }
 
@@ -281,9 +289,9 @@ public sealed partial class InsistenciasCarta(
             }
 
             // Una persona insistiría de todos modos después de leerlo; el sistema no lo decide.
-            if (x.Insistencia.EnvioAutomatico && x.Datos.EnEstudio is null && await EstadosInsistencia.EnEstudioAsync(db, i.TenantId, carta.Id, x.Renglones.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
+            if (x.Insistencia.EnvioAutomatico && await preparador.PorLeerAsync(carta, ct).ConfigureAwait(false) is { } porLeer)
             {
-                estados.EnvioFallido(x, "El organismo escribió que está en estudio o que amplió el plazo: lee ese correo antes de insistir");
+                estados.EnvioFallido(x, porLeer.TrimEnd('.'));
                 return;
             }
 

@@ -156,6 +156,7 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
             (new { insistenciaActiva = true }, (false, true, 50)),
             (new { activo = true }, (true, true, 50)),
             (new { insistenciaActiva = false }, (true, false, 50)),
+            (new { activo = false, insistenciaActiva = true }, (false, true, 50)),
         })
         {
             api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(1);
@@ -164,8 +165,8 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
         }
 
         var auditoria = await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(a => a.TenantId == empresa && a.Entidad == "configuracion_empresa").OrderBy(a => a.RegistradoEn).ToListAsync(ct));
-        auditoria.TakeLast(3).Select(a => a.Accion).Should().Equal("ACTIVAR", "ACTIVAR", "DESACTIVAR");
-        auditoria[^1].Cambios.Should().Contain("dp_insistencia_automatica_activa").And.NotContain("dp_automatico_activo");
+        auditoria.TakeLast(4).Select(a => a.Accion).Should().Equal("ACTIVAR", "ACTIVAR", "DESACTIVAR", "ACTUALIZAR");
+        auditoria[^2].Cambios.Should().Contain("dp_insistencia_automatica_activa").And.NotContain("dp_automatico_activo");
     }
 
     [Fact]
@@ -189,10 +190,10 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
     }
 
     [Theory]
-    [InlineData("juridica@gestora.test", CanalCorreo.FlitSmtp, false)]
-    [InlineData(null, CanalCorreo.EmpresaApi, false)]
-    [InlineData("TramitesVehiculos@flitsas.com", CanalCorreo.FlitSmtp, true)]
-    public async Task Si_los_organismos_contestan_donde_FLIT_no_lee_la_insistencia_no_se_enciende(string? correo, CanalCorreo canal, bool enciende)
+    [InlineData("juridica@gestora.test", CanalCorreo.FlitSmtp, "Quita el correo de respuesta propio")]
+    [InlineData(null, CanalCorreo.EmpresaApi, "envía desde su propio correo")]
+    [InlineData("TramitesVehiculos@flitsas.com", CanalCorreo.FlitSmtp, null)]
+    public async Task Si_los_organismos_contestan_donde_FLIT_no_lee_la_insistencia_no_se_enciende(string? correo, CanalCorreo canal, string? motivo)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
@@ -201,9 +202,9 @@ public sealed class EnvioAutomaticoDpConfiguracionTests(ApiConFuente api) : ICla
 
         var r = await Super.PutAsJsonAsync($"{Base}/admin/empresas/{empresa}/envio-automatico-dp", new { insistenciaActiva = true }, ct);
 
-        r.StatusCode.Should().Be(enciende ? HttpStatusCode.OK : HttpStatusCode.Conflict);
-        if (!enciende)
-            (await r.Content.ReadAsStringAsync(ct)).Should().Contain("RESPUESTAS_FUERA_DE_FLIT");
+        r.StatusCode.Should().Be(motivo is null ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+        if (motivo is not null)
+            (await r.Content.ReadAsStringAsync(ct)).Should().Contain("RESPUESTAS_FUERA_DE_FLIT").And.Contain(motivo);
     }
 
     // ---------- AC3: permiso ----------

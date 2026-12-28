@@ -58,6 +58,9 @@ const REGLAS_CLS = "flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foregr
 
 type Que = "cartas" | "insistencias";
 
+/** El trabajo lee el interruptor cuando corre: si se enciende antes de su hora, sale el mismo día. */
+const CUANDO_EMPIEZA = "Empieza en la próxima corrida, que puede ser hoy mismo si todavía no ha pasado.";
+
 /**
  * Enciende o apaga lo que sale solo, las cartas y las insistencias por separado, y fija el tope diario (1 a 500). Apagado es el estado por
  * defecto. Los interruptores se guardan solos: nada queda encendido o apagado «sin guardar». Encender uno se confirma, porque desde ahí
@@ -178,11 +181,12 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
         </Celda>
         <Celda titulo="Cómo salen las insistencias">
           <ul className={REGLAS_CLS}>
-            <li>Va por los comparendos de la carta que siguen esperando respuesta. Si hay que insistir otra vez, lo hace una persona.</li>
+            <li>Va por los comparendos de la carta que siguen esperando respuesta.</li>
+            <li>Si alguien ya insistió en esa carta, las siguientes las decide una persona. También las de cartas anteriores a esta versión.</li>
             <li>Solo escribe a los mismos organismos que admite el envío de cartas.</li>
             <li>No sale si hay un correo del organismo por revisar, si avisó que está en estudio o si ese día FLIT no pudo leer el buzón.</li>
-            <li>Tampoco si el organismo contesta a un correo de la empresa que FLIT no lee: no sabríamos si ya respondió.</li>
-            <li>Las cartas vencidas en las que no insiste llegan en el resumen del día, con el motivo, para que decida una persona.</li>
+            <li>Tampoco si la carta no salió por el correo de FLIT o el organismo contesta donde FLIT no lee: no sabríamos si ya respondió.</li>
+            <li>Lo que frene por uno de estos motivos llega en el resumen del día, para que decida una persona.</li>
           </ul>
         </Celda>
       </div>
@@ -209,13 +213,13 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
           <div className="flex flex-col gap-3 text-sm">
             {confirmando === "cartas" ? (
               <p>
-                Desde el próximo día hábil salen correos a los organismos en nombre de esta empresa, hasta {topeGuardado === 1 ? "1 carta" : `${topeGuardado} cartas`} por día y sin que una persona las revise.
+                {CUANDO_EMPIEZA} Salen correos a los organismos en nombre de esta empresa, hasta {topeGuardado === 1 ? "1 carta" : `${topeGuardado} cartas`} por día y sin que una persona las revise.
               </p>
             ) : (
               <>
                 <p>
-                  Desde el próximo día hábil, si un organismo deja vencer el plazo, FLIT le insiste en nombre de esta empresa y sin que una persona lo revise. El escrito dice que no contestó y que se
-                  puede acudir a la autoridad disciplinaria.
+                  {CUANDO_EMPIEZA} Si un organismo deja vencer el plazo, FLIT le insiste en nombre de esta empresa y sin que una persona lo revise. El escrito dice que no contestó y que se puede acudir a
+                  la autoridad disciplinaria.
                 </p>
                 <p>También insiste en las cartas que ya están vencidas y en las que nadie ha insistido, hasta {topeGuardado} por día.</p>
               </>

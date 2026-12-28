@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -33,6 +34,8 @@ public sealed partial class LecturaBuzonDp(
     public const int MaximoCuerpo = 20_000;
     public const int MaximoIntentos = 3;
     public static readonly TimeSpan Retencion = TimeSpan.FromDays(90);
+
+    private static readonly string SinMasIntentos = AsociadorRespuesta.Datos([], null, null, $"No se pudo revisar tras {MaximoIntentos} intentos.", []);
 
     public bool Atiende(TipoTrabajo tipo) => tipo == TipoTrabajo.LecturaBuzonDp;
 
@@ -80,7 +83,9 @@ public sealed partial class LecturaBuzonDp(
                 estado.UltimaLecturaEn = reloj.Ahora;
                 // Ronda 5: si alguna carpeta falló a mitad, lo leído se guarda, la marca no pasa de esa carpeta y queda dicho.
                 estado.UltimoError = resultado.CarpetasSaltadas > 0 ? "Una carpeta del buzón falla de forma repetida; las demás siguen, pero correos de esa carpeta pueden no haberse leído. Revise el buzón."
-                    : resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará." : null;
+                    : resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará."
+                    // No es una falla, pero quien pregunte si ya llegó una respuesta tiene que saberlo.
+                    : resultado.QuedanPorLeer ? "Llegaron más correos de los que caben en una lectura; se sigue en la próxima." : null;
                 foreach (var falla in resultado.Fallas)
                     LogCarpetaFallida(logger, falla);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -101,7 +106,7 @@ public sealed partial class LecturaBuzonDp(
         }
     }
 
-    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados, IReadOnlyList<string> Fallas, int CarpetasSaltadas)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
+    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados, IReadOnlyList<string> Fallas, int CarpetasSaltadas, bool QuedanPorLeer)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
     {
         var lectura = await buzon.LeerNuevosAsync(cursor, ct).ConfigureAwait(false);
         var mensajes = lectura.Mensajes
@@ -148,7 +153,7 @@ public sealed partial class LecturaBuzonDp(
             guardados++;
         }
 
-        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados, lectura.Fallas, lectura.CarpetasSaltadas);
+        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados, lectura.Fallas, lectura.CarpetasSaltadas, lectura.Pendiente);
     }
 
     /// <summary>Solo PDF verificado (ver <see cref="FiltroAdjuntos"/>), sin repetir contenido dentro del mismo correo. Devuelve cuántos descartó.</summary>
@@ -207,7 +212,8 @@ public sealed partial class LecturaBuzonDp(
 
     /// <summary>
     /// Pide la asociación (s5) de cada correo pendiente con menos de <see cref="MaximoIntentos"/> intentos. Cada intento suma
-    /// uno; si la asociación falla queda el tipo de error. La asociación fija el estado y la empresa del correo.
+    /// uno; si la asociación falla queda el tipo de error. La asociación fija el estado y la empresa del correo. El que agota los intentos
+    /// pasa a la bandeja de los que asigna una persona.
     /// </summary>
     internal async Task AsociarPendientesAsync(CancellationToken ct)
     {
@@ -236,6 +242,10 @@ public sealed partial class LecturaBuzonDp(
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(c => c.Intentos, c => c.Intentos + 1)
                     .SetProperty(c => c.UltimoError, c => error ?? c.UltimoError), ct).ConfigureAwait(false);
+            await db.CorreosEntrantes.Where(c => c.Id == p.Id && c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos >= MaximoIntentos)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.Estado, EstadoCorreoEntrante.SinAsociar)
+                    .SetProperty(c => c.DatosExtraidos, SinMasIntentos), ct).ConfigureAwait(false);
         }
     }
 

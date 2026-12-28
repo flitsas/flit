@@ -149,20 +149,33 @@ public sealed class PreparadorInsistencia(
         if (await db.CorreosEntrantes.AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.Estado == EstadoCorreoEntrante.Asociado
             && (c.Clasificacion == ClasificacionCorreo.Otro || c.Clasificacion == ClasificacionCorreo.SinClasificar), ct).ConfigureAwait(false))
             return "Llegó un correo del organismo que FLIT no reconoció como respuesta: léelo y decide si insistes.";
+        // Contestó la carta entera en un correo: con la respuesta de un comparendo registrada ya no queda «por registrar», pero puede hablar de los demás.
+        if (renglones.Exists(r => LecturaCartas.EsperaRespuesta(r.Dp) && r.Dp.RespuestaSentido is null && LecturaCartas.SinPlazo(r.Comparendo, carta.FechaRadicacion) is null)
+            && await db.CorreosEntrantes.AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.DerechoPeticionId == null && c.Estado == EstadoCorreoEntrante.Asociado
+                && c.Clasificacion == ClasificacionCorreo.RespuestaFondo, ct).ConfigureAwait(false))
+            return "El organismo contestó esta carta y hay comparendos sin su respuesta registrada: regístrala o, si no los menciona, insiste desde la ficha de la carta.";
         return await HayCorreoSinAsociarAsync(renglones, RadicadaEl(carta), ct).ConfigureAwait(false) || await EscribioSinAsociarAsync(carta, ct).ConfigureAwait(false)
             ? "Llegó un correo del organismo que podría ser la respuesta y todavía no está asociado: pide que lo revisen antes de insistir."
             : null;
     }
 
+    /// <summary>Lo mismo cuando su correo está por salir. Vacío = puede salir, o la decidió una persona.</summary>
+    internal async Task<string?> PorLeerSiEsAutomaticaAsync(Guid tenantId, Guid insistenciaId, CancellationToken ct) =>
+        await (from i in db.CartaDpInsistencias.AsNoTracking()
+               join c in db.CartasDp.AsNoTracking() on i.CartaId equals c.Id
+               where i.Id == insistenciaId && i.TenantId == tenantId && i.EnvioAutomatico
+               select c).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } carta ? await PorLeerAsync(carta, ct).ConfigureAwait(false) : null;
+
     /// <summary>
     /// Desde que se radicó la carta, el organismo mandó un correo que sigue sin dueño aunque no se sepa de qué trata: el que llegó hace un
-    /// momento o el que no se pudo leer no tienen candidatos, y pueden ser la respuesta.
+    /// momento o el que no se pudo leer no tienen candidatos, y pueden ser la respuesta. El acuse de radicación sin PDF no lo es.
     /// </summary>
     private async Task<bool> EscribioSinAsociarAsync(CartaDp carta, CancellationToken ct)
     {
         var desde = Desde(RadicadaEl(carta));
         var remitentes = await db.CorreosEntrantes.AsNoTracking()
-            .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde && c.Clasificacion != ClasificacionCorreo.AcuseEntrega)
+            .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde && c.Clasificacion != ClasificacionCorreo.AcuseEntrega
+                && (c.Clasificacion != ClasificacionCorreo.AcuseRadicacion || db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == c.Id)))
             .Select(c => c.Remitente).Distinct().ToListAsync(ct).ConfigureAwait(false);
         if (remitentes.Count == 0)
             return false;

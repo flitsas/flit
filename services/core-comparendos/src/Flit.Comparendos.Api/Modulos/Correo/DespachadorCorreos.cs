@@ -242,14 +242,15 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
 
     /// <summary>
     /// DP 2.0: una insistencia dice que el organismo no ha contestado, y su correo puede salir media hora después de armarla. Si ya contestó,
-    /// no sale. Va en otro contexto: bloquea la carta solo mientras mira.
+    /// no sale. La automática tampoco si hay algo por leer. Va en otro contexto: bloquea la carta solo mientras mira.
     /// </summary>
     private async Task<string?> ImpedimentoAsync(ComunicacionSaliente c, CancellationToken ct)
     {
         if (c is not { CartaInsistenciaId: { } insistencia, TenantId: { } empresa })
             return null;
         await using var scope = scopes.CreateAsyncScope();
-        return (await scope.ServiceProvider.GetRequiredService<EstadosInsistencia>().ImpedimentoAlSalirAsync(empresa, insistencia, c.Id, ct).ConfigureAwait(false))?.Message;
+        return (await scope.ServiceProvider.GetRequiredService<EstadosInsistencia>().ImpedimentoAlSalirAsync(empresa, insistencia, c.Id, ct).ConfigureAwait(false))?.Message
+            ?? await scope.ServiceProvider.GetRequiredService<PreparadorInsistencia>().PorLeerSiEsAutomaticaAsync(empresa, insistencia, ct).ConfigureAwait(false);
     }
 
     private static async Task<CorreoParaEnviar> ArmarAsync(ComparendosDb db, IAlmacenArchivos almacen, IConfiguration configuration, ComunicacionSaliente c, CancellationToken ct)

@@ -855,9 +855,12 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         var fallida = cartas.Should().ContainSingle(c => c.Estado == EstadoCartaDp.EnvioFallido).Subject;
         (await ResumenAsync(empresa)).Should().Contain("1 carta(s) no salieron").And.Contain(fallida.Radicado).And.NotContain("Falla de prueba", "al usuario no se le muestra el detalle técnico");
 
-        // Al día siguiente sale la que quedó y no le quita cupo a las nuevas: ya contó el día en que se creó.
+        // Al día siguiente sale la que quedó, que cuenta en el tope de ese día; la nueva espera al otro.
         await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 1 }, Ct);
         Api.Reloj.Hoy(Hoy.AddDays(1));
+        await CorrerAsync(empresa);
+        (await CartasAsync(empresa)).Should().HaveCount(3).And.OnlyContain(c => c.Estado == EstadoCartaDp.Enviada);
+        Api.Reloj.Hoy(Hoy.AddDays(2));
         await CorrerAsync(empresa);
         var despues = await CartasAsync(empresa);
         despues.Should().HaveCount(4).And.OnlyContain(c => c.Estado == EstadoCartaDp.Enviada);
@@ -973,6 +976,22 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
 
         (await CartasAsync(empresa)).Should().ContainSingle("la que ya estaba en curso termina; el resto no sale").Which.Estado.Should().Be(EstadoCartaDp.Enviada);
         (await OmisionesAsync(empresa)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apagarlo_mientras_reintenta_detiene_los_demas_reintentos()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var empresa = await EmpresaListaAsync();
+        await DeVariosAsync(empresa, "APAGAREINT", 2);
+        Api.AlArmarTodas = _ => throw new InvalidOperationException("Falla de prueba.");
+        await CorrerAsync(empresa);
+        Api.AlArmarTodas = _ => Api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(e => e.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(e => e.DpAutomaticoActivo, false), Ct));
+        Api.Reloj.Hoy(Hoy.AddDays(1));
+
+        await CorrerAsync(empresa);
+
+        (await CartasAsync(empresa)).Select(c => c.Estado).Should().BeEquivalentTo([EstadoCartaDp.Enviada, EstadoCartaDp.EnvioFallido]);
     }
 
     // ───────────────────────── Resumen y rescate ─────────────────────────

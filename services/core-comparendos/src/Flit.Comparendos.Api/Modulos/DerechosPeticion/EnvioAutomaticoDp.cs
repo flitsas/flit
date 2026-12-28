@@ -101,7 +101,7 @@ public sealed partial class EnvioAutomaticoDp(
 
                 var r = await EmpresaAsync(tenant, conCartas, conInsistencias, ct).ConfigureAwait(false);
                 LogResumen(logger, tenant, r.Enviadas, r.SinSalir.Count, r.Omitidos.Count, r.Insistidas, r.SinInsistir.Count, r.Rescatadas, r.TopeAlcanzado);
-                if (r.Detenida)
+                if (r.Detenida || r.InsistenciasDetenidas)
                     mal++;
                 else
                     bien++;
@@ -144,6 +144,9 @@ public sealed partial class EnvioAutomaticoDp(
 
         /// <summary>Se llegó al tope de hoy o apagaron la insistencia a mitad de la corrida.</summary>
         public bool SinMasInsistencias { get; set; }
+
+        /// <summary>Un error no dejó revisar todas las cartas vencidas.</summary>
+        public bool InsistenciasDetenidas { get; set; }
 
         /// <summary>Cartas vencidas en las que el sistema no insistió y tiene que decidir una persona.</summary>
         public List<(string Radicado, string Motivo)> SinInsistir { get; } = [];
@@ -226,8 +229,8 @@ public sealed partial class EnvioAutomaticoDp(
 
     /// <summary>
     /// Las cartas automáticas de otra corrida que no llegaron a tener correo (falló el PDF o el almacén): nadie las recibió. Salen con su
-    /// mismo radicado y ya contaron en el tope del día en que se crearon. Las que no se reintentan solas van en el resumen: su correo pudo
-    /// fallar cuando ya se había enviado el de ese día.
+    /// mismo radicado y cuentan en el tope de hoy. Las que no se reintentan solas van en el resumen: su correo pudo fallar cuando ya se
+    /// había enviado el de ese día.
     /// </summary>
     /// <remarks>
     /// Con demasiadas seguidas sin salir deja las demás para otro día, pero no detiene las nuevas: pueden fallar por algo suyo y no porque un
@@ -255,8 +258,13 @@ public sealed partial class EnvioAutomaticoDp(
 
             try
             {
-                await envio.ReintentarAsync(r.Tenant, carta.Id, Actor.Scheduler, ct).ConfigureAwait(false);
+                await envio.ReintentarAsync(r.Tenant, carta.Id, Actor.Scheduler, ct, () => ExigirCupoAsync(r.Tenant, insistencia: false, ct, carta.Id)).ConfigureAwait(false);
                 volvio = true;
+            }
+            catch (ReglaException ex) when (ex.Codigo is SinCupo or Apagado)
+            {
+                r.TopeAlcanzado = ex.Codigo == SinCupo;
+                return;
             }
             catch (ReglaException ex)
             {
@@ -373,7 +381,9 @@ public sealed partial class EnvioAutomaticoDp(
     /// Con la transacción de la carta abierta: el candado por empresa hace que el conteo y la carta nueva no se pisen entre corridas, y
     /// apagar el interruptor, el módulo o bajar el tope a mitad de una corrida la corta en la siguiente carta.
     /// </summary>
-    private async Task ExigirCupoAsync(Guid tenant, bool insistencia, CancellationToken ct)
+    /// <remarks>Cuentan las creadas hoy y las de otro día que salieron hoy. La que vuelve a fallar no: no le quita el cupo a las nuevas.</remarks>
+    /// <param name="esta">La que se reintenta: no se cuenta a sí misma.</param>
+    private async Task ExigirCupoAsync(Guid tenant, bool insistencia, CancellationToken ct, Guid? esta = null)
     {
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 14606))", ct).ConfigureAwait(false);
         var cfg = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant)
@@ -381,8 +391,8 @@ public sealed partial class EnvioAutomaticoDp(
         if (cfg is not { Activo: true, HasRightPetitionModule: true })
             throw ReglaException.Conflicto(Apagado, "El envío automático se apagó.");
         var inicioHoy = InicioDeHoy();
-        var deHoy = await db.CartasDp.CountAsync(c => c.TenantId == tenant && c.EnvioAutomatico && c.CreadoEn >= inicioHoy, ct).ConfigureAwait(false)
-            + await db.CartaDpInsistencias.CountAsync(i => i.TenantId == tenant && i.EnvioAutomatico && i.CreadoEn >= inicioHoy, ct).ConfigureAwait(false);
+        var deHoy = await db.CartasDp.CountAsync(c => c.TenantId == tenant && c.EnvioAutomatico && c.Id != esta && (c.CreadoEn >= inicioHoy || (c.TomadaEn >= inicioHoy && c.Estado != EstadoCartaDp.EnvioFallido)), ct).ConfigureAwait(false)
+            + await db.CartaDpInsistencias.CountAsync(i => i.TenantId == tenant && i.EnvioAutomatico && i.Id != esta && (i.CreadoEn >= inicioHoy || (i.TomadaEn >= inicioHoy && i.Estado != EstadoCartaDp.EnvioFallido)), ct).ConfigureAwait(false);
         if (deHoy >= cfg.DpAutomaticoTopeDiario)
             throw ReglaException.Conflicto(SinCupo, "Se llegó al tope de envíos de hoy.");
     }
@@ -448,7 +458,7 @@ public sealed partial class EnvioAutomaticoDp(
     /// </summary>
     private async Task AvisarAsync(Corrida r, CancellationToken ct)
     {
-        if (r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, SinInsistir.Count: 0, Rescatadas: 0, SinTexto: 0, Detenida: false })
+        if (r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, SinInsistir.Count: 0, Rescatadas: 0, SinTexto: 0, Detenida: false, InsistenciasDetenidas: false })
             return;
         var inicioHoy = InicioDeHoy();
         if (await db.Comunicaciones.AnyAsync(x => x.TenantId == r.Tenant && x.Tipo == TipoComunicacion.ResumenEnvioAutomaticoDp && x.CreadoEn >= inicioHoy, ct).ConfigureAwait(false))
@@ -463,14 +473,17 @@ public sealed partial class EnvioAutomaticoDp(
 
         var marcaFlit = config.ConjuntoPlantillas == ConjuntoPlantillas.Flit;
         var propia = (await marca.VigenteAsync(r.Tenant, ct).ConfigureAwait(false)).Correo;
-        var enlace = marcaFlit || propia is not null ? HtmlCorreo.Boton("Ver los comparendos", $"{correo.AppUrl}/comparendos", propia?.Color) : $"<p><a href=\"{correo.AppUrl}/comparendos\">Ver los comparendos</a></p>";
+        // Si no quedó ningún comparendo sin carta, lo que hay que revisar está en Cartas.
+        var soloCartas = r is { Omitidos.Count: 0, Bloqueados.Count: 0, SinTexto: 0, Detenida: false };
+        var (ver, url) = soloCartas ? ("Ver las cartas", $"{correo.AppUrl}/cartas") : ("Ver los comparendos", $"{correo.AppUrl}/comparendos");
+        var enlace = marcaFlit || propia is not null ? HtmlCorreo.Boton(ver, url, propia?.Color) : $"<p><a href=\"{url}\">{ver}</a></p>";
         var registrados = await correo.RegistrarAsync(new CorreoNuevo
         {
             TenantId = r.Tenant,
             Tipo = TipoComunicacion.ResumenEnvioAutomaticoDp,
             Plantilla = "comparendos.resumen_envio_automatico_dp",
             Para = para,
-            Asunto = r is { Omitidos.Count: 0, SinSalir.Count: 0, Bloqueados.Count: 0, SinTexto: 0 } && r.SinInsistir.Count > 0 ? "Derechos de petición automáticos: hay cartas vencidas por revisar"
+            Asunto = soloCartas && r is { SinSalir.Count: 0, Rescatadas: 0 } ? "Derechos de petición automáticos: hay cartas vencidas por revisar"
                 : "Derechos de petición automáticos: hay comparendos sin enviar",
             Html = HtmlCorreo.DeEmpresa(config.ConjuntoPlantillas, "Derechos de petición automáticos", $"{Cuerpo(r)}{enlace}", config.EmpresaNombre, $"{correo.AppUrl}/assets/correo", propia),
             Canal = CanalCorreo.FlitSmtp,
@@ -499,6 +512,8 @@ public sealed partial class EnvioAutomaticoDp(
         var partes = new List<string>();
         if (r.Detenida)
             partes.Add("<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>");
+        if (r.InsistenciasDetenidas)
+            partes.Add("<p><b>La insistencia automática se detuvo por errores.</b> Pueden quedar cartas vencidas sin insistir; se vuelve a intentar en la siguiente corrida.</p>");
         if (r.SinTexto > 0)
             partes.Add($"<p>Hay {r.SinTexto} comparendo(s) pendientes y no salió ninguna carta porque <b>no hay un texto aprobado</b> para los derechos de petición. Cuando se apruebe, saldrán en la siguiente corrida.</p>");
         if (r.Omitidos.Count > 0)

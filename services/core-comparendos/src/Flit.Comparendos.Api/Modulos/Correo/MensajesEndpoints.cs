@@ -196,6 +196,8 @@ public static class MensajesEndpoints
             {
                 if (await insistencias.ImpedimentoAsync(tenant, insistencia, id, ct).ConfigureAwait(false) is { } impedimento)
                     throw impedimento;
+                // Desde aquí la decidió una persona, que ya leyó lo que hubiera.
+                await db.CartaDpInsistencias.Where(i => i.Id == insistencia && i.TenantId == tenant && i.EnvioAutomatico).ExecuteUpdateAsync(u => u.SetProperty(i => i.EnvioAutomatico, false), ct).ConfigureAwait(false);
             }
             else if (de?.CartaId is { } carta)
             {

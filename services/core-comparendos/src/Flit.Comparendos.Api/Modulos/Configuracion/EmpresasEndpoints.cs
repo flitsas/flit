@@ -273,7 +273,9 @@ public static partial class EmpresasEndpoints
             throw ReglaException.Conflicto("CAPACIDAD_DP_INACTIVA", "La empresa no tiene habilitados los derechos de petición: habilítalos antes de encender el envío automático.");
         // Con sus respuestas en un correo que FLIT no lee, ninguna insistencia saldría: se dice aquí y no todos los días en el resumen.
         if (pedido.InsistenciaActiva is true && !Correo.RemitenteDp.ContestaAFlit(Correo.RemitenteDp.CorreoDeRespuesta(c.CorreoRespuesta, configuration), c.CanalCorreo, configuration))
-            throw ReglaException.Conflicto("RESPUESTAS_FUERA_DE_FLIT", "Los organismos le contestan a esta empresa en un correo que FLIT no lee: no sabríamos si ya respondieron antes de insistir. Quita el correo de respuesta propio de la empresa para encenderla.");
+            throw ReglaException.Conflicto("RESPUESTAS_FUERA_DE_FLIT", c.CanalCorreo == CanalCorreo.FlitSmtp
+                ? "Los organismos le contestan a esta empresa en un correo que FLIT no lee: no sabríamos si ya respondieron antes de insistir. Quita el correo de respuesta propio de la empresa para encenderla."
+                : "Esta empresa envía desde su propio correo y ahí le contestan los organismos: FLIT no lo lee y no sabría si ya respondieron antes de insistir.");
 
         var cambios = Auditoria.Diferencias(
             ("dp_automatico_activo", c.DpAutomaticoActivo, activo),
@@ -282,8 +284,8 @@ public static partial class EmpresasEndpoints
         if (cambios.Length == 0)
             return Results.Ok(Dto(c));
 
-        bool? cambia = c.DpAutomaticoActivo != activo ? activo : c.DpInsistenciaAutomaticaActiva != insistencia ? insistencia : null;
-        var accion = cambia switch { null => "ACTUALIZAR", true => "ACTIVAR", false => "DESACTIVAR" };
+        var (enciende, apaga) = ((!c.DpAutomaticoActivo && activo) || (!c.DpInsistenciaAutomaticaActiva && insistencia), (c.DpAutomaticoActivo && !activo) || (c.DpInsistenciaAutomaticaActiva && !insistencia));
+        var accion = enciende == apaga ? "ACTUALIZAR" : enciende ? "ACTIVAR" : "DESACTIVAR";
         (c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario, c.DpInsistenciaAutomaticaActiva) = (activo, (short)tope, insistencia);
         (c.ActualizadoEn, c.ActualizadoPor) = (reloj.Ahora, usuario.Id);
         auditoria.Registrar(id, "configuracion_empresa", id, accion, cambios);

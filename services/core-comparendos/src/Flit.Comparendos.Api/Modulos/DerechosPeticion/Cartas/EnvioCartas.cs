@@ -113,7 +113,8 @@ public sealed class EnvioCartas(
     /// Vuelve a poner en cola una carta cuyo envío falló: mismo radicado, texto, membrete y firmante. Los correos del organismo son los de
     /// hoy, porque una dirección mala es la causa más común; si cambian, el PDF se arma otra vez con la dirección nueva.
     /// </summary>
-    public async Task ReintentarAsync(Guid tenantId, Guid cartaId, Actor actor, CancellationToken ct)
+    /// <param name="antes">Se revisa con la transacción abierta. Si lanza, la carta queda como estaba.</param>
+    public async Task ReintentarAsync(Guid tenantId, Guid cartaId, Actor actor, CancellationToken ct, Func<Task>? antes = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var carta = await db.CartasDp.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cartaId && c.TenantId == tenantId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
@@ -133,6 +134,8 @@ public sealed class EnvioCartas(
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             var x = await estados.AbrirAsync(tenantId, cartaId, ct, conSusFilas: true).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta");
+            if (antes is not null)
+                await antes().ConfigureAwait(false);
             // Con el candado puesto: dos personas (o un doble clic) no la mandan dos veces, y nadie paga un comparendo entre la revisión y el envío.
             ExigirFallida(x.Carta);
             if (!anterior)

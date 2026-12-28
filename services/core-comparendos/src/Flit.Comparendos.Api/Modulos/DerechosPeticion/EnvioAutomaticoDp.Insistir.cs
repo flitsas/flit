@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
@@ -23,7 +24,25 @@ public sealed partial class EnvioAutomaticoDp
     /// <summary>Días hábiles que se esperan desde que venció el plazo, por si la respuesta viene en camino.</summary>
     public const int EsperaInsistencia = 3;
 
+    /// <summary>Un correo guardado hace más de este tiempo y todavía sin revisar puede ser la respuesta de cualquiera.</summary>
+    public static readonly TimeSpan EsperaRevision = TimeSpan.FromMinutes(30);
+
     private async Task InsistirAsync(Corrida r, CancellationToken ct)
+    {
+        try
+        {
+            await InsistirEnVencidasAsync(r, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Las cartas nuevas y el resumen no dependen de esto.
+            db.ChangeTracker.Clear();
+            LogInsistencias(logger, r.Tenant, ex);
+            r.InsistenciasDetenidas = true;
+        }
+    }
+
+    private async Task InsistirEnVencidasAsync(Corrida r, CancellationToken ct)
     {
         var suyas = db.CartaDpInsistencias.AsNoTracking().Where(i => i.TenantId == r.Tenant && i.EnvioAutomatico);
         var limite = reloj.Ahora - EsperaReaccion;
@@ -52,41 +71,45 @@ public sealed partial class EnvioAutomaticoDp
         var correcciones = await CorreccionesAsync([.. porReintentar.Select(x => x.Carta).Concat(vencidas).Select(c => c.OrganismoTransitoId).Distinct()], ct).ConfigureAwait(false);
         var canal = (await capacidades.DeAsync(r.Tenant, ct).ConfigureAwait(false)).CanalCorreo;
         var sinLeer = await BuzonSinLeerAsync(ct).ConfigureAwait(false);
+        var ids = porReintentar.Select(x => x.Carta.Id).Concat(vencidas.Select(c => c.Id)).ToList();
+        var porFlit = (await db.Comunicaciones.AsNoTracking()
+            .Where(m => m.TenantId == r.Tenant && m.CartaId != null && ids.Contains(m.CartaId.Value) && m.Tipo == TipoComunicacion.DpOt && m.Estado == EstadoComunicacion.Enviado
+                && (m.CanalCorreo == null || m.CanalCorreo == CanalCorreo.FlitSmtp))
+            .Select(m => m.CartaId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         async Task<string?> FrenoAsync(CartaDp carta) =>
             correcciones[carta.OrganismoTransitoId].Correccion is { } correccion ? $"El organismo no recibe insistencias automáticas: {correccion.Replace("arma la carta desde la bandeja", "insiste desde la ficha de la carta", StringComparison.Ordinal)}."
+            : carta.Canal != CanalRadicacionDp.Correo || !porFlit.Contains(carta.Id)
+                ? "La carta no salió por el correo de FLIT y la respuesta pudo llegar por otro lado: revisa si ya respondió y, si no, insiste desde la ficha de la carta."
             : !RemitenteDp.ContestaAFlit(DatosCongelados.Leer<PeticionarioCongelado>(carta.PeticionarioSnapshot).CorreoRespuesta, canal, configuration)
                 ? "El organismo contesta a un correo de la empresa que FLIT no lee: revisa si ya respondió y, si no, insiste desde la ficha de la carta."
             : sinLeer ?? await preparadorInsistencia.PorLeerAsync(carta, ct).ConfigureAwait(false);
 
-        var seguidas = 0;
-        foreach (var x in porReintentar)
-        {
-            if (await FrenoAsync(x.Carta).ConfigureAwait(false) is { } freno)
-            {
-                r.SinInsistir.Add((x.Carta.Radicado, freno));
-                continue;
-            }
+        // Van demasiadas seguidas sin salir: casi seguro es un servicio caído, y las demás quedan para otro día.
+        void Dejar(IEnumerable<CartaDp> resto) => r.SinInsistir.AddRange(resto.Select(c => (c.Radicado, "Quedó para la siguiente corrida: antes fallaron varias seguidas.")));
 
-            // Ya contó en el tope del día en que se creó.
-            var salio = await IntentarAsync(r, x.Carta, async () =>
+        var seguidas = 0;
+        foreach (var (n, x) in porReintentar.Index())
+        {
+            var salio = await IntentarAsync(r, x.Carta, FrenoAsync, async () =>
             {
-                await insistencias.ReintentarAsync(r.Tenant, x.Carta.Id, x.Insistencia.Id, _ => { }, Actor.Scheduler, ct).ConfigureAwait(false);
+                await insistencias.ReintentarAsync(r.Tenant, x.Carta.Id, x.Insistencia.Id, _ => { }, Actor.Scheduler, ct, () => ExigirCupoAsync(r.Tenant, insistencia: true, ct, x.Insistencia.Id)).ConfigureAwait(false);
                 return x.Insistencia.Id;
             }, ct).ConfigureAwait(false);
-            seguidas = salio == false ? seguidas + 1 : 0;
-            if (seguidas == MaxErroresConsecutivos)
+            if (r.SinMasInsistencias)
                 return;
+            seguidas = Seguidas(seguidas, salio);
+            if (seguidas == MaxErroresConsecutivos)
+            {
+                // Pueden fallar por algo suyo: no detienen a las que nunca se han intentado.
+                Dejar(porReintentar.Skip(n + 1).Select(y => y.Carta));
+                break;
+            }
         }
 
-        foreach (var carta in vencidas)
+        seguidas = 0;
+        foreach (var (n, carta) in vencidas.Index())
         {
-            if (await FrenoAsync(carta).ConfigureAwait(false) is { } freno)
-            {
-                r.SinInsistir.Add((carta.Radicado, freno));
-                continue;
-            }
-
-            var salio = await IntentarAsync(r, carta, async () =>
+            var salio = await IntentarAsync(r, carta, FrenoAsync, async () =>
             {
                 var p = await preparadorInsistencia.ArmarAsync(r.Tenant, carta.Id, null, ct).ConfigureAwait(false);
                 // Solo hay una insistencia automática: se espera a que venza el último de los que siguen pendientes.
@@ -95,26 +118,47 @@ public sealed partial class EnvioAutomaticoDp
                 // HU #14610: solo con un representante que firma.
                 if (p.Representante?.FirmaArchivoId is null)
                     throw new ReglaException("SIN_FIRMA_REPRESENTANTE", p.Representante is null ? "No hay un representante legal activo con permiso para firmar derechos de petición." : "El representante legal no tiene su firma cargada.");
-                return await insistencias.CrearAutomaticaAsync(p, () => ExigirCupoAsync(r.Tenant, insistencia: true, ct), ct).ConfigureAwait(false);
+                return await insistencias.CrearAutomaticaAsync(p, async () =>
+                {
+                    await ExigirCupoAsync(r.Tenant, insistencia: true, ct).ConfigureAwait(false);
+                    // La lista se leyó al empezar: mientras tanto una persona pudo insistir por algunos, y hasta descartarla.
+                    if (await db.CartaDpInsistencias.AnyAsync(i => i.TenantId == r.Tenant && i.CartaId == carta.Id, ct).ConfigureAwait(false))
+                        throw ReglaException.Conflicto("INSISTENCIA_EN_CURSO", "Alguien ya insistió en esta carta.");
+                }, ct).ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
-            seguidas = salio == false ? seguidas + 1 : 0;
-            if (r.SinMasInsistencias || seguidas == MaxErroresConsecutivos)
+            if (r.SinMasInsistencias)
                 return;
+            seguidas = Seguidas(seguidas, salio);
+            if (seguidas == MaxErroresConsecutivos)
+            {
+                Dejar(vencidas.Skip(n + 1));
+                r.InsistenciasDetenidas = true;
+                return;
+            }
         }
     }
 
+    /// <summary>Las que se frenan no dicen nada de si el servicio está caído.</summary>
+    private static int Seguidas(int van, bool? salio) => salio switch { null => van, true => 0, false => van + 1 };
+
     /// <summary>Crea o reintenta una insistencia y la despacha.</summary>
+    /// <param name="freno">Por qué no puede salir sola. Vacío = puede.</param>
     /// <param name="poner">Devuelve la que quedó en preparación. Vacío = todavía no toca.</param>
     /// <returns>Falso = falló y puede ser un servicio caído. Vacío = no había nada que enviar.</returns>
-    private async Task<bool?> IntentarAsync(Corrida r, CartaDp carta, Func<Task<Guid?>> poner, CancellationToken ct)
+    private async Task<bool?> IntentarAsync(Corrida r, CartaDp carta, Func<CartaDp, Task<string?>> freno, Func<Task<Guid?>> poner, CancellationToken ct)
     {
         Guid id;
         try
         {
+            if (await freno(carta).ConfigureAwait(false) is { } motivo)
+            {
+                r.SinInsistir.Add((carta.Radicado, motivo));
+                return null;
+            }
+
             if (await poner().ConfigureAwait(false) is not { } puesta)
                 return null;
             id = puesta;
-            await insistencias.ProcesarAsync(id, ct).ConfigureAwait(false);
         }
         catch (ReglaException ex) when (ex.Codigo is SinCupo or Apagado)
         {
@@ -139,16 +183,37 @@ public sealed partial class EnvioAutomaticoDp
             return false;
         }
 
-        var quedo = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == id && i.TenantId == r.Tenant).Select(i => new { i.Estado, i.MotivoFallo }).FirstAsync(ct).ConfigureAwait(false);
-        if (quedo.Estado == EstadoCartaDp.EnvioFallido)
+        var termino = true;
+        try
         {
-            r.SinInsistir.Add((carta.Radicado, $"La insistencia no salió. {quedo.MotivoFallo}."));
-            return false;
+            await insistencias.ProcesarAsync(id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Ya está guardada, y su correo puede estar en cola: lo que se diga depende de cómo quedó.
+            termino = false;
+            db.ChangeTracker.Clear();
+            LogInsistencia(logger, carta.Id, ex);
         }
 
-        if (quedo.Estado != EstadoCartaDp.Descartada)
-            r.Insistidas++;
-        return true;
+        var quedo = await db.CartaDpInsistencias.AsNoTracking().Where(i => i.Id == id && i.TenantId == r.Tenant).Select(i => new { i.Estado, i.MotivoFallo }).FirstAsync(ct).ConfigureAwait(false);
+        switch (quedo.Estado)
+        {
+            case EstadoCartaDp.EnvioFallido:
+                r.SinInsistir.Add((carta.Radicado, $"La insistencia no salió. {quedo.MotivoFallo}."));
+                return false;
+            case EstadoCartaDp.EnPreparacion:
+                r.SinInsistir.Add((carta.Radicado, "La insistencia no alcanzó a salir: se intenta otra vez en la siguiente corrida."));
+                return termino;
+            case EstadoCartaDp.PorRadicar:
+                r.SinInsistir.Add((carta.Radicado, "El organismo dejó de recibir por correo: la insistencia quedó lista para que la radiques desde la ficha de la carta."));
+                return termino;
+            case EstadoCartaDp.Descartada:
+                return termino;
+            default:
+                r.Insistidas++;
+                return termino;
+        }
     }
 
     /// <summary>Ya no hay por qué insistir, o alguien se encargó mientras tanto.</summary>
@@ -169,11 +234,17 @@ public sealed partial class EnvioAutomaticoDp
     private async Task<string?> BuzonSinLeerAsync(CancellationToken ct)
     {
         var estado = buzon.Conectado ? await db.BuzonEstado.AsNoTracking().FirstOrDefaultAsync(e => e.Id == 1, ct).ConfigureAwait(false) : null;
+        // El trabajo los revisa apenas los lee: si uno lleva rato sin revisar es que hay más atrasados.
+        var atrasado = reloj.Ahora - EsperaRevision;
         return estado is { UltimoError: null } && estado.UltimaLecturaEn >= InicioDeHoy()
+            && !await db.CorreosEntrantes.AnyAsync(c => c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos < LecturaBuzonDp.MaximoIntentos && c.CreadoEn < atrasado, ct).ConfigureAwait(false)
             ? null
             : "FLIT no pudo leer hoy completo el buzón donde contestan los organismos, así que no sabe si ya respondieron. Lo intentará en la siguiente corrida.";
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló la insistencia automática de la carta {Carta}; se anota y se sigue con la siguiente.")]
     private static partial void LogInsistencia(ILogger logger, Guid carta, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Se detuvo la insistencia automática de la empresa {Empresa}; siguen sus cartas nuevas y su resumen.")]
+    private static partial void LogInsistencias(ILogger logger, Guid empresa, Exception ex);
 }
