@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Flit.Tramites.Application.UseCases.Consultations;
 
 /// <summary>
@@ -45,6 +48,12 @@ public static class DriverNameResolver
     private static readonly string[] Particles = ["DE", "DEL", "LA", "LAS", "LOS"];
 
     /// <summary>
+    /// "SAN"/"SANTA" también se pegan a la palabra siguiente ("SAN MARTIN"), salvo como primera palabra
+    /// de un nombre completo, donde sería un nombre de pila.
+    /// </summary>
+    private static readonly string[] SaintParticles = ["SAN", "SANTA"];
+
+    /// <summary>
     /// Normaliza un valor del proveedor: mayúsculas, sin espacios redundantes. Devuelve vacío si
     /// el valor viene enmascarado (contiene <c>*</c>) — es inservible para formularios y documentos,
     /// y propagarlo es peor que no tener el dato.
@@ -82,12 +91,12 @@ public static class DriverNameResolver
     public static DriverNames FromCombined(
         string? givenNames, string? surnames, string? firstLastName = null, string? secondLastName = null)
     {
-        var given = GroupWords(Clean(givenNames));
+        var given = GroupWords(Clean(givenNames), startsWithGivenName: true);
 
         var explicitFirstLast = Clean(firstLastName);
         var (first, second) = explicitFirstLast.Length > 0
             ? (explicitFirstLast, Clean(secondLastName))
-            : SplitSurnames(GroupWords(Clean(surnames)));
+            : SplitSurnames(GroupWords(Clean(surnames), startsWithGivenName: false));
 
         var names = new DriverNames(
             given.Count > 0 ? given[0] : string.Empty,
@@ -106,7 +115,7 @@ public static class DriverNameResolver
     /// </summary>
     public static DriverNames FromFullName(string? fullName)
     {
-        var groups = GroupWords(Clean(fullName));
+        var groups = GroupWords(Clean(fullName), startsWithGivenName: true);
 
         return groups.Count switch
         {
@@ -131,6 +140,84 @@ public static class DriverNameResolver
     {
         var cleaned = Clean(providerFullName);
         return cleaned.Length > 0 ? cleaned : names.FullName;
+    }
+
+    /// <summary>
+    /// Bug #15211 — algunos proveedores entregan los apellidos desglosados RECORTADOS ("GOMEZ RESTREPO")
+    /// mientras el nombre completo sí los trae enteros ("... GOMEZ RESTREPO DE LA CRUZ"). Si el
+    /// nombre completo empieza por los nombres de pila y sigue con los apellidos resueltos pero es más
+    /// largo, los apellidos son todo ese resto. En cualquier otro caso se devuelve <paramref name="names"/>.
+    /// </summary>
+    /// <remarks>
+    /// Reparto: si lo que sobra empieza por partícula, los apellidos ya resueltos forman el primer apellido
+    /// (compuesto) y lo sobrante el segundo; si no, es ambiguo: se conserva el primero y lo sobrante se suma
+    /// al segundo, sin perder palabras.
+    /// </remarks>
+    public static DriverNames CompleteSurnames(DriverNames names, string? fullName)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (names.FirstName.Length == 0 || names.FirstLastName.Length == 0)
+            return names;
+
+        var words = Words(Clean(fullName));
+        var given = Words(names.GivenNames);
+        var surnames = Words(names.Surnames);
+        var known = given.Length + surnames.Length;
+        if (words.Length <= known
+            || !words.Take(known).Select(Fold).SequenceEqual(given.Concat(surnames).Select(Fold), StringComparer.Ordinal))
+        {
+            return names;
+        }
+
+        var extra = words.Skip(known).ToArray();
+        string first, second;
+        if (IsParticle(surnames[^1]))
+        {
+            // El recorte cayó en medio de una partícula ("... DE LA"): se reagrupa todo el resto.
+            (first, second) = SplitSurnames(
+                GroupWords(string.Join(' ', words.Skip(given.Length)), startsWithGivenName: false));
+        }
+        else if (IsParticle(extra[0]))
+        {
+            first = string.Join(' ', words.Skip(given.Length).Take(surnames.Length));
+            second = string.Join(' ', extra);
+        }
+        else
+        {
+            first = names.FirstLastName;
+            second = JoinWords(names.SecondLastName, string.Join(' ', extra));
+        }
+
+        return names with { FirstLastName = first, SecondLastName = second };
+    }
+
+    /// <summary>
+    /// Ajusta un desglose al nombre completo guardado. Devuelve el desglose escrito con las palabras de
+    /// <paramref name="fullName"/> (conserva tildes y mayúsculas del dato guardado), o <c>null</c> si no es
+    /// coherente: nombres + apellidos deben ser exactamente ese nombre, sin distinguir tildes ni mayúsculas.
+    /// </summary>
+    public static DriverNames? AlignToFullName(DriverNames names, string? fullName)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (names.FirstName.Length == 0 || names.FirstLastName.Length == 0)
+            return null;
+
+        var completed = CompleteSurnames(names, fullName);
+        var words = Words(fullName);
+        string[] parts = [completed.FirstName, completed.SecondName, completed.FirstLastName, completed.SecondLastName];
+        if (!words.Select(Fold).SequenceEqual(parts.SelectMany(Words).Select(Fold), StringComparer.Ordinal))
+            return null;
+
+        var offset = 0;
+        var aligned = parts.Select(part =>
+        {
+            var count = Words(part).Length;
+            var slice = string.Join(' ', words.Skip(offset).Take(count));
+            offset += count;
+            return slice;
+        }).ToArray();
+
+        return new DriverNames(aligned[0], aligned[1], aligned[2], aligned[3]);
     }
 
     /// <summary>
@@ -162,17 +249,23 @@ public static class DriverNameResolver
     /// Agrupa palabras pegando las partículas a la siguiente: "DE JESUS CARDENAS" → ["DE JESUS", "CARDENAS"].
     /// Una partícula final sin palabra que la siga se queda como grupo propio (dato malformado, no se pierde).
     /// </summary>
-    private static List<string> GroupWords(string value)
+    /// <param name="value">Texto a agrupar.</param>
+    /// <param name="startsWithGivenName">
+    /// El texto empieza por un nombre de pila: un "SAN"/"SANTA" inicial no se pega a lo que sigue.
+    /// </param>
+    public static IReadOnlyList<string> GroupWords(string? value, bool startsWithGivenName)
     {
         var groups = new List<string>();
-        if (value.Length == 0)
-            return groups;
+        var words = Words(value);
 
         var current = new List<string>();
-        foreach (var word in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        for (var i = 0; i < words.Length; i++)
         {
-            current.Add(word);
-            if (!Particles.Contains(word, StringComparer.Ordinal))
+            current.Add(words[i]);
+            var glues = IsParticle(words[i])
+                || (SaintParticles.Contains(words[i], StringComparer.OrdinalIgnoreCase)
+                    && (i > 0 || !startsWithGivenName));
+            if (!glues)
             {
                 groups.Add(string.Join(' ', current));
                 current.Clear();
@@ -185,10 +278,44 @@ public static class DriverNameResolver
         return groups;
     }
 
-    private static (string First, string Second) SplitSurnames(List<string> groups) => groups.Count switch
+    private static bool IsParticle(string word) => Particles.Contains(word, StringComparer.OrdinalIgnoreCase);
+
+    private static string[] Words(string? value) =>
+        (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>
+    /// Forma de comparación: mayúsculas y sin tildes (la Ñ equivale a N). Con tabla explícita porque el
+    /// servicio corre con <c>InvariantGlobalization</c>, donde <c>Normalize</c> no descompone.
+    /// </summary>
+    private static string Fold(string value)
+    {
+        var folded = new StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            // Tildes ya descompuestas (marca combinante aparte).
+            if (char.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
+                continue;
+
+            var upper = char.ToUpperInvariant(c);
+            var index = Accented.IndexOf(upper, StringComparison.Ordinal);
+            folded.Append(index < 0 ? upper : Unaccented[index]);
+        }
+
+        return folded.ToString();
+    }
+
+    private const string Accented = "ÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ";
+    private const string Unaccented = "AAAAAEEEEIIIIOOOOOUUUUNC";
+
+    /// <summary>
+    /// Primer y segundo apellido desde los grupos. Con tres o más y el último con partícula, lo anterior es
+    /// un primer apellido compuesto ("GOMEZ RESTREPO" + "DE LA CRUZ").
+    /// </summary>
+    private static (string First, string Second) SplitSurnames(IReadOnlyList<string> groups) => groups.Count switch
     {
         0 => (string.Empty, string.Empty),
         1 => (groups[0], string.Empty),
+        > 2 when IsParticle(Words(groups[^1])[0]) => (string.Join(' ', groups.Take(groups.Count - 1)), groups[^1]),
         _ => (groups[0], string.Join(' ', groups.Skip(1))),
     };
 }
