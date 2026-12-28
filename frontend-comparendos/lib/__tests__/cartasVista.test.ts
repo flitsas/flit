@@ -139,8 +139,10 @@ describe("qué decir de cada carta", () => {
       avisosDeCarta(detalle({}, { comparendos: renglones.map((r, n) => renglonCarta(n + 1, r)), insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: renglones.map((_, n) => `c${n + 1}`), sigueCierta })] }))[0];
     // Contestaron sin fondo antes de armarla: el escrito ya lo dice.
     expect(con(true, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaPorRadicar" });
-    // Contestaron sin fondo después de armarla.
-    expect(con(false, { sentido: "SinFondo" }, {})).toMatchObject({ id: "insistenciaContestada", titulo: "El escrito de la insistencia ya no es exacto", texto: expect.stringMatching(/descártala y arma otra\.$/) });
+    // Contestaron sin fondo después de armarla, avisaron que está en estudio o se anuló la respuesta: la API no dice cuál, y el texto vale para las tres.
+    const cambio = { id: "insistenciaContestada", titulo: "El escrito de la insistencia ya no es exacto", texto: expect.stringMatching(/contestó sin resolver, avisó que está en estudio o amplió el plazo, o se anuló una respuesta.*No la radiques.*descártala y arma otra si hace falta\.$/) };
+    expect(con(false, { sentido: "SinFondo" }, {})).toMatchObject(cambio);
+    expect(con(false, {}, {})).toMatchObject(cambio);
     // El que ya tiene respuesta no iba en la insistencia: no se cuenta.
     expect(avisosDeCarta(detalle({}, { comparendos: [renglonCarta(1, { sentido: "SinFondo" }), renglonCarta(2, { estado: "Respondido", sentido: "Favorable" })], insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: ["c1"], sigueCierta: false })] }))[0])
       .toMatchObject({ titulo: "El escrito de la insistencia ya no es exacto" });

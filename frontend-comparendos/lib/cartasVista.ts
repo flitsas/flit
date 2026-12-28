@@ -210,9 +210,9 @@ export const insistenciaPendiente = (d: Pick<CartaDetalle, "insistencias">): Ins
 /** Su PDF ya está armado y dejó de ser cierto (lo dice la API). La que falla por correo se arma otra vez al reintentar. */
 function loQueCambio(d: CartaDetalle, i: Insistencia): Pick<AvisoCarta, "titulo" | "texto"> {
   const yaNo = d.comparendos.filter((r) => i.comparendoIds.includes(r.comparendoId) && !esperaRespuesta(r));
-  // Contestaron sin resolver, o se anuló una respuesta así: todos siguen esperando, pero el escrito dice otra cosa.
+  // Todos siguen esperando, pero el escrito dice otra cosa. La API no dice cuál de las tres pasó.
   if (yaNo.length === 0)
-    return { titulo: "El escrito de la insistencia ya no es exacto", texto: "Después de armarlo cambió lo que respondió el organismo por alguno de sus comparendos. No la radiques: descártala y arma otra." };
+    return { titulo: "El escrito de la insistencia ya no es exacto", texto: "Después de armarlo, el organismo contestó sin resolver, avisó que está en estudio o amplió el plazo, o se anuló una respuesta registrada. No la radiques: revisa sus correos, descártala y arma otra si hace falta." };
   const [uno, todos] = [yaNo.length === 1, yaNo.length === i.comparendoIds.length];
   const cuantos = `${yaNo.length.toLocaleString("es-CO")} de los ${textoComparendos(i.comparendoIds.length)} de la insistencia`;
   // Que un comparendo deje de aparecer no es una respuesta del organismo.
