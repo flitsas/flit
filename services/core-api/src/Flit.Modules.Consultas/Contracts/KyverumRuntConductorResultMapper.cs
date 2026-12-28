@@ -23,9 +23,12 @@ public static class KyverumRuntConductorResultMapper
     public static ConsultationResult Map(KyverumRuntPersonaResponse response)
     {
         var persona = response.Persona;
-        var names = ResolveNames(response);
-        var fullName = DriverNameResolver.ResolveFullName(
-            response.Identidad?.NombreCompleto ?? persona?.NombreCompleto, names);
+        // El nombre completo enmascarado (con *) no sirve: se toma el primero legible.
+        var providerFullName = DriverNameResolver.Clean(response.Identidad?.NombreCompleto) is { Length: > 0 } legible
+            ? legible
+            : persona?.NombreCompleto;
+        var names = DriverNameResolver.CompleteSurnames(ResolveNames(response), providerFullName);
+        var fullName = DriverNameResolver.ResolveFullName(providerFullName, names);
         var found = names.HasAny || fullName.Length > 0;
 
         var checks = new List<ConsultationCheck>();

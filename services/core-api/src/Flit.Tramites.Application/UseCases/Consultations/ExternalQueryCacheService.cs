@@ -251,7 +251,7 @@ public sealed class ExternalQueryCacheService(
     private static string SerializePayload(IReadOnlyList<HydratedField> fields) =>
         JsonSerializer.Serialize(fields, JsonOptions);
 
-    private static List<HydratedField> DeserializePayload(string json)
+    internal static List<HydratedField> DeserializePayload(string json)
     {
         try
         {
