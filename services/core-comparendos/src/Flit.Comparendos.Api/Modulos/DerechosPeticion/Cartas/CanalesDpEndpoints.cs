@@ -64,7 +64,7 @@ public static class CanalesDpEndpoints
 
         // La fecha dice cuándo se comprobó a dónde se escribe: corregir otra cosa no la mueve.
         var comprobadoEn = !nuevo.Comprobado ? null
-            : fila is { Comprobado: true, ComprobadoEn: { } antes } && fila.Canal == nuevo.Canal && Texto(fila) == Texto(nuevo) ? antes : (DateOnly?)reloj.Hoy;
+            : fila is { Comprobado: true, ComprobadoEn: { } antes } && VanAlMismoSitio(fila, nuevo) ? antes : (DateOnly?)reloj.Hoy;
         if (fila is null)
             db.OrganismosCanalDp.Add(fila = new OrganismoCanalDp { OrganismoTransitoId = organismo, CreadoEn = reloj.Ahora, CreadoPor = usuario.Id });
         (fila.Canal, fila.Correos, fila.EnlacePortal, fila.Instrucciones) = (nuevo.Canal, nuevo.Correos, nuevo.EnlacePortal, nuevo.Instrucciones);
@@ -128,6 +128,10 @@ public static class CanalesDpEndpoints
             throw new ReglaException("ENLACE_INVALIDO", $"{campo} debe ser una dirección completa, que empiece por https://.");
         return texto;
     }
+
+    /// <summary>El enlace cuenta solo si se radica por portal; en los demás canales es un dato de consulta.</summary>
+    private static bool VanAlMismoSitio(OrganismoCanalDp a, OrganismoCanalDp b) =>
+        a.Canal == b.Canal && Texto(a) == Texto(b) && (b.Canal != CanalRadicacionDp.Portal || a.EnlacePortal == b.EnlacePortal);
 
     private static string? Texto(OrganismoCanalDp? c) => c is null ? null : string.Join(", ", CanalesDp.Correos(c.Correos).Select(x => $"{x.Correo} ({x.Uso})"));
 

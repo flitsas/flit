@@ -16,18 +16,22 @@ URL.revokeObjectURL = () => {};
 let config: { hasRightPetitionModule: boolean; dpAutomaticoActivo: boolean; dpAutomaticoTopeDiario: number };
 let textos: EstadoTextos;
 let alGuardar: () => void;
+/** La configuración de la segunda empresa se demora hasta que se llama. */
+let llegaLaDos: () => void;
 beforeEach(() => {
   config = { hasRightPetitionModule: true, dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 50 };
   textos = estadoTextos();
   alGuardar = () => {};
-  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { activo: boolean; topeDiario: number } }) => {
-    if (ruta === "/admin/empresas") return [{ id: "e1", nombre: "Empresa Uno" }];
+  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { activo?: boolean; topeDiario?: number } }) => {
+    if (ruta === "/admin/empresas") return [{ id: "e1", nombre: "Empresa Uno" }, { id: "e2", nombre: "Empresa Dos" }];
+    if (ruta === "/admin/empresas/e2/configuracion") return new Promise((responder) => (llegaLaDos = () => responder({ empresaId: "e2", hasRightPetitionModule: true, dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 7 })));
     if (ruta === "/admin/empresas/e1/configuracion") return { empresaId: "e1", ...config };
     if (ruta === "/textos-dp") return textos;
     if (ruta === "/admin/empresas/e1/envio-automatico-dp") {
       alGuardar();
-      config = { ...config, dpAutomaticoActivo: op!.body!.activo, dpAutomaticoTopeDiario: op!.body!.topeDiario };
-      return undefined;
+      const { activo = config.dpAutomaticoActivo, topeDiario = config.dpAutomaticoTopeDiario } = op!.body!;
+      config = { ...config, dpAutomaticoActivo: activo, dpAutomaticoTopeDiario: topeDiario };
+      return { empresaId: "e1", ...config };
     }
     throw new Error(`sin simular ${ruta}`);
   });
@@ -73,11 +77,23 @@ describe("envío automático de cartas", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("al elegir otra empresa no quedan a la vista los datos ni los botones de la anterior", async () => {
+    config.dpAutomaticoActivo = true;
+    await abrir();
+    expect(encendido()).toBe("true");
+    await act(async () => void fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: "e2" } }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull();
+    expect(screen.queryByText(/texto de FLIT, versión 1/i)).toBeNull();
+    await act(async () => llegaLaDos());
+    expect([encendido(), tope().value]).toEqual(["false", "7"]);
+  });
+
   it("apagarlo es inmediato", async () => {
     config.dpAutomaticoActivo = true;
     await abrir();
     await tocar(interruptor());
-    expect(puts()[0][1]).toEqual({ activo: false, topeDiario: 50 });
+    expect(puts()[0][1]).toEqual({ activo: false });
     expect(encendido()).toBe("false");
   });
 
@@ -117,7 +133,7 @@ describe("envío automático de cartas", () => {
     expect(screen.getByText(/no tiene el módulo de derechos de petición/)).toBeInTheDocument();
   });
 
-  it("un tope fuera de 1 a 500 no se envía; uno válido no cambia el encendido", async () => {
+  it("un tope fuera de 1 a 500 no se envía; uno válido viaja solo, sin el encendido", async () => {
     config.dpAutomaticoActivo = true;
     await abrir();
     for (const malo of ["0", "501", ""]) {
@@ -127,7 +143,18 @@ describe("envío automático de cartas", () => {
     }
     fireEvent.change(tope(), { target: { value: "20" } });
     await tocar(guardar());
-    expect(puts()).toEqual([["/admin/empresas/e1/envio-automatico-dp", { activo: true, topeDiario: 20 }]]);
+    expect(puts()).toEqual([["/admin/empresas/e1/envio-automatico-dp", { topeDiario: 20 }]]);
+    expect([encendido(), tope().value]).toEqual(["true", "20"]);
+  });
+
+  it("si otra persona lo apagó mientras tanto, guardar el tope no lo enciende y la pantalla lo muestra apagado", async () => {
+    config.dpAutomaticoActivo = true;
+    await abrir();
+    config.dpAutomaticoActivo = false;
+    fireEvent.change(tope(), { target: { value: "20" } });
+    await tocar(guardar());
+    expect(config).toMatchObject({ dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 20 });
+    expect([encendido(), tope().value]).toEqual(["false", "20"]);
   });
 
   it("como guarda al instante, tocar su título o su ayuda no lo enciende", async () => {

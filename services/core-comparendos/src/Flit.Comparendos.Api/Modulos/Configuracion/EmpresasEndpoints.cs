@@ -48,7 +48,8 @@ public static partial class EmpresasEndpoints
         bool ConsultarResoluciones);
 
     /// <summary>HU #14614: enciende el envío automático de derechos de petición y fija cuántos se envían por día.</summary>
-    public sealed record CambioEnvioAutomaticoDp(bool Activo, int TopeDiario);
+    /// <remarks>Lo que no llega no se toca: quien solo cambia el tope no vuelve a encender lo que otra persona apagó.</remarks>
+    public sealed record CambioEnvioAutomaticoDp(bool? Activo, int? TopeDiario);
 
     public const int TopeDiarioMaximo = 500;
 
@@ -261,19 +262,22 @@ public static partial class EmpresasEndpoints
     private static async Task<IResult> GuardarEnvioAutomaticoDp(Guid id, CambioEnvioAutomaticoDp pedido, ComparendosDb db, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {
         var c = await db.ConfiguracionesEmpresa.FirstOrDefaultAsync(x => x.TenantId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La empresa");
-        if (pedido.TopeDiario is < 1 or > TopeDiarioMaximo)
+        if (pedido is { Activo: null, TopeDiario: null })
+            throw new ReglaException("SIN_CAMBIOS", "Indica si el envío automático queda encendido o cuál es el tope diario.");
+        var (activo, tope) = (pedido.Activo ?? c.DpAutomaticoActivo, pedido.TopeDiario ?? c.DpAutomaticoTopeDiario);
+        if (tope is < 1 or > TopeDiarioMaximo)
             throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} cartas.");
-        if (pedido.Activo && !c.HasRightPetitionModule)
+        if (pedido.Activo is true && !c.HasRightPetitionModule)
             throw ReglaException.Conflicto("CAPACIDAD_DP_INACTIVA", "La empresa no tiene habilitados los derechos de petición: habilítalos antes de encender el envío automático.");
 
         var cambios = Auditoria.Diferencias(
-            ("dp_automatico_activo", c.DpAutomaticoActivo, pedido.Activo),
-            ("dp_automatico_tope_diario", (int)c.DpAutomaticoTopeDiario, pedido.TopeDiario));
+            ("dp_automatico_activo", c.DpAutomaticoActivo, activo),
+            ("dp_automatico_tope_diario", (int)c.DpAutomaticoTopeDiario, tope));
         if (cambios.Length == 0)
             return Results.Ok(Dto(c));
 
-        var accion = c.DpAutomaticoActivo == pedido.Activo ? "ACTUALIZAR" : pedido.Activo ? "ACTIVAR" : "DESACTIVAR";
-        (c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario) = (pedido.Activo, (short)pedido.TopeDiario);
+        var accion = c.DpAutomaticoActivo == activo ? "ACTUALIZAR" : activo ? "ACTIVAR" : "DESACTIVAR";
+        (c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario) = (activo, (short)tope);
         (c.ActualizadoEn, c.ActualizadoPor) = (reloj.Ahora, usuario.Id);
         auditoria.Registrar(id, "configuracion_empresa", id, accion, cambios);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
