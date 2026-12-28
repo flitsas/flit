@@ -25,7 +25,7 @@ import { apiDownload, ApiError } from "@/lib/api";
 import { permisoDeEnvio, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CorreoOrganismo } from "@/lib/buzon";
 import { cartasDp, type CartaDetalle, type Insistencia } from "@/lib/cartasDp";
-import { avisosDeCarta, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, type AvisoCarta } from "@/lib/cartasVista";
+import { avisosDeCarta, debeDescartarse, enCurso, insistenciaPendiente, respuestasDe, seInsiste, sinPlazo, type AvisoCarta } from "@/lib/cartasVista";
 import { ESTADO_CARTA, MEDIO_RADICACION } from "@/lib/etiquetas";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { admiteRespuesta, seDescarta } from "@/lib/gestionCarta";
@@ -326,7 +326,7 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
               cifra={limite ? formatoFecha(limite) : "—"}
               icono="tiempo"
               pendiente={carta.plazoVencido}
-              pie={!limite ? "Nada pendiente" : carta.plazoVencido ? "Vencido" : "Último día del organismo"}
+              pie={sinPlazo(carta) ?? (carta.plazoVencido ? "Vencido" : "Último día del organismo")}
             />
           </>
         )}

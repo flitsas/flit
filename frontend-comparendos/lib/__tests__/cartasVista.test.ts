@@ -66,6 +66,10 @@ describe("qué decir de cada carta", () => {
     expect(plazoDeFila(fila())).toMatchObject({ etiqueta: null, texto: expect.stringMatching(/^Hasta el 23 /) });
     expect(plazoDeFila(fila({ plazoVencido: true }))).toMatchObject({ etiqueta: { texto: "Vencido", tono: "danger" }, texto: expect.stringMatching(/^23 /) });
     expect(plazoDeFila(fila({ total: 1, respondidos: 1, favorables: 1, limiteVigente: null }))).toEqual({ etiqueta: null, texto: "Nada pendiente" });
+    // Los que esperan están pagados: no corre plazo, pero no se dice que nadie espera.
+    const pagados = { total: 5, respondidos: 3, favorables: 2, sinFondo: 1, limiteVigente: null };
+    expect(plazoDeFila(fila(pagados))).toEqual({ etiqueta: null, texto: "Los que faltan ya se pagaron" });
+    expect(plazoDeFila(fila({ ...pagados, total: 3, insistencias: 1 }))).toEqual({ etiqueta: { texto: "Con insistencia", tono: "info" }, texto: "El que falta ya se pagó" });
   });
 
   it("después de insistir, la fecha es la que cuenta hoy y no la de la carta", () => {
