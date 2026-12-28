@@ -152,8 +152,8 @@ public sealed partial class InsistenciasCarta(
 
     /// <summary>
     /// Se abandona una insistencia que no le llegó al organismo. Queda para consultarla, y ya se puede armar otra. Con un correo suyo
-    /// asociado puede que sí la tenga, y no se descarta; salvo que ya no haya por qué insistir: tampoco se puede reintentar, y quedaría sin
-    /// salida. El correo y las respuestas registradas no se tocan.
+    /// asociado puede que sí la tenga: no se descarta mientras se pueda reintentar o radicar, que es la salida. El correo y las respuestas
+    /// registradas no se tocan.
     /// </summary>
     internal Task DescartarAsync(Guid tenantId, Guid cartaId, Guid insistenciaId, string? motivo, Actor actor, CancellationToken ct)
     {
@@ -165,7 +165,8 @@ public sealed partial class InsistenciasCarta(
                 throw ReglaException.Conflicto("INSISTENCIA_NO_DESCARTABLE", "Solo se descarta una insistencia que no llegó al organismo: con el envío fallido o por radicar.");
             await ExigirSinCorreoEnColaAsync(tenantId, insistenciaId, ct).ConfigureAwait(false);
             var escribieron = await anulacion.EscribieronAsync(i, ct).ConfigureAwait(false);
-            if (escribieron && x.Renglones.Exists(r => r.Va))
+            var hayOtraSalida = x.Renglones.Exists(r => r.Va) && (i.Estado == EstadoCartaDp.PorRadicar || EstadosCarta.ReintentoPuedeServir(i));
+            if (escribieron && hayOtraSalida)
                 throw AnulacionRadicacion.InsistenciaConCorreo();
             auditoria.Registrar(tenantId, "carta_dp_insistencia", insistenciaId, "DESCARTAR",
                 new CambioCampo("estado", i.Estado.ToString(), nameof(EstadoCartaDp.Descartada)), new CambioCampo("motivo", i.MotivoFallo, motivo));
