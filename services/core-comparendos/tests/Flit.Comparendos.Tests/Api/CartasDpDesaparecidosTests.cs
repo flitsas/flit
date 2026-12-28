@@ -245,11 +245,11 @@ public sealed class CartasDpDesaparecidosTests(ApiConCartas api) : PruebasDeCart
         var ficha = await LeerJsonAsync($"cartas-dp/{carta}");
         var (fila, resumen) = (ficha.GetProperty("carta"), await LeerJsonAsync("cartas-dp/resumen"));
         var renglon = ficha.GetProperty("comparendos").EnumerateArray().Single(c => c.GetProperty("comparendoId").GetGuid() == comparendo);
-        var enBandeja = (await LeerJsonAsync("comparendos?tamano=50")).GetProperty("items").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == comparendo);
+        var enBandeja = (await LeerJsonAsync("comparendos?activos=todos&tamano=50")).GetProperty("items").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == comparendo);
         return new Vista(
             fila.GetProperty("plazoVencido").GetBoolean(), fila.GetProperty("puedeInsistir").GetBoolean(), fila.GetProperty("limiteVigente").GetString(),
             resumen.GetProperty("vencidas").GetInt32(), resumen.GetProperty("porInsistir").GetInt32(), (await LeerJsonAsync("cartas-dp?vencidas=true")).GetProperty("total").GetInt32(),
-            (await LeerJsonAsync("comparendos?sinRespuestaFueraDePlazo=true")).GetProperty("total").GetInt32(), renglon.GetProperty("salioAntes").GetBoolean(),
+            (await LeerJsonAsync("comparendos?activos=todos&sinRespuestaFueraDePlazo=true")).GetProperty("total").GetInt32(), renglon.GetProperty("salioAntes").GetBoolean(),
             (await LeerJsonAsync($"comparendos/{comparendo}")).GetProperty("dp").GetProperty("carta").GetProperty("limiteVigente").GetString(),
             enBandeja.GetProperty("plazoRespuesta").ValueKind == JsonValueKind.Object);
     }
