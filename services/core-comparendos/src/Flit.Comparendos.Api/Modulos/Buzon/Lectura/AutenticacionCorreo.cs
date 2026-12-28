@@ -23,6 +23,12 @@ internal static class AutenticacionCorreo
         return junto.Length == 0 ? null : junto.Length > Maximo ? junto[..Maximo] : junto;
     }
 
+    /// <summary>
+    /// No se leyó, o llegó al máximo y pudo quedar cortada: quien envía puede alargarla para que lo que puso el servidor quede por fuera. No
+    /// prueba nada, diga lo que diga.
+    /// </summary>
+    public static bool Incompleta(string? guardado) => guardado == NoLeida || guardado?.Length >= Maximo;
+
     public static (string? Entrada, string Resultados) Separar(string? guardado)
     {
         var s = guardado ?? string.Empty;

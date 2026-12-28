@@ -1310,8 +1310,9 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var e = await EnviadaAsync($"MARGEN{segundosDeMas}", 2);
         var salio = (await SalidaAsync(e, Buzon)).EnviadoEn!.Value;
 
-        await ReboteAsync(e, Buzon, salio.AddMinutes(-2).AddSeconds(-segundosDeMas));
+        var rebote = await ReboteAsync(e, Buzon, salio.AddMinutes(-2).AddSeconds(-segundosDeMas));
 
+        AsociadorRespuesta.MotivoGuardado(rebote.DatosExtraidos).Should().Contain(cuenta ? "pasa a envío fallido" : "envío anterior", "la nota dice lo mismo que le pasó a la carta");
         ((await LeerAsync(e.Id)).Carta.Estado, (await SalidaAsync(e, Buzon)).Estado).Should()
             .Be(cuenta ? (EstadoCartaDp.EnvioFallido, EstadoComunicacion.Rebotado) : (EstadoCartaDp.Enviada, EstadoComunicacion.Enviado));
     }
