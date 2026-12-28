@@ -265,16 +265,15 @@ public sealed class PatchFieldValuesHandler(
     }
 
     /// <summary>
-    /// Bug #15233 — en borrador, cuando llega <c>transit_office_id</c>, código, nombre y ciudad salen del catálogo
-    /// (no del cliente), para que no queden los del organismo anterior. Un organismo que no está en el catálogo
-    /// deja el patch tal cual.
+    /// Bug #15233 — en borrador o subsanación, código, nombre y ciudad de <c>transit_office_id</c> salen del
+    /// catálogo, para que no queden los del organismo anterior. Fuera del catálogo, el patch queda igual.
     /// </summary>
     private async Task<IReadOnlyList<FieldValueInput>> ConOrganismoDelCatalogoAsync(
         ProcedureInstance instance,
         IReadOnlyList<FieldValueInput> items,
         CancellationToken ct)
     {
-        if (!string.Equals(instance.Status, TramiteEstado.Borrador, StringComparison.Ordinal))
+        if (!TramiteEstado.PermiteEdicionDatos(instance.Status, instance.SubsanacionActiva))
             return items;
 
         var elegido = items.LastOrDefault(i =>

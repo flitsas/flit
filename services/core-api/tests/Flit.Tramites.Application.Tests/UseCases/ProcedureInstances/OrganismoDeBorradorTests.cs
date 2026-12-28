@@ -132,7 +132,7 @@ public sealed class OrganismoDeBorradorTests
     }
 
     [Fact]
-    public async Task Subsanacion_NoMueveLaColumnaNiDeriva()
+    public async Task Subsanacion_DerivaLosDatosPeroNoMueveLaColumna()
     {
         var instance = Arrange(TramiteEstado.Rechazado, subsanacion: true);
 
@@ -140,7 +140,9 @@ public sealed class OrganismoDeBorradorTests
 
         error.Should().BeNull();
         await SinEscribirColumna();
-        Valor(instance, "transit_office_name").Should().Be("OT ANTERIOR");
+        Valor(instance, "transit_office_name").Should().Be("OT NUEVO");
+        Valor(instance, "transit_office_code").Should().Be("05001000");
+        Valor(instance, "transit_office_city").Should().Be("05001");
     }
 
     [Fact]
