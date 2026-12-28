@@ -6,7 +6,7 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// <summary>
 /// HU #15263 — puerta pública, de solo lectura, a la MISMA resolución del firmante que usan la pantalla, el PDF y la
 /// aprobación (<see cref="MandateSignerPrelacionLoader"/>), sin trámite: sin elección del OT ni firmante guardado. La
-/// usa la vista previa de las asignaciones del Mandatario de FLIT.
+/// usan la vista previa y las vistas de solo lectura del Mandatario de FLIT, que dice cuál aplicar (o ninguno).
 /// </summary>
 public static class MandateSignerPreviewResolver
 {
@@ -16,12 +16,13 @@ public static class MandateSignerPreviewResolver
         Guid transitOfficeId,
         Guid companyTenantId,
         MandateOtConfig? config,
+        MandateSignerCandidate? mandatarioFlit,
         CancellationToken cancellationToken)
     {
         var (prelacion, _) = await MandateSignerPrelacionLoader
-            .ResolveAsync(
+            .ResolveConFlitAsync(
                 directory, vaultPolicy, transitOfficeId, companyTenantId, nitMandante: null, config,
-                eleccionOt: null, guardado: null, cancellationToken)
+                eleccionOt: null, guardado: null, mandatarioFlit, cancellationToken)
             .ConfigureAwait(false);
         return (MandateSignerPrelacionLoader.Decidir(prelacion, approvingUserId: null), prelacion);
     }

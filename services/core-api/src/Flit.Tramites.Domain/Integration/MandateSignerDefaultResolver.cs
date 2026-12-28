@@ -6,6 +6,12 @@ namespace Flit.Tramites.Domain.Integration;
 /// </summary>
 public enum MandateSignerLevel
 {
+    /// <summary>
+    /// HU #15264 (ADR-0106) — Mandatario de FLIT asignado a la compañía, con validación vigente. Está por encima de
+    /// todo lo demás.
+    /// </summary>
+    MandatarioFlit,
+
     /// <summary>Elección del OT al aprobar, o el firmante ya guardado en el trámite, siempre que sea válido.</summary>
     Explicita,
 
@@ -99,9 +105,21 @@ public static class MandateSignerDefaultResolver
         Guid? eleccionOt,
         Guid? guardado,
         Guid? designadoRegla = null,
-        MandateSignerCandidate? asignadoPorOt = null)
+        MandateSignerCandidate? asignadoPorOt = null,
+        MandateSignerCandidate? mandatarioFlit = null)
     {
         ArgumentNullException.ThrowIfNull(candidatos);
+
+        // HU #15264 (ADR-0106) — nivel 0 FLIT: es el único válido. Si no puede firmar se ignora por completo (ni
+        // siquiera cuenta como descarte) y la prelación sigue como antes de la asignación.
+        if (mandatarioFlit is not null && FlitPuedeFirmar(mandatarioFlit))
+        {
+            return eleccionOt is { } otro && otro != Guid.Empty && otro != mandatarioFlit.Id
+                ? new MandateSignerPrelacion(
+                    MandateSignerLevel.Ninguno, null, [mandatarioFlit], [], null, EleccionInvalida: true)
+                : new MandateSignerPrelacion(
+                    MandateSignerLevel.MandatarioFlit, mandatarioFlit, [mandatarioFlit], []);
+        }
 
         var descartados = new List<MandateSignerDiscard>();
         var validosPorNivel = new Dictionary<MandateSignerLevel, List<MandateSignerCandidate>>
@@ -245,6 +263,13 @@ public static class MandateSignerDefaultResolver
         MandateSignerOrigins.Asociado => MandateSignerLevel.AsociadoDeOtraCompania,
         _ => MandateSignerLevel.OtParaCompania,
     };
+
+    /// <summary>HU #15264 — el Mandatario de FLIT solo firma con su validación de identidad aprobada y vigente.</summary>
+    public static bool FlitPuedeFirmar(MandateSignerCandidate c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        return c.IdentityVigente && MotivoDescarte(c) is null;
+    }
 
     /// <summary>
     /// Motivo por el que un candidato NO cuenta, o <c>null</c> si cuenta. Persona jurídica y Formato en blanco

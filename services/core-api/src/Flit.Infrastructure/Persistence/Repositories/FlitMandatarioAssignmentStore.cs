@@ -34,6 +34,9 @@ internal sealed class FlitMandatarioAssignmentStore(FlitDbContext context) : IFl
         Guid mandateSignerId, CancellationToken cancellationToken = default) =>
         ReadAsync(a => a.MandateSignerId == mandateSignerId, cancellationToken);
 
+    public Task<IReadOnlyList<FlitMandatarioAssignment>> ListActiveAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(a => a.IsActive, cancellationToken);
+
     private Task<IReadOnlyList<FlitMandatarioAssignment>> ReadAsync(
         System.Linq.Expressions.Expression<Func<FlitMandataryAssignment, bool>> filter,
         CancellationToken cancellationToken) =>

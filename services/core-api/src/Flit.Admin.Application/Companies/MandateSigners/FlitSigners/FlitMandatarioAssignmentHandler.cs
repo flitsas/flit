@@ -134,7 +134,8 @@ public sealed class FlitMandatarioAssignmentHandler(
         }
 
         List<Guid> ids = current is null ? [mandateSignerId] : [mandateSignerId, current.MandateSignerId];
-        var snapshot = await signing.ReadAsync(companyTenantId, [.. ids.Distinct()], cancellationToken)
+        var snapshot = await signing
+            .ReadAsync(companyTenantId, [.. ids.Distinct()], cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         var operation = remove
@@ -145,8 +146,8 @@ public sealed class FlitMandatarioAssignmentHandler(
         var offices = snapshot.Offices
             .Select(o =>
             {
-                var today = Sign(o, current?.MandateSignerId, snapshot);
-                var next = Sign(o, remove ? null : mandateSignerId, snapshot);
+                var today = Sign(o, current?.MandateSignerId);
+                var next = Sign(o, remove ? null : mandateSignerId);
                 return new FlitAssignmentOfficePreview(
                     o.TransitOfficeId, o.TransitOfficeName, o.AssignmentMode, o.Replaceable, today, next);
             })
@@ -168,11 +169,8 @@ public sealed class FlitMandatarioAssignmentHandler(
             current?.MandateSignerId);
     }
 
-    /// <summary>El Mandatario de FLIT firma solo si el mandato lleva persona y su validación está vigente.</summary>
-    private static FlitPreviewSigner Sign(FlitOfficeSigning office, Guid? flitSignerId, FlitSigningSnapshot snapshot) =>
-        office.Replaceable && flitSignerId is { } id && snapshot.SignableFlitSigners.TryGetValue(id, out var name)
-            ? new(FlitPreviewSigner.Resolved, id, name, IsFlit: true)
-            : office.Current;
+    private static FlitPreviewSigner Sign(FlitOfficeSigning office, Guid? flitSignerId) =>
+        flitSignerId is { } id && office.WithFlit.TryGetValue(id, out var signer) ? signer : office.Current;
 
     private static string Fingerprint(
         Guid companyTenantId,

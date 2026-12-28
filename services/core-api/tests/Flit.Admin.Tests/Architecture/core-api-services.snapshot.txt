@@ -66,6 +66,7 @@ Flit.Admin.Application.Companies.MandateSigners.CreateMandateSigner.CreateMandat
 Flit.Admin.Application.Companies.MandateSigners.DeleteMandateSigner.DeleteMandateSignerHandler => Flit.Admin.Application.Companies.MandateSigners.DeleteMandateSigner.DeleteMandateSignerHandler (Scoped)
 Flit.Admin.Application.Companies.MandateSigners.FlitSigners.FlitMandatarioAssignmentHandler => Flit.Admin.Application.Companies.MandateSigners.FlitSigners.FlitMandatarioAssignmentHandler (Scoped)
 Flit.Admin.Application.Companies.MandateSigners.FlitSigners.FlitMandateSignerHandler => Flit.Admin.Application.Companies.MandateSigners.FlitSigners.FlitMandateSignerHandler (Scoped)
+Flit.Admin.Application.Companies.MandateSigners.FlitSigners.GetFlitMandatarioViewHandler => Flit.Admin.Application.Companies.MandateSigners.FlitSigners.GetFlitMandatarioViewHandler (Scoped)
 Flit.Admin.Application.Companies.MandateSigners.FlitSigners.ResendFlitMandateSignerIdentityHandler => Flit.Admin.Application.Companies.MandateSigners.FlitSigners.ResendFlitMandateSignerIdentityHandler (Scoped)
 Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerImpact.GetMandateSignerImpactHandler => Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerImpact.GetMandateSignerImpactHandler (Scoped)
 Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerSignatureImage.GetMandateSignerSignatureImageHandler => Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerSignatureImage.GetMandateSignerSignatureImageHandler (Scoped)
