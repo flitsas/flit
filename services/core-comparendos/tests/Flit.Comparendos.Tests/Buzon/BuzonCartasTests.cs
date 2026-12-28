@@ -1046,6 +1046,57 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         (await LeerAsync(e.Id)).Carta.Estado.Should().Be(EstadoCartaDp.EnvioFallido);
     }
 
+    /// <summary>El rebote que la hizo fallar no era suyo. Da igual si lo asoció el sistema o lo confirmó una persona.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DesasociarElReboteQueLaHizoFallar_LaDevuelveAEnviada(bool insistencia, bool confirmado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"DEVUELVE{insistencia}{confirmado}", 2);
+        var radicado = insistencia ? (await InsistirDeVerdadAsync(e)).Radicado : e.Radicado;
+        var cuando = insistencia ? new(2026, 11, 6, 15, 0, 0, TimeSpan.Zero) : Recibido;
+        Task<CartaDpInsistencia?> InsistenciaAsync() => Api.EnDbAsync(db => db.CartaDpInsistencias.AsNoTracking().SingleOrDefaultAsync(i => i.CartaId == e.Id, Ct));
+        var (antes, suya) = (await LeerAsync(e.Id), await InsistenciaAsync());
+        Guid id;
+        if (confirmado)
+        {
+            id = await SinComprobarAsync(Rebote(radicado, Buzon), cuando);
+            (await AsignarAsync(id, e, confirmaRebote: true)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+        else
+        {
+            id = (await ReboteAsync(e with { Radicado = radicado }, Buzon, cuando)).Id;
+        }
+
+        (insistencia ? (await InsistenciaAsync())!.Estado : (await LeerAsync(e.Id)).Carta.Estado).Should().Be(EstadoCartaDp.EnvioFallido);
+
+        (await DesasociarAsync(e.Cliente, e.Id, id)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var despues = await LeerAsync(e.Id);
+        (despues.Carta.Estado, despues.Carta.FechaRadicacion, despues.Carta.FechaLimiteRespuestaOt).Should().Be((EstadoCartaDp.Enviada, antes.Carta.FechaRadicacion, antes.Carta.FechaLimiteRespuestaOt));
+        despues.Dps.Select(d => (d.Id, d.Estado, d.FechaRadicacion, d.FechaLimiteRespuestaOt)).Should().BeEquivalentTo(antes.Dps.Select(d => (d.Id, d.Estado, d.FechaRadicacion, d.FechaLimiteRespuestaOt)));
+        (await InsistenciaAsync()).Should().BeEquivalentTo(suya, o => o.Excluding(i => i!.ActualizadoEn));
+    }
+
+    /// <summary>El envío se anota cuando el servidor termina de contestar: un rechazo inmediato puede venir fechado un poco antes.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task UnReboteFechadoHastaDosMinutosAntesDelEnvio_EsDeEseEnvio(int segundosDeMas, bool cuenta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"MARGEN{segundosDeMas}", 2);
+        var salio = (await SalidaAsync(e, Buzon)).EnviadoEn!.Value;
+
+        await ReboteAsync(e, Buzon, salio.AddMinutes(-2).AddSeconds(-segundosDeMas));
+
+        ((await LeerAsync(e.Id)).Carta.Estado, (await SalidaAsync(e, Buzon)).Estado).Should()
+            .Be(cuenta ? (EstadoCartaDp.EnvioFallido, EstadoComunicacion.Rebotado) : (EstadoCartaDp.Enviada, EstadoComunicacion.Enviado));
+    }
+
     [Fact]
     public async Task ElReboteConfirmadoDeUnaInsistencia_EsDeElla_NoDeLaCarta()
     {
