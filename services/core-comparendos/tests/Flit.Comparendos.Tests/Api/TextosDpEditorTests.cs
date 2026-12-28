@@ -45,7 +45,7 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
         var texto = await r.Content.ReadAsStringAsync(Ct);
         if (r.IsSuccessStatusCode || texto.Length == 0)
             return ((int)r.StatusCode, null, null);
-        var json = JsonDocument.Parse(texto).RootElement.Clone();
+        var json = JsonElement.Parse(texto);
         return ((int)r.StatusCode, json.TryGetProperty("code", out var c) ? c.GetString() : null, json.TryGetProperty("error", out var m) ? m.GetString() : null);
     }
 

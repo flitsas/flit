@@ -301,6 +301,7 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
         (await super.GetAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}", ct)).StatusCode.Should().Be(HttpStatusCode.OK, "el SuperAdmin lee");
         (await super.PostAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}/registrar-completos", null, ct)).IsSuccessStatusCode.Should().BeFalse("el SuperAdmin no opera");
+        await api.ProcesarAsync(); // Sin documentos en cola para las demás, que cuentan los suyos y corren en cualquier orden.
     }
 
     [Fact]
