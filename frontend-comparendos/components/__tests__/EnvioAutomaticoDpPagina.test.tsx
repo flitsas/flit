@@ -13,24 +13,24 @@ vi.mock("@/components/ComparendosShell", () => ({ useSesion: () => ({ sesion: { 
 URL.createObjectURL = () => "blob:vista";
 URL.revokeObjectURL = () => {};
 
-let config: { hasRightPetitionModule: boolean; dpAutomaticoActivo: boolean; dpAutomaticoTopeDiario: number };
+let config: { hasRightPetitionModule: boolean; dpAutomaticoActivo: boolean; dpAutomaticoTopeDiario: number; dpInsistenciaAutomaticaActiva: boolean };
 let textos: EstadoTextos;
 let alGuardar: () => void;
 /** La configuración de la segunda empresa se demora hasta que se llama. */
 let llegaLaDos: () => void;
 beforeEach(() => {
-  config = { hasRightPetitionModule: true, dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 50 };
+  config = { hasRightPetitionModule: true, dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 50, dpInsistenciaAutomaticaActiva: false };
   textos = estadoTextos();
   alGuardar = () => {};
-  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { activo?: boolean; topeDiario?: number } }) => {
+  apiFetch.mockImplementation(async (ruta: string, op?: { method?: string; body?: { activo?: boolean; insistenciaActiva?: boolean; topeDiario?: number } }) => {
     if (ruta === "/admin/empresas") return [{ id: "e1", nombre: "Empresa Uno" }, { id: "e2", nombre: "Empresa Dos" }];
     if (ruta === "/admin/empresas/e2/configuracion") return new Promise((responder) => (llegaLaDos = () => responder({ empresaId: "e2", hasRightPetitionModule: true, dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 7 })));
     if (ruta === "/admin/empresas/e1/configuracion") return { empresaId: "e1", ...config };
     if (ruta === "/textos-dp") return textos;
     if (ruta === "/admin/empresas/e1/envio-automatico-dp") {
       alGuardar();
-      const { activo = config.dpAutomaticoActivo, topeDiario = config.dpAutomaticoTopeDiario } = op!.body!;
-      config = { ...config, dpAutomaticoActivo: activo, dpAutomaticoTopeDiario: topeDiario };
+      const { activo = config.dpAutomaticoActivo, topeDiario = config.dpAutomaticoTopeDiario, insistenciaActiva = config.dpInsistenciaAutomaticaActiva } = op!.body!;
+      config = { ...config, dpAutomaticoActivo: activo, dpAutomaticoTopeDiario: topeDiario, dpInsistenciaAutomaticaActiva: insistenciaActiva };
       return { empresaId: "e1", ...config };
     }
     throw new Error(`sin simular ${ruta}`);
@@ -46,8 +46,9 @@ const abrir = async () => {
   await act(async () => void fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: "e1" } }));
 };
 const interruptor = () => screen.getByRole("switch", { name: "Enviar las cartas sin que nadie las revise" }) as HTMLButtonElement;
+const deInsistir = () => screen.getByRole("switch", { name: "Insistir cuando el organismo no contesta" }) as HTMLButtonElement;
 const encendido = () => interruptor().getAttribute("aria-checked");
-const tope = () => screen.getByLabelText("Tope diario de cartas") as HTMLInputElement;
+const tope = () => screen.getByLabelText("Tope diario") as HTMLInputElement;
 const guardar = () => screen.getByRole("button", { name: "Guardar" }) as HTMLButtonElement;
 const tocar = (e: HTMLElement) => act(async () => void fireEvent.click(e));
 const puts = () => apiFetch.mock.calls.filter(([, op]) => op?.method === "PUT").map(([ruta, op]) => [ruta, op.body]);
@@ -113,7 +114,7 @@ describe("envío automático de cartas", () => {
     await abrir();
     expect(screen.getByRole("link", { name: "Ir al texto de FLIT" })).toHaveAttribute("href", "/admin/textos-dp");
     await tocar(interruptor());
-    expect(dialogo().getByText(/no sale ninguna carta\. Empezarán a salir el día en que se apruebe uno/)).toBeInTheDocument();
+    expect(dialogo().getByText(/no sale ninguna carta ni insistencia\. Empezarán a salir el día en que se apruebe uno/)).toBeInTheDocument();
   });
 
   it("dice quién aprobó el texto propio y deja ver la carta", async () => {
@@ -155,6 +156,33 @@ describe("envío automático de cartas", () => {
     await tocar(guardar());
     expect(config).toMatchObject({ dpAutomaticoActivo: false, dpAutomaticoTopeDiario: 20 });
     expect([encendido(), tope().value]).toEqual(["false", "20"]);
+  });
+
+  it("la insistencia tiene su propio interruptor: se confirma y no toca el de las cartas", async () => {
+    await abrir();
+    expect(screen.getByText("Apagado")).toBeInTheDocument();
+    await tocar(deInsistir());
+    expect(puts()).toHaveLength(0);
+    expect(dialogo().getByText("¿Encender la insistencia automática?")).toBeInTheDocument();
+    expect(dialogo().getByText(/También insiste en las cartas que ya están vencidas/)).toBeInTheDocument();
+    await tocar(dialogo().getByRole("button", { name: "Encender" }));
+    expect(puts()).toEqual([["/admin/empresas/e1/envio-automatico-dp", { insistenciaActiva: true, topeDiario: 50 }]]);
+    expect([deInsistir().getAttribute("aria-checked"), encendido()]).toEqual(["true", "false"]);
+    expect(screen.getByText("Solo insistencias")).toBeInTheDocument();
+    await tocar(deInsistir());
+    expect(puts()[1][1]).toEqual({ insistenciaActiva: false });
+    expect(screen.getByText("Apagado")).toBeInTheDocument();
+  });
+
+  it("si los organismos contestan donde FLIT no lee, el diálogo dice por qué no se enciende", async () => {
+    alGuardar = () => {
+      throw new ApiError(409, "Los organismos le contestan a esta empresa en un correo que FLIT no lee.", "RESPUESTAS_FUERA_DE_FLIT");
+    };
+    await abrir();
+    await tocar(deInsistir());
+    await tocar(dialogo().getByRole("button", { name: "Encender" }));
+    expect(dialogo().getByText(/un correo que FLIT no lee/)).toBeInTheDocument();
+    expect(deInsistir().getAttribute("aria-checked")).toBe("false");
   });
 
   it("como guarda al instante, tocar su título o su ayuda no lo enciende", async () => {

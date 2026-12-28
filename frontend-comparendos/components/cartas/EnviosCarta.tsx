@@ -58,6 +58,7 @@ export function InsistenciasCarta({ cartaId, insistencias, onAnularRadicacion }:
             estado={<Estado e={ESTADO_CARTA[i.estado] ?? { texto: i.estado, tono: "neutral" }} />}
             lineas={[
               i.fechaRadicacion ? `${i.canal === "Correo" ? "Enviada" : "Radicada"} el ${formatoFecha(i.fechaRadicacion)}` : `Creada el ${formatoFecha(i.creadaEn)}`,
+              i.envioAutomatico && "Envío automático",
               MEDIO_RADICACION[i.canal] ?? i.canal,
               textoComparendos(i.total),
               i.fechaLimiteRespuesta && `Plazo hasta el ${formatoFecha(i.fechaLimiteRespuesta)}`,

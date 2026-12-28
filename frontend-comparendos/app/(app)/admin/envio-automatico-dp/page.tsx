@@ -10,7 +10,7 @@ import { useToast } from "@/components/Toast";
 import { BOTON_PRIMARIO_CLS, controlCls, INPUT_CLS } from "@/components/ui/estilos";
 import { Interruptor } from "@/components/ui/Interruptor";
 import { apiFetch } from "@/lib/api";
-import { errorTope, mensajeError, TOPE_MAXIMO, TOPE_MINIMO, TOPE_POR_DEFECTO } from "@/lib/envioAutomaticoDp";
+import { errorTope, estadoEnvios, mensajeError, TOPE_MAXIMO, TOPE_MINIMO, TOPE_POR_DEFECTO } from "@/lib/envioAutomaticoDp";
 import { textosDp, type EstadoTextos } from "@/lib/textosDp";
 import { aprobada, nombreDeVersion } from "@/lib/textosVista";
 import type { ConfiguracionEmpresa } from "@/lib/tipos";
@@ -26,7 +26,7 @@ async function cargarDatos(empresaId: string, signal: AbortSignal): Promise<Dato
   return { config, textos };
 }
 
-const SIN_TEXTO = "No hay un texto aprobado para esta empresa: aunque el envío esté encendido, no sale ninguna carta.";
+const SIN_TEXTO = "No hay un texto aprobado para esta empresa: aunque el envío esté encendido, no sale ninguna carta ni insistencia.";
 
 /** Panel de la pantalla: misma receta que la bandeja (`rounded-2xl border border-border bg-card`), con título, descripción y estado. */
 function Panel({ titulo, descripcion, estado, children }: { titulo: string; descripcion: string; estado?: ReactNode; children: ReactNode }) {
@@ -54,17 +54,22 @@ function Celda({ titulo, children, ancha = false }: { titulo: string; children: 
   );
 }
 
+const REGLAS_CLS = "flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground";
+
+type Que = "cartas" | "insistencias";
+
 /**
- * Enciende o apaga el envío automático de la empresa y fija el tope diario (1 a 500). Apagado es el estado por defecto.
- * El interruptor se guarda solo: nada queda encendido o apagado «sin guardar». Encenderlo se confirma, porque desde ahí salen cartas sin
- * que nadie las mire. Guardar es del tope.
+ * Enciende o apaga lo que sale solo, las cartas y las insistencias por separado, y fija el tope diario (1 a 500). Apagado es el estado por
+ * defecto. Los interruptores se guardan solos: nada queda encendido o apagado «sin guardar». Encender uno se confirma, porque desde ahí
+ * salen escritos sin que nadie los mire. Guardar es del tope.
  */
 function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresaId: string; onGuardado: (config: ConfiguracionEmpresa) => void }) {
   const toast = useToast();
   const { config, textos } = datos;
   const activoGuardado = config.dpAutomaticoActivo ?? false;
+  const insistenciaGuardada = config.dpInsistenciaAutomaticaActiva ?? false;
   const topeGuardado = config.dpAutomaticoTopeDiario ?? TOPE_POR_DEFECTO;
-  const [confirmando, setConfirmando] = useState(false);
+  const [confirmando, setConfirmando] = useState<Que | null>(null);
   const [tope, setTope] = useState(String(topeGuardado));
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -74,13 +79,13 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
   const sinCambios = numero === topeGuardado;
 
   /** Cada acción manda solo lo suyo: lo que no va, el servidor no lo toca. Lo otro pudo cambiarlo otra persona desde que se abrió. */
-  const guardar = async (cambio: { activo?: boolean; topeDiario?: number }, aviso: string) => {
+  const guardar = async (cambio: { activo?: boolean; insistenciaActiva?: boolean; topeDiario?: number }, aviso: string) => {
     setOcupado(true);
     setError(null);
     try {
       const queda = await apiFetch<ConfiguracionEmpresa>(`/admin/empresas/${empresaId}/envio-automatico-dp`, { method: "PUT", body: cambio });
       toast.show(aviso, "success");
-      setConfirmando(false);
+      setConfirmando(null);
       onGuardado(queda);
     } catch (e) {
       setError(mensajeError(e, "No se pudo guardar el envío automático."));
@@ -89,18 +94,20 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
     }
   };
 
-  const alternar = (v: boolean) => {
+  const poner = (que: Que, v: boolean) => (que === "cartas" ? { activo: v } : { insistenciaActiva: v });
+  const alternar = (que: Que) => (v: boolean) => {
     setError(null);
-    if (v) setConfirmando(true);
-    else void guardar({ activo: false }, "Envío automático apagado.");
+    if (v) setConfirmando(que);
+    else void guardar(poner(que, false), que === "cartas" ? "Envío automático de cartas apagado." : "Insistencia automática apagada.");
   };
 
   const encendido = activoGuardado && !sinModulo;
+  const insiste = insistenciaGuardada && !sinModulo;
   return (
     <Panel
       titulo="Envío automático de la empresa"
-      descripcion="Cada día hábil salen solas las cartas de los comparendos que tienen algún argumento, hasta el tope diario."
-      estado={<StatusBadge label={encendido ? "Encendido" : "Apagado"} tone={encendido ? "success" : "neutral"} />}
+      descripcion="Cada día hábil salen solas las cartas nuevas y las insistencias que tenga encendidas, hasta el tope diario."
+      estado={<StatusBadge label={estadoEnvios(encendido, insiste)} tone={encendido || insiste ? "success" : "neutral"} />}
     >
       {sinModulo && (
         <InlineAlert tone="warning" compact>
@@ -108,21 +115,31 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
         </InlineAlert>
       )}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <Celda titulo="Estado">
+        <Celda titulo="Cartas">
           <Interruptor
             soloControl
             activo={encendido}
-            onCambio={alternar}
+            onCambio={alternar("cartas")}
             deshabilitado={sinModulo || ocupado}
             etiqueta="Enviar las cartas sin que nadie las revise"
             ayuda="Quedó apagado en todas las empresas al pasar a cartas. Se enciende una por una."
           />
         </Celda>
-        <Celda titulo="Tope diario de cartas">
+        <Celda titulo="Insistencias">
+          <Interruptor
+            soloControl
+            activo={insiste}
+            onCambio={alternar("insistencias")}
+            deshabilitado={sinModulo || ocupado}
+            etiqueta="Insistir cuando el organismo no contesta"
+            ayuda="Sale 3 días hábiles después de vencido el plazo, una sola vez por carta."
+          />
+        </Celda>
+        <Celda titulo="Tope diario" ancha>
           <div className="flex flex-wrap items-stretch gap-2">
             <input
               id="tope-diario"
-              aria-label="Tope diario de cartas"
+              aria-label="Tope diario"
               className={`${INPUT_CLS} !w-40 shrink-0`}
               type="number"
               inputMode="numeric"
@@ -143,11 +160,13 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
               {ocupado ? "Guardando…" : "Guardar"}
             </button>
           </div>
-          <span className="text-xs text-muted-foreground">De {TOPE_MINIMO} a {TOPE_MAXIMO} cartas por día. Cada una lleva hasta 250 comparendos.</span>
+          <span className="text-xs text-muted-foreground">De {TOPE_MINIMO} a {TOPE_MAXIMO} por día, sumando cartas e insistencias. Primero salen las insistencias.</span>
         </Celda>
-        <Celda titulo="Cómo funciona" ancha>
-          <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground">
-            <li>Reúne en una carta los comparendos de un mismo propietario ante un mismo organismo.</li>
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Celda titulo="Cómo salen las cartas">
+          <ul className={REGLAS_CLS}>
+            <li>Reúne en una carta los comparendos de un mismo propietario ante un mismo organismo, hasta 250.</li>
             <li>
               Solo escribe a organismos que reciben por correo y tienen encendido «Admite derechos de petición por correo» en el{" "}
               <Link href="/admin/organismos" className="font-semibold underline">Catálogo de organismos</Link>. Si ninguno lo tiene, no sale nada.
@@ -157,6 +176,15 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
             <li>Lo que pase del tope sigue el siguiente día hábil.</li>
           </ul>
         </Celda>
+        <Celda titulo="Cómo salen las insistencias">
+          <ul className={REGLAS_CLS}>
+            <li>Va por los comparendos de la carta que siguen esperando respuesta. Si hay que insistir otra vez, lo hace una persona.</li>
+            <li>Solo escribe a los mismos organismos que admite el envío de cartas.</li>
+            <li>No sale si hay un correo del organismo por revisar, si avisó que está en estudio o si ese día FLIT no pudo leer el buzón.</li>
+            <li>Tampoco si el organismo contesta a un correo de la empresa que FLIT no lee: no sabríamos si ya respondió.</li>
+            <li>Las cartas vencidas en las que no insiste llegan en el resumen del día, con el motivo, para que decida una persona.</li>
+          </ul>
+        </Celda>
       </div>
       {invalido && !sinModulo && <InlineAlert tone="warning" compact>{invalido}</InlineAlert>}
       {error && !confirmando && <InlineAlert tone="error" compact>{error}</InlineAlert>}
@@ -164,24 +192,34 @@ function Interruptores({ datos, empresaId, onGuardado }: { datos: Datos; empresa
         <Modal
           icono="alerta"
           open
-          onClose={() => setConfirmando(false)}
+          onClose={() => setConfirmando(null)}
           busy={ocupado}
-          title="¿Encender el envío automático?"
+          title={confirmando === "cartas" ? "¿Encender el envío automático de cartas?" : "¿Encender la insistencia automática?"}
           footer={
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className={controlCls(false)} onClick={() => setConfirmando(false)} disabled={ocupado}>
+              <button type="button" className={controlCls(false)} onClick={() => setConfirmando(null)} disabled={ocupado}>
                 Volver
               </button>
-              <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => void guardar({ activo: true, topeDiario: topeGuardado }, "Envío automático encendido.")} disabled={ocupado}>
+              <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => void guardar({ ...poner(confirmando, true), topeDiario: topeGuardado }, confirmando === "cartas" ? "Envío automático de cartas encendido." : "Insistencia automática encendida.")} disabled={ocupado}>
                 {ocupado ? "Encendiendo…" : "Encender"}
               </button>
             </div>
           }
         >
           <div className="flex flex-col gap-3 text-sm">
-            <p>
-              Desde el próximo día hábil salen correos a los organismos en nombre de esta empresa, hasta {topeGuardado === 1 ? "1 carta" : `${topeGuardado} cartas`} por día y sin que una persona las revise.
-            </p>
+            {confirmando === "cartas" ? (
+              <p>
+                Desde el próximo día hábil salen correos a los organismos en nombre de esta empresa, hasta {topeGuardado === 1 ? "1 carta" : `${topeGuardado} cartas`} por día y sin que una persona las revise.
+              </p>
+            ) : (
+              <>
+                <p>
+                  Desde el próximo día hábil, si un organismo deja vencer el plazo, FLIT le insiste en nombre de esta empresa y sin que una persona lo revise. El escrito dice que no contestó y que se
+                  puede acudir a la autoridad disciplinaria.
+                </p>
+                <p>También insiste en las cartas que ya están vencidas y en las que nadie ha insistido, hasta {topeGuardado} por día.</p>
+              </>
+            )}
             {!textos.vigente && <InlineAlert tone="warning" compact>{SIN_TEXTO} Empezarán a salir el día en que se apruebe uno.</InlineAlert>}
             {error && <InlineAlert tone="error" compact>{error}</InlineAlert>}
           </div>
@@ -246,7 +284,7 @@ function EnvioDeEmpresa({ empresaId }: { empresaId: string }) {
       )}
       {datos && (
         <>
-          <Interruptores key={`${datos.config.dpAutomaticoActivo}:${datos.config.dpAutomaticoTopeDiario}`} datos={datos} empresaId={empresaId} onGuardado={setConfig} />
+          <Interruptores key={`${datos.config.dpAutomaticoActivo}:${datos.config.dpInsistenciaAutomaticaActiva}:${datos.config.dpAutomaticoTopeDiario}`} datos={datos} empresaId={empresaId} onGuardado={setConfig} />
           <TextoDeLaEmpresa textos={datos.textos} />
         </>
       )}
@@ -263,7 +301,7 @@ export default function EnvioAutomaticoDp() {
       <section className="flex min-w-0 flex-col gap-6">
         <Encabezado
           titulo="Envío automático de derechos de petición"
-          descripcion="Elige una empresa para encenderle o apagarle el envío automático de cartas y fijar el tope diario."
+          descripcion="Elige una empresa para encender o apagar el envío de cartas y las insistencias, y fijar el tope diario."
         />
         <SelectorEmpresa valor={empresaId} onCambio={setEmpresaId} />
         {empresaId ? (

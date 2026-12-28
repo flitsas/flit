@@ -207,6 +207,8 @@ export interface Insistencia {
   puedeAnularRadicacion: boolean;
   /** false = está por radicar y, después de armarla, el organismo contestó por alguno de sus comparendos o avisó que está en estudio: el escrito dice algo falso. En los demás estados, siempre true. */
   sigueCierta: boolean;
+  /** La envió el sistema al vencerse el plazo, no una persona. */
+  envioAutomatico: boolean;
   comparendoIds: string[];
 }
 

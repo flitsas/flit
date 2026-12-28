@@ -470,6 +470,8 @@ export interface ConfiguracionEmpresa {
   /** Envío automático de derechos de petición (Epic #14606): apagado por defecto; solo lo enciende el SuperAdmin. */
   dpAutomaticoActivo?: boolean;
   dpAutomaticoTopeDiario?: number;
+  /** Insistir solo cuando el organismo deja vencer el plazo. Tiene su propio interruptor y comparte el tope diario. */
+  dpInsistenciaAutomaticaActiva?: boolean;
 }
 
 export interface AuditoriaConfiguracion {

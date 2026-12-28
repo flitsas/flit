@@ -12,6 +12,13 @@ export function errorTope(valor: number): string | null {
     : `El tope diario debe ser un número entero entre ${TOPE_MINIMO} y ${TOPE_MAXIMO}.`;
 }
 
+/** Qué sale solo. Cada cosa tiene su interruptor. */
+export function estadoEnvios(cartas: boolean, insistencias: boolean): string {
+  if (cartas && insistencias) return "Encendido";
+  if (cartas) return "Solo cartas";
+  return insistencias ? "Solo insistencias" : "Apagado";
+}
+
 const ERRORES: Record<string, string> = {
   CAPACIDAD_DP_INACTIVA: "Esta empresa no tiene el módulo de derechos de petición. Actívalo primero en el parametrizador de la empresa.",
   TOPE_INVALIDO: `El tope diario debe ser un número entero entre ${TOPE_MINIMO} y ${TOPE_MAXIMO}.`,

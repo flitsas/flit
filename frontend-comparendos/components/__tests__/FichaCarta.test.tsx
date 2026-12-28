@@ -362,6 +362,13 @@ describe("anular una radicación mal registrada", () => {
     expect(enSuRenglon[0]).toHaveClass("text-destructive");
   });
 
+  it("dice cuáles insistencias envió el sistema", async () => {
+    await abrir(detalle({}, { insistencias: [insistencia(1, { id: "i1", envioAutomatico: true }), insistencia(2, { id: "i2" })] }));
+    const [sistema, persona] = ["1", "2"].map((n) => screen.getByText(new RegExp(`^Insistencia ${n}`)).closest("li")!);
+    expect(sistema).toHaveTextContent("Envío automático");
+    expect(persona).not.toHaveTextContent("Envío automático");
+  });
+
   it("la de una insistencia va en su renglón, con su propia ruta", async () => {
     await abrir(detalle({}, { insistencias: [insistencia(1, { id: "i1" }), insistencia(2, { id: "i2", radicado: "IDP-2", puedeAnularRadicacion: true })] }));
     expect(screen.getAllByRole("button", { name: /^Anular la radicación/ })).toHaveLength(1);
