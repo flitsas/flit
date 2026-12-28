@@ -102,10 +102,10 @@ describe("canal de cada organismo", () => {
     await act(async () => void fireEvent.click(d.getByRole("button", { name: "Guardar" })));
     expect(guardados()).toHaveLength(0);
     expect(d.getByText(/Escribe el enlace del portal/)).toBeInTheDocument();
-    guardar = () => Promise.reject(new ApiError(501, "Esta función todavía no está disponible."));
+    guardar = () => Promise.reject(new ApiError(500, "El servicio no respondió."));
     fireEvent.change(d.getByLabelText("Enlace del portal"), { target: { value: "https://ejemplo.test/pqrs" } });
     await act(async () => void fireEvent.click(d.getByRole("button", { name: "Guardar" })));
-    expect(d.getByText("Esta función todavía no está disponible.")).toBeInTheDocument();
+    expect(d.getByText("El servicio no respondió.")).toBeInTheDocument();
     expect(d.getByLabelText("Enlace del portal")).toHaveValue("https://ejemplo.test/pqrs");
   });
 });

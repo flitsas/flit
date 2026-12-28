@@ -486,6 +486,61 @@ internal static class PdfXObjectPngDecoder
         dict.Elements.ContainsKey("/SMask") || dict.Elements.ContainsKey("/Mask");
 
     /// <summary>
+    /// Tope de relleno visible de una rúbrica ya convertida a tinta. El logo FLIT 900x291 del
+    /// certificado Kyverum (dic 2026) queda ~30 %; la rúbrica manuscrita ~3 %. Un logo de marca
+    /// rellena no debe persistirse ni estamparse aunque tenga /SMask y paleta baja.
+    /// </summary>
+    internal const double SignatureFillMax = 0.15;
+
+    /// <summary>
+    /// Área máxima de una rúbrica. Kyverum pasó de 672x270 a 1192x540 y luego a 1236x540; el tope
+    /// deja fuera las fotos de cédula (~1,23 Mpx) para no decodificarlas completas.
+    /// </summary>
+    internal const long MaxSignatureArea = 1_000_000;
+
+    /// <summary>Misma regla de forma que el extractor: apaisada, ≥ 200x40 y ≤ 1 Mpx.</summary>
+    internal static bool IsSignatureShaped(int width, int height)
+    {
+        var area = (long)width * height;
+        return width >= 200 && height >= 40 && height < width && area is >= 8_000 and <= MaxSignatureArea;
+    }
+
+    /// <summary>
+    /// Fracción de píxeles visibles (alfa &gt;= 96). 1 si la imagen no se puede leer, para no
+    /// preferir un recorte ilegible frente a una rúbrica real.
+    /// </summary>
+    internal static double VisibleFillRatio(byte[]? imageBytes)
+    {
+        if (imageBytes is not { Length: > 0 })
+            return 1;
+
+        try
+        {
+            using var image = LoadBounded(imageBytes);
+            if (image is null)
+                return 1;
+            var total = image.Width * image.Height;
+            if (total <= 0)
+                return 1;
+            var visible = 0;
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = 0; x < image.Width; x++)
+                {
+                    if (image[x, y].A >= 96)
+                        visible++;
+                }
+            }
+
+            return visible / (double)total;
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or InsufficientExecutionStackException))
+        {
+            return 1;
+        }
+    }
+
+    /// <summary>
     /// Colores RGB distintos entre los píxeles visibles (alfa &gt;= 96), cortando al pasar de
     /// <paramref name="cap"/>. Devuelve <see cref="int.MaxValue"/> si la imagen no se puede leer.
     /// </summary>
@@ -523,8 +578,8 @@ internal static class PdfXObjectPngDecoder
 
     /// <summary>
     /// Bug #13304 — recorte de rúbrica utilizable: tinta visible, fondo transparente (al menos 5 % de
-    /// píxeles con alfa &lt; 128) y paleta baja. Distingue el recorte bueno del logo «Verify»
-    /// persistido (opaco y de color continuo) y es el mismo criterio con el que se valida lo que
+    /// píxeles con alfa &lt; 128) y paleta baja. En recortes con forma de rúbrica también exige relleno
+    /// bajo, para invalidar el logo FLIT persistido. Es el mismo criterio con el que se valida lo que
     /// entrega <see cref="IdentitySignatureExtractor.TryExtract"/>, para que no haya recapturas en bucle.
     /// </summary>
     internal static bool LooksLikeSignatureArtifact(byte[]? bytes)
@@ -548,8 +603,26 @@ internal static class PdfXObjectPngDecoder
                 }
             }
 
-            return transparent >= total / 20
-                   && CountVisibleColors(image, SignaturePaletteMax) <= SignaturePaletteMax;
+            if (transparent < total / 20
+                || CountVisibleColors(image, SignaturePaletteMax) > SignaturePaletteMax)
+                return false;
+
+            // El tope de relleno solo aplica a recortes con forma de rúbrica (el logo FLIT 900x291
+            // entra en ese rango). Imágenes chicas de prueba no se descartan por densidad de trazo.
+            if (!IsSignatureShaped(image.Width, image.Height))
+                return true;
+
+            var visible = 0;
+            for (var y = 0; y < image.Height; y++)
+            {
+                for (var x = 0; x < image.Width; x++)
+                {
+                    if (image[x, y].A >= 96)
+                        visible++;
+                }
+            }
+
+            return visible / (double)total <= SignatureFillMax;
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or InsufficientExecutionStackException))
         {

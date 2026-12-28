@@ -18,7 +18,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
   const [f, setF] = useState<DatosCanalOrganismo>(original);
   const [ocupado, setOcupado] = useState(false);
   const [intentos, setIntentos] = useState(0);
-  const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const errores = erroresCanal(f);
   const porCorreo = f.canal === "Correo";
   const { destino, copia, sobran } = repartirCorreos(f.correos);
@@ -39,7 +39,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
       await canalesDp.guardar(canal.organismoId, normalizarCanal(f));
       onGuardado();
     } catch (e) {
-      setError(e instanceof ApiError ? { mensaje: e.message, disponible: e.status !== 501 } : { mensaje: "No se pudo guardar: se perdió la conexión. Inténtalo de nuevo.", disponible: true });
+      setError(e instanceof ApiError ? e.message : "No se pudo guardar: se perdió la conexión. Inténtalo de nuevo.");
     } finally {
       setOcupado(false);
     }
@@ -59,7 +59,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || !cambiado || error?.disponible === false}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || !cambiado}>
             {ocupado ? "Guardando…" : "Guardar"}
           </button>
         </div>
@@ -165,7 +165,7 @@ export function EditarCanal({ canal, onCerrar, onGuardado }: { canal: CanalOrgan
         {error && (
           <AvisoVisible>
             <InlineAlert tone="error" compact>
-              <span className="break-words">{error.mensaje}</span>
+              <span className="break-words">{error}</span>
             </InlineAlert>
           </AvisoVisible>
         )}

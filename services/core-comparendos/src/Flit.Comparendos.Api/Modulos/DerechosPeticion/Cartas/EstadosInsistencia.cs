@@ -93,7 +93,10 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Desde que se armó, el organismo no ha contestado por ninguno de sus comparendos: ni resolviendo ni sin resolver.</summary>
-    private static bool SigueCierta(InsistenciaAbierta x) => x.Renglones.TrueForAll(r => r.Espera) && SinFondo(x.Renglones.Select(r => r.Dp)).ToHashSet().SetEquals(x.Datos.SinFondo);
+    internal static bool SigueCierta(CartaDpInsistencia i, IReadOnlyCollection<DerechoPeticion> suyos) =>
+        suyos.All(LecturaCartas.EsperaRespuesta) && SinFondo(suyos).ToHashSet().SetEquals(DatosCongelados.Leer<DatosInsistencia>(i.DatosDocumento!).SinFondo);
+
+    private static bool SigueCierta(InsistenciaAbierta x) => SigueCierta(x.Insistencia, [.. x.Renglones.Select(r => r.Dp)]);
 
     /// <summary>
     /// Por qué un correo suyo ya no puede salir; null = puede. Entre que se arma y sale pasan minutos (los reintentos) o días (el Centro de
@@ -171,7 +174,12 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Nunca le llegó al organismo. Los plazos no se tocan: todavía no los había movido.</summary>
-    internal static void Descartada(InsistenciaAbierta x, string motivo) => (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+    internal void Descartada(InsistenciaAbierta x, string motivo, Actor actor)
+    {
+        (x.Insistencia.Estado, x.Insistencia.MotivoFallo) = (EstadoCartaDp.Descartada, motivo);
+        Contar(x, TipoEventoTimeline.DpInsistenciaFallida, $"Se descartó la insistencia {x.Insistencia.Radicado} del derecho de petición {x.Carta.Radicado}, que no llegó al organismo: {motivo}.",
+            actor, new { x.Insistencia.Radicado, motivo });
+    }
 
     /// <summary>
     /// Terminó uno de sus correos. Como en la carta, deciden solo los buzones del organismo y solo los del último intento. Va dentro de la
@@ -263,7 +271,9 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
     }
 
     /// <summary>Ya se insistió otra vez: la nueva se apoya en que esta llegó.</summary>
-    internal Task<bool> HayOtraDespuesAsync(CartaDpInsistencia i, CancellationToken ct) =>
+    internal Task<bool> HayOtraDespuesAsync(CartaDpInsistencia i, CancellationToken ct) => HayOtraDespuesAsync(db, i, ct);
+
+    internal static Task<bool> HayOtraDespuesAsync(ComparendosDb db, CartaDpInsistencia i, CancellationToken ct) =>
         db.CartaDpInsistencias.AnyAsync(o => o.TenantId == i.TenantId && o.CartaId == i.CartaId && o.Numero > i.Numero && o.Estado != EstadoCartaDp.Descartada, ct);
 
     /// <summary>El organismo no la tuvo: cada comparendo vuelve al plazo de la última insistencia que sí le llegó y lo incluyó o, si no hubo, al de la carta.</summary>

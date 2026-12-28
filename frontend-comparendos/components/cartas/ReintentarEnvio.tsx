@@ -27,7 +27,7 @@ export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [],
 }) {
   const toast = useToast();
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; otraVez: boolean } | null>(null);
   const porCorreo = envio.canal === "Correo";
   const accion = accionReintento(envio.canal);
 
@@ -41,8 +41,8 @@ export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [],
       onCerrar();
     } catch (e) {
       // Sin respuesta del servidor no se sabe si alcanzó a salir: se mira el estado antes de volver a intentarlo.
-      // Un conflicto (comparendos que ya no aplican, un envío que cambió) y lo que no está disponible fallarían igual otra vez.
-      setError(e instanceof ApiError ? { mensaje: e.message, disponible: e.status !== 501 && e.status !== 409 } : { mensaje: `Se perdió la conexión. Cierra y mira en qué quedó la ${que} antes de intentar de nuevo.`, disponible: false });
+      // Un conflicto (comparendos que ya no aplican, un envío que cambió) fallaría igual otra vez.
+      setError(e instanceof ApiError ? { mensaje: e.message, otraVez: e.status !== 409 } : { mensaje: `Se perdió la conexión. Cierra y mira en qué quedó la ${que} antes de intentar de nuevo.`, otraVez: false });
       onHecho();
     } finally {
       setOcupado(false);
@@ -61,7 +61,7 @@ export function ReintentarEnvio({ que, envio, organismo, correosAnteriores = [],
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Volver
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={enviar} disabled={ocupado || error?.disponible === false}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={enviar} disabled={ocupado || error?.otraVez === false}>
             {ocupado ? "Un momento…" : accion}
           </button>
         </div>

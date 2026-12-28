@@ -29,7 +29,7 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
   const [f, setF] = useState<DatosRadicacion>({ fecha: hoy, radicadoOrganismo: "", medio: medioInicial(envio.canal), soporte: null });
   const [ocupado, setOcupado] = useState(false);
   const [intentos, setIntentos] = useState(0);
-  const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; otraVez: boolean } | null>(null);
   const errores = erroresRadicacion(f, desde, hoy);
 
   const guardar = async () => {
@@ -43,7 +43,7 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
       onHecho();
       onCerrar();
     } catch (e) {
-      setError(e instanceof ApiError ? { mensaje: e.message, disponible: e.status !== 501 } : { mensaje: "Se perdió la conexión. Cierra y mira si la radicación quedó registrada antes de intentar de nuevo.", disponible: false });
+      setError(e instanceof ApiError ? { mensaje: e.message, otraVez: true } : { mensaje: "Se perdió la conexión. Cierra y mira si la radicación quedó registrada antes de intentar de nuevo.", otraVez: false });
       onHecho();
     } finally {
       setOcupado(false);
@@ -64,7 +64,7 @@ export function RadicarEnvio({ envio, organismo, radicar, onHecho, onCerrar }: {
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || error?.disponible === false}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} onClick={guardar} disabled={ocupado || error?.otraVez === false}>
             {ocupado ? "Guardando…" : "Registrar radicación"}
           </button>
         </div>

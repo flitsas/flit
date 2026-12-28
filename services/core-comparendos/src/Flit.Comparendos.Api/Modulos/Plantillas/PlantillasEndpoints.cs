@@ -33,9 +33,6 @@ public static class PlantillasEndpoints
 
     public sealed record Publicacion(string Nota);
 
-    /// <summary>HU #14614 / #14612: la nota del abogado al aprobar el texto de una versión publicada.</summary>
-    public sealed record RevisionJuridica(string Nota);
-
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/plantillas", Listar).RequirePermiso(Permisos.PlantillasVer);
@@ -49,7 +46,6 @@ public static class PlantillasEndpoints
         admin.MapPost("/{id:guid}/versiones", NuevaVersion);
         admin.MapPut("/versiones/{id:guid}", EditarBorrador);
         admin.MapPost("/versiones/{id:guid}/publicar", Publicar);
-        admin.MapPost("/versiones/{id:guid}/revision-juridica", RevisarJuridicamente);
     }
 
     private static VersionDto Dto(PlantillaVersion v) =>
@@ -213,39 +209,6 @@ public static class PlantillasEndpoints
         p.VersionPublicadaId = v.Id;
         auditoria.Registrar(null, "plantilla", p.Id, "PUBLICAR", new CambioCampo("version_publicada", numeroAnterior, v.NumeroVersion));
 
-        // HU #14614: un texto nuevo nace sin revisión jurídica, así que ninguna empresa sigue enviando en automático con él.
-        // Se apaga para todas las que tienen la tipología (conservador: apagar de más es seguro; encender, lo decide el SuperAdmin).
-        if (p.Tipo == TipoPlantilla.DpDocumento && p.TipologiaId is { } tipologiaId)
-        {
-            var automatizadas = await db.TipologiasEmpresa.Where(h => h.TipologiaId == tipologiaId && h.Automatizable).ToListAsync(ct).ConfigureAwait(false);
-            foreach (var h in automatizadas)
-            {
-                (h.Automatizable, h.ActualizadoEn, h.ActualizadoPor) = (false, reloj.Ahora, usuario.Id);
-                auditoria.Registrar(h.TenantId, "tipologia_empresa", tipologiaId, "DESAUTOMATIZAR", new CambioCampo("automatizable", true, false));
-            }
-        }
-
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.Ok(Dto(v));
-    }
-
-    /// <summary>
-    /// HU #14614 / #14612: un abogado aprueba el texto de una versión publicada. Solo las versiones publicadas se aprueban
-    /// (el cuerpo no cambia: una versión nueva nace sin aprobación) y la nota es obligatoria. Sin esta aprobación la
-    /// tipología no puede enviarse en automático.
-    /// </summary>
-    private static async Task<IResult> RevisarJuridicamente(Guid id, RevisionJuridica pedido, ComparendosDb db, Auditoria auditoria, Reloj reloj, UsuarioActual usuario, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(pedido.Nota) || pedido.Nota.Trim().Length > 1000)
-            throw new ReglaException("NOTA_REQUERIDA", "Escribe la nota de la revisión jurídica (hasta 1.000 caracteres).");
-        var v = await db.PlantillaVersiones.FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La versión");
-        if (v.Estado != EstadoPlantillaVersion.Publicada)
-            throw ReglaException.Conflicto("VERSION_NO_PUBLICADA", "Solo se aprueba una versión publicada: publícala primero.");
-        // Aprobar de nuevo una versión ya aprobada conserva la primera aprobación (fecha, quién y nota): no se reescribe la historia.
-        if (v.RevisadaJuridicamenteEn is not null)
-            return Results.Ok(Dto(v));
-        (v.RevisadaJuridicamenteEn, v.RevisadaJuridicamentePor, v.RevisadaJuridicamentePorNombre, v.NotaRevisionJuridica, v.ActualizadoEn, v.ActualizadoPor) = (reloj.Ahora, usuario.Id, usuario.Nombre.Length > 200 ? usuario.Nombre[..200] : usuario.Nombre, pedido.Nota.Trim(), reloj.Ahora, usuario.Id);
-        auditoria.Registrar(null, "plantilla", v.PlantillaId, "REVISION_JURIDICA", new CambioCampo("revisada_juridicamente_en", null, reloj.Ahora), new CambioCampo("version_revisada", null, v.NumeroVersion));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(Dto(v));
     }

@@ -256,7 +256,7 @@ public static partial class EmpresasEndpoints
 
     /// <summary>
     /// HU #14614: enciende o apaga el envío automático y fija el tope diario. Exige el módulo de derechos de petición. Encender no
-    /// envía nada por sí solo: además cada tipología debe estar marcada como automatizable (con revisión jurídica).
+    /// envía nada por sí solo: además hace falta un texto de la carta aprobado.
     /// </summary>
     private static async Task<IResult> GuardarEnvioAutomaticoDp(Guid id, CambioEnvioAutomaticoDp pedido, ComparendosDb db, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {

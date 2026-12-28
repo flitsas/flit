@@ -31,7 +31,7 @@ public sealed class ConfiguracionEmpresa : Auditada
 
     /// <summary>
     /// HU #14614 (Epic #14606): el sistema envía solo los derechos de petición elegibles, una vez por día hábil. Nace apagado y
-    /// solo lo enciende el SuperAdmin; además cada tipología debe estar marcada <see cref="TipologiaEmpresa.Automatizable"/>.
+    /// solo lo enciende el SuperAdmin; además hace falta un texto de la carta aprobado.
     /// </summary>
     public bool DpAutomaticoActivo { get; set; }
 
@@ -194,8 +194,7 @@ public sealed class TipologiaEmpresa : Auditada
     public bool Habilitada { get; set; }
 
     /// <summary>
-    /// HU #14614: el envío automático puede usar esta tipología en esta empresa. Nace apagado y solo se enciende si la versión
-    /// publicada de su plantilla tiene revisión jurídica (<see cref="PlantillaVersion.RevisadaJuridicamenteEn"/>).
+    /// Sin uso desde DP 2.0: el envío automático arma cartas y ya no elige tipologías. Queda lo que se marcó antes.
     /// </summary>
     public bool Automatizable { get; set; }
 }
@@ -227,8 +226,8 @@ public sealed class PlantillaVersion : Auditada
     public Guid? PublicadaPor { get; set; }
 
     /// <summary>
-    /// HU #14614 / #14612: cuándo un abogado aprobó este texto. Se registra sobre una versión ya publicada (el cuerpo sigue
-    /// inmutable). Sin aprobación, la tipología no puede enviarse en automático.
+    /// HU #14614 / #14612: cuándo un abogado aprobó este texto. Desde DP 2.0 ya no se registra aquí: se aprueba el texto de la carta
+    /// de cada empresa. Quedan las aprobaciones de antes.
     /// </summary>
     public DateTimeOffset? RevisadaJuridicamenteEn { get; set; }
     public Guid? RevisadaJuridicamentePor { get; set; }

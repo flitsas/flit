@@ -37,43 +37,18 @@ public sealed class VistaPreviaDpTests(ApiConFuente api) : IClassFixture<ApiConF
     }
 
     [Fact]
-    public async Task HU14616_La_version_dice_quien_aprobo_y_con_que_nota_y_otra_aprobacion_no_la_cambia()
-    {
-        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
-        var ct = TestContext.Current.CancellationToken;
-        var version = await PublicadaDpAsync("AN");
-        var antes = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{version}", ct);
-        antes.GetProperty("revisadaPor").ValueKind.Should().Be(JsonValueKind.Null);
-        antes.GetProperty("notaRevisionJuridica").ValueKind.Should().Be(JsonValueKind.Null);
-
-        var primera = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true, Email: "abogada@ejemplo.test"));
-        var aprobada = await (await primera.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{version}/revision-juridica", new { nota = "Texto aprobado por la abogada." }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        aprobada.GetProperty("revisadaPor").GetString().Should().Be("abogada@ejemplo.test");
-        aprobada.GetProperty("notaRevisionJuridica").GetString().Should().Be("Texto aprobado por la abogada.");
-
-        var otra = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true, Email: "otro@ejemplo.test"));
-        (await otra.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{version}/revision-juridica", new { nota = "Otra nota." }, ct)).EnsureSuccessStatusCode();
-        var despues = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{version}", ct);
-        despues.GetProperty("revisadaPor").GetString().Should().Be("abogada@ejemplo.test");
-        despues.GetProperty("notaRevisionJuridica").GetString().Should().Be("Texto aprobado por la abogada.");
-    }
-
-    [Fact]
-    public async Task HU14616_Una_gestora_no_ve_quien_aprobo_ni_la_nota_y_un_nombre_largo_no_rompe_la_aprobacion()
+    public async Task HU14616_Una_gestora_no_ve_quien_aprobo_ni_la_nota()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
         var version = await PublicadaDpAsync("DA");
-        var largo = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true, Email: new string('a', 236) + "@ejemplo.test"));
-
-        var aprobada = await largo.PostAsJsonAsync($"{Base}/admin/plantillas/versiones/{version}/revision-juridica", new { nota = "Nota interna del abogado." }, ct);
-
-        aprobada.EnsureSuccessStatusCode();
-        var guardado = await api.EnDbAsync(db => db.PlantillaVersiones.AsNoTracking().Where(v => v.Id == version).Select(v => v.RevisadaJuridicamentePorNombre).SingleAsync(ct));
-        guardado!.Length.Should().Be(200, "se recorta al largo de la columna");
+        // Las aprobaciones de antes de DP 2.0: ya no hay cómo registrar otra, pero siguen guardadas.
+        await api.EnDbAsync(db => db.PlantillaVersiones.Where(v => v.Id == version).ExecuteUpdateAsync(u => u
+            .SetProperty(v => v.RevisadaJuridicamenteEn, new DateTimeOffset(2026, 10, 1, 15, 0, 0, TimeSpan.Zero))
+            .SetProperty(v => v.RevisadaJuridicamentePorNombre, "abogada@ejemplo.test").SetProperty(v => v.NotaRevisionJuridica, "Nota interna del abogado."), ct));
 
         var super = await Super.GetFromJsonAsync<JsonElement>($"{Base}/plantillas/versiones/{version}", ct);
-        super.GetProperty("revisadaPor").GetString().Should().NotBeNullOrEmpty();
+        super.GetProperty("revisadaPor").GetString().Should().Be("abogada@ejemplo.test");
         super.GetProperty("notaRevisionJuridica").GetString().Should().Be("Nota interna del abogado.");
 
         var gestora = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.PlantillasVer]));

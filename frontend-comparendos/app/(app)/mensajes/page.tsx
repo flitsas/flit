@@ -13,14 +13,14 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
 import { Interruptor } from "@/components/ui/Interruptor";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { CANAL_CORREO, estadoComunicacion, opciones, TIPO_COMUNICACION } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { mensajesAParams, mensajesDeParams, opcionesEstadoMensajes } from "@/lib/estadoMensajes";
-import { leerDestinatarios, resumenDestinatarios, sePuedeReintentar } from "@/lib/mensajes";
+import { leerDestinatarios, resumenDestinatarios } from "@/lib/mensajes";
 import { P } from "@/lib/nav";
-import { tienePermiso } from "@/lib/sesion";
 import type { MensajeDetalle, MensajeFila, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 import { crearUrlPropia } from "@/lib/urlPropia";
@@ -38,14 +38,12 @@ function Lista({ titulo, valores }: { titulo: string; valores: string[] }) {
 }
 
 function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; onCerrar: () => void; onCambio: () => void; onComparendo: (id: string) => void }) {
-  const { sesion } = useSesion();
   const toast = useToast();
   const detalle = useCarga(`mensaje:${id}`, (signal) => apiFetch<MensajeDetalle>(`/mensajes/${id}`, { signal }));
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const m = detalle.datos;
   const dest = leerDestinatarios(m?.destinatarios);
-  const puedeReintentar = !!m && sePuedeReintentar(m.estado, !!sesion?.usuario.esSuperAdmin) && tienePermiso(sesion, P.avisosEnviar);
 
   const reintentar = async () => {
     setOcupado(true);
@@ -134,14 +132,19 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
               ))}
               {m.proximoIntentoEn && <p className="text-xs text-muted-foreground">Próximo intento: {formatoFechaHora(m.proximoIntentoEn)}</p>}
             </div>
-            {puedeReintentar && (
+            {/* Lo decide el servidor: volver a enviar una carta o una insistencia pide los mismos permisos que enviarla. */}
+            {m.puedeReintentar && (
               <button type="button" className={controlCls(false)} disabled={ocupado} onClick={reintentar}>
                 <Icono nombre="reintento" className="h-3.5 w-3.5" />
                 Reintentar envío
               </button>
             )}
             {m.estado === "Rebotado" && <InlineAlert tone="warning" compact>Rebotó: la dirección no existe. Corrige el correo del destinatario en vez de reintentar.</InlineAlert>}
-            {error && <InlineAlert tone="error" compact>{error}</InlineAlert>}
+            {error && (
+              <AvisoVisible>
+                <InlineAlert tone="error" compact>{error}</InlineAlert>
+              </AvisoVisible>
+            )}
           </aside>
         </div>
       )}

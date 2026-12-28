@@ -107,7 +107,7 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
   const [quitados, setQuitados] = useState<ReadonlySet<string>>(new Set());
   const [viendo, setViendo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; cambio: boolean; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; cambio: boolean } | null>(null);
   const [claveDeSolicitud] = useState(() => crearClaveDeSolicitud());
 
   const todos = useCarga(`insistir:${carta.id}`, (signal) => cartasDp.prepararInsistencia(carta.id, {}, signal));
@@ -123,9 +123,10 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
   const accion = porCorreo ? "Enviar la insistencia" : "Generar la insistencia";
 
   const revisar = () => {
+    // Lo que se quitó sigue quitado: volver a marcarlo solo insistiría por un comparendo que se decidió dejar por fuera.
     setError(null);
-    setQuitados(new Set());
     todos.recargar();
+    if (algunos) parcial.recargar();
   };
 
   const enviar = async () => {
@@ -141,8 +142,8 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
       onHecho();
       setError(
         e instanceof ApiError
-          ? { mensaje: e.message, cambio: e.status === 409 || e.status === 422, disponible: e.status !== 501 }
-          : { mensaje: "Se perdió la conexión. Puedes intentar de nuevo: la insistencia no se envía dos veces.", cambio: false, disponible: true },
+          ? { mensaje: e.message, cambio: e.status === 409 || e.status === 422 }
+          : { mensaje: "Se perdió la conexión. Puedes intentar de nuevo: la insistencia no se envía dos veces.", cambio: false },
       );
       setOcupado(false);
     }
@@ -173,7 +174,7 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
               </button>
             ) : (
               base && (
-                <button type="button" className={BOTON_PRIMARIO_CLS} onClick={enviar} disabled={ocupado || !p || ids.length === 0 || p.bloqueos.length > 0 || error?.disponible === false}>
+                <button type="button" className={BOTON_PRIMARIO_CLS} onClick={enviar} disabled={ocupado || !p || ids.length === 0 || p.bloqueos.length > 0}>
                   {ocupado ? "Un momento…" : revision.estado === "loading" ? "Revisando…" : accion}
                 </button>
               )
@@ -233,7 +234,7 @@ export function InsistirCarta({ carta, onHecho, onCerrar }: { carta: CartaFila; 
             )}
             {error && (
               <AvisoVisible>
-                <InlineAlert tone={error.disponible ? "error" : "info"} compact>
+                <InlineAlert tone="error" compact>
                   <span className="break-words">{error.mensaje}</span>
                 </InlineAlert>
               </AvisoVisible>
