@@ -66,6 +66,7 @@ Usuario del servicio con permiso de escribir en `flit.notificaciones` (mismo scr
 | `FILE_MANAGER_FILES_PATH` | `api/v1/files` |
 | `FILE_MANAGER_CATEGORY` | `comparendos` (carpeta `flit-files/comparendos/<año>/<mes>/<día>`, junto a `tramites` e `ict`) |
 | `FILE_MANAGER_TIMEOUT_SECONDS` | `60` |
+| `Comparendos__Organismos__CorreosReales` | **no ponerla**: con `true` se cargan los correos reales de las secretarías de tránsito y una carta de prueba les llegaría. Solo va en producción |
 | `Comparendos__Simulacion__Habilitada` | vacío (en `Development` los proveedores «simulado» siguen disponibles por empresa) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | el de los demás servicios, si lo hay |
 

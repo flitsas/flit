@@ -107,7 +107,7 @@ public class ApiDePrueba : IAsyncLifetime
             ["Comparendos:Plataforma:RegistrarManifiesto"] = "false",
             ["Comparendos:Trabajos:Habilitados"] = "false",
             ["Comparendos:Simulacion:Habilitada"] = "true",
-            ["Comparendos:DerechosPeticion:UsarCorreosDelDirectorio"] = "true",
+            ["Comparendos:Organismos:CorreosReales"] = "true",
             ["Comparendos:Archivos:GuardarEnBase"] = "true",
             [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };

@@ -24,13 +24,13 @@ public static class Modulos
     }
 
     /// <summary>
-    /// Si las cartas pueden usar los correos reales del directorio de organismos. Solo se enciende en producción. Sin configurar es que no: en
-    /// los demás ambientes el catálogo trae correos de prueba, y el directorio va antes que el catálogo.
+    /// Si la semilla puede poner los correos reales de los organismos de tránsito, en el catálogo y en el directorio de cartas. Solo se enciende
+    /// en producción. Sin configurar es que no: en los demás ambientes los correos son los de quien prueba.
     /// </summary>
-    public static bool UsaCorreosDelDirectorio(IConfiguration configuration)
+    public static bool UsaCorreosReales(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        return bool.TryParse(configuration["Comparendos:DerechosPeticion:UsarCorreosDelDirectorio"], out var usa) && usa;
+        return bool.TryParse(configuration["Comparendos:Organismos:CorreosReales"], out var usa) && usa;
     }
 
     public static IServiceCollection AddModulosComparendos(this IServiceCollection services, IConfiguration configuration, IHostEnvironment entorno)

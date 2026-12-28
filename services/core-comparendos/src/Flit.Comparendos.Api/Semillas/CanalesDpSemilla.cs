@@ -24,7 +24,7 @@ public static class CanalesDpSemilla
     public sealed record Fila(
         string Codigo, string Canal, IReadOnlyList<CorreoOrganismoDto> Correos, string? EnlacePortal, string? Instrucciones, string? SitioOficial, string? NombreOficial, bool Comprobado);
 
-    /// <param name="conCorreos">Los correos son los reales: sin permiso explícito (<see cref="Modulos.Modulos.UsaCorreosDelDirectorio"/>) no se guardan, y se quitan si ya estaban.</param>
+    /// <param name="conCorreos">Los correos son los reales: sin permiso explícito (<see cref="Modulos.Modulos.UsaCorreosReales"/>) no se guardan, y se quitan si ya estaban.</param>
     public static async Task SembrarAsync(ComparendosDb db, DateTimeOffset ahora, bool conCorreos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);

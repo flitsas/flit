@@ -18,13 +18,13 @@ public static class Semillas
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static async Task SembrarAsync(ComparendosDb db, TimeProvider time, CancellationToken ct, bool simulacion = false, bool correosDelDirectorio = false)
+    public static async Task SembrarAsync(ComparendosDb db, TimeProvider time, CancellationToken ct, bool simulacion = false, bool correosReales = false)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(time);
         var ahora = time.GetUtcNow();
         await CalendarioAsync(db, ct).ConfigureAwait(false);
-        await OrganismosAsync(db, ahora, ct).ConfigureAwait(false);
+        await OrganismosAsync(db, ahora, correosReales, ct).ConfigureAwait(false);
         await MunicipiosFuenteAsync(db, ahora, ct).ConfigureAwait(false);
         await TrabajosAsync(db, ahora, ct).ConfigureAwait(false);
         await TipologiasSemilla.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
@@ -33,7 +33,7 @@ public static class Semillas
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await PlantillasSemilla.SembrarAsync(db, ahora, ct).ConfigureAwait(false);
         await TextosDpSemilla.SembrarAsync(db, ahora, simulacion, ct).ConfigureAwait(false);
-        await CanalesDpSemilla.SembrarAsync(db, ahora, correosDelDirectorio, ct).ConfigureAwait(false);
+        await CanalesDpSemilla.SembrarAsync(db, ahora, correosReales, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
@@ -66,14 +66,15 @@ public static class Semillas
     /// Organismos de tránsito del RUNT (los mismos ids y códigos que la plataforma) con sus correos de radicación
     /// importados de V1 (<c>traffic_secretaries.notifier_email</c>, ver context/gdc/v1/correos-ot-importados.md) [Excel J6].
     /// Un organismo que ya existe solo recibe correos si no tiene ninguno: lo que el SuperAdmin corrigió no se pisa.
+    /// Sin <paramref name="correosReales"/> no se pone ninguno: el organismo queda sin correo y no se le puede escribir.
     /// </summary>
-    private static async Task OrganismosAsync(ComparendosDb db, DateTimeOffset ahora, CancellationToken ct)
+    private static async Task OrganismosAsync(ComparendosDb db, DateTimeOffset ahora, bool correosReales, CancellationToken ct)
     {
         await using var stream = typeof(Semillas).Assembly.GetManifestResourceStream("Flit.Comparendos.Api.Semillas.organismos-transito.json")
             ?? throw new InvalidOperationException("Falta el recurso organismos-transito.json.");
         var semilla = await JsonSerializer.DeserializeAsync<List<OrganismoSemilla>>(stream, Json, ct).ConfigureAwait(false) ?? [];
         var existentes = await db.OrganismosTransito.ToDictionaryAsync(o => o.Codigo, ct).ConfigureAwait(false);
-        foreach (var o in semilla.Where(o => existentes.ContainsKey(o.Codigo) && o.CorreosRadicacion is { Count: > 0 }))
+        foreach (var o in semilla.Where(o => correosReales && existentes.ContainsKey(o.Codigo) && o.CorreosRadicacion is { Count: > 0 }))
         {
             if (existentes[o.Codigo].CorreosRadicacion.Count == 0)
                 existentes[o.Codigo].CorreosRadicacion = [.. o.CorreosRadicacion!];
@@ -90,7 +91,7 @@ public static class Semillas
                 Municipio = o.Municipio,
                 Departamento = o.Departamento,
                 ActivoPlataforma = o.Activo,
-                CorreosRadicacion = o.CorreosRadicacion ?? [],
+                CorreosRadicacion = correosReales ? o.CorreosRadicacion ?? [] : [],
                 SincronizadoEn = ahora,
                 CreadoEn = ahora,
             });

@@ -8,21 +8,42 @@ using Xunit;
 
 namespace Flit.Comparendos.Tests.Api;
 
-/// <summary>Un ambiente donde nadie configuró los correos del directorio, como DEV y QA.</summary>
+/// <summary>Un ambiente donde nadie pidió los correos reales, como DEV y QA.</summary>
 public sealed class ApiSinCorreosReales : ApiDePrueba
 {
-    protected override IDictionary<string, string?> Configuracion() => new Dictionary<string, string?> { ["Comparendos:DerechosPeticion:UsarCorreosDelDirectorio"] = null };
+    protected override IDictionary<string, string?> Configuracion() => new Dictionary<string, string?> { ["Comparendos:Organismos:CorreosReales"] = null };
 }
 
 /// <summary>
-/// DP 2.0: fuera de producción una carta nunca sale a un correo real de una secretaría. En DEV y QA el catálogo trae el correo de quien prueba,
-/// y el directorio (que va antes que el catálogo) trae los de verdad.
+/// Fuera de producción nada sale al correo real de una secretaría. En DEV y QA el catálogo tiene el correo de quien prueba; las semillas traen
+/// los de verdad: la del directorio de cartas (que va antes que el catálogo) y la del catálogo, que llena al organismo que quede sin correo.
 /// </summary>
 public sealed class CanalesSinCorreosRealesTests(ApiSinCorreosReales api) : IClassFixture<ApiSinCorreosReales>
 {
     private const string DeQuienPrueba = "pruebas@flit.test";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task BaseNueva_SinConfigurarNingunOrganismoTraeCorreo_YConPermisoSi()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await using var nueva = new ApiSinCorreosReales();
+        await nueva.InitializeAsync();
+        async Task<(int Catalogo, int Directorio)> TrasArrancarAsync(bool correosReales)
+        {
+            await nueva.EnDbAsync(db => Semillas.SembrarAsync(db, nueva.Reloj, Ct, correosReales: correosReales));
+            return (await nueva.EnDbAsync(db => db.OrganismosTransito.CountAsync(o => o.CorreosRadicacion.Count > 0, Ct)),
+                (await nueva.EnDbAsync(db => db.OrganismosCanalDp.Select(c => c.Correos).ToListAsync(Ct))).Count(c => c.Contains('@')));
+        }
+
+        // El primer arranque crea los organismos; el segundo los encuentra ya sin correo.
+        (await nueva.EnDbAsync(db => db.OrganismosTransito.AnyAsync(o => o.CorreosRadicacion.Count > 0, Ct))).Should().BeFalse();
+        (await TrasArrancarAsync(correosReales: false)).Should().Be((0, 0));
+        var (catalogo, directorio) = await TrasArrancarAsync(correosReales: true);
+        catalogo.Should().BePositive("con el permiso se cargan los de la semilla");
+        directorio.Should().BePositive("con el permiso se cargan los de la semilla");
+    }
 
     [Fact]
     public async Task SinConfigurar_LasCartasSoloVanAlCorreoDelCatalogo_YConPermisoVanAlDelDirectorio()

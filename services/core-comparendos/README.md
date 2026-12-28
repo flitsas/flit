@@ -59,6 +59,7 @@ variables de entorno; **en el repositorio quedan vacías** y nadie las copia en 
 
 | Variable | Valor | Notas |
 |---|---|---|
+| `Comparendos__Organismos__CorreosReales` | `true` **solo en PDN** | Vacío o `false` = las semillas no ponen los correos reales de las secretarías de tránsito; en DEV y QA el catálogo lleva el correo de quien prueba. |
 | `Comparendos__Buzon__Buzon` | dirección del buzón | Vacío = no se conecta. En todos los ambientes: `tramitesvehiculos@flitsas.com`. |
 | `Comparendos__Buzon__Produccion` | `true` solo en PDN | Lee el buzón sin restricción. |
 | `Comparendos__Buzon__SoloRemitentes__0..n` | direcciones exactas de los probadores | **QA/DEV:** `samuel.cardenas@flitsas.com`. Solo se procesan sus correos; lo demás es ruido (no se guarda, no se baja, no se lee ni enseña nada). Valen como del organismo solo si son exactamente un buzón de destino del DP (en QA, el correo de radicación del organismo de prueba). PDN: vacío. |
