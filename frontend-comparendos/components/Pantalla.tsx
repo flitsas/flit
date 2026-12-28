@@ -40,15 +40,18 @@ export function Encabezado({
   descripcion,
   acciones,
   ilustracion,
+  tituloClassName,
 }: {
   titulo: string;
   descripcion?: ReactNode;
   acciones?: ReactNode;
   ilustracion?: Ilustracion;
+  tituloClassName?: string;
 }) {
   return (
     <CabeceraModulo
       titulo={titulo}
+      tituloClassName={tituloClassName}
       descripcion={descripcion}
       icono={ilustracion ?? ilustracionPara(titulo)}
       acciones={acciones && <div className="flex flex-wrap items-center gap-2">{acciones}</div>}

@@ -33,6 +33,11 @@ describe("textos del correo del organismo", () => {
     expect(clasificacionCorreo("Nuevo")).toEqual({ texto: "Nuevo", tono: "neutral" });
   });
 
+  it("un rebote dice que no se entregó; los demás avisos del servidor de correo no afirman ni que sí ni que no", () => {
+    expect(clasificacionCorreo("AcuseEntrega", true)).toEqual({ texto: "Aviso de no entrega", tono: "warning" });
+    expect(clasificacionCorreo("AcuseEntrega")).toEqual({ texto: "Aviso del servidor de correo", tono: "neutral" });
+  });
+
   it("ningún texto nombra proveedores ni tecnología", () => {
     const textos = [...Object.values(CLASIFICACION_CORREO).map((e) => e.texto), ...Object.values(METODO_ASOCIACION)].join(" ");
     expect(textos).not.toMatch(/\bIA\b|Graph|Microsoft|Anthropic|Verifik|SmartCloud|modelo|OCR|API/i);

@@ -47,6 +47,14 @@ describe("Correos del organismo sin asociar", () => {
     expect(screen.getAllByRole("button", { name: "Asignar" })).toHaveLength(1);
   });
 
+  it("un aviso de no entrega no se presenta como entrega; los demás del servidor de correo, tampoco", async () => {
+    listaActual = [{ ...lista[1], clasificacion: "AcuseEntrega", rebote: true }, { ...lista[1], id: "m3", clasificacion: "AcuseEntrega" }];
+    montar();
+    expect((await screen.findAllByText("Aviso de no entrega")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Aviso del servidor de correo").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Acuse de entrega/)).toBeNull();
+  });
+
   it("asignar: elige un candidato y lo manda a /buzon/correos/{id}/asignar", async () => {
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Elegir" }));

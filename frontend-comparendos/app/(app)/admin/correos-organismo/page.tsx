@@ -288,7 +288,7 @@ function Lista() {
               </span>
             ),
           },
-          { key: "tipo", header: "Tipo", render: (c) => <Estado e={clasificacionCorreo(c.clasificacion)} /> },
+          { key: "tipo", header: "Tipo", render: (c) => <Estado e={clasificacionCorreo(c.clasificacion, c.rebote)} /> },
           {
             key: "motivo",
             header: "Motivo",

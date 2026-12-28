@@ -266,6 +266,8 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
     <div className="flex min-w-0 flex-col gap-4">
       <Encabezado
         titulo={carta.radicado}
+        // Entero en un renglón, para que no se parta en el guion cuando los botones le quitan ancho.
+        tituloClassName="max-lg:text-[1.625rem] sm:whitespace-nowrap"
         ilustracion="generacion-documental"
         descripcion={
           <span className="flex flex-col items-start gap-2">

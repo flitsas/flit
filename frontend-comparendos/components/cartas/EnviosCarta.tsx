@@ -18,7 +18,7 @@ const LISTA_CLS = "flex min-w-0 flex-col divide-y divide-[color:var(--di-divider
 export const ANULAR_CLS = "inline-flex min-h-9 items-center text-left text-sm font-semibold text-destructive hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11";
 const FILA_CLS = "flex min-w-0 flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-4";
 
-function Renglon({ titulo, estado, lineas, error, accion }: { titulo: ReactNode; estado: ReactNode; lineas: (string | null | false)[]; error?: string | null; accion?: ReactNode }) {
+function Renglon({ titulo, estado, lineas, nota, error, accion }: { titulo: ReactNode; estado: ReactNode; lineas: (string | null | false)[]; nota?: string | null; error?: string | null; accion?: ReactNode }) {
   return (
     <li className={FILA_CLS}>
       <div className="flex min-w-0 flex-col gap-1">
@@ -27,6 +27,7 @@ function Renglon({ titulo, estado, lineas, error, accion }: { titulo: ReactNode;
           {estado}
         </p>
         <p className="wrap-anywhere text-sm text-muted-foreground">{lineas.filter(Boolean).join(" · ")}</p>
+        {nota && <p className="wrap-anywhere text-sm text-muted-foreground">{nota}</p>}
         {error && <p className="break-words text-sm text-destructive">{error}</p>}
       </div>
       {accion && <div className="shrink-0">{accion}</div>}
@@ -61,7 +62,9 @@ export function InsistenciasCarta({ cartaId, insistencias, onAnularRadicacion }:
               i.fechaLimiteRespuesta && `Plazo hasta el ${formatoFecha(i.fechaLimiteRespuesta)}`,
               i.radicadoOrganismo && `Radicado del organismo ${i.radicadoOrganismo}`,
             ]}
-            error={i.motivoFallo}
+            // Al descartarla, la API guarda ahí el motivo que escribió la persona: ya no es un fallo por atender.
+            nota={i.estado === "Descartada" && i.motivoFallo ? `Motivo: ${i.motivoFallo}` : null}
+            error={i.estado === "Descartada" ? null : i.motivoFallo}
             accion={
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 {i.puedeAnularRadicacion && onAnularRadicacion && (

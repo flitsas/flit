@@ -328,6 +328,13 @@ describe("anular una radicación mal registrada", () => {
     expect(correos()).toBeGreaterThan(antes);
   });
 
+  it("el motivo de una insistencia descartada se nombra y no sale como error; el de una que falló, sí", async () => {
+    await abrir(detalle({}, { insistencias: [insistencia(1, { estado: "Descartada", motivoFallo: "Ya contestaron" }), insistencia(2, { id: "i2", estado: "EnvioFallido", motivoFallo: "El buzón no existe" })] }));
+    expect(screen.getByText("Motivo: Ya contestaron")).not.toHaveClass("text-destructive");
+    expect(screen.queryByText("Ya contestaron")).toBeNull();
+    expect(screen.getByText("El buzón no existe")).toHaveClass("text-destructive");
+  });
+
   it("la de una insistencia va en su renglón, con su propia ruta", async () => {
     await abrir(detalle({}, { insistencias: [insistencia(1, { id: "i1" }), insistencia(2, { id: "i2", radicado: "IDP-2", puedeAnularRadicacion: true })] }));
     expect(screen.getAllByRole("button", { name: /^Anular la radicación/ })).toHaveLength(1);
