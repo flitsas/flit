@@ -22,7 +22,11 @@ vi.mock("@/lib/api/admin-flit-mandate-signers", () => ({
   updateFlitMandateSigner: api.update,
   inactivateFlitMandateSigner: api.inactivate,
   resendFlitMandateSignerIdentity: api.resend,
+  // La ficha carga también sus compañías (HU #15265).
+  listFlitAssignments: () => Promise.resolve([]),
 }));
+
+vi.mock("@/lib/api/admin-companies", () => ({ fetchAllCompanies: () => Promise.resolve([]) }));
 
 const ana = (identityStatus = "none") => ({
   id: "1",

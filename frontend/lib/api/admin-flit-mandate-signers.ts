@@ -70,3 +70,67 @@ export async function inactivateFlitMandateSigner(id: string): Promise<void> {
 export function resendFlitMandateSignerIdentity(id: string): Promise<FlitIdentityResend> {
   return apiFetch<FlitIdentityResend>(`${base}/${id}/identity-validation/resend`, { method: "POST" });
 }
+
+// HU #15265 — compañías en las que firma el Mandatario de FLIT (contrato de la HU #15263).
+
+export interface FlitAssignedCompany {
+  companyTenantId: string;
+  name: string;
+  assignedAt: string;
+}
+
+export interface FlitPreviewSigner {
+  status: "resolved" | "selection_required" | "none" | "not_applicable";
+  mandateSignerId?: string | null;
+  fullName?: string | null;
+  isFlit: boolean;
+}
+
+export interface FlitAssignmentOffice {
+  transitOfficeId: string;
+  transitOfficeName: string;
+  assignmentMode: "signer" | "institutional" | "open";
+  /** `false` en institucional o abierto: no se reemplazan. */
+  replaced: boolean;
+  current: FlitPreviewSigner;
+  next: FlitPreviewSigner;
+}
+
+export interface FlitAssignmentPreview {
+  companyTenantId: string;
+  companyName: string;
+  mandateSignerId: string;
+  operation: "assign" | "replace" | "remove" | "none";
+  identityStatus: FlitIdentityStatus;
+  identityApproved: boolean;
+  replaces?: { mandateSignerId: string; fullName: string } | null;
+  warning?: string | null;
+  offices: FlitAssignmentOffice[];
+  fingerprint: string;
+}
+
+const assignments = (id: string) => `${base}/${id}/assignments`;
+
+export async function listFlitAssignments(id: string): Promise<FlitAssignedCompany[]> {
+  const res = await apiFetch<{ data: FlitAssignedCompany[] }>(assignments(id));
+  return res.data;
+}
+
+export async function previewFlitAssignment(
+  id: string,
+  companyId: string,
+  operation: "assign" | "remove",
+): Promise<FlitAssignmentPreview> {
+  const res = await apiFetch<{ data: FlitAssignmentPreview }>(`${assignments(id)}/${companyId}/preview`, {
+    query: { operation },
+  });
+  return res.data;
+}
+
+export async function assignFlitCompany(id: string, companyId: string, previewFingerprint: string): Promise<void> {
+  await apiFetch(`${assignments(id)}/${companyId}`, { method: "PUT", body: { previewFingerprint } });
+}
+
+export async function removeFlitCompany(id: string, companyId: string, previewFingerprint: string): Promise<void> {
+  await apiFetch(`${assignments(id)}/${companyId}`, { method: "DELETE", query: { previewFingerprint } });
+}

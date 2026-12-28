@@ -17,6 +17,7 @@ import {
   mensajeReenvioFlit,
   presentarValidacionFlit,
 } from "@/lib/plataforma/mandatario-flit";
+import { FlitMandatarioCompanias } from "./FlitMandatarioCompanias";
 import { vigenciaFlit } from "./vigencia";
 
 export function FlitMandatarioFicha({
@@ -81,7 +82,7 @@ export function FlitMandatarioFicha({
   ];
 
   return (
-    <Modal open icono="persona" title={signer.fullName} onClose={onClose} busy={sending} size="md">
+    <Modal open icono="persona" title={signer.fullName} onClose={onClose} busy={sending} size="lg">
       <div className="space-y-3 text-xs" data-testid="flit-mandatario-ficha">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone="info" label="Mandatario de FLIT" />
@@ -127,6 +128,8 @@ export function FlitMandatarioFicha({
             </p>
           )}
         </section>
+
+        <FlitMandatarioCompanias signer={signer} />
       </div>
     </Modal>
   );
