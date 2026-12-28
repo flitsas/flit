@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Buzon;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Ocr;
@@ -320,6 +321,43 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var r = await AsociarAsync(await CorreoAsync("info@nadie.gov.co", "Boletín", "Sin datos de ningún trámite."));
         r.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
         r.Motivo.Should().Contain("Ninguna pista");
+    }
+
+    [Theory]
+    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("fondo", "acuse_radicacion", ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("acuse_radicacion", "en_estudio", ClasificacionCorreo.EnEstudio)]
+    [InlineData("en_estudio", "fondo", ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("otro", "acuse_radicacion", ClasificacionCorreo.AcuseRadicacion)]
+    public async Task ConLaConstanciaYLaRespuestaEnElMismoCorreo_MandaLaRespuesta(string primero, string segundo, ClasificacionCorreo espera)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await DpAsync(await EmpresaAsync());
+        var (m1, m2) = ($"uno{Guid.NewGuid():N}", $"dos{Guid.NewGuid():N}");
+        (api.Lectura.PorMarcador[m1], api.Lectura.PorMarcador[m2]) = (Lectura(radDp: a.Radicado, tipo: primero), Lectura(radDp: a.Radicado, tipo: segundo));
+
+        var id = await CorreoAsync(OkRemitente, "Radicación exitosa", "Ver adjuntos.", clasificacion: ClasificacionCorreo.AcuseRadicacion, marcadoresPdf: [m1, m2]);
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+
+        (await LeerCorreoAsync(id)).Clasificacion.Should().Be(espera);
+    }
+
+    [Fact]
+    public async Task SiSeAsociaSinPoderBajarSuEnlace_QuedaAnotadoQueFaltaElPdf()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"enl{Aleatorio(6)}.gov.co";
+        var servidor = $"desc{Aleatorio(6)}.com";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a);
+        var rastreo = $"https://x{Aleatorio(9)}.r.us-east-1.awstrack.me/L0/https:%2F%2F{servidor}%2Fd%2F1.pdf/1/abc";
+        api.Web.PorUrl[rastreo] = () => Redirigir($"https://{servidor}/d/1.pdf");
+        var id = await CorreoAsync($"pqrs@{dom}", $"Se remite respuesta al radicado {a.Radicado}", $"Adjuntos:\n* documento.pdf [descargar] <{rastreo}>", clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        await FijarAutenticacionAsync(id, DmarcPasa(dom));
+
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+
+        AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(id)).DatosExtraidos).Should().Be(servidor, "sin esto parece un simple acuse y se insistiría");
     }
 
     // ---------------- seguridad (JULES) ----------------
@@ -721,7 +759,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var c1 = await CorreoConEnlaceAsync(id1, m1, Lectura(radDp: a.Radicado, tipo: "fondo", sentido: "favorable"), DmarcPasa(dom));
         var r1 = await AsociarAsync(c1);
         r1.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
-        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(c1)).DatosExtraidos).Should().Be(servidor);
+        AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(c1)).DatosExtraidos).Should().Be(servidor);
         api.Web.Pedidos.Should().Contain(Rastreo(id1)).And.NotContain(Final(id1));
 
         // 2. El superadmin lo asigna: el servidor queda como DESCARGA del organismo (auditado) y el PDF se baja ya, con la empresa del DP.

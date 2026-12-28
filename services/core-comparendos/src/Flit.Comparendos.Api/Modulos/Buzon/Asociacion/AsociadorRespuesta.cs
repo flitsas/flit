@@ -203,7 +203,7 @@ public sealed partial class AsociadorRespuesta(
             if (dp is null)
                 return Resultado(correo, "La carta se descartó mientras se leía el correo.");
 
-            string Extraidos(string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radicado, detalleTecnico: e.MotivoTecnico);
+            string Extraidos(string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radicado, e.HostDescargaNoConfiable, e.MotivoTecnico);
             correo.DatosExtraidos = Extraidos(null);
             await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
             // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
@@ -399,7 +399,9 @@ public sealed partial class AsociadorRespuesta(
             }
         }
 
-        var lectura = lecturas.Select(l => l.Lectura!).FirstOrDefault(l => l.Tipo != TipoRespuestaLeida.Otro) ?? lecturas.FirstOrDefault()?.Lectura;
+        // Con la constancia de radicación puede venir la respuesta: manda la respuesta, sin importar en qué orden vengan.
+        var lectura = lecturas.Select(l => l.Lectura!)
+            .MinBy(l => l.Tipo switch { TipoRespuestaLeida.Fondo => 0, TipoRespuestaLeida.EnEstudio => 1, TipoRespuestaLeida.AcuseRadicacion => 2, _ => 3 });
         pistas = pistas.DistinctBy(p => (p.Metodo, p.Valor)).ToList();
 
         // 2. Cada pista contra la base. La primera de la cascada con candidatos decide; las demás no pueden contradecirla.
