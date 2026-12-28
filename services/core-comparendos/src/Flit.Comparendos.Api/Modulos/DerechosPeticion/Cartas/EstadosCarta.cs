@@ -130,10 +130,11 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
 
     /// <summary>El organismo la tiene desde <paramref name="fecha"/>. Abrir la carta con sus filas: puede quedar alguno favorable por confirmar.</summary>
     /// <param name="antes">Solo si ya había estado enviada: conserva su hora y su plazo.</param>
-    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct, EnvioAnterior? antes = null)
+    /// <param name="salio">Cuándo le llegó por correo: puede anotarse más tarde, incluso otro día.</param>
+    internal async Task EnviadaAsync(CartaAbierta x, DateOnly fecha, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, CancellationToken ct, EnvioAnterior? antes = null, DateTimeOffset? salio = null)
     {
         var limite = antes?.FechaLimite ?? await LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
-        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (antes?.EnviadaEn ?? reloj.Ahora, null);
+        (x.Carta.EnviadaEn, x.Carta.MotivoFallo) = (antes?.EnviadaEn ?? salio ?? reloj.Ahora, null);
         (x.Carta.FechaRadicacion, x.Carta.FechaLimiteRespuestaOt) = (fecha, limite);
         foreach (var (dp, c) in x.Renglones)
         {
@@ -143,7 +144,7 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         }
 
         Mover(x, EstadoCartaDp.Enviada);
-        Contar(x, evento, descripcion, actor, datos);
+        Contar(x, evento, descripcion, actor, datos, salio);
         // La consulta solo marca los que ya están enviados: nadie miró los que dejaron de aparecer antes de que la carta quedara así.
         foreach (var (dp, c) in x.Renglones.Where(r => !r.Comparendo.Activo))
             await RetomarDesaparicionAsync(c, dp, fecha, ct).ConfigureAwait(false);
@@ -353,9 +354,9 @@ public sealed class EstadosCarta(ComparendosDb db, Timeline timeline, Calendario
         }
     }
 
-    private void Contar(CartaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos)
+    private void Contar(CartaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, DateTimeOffset? cuando = null)
     {
         foreach (var (dp, c) in x.Renglones)
-            timeline.Agregar(c, evento, descripcion, actor, datos, "derecho_peticion", dp.Id);
+            timeline.Agregar(c, evento, descripcion, actor, datos, "derecho_peticion", dp.Id, cuando);
     }
 }

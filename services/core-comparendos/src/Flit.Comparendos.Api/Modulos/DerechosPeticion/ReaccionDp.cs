@@ -6,6 +6,7 @@ using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
@@ -37,7 +38,7 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         // Un OT con varios correos: se decide cuando todos terminaron. Enviado si al menos un buzón del OT lo recibió
         // (el radicado llegó); envío fallido solo si fallaron todos, así el reintento nunca duplica a quien ya lo tiene.
         var otras = dp.ComunicacionIds.Where(x => x != comunicacion.Id).ToList();
-        var estados = await db.Comunicaciones.AsNoTracking().Where(x => otras.Contains(x.Id)).Select(x => new { x.Destinatarios, x.Estado }).ToListAsync(ct).ConfigureAwait(false);
+        var estados = await db.Comunicaciones.AsNoTracking().Where(x => otras.Contains(x.Id)).Select(x => new { x.Estado, x.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false);
         if (estados.Any(x => x.Estado == EstadoComunicacion.Pendiente))
             return;
         var algunaEnviada = comunicacion.Estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto
@@ -48,14 +49,18 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         if (algunaEnviada)
         {
             var plazo = await db.Tipologias.Where(t => t.Id == dp.TipologiaId).Select(t => t.PlazoRespuestaOtDiasHabiles).FirstAsync(ct).ConfigureAwait(false);
+            // Desde que salió el primero que le llegó, aunque se anote otro día.
+            var salio = estados.Append(new { comunicacion.Estado, comunicacion.EnviadoEn })
+                .Where(x => x.Estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto).Min(x => x.EnviadoEn) ?? reloj.Ahora;
+            var recibido = ColombiaTime.DayOf(salio);
             dp.Estado = EstadoDp.Enviado;
-            dp.FechaRadicacion = reloj.Hoy;
-            dp.FechaLimiteRespuestaOt = (await calendario.ActualAsync(ct).ConfigureAwait(false)).SumarHabiles(reloj.Hoy, plazo);
+            dp.FechaRadicacion = recibido;
+            dp.FechaLimiteRespuestaOt = (await calendario.ActualAsync(ct).ConfigureAwait(false)).SumarHabiles(recibido, plazo);
             if (c.EstadoGestion == EstadoGestion.SinGestion)
                 c.EstadoGestion = EstadoGestion.DpEnviado;
             timeline.Agregar(c, TipoEventoTimeline.DpEnviado,
                 $"Derecho de petición {dp.Radicado} enviado a {string.Join(", ", dp.CorreosDestino)}.{(fallidas > 0 ? $" {fallidas} de {dp.ComunicacionIds.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty)}",
-                Actor.Sistema, new { dp.Radicado, destinatarios = dp.CorreosDestino }, "derecho_peticion", dp.Id);
+                Actor.Sistema, new { dp.Radicado, destinatarios = dp.CorreosDestino }, "derecho_peticion", dp.Id, salio);
         }
         else
         {
@@ -91,8 +96,8 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         if (x.Carta.Estado == EstadoCartaDp.EnvioFallido && !(DelOrganismo(comunicacion.Destinatarios) && Recibido(comunicacion.Estado)))
             return;
 
-        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado }).ToListAsync(ct).ConfigureAwait(false))
-            .Append(new { comunicacion.Destinatarios, comunicacion.Estado })
+        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
+            .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
             .Where(m => DelOrganismo(m.Destinatarios)).ToList();
         if (correos.Any(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
@@ -100,10 +105,12 @@ internal sealed class ReaccionDp(ComparendosDb db, Timeline timeline, Calendario
         if (recibidos > 0)
         {
             var (radicado, destinos) = (x.Carta.Radicado, x.Carta.CorreosDestino);
-            await estados.EnviadaAsync(x, reloj.Hoy, TipoEventoTimeline.DpEnviado,
+            // La tiene desde que salió el primero que le llegó, aunque se anote otro día.
+            var salio = correos.Where(m => Recibido(m.Estado)).Min(m => m.EnviadoEn) ?? reloj.Ahora;
+            await estados.EnviadaAsync(x, ColombiaTime.DayOf(salio), TipoEventoTimeline.DpEnviado,
                 $"Derecho de petición {radicado} enviado a {string.Join(", ", destinos)}{(x.Carta.Total > 1 ? $", en una carta con {x.Carta.Total} comparendos" : string.Empty)}."
                 + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no lo recibieron (ver el Centro de Mensajes)." : string.Empty),
-                Actor.Sistema, new { radicado, destinatarios = destinos }, ct).ConfigureAwait(false);
+                Actor.Sistema, new { radicado, destinatarios = destinos }, ct, salio: salio).ConfigureAwait(false);
         }
         else
         {

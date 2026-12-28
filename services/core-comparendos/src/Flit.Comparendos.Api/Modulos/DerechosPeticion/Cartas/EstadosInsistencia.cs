@@ -175,18 +175,19 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
 
     /// <summary>El organismo la tiene desde <paramref name="fecha"/>: a los que siguen esperando les corre un plazo nuevo.</summary>
     /// <param name="antes">Solo si ya había estado enviada: conserva su hora y su plazo.</param>
-    internal async Task EnviadaAsync(InsistenciaAbierta x, DateOnly fecha, string descripcion, Actor actor, object datos, CancellationToken ct, EnvioAnterior? antes = null)
+    /// <param name="salio">Cuándo le llegó por correo: puede anotarse más tarde, incluso otro día.</param>
+    internal async Task EnviadaAsync(InsistenciaAbierta x, DateOnly fecha, string descripcion, Actor actor, object datos, CancellationToken ct, EnvioAnterior? antes = null, DateTimeOffset? salio = null)
     {
         var i = x.Insistencia;
         var limite = antes?.FechaLimite ?? await cartas.LimiteAsync(x.Carta, fecha, ct).ConfigureAwait(false);
-        (i.Estado, i.EnviadaEn, i.MotivoFallo, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviada, antes?.EnviadaEn ?? reloj.Ahora, null, fecha, limite);
+        (i.Estado, i.EnviadaEn, i.MotivoFallo, i.FechaRadicacion, i.FechaLimiteRespuestaOt) = (EstadoCartaDp.Enviada, antes?.EnviadaEn ?? salio ?? reloj.Ahora, null, fecha, limite);
         foreach (var r in x.Renglones.Where(r => r.Espera))
         {
             (r.Dp.FechaRadicacion, r.Dp.FechaLimiteRespuestaOt) = (fecha, limite);
             r.Comparendo.EstadoGestion = EstadoGestion.DpEnviado;
         }
 
-        Contar(x, TipoEventoTimeline.DpInsistenciaEnviada, descripcion, actor, datos);
+        Contar(x, TipoEventoTimeline.DpInsistenciaEnviada, descripcion, actor, datos, salio);
     }
 
     /// <param name="motivo">En palabras para el usuario, sin punto final.</param>
@@ -227,23 +228,24 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
         if (i.Estado == EstadoCartaDp.EnvioFallido && !(DelOrganismo(comunicacion.Destinatarios) && Recibido(comunicacion.Estado)))
             return;
 
-        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado }).ToListAsync(ct).ConfigureAwait(false))
-            .Append(new { comunicacion.Destinatarios, comunicacion.Estado })
-            .Where(m => DelOrganismo(m.Destinatarios)).Select(m => m.Estado).ToList();
-        if (correos.Contains(EstadoComunicacion.Pendiente))
+        var correos = (await db.Comunicaciones.AsNoTracking().Where(m => m.TenantId == tenantId && deEsteIntento.Contains(m.Id) && m.Id != comunicacion.Id).Select(m => new { m.Destinatarios, m.Estado, m.EnviadoEn }).ToListAsync(ct).ConfigureAwait(false))
+            .Append(new { comunicacion.Destinatarios, comunicacion.Estado, comunicacion.EnviadoEn })
+            .Where(m => DelOrganismo(m.Destinatarios)).ToList();
+        if (correos.Exists(m => m.Estado == EstadoComunicacion.Pendiente))
             return;
-        var recibidos = correos.Count(Recibido);
+        var recibidos = correos.Count(m => Recibido(m.Estado));
         if (recibidos > 0)
         {
-            await EnviadaAsync(x, reloj.Hoy,
+            var salio = correos.Where(m => Recibido(m.Estado)).Min(m => m.EnviadoEn) ?? reloj.Ahora;
+            await EnviadaAsync(x, ColombiaTime.DayOf(salio),
                 $"Insistencia {i.Radicado} del derecho de petición {x.Carta.Radicado} enviada a {string.Join(", ", i.CorreosDestino)}{(i.Total > 1 ? $", por {i.Total} comparendos" : string.Empty)}."
                 + (recibidos < correos.Count ? $" {correos.Count - recibidos} de {correos.Count} buzones del organismo no la recibieron (ver el Centro de Mensajes)." : string.Empty),
-                Actor.Sistema, new { i.Radicado, i.Numero, destinatarios = i.CorreosDestino }, ct).ConfigureAwait(false);
+                Actor.Sistema, new { i.Radicado, i.Numero, destinatarios = i.CorreosDestino }, ct, salio: salio).ConfigureAwait(false);
         }
         else
         {
             // El detalle técnico de cada correo queda en el Centro de Mensajes.
-            EnvioFallido(x, correos.TrueForAll(e => e == EstadoComunicacion.Rebotado)
+            EnvioFallido(x, correos.TrueForAll(m => m.Estado == EstadoComunicacion.Rebotado)
                 ? "El correo rebotó: revisa la dirección del organismo" : "El correo no le llegó a ningún buzón del organismo (ver el Centro de Mensajes)",
                 fallo: new FalloDeCorreo(deEsteIntento));
         }
@@ -329,9 +331,9 @@ public sealed class EstadosInsistencia(ComparendosDb db, EstadosCarta cartas, Le
 
     private static bool Recibido(EstadoComunicacion estado) => estado is EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto;
 
-    private void Contar(InsistenciaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos)
+    private void Contar(InsistenciaAbierta x, TipoEventoTimeline evento, string descripcion, Actor actor, object? datos, DateTimeOffset? cuando = null)
     {
         foreach (var r in x.Renglones)
-            timeline.Agregar(r.Comparendo, evento, descripcion, actor, datos, "derecho_peticion", r.Dp.Id);
+            timeline.Agregar(r.Comparendo, evento, descripcion, actor, datos, "derecho_peticion", r.Dp.Id, cuando);
     }
 }
