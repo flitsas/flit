@@ -152,7 +152,7 @@ function Contenido() {
             align: "right" as const,
             render: (f: FilaProductividad) =>
               f[m.clave] > 0 ? (
-                <>
+                <span>
                   <button
                     type="button"
                     className="font-semibold text-flit-brand-ink hover:underline"
@@ -161,7 +161,7 @@ function Contenido() {
                     {f[m.clave].toLocaleString("es-CO")}
                   </button>
                   {m.clave === "dpEnviados" && <EnCartas enviados={f.dpEnviados} cartas={f.cartasEnviadas} />}
-                </>
+                </span>
               ) : (
                 <span className="text-[color:var(--di-text-tertiary)]">0</span>
               ),

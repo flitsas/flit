@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import CentroMensajes from "@/app/(app)/mensajes/page";
 import Productividad from "@/app/(app)/reportes/productividad/page";
 import { ToastProvider } from "@/components/Toast";
+import { ApiError } from "@/lib/api";
 
 // Rediseño S1: Mensajes y Productividad vuelven del detalle del comparendo como estaban. La API está simulada.
 let qs = "";
@@ -25,7 +26,7 @@ vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({
     sesion: {
       usuario: { id: "u0", esSuperAdmin: false },
-      permisos: ["comparendos.mensajes.ver", "comparendos.reportes.productividad", "comparendos.reportes.ver"],
+      permisos: ["comparendos.mensajes.ver", "comparendos.avisos.enviar", "comparendos.reportes.productividad", "comparendos.reportes.ver"],
       empresa: { id: "e1", nombre: "Empresa", capacidades: { reportes: true } },
     },
     cargando: false,
@@ -122,6 +123,24 @@ describe("Centro de mensajes: volver y escritura", () => {
     await act(async () => render(<ToastProvider><CentroMensajes /></ToastProvider>));
     await waitFor(() => expect(llamadas("/mensajes").length).toBeGreaterThan(0));
     expect(llamadas("/mensajes").every((q) => q.empresa === undefined)).toBe(true);
+  });
+
+  it("DP 2.0: si la carta ya se volvió a enviar, el rechazo del reintento se dice y queda a la vista", async () => {
+    qs = "mensaje=m1";
+    const normal = apiFetch.getMockImplementation()!;
+    const motivo = "La carta DP-1 se volvió a enviar después de este correo. Mira en qué va desde su ficha.";
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/mensajes/m1/reintentar") return Promise.reject(new ApiError(409, motivo, "CORREO_REEMPLAZADO"));
+      return ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido" })) : normal(ruta);
+    });
+    const vistos: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function () {
+      vistos.push(this.textContent);
+    };
+    await act(async () => render(<ToastProvider><CentroMensajes /></ToastProvider>));
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Reintentar envío" })));
+    expect(screen.getByText(motivo)).toBeInTheDocument();
+    expect(vistos).toContain(motivo);
   });
 });
 

@@ -241,6 +241,15 @@ export function FichaCarta({ id, onCargada }: { id: string; onCargada?: (radicad
         {descartarInsistencia}
       </>
     ),
+    insistenciaContestada: insistencia && puede(P.dpEnviar) && (
+      <>
+        {/* Pudo radicarse antes de que contestaran y faltar solo el registro. */}
+        <button type="button" className={controlCls(false)} onClick={() => setDeInsistencia({ que: "radicar", i: insistencia })}>
+          Ya la radiqué
+        </button>
+        {descartarInsistencia}
+      </>
+    ),
     vencida: seInsiste(carta) && puede(permisoDeEnvio(respuestas.esperan)) && (
       <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setInsistiendo(true)}>
         Insistir

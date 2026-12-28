@@ -27,7 +27,7 @@ function PedirMotivo({ titulo, accion, haciendo, hecho, ejemplo, que, pedir, onH
   const toast = useToast();
   const [motivo, setMotivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; disponible: boolean } | null>(null);
+  const [error, setError] = useState<{ mensaje: string; otraVez: boolean } | null>(null);
 
   const confirmar = async () => {
     setOcupado(true);
@@ -38,7 +38,7 @@ function PedirMotivo({ titulo, accion, haciendo, hecho, ejemplo, que, pedir, onH
       onHecho(true);
       onCerrar();
     } catch (e) {
-      setError(e instanceof ApiError ? { mensaje: e.message, disponible: e.status !== 501 } : { mensaje: `Se perdió la conexión. Cierra y mira en qué quedó ${que}.`, disponible: false });
+      setError(e instanceof ApiError ? { mensaje: e.message, otraVez: true } : { mensaje: `Se perdió la conexión. Cierra y mira en qué quedó ${que}.`, otraVez: false });
       onHecho(false);
     } finally {
       setOcupado(false);
@@ -57,7 +57,7 @@ function PedirMotivo({ titulo, accion, haciendo, hecho, ejemplo, que, pedir, onH
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Volver
           </button>
-          <button type="button" className={BOTON_PELIGRO_CLS} onClick={confirmar} disabled={ocupado || !motivo.trim() || error?.disponible === false}>
+          <button type="button" className={BOTON_PELIGRO_CLS} onClick={confirmar} disabled={ocupado || !motivo.trim() || error?.otraVez === false}>
             {ocupado ? haciendo : accion}
           </button>
         </div>

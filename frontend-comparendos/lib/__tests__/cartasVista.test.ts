@@ -118,6 +118,22 @@ describe("qué decir de cada carta", () => {
     expect(avisosDeCarta(con("EnvioFallido"))[0].texto).toBe("El buzón está lleno.");
   });
 
+  it("una insistencia por radicar que ya contestaron pide descartarla, y dice por cuántos", () => {
+    const si = { estado: "Respondido", sentido: "Desfavorable" };
+    const con = (estado: string, ids: string[], contestados: number[]) =>
+      avisosDeCarta(detalle({ plazoVencido: true }, { comparendos: [1, 2, 3].map((n) => renglonCarta(n, contestados.includes(n) ? si : {})), insistencias: [insistencia(1, { estado, comparendoIds: ids })] }))[0];
+    expect(con("PorRadicar", ["c1", "c2", "c3"], [])).toMatchObject({ id: "insistenciaPorRadicar" });
+    expect(con("PorRadicar", ["c1", "c2", "c3"], [2])).toMatchObject({ id: "insistenciaContestada", titulo: "El organismo ya respondió por 1 de los 3 comparendos de la insistencia", texto: expect.stringMatching(/descártala y arma otra, para no reclamar por el que ya tiene respuesta/) });
+    expect(con("PorRadicar", ["c1", "c2", "c3"], [1, 2])).toMatchObject({ texto: expect.stringMatching(/por los que ya tienen respuesta/) });
+    expect(con("PorRadicar", ["c1", "c2"], [1, 2])).toMatchObject({ titulo: "El organismo ya respondió por todos los comparendos de la insistencia", texto: "No la radiques: descártala." });
+    expect(con("PorRadicar", ["c1"], [1])).toMatchObject({ titulo: "El organismo ya respondió" });
+    // El que contestaron no iba en la insistencia.
+    expect(con("PorRadicar", ["c1", "c2"], [3])).toMatchObject({ id: "insistenciaPorRadicar" });
+    // Sin respuesta de fondo sigue pendiente, y la que falló se arma de nuevo al reintentarla.
+    expect(avisosDeCarta(detalle({}, { comparendos: [renglonCarta(1, { sentido: "SinFondo" })], insistencias: [insistencia(1, { estado: "PorRadicar", comparendoIds: ["c1"] })] }))[0]).toMatchObject({ id: "insistenciaPorRadicar" });
+    expect(con("EnvioFallido", ["c1", "c2"], [1])).toMatchObject({ id: "insistenciaFallida" });
+  });
+
   it("en la lista y en Inicio se distingue en cuáles falta insistir", () => {
     expect(plazoDeFila(fila({ plazoVencido: true, puedeInsistir: true }))?.texto).not.toMatch(/insistencia/);
     expect(plazoDeFila(fila({ plazoVencido: true, puedeInsistir: false }))?.texto).toMatch(/· insistencia sin terminar$/);
