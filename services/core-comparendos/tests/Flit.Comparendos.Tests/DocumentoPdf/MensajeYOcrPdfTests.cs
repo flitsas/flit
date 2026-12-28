@@ -65,7 +65,7 @@ public sealed partial class MensajeYOcrPdfTests
     public void Mensaje_TodoTipoDeCorreoTieneSuNombre_YElQueNoSalioDicePorQue()
     {
         Enum.GetNames<TipoComunicacion>().Should().OnlyContain(t => MensajePdfMapper.Tipo.ContainsKey(t));
-        MensajePdfMapper.Motivo(new ComunicacionSaliente { Estado = EstadoComunicacion.Fallido, ResultadoPlataforma = "YA_NO_APLICA" }, []).Should().StartWith("No salió: el organismo ya había contestado");
+        MensajePdfMapper.Motivo(new ComunicacionSaliente { Estado = EstadoComunicacion.Fallido, ResultadoPlataforma = "YA_NO_APLICA" }, []).Should().StartWith("No salió: lo que decía ya no era cierto");
     }
 
     [Fact]
