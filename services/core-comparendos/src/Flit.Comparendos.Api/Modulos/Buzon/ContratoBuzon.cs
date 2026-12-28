@@ -77,10 +77,11 @@ public interface IAsociadorRespuesta
 public sealed record AdjuntoCorreoDto(Guid ArchivoId, string Nombre);
 
 /// <summary>GET /comparendos/{id}/correos-organismo — correos ya asociados al DP de ese comparendo (gestora de la empresa).</summary>
+/// <param name="SinRegistrar">Es la respuesta del organismo y nadie la ha registrado: la misma regla de «Por confirmar» y del freno de la insistencia.</param>
 public sealed record CorreoOrganismoDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion,
     MetodoAsociacionCorreo? MetodoAsociacion, decimal? Confianza, SentidoRespuestaOt? SentidoSugerido,
-    IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo);
+    IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo, bool SinRegistrar);
 
 /// <summary>Respuesta de GET /comparendos/{id}/correos-organismo.</summary>
 public sealed record CorreosOrganismoDto(DateTimeOffset? UltimaLecturaBuzon, bool BuzonConectado, IReadOnlyList<CorreoOrganismoDto> Correos);

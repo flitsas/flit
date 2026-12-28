@@ -1103,6 +1103,59 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- lectura ----------------
 
+    [Fact]
+    public async Task UnaRespuestaAsignadaAMano_CuentaComoLaAutomatica_TambienSiSeDesasociaYSeVuelveAAsignar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("AMANO", 2);
+        // Por el asunto parecía «otro», el PDF sí era una respuesta de fondo, y no se encontró de qué carta era.
+        var (id, _) = await CorreoAsync("Comunicación oficial", "Se adjunta oficio.", clasificacion: ClasificacionCorreo.Otro);
+        var datos = AsociadorRespuesta.Datos([], Lectura("fondo", "desfavorable"), null, "No se encontró un derecho de petición.", []);
+        await Api.EnDbAsync(db => db.CorreosEntrantes.Where(x => x.Id == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Estado, EstadoCorreoEntrante.SinAsociar).SetProperty(x => x.DatosExtraidos, datos), Ct));
+
+        await AsignadaCuentaAsync();
+        (await DesasociarAsync(e.Cliente, e.Id, id)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        ((await LeerCorreoAsync(id)).SentidoSugerido, await PorConfirmarAsync()).Should().Be((null, false));
+        await AsignadaCuentaAsync();
+
+        async Task AsignadaCuentaAsync()
+        {
+            (await AsignarAsync(id, e)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var correo = await LeerCorreoAsync(id);
+            (correo.Clasificacion, correo.SentidoSugerido).Should().Be((ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Desfavorable));
+            (await PorConfirmarAsync()).Should().BeTrue("si no, se podría insistir diciendo que no contestaron");
+        }
+
+        async Task<bool> PorConfirmarAsync()
+        {
+            await using var scope = Api.App.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas.LecturaCartas>().PorConfirmarAsync(e.Empresa, e.Id, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task CadaCorreoDiceSiSuRespuestaSigueSinRegistrar()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync("REGISTRO", 3);
+        async Task<Guid> LlegaAsync(ClasificacionCorreo clase, int dias) =>
+            (await AsociarAsync((await CorreoAsync($"RE: {e.Radicado}", clasificacion: clase, recibido: Recibido.AddDays(dias))).Id)).Id;
+        async Task<List<(Guid, bool)>> SinRegistrarAsync(string de) => [.. (await e.Cliente.GetFromJsonAsync<JsonElement>($"{Raiz}/{de}/correos-organismo", Ct)).GetProperty("correos").EnumerateArray()
+            .Select(x => (x.GetProperty("id").GetGuid(), x.GetProperty("sinRegistrar").GetBoolean()))];
+        var acuse = await LlegaAsync(ClasificacionCorreo.AcuseRadicacion, 0);
+        var respuesta = await LlegaAsync(ClasificacionCorreo.RespuestaFondo, 1);
+        (await SinRegistrarAsync($"cartas-dp/{e.Id}")).Should().Equal((respuesta, true), (acuse, false));
+
+        // Contestaron por uno de los tres: los otros siguen esperando, pero este correo ya se leyó.
+        var archivo = await Api.EnDbAsync(db => db.CorreoEntranteAdjuntos.Where(a => a.CorreoId == respuesta).Select(a => a.ArchivoId).SingleAsync(Ct));
+        (await ResponderAsync(e.Cliente, e.Id, respuesta, archivo, (e.Comparendos[0], "Favorable"))).EnsureSuccessStatusCode();
+        var otra = await LlegaAsync(ClasificacionCorreo.RespuestaFondo, 2);
+
+        foreach (var de in new[] { $"cartas-dp/{e.Id}", $"comparendos/{e.Comparendos[2]}" })
+            (await SinRegistrarAsync(de)).Should().Equal((otra, true), (respuesta, false), (acuse, false));
+    }
+
     [Theory]
     [InlineData("otro", "sin_fondo", SentidoRespuestaOt.SinFondo)]
     [InlineData("fondo", "sin_fondo", SentidoRespuestaOt.SinFondo)]
@@ -1112,10 +1165,15 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
     [InlineData("acuse_radicacion", "sin_fondo", null)]
     public void LaLectura_SugiereSinFondo_SoloCuandoElOrganismoContesta(string tipo, string sentido, SentidoRespuestaOt? esperado)
     {
+        Lectura(tipo, sentido).SentidoSugerido.Should().Be(esperado);
+    }
+
+    private static LecturaRespuestaDp Lectura(string tipo, string sentido)
+    {
         var json = $$"""{"radicadoOrganismo":null,"radicadoDp":null,"numeroComparendo":null,"placa":null,"documentoPeticionario":null,"tipo":"{{tipo}}","sentidoSugerido":"{{sentido}}","fechaRespuesta":null}""";
         var lectura = EsquemaLecturaRespuesta.Validar(json, out var motivo);
         motivo.Should().BeNull();
-        lectura!.SentidoSugerido.Should().Be(esperado);
+        return lectura!;
     }
 }
 

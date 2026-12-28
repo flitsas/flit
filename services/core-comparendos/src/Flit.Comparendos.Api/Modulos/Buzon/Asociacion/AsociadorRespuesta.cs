@@ -204,9 +204,6 @@ public sealed partial class AsociadorRespuesta(
                 return Resultado(correo, "La carta se descartó mientras se leía el correo.");
 
             string Extraidos(string? radicado) => Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radicado, detalleTecnico: e.MotivoTecnico);
-            if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
-                correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
-            correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
             correo.DatosExtraidos = Extraidos(null);
             await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
             // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
@@ -589,6 +586,7 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(dp);
         ArgumentNullException.ThrowIfNull(actor);
         ExigirTransaccion();
+        TomarLectura(correo);
         var carta = dp.CartaId is { } id ? await cartas.AbrirAsync(dp.TenantId, id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La carta") : null;
         var renglones = carta?.Renglones ?? [new RenglonAbierto(dp, await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false))];
         // Con varios comparendos no se dice de cuál es: lo confirma una persona, uno por uno.
@@ -604,6 +602,19 @@ public sealed partial class AsociadorRespuesta(
             timeline.Agregar(c, TipoEventoTimeline.CorreoOrganismoAsociado,
                 $"Llegó un correo del organismo ({TextoClasificacion(correo.Clasificacion)}) y quedó asociado {(unico is null ? "a la carta" : "al DP")} {dp.Radicado} {(metodo == MetodoAsociacionCorreo.Manual ? "a mano" : $"por {Texto(metodo)}")}.",
                 actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
+    }
+
+    /// <summary>
+    /// El tipo y el sentido que se leyeron del PDF y quedaron guardados. Vale igual si lo asigna una persona, o si se desasocia y se vuelve a
+    /// asignar: sin esto la respuesta no queda por confirmar y se podría insistir diciendo que no contestaron.
+    /// </summary>
+    private static void TomarLectura(CorreoEntrante correo)
+    {
+        if (LecturaGuardada(correo.DatosExtraidos) is not { } lectura)
+            return;
+        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro)
+            correo.Clasificacion = Clasificacion(lectura.Tipo);
+        correo.SentidoSugerido = lectura.Sentido;
     }
 
     /// <summary>La última insistencia de la carta que nombra el correo (o su adjunto), por su radicado o por el que le dio el organismo.</summary>
@@ -1191,6 +1202,23 @@ public sealed partial class AsociadorRespuesta(
         {
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
             return doc.RootElement.TryGetProperty("radicadoOrganismoGuardado", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static (TipoRespuestaLeida Tipo, SentidoRespuestaOt? Sentido)? LecturaGuardada(string? datos)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
+            if (!doc.RootElement.TryGetProperty("lectura", out var l) || l.ValueKind != JsonValueKind.Object || !Enum.TryParse<TipoRespuestaLeida>(Campo("tipo"), out var tipo))
+                return null;
+            return (tipo, Enum.TryParse<SentidoRespuestaOt>(Campo("sentidoSugerido"), out var sentido) ? sentido : null);
+
+            string? Campo(string nombre) => l.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         }
         catch (JsonException)
         {
