@@ -17,9 +17,10 @@ export interface ReparteCorreos {
 
 /** A quién se le escribe con lo que hay en el directorio. Sin un correo de peticiones la API usa el de radicación del catálogo. */
 export function repartirCorreos(correos: CorreoOrganismo[]): ReparteCorreos {
-  const unicos = [...new Map(correos.filter((c) => c.correo.trim()).map((c) => [c.correo.trim().toLowerCase(), c.uso])).entries()];
-  const destino = unicos.filter(([, uso]) => USOS_DESTINO.includes(uso)).map(([correo]) => correo);
-  const otros = unicos.filter(([, uso]) => !USOS_DESTINO.includes(uso)).map(([correo]) => correo);
+  const escritos = correos.map((c) => ({ correo: c.correo.trim().toLowerCase(), uso: c.uso })).filter((c) => c.correo);
+  // Un correo puede venir con dos usos: con que uno sea de peticiones, la carta va dirigida a él.
+  const destino = [...new Set(escritos.filter((c) => USOS_DESTINO.includes(c.uso)).map((c) => c.correo))];
+  const otros = [...new Set(escritos.map((c) => c.correo))].filter((correo) => !destino.includes(correo));
   return { destino, copia: otros.slice(0, COPIAS_MAXIMO), sobran: Math.max(0, otros.length - COPIAS_MAXIMO) };
 }
 
