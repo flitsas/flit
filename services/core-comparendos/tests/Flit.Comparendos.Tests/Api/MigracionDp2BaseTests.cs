@@ -125,9 +125,29 @@ public sealed class MigracionDp2BaseTests : IAsyncLifetime
         (await LeerAsync(conexion, "SELECT id::text, tipo FROM comparendos.trabajo_programado", ct)).Should().HaveCount(2, "no deja nada a medias");
         await EjecutarAsync(conexion, "DELETE FROM comparendos.carta_dp WHERE id = @tenant", ct);
 
+        // Una carta de antes gestionada con la versión nueva tampoco: la anterior daría error al abrirla.
+        foreach (var (gestion, deshacer) in new[]
+        {
+            ($"UPDATE comparendos.derecho_peticion SET respuesta_sentido = 'SinFondo' WHERE id = '{respondido}'", $"UPDATE comparendos.derecho_peticion SET respuesta_sentido = NULL WHERE id = '{respondido}'"),
+            ($"UPDATE comparendos.derecho_peticion SET estado = 'PorRadicar' WHERE id = '{respondido}'", $"UPDATE comparendos.derecho_peticion SET estado = 'Respondido' WHERE id = '{respondido}'"),
+            ($"""
+                INSERT INTO comparendos.timeline_evento (id, tenant_id, comparendo_id, tipo, descripcion, actor_tipo, actor_nombre, ocurrido_en)
+                SELECT @tenant, tenant_id, comparendo_id, 'DpPorRadicar', '', 'Usuario', '', now() FROM comparendos.derecho_peticion WHERE id = '{respondido}'
+                """, "DELETE FROM comparendos.timeline_evento WHERE id = @tenant"),
+        })
+        {
+            await EjecutarAsync(conexion, gestion, ct);
+            (await conCartaNueva.Should().ThrowAsync<PostgresException>(gestion)).Which.MessageText.Should().Contain("Usa el respaldo");
+            await EjecutarAsync(conexion, deshacer, ct);
+        }
+
+        // La sugerencia la pone sola la lectura del buzón: no impide devolver, se quita.
+        await EjecutarAsync(conexion, "UPDATE comparendos.correo_entrante SET sentido_sugerido = 'SinFondo'", ct);
+
         await migrador.MigrateAsync(Anterior, cancellationToken: ct);
         (await LeerAsync(conexion, "SELECT id::text, estado FROM comparendos.derecho_peticion", ct)).Should().HaveCount(6, "devolver la migración no pierde DP");
         (await LeerAsync(conexion, "SELECT tipo, 'x' FROM comparendos.trabajo_programado", ct)).Keys.Should().Equal("LecturaBuzonDp");
+        (await LeerAsync(conexion, "SELECT id::text, 'x' FROM comparendos.correo_entrante WHERE sentido_sugerido IS NOT NULL", ct)).Should().BeEmpty();
     }
 
     [Fact]
