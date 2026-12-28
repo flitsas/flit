@@ -132,9 +132,13 @@ internal sealed class ReportePortalReadRepository : IReportePortalReadRepository
                 // La empresa del portal tiene que estar entre las que el organismo puede ver; si no, no hay nada que mostrar.
                 // Usuario del OT con alcance por compañías: solo los trámites de las asignadas (también en el canal aplicación).
                 var restringido = await _scope.GetClientRestrictionAsync(organismo, ct).ConfigureAwait(false);
+                // Bug #15233 — los borradores de la aplicación no se muestran al organismo; los del portal sí.
                 await trabajo(Consulta(
                         filtro, [organismo], incluirPortal: empresas.Contains(PlatformTenants.PersonaNatural),
-                        soloEmpresas: restringido is null ? null : empresas))
+                        soloEmpresas: restringido is null ? null : empresas)
+                    .Where(p => p.Channel != TramiteCanal.Aplicacion
+                        || (p.Status != TramiteEstado.Borrador
+                            && (p.Status != TramiteEstado.Anulado || p.SubmittedAt != null))))
                     .ConfigureAwait(false);
                 return Hecho.Instancia;
             },

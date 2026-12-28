@@ -358,6 +358,30 @@ public sealed class PreflightHandlerTests
             f.FieldKey == "transit_office_city" && f.ValueText == "11001");
     }
 
+    [Fact] // Bug #15233 — el auto-vínculo RUNT también lleva el organismo a la columna del borrador.
+    public async Task Post_Traspaso_AutoVinculoRunt_EscribeLaColumnaDelBorrador()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instance = Instance("traspaso", actors: Actor("comprador"));
+        _repo.GetByIdWithWizardGraphAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), ct).Returns(instance);
+        var vehiculo = new StubProvider("kyverum_runt",
+            new ConsultationResult("kyverum_runt", "green", [Check("ok")],
+                [new HydratedField("transit_office_name", "SDM BOGOTÁ", null)]));
+        var officeId = Guid.NewGuid();
+        var handler = BuildHandler(
+            null,
+            [
+                ("kyverum_runt", vehiculo),
+                ("verifik_simit", new StubProvider("verifik_simit", Result("green", Check("ok")))),
+            ],
+            transitOfficeResolver: new StubTransitOfficeResolver(
+                new ResolvedTransitOffice(officeId, "11001000", "SDM BOGOTÁ", "11001")));
+
+        await handler.HandleAsync(instance.Id, instance.TenantId, ct);
+
+        await _repo.Received(1).GuardarOrganismoDeBorradorAsync(instance, officeId, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Post_Traspaso_RuntNameNotEnabled_KeepsNameWithoutInventingId()
     {
