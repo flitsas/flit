@@ -52,6 +52,23 @@ internal sealed class FlitMandateSignerStore(FlitDbContext context) : IFlitManda
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+    public Task<IReadOnlyList<FlitMandateSignerCompanyName>> ListCompanyNamesAsync(
+        Guid id, CancellationToken cancellationToken = default) =>
+        CrossTenantRead.ExecuteAsync<IReadOnlyList<FlitMandateSignerCompanyName>>(
+            context,
+            async () =>
+            {
+                var rows = await context.Tenants.AsNoTracking()
+                    .Where(t => context.MandateSignerCompanies.Any(
+                        c => c.MandateSignerId == id && c.IsActive && c.CompanyTenantId == t.Id))
+                    .OrderBy(t => t.LegalName)
+                    .Select(t => new { t.Id, t.LegalName })
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                return [.. rows.Select(t => new FlitMandateSignerCompanyName(t.Id, t.LegalName))];
+            },
+            cancellationToken);
+
     public Task<Guid> CreateAsync(SaveFlitMandateSignerData data, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(data);

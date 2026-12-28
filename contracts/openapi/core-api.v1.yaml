@@ -1296,6 +1296,52 @@ paths:
           description: No existe, no es de FLIT o ya estaba inactivo.
         "409":
           description: No hay compañía Plataforma.
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/identity-validation/resend:
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersResendIdentity
+      summary: Reenvía la validación de identidad del Mandatario de FLIT (HU #15259)
+      description: >
+        Pide al proveedor UN solo enlace al correo de la ficha; la validación nace en la compañía Plataforma y vale para
+        todas las compañías y organismos. Se admite mientras la identidad no esté aprobada y vigente (incluye
+        `identity_expired`). `companies` trae las compañías con vínculo activo a la ficha (vacía hasta la HU #15263).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mandateSignerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Enlace enviado (`sent`) o encolado para reintento (`queued`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity, identityStatus, companies]
+                properties:
+                  identity: { type: string, enum: [sent, queued] }
+                  validationId: { type: string, format: uuid, nullable: true }
+                  identityStatus: { type: string, example: pending }
+                  companies:
+                    type: array
+                    items:
+                      type: object
+                      required: [companyTenantId, name]
+                      properties:
+                        companyTenantId: { type: string, format: uuid }
+                        name: { type: string }
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o está inactiva.
+        "409":
+          description: "`identidad_ya_aprobada` o `plataforma_sin_compania`."
+        "502":
+          description: "`proveedor_error`: el proveedor rechazó el envío."
   /api/v1/admin/mandate-signers/identity-validation-report:
     get:
       tags: [Admin · Mandatarios]

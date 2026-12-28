@@ -35,6 +35,9 @@ public static class AdminFlitMandateSignersEndpoints
         group.MapPost("/{mandateSignerId:guid}/inactivate", InactivateAsync)
             .WithName("AdminFlitMandateSignersInactivate")
             .WithSummary("Inactiva un Mandatario de FLIT");
+        group.MapPost("/{mandateSignerId:guid}/identity-validation/resend", ResendIdentityAsync)
+            .WithName("AdminFlitMandateSignersResendIdentity")
+            .WithSummary("Reenvía la validación de identidad del Mandatario de FLIT (un solo enlace)");
 
         return app;
     }
@@ -86,6 +89,35 @@ public static class AdminFlitMandateSignersEndpoints
             .InactivateAsync(mandateSignerId, MandateEndpointHelpers.ResolveUserId(httpContext.User), cancellationToken)
             .ConfigureAwait(false);
         return result.Outcome == FlitMandateSignerOutcome.Ok ? Results.NoContent() : ToResult(result);
+    }
+
+    private static async Task<IResult> ResendIdentityAsync(
+        Guid mandateSignerId,
+        [FromServices] ResendFlitMandateSignerIdentityHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(mandateSignerId, cancellationToken).ConfigureAwait(false);
+        return result.Outcome switch
+        {
+            ResendFlitMandateSignerIdentityOutcome.Sent or ResendFlitMandateSignerIdentityOutcome.Queued => Results.Ok(new
+            {
+                identity = result.Outcome == ResendFlitMandateSignerIdentityOutcome.Sent ? "sent" : "queued",
+                validationId = result.ValidationId,
+                identityStatus = result.IdentityStatus,
+                companies = result.Companies!.Select(c => new { companyTenantId = c.CompanyTenantId, name = c.Name }),
+            }),
+            ResendFlitMandateSignerIdentityOutcome.IdentidadYaAprobada => Results.Conflict(new
+            {
+                code = MandateSignerIdentityHttp.IdentidadYaAprobadaCode,
+                message = "La identidad ya está aprobada y vigente.",
+            }),
+            ResendFlitMandateSignerIdentityOutcome.SinPlataforma => Results.Conflict(
+                new { code = "plataforma_sin_compania", message = "No hay una compañía Plataforma (FLIT) activa." }),
+            ResendFlitMandateSignerIdentityOutcome.ProveedorError => Results.Json(
+                new { code = "proveedor_error", message = "El proveedor de identidad no pudo enviar la validación." },
+                statusCode: StatusCodes.Status502BadGateway),
+            _ => Results.NotFound(new { code = "mandatario_flit_no_encontrado", message = "No existe el Mandatario de FLIT." }),
+        };
     }
 
     private static IResult ToResult(FlitMandateSignerResult result) => result.Outcome switch
