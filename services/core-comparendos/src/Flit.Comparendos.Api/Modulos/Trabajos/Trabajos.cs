@@ -47,7 +47,7 @@ internal sealed partial class ProgramadorTrabajos(IServiceScopeFactory scopes, C
             {
                 await RevisarAsync(stoppingToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 LogFallo(logger, ex);
             }
@@ -138,7 +138,8 @@ internal sealed partial class ProcesadorTrabajos(IServiceScopeFactory scopes, Co
                     .ExecuteUpdateAsync(u => u.SetProperty(t => t.UltimaEjecucionEn, ahora), ct).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // El plazo vencido de otro servicio también llega como cancelación, y dejarla salir detiene la API entera.
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFallo(logger, solicitud.Tipo, ex);
         }

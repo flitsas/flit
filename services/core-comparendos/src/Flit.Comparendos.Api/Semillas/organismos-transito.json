@@ -3344,6 +3344,17 @@
   ]
  },
  {
+  "id": "e5de7856-daaf-5086-8937-d453eccfe0ff",
+  "codigo": "76497000",
+  "nombre": "ALCALDIA MUNICIPAL DE OBANDO",
+  "departamentoCodigo": "76",
+  "municipioCodigo": "76497",
+  "activo": false,
+  "municipio": "OBANDO",
+  "departamento": "VALLE DEL CAUCA",
+  "correosRadicacion": []
+ },
+ {
   "id": "c638ee27-2be1-59ea-b3a8-7d848215a835",
   "codigo": "76520000",
   "nombre": "STRIA TTOyTTE PALMIRA",

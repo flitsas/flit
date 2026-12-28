@@ -14,6 +14,7 @@ import { estadoLegal } from "@/lib/etiquetas";
 import {
   capacidadesDeConfiguracion,
   cambiosDeAuditoria,
+  esRetirada,
   type CapacidadesForm,
 } from "@/lib/parametrizador";
 import { formatoFechaHora } from "@/lib/format/date";
@@ -458,11 +459,12 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
       />
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">Tipologías de derecho de petición habilitadas</h2>
+        <h2 className="text-sm font-semibold">Otros escritos que se envían a mano</h2>
+        <p className="text-xs text-muted-foreground">La carta de derecho de petición no se habilita aquí: la tiene toda empresa con el módulo, y sus argumentos salen del texto aprobado.</p>
         <DataTable
           tarjeta={false}
           ariaLabel="Tipologías por empresa"
-          rows={(tipologias.datos ?? []).filter((t) => t.activo || t.habilitada)}
+          rows={(tipologias.datos ?? []).filter((t) => t.activo || (t.habilitada && !esRetirada(t)))}
           getRowKey={(t) => t.id}
           status={tipologias.estado}
           errorMessage={tipologias.error ?? undefined}
@@ -474,7 +476,7 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
               header: "Código",
               render: (t) => <span className="font-mono font-semibold">{t.codigo}</span>,
             },
-            { key: "nombre", header: "Tipología", render: (t) => t.nombre },
+            { key: "nombre", header: "Escrito", render: (t) => t.nombre },
             {
               key: "estados",
               header: "Procede en",
@@ -599,7 +601,7 @@ export default function Empresas() {
       <section className="flex flex-col gap-4">
         <Encabezado
           titulo="Parametrizador por empresa"
-          descripcion="Qué capacidades de Comparendos tiene cada empresa y qué tipologías de DP puede usar."
+          descripcion="Qué tiene contratado cada empresa en Comparendos y qué otros escritos puede enviar a mano."
           acciones={
             <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setNueva(true)}>
               <Icono nombre="mas" className="h-3.5 w-3.5" />

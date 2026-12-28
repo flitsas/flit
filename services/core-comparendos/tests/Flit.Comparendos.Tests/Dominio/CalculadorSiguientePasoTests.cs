@@ -191,6 +191,27 @@ public sealed class CalculadorSiguientePasoTests
     }
 
     [Fact]
+    public void R10_Sin_respuesta_de_fondo_sigue_esperando_y_lo_dice_con_sus_palabras()
+    {
+        var sinFondo = DpEnviadoVencido() with { RespuestaSentido = SentidoRespuestaOt.SinFondo };
+        const string texto = "El organismo no ha resuelto de fondo en el plazo";
+
+        Calcular(Tranquilo() with { Dp = sinFondo }).Should().Be(new PasoSugerido(SiguientePaso.OrganismoSinResponder, texto, SeccionPaso.Dp, UrgenciaPaso.Revisar));
+        Calcular(Tranquilo() with { Dp = sinFondo, TieneConductor = false }).Ademas.Should().Be(texto);
+        Calcular(Tranquilo() with { Dp = sinFondo with { FechaLimiteRespuestaOt = Hoy } }).Codigo.Should().Be(SiguientePaso.SinPendientes, "el último día todavía es del organismo");
+    }
+
+    [Theory]
+    [InlineData(EstadoDp.Enviado, null, true)]
+    [InlineData(EstadoDp.Enviado, SentidoRespuestaOt.SinFondo, true)]
+    [InlineData(EstadoDp.Respondido, SentidoRespuestaOt.Favorable, false)]
+    [InlineData(EstadoDp.Respondido, SentidoRespuestaOt.FavorablePorConfirmar, false)]
+    [InlineData(EstadoDp.PorRadicar, null, false)]
+    [InlineData(EstadoDp.EnvioFallido, null, false)]
+    public void Espera_respuesta_lo_que_el_organismo_tiene_y_no_ha_resuelto(EstadoDp estado, SentidoRespuestaOt? sentido, bool espera) =>
+        CalculadorSiguientePaso.EsperaRespuesta(estado, sentido).Should().Be(espera);
+
+    [Fact]
     public void R11_Cobro_coactivo()
     {
         var p = Calcular(Tranquilo() with { EnCobroCoactivo = true });

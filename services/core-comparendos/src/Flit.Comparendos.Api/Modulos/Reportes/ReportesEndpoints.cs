@@ -139,9 +139,9 @@ public static class ReportesEndpoints
         var filas = await reportes.ProductividadAsync(a, ct).ConfigureAwait(false);
         var hoja = new TabularWorkbookWriter.Sheet("Productividad",
             [new("Usuario", 32), new("Comparendos gestionados", 14), new("DPs enviados", 12), new("Contraventores asignados", 14), new("Pagos registrados", 12),
-             new("Avisos manuales", 12), new("Registrados por OCR", 12), new("Respuestas de OT", 12)],
+             new("Avisos manuales", 12), new("Registrados por OCR", 12), new("Respuestas de OT", 12), new("Cartas enviadas", 12)],
             filas.Select(f => (IReadOnlyList<Cell>)[Cell.Of(f.Usuario), Cell.Of(f.Gestionados), Cell.Of(f.DpEnviados), Cell.Of(f.ContraventoresAsignados), Cell.Of(f.Pagos),
-                Cell.Of(f.AvisosManuales), Cell.Of(f.OcrRegistrados), Cell.Of(f.RespuestasOt)]).ToList());
+                Cell.Of(f.AvisosManuales), Cell.Of(f.OcrRegistrados), Cell.Of(f.RespuestasOt), Cell.Of(f.CartasEnviadas)]).ToList());
         return Results.File(TabularWorkbookWriter.Write([hoja]), TabularWorkbookWriter.ContentType, $"productividad-{a.Desde:yyyyMMdd}-{a.Hasta:yyyyMMdd}.xlsx");
     }
     /// <summary>

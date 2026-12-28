@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 using Flit.Comparendos.Api.Modulos.Avisos;
 using Flit.Comparendos.Api.Modulos.Comparendos;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -258,7 +259,7 @@ public static class OcrEndpoints
     /// (campos, ediciones por fecha, lecturas por fecha y número) con tope. El mapper NUNCA modifica la entidad (va con tracking).
     /// </summary>
     private static Task<IResult> DocumentoPdfAsync(Guid id, UsuarioActual usuario, ComparendosDb db, Capacidades capacidades,
-        IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+        IDocumentoPdfGenerador generador, IMarcaEmpresa marca, ILoggerFactory loggers, CancellationToken ct) =>
         DocumentoPdfRespuestas.EjecutarAsync(async () =>
         {
             var d = await DocumentoAsync(db, id, usuario, operar: false, capacidades, ct).ConfigureAwait(false);
@@ -276,7 +277,8 @@ public static class OcrEndpoints
             var numero = d.ComparendoId is { } cid
                 ? await db.Comparendos.AsNoTracking().Where(x => x.Id == cid && x.TenantId == d.TenantId).Select(x => x.Numero).FirstOrDefaultAsync(ct).ConfigureAwait(false)
                 : null;
-            return (DocumentoOcrPdfMapper.Mapear(d, paquete, numero, campos, ediciones, intentos, ServicioOcr.MaximoReprocesos), DocumentoOcrPdfMapper.NombreArchivo(id));
+            var membrete = (await marca.VigenteAsync(d.TenantId, ct).ConfigureAwait(false)).Documento;
+            return (DocumentoOcrPdfMapper.Mapear(d, paquete, numero, campos, ediciones, intentos, ServicioOcr.MaximoReprocesos) with { Membrete = membrete }, DocumentoOcrPdfMapper.NombreArchivo(id));
         }, generador, DocumentoPdfMensajes.OcrFallo, DocumentoPdfMensajes.OcrFuera, loggers.CreateLogger("DocumentoOcrPdf"), ct);
 
     private static async Task<IResult> Documento(Guid id, UsuarioActual usuario, ComparendosDb db, Capacidades capacidades, ServicioEvidencia evidencia, CancellationToken ct)

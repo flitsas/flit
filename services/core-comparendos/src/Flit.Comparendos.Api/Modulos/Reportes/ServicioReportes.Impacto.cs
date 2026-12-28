@@ -37,10 +37,8 @@ public sealed partial class ServicioReportes
         var a = new Alcance(null, null, desde, hoy);
         var (i, f) = (a.InicioUtc, a.FinUtc);
 
-        // DP del año por empresa. Enviados: radicados en el año (como productividad, sin los automáticos fallidos).
-        var enviados = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= desde && d.FechaRadicacion <= hoy)
-            .GroupBy(d => d.TenantId).Select(g => new { Tenant = g.Key, N = g.Count() }).ToListAsync(ct).ConfigureAwait(false);
+        // DP del año. Enviados: radicados en el año (como productividad, sin los automáticos fallidos).
+        var totalEnviados = await Enviados(db, db.DerechosPeticion.AsNoTracking()).CountAsync(d => d.Radicado >= desde && d.Radicado <= hoy, ct).ConfigureAwait(false);
         // Favorables del año: el ahorro cuenta cada comparendo una vez (su último DP favorable), igual que el dashboard.
         var favorables = await db.DerechosPeticion.AsNoTracking()
             .Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable && d.RespuestaFecha >= desde && d.RespuestaFecha <= hoy)
@@ -68,9 +66,7 @@ public sealed partial class ServicioReportes
         var porEventos = db.Timeline.AsNoTracking()
             .Where(e => e.ActorTipo == ActorTipo.Usuario && e.ActorUsuarioId != null && EventosDeGestion.Contains(e.Tipo) && e.OcurridoEn >= i && e.OcurridoEn < f)
             .Select(e => e.ComparendoId);
-        var porDp = db.DerechosPeticion.AsNoTracking()
-            .Where(d => !d.EnvioAutomatico && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= desde && d.FechaRadicacion <= hoy)
-            .Select(d => d.ComparendoId);
+        var porDp = EnviadosPorPersonas(a).Select(d => d.Dp.ComparendoId);
         var gestionados = await porEventos.Union(porDp).CountAsync(ct).ConfigureAwait(false);
 
         var avisos = await db.AvisosConductor.AsNoTracking().CountAsync(v => v.RegistradoEn >= i && v.RegistradoEn < f, ct).ConfigureAwait(false);
@@ -85,7 +81,6 @@ public sealed partial class ServicioReportes
         var nombres = await db.ConfiguracionesEmpresa.AsNoTracking().Where(c => ids.Contains(c.TenantId))
             .ToDictionaryAsync(c => c.TenantId, c => c.EmpresaNombre, ct).ConfigureAwait(false);
 
-        var totalEnviados = enviados.Sum(x => x.N);
         return new ImpactoPlataforma(
             hoy.Year,
             desde,

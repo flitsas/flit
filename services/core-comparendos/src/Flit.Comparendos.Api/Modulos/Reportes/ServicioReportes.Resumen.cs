@@ -1,4 +1,5 @@
 using Flit.Comparendos.Api.Modulos.Configuracion;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,7 +38,7 @@ public sealed partial class ServicioReportes
             .Concat(await db.PlacasMonitoreadas.AsNoTracking().Where(p => p.Activo).Select(p => p.TenantId).Distinct().ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();
         var conRepresentante = (await db.RepresentantesLegales.AsNoTracking().Where(r => r.Activo).Select(r => r.TenantId).Distinct().ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
-        var conTipologias = (await db.TipologiasEmpresa.AsNoTracking().Where(t => t.Habilitada).Select(t => t.TenantId).Distinct().ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var textos = await TextosAprobados.LeerAsync(db, ct).ConfigureAwait(false);
         var consultas = await db.ConfiguracionesConsultas.AsNoTracking().GroupBy(k => k.TenantId)
             .Select(g => new { Tenant = g.Key, Estado = g.Select(k => k.Estado).First() }).ToDictionaryAsync(x => x.Tenant, x => (EstadoConfiguracionConsultas?)x.Estado, ct).ConfigureAwait(false);
 
@@ -47,7 +48,7 @@ public sealed partial class ServicioReportes
         {
             var estadoConsultas = consultas.GetValueOrDefault(e.TenantId);
             var faltantes = FaltantesEmpresa.Calcular(conMonitoreo.Contains(e.TenantId), estadoConsultas, e.HasRightPetitionModule, e.AllowsContravenerChange,
-                conRepresentante.Contains(e.TenantId), conTipologias.Contains(e.TenantId));
+                conRepresentante.Contains(e.TenantId), textos.Tiene(e.TenantId));
             estados.Add(FaltantesEmpresa.Estado(estadoConsultas, faltantes));
             if (FaltantesEmpresa.FaltaCorreoRespuesta(e.HasRightPetitionModule, e.AllowsContravenerChange, e.CorreoRespuesta))
                 faltantes.Add("Sin correo para respuestas");

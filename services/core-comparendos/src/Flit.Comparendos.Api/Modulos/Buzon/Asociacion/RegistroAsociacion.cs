@@ -16,6 +16,7 @@ public static class RegistroAsociacion
         ArgumentNullException.ThrowIfNull(configuration);
         services.Configure<OpcionesAsociacion>(configuration.GetSection(OpcionesAsociacion.Seccion));
         services.AddScoped<AsociadorRespuesta>();
+        services.AddScoped<BuzonCartas>();
 
         // Segunda vuelta B2: PDF por enlace, con su propio cliente HTTP endurecido (sin proxy, sin redirecciones, IP validada al conectar).
         services.AddSingleton<IResolutorDns, ResolutorDnsSistema>();

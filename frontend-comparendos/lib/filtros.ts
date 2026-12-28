@@ -38,7 +38,7 @@ export interface FiltrosBandeja {
   pagado: TriEstado;
   conDp: TriEstado;
   /** Sentido de la respuesta del OT al DP (§7.1): Favorable, Desfavorable o SinRespuesta. */
-  resultadoDp: "" | "Favorable" | "PorConfirmar" | "Desfavorable" | "SinRespuesta";
+  resultadoDp: "" | "Favorable" | "PorConfirmar" | "Desfavorable" | "SinFondo" | "SinRespuesta";
   activos: "activos" | "inactivos" | "todos";
   cobroCoactivo: TriEstado;
   sinGestion: boolean;
@@ -248,7 +248,7 @@ export const TEXTO_RAPIDO: Record<FiltroRapido, string> = {
   Radar: "Radar de vencimientos (7 días hábiles)",
 };
 export const TEXTO_JURIDICO: Record<FiltroJuridico, string> = { CaducidadInmediata: "Caducidad inmediata", NoImpugnables: "No impugnables", C038: "C-038" };
-export const TEXTO_RESULTADO_DP: Record<string, string> = { Favorable: "Favorable", PorConfirmar: "Favorable por confirmar", Desfavorable: "Desfavorable", SinRespuesta: "Enviado, sin respuesta" };
+export const TEXTO_RESULTADO_DP: Record<string, string> = { Favorable: "Favorable", PorConfirmar: "Favorable por confirmar", Desfavorable: "Desfavorable", SinFondo: "Sin respuesta de fondo", SinRespuesta: "Esperando respuesta" };
 /** Lo que dice cada opción de los filtros de sí o no. */
 export const TEXTO_TRI: Record<"conContraventor" | "pagado" | "conDp" | "cobroCoactivo", { si: string; no: string }> = {
   conContraventor: { si: "Con contraventor", no: "Sin contraventor" },
@@ -426,7 +426,7 @@ const ORDENES_VALIDOS = ["valor", "imposicion", "notificacion", "actividad", "nu
 const TAMANOS_VALIDOS = [10, 20, 30, 50];
 const RAPIDOS: FiltroRapido[] = ["ProximosAVencer", "SinContraventor", "RechazadosOt", "Radar"];
 const JURIDICOS: FiltroJuridico[] = ["CaducidadInmediata", "NoImpugnables", "C038"];
-export const RESULTADOS_DP = ["Favorable", "PorConfirmar", "Desfavorable", "SinRespuesta"] as const;
+export const RESULTADOS_DP = ["Favorable", "PorConfirmar", "Desfavorable", "SinFondo", "SinRespuesta"] as const;
 /**
  * Frente 7: la bandeja ya no rotula «Vencido» ni «En tiempo» (confundían el plazo para defenderse con el descuento). Un enlace
  * viejo con `estadoLegal=Vencido` o `EnTiempo` se ignora. «Sin notificación» se conserva: el reporte del gerente enlaza con
