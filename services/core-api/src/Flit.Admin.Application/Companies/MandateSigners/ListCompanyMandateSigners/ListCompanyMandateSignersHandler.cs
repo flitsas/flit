@@ -13,6 +13,17 @@ public sealed record CompanyTransitOfficeResponse(
     string FormatName = "");
 
 /// <summary>
+/// HU #15268 — fila de solo lectura del mandatario creado por el organismo. Sin documento, correo ni compañías.
+/// </summary>
+public sealed record OrganismMandateSignerResponse(
+    Guid Id,
+    Guid TransitOfficeId,
+    string TransitOfficeName,
+    string FullName,
+    string Origin = MandateSignerOriginRules.Organismo,
+    bool ReadOnly = true);
+
+/// <summary>
 /// HU #11202 — mandatarios vistos desde la COMPAÑÍA gestora. Es la vista inversa de la consola del
 /// organismo: desde este cambio el alta la hace la empresa y marca en qué organismos aplica, no al
 /// revés.
@@ -21,11 +32,35 @@ public sealed class ListCompanyMandateSignersHandler
 {
     private readonly IMandateSignerReader _reader;
     private readonly IManagingCompanyDirectory? _companies;
+    private readonly IOrganismMandateSignerReader? _organismReader;
 
-    public ListCompanyMandateSignersHandler(IMandateSignerReader reader, IManagingCompanyDirectory? companies = null)
+    public ListCompanyMandateSignersHandler(
+        IMandateSignerReader reader,
+        IManagingCompanyDirectory? companies = null,
+        IOrganismMandateSignerReader? organismReader = null)
     {
+        _organismReader = organismReader;
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _companies = companies;
+    }
+
+    /// <summary>HU #15268 — mandatarios que el organismo creó para la compañía (solo lectura).</summary>
+    public async Task<IReadOnlyList<OrganismMandateSignerResponse>> ListOrganismSignersAsync(
+        Guid companyTenantId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_organismReader is null)
+        {
+            return [];
+        }
+
+        var signers = await _organismReader
+            .ListForCompanyAsync(companyTenantId, cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. signers.Select(s => new OrganismMandateSignerResponse(
+                s.Id, s.TransitOfficeId, s.TransitOfficeName, s.FullName)),
+        ];
     }
 
     public Task<IReadOnlyList<MandateSignerResponse>> HandleAsync(

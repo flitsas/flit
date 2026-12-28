@@ -899,7 +899,182 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/admin/companies/{tenantId}/mandate-signers:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersList
+      summary: Mandatarios de la compañía y los que el organismo creó para ella
+      description: >
+        `data` son los mandatarios propios (vínculo propietario), sin cambios. `organismSigners` (HU #15268) son los que
+        el organismo creó para la compañía: del organismo (sin compañía propietaria), activos, asignados en la regla
+        compañía×OT o asociados a ella. Solo lectura y sin documento, correo ni compañías. El mandatario general del
+        organismo no cuenta. En los organismos presentes aquí la compañía no puede crear ni agregar uno propio (409).
+        Un mismo `id` puede repetirse en varios organismos (clave de fila: `id` + `transitOfficeId`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Listas de la compañía.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, organismSigners]
+                properties:
+                  data: { type: array, items: { type: object } }
+                  organismSigners:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrganismMandateSigner"
+        "403": { description: Compañía fuera del alcance del usuario. }
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersCreate
+      summary: Registra un mandatario de la compañía
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest. }
+      responses:
+        "201": { description: Creado. }
+        "403": { description: Compañía fuera del alcance. }
+        "409":
+          description: >
+            `mandatario_del_organismo_existente` (algún organismo pedido ya tiene mandatario del organismo; no se guarda
+            nada) o `mandatario_activo_existente`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/mandate-signers/{mandateSignerId}:
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersUpdate
+      summary: Edita un mandatario propio de la compañía
+      description: >
+        HU #15268: no se puede agregar un organismo en el que el organismo ya configuró mandatario para la compañía
+        (409). Los organismos que el propio ya tenía se siguen pudiendo editar. Un mandatario del organismo no se
+        edita desde la compañía (403 `mandatario_configurado_por_organismo`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
+      responses:
+        "200": { description: Actualizado. }
+        "403": { description: Sin permiso, candado por origen o compañía fuera de alcance. }
+        "404": { description: No existe en esta compañía. }
+        "409":
+          description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/mandate-signers:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersList
+      summary: Mandatarios de la compañía y los que el organismo creó para ella
+      description: >
+        `data` son los mandatarios propios (vínculo propietario), sin cambios. `organismSigners` (HU #15268) son los que
+        el organismo creó para la compañía: del organismo (sin compañía propietaria), activos, asignados en la regla
+        compañía×OT o asociados a ella. Solo lectura y sin documento, correo ni compañías. El mandatario general del
+        organismo no cuenta. En los organismos presentes aquí la compañía no puede crear ni agregar uno propio (409).
+        Un mismo `id` puede repetirse en varios organismos (clave de fila: `id` + `transitOfficeId`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Listas de la compañía.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, organismSigners]
+                properties:
+                  data: { type: array, items: { type: object } }
+                  organismSigners:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrganismMandateSigner"
+        "403": { description: Compañía fuera del alcance del usuario. }
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersCreate
+      summary: Registra un mandatario de la compañía
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest. }
+      responses:
+        "201": { description: Creado. }
+        "403": { description: Compañía fuera del alcance. }
+        "409":
+          description: >
+            `mandatario_del_organismo_existente` (algún organismo pedido ya tiene mandatario del organismo; no se guarda
+            nada) o `mandatario_activo_existente`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
   /api/v1/admin/companies/{tenantId}/mandate-signers/{mandateSignerId}:
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersUpdate
+      summary: Edita un mandatario propio de la compañía
+      description: >
+        HU #15268: no se puede agregar un organismo en el que el organismo ya configuró mandatario para la compañía
+        (409). Los organismos que el propio ya tenía se siguen pudiendo editar. Un mandatario del organismo no se
+        edita desde la compañía (403 `mandatario_configurado_por_organismo`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
+      responses:
+        "200": { description: Actualizado. }
+        "403": { description: Sin permiso, candado por origen o compañía fuera de alcance. }
+        "404": { description: No existe en esta compañía. }
+        "409":
+          description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
     delete:
       tags: [Admin · Mandatarios]
       operationId: adminCompanyMandateSignersDelete
@@ -19884,6 +20059,32 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    OrganismMandateSigner:
+      type: object
+      description: HU #15268 — mandatario creado por el organismo, visto por la compañía (solo lectura, datos mínimos).
+      required: [id, transitOfficeId, transitOfficeName, fullName, origin, readOnly]
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        transitOfficeName: { type: string }
+        fullName: { type: string }
+        origin: { type: string, enum: [organismo] }
+        readOnly: { type: boolean, enum: [true] }
+    OrganismMandateSignerConflict:
+      type: object
+      description: Cuerpo del 409. `transitOffices` solo viene con `mandatario_del_organismo_existente`.
+      required: [code, error]
+      properties:
+        code: { type: string, enum: [mandatario_del_organismo_existente, mandatario_activo_existente] }
+        error: { type: string }
+        transitOffices:
+          type: array
+          items:
+            type: object
+            required: [transitOfficeId, name]
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              name: { type: string }
     FaltantesDocumentalesResponse:
       type: object
       required: [items, noDisponibles]
