@@ -9,7 +9,7 @@ namespace Flit.Comparendos.Api.Modulos.Marca;
 /// <param name="Url">Dentro de la aplicación (con sesión).</param>
 public sealed record ImagenMembreteDto(string Pieza, Guid ArchivoId, string Url);
 
-/// <param name="Revision">Cambia cada vez que se guarda el borrador. Va de vuelta al publicar.</param>
+/// <param name="Revision">Cambia cada vez que se guarda el borrador. Va de vuelta al publicar y al descartar.</param>
 public sealed record MembreteDto(
     Guid Id, int Numero, string Estado, IReadOnlyList<ImagenMembreteDto> Imagenes, short? MargenSuperiorMm, short? MargenInferiorMm, string? TextoPieDocumento, string? ColorCorreo, string? TextoPieCorreo,
     DateTimeOffset CreadoEn, DateTimeOffset? PublicadoEn, string? PublicadoPor, DateTimeOffset? RetiradoEn, string Revision);
@@ -42,9 +42,9 @@ public static class MembreteEndpoints
             Results.Ok(await membrete.CrearBorradorAsync(usuario.EmpresaOperacion(), ct).ConfigureAwait(false))).RequirePermiso(Permisos.MembreteEditar);
         g.MapPut("/borrador", async (DatosMembrete d, UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
             Results.Ok(await membrete.GuardarAsync(usuario.EmpresaOperacion(), d, ct).ConfigureAwait(false))).RequirePermiso(Permisos.MembreteEditar);
-        g.MapDelete("/borrador", async (UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
+        g.MapDelete("/borrador", async (string? revision, UsuarioActual usuario, ServicioMembrete membrete, CancellationToken ct) =>
         {
-            await membrete.DescartarAsync(usuario.EmpresaOperacion(), ct).ConfigureAwait(false);
+            await membrete.DescartarAsync(usuario.EmpresaOperacion(), revision, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).RequirePermiso(Permisos.MembreteEditar);
         // Formulario con el campo «archivo»: PNG o JPG verificado por sus primeros bytes.

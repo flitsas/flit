@@ -126,20 +126,17 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
         }, ct);
     }
 
-    public Task DescartarAsync(Guid tenant, CancellationToken ct) => EnTransaccionAsync(async () =>
+    /// <summary>Nunca salió nada con un borrador: se puede borrar. Solo el que se vio.</summary>
+    public Task DescartarAsync(Guid tenant, string? revision, CancellationToken ct) => EnTransaccionAsync(async () =>
     {
-        // Nunca salió nada con un borrador: se puede borrar. Si ya no está, no hay nada que hacer.
-        if (await BloquearBorradorAsync(tenant, ct).ConfigureAwait(false) is not { } m)
-            return;
+        var m = await BloquearVistoAsync(tenant, revision, ct).ConfigureAwait(false);
         db.MembretesEmpresa.Remove(m);
         auditoria.Registrar(tenant, Entidad, m.Id, "DESCARTAR", new CambioCampo("numero", m.NumeroVersion, null));
     }, ct);
 
     public Task PublicarAsync(Guid tenant, string? revision, CancellationToken ct) => EnTransaccionAsync(async () =>
     {
-        var m = await BloquearBorradorAsync(tenant, ct).ConfigureAwait(false) ?? throw SinBorrador();
-        if (Revision(m) != revision)
-            throw ReglaException.Conflicto("MEMBRETE_CAMBIO", "Otra persona cambió este borrador mientras lo tenías abierto. Actualiza la página para ver lo último.");
+        var m = await BloquearVistoAsync(tenant, revision, ct).ConfigureAwait(false);
         if (Piezas.All(p => ArchivoDe(m, p) is null) && m.TextoPieDocumento is null && m.ColorCorreo is null && m.TextoPieCorreo is null)
             throw new ReglaException("MEMBRETE_VACIO", "Carga al menos una imagen, un color o un texto de pie antes de publicar.");
         // El borrador puede ser de antes de pasar al canal de Renting.
@@ -237,6 +234,14 @@ internal sealed partial class ServicioMembrete(ComparendosDb db, Capacidades cap
 
     private Task<MembreteEmpresa?> BloquearBorradorAsync(Guid tenant, CancellationToken ct) =>
         db.MembretesEmpresa.FromSql($"SELECT * FROM comparendos.membrete_empresa WHERE tenant_id = {tenant} AND estado = 'Borrador' FOR UPDATE").SingleOrDefaultAsync(ct);
+
+    /// <summary>El borrador que se leyó. Si alguien lo cambió, lo publicó o lo descartó, responde 409.</summary>
+    private async Task<MembreteEmpresa> BloquearVistoAsync(Guid tenant, string? revision, CancellationToken ct)
+    {
+        var m = await BloquearBorradorAsync(tenant, ct).ConfigureAwait(false) ?? throw SinBorrador();
+        return Revision(m) == revision ? m
+            : throw ReglaException.Conflicto("MEMBRETE_CAMBIO", "Otra persona cambió este borrador mientras lo tenías abierto. Actualiza la página para ver lo último.");
+    }
 
     private Task<int> RetirarPublicadoAsync(Guid tenant, CancellationToken ct)
     {

@@ -49,6 +49,8 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
         return ((int)r.StatusCode, json.TryGetProperty("code", out var c) ? c.GetString() : null, json.TryGetProperty("error", out var m) ? m.GetString() : null);
     }
 
+    private static Task<HttpResponseMessage> DescartarAsync(HttpClient cliente, string? revision, string alcance = "") => cliente.DeleteAsync($"{Raiz}/borrador?revision={revision}{alcance}", Ct);
+
     private static Guid Id(JsonElement version) => version.GetProperty("version").GetProperty("id").GetGuid();
 
     private static string Revision(JsonElement version) => version.GetProperty("version").GetProperty("revision").GetString()!;
@@ -127,6 +129,8 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
 
         (await FallaAsync(abogado.PutAsJsonAsync($"{Raiz}/borrador", Datos(leido, new Dictionary<string, string> { ["carta.despedida"] = "Mía," }), Ct))).Should().Match<(int, string?, string?)>(x => x.Item1 == 409 && x.Item2 == "TEXTO_CAMBIO");
         (await FallaAsync(AprobarAsync(abogado, Revision(leido)))).Codigo.Should().Be("TEXTO_CAMBIO");
+        foreach (var revision in new[] { Revision(leido), null })
+            (await FallaAsync(DescartarAsync(abogado, revision))).Should().Match<(int, string?, string?)>(x => x.Item1 == 409 && x.Item2 == "TEXTO_CAMBIO");
 
         var quedo = await api.EnDbAsync(db => db.TextosDpVersion.SingleAsync(v => v.TenantId == empresa, Ct));
         (quedo.Estado, ContenidoTextoJson.Leer(quedo.Contenido).Bloques["carta.despedida"]).Should().Be((EstadoTextoDp.Borrador, "De otra persona,"));
@@ -144,8 +148,9 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
         var flit = (await OkAsync(abogado.GetAsync(Raiz, Ct))).GetProperty("flit").GetProperty("id").GetGuid();
         (await FallaAsync(abogado.PostAsJsonAsync($"{Raiz}/borrador", new { desdeId = flit }, Ct))).Should().Match<(int, string?, string?)>(x => x.Item1 == 409 && x.Item2 == "HAY_BORRADOR");
 
-        (await abogado.DeleteAsync($"{Raiz}/borrador", Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await abogado.DeleteAsync($"{Raiz}/borrador", Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent, "ya no estaba: no hay nada que hacer");
+        var revision = Revision(await BorradorAsync(abogado));
+        (await DescartarAsync(abogado, revision)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await FallaAsync(DescartarAsync(abogado, revision))).Codigo.Should().Be("SIN_BORRADOR", "otra persona pudo aprobarlo: decir «descartado» sería falso");
         (await FallaAsync(abogado.PutAsJsonAsync($"{Raiz}/borrador", Datos(await OkAsync(abogado.GetAsync($"{Raiz}/versiones/{flit}", Ct))), Ct))).Codigo.Should().Be("SIN_BORRADOR");
 
         // Se puede volver a una versión anterior: se copia en un borrador nuevo.
@@ -179,7 +184,7 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
 
             foreach (var id in new[] { aprobada, borrador, deFlit })
                 (await FallaAsync(otro.PostAsJsonAsync($"{Raiz}/borrador", new { desdeId = id }, Ct))).Status.Should().Be(404);
-            (await otro.DeleteAsync($"{Raiz}/borrador", Ct)).EnsureSuccessStatusCode();
+            (await FallaAsync(DescartarAsync(otro, "1"))).Codigo.Should().Be("SIN_BORRADOR");
             (await api.EnDbAsync(db => db.TextosDpVersion.CountAsync(v => v.TenantId == empresa, Ct))).Should().Be(2, "nadie más toca lo de esta empresa");
             (await FallaAsync(otro.GetAsync($"{Raiz}?empresa={empresa}", Ct))).Should().Match<(int, string?, string?)>(x => x.Item1 == 403 && x.Item2 == "OTRA_EMPRESA");
 
@@ -188,7 +193,7 @@ public sealed class TextosDpEditorTests(ApiConFuente api) : IClassFixture<ApiCon
         }
         finally
         {
-            (await Super.DeleteAsync($"{Raiz}/borrador?alcance=flit", Ct)).EnsureSuccessStatusCode();
+            (await DescartarAsync(Super, Revision(await BorradorAsync(Super, "?alcance=flit")), "&alcance=flit")).EnsureSuccessStatusCode();
         }
     }
 

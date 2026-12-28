@@ -24,7 +24,7 @@ export interface Membrete {
   publicadoEn: string | null;
   publicadoPor: string | null;
   retiradoEn: string | null;
-  /** Cambia cada vez que se guarda el borrador. Va de vuelta al publicar. */
+  /** Cambia cada vez que se guarda el borrador. Va de vuelta al publicar y al descartar. */
   revision: string;
 }
 
@@ -60,7 +60,8 @@ export const membrete = {
   estado: (empresa?: string, signal?: AbortSignal) => apiFetch<EstadoMembrete>(RUTA, { signal, query: { empresa } }),
   crearBorrador: () => apiFetch<Membrete>(`${RUTA}/borrador`, { method: "POST" }),
   guardarBorrador: (datos: DatosMembrete) => apiFetch<Membrete>(`${RUTA}/borrador`, { method: "PUT", body: datos }),
-  descartarBorrador: () => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE" }),
+  /** `revision`: la del borrador que se leyó. Si alguien lo cambió o lo publicó, responde 409 y no borra nada. */
+  descartarBorrador: (revision: string) => apiFetch<void>(`${RUTA}/borrador`, { method: "DELETE", query: { revision } }),
   subirImagen: (pieza: PiezaMembrete, archivo: File) => {
     const form = new FormData();
     form.append("archivo", archivo);

@@ -6,7 +6,7 @@ import { Icono } from "@flit/ui/Icono";
 import { useSesion } from "@/components/ComparendosShell";
 import { Confirmar } from "@/components/membrete/Confirmar";
 import { EditorMembrete } from "@/components/membrete/EditorMembrete";
-import { mensajeDe } from "@/components/membrete/reglas";
+import { mensajeDe, noSeDescarto } from "@/components/membrete/reglas";
 import { VerVersion, VistaPrevia } from "@/components/membrete/VistaPrevia";
 import { useToast } from "@/components/Toast";
 import { BOTON_CONTORNO_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
@@ -46,11 +46,13 @@ export function MembreteEmpresa({ empresa }: { empresa: string | null }) {
   // Crear, publicar, retirar y descartar quitan el botón que se tocó: el foco va al inicio, donde se ve qué cambió.
   const inicio = useRef<HTMLDivElement>(null);
   const [pasos, setPasos] = useState(0);
+  const listo = cambiado !== null || carga.estado === "ready";
   useEffect(() => {
-    if (pasos > 0) inicio.current?.focus();
-  }, [pasos]);
+    if (pasos > 0 && listo) inicio.current?.focus();
+  }, [pasos, listo]);
   const pasarA = (e: EstadoMembrete, mensaje?: string) => {
     setCambiado(e);
+    setError(null);
     setPreguntando(null);
     setPasos((n) => n + 1);
     if (mensaje) toast.show(mensaje, "success");
@@ -71,6 +73,8 @@ export function MembreteEmpresa({ empresa }: { empresa: string | null }) {
   const anteriores = estado.historial.filter((m) => m.id !== publicado?.id);
   const recargar = () => {
     setCambiado(null);
+    setPreguntando(null);
+    setPasos((n) => n + 1);
     carga.recargar();
   };
   const crear = async () => {
@@ -186,14 +190,21 @@ export function MembreteEmpresa({ empresa }: { empresa: string | null }) {
       )}
 
       {viendo && <VerVersion version={viendo} titulo={`Versión ${viendo.numero}`} onCerrar={() => setViendo(null)} />}
-      {preguntando === "descartar" && (
+      {preguntando === "descartar" && borrador && (
         <Confirmar
           titulo="¿Descartar el borrador?"
           accion="Descartar borrador"
           onCerrar={() => setPreguntando(null)}
           onConfirmar={async () => {
-            await membrete.descartarBorrador();
-            pasarA({ ...estado, borrador: null }, "Borrador descartado.");
+            try {
+              await membrete.descartarBorrador(borrador.revision);
+              pasarA({ ...estado, borrador: null }, "Borrador descartado.");
+            } catch (e) {
+              const motivo = noSeDescarto(e, "publicó");
+              if (!motivo) throw e;
+              setError(motivo);
+              recargar();
+            }
           }}
         >
           Se pierden las imágenes y los textos que no has publicado. Lo que sale hoy no cambia.

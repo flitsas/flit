@@ -13,7 +13,7 @@ public sealed record BloqueTextoDto(string Clave, string Grupo, string Nombre, s
 public sealed record ArgumentoTextoDto(
     LetraArgumento Letra, bool Activo, string Corto, string Titulo, string Norma, string Condicion, IReadOnlyList<string> Fundamento, string Peticion, IReadOnlyList<string> Pruebas, bool IgualAFlit);
 
-/// <param name="Revision">Cambia cada vez que se guarda el borrador. Se devuelve al guardar y al aprobar: nadie pisa ni aprueba lo que no leyó.</param>
+/// <param name="Revision">Cambia cada vez que se guarda el borrador. Se devuelve al guardar, al aprobar y al descartar: nadie pisa, aprueba ni borra lo que no leyó.</param>
 public sealed record VersionTextoResumen(Guid Id, int Numero, string Estado, bool EsDeFlit, string? Nota, DateTimeOffset CreadaEn, DateTimeOffset? AprobadaEn, string? AprobadaPor, DateTimeOffset? RetiradaEn, string Revision);
 
 /// <param name="VariablesArgumento">Lo que se puede insertar en el fundamento, la petición y las pruebas de un argumento.</param>
@@ -51,9 +51,9 @@ public static class TextosDpEndpoints
             Results.Ok(await editor.CrearBorradorAsync(Edita(alcance, usuario), p.DesdeId, ct).ConfigureAwait(false))).RequirePermiso(Permisos.DpTextos);
         g.MapPut("/borrador", async (DatosTexto p, string? alcance, UsuarioActual usuario, EditorTextosDp editor, CancellationToken ct) =>
             Results.Ok(await editor.GuardarAsync(Edita(alcance, usuario), p, ct).ConfigureAwait(false))).RequirePermiso(Permisos.DpTextos);
-        g.MapDelete("/borrador", async (string? alcance, UsuarioActual usuario, EditorTextosDp editor, CancellationToken ct) =>
+        g.MapDelete("/borrador", async (string? alcance, string? revision, UsuarioActual usuario, EditorTextosDp editor, CancellationToken ct) =>
         {
-            await editor.DescartarAsync(Edita(alcance, usuario), ct).ConfigureAwait(false);
+            await editor.DescartarAsync(Edita(alcance, usuario), revision, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).RequirePermiso(Permisos.DpTextos);
         // formato=carta | insistencia. Con datos inventados.
