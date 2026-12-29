@@ -272,6 +272,7 @@ describe("§6 — carga del Excel", () => {
         details: [
           { sheet: "Tarifas", row: 12, column: "G", reason: "con_centavos" },
           { sheet: "Cobros adicionales", row: 3, column: "G", reason: "algo_nuevo" },
+          { sheet: "Tarifas", row: 5, column: "C", reason: "fuera_de_rango" },
           { sheet: "", row: null, column: "", reason: "desconocido" },
         ],
       }),
@@ -289,6 +290,7 @@ describe("§6 — carga del Excel", () => {
     expect(textos).toEqual([
       ["Tarifas", "12", "G · DERECHOS DEL ORGANISMO", "Tiene centavos. Escribe pesos enteros."],
       ["Cobros adicionales", "3", "G", "Revisa esta celda."],
+      ["Tarifas", "5", "C · VARIANTE", "El valor supera el máximo permitido."],
       ["—", "—", "—", "FLIT no reconoce este valor."],
     ]);
     expect(screen.queryByText(/celda_invalida|con_centavos|algo_nuevo/)).not.toBeInTheDocument();
