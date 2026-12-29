@@ -120,6 +120,7 @@ public static class Modulos
 
         // Reportes (HU #13498).
         services.AddScoped<Reportes.ServicioReportes>();
+        services.AddScoped<SeguimientoDiario.ServicioSeguimiento>();
         services.AddScoped<Plataforma.RegistroEmpresaBajoDemanda>(); // HU #14778: registra la empresa al configurarla desde Trámites
         services.AddScoped<Reportes.ServicioMetricasPorNit>(); // HU #14761 (ADR-0094): métricas por NIT para Trámites
         services.AddScoped<Reportes.ServicioComparendosPorPlacas>(); // ADR-0102 (F5): comparendos por placa para Flotas
