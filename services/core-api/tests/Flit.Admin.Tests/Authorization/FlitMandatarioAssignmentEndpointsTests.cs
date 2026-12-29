@@ -137,6 +137,55 @@ public sealed class FlitMandatarioAssignmentEndpointsTests(WebApplicationFactory
         Name(Office(preview), "next").Should().Be("Bruno Prueba");
     }
 
+    /// <summary>Épica #15144: identificarse en un trámite como comprador o vendedor no aprueba al mandatario.</summary>
+    [Theory]
+    [InlineData("comprador")]
+    [InlineData("vendedor")]
+    public async Task La_identidad_aprobada_como_parte_de_un_tramite_no_aprueba_al_mandatario(string parte)
+    {
+        await SeedGrantAsync(_companyA);
+        await SeedSignerAsync("Bruno Prueba", [(_companyA, "organismo")]);
+        var ana = await CreateFlitAsync("Ana Alba", approved: false);
+
+        await using var db = NewDb();
+        var ficha = await db.MandateSigners.AsNoTracking().SingleAsync(s => s.Id == ana, Ct);
+        var platform = await db.Tenants.AsNoTracking()
+            .Where(t => t.TenantType == "FLIT" && t.IsActive).Select(t => t.Id).FirstAsync(Ct);
+        // En la compañía asociada y en la Plataforma (donde vive la validación propia del Mandatario de FLIT).
+        var ajenas = new[] { _companyA, platform }.Select(tenant => new ProcedureInstanceBiometricValidation
+        {
+            Id = Guid.NewGuid(), TenantId = tenant, PartyRole = parte, Name = ficha.FullName,
+            PortalSolicitudRef = $"EPICA15144-{Guid.NewGuid():N}"[..30], PortalParte = parte,
+            DocumentType = ficha.DocumentType!, DocumentNumber = ficha.DocumentNumber!,
+            Email = "flit@ejemplo.test", RegisteredEmail = "flit@ejemplo.test",
+            Status = BiometricEstados.Aprobado, TokenHash = Guid.NewGuid().ToString("N"),
+            ValidatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+            CreatedAt = DateTimeOffset.UtcNow,
+        }).ToList();
+        db.ProcedureInstanceBiometricValidations.AddRange(ajenas);
+        await db.SaveChangesAsync(Ct);
+
+        try
+        {
+            AuthenticateSuperAdmin();
+            var data = (await _client.GetFromJsonAsync<JsonElement>($"{Url}/{ana}", Ct)).GetProperty("data");
+            data.GetProperty("identityStatus").GetString().Should().Be("none");
+
+            var preview = await PreviewAsync(ana, _companyA);
+            preview.GetProperty("identityApproved").GetBoolean().Should().BeFalse();
+            Name(Office(preview), "next").Should().Be("Bruno Prueba");
+
+            // Sigue pendiente de SU validación: el enlace propio se puede enviar.
+            (await _client.PostAsync($"{Url}/{ana}/identity-validation/resend", null, Ct))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            var ids = ajenas.Select(v => v.Id).ToList();
+            await db.ProcedureInstanceBiometricValidations.Where(v => ids.Contains(v.Id)).ExecuteDeleteAsync(Ct);
+        }
+    }
+
     [Fact]
     public async Task El_mandato_institucional_no_se_reemplaza()
     {
