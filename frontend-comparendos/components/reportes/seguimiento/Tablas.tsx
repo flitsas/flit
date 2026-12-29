@@ -129,10 +129,15 @@ export function TablaMovimientos({ tipo, filas, volver }: { tipo: "entraron" | "
   );
 }
 
-export function TablaDescuentos({ filas, hoy, volver }: { filas: DescuentoPorVencer[]; hoy: string; volver: string }) {
+export function TablaDescuentos({ filas, hoy, hastaAhora, volver }: { filas: DescuentoPorVencer[]; hoy: string; hastaAhora: boolean; volver: string }) {
   const pg = usePaginacion(POR_PAGINA);
   return (
-    <Seccion titulo="Descuentos por vencer" vacio="Ningún descuento vence hoy ni en los próximos dos días hábiles." hayFilas={filas.length > 0} testId="seguimiento-descuentos">
+    <Seccion
+      titulo="Descuentos por vencer"
+      vacio={hastaAhora ? "Ningún descuento vence hoy ni en los próximos dos días hábiles." : "Ningún descuento vencía ese día ni en los dos días hábiles siguientes."}
+      hayFilas={filas.length > 0}
+      testId="seguimiento-descuentos"
+    >
       <DataTable
         ariaLabel="Descuentos por vencer"
         tarjeta={false}

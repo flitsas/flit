@@ -81,7 +81,7 @@ export function SeguimientoDiario() {
             <TarjetaMetrica etiqueta="Activos" cifra={n(s.activos)} pie={pieActivos(s)} />
             <TarjetaMetrica etiqueta="Entraron" cifra={n(s.entraron.length)} pie={pieMovimientos(s.entraron)} />
             <TarjetaMetrica etiqueta="Salieron" cifra={n(s.salieron.length)} pie={pieMovimientos(s.salieron)} />
-            <TarjetaMetrica etiqueta="Descuentos por vencer" cifra={n(s.descuentos.length)} pie={pieDescuentos(s.descuentos, hoy)} />
+            <TarjetaMetrica etiqueta="Descuentos por vencer" cifra={n(s.descuentos.length)} pie={pieDescuentos(s.descuentos, hoy, s.periodo.hastaAhora)} />
           </div>
           {s.enRevision > 0 && (
             <InlineAlert tone="warning" compact>
@@ -96,7 +96,7 @@ export function SeguimientoDiario() {
             <TablaMovimientos tipo="entraron" filas={s.entraron} volver={volver} />
             <TablaMovimientos tipo="salieron" filas={s.salieron} volver={volver} />
           </div>
-          <TablaDescuentos filas={s.descuentos} hoy={hoy} volver={volver} />
+          <TablaDescuentos filas={s.descuentos} hoy={hoy} hastaAhora={s.periodo.hastaAhora} volver={volver} />
         </>
       )}
     </section>

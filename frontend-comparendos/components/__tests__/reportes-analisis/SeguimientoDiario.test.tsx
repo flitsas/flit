@@ -166,6 +166,21 @@ describe("Seguimiento diario", () => {
     }
   });
 
+  it("sin descuentos, solo habla de «hoy» si el periodo llega hasta ahora", async () => {
+    respuesta = { ...base(), descuentos: [] };
+    conEmpresa();
+    const { unmount } = render(<Page />);
+    expect((await screen.findByTestId("seguimiento-descuentos")).textContent).toContain("Ningún descuento vence hoy ni en los próximos dos días hábiles.");
+    expect(within(screen.getByTestId("seguimiento-cifras")).getByText("Ninguno por ahora")).toBeTruthy();
+    unmount();
+
+    respuesta = { ...base(), periodo: { ...base().periodo, hastaAhora: false }, descuentos: [] };
+    conEmpresa("&corteHasta=2026-12-21");
+    render(<Page />);
+    expect((await screen.findByTestId("seguimiento-descuentos")).textContent).toContain("Ningún descuento vencía ese día ni en los dos días hábiles siguientes.");
+    expect(within(screen.getByTestId("seguimiento-cifras")).getByText("Ninguno en esos días")).toBeTruthy();
+  });
+
   it("de un periodo pasado, un descuento de ese día no «vence hoy»", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T13:00:00Z") });
     try {
@@ -306,9 +321,9 @@ describe("Textos del seguimiento", () => {
     expect(pieMovimientos([{ ...mov(1), valor: null }])).toBe("Sin valor registrado");
     expect(pieMovimientos([mov(1), mov(2)]).replace(/\s/g, " ")).toBe("Suman $ 200.000");
     const d = base().descuentos[0]!;
-    expect(pieDescuentos([d, { ...d, vence: "2026-12-30" }], "2026-12-29")).toBe("Uno vence el miércoles 30");
-    expect(pieDescuentos([d, d, { ...d, vence: "2027-01-04" }], "2026-12-29")).toBe("2 vencen el jueves 31");
-    expect(pieDescuentos([d, d], "2026-12-29")).toBe("El jueves 31");
-    expect(pieDescuentos([d, { ...d, vence: "2026-12-29" }], "2026-12-29")).toBe("Uno vence hoy");
+    expect(pieDescuentos([d, { ...d, vence: "2026-12-30" }], "2026-12-29", true)).toBe("Uno vence el miércoles 30");
+    expect(pieDescuentos([d, d, { ...d, vence: "2027-01-04" }], "2026-12-29", true)).toBe("2 vencen el jueves 31");
+    expect(pieDescuentos([d, d], "2026-12-29", true)).toBe("El jueves 31");
+    expect(pieDescuentos([d, { ...d, vence: "2026-12-29" }], "2026-12-29", true)).toBe("Uno vence hoy");
   });
 });
