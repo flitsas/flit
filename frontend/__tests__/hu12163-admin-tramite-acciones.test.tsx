@@ -403,6 +403,28 @@ describe('HU #12163 — Gestionar consolidado (Limpiar/Cargar)', () => {
     expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
   });
 
+  it('Bug #15315: la ventana sigue abierta con sus avisos mientras el listado se refresca', async () => {
+    setToken(['AdminTramiteLimpiarConsolidado']);
+    mocks.listInstances.mockResolvedValue([makeInstance()]);
+    mocks.adminLimpiarConsolidado.mockResolvedValue({
+      avisos: [{ codigo: 'maestro_radicado_conservado', mensaje: 'El OT conserva el expediente radicado.' }],
+    });
+    renderTable();
+    await screen.findByText('P0001');
+    await abrirAcciones();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Gestionar consolidado' }));
+    const dialog = await screen.findByRole('dialog', { name: /Gestionar consolidado/ });
+
+    // El refresco queda en vuelo: es cuando la tabla en «cargando» desmontaba la fila y su ventana.
+    mocks.listInstances.mockClear();
+    mocks.listInstances.mockReturnValue(new Promise(() => {}));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Regenerar consolidado' }));
+
+    await waitFor(() => expect(mocks.listInstances).toHaveBeenCalled());
+    expect(await screen.findByText('El OT conserva el expediente radicado.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Gestionar consolidado/ })).toBeInTheDocument();
+  });
+
   it('cargar consolidado exige un archivo antes de habilitar el botón', async () => {
     setToken(['AdminTramiteCargarConsolidado']);
     mocks.listInstances.mockResolvedValue([makeInstance()]);

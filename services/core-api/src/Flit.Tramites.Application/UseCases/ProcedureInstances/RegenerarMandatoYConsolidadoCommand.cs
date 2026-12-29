@@ -218,7 +218,7 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
 
         return (new MaestroRegeneradoDto(MaestroFallo, null, null),
             new AvisoRegeneracionDto(AvisoMaestroFallo, maestroManual
-                ? "El mandato y el consolidado del gestor se regeneraron, pero el consolidado del organismo no: el OT sigue viendo el PDF cargado a mano. Vuelve a intentarlo."
+                ? "No se pudo armar el consolidado del organismo: el OT sigue viendo el PDF cargado a mano. Vuelve a intentarlo."
                 : "El mandato y el consolidado del gestor se regeneraron, pero el consolidado del organismo no: se rearmará al abrirlo."));
     }
 
