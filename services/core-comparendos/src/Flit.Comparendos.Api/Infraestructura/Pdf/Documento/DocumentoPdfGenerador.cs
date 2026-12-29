@@ -38,41 +38,28 @@ public sealed class DocumentoPdfGenerador : IDocumentoPdfGenerador
         ArgumentNullException.ThrowIfNull(documento);
         var d = documento;
         HtmlAPdf.Inicializar();
-        var membrete = MembretePdf.Flit;
-        var margen = HtmlAPdf.MargenMembreteCm;
+        var membrete = d.Membrete ?? MembretePdf.Flit;
 
         return Document.Create(doc => doc.Page(page =>
         {
-            page.Size(PageSizes.Letter);
-            page.Margin(0);
             page.DefaultTextStyle(t => t.FontFamily("Poppins").FontSize(Texto).FontColor(Tinta));
-            page.Header().Column(h =>
+            membrete.Hoja(page, h => h.Column(b =>
             {
-                h.Item().Height(margen, Unit.Centimetre).AlignTop().Svg(membrete.BandaSuperiorSvg!);
-                h.Item().PaddingHorizontal(margen, Unit.Centimetre).Column(b =>
-                {
-                    b.Item().Text(t => t.Span(d.Modulo).FontSize(9).FontColor(Muted));
-                    b.Item().Text(t => t.Span(d.Titulo).Bold().FontSize(15));
-                    b.Item().Text(t => t.Span($"{d.Referencia}  ·  Generado: {FechaColombia.FechaHora(generado)}").FontSize(9).FontColor(Muted));
-                    b.Item().PaddingTop(4).LineHorizontal(0.75f).LineColor(Hairline);
-                });
-            });
-            page.Footer().Column(pie =>
+                b.Item().Text(t => t.Span(d.Modulo).FontSize(9).FontColor(Muted));
+                b.Item().Text(t => t.Span(d.Titulo).Bold().FontSize(15));
+                b.Item().Text(t => t.Span($"{d.Referencia}  ·  Generado: {FechaColombia.FechaHora(generado)}").FontSize(9).FontColor(Muted));
+                b.Item().PaddingTop(4).LineHorizontal(0.75f).LineColor(Hairline);
+            }), pie => pie.Row(r =>
             {
-                pie.Item().PaddingHorizontal(margen, Unit.Centimetre).PaddingBottom(4).Row(r =>
+                r.RelativeItem().Text($"Generado por FLIT · {d.Referencia}").FontSize(7).FontColor(Muted);
+                r.AutoItem().Text(t =>
                 {
-                    r.RelativeItem().Text($"Generado por FLIT · {d.Referencia}").FontSize(7).FontColor(Muted);
-                    r.AutoItem().Text(t =>
-                    {
-                        t.DefaultTextStyle(s => s.FontSize(7).FontColor(Muted));
-                        t.CurrentPageNumber();
-                        t.Span(" / ");
-                        t.TotalPages();
-                    });
+                    t.DefaultTextStyle(s => s.FontSize(7).FontColor(Muted));
+                    t.CurrentPageNumber();
+                    t.Span(" / ");
+                    t.TotalPages();
                 });
-                pie.Item().Height(margen, Unit.Centimetre).AlignBottom().Svg(membrete.BandaInferiorSvg!);
-            });
-            page.Content().PaddingHorizontal(margen, Unit.Centimetre).PaddingVertical(8).Column(col =>
+            })).Column(col =>
             {
                 col.Spacing(14);
                 if (d.Ficha.Count > 0)

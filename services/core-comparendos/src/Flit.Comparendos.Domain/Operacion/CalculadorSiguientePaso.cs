@@ -59,6 +59,16 @@ public static class CalculadorSiguientePaso
     /// <summary>El aviso del DP enviado, sin respuesta y con el plazo del organismo vencido.</summary>
     public const string TextoOrganismoSinResponder = "El organismo no ha respondido en el plazo";
 
+    /// <summary>DP 2.0: sí contestó, pero sin resolver lo pedido.</summary>
+    public const string TextoOrganismoSinResolver = "El organismo no ha resuelto de fondo en el plazo";
+
+    /// <summary>
+    /// DP 2.0: el organismo lo tiene y todavía debe una respuesta de fondo. Es la regla de «espera respuesta» en toda la aplicación; en las
+    /// consultas a la base va escrita igual.
+    /// </summary>
+    public static bool EsperaRespuesta(EstadoDp estado, SentidoRespuestaOt? sentido) =>
+        estado == EstadoDp.Enviado && sentido is null or SentidoRespuestaOt.SinFondo;
+
     public static PasoSugerido Calcular(HechosSiguientePaso h, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(h);
@@ -67,12 +77,14 @@ public static class CalculadorSiguientePaso
         // Epic #15109: el plazo vencido se sigue viendo aunque gane otra acción. No aplica si ya está cerrado, si es el
         // propio paso, o si hay un correo del organismo por revisar (ahí sí respondió).
         return SinResponder(h.Dp, hoy) && paso.Codigo is not (SiguientePaso.SinAccionesCerrado or SiguientePaso.RevisarRespuestaCorreo or SiguientePaso.OrganismoSinResponder)
-            ? paso with { Ademas = TextoOrganismoSinResponder }
+            ? paso with { Ademas = TextoPlazoVencido(h.Dp) }
             : paso;
     }
 
     private static bool SinResponder(HechosDp? dp, DateOnly hoy) =>
-        dp is { Estado: EstadoDp.Enviado, RespuestaSentido: null, FechaLimiteRespuestaOt: { } limite } && hoy > limite;
+        dp is { FechaLimiteRespuestaOt: { } limite } && EsperaRespuesta(dp.Estado, dp.RespuestaSentido) && hoy > limite;
+
+    private static string TextoPlazoVencido(HechosDp? dp) => dp?.RespuestaSentido is null ? TextoOrganismoSinResponder : TextoOrganismoSinResolver;
 
     private static PasoSugerido Principal(HechosSiguientePaso h, DateOnly hoy)
     {
@@ -121,7 +133,7 @@ public static class CalculadorSiguientePaso
 
         // 10. El organismo no contestó a tiempo.
         if (SinResponder(dp, hoy))
-            return new(SiguientePaso.OrganismoSinResponder, TextoOrganismoSinResponder, SeccionPaso.Dp, UrgenciaPaso.Revisar);
+            return new(SiguientePaso.OrganismoSinResponder, TextoPlazoVencido(dp), SeccionPaso.Dp, UrgenciaPaso.Revisar);
 
         // 11. Cobro coactivo.
         if (h.EnCobroCoactivo)

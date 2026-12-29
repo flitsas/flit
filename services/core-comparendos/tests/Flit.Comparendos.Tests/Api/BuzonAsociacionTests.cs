@@ -6,7 +6,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Buzon;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -110,8 +112,8 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var numero = $"1100100000{Aleatorio(10)}";
         var id = (await IngresarAsync(api, e.Empresa, Item(numero))).Single(kv => kv.Key.EndsWith(numero[^10..], StringComparison.Ordinal)).Value;
         var da = (await Super.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/admin/tipologias", Ct)).EnumerateArray().Single(t => t.GetProperty("codigo").GetString() == "DA").GetProperty("id").GetGuid();
-        var envio = await e.Gestora.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = da }, Ct);
-        envio.StatusCode.Should().Be(HttpStatusCode.OK, await envio.Content.ReadAsStringAsync(Ct));
+        var envio = await EnviarDpAsync(api, e.Gestora, id, da, Ct);
+        envio.StatusCode.Should().Be(HttpStatusCode.Accepted, await envio.Content.ReadAsStringAsync(Ct));
         placa ??= PlacaAleatoria();
         documento ??= $"9{Aleatorio(8)}";
         await api.EnDbAsync(async db =>
@@ -319,6 +321,48 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var r = await AsociarAsync(await CorreoAsync("info@nadie.gov.co", "Boletín", "Sin datos de ningún trámite."));
         r.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
         r.Motivo.Should().Contain("Ninguna pista");
+    }
+
+    [Theory]
+    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("acuse_radicacion", "fondo", ClasificacionCorreo.Otro, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("fondo", "acuse_radicacion", ClasificacionCorreo.Otro, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("acuse_radicacion", "en_estudio", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.EnEstudio)]
+    [InlineData("en_estudio", "fondo", ClasificacionCorreo.AcuseRadicacion, ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("otro", "acuse_radicacion", ClasificacionCorreo.Otro, ClasificacionCorreo.AcuseRadicacion)]
+    public async Task ConLaConstanciaYLaRespuestaEnElMismoCorreo_MandaLaRespuesta(string primero, string segundo, ClasificacionCorreo parecia, ClasificacionCorreo espera)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await DpAsync(await EmpresaAsync());
+        var (m1, m2) = ($"uno{Guid.NewGuid():N}", $"dos{Guid.NewGuid():N}");
+        var delOrganismo = $"2026{Aleatorio(8)}";
+        string Leido(string tipo) => Lectura(radOrg: tipo == "acuse_radicacion" ? delOrganismo : null, radDp: a.Radicado, tipo: tipo);
+        (api.Lectura.PorMarcador[m1], api.Lectura.PorMarcador[m2]) = (Leido(primero), Leido(segundo));
+
+        var id = await CorreoAsync(OkRemitente, "Respuesta", "Ver adjuntos.", clasificacion: parecia, marcadoresPdf: [m1, m2]);
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+
+        (await LeerCorreoAsync(id)).Clasificacion.Should().Be(espera);
+        var guardado = await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == a.DpId).Select(d => d.RadicadoOrganismo).SingleAsync(Ct));
+        guardado.Should().Be(primero == "en_estudio" ? null : delOrganismo, "el radicado que trae la constancia no se pierde");
+    }
+
+    [Fact]
+    public async Task SiSeAsociaSinPoderBajarSuEnlace_QuedaAnotadoQueFaltaElPdf()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"enl{Aleatorio(6)}.gov.co";
+        var servidor = $"desc{Aleatorio(6)}.com";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a);
+        var rastreo = $"https://x{Aleatorio(9)}.r.us-east-1.awstrack.me/L0/https:%2F%2F{servidor}%2Fd%2F1.pdf/1/abc";
+        api.Web.PorUrl[rastreo] = () => Redirigir($"https://{servidor}/d/1.pdf");
+        var id = await CorreoAsync($"pqrs@{dom}", $"Se remite respuesta al radicado {a.Radicado}", $"Adjuntos:\n* documento.pdf [descargar] <{rastreo}>", clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        await FijarAutenticacionAsync(id, DmarcPasa(dom));
+
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+
+        AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(id)).DatosExtraidos).Should().Be(servidor, "sin esto parece un simple acuse y se insistiría");
     }
 
     // ---------------- seguridad (JULES) ----------------
@@ -720,16 +764,25 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var c1 = await CorreoConEnlaceAsync(id1, m1, Lectura(radDp: a.Radicado, tipo: "fondo", sentido: "favorable"), DmarcPasa(dom));
         var r1 = await AsociarAsync(c1);
         r1.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
-        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(c1)).DatosExtraidos).Should().Be(servidor);
+        AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(c1)).DatosExtraidos).Should().Be(servidor);
         api.Web.Pedidos.Should().Contain(Rastreo(id1)).And.NotContain(Final(id1));
 
         // 2. El superadmin lo asigna: el servidor queda como DESCARGA del organismo (auditado) y el PDF se baja ya, con la empresa del DP.
+        // Mientras se baja no hay nada bloqueado: la asignación ya se guardó.
+        var asignadoAlBajar = false;
+        api.Web.PorUrl[Final(id1)] = () =>
+        {
+            using var otro = api.App.Services.CreateScope();
+            asignadoAlBajar = otro.ServiceProvider.GetRequiredService<ComparendosDb>().CorreosEntrantes.FromSql($"SELECT * FROM comparendos.correo_entrante WHERE id = {c1} FOR UPDATE NOWAIT").AsNoTracking().AsEnumerable().Single().Estado == EstadoCorreoEntrante.Asociado;
+            return WebDePrueba.Pdf(m1);
+        };
         (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{c1}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
         var fila = await api.EnDbAsync(db => db.OrganismosTransitoDominio.AsNoTracking().SingleAsync(o => o.Dominio == servidor, Ct));
         (fila.Origen, fila.CorreoEntranteId).Should().Be(("DESCARGA", c1));
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Accion == "aprender_servidor_descarga").Select(x => x.Cambios).ToListAsync(Ct)))
             .Should().Contain(c => c.Contains(servidor, StringComparison.Ordinal));
         (await TenantsDeArchivosAsync(c1)).Should().Equal(a.Empresa);
+        asignadoAlBajar.Should().BeTrue();
 
         // 3. El siguiente correo de Medellín baja el PDF solo (rastreador → servidor aprendido) y se asocia por el radicado leído.
         var m2 = $"med{Guid.NewGuid():N}";
@@ -1031,7 +1084,9 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             var asociador = new Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta(sp.GetRequiredService<ComparendosDb>(), sp.GetRequiredService<ILectorRespuestaDp>(),
                 sp.GetRequiredService<RegistroArchivos>(), sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Comparendos.Timeline>(), sp.GetRequiredService<Reloj>(),
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.OpcionesAsociacion>>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>>(), null, opciones);
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas.EstadosCarta>(), sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas.IRespuestasCarta>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.DerechosPeticion.ServicioDp>(), null, opciones);
 
             // El ensayo respeta la misma lista: lo real sale como ruido y no se lee.
             var reporte = await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon,
@@ -1084,7 +1139,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         r.DerechoPeticionId.Should().Be(a.DpId);
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.EnvioFallido);
         var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == a.ComparendoId && t.Tipo == TipoEventoTimeline.DpEnvioFallido).SingleAsync(Ct));
-        evento.Descripcion.Should().Be($"El correo del DP {a.Radicado} no le llegó al organismo (pqrs@{dom}): 550 5.1.1, el buzón del organismo no existe. Revisa el correo de radicación y reenvíalo.",
+        evento.Descripcion.Should().Be($"No se pudo enviar el derecho de petición {a.Radicado}: el correo no le llegó al organismo (pqrs@{dom}): 550 5.1.1, el buzón del organismo no existe. Revisa su correo de radicación. Se puede reintentar con el mismo radicado.",
             "REX: al cliente solo el código y un texto neutro");
         (await LeerCorreoAsync(id)).DatosExtraidos.Should().Contain("Recipient address rejected", "el detalle técnico queda en los datos extraídos");
         api.Lectura.Prompts.Count.Should().Be(lecturas, "un acuse nunca va al lector, aunque traiga PDF");
@@ -1092,6 +1147,10 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         // La gestora lo reintenta como cualquier envío fallido y vuelve a quedar enviado.
         var reintento = await a.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/dp/reintentar", null, Ct);
         reintento.IsSuccessStatusCode.Should().BeTrue(await reintento.Content.ReadAsStringAsync(Ct));
+        while (await api.App.Services.GetRequiredService<ProcesadorCartas>().ProcesarSiguienteAsync(Ct))
+        {
+        }
+
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
     }
 
@@ -1276,6 +1335,17 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("postmaster@organismo.gov.co").Should().BeTrue();
         Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("pqrs@organismo.gov.co").Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@flitsas.com", true)]
+    [InlineData("mailer-daemon@googlemail.com", true)]
+    [InlineData("postmaster-x@flitsas.com", false)] // JULES: la puede inventar cualquiera
+    [InlineData("postmasterx@flitsas.com", false)]
+    [InlineData("x-postmaster@flitsas.com", false)]
+    [InlineData("microsoftexchangeventas@flitsas.com", false)]
+    [InlineData(null, false)]
+    public void UnaCuentaDeServidor_EsLaCuentaCompleta(string? direccion, bool esperado) =>
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor(direccion).Should().Be(esperado);
 
     // ---------------- muestras reales anonimizadas ----------------
 

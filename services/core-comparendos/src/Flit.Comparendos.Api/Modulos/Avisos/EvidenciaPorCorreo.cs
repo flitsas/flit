@@ -2,6 +2,7 @@ using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.Configuracion;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Modulos.Portal;
 using Flit.Comparendos.Api.Persistence;
@@ -81,6 +82,7 @@ public sealed partial class ServicioEvidencia(
     Timeline timeline,
     IProductosHabilitados productos,
     DespachadorCorreos despachador,
+    IMarcaEmpresa marca,
     ILogger<ServicioEvidencia> logger)
 {
     /// <summary>Lo que dirá la pantalla antes de asociar: con el documento que se va a asociar (el nuevo).</summary>
@@ -150,7 +152,7 @@ public sealed partial class ServicioEvidencia(
         var enlace = portal.Emitir(c);
         var valores = await contexto.DeAsync(c, new ExtrasContexto(PortalEnlace: enlace.Url, PortalVence: enlace.Vence), ct).ConfigureAwait(false);
         valores["evidencia.reemplazo"] = reemplazo ? "sí" : null;
-        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoEvidencia, null, valores, ct).ConfigureAwait(false);
+        var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.CorreoEvidencia, null, valores, ct, (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Correo).ConfigureAwait(false);
         var tipo = TipoComunicacion.Evidencia;
         var nombre = $"comparendo-{c.Numero}{Path.GetExtension(archivo.NombreOriginal)}";
         var enviados = await correo.RegistrarAsync(new CorreoNuevo
@@ -200,11 +202,6 @@ public sealed partial class ServicioEvidencia(
     /// Por eso los <c>catch</c> capturan todo <see cref="Exception"/> y degradan: «No se pudo preparar…» (Omitido, con nota)
     /// si falla el registro, o Pendiente si falla el despacho (el correo ya está registrado y el ciclo lo reintenta).
     /// </para>
-    /// <para>
-    /// OBSERVACIÓN (conocida, no corregida): si el plazo vence después de que el transporte aceptó el correo y antes del
-    /// <c>SaveChanges</c> que lo marca Enviado, el ciclo de fondo del despachador lo vería Pendiente y podría reenviarlo. Ya
-    /// ocurría con el token de la petición; ahora lo dispara un temporizador fijo.
-    /// </para>
     /// </summary>
     /// <param name="despachar">
     /// false en «Asociar los N» (§9): el correo queda registrado y en cola (Pendiente) y lo envía el ciclo de fondo del
@@ -241,7 +238,8 @@ public sealed partial class ServicioEvidencia(
 
         try
         {
-            var estado = await despachador.DespacharAsync(comunicacion.Value, ct).ConfigureAwait(false);
+            // El despachador no corta un correo que ya está saliendo: aquí solo se deja de esperar. Termina y se anota por su cuenta, en su propio alcance.
+            var estado = await despachador.DespacharAsync(comunicacion.Value, ct).WaitAsync(ct).ConfigureAwait(false);
             return estado switch
             {
                 EstadoComunicacion.Enviado or EstadoComunicacion.Entregado or EstadoComunicacion.Abierto => new ResultadoEvidencia(ResultadoEvidencia.Enviado, null),

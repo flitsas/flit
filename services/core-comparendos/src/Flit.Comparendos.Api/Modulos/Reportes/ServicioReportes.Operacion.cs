@@ -29,7 +29,7 @@ public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben, 
 
 public sealed record TramoAntiguedad(string Tramo, int Cantidad, decimal? Valor, DateOnly? Desde, DateOnly? Hasta);
 
-public sealed record DpOrganismo(Guid? OrganismoId, string Nombre, int Enviados, int Favorables, int Respondidos, decimal? DiasPromedio);
+public sealed record DpOrganismo(Guid? OrganismoId, string Nombre, int Enviados, int Favorables, int Respondidos, decimal? DiasPromedio, int Cartas = 0);
 
 public sealed record Operacion(
     DateOnly Hoy,
@@ -211,8 +211,8 @@ public sealed partial class ServicioReportes
 
         // 6. Embudo de gestión con el filtro de la bandeja: cada paso es la cifra que se ve al hacer clic.
         var pasos = new List<PasoGestion>();
-        // «RespuestaPorConfirmar» va al final para no mover los índices de favorable y desfavorable.
-        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable", "RespuestaPorConfirmar" })
+        // «RespuestaPorConfirmar» y «RespuestaSinFondo» van al final para no mover los índices de favorable y desfavorable.
+        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable", "RespuestaPorConfirmar", "RespuestaSinFondo" })
             pasos.Add(new PasoGestion(estado, await bandeja.Filtrar(a.Tenant, FiltrosDe(a, estado), h).CountAsync(ct).ConfigureAwait(false)));
         var fav = pasos[3].Cantidad;
         var desf = pasos[2].Cantidad;
@@ -220,15 +220,14 @@ public sealed partial class ServicioReportes
         // 7. DP por organismo: enviados, favorables y días promedio hasta la respuesta (pocos miles de filas a lo sumo).
         // Con periodo, los radicados en él.
         var conPeriodo = ConPeriodo(a);
-        var dps = await (from d in db.DerechosPeticion.AsNoTracking()
-                         join c in Comparendos(a) on d.ComparendoId equals c.Id
-                         where (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido)
-                               && (!conPeriodo || (d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta))
-                         select new { c.OrganismoTransitoId, d.Estado, d.RespuestaSentido, d.FechaRadicacion, d.RespuestaFecha }).ToListAsync(ct).ConfigureAwait(false);
+        var dps = await (from d in Enviados(db, db.DerechosPeticion.AsNoTracking())
+                         join c in Comparendos(a) on d.Dp.ComparendoId equals c.Id
+                         where !conPeriodo || (d.Radicado >= a.Desde && d.Radicado <= a.Hasta)
+                         select new { c.OrganismoTransitoId, d.Dp.Estado, d.Dp.RespuestaSentido, d.Radicado, d.Dp.RespuestaFecha, d.Carta }).ToListAsync(ct).ConfigureAwait(false);
         var porOrganismo = dps.GroupBy(d => d.OrganismoTransitoId).Select(g =>
         {
             var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
-                && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
+                && d.Radicado is not null && d.RespuestaFecha is not null).ToList();
             return new
             {
                 Organismo = g.Key,
@@ -236,14 +235,15 @@ public sealed partial class ServicioReportes
                 Favorables = g.Count(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable),
                 Respondidos = respondidos.Count,
                 Dias = respondidos.Count == 0 ? (decimal?)null
-                    : Math.Round((decimal)respondidos.Average(d => d.RespuestaFecha!.Value.DayNumber - d.FechaRadicacion!.Value.DayNumber), 1),
+                    : Math.Round((decimal)respondidos.Average(d => d.RespuestaFecha!.Value.DayNumber - d.Radicado!.Value.DayNumber), 1),
+                Cartas = g.Select(d => d.Carta).Distinct().Count(),
             };
         }).ToList();
         var ids = porOrganismo.Where(o => o.Organismo != null).Select(o => o.Organismo!.Value).ToList();
         var nombres = await db.OrganismosTransito.AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Nombre, ct).ConfigureAwait(false);
         var dpPorOrganismo = OrdenarDpPorOrganismo(porOrganismo.Select(o => new DpOrganismo(o.Organismo,
             o.Organismo is { } id && nombres.TryGetValue(id, out var n) ? n : "Sin organismo identificado",
-            o.Enviados, o.Favorables, o.Respondidos, o.Dias)));
+            o.Enviados, o.Favorables, o.Respondidos, o.Dias, o.Cartas)));
 
         return new Operacion(
             hoy,

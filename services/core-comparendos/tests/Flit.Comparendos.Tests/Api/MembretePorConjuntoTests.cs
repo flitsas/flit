@@ -32,7 +32,8 @@ public sealed class MembretePorConjuntoTests
             flit.Should().Contain("flit-banner-correo.png").And.Contain("flit-logo-firma.png").And.Contain("soporte@flitsas.com").And.NotContain("Cordialmente");
 
             var renting = Html(tipo, ConjuntoPlantillas.Renting);
-            renting.Should().Contain("renting-cabecera-dp.jpg").And.Contain("Correo automático, no lo respondas.");
+            renting.Should().Contain("renting-cabecera-dp.jpg").And.Contain(tipo == TipoPlantilla.CorreoDpOt ? ">Gestora de Ejemplo S.A.S.</p>" : ">Gestora de Ejemplo S.A.S. · Correo automático, no lo respondas.</p>");
+            renting.Contains("no lo respondas", StringComparison.Ordinal).Should().Be(tipo != TipoPlantilla.CorreoDpOt, "el derecho de petición le pide al organismo que conteste");
             renting.Should().NotContain("renting-cabecera.jpg", "esa es la del aviso al conductor («Fotomulta pendiente de pago»)").And.NotContain("renting-pie.jpg").And.NotContain("tramitesvehiculos");
             renting.ToLowerInvariant().Should().NotContain("flit", $"{tipo} en Renting no lleva rastro de FLIT");
         }

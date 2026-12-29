@@ -1,6 +1,8 @@
 // Contratos de la API de Comparendos (services/core-comparendos). JSON en camelCase; los enumerados llegan como texto
 // con su nombre (p. ej. estadoLegal "EnTiempo").
 
+import type { CartaDelComparendo } from "@/lib/cartasDp";
+
 export interface Pagina<T> {
   items: T[];
   total: number;
@@ -277,6 +279,8 @@ export interface DetalleComparendo {
     confirmacion?: { frecuencia: string | null; consultas: number; necesarias: number; detenida?: boolean; sigueApareciendo?: boolean } | null;
     /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
     valorAlRadicar?: number | null;
+    /** DP 2.0: la carta en la que va, sola o con otros comparendos. null = nació sin carta. */
+    carta?: CartaDelComparendo | null;
   } | null;
   pago: { tipo: string; valorPagado: number; fechaPago: string; comprobanteArchivoId: string | null; origen: string; registradoEn: string; registradoPorNombre: string | null } | null;
   fuentes: { canal: string; municipioCodigo: string | null; presente: boolean; primeraVezEn: string; ultimaVezVistaEn: string; ausenteDesde: string | null }[];
@@ -466,6 +470,8 @@ export interface ConfiguracionEmpresa {
   /** Envío automático de derechos de petición (Epic #14606): apagado por defecto; solo lo enciende el SuperAdmin. */
   dpAutomaticoActivo?: boolean;
   dpAutomaticoTopeDiario?: number;
+  /** Insistir solo cuando el organismo deja vencer el plazo. Tiene su propio interruptor y comparte el tope diario. */
+  dpInsistenciaAutomaticaActiva?: boolean;
 }
 
 export interface AuditoriaConfiguracion {
@@ -492,8 +498,6 @@ export interface Tipologia {
   activo: boolean;
   habilitada: boolean | null;
   empresasHabilitadas: number | null;
-  /** Marcada para el envío automático en la empresa elegida; null si no se pidió con empresa. */
-  automatizable?: boolean | null;
 }
 
 export interface Representante {
@@ -508,6 +512,7 @@ export interface Representante {
   correo: string | null;
   telefono: string | null;
   direccionNotificacion: string | null;
+  ciudadNotificacion: string | null;
   firmaArchivoId: string | null;
   cedulaArchivoId: string | null;
   certificadoArchivoId: string | null;
@@ -635,6 +640,8 @@ export interface MensajeDetalle {
   plantillaClave: string;
   adjuntos: { archivoId: string; nombre: string; contentType: string; tamanoBytes: number }[];
   intentos: { numero: number; resultadoPlataforma: string | null; mensaje: string | null; duracionMs: number; intentadoEn: string }[];
+  /** Falló y quien lo mira puede volver a enviarlo. */
+  puedeReintentar: boolean;
 }
 
 /**

@@ -1,0 +1,198 @@
+{
+  "argumentos": [
+    {
+      "letra": "A",
+      "activo": true,
+      "corto": "Prescripción",
+      "titulo": "Prescripción de la sanción",
+      "norma": "Ley 769 de 2002, artículo 159",
+      "fundamento": [
+        "El artículo 159 de la Ley 769 de 2002 dispone: «Las sanciones impuestas por infracciones a las normas de tránsito prescribirán en tres (3) años contados a partir de la ocurrencia del hecho; la prescripción deberá ser declarada de oficio y se interrumpirá con la notificación del mandamiento de pago. La autoridad de tránsito no podrá iniciar el cobro coactivo de sanciones respecto de las cuales se encuentren configurados los supuestos necesarios para declarar su prescripción».",
+        "Respecto de los comparendos marcados con este argumento transcurrieron más de tres años desde la fecha de los hechos, y a la sociedad no le consta la notificación de un mandamiento de pago dentro de ese término. Configurado el supuesto legal, la autoridad debe declarar la prescripción de oficio y no puede iniciar ni continuar el cobro."
+      ],
+      "peticion": "Declarar la prescripción de la sanción, terminar cualquier actuación de cobro y levantar las medidas que se hubieren decretado.",
+      "pruebas": [
+        "Copia del mandamiento de pago, de la citación para notificarlo y de la constancia o guía de su notificación, con la fecha en que se surtió.",
+        "Acuerdos o facilidades de pago suscritos, si los hubiere."
+      ]
+    },
+    {
+      "letra": "B",
+      "activo": true,
+      "corto": "Prescripción del cobro",
+      "titulo": "Prescripción posterior al mandamiento de pago",
+      "norma": "Ley 769 de 2002, artículo 159; Estatuto Tributario, artículo 818; Ley 1066 de 2006, artículo 5",
+      "fundamento": [
+        "El artículo 159 de la Ley 769 de 2002 fija en tres años la prescripción de la sanción y señala que se interrumpe con la notificación del mandamiento de pago. Por remisión del artículo 5 de la Ley 1066 de 2006, el artículo 818 del Estatuto Tributario establece que el término interrumpido con el mandamiento de pago empieza a correr de nuevo desde el día siguiente a su notificación. Así lo aplicó la Sección Primera del Consejo de Estado en providencia del 11 de febrero de 2016 (radicación 11001-03-15-000-2015-03248-00).",
+        "Respecto de los comparendos marcados con este argumento transcurrieron más de tres años desde el mandamiento de pago, {{#si argumento.acuerdo_pago}}sin pago{{#sino}}sin pago, sin facilidad de pago vigente{{/si}} y sin que la obligación se haya hecho efectiva. La acción de cobro prescribió."
+      ],
+      "peticion": "Declarar la prescripción de la acción de cobro, terminar el proceso de cobro coactivo y levantar las medidas cautelares.",
+      "pruebas": [
+        "Expediente completo del cobro coactivo: fecha de notificación del mandamiento de pago, actuaciones posteriores, facilidades de pago y autos de suspensión."
+      ]
+    },
+    {
+      "letra": "C",
+      "activo": true,
+      "corto": "Caducidad",
+      "titulo": "Caducidad de la acción contravencional",
+      "norma": "Ley 769 de 2002, artículo 161, modificado por el artículo 11 de la Ley 1843 de 2017",
+      "fundamento": [
+        "El artículo 161 de la Ley 769 de 2002, modificado por el artículo 11 de la Ley 1843 de 2017, establece: «La acción por contravención de las normas de tránsito, caduca al año (1), contado a partir de la ocurrencia de los hechos que dieron origen a ella. En consecuencia, durante este término se deberá decidir sobre la imposición de la sanción». Para los hechos ocurridos antes del 14 de julio de 2017 el término era de seis meses.",
+        "Respecto de los comparendos marcados con este argumento el término venció sin que a la sociedad le conste una decisión sobre la imposición de la sanción proferida dentro de él. Vencido el plazo, la autoridad perdió la competencia para sancionar."
+      ],
+      "peticion": "Declarar la caducidad de la acción contravencional y archivar la actuación.",
+      "pruebas": [
+        "Copia de la resolución que decidió sobre la sanción, con su fecha, el acta de la audiencia y la constancia de su notificación."
+      ]
+    },
+    {
+      "letra": "D",
+      "activo": true,
+      "corto": "Propietario no infractor",
+      "titulo": "La sanción solo procede contra quien cometió la infracción",
+      "norma": "Ley 769 de 2002, artículos 129 (parágrafo 1) y 137; Corte Constitucional, sentencias C-530 de 2003 y C-038 de 2020",
+      "fundamento": [
+        "El parágrafo 1 del artículo 129 de la Ley 769 de 2002 ordena: «Las multas no podrán ser impuestas a persona distinta de quien cometió la infracción». En la sentencia C-530 de 2003 la Corte Constitucional condicionó los artículos 129 y 137 a que el propietario solo sea llamado a descargos cuando existan elementos que permitan inferir que probablemente es el responsable, y a que la sanción solo se imponga «cuando aparezca plenamente comprobado que el citado es el infractor». En la sentencia C-038 de 2020 declaró inexequible el parágrafo 1 del artículo 8 de la Ley 1843 de 2017, que hacía solidariamente responsable al propietario, por desconocer el principio de responsabilidad personal; advirtió que la norma no exigía que la infracción le fuera personalmente imputable al propietario, «quien podría ser una persona jurídica».",
+        "Los comparendos marcados con este argumento corresponden a conductas propias de quien conduce, respecto de las cuales ninguna norma hace responsable al propietario. Se dirigieron contra la sociedad por figurar como propietaria inscrita, sin que conste la identificación del conductor. La sociedad es una persona jurídica que no conduce los vehículos, y la carga de probar quién cometió la infracción corresponde a la autoridad."
+      ],
+      "peticion": "Exonerar a la sociedad y revocar la orden de comparendo y la sanción, por falta de imputación personal de la infracción.",
+      "pruebas": [
+        "La prueba con la que la autoridad identificó al conductor del vehículo en la fecha y hora de los hechos.",
+        "El acto por el cual se vinculó al propietario a la actuación y la motivación de la decisión sobre quién es el infractor."
+      ]
+    },
+    {
+      "letra": "E",
+      "activo": true,
+      "corto": "Culpa no probada",
+      "titulo": "No está probada la culpa del propietario",
+      "norma": "Ley 2161 de 2021, artículo 10, literales c, d y e; Corte Constitucional, sentencia C-321 de 2022",
+      "fundamento": [
+        "El artículo 10 de la Ley 2161 de 2021 impone al propietario el deber de velar por que su vehículo circule por lugares y en horarios permitidos, sin exceder los límites de velocidad y respetando la luz roja del semáforo, y exige para sancionarlo «el cumplimiento estricto del procedimiento administrativo contravencional de tránsito». En la sentencia C-321 de 2022 la Corte Constitucional declaró exequibles esos literales «bajo el entendido que el propietario del vehículo podrá ser sancionado cuando, al interior del procedimiento administrativo sancionatorio, resulte probado que este, de manera culposa, incurrió en las infracciones de tránsito analizadas», y precisó que «la sanción al propietario no podrá imponerse de manera automática y por el sólo hecho de que se hubiese expedido un comparendo».",
+        "Los comparendos marcados con este argumento se dirigieron contra la sociedad por su sola condición de propietaria. La sociedad es una persona jurídica que {{#si carta.flota == \"Arrendada\"}}entregó la tenencia de los vehículos a terceros y no los conduce{{#sino}}no conduce los vehículos{{/si}}. En la actuación no obra prueba de que haya incumplido de manera culposa su deber de velar; sin esa prueba, que corresponde a la autoridad, la sanción no procede."
+      ],
+      "peticion": "Exonerar a la sociedad y revocar la sanción, por no estar probada su culpa dentro del procedimiento.",
+      "pruebas": [
+        "La resolución sancionatoria, con la motivación sobre la culpa del propietario y las pruebas en que se funda."
+      ]
+    },
+    {
+      "letra": "F",
+      "activo": true,
+      "corto": "Notificación",
+      "titulo": "Notificación de la orden de comparendo",
+      "norma": "Constitución, artículo 29; Ley 1843 de 2017, artículo 8; Ley 769 de 2002, artículos 136 (parágrafo 2) y 137; Resolución 20203040011245 de 2020, artículo 18; Ley 1437 de 2011, artículo 93",
+      "fundamento": [
+        "La orden de comparendo detectada por medios tecnológicos debe validarse a más tardar dentro de los diez días hábiles siguientes a los hechos (Resolución 20203040011245 de 2020, artículo 18) y enviarse, con sus soportes, «dentro de los tres (3) días hábiles siguientes a la validación del comparendo por parte de la autoridad» al propietario, a la última dirección registrada en el Registro Único Nacional de Tránsito; si allí no es posible ubicarlo, la autoridad «deberá hacer el proceso de notificación por aviso» (Ley 1843 de 2017, artículo 8). El artículo 137 de la Ley 769 de 2002 exige además que la prueba de la infracción acompañe al comparendo «como anexo necesario».",
+        "{{#si argumento.sin_notificar}}A la sociedad no le consta haber recibido, en la dirección que tiene registrada, la orden de {{argumento.sin_notificar}} ni sus soportes. {{/si}}Si la autoridad no acredita la validación, el envío y la entrega dentro de esos plazos, la actuación se adelantó sin que la sociedad pudiera ejercer su defensa, en contra del artículo 29 de la Constitución, y procede su revocatoria directa (Ley 1437 de 2011, artículo 93). En todo caso, conforme al parágrafo 2 del artículo 136 de la Ley 769 de 2002, cuando la orden no fue notificada o lo fue indebidamente, los términos para la reducción de la sanción corren desde la fecha de la notificación."
+      ],
+      "peticion": "Revocar directamente la actuación adelantada sin notificación en debida forma. En subsidio, tener por no iniciados los términos para comparecer y para acceder a la reducción de la sanción, y contarlos desde la notificación que se surta en debida forma.",
+      "pruebas": [
+        "Copia de la orden de comparendo y de la evidencia de la infracción (fotografías o video).",
+        "Constancia de la validación del comparendo, con su fecha y la identificación del agente de tránsito que la hizo.",
+        "Guía o constancia de envío de la orden de comparendo, con la dirección de destino, la fecha de envío y el resultado de la entrega.",
+        "Constancia de la dirección consultada en el Registro Único Nacional de Tránsito y, si la hubo, de la notificación por aviso."
+      ]
+    },
+    {
+      "letra": "G",
+      "activo": true,
+      "corto": "Autorización y señalización",
+      "titulo": "Autorización y señalización del equipo de detección",
+      "norma": "Ley 1843 de 2017, artículos 2 y 10; Resolución 20203040011245 de 2020, artículos 8, 11, 12 y 16",
+      "fundamento": [
+        "El artículo 2 de la Ley 1843 de 2017 exige que los sistemas automáticos, semiautomáticos y otros medios tecnológicos cuenten con autorización de la Agencia Nacional de Seguridad Vial, que tiene una duración de cinco años. El artículo 10 de la misma ley ordena instalar en la vía «señales visibles que informen que es una zona vigilada por cámaras o radar, localizadas antes de iniciar estas zonas». La Resolución 20203040011245 de 2020 condiciona la operación de cada equipo a la autorización, a la evidencia de la señalización instalada y al reporte de la fecha de inicio de operación.",
+        "La autoridad no ha acreditado ante la sociedad que el equipo con el que se detectó cada una de las infracciones marcadas con este argumento tuviera autorización vigente para ese punto en la fecha de los hechos, ni que el sitio estuviera señalizado como lo exige la norma. Una evidencia obtenida con un equipo que no podía operar no puede sustentar una sanción."
+      ],
+      "peticion": "Revocar los comparendos respecto de los cuales no se acredite que el equipo estaba autorizado y el sitio señalizado en la fecha de los hechos.",
+      "pruebas": [
+        "Acto de autorización del equipo para el punto exacto de la detección, con su vigencia y la fecha de inicio de operación reportada.",
+        "Evidencia de la señalización instalada en el sitio en la fecha de los hechos.",
+        "Tipo de dispositivo (fijo o móvil) y su ubicación exacta."
+      ]
+    },
+    {
+      "letra": "H",
+      "activo": true,
+      "corto": "Calibración",
+      "titulo": "Calibración del medidor de velocidad",
+      "norma": "Ley 1843 de 2017, artículo 14; Resolución 20203040011245 de 2020, artículo 10",
+      "fundamento": [
+        "El artículo 10 de la Resolución 20203040011245 de 2020 dispone que los sistemas vinculados a la medición de velocidad deben estar calibrados y que el certificado debe mantenerse vigente. El artículo 14 de la Ley 1843 de 2017 exige que los laboratorios demuestren la trazabilidad de los medidores de velocidad conforme a los patrones de referencia nacional definidos por el Instituto Nacional de Metrología.",
+        "Los comparendos marcados con este argumento se fundan en una medición de velocidad. Sin el certificado de calibración vigente en la fecha de los hechos, la medición carece de la confiabilidad que la ley exige y no puede servir de prueba."
+      ],
+      "peticion": "Revocar los comparendos por exceso de velocidad respecto de los cuales no se acredite la calibración vigente del medidor en la fecha de los hechos.",
+      "pruebas": [
+        "Certificado de calibración del medidor de velocidad vigente en la fecha de los hechos, con el laboratorio que lo expidió y el número de serie del equipo.",
+        "Acto que fija el límite de velocidad del tramo y evidencia de su señalización."
+      ]
+    },
+    {
+      "letra": "I",
+      "activo": true,
+      "corto": "Sin ubicación autorizada",
+      "titulo": "El registro público no muestra una ubicación autorizada para el hecho",
+      "norma": "Ley 1843 de 2017, artículo 2; Ley 769 de 2002, artículo 158A; Resolución 20203040011245 de 2020, artículos 3, 5, 8 y 11",
+      "fundamento": [
+        "El artículo 2 de la Ley 1843 de 2017 exige que todo sistema automático, semiautomático u otro medio tecnológico para la detección de presuntas infracciones cuente con autorización previa para el punto en el que opera. La Agencia Nacional de Seguridad Vial publica el registro de las ubicaciones autorizadas desde el 10 de diciembre de 2018, con la autoridad solicitante, la dirección, las infracciones que cada ubicación puede detectar y la vigencia de la autorización.",
+        "Consultado ese registro {{#si camaras.corte}}con corte al {{camaras.corte}}{{#sino}}a la fecha de este escrito{{/si}}, respecto de los comparendos marcados con este argumento ocurre una de tres situaciones: la autoridad no figura con ninguna ubicación autorizada; las que figuran no tenían autorización vigente en la fecha de los hechos; o ninguna de las vigentes en esa fecha estaba autorizada para detectar la infracción imputada. En cualquiera de los tres casos la detección se hizo sin que conste la autorización que la ley exige, y una evidencia obtenida así no puede sustentar una sanción.",
+        "La Resolución 20203040011245 de 2020 solo exceptúa de esa autorización el «control en vía apoyado en dispositivo electrónico», que define como el procedimiento «realizado de manera directa por un agente de tránsito presente y visible en el sitio del evento» para «la elaboración en el sitio, de la orden de comparendo», y llama «detección electrónica» a aquella «en la cual no se entrega la orden de comparendo al presunto infractor en el lugar de los hechos y de forma inmediata». Los comparendos marcados con este argumento se expidieron a nombre de la sociedad propietaria, que es una persona jurídica, y no se entregaron a nadie en el sitio: son detección electrónica y requieren autorización.",
+        "El artículo 158A de la Ley 769 de 2002, adicionado por el artículo 18 de la Ley 2251 de 2022, dispone que «Todas aquellas multas impuestas durante el período en el cual no se contó con la autorización, deberán ser revocadas de forma oficiosa por parte de la autoridad de tránsito y sin necesidad de la autorización expresa del afectado».",
+        "Corresponde a la autoridad, que es quien impone la sanción, acreditar el acto de autorización de la ubicación exacta en la que se detectó cada infracción, vigente en la fecha de los hechos y expedido para esa conducta; o, si sostiene que se trató de control en vía, la presencia del agente y la elaboración y entrega de la orden de comparendo en el sitio. Si no lo acredita, procede la revocatoria directa de las actuaciones (Ley 1437 de 2011, artículo 93, numeral 1) y su retiro del SIMIT."
+      ],
+      "peticion": "Revocar directamente los comparendos detectados en ubicaciones que no figuran con autorización vigente para la fecha de los hechos y la infracción imputada.",
+      "pruebas": [
+        "Acto de autorización de la ubicación exacta de la detección, con su código, su fecha de expedición, su vigencia y las infracciones que comprende.",
+        "Constancia del inicio de operación reportado para esa ubicación.",
+        "Si se alega control en vía apoyado en dispositivo electrónico: identificación y acto de nombramiento o contrato del agente que operó el dispositivo, constancia de su presencia en el sitio y copia de la orden de comparendo con la constancia de su entrega en el lugar de los hechos.",
+        "Contrato o convenio con el tercero que suministra u opera el equipo, con su cláusula de remuneración.",
+        "Soporte de la validación de cada comparendo: nombre, cargo y vínculo del funcionario que lo validó, y fecha de la validación."
+      ]
+    },
+    {
+      "letra": "J",
+      "activo": true,
+      "corto": "Acreditar competencia",
+      "titulo": "Acreditación de la competencia del organismo que impuso el comparendo",
+      "norma": "Ley 769 de 2002, artículos 3, 6 y 134; Ley 1843 de 2017, artículo 4; Ley 1310 de 2009, artículo 4",
+      "fundamento": [
+        "El artículo 134 de la Ley 769 de 2002 asigna el conocimiento de las infracciones a «los organismos de tránsito» dentro «del territorio de su jurisdicción», y el artículo 4 de la Ley 1843 de 2017 reserva la expedición y el recaudo de los comparendos a las autoridades de tránsito, sin que esa facultad pueda entregarse «ni por delegación ni mediante convenio a ninguna entidad de naturaleza privada».",
+        "El artículo 4 de la Ley 1310 de 2009 atribuye el control en los municipios «donde no hayan organismos de tránsito» a los agentes del organismo departamental, y habla de organismos de tránsito «clasificado[s] por el Ministerio de Transporte». La autoridad que impuso los comparendos marcados con este argumento no figura con ninguna ubicación autorizada en el registro público de fotodetección.",
+        "Para que la sociedad pueda ejercer su derecho de defensa, la autoridad debe exhibir el acto que la constituye como organismo o inspección de tránsito del municipio, su clasificación ante el Ministerio de Transporte, la fecha desde la cual ejerce esa función en el tramo de vía donde ocurrieron los hechos y el vínculo de quien validó cada comparendo."
+      ],
+      "peticion": "Acreditar, con copia de los documentos que se relacionan, la competencia territorial y funcional de la autoridad en la fecha y el lugar de los hechos.",
+      "pruebas": [
+        "Acuerdo municipal o acto administrativo que crea el organismo, la secretaría o la inspección de tránsito del municipio, con su fecha de publicación.",
+        "Acto de clasificación del organismo ante el Ministerio de Transporte y constancia de la fecha desde la cual opera como organismo de tránsito en el RUNT.",
+        "Acto o convenio que define la jurisdicción frente al organismo de tránsito departamental y fecha desde la cual el municipio ejerce el control en ese tramo de vía."
+      ]
+    }
+  ],
+  "bloques": {
+    "carta.referencia": "Derecho de petición (artículo 23 de la Constitución Política y Ley 1755 de 2015). {{#si carta.varios}}{{carta.total}} comparendos{{#sino}}Comparendo{{/si}} a nombre de {{empresa.nombre}}, NIT {{empresa.nit}}. Radicado interno {{carta.radicado}}.",
+    "carta.apertura": "{{#si representante.nombre}}{{representante.nombre}}, {{#si representante.documento}}con documento de identificación {{representante.documento}}, {{/si}}en calidad de {{representante.cargo}} de {{empresa.nombre}}{{#sino}}{{empresa.nombre}}{{/si}}, sociedad identificada con NIT {{empresa.nit}}, en ejercicio del derecho fundamental de petición consagrado en el artículo 23 de la Constitución Política y desarrollado por la Ley 1755 de 2015, {{#si representante.nombre}}presento{{#sino}}presenta{{/si}} respetuosamente la siguiente petición, con fundamento en los hechos y las razones de derecho que se exponen a continuación.",
+    "carta.hechos": "{{empresa.nombre}} figura como propietaria inscrita {{#si carta.varios}}de los vehículos relacionados{{#sino}}del vehículo relacionado{{/si}} en el anexo de este escrito.\nEn el estado de cuenta de la sociedad {{#si carta.varios}}figuran {{carta.total}} comparendos{{#sino}}figura un comparendo{{/si}} de esa autoridad{{#si carta.valor}}, por un valor total de {{carta.valor}}{{/si}}, {{#si carta.varios}}identificados{{#sino}}identificado{{/si}} en el anexo con su {{carta.datos}}.\n{{#si carta.de_camara}}{{#si carta.varios}}Los comparendos marcados en el anexo con {{carta.de_camara}} fueron detectados{{#sino}}El comparendo fue detectado{{/si}} por medios tecnológicos y se {{#si carta.varios}}dirigieron{{#sino}}dirigió{{/si}} contra la sociedad en su condición de propietaria inscrita. La sociedad es una persona jurídica que no conduce {{#si carta.varios}}los vehículos{{#sino}}el vehículo{{/si}}{{#si carta.flota == \"Arrendada\"}}: su tenencia la {{#si carta.varios}}tienen terceros{{#sino}}tiene un tercero{{/si}}{{/si}}.{{/si}}\n{{#si carta.sin_notificar}}A la sociedad no le consta haber sido notificada en debida forma de {{#si carta.varios}}las actuaciones adelantadas{{#sino}}la actuación adelantada{{/si}} con ocasión de {{carta.sin_notificar}}, ni conoce el contenido de {{#si carta.varios}}sus expedientes{{#sino}}su expediente{{/si}}.{{#sino}}La sociedad no conoce el contenido {{#si carta.varios}}de los expedientes{{#sino}}del expediente{{/si}}.{{/si}}\nFrente a cada comparendo concurren las razones que se indican en el anexo con una letra y que se desarrollan en el capítulo siguiente.",
+    "carta.alcance": "Aplica {{#si carta.varios}}a {{argumento.cuantos}} de los {{carta.total}} comparendos{{#sino}}al comparendo{{/si}} del anexo.",
+    "carta.peticion_argumento": "{{argumento.peticion}}, respecto {{#si carta.varios}}de los comparendos marcados en el anexo con la letra {{argumento.letra}}{{#sino}}del comparendo relacionado en el anexo{{/si}}.",
+    "carta.peticiones": "Como consecuencia de lo anterior, actualizar el estado de cuenta de la sociedad y retirar {{#si carta.varios}}los comparendos{{#sino}}el comparendo{{/si}} de los sistemas de información en los que {{#si carta.varios}}estén reportados{{#sino}}esté reportado{{/si}}, incluido el sistema nacional de información sobre multas y sanciones por infracciones de tránsito.\nExpedir, a costa de la sociedad si a ello hubiere lugar, copia de los documentos que se relacionan en el capítulo IV, dentro del término de diez días previsto para las peticiones de documentos en el artículo 14 de la Ley 1437 de 2011.\nEn caso de negar total o parcialmente lo pedido, indicar de manera expresa y motivada, comparendo por comparendo, las razones de hecho y de derecho de la decisión y los recursos que proceden contra ella.\nResolver de fondo esta petición dentro de los quince días siguientes a su recepción, como lo ordena el artículo 14 de la Ley 1437 de 2011, sustituido por la Ley 1755 de 2015.",
+    "carta.documentos_intro": "Con fundamento en el derecho de acceso a los documentos públicos, solicito copia de los siguientes, respecto {{#si carta.varios}}de cada uno de los comparendos relacionados{{#sino}}del comparendo relacionado{{/si}} en el anexo:",
+    "carta.documentos": "Copia íntegra del expediente de cada comparendo relacionado en el anexo.\nEstado actual de cada comparendo y de la obligación que de él se derive.",
+    "carta.anexos": "Relación {{#si carta.varios}}de los {{carta.total}} comparendos{{#sino}}del comparendo{{/si}} objeto de esta petición.",
+    "carta.notificaciones": "Recibiré la respuesta en {{#si respuesta.direccion}}la dirección {{respuesta.direccion}}{{#si respuesta.ciudad}}, {{respuesta.ciudad}}{{/si}} y {{/si}}el correo electrónico {{respuesta.correo}}. Autorizo expresamente la notificación por medios electrónicos.",
+    "carta.despedida": "Atentamente,",
+    "insistencia.referencia": "Insistencia. Derecho de petición {{carta.radicado}}{{#si insistencia.radicado_organismo}}, radicado {{insistencia.radicado_organismo}}{{/si}}, presentado el {{insistencia.presentada}}, sobre {{#si insistencia.parcial}}{{insistencia.total_carta}} comparendos{{#sino}}{{#si carta.varios}}{{carta.total}} comparendos{{#sino}}un comparendo{{/si}}{{/si}} a nombre de {{empresa.nombre}}, NIT {{empresa.nit}}.{{#si insistencia.parcial}} Se insiste respecto de {{insistencia.parcial}}.{{/si}}",
+    "insistencia.apertura": "{{#si representante.nombre}}{{representante.nombre}}, en calidad de {{representante.cargo}} de {{empresa.nombre}}, reitero{{#sino}}{{empresa.nombre}} reitera{{/si}} respetuosamente la petición de la referencia, que a la fecha no ha sido resuelta{{#si insistencia.parcial}} respecto de {{insistencia.parcial}}{{/si}}.",
+    "insistencia.hechos": "El {{insistencia.presentada}} la sociedad presentó ante esa autoridad el derecho de petición {{carta.radicado}}{{#si insistencia.canal}}, por {{insistencia.canal}}{{/si}}{{#si insistencia.radicado_organismo}}, al que se asignó el radicado {{insistencia.radicado_organismo}}{{/si}}.\nEl término para resolverlo venció el {{insistencia.vencio}}. A la fecha {{#si insistencia.habiles}}{{#si insistencia.habiles == \"1\"}}ha transcurrido 1 día hábil{{#sino}}han transcurrido {{insistencia.habiles}} días hábiles{{/si}} desde ese vencimiento sin que la sociedad haya recibido respuesta de fondo{{#sino}}la sociedad no ha recibido respuesta de fondo{{/si}}{{#si insistencia.parcial}} respecto de {{insistencia.parcial}}{{/si}}.\n{{#si insistencia.sin_fondo}}Lo que esa autoridad comunicó respecto de {{insistencia.sin_fondo}} no resuelve de fondo lo pedido.{{#sino}}{{#si insistencia.en_estudio}}{{#sino}}Tampoco se ha informado a la sociedad una prórroga del término ni los motivos de la demora{{#si insistencia.parcial}} respecto de {{insistencia.parcial}}{{/si}}.{{/si}}{{/si}}",
+    "insistencia.fundamentos": "El artículo 23 de la Constitución Política reconoce el derecho a presentar peticiones respetuosas a las autoridades «y a obtener pronta resolución». El artículo 14 de la Ley 1437 de 2011, sustituido por la Ley 1755 de 2015, dispone que «toda petición deberá resolverse dentro de los quince (15) días siguientes a su recepción», y que la prórroga solo procede si se informa antes del vencimiento y «no podrá exceder del doble del inicialmente previsto».\n{{#si insistencia.con_anexo}}Respecto de los documentos solicitados, el numeral 1 del mismo artículo establece que, si en diez días no se ha dado respuesta, «se entenderá, para todos los efectos legales, que la respectiva solicitud ha sido aceptada y, por consiguiente, la administración ya no podrá negar la entrega de dichos documentos al peticionario, y como consecuencia las copias se entregarán dentro de los tres (3) días siguientes».{{/si}}\nEl artículo 31 de la Ley 1437 de 2011 señala que «la falta de atención a las peticiones y a los términos para resolver» constituye falta para el servidor público.",
+    "insistencia.peticiones": "Resolver de fondo, de manera inmediata y comparendo por comparendo, el derecho de petición {{carta.radicado}}, cuyo texto {{#si insistencia.con_anexo}}y anexo se adjuntan{{#sino}}se adjunta{{/si}} de nuevo{{#si insistencia.parcial}}, respecto de {{insistencia.parcial}}{{/si}}.\n{{#si insistencia.con_anexo}}Entregar {{#si insistencia.silencio}}dentro de los tres días siguientes las copias de los documentos solicitados en esa petición, respecto de los cuales operó la aceptación prevista en el numeral 1 del artículo 14 de la Ley 1437 de 2011{{#sino}}las copias de los documentos solicitados en esa petición{{#si insistencia.parcial}} para {{insistencia.parcial}}{{/si}}{{/si}}.{{/si}}\nInformar el nombre y el cargo del funcionario responsable de resolver la petición y la fecha en que se dará respuesta.",
+    "insistencia.advertencia": "De persistir la falta de respuesta{{#si insistencia.silencio}}{{#sino}} de fondo{{/si}}, la sociedad acudirá a los mecanismos constitucionales y legales previstos para la protección del derecho de petición y pondrá los hechos en conocimiento de la autoridad disciplinaria.",
+    "insistencia.anexos": "Relación {{#si carta.varios}}de los {{carta.total}} comparendos pendientes{{#sino}}del comparendo pendiente{{/si}} de respuesta de fondo.\nCopia del derecho de petición {{carta.radicado}}{{#si insistencia.con_anexo}} con su relación de comparendos{{/si}}.",
+    "insistencia.notificaciones": "Recibiré la respuesta en {{#si respuesta.direccion}}la dirección {{respuesta.direccion}}{{#si respuesta.ciudad}}, {{respuesta.ciudad}}{{/si}} y en {{/si}}el correo electrónico {{respuesta.correo}}. Autorizo expresamente la notificación por medios electrónicos.",
+    "insistencia.despedida": "Atentamente,",
+    "correo.asunto": "Derecho de petición {{carta.radicado}} — {{#si carta.varios}}{{carta.total}} comparendos{{#sino}}comparendo {{carta.comparendo}}{{/si}} de {{empresa.nombre}}",
+    "correo.cuerpo": "Señores {{organismo.nombre}}:\nAdjunto encontrarán el derecho de petición {{carta.radicado}}, presentado por {{empresa.nombre}} (NIT {{empresa.nit}}) respecto de {{#si carta.varios}}los {{carta.total}} comparendos relacionados en su anexo{{#sino}}el comparendo {{carta.comparendo}}{{/si}}.\nAgradecemos su respuesta al correo {{respuesta.correo}}, citando el radicado {{carta.radicado}}.",
+    "correo_insistencia.asunto": "Insistencia {{insistencia.radicado}} — derecho de petición {{carta.radicado}} de {{empresa.nombre}}",
+    "correo_insistencia.cuerpo": "Señores {{organismo.nombre}}:\nAdjunto encontrarán la insistencia {{insistencia.radicado}} del derecho de petición {{carta.radicado}}{{#si insistencia.radicado_organismo}}, radicado {{insistencia.radicado_organismo}}{{/si}}, que {{empresa.nombre}} (NIT {{empresa.nit}}) presentó el {{insistencia.presentada}}. El término para resolverlo venció el {{insistencia.vencio}} sin respuesta de fondo respecto de {{#si carta.varios}}los {{carta.total}} comparendos relacionados en el anexo de la insistencia{{#sino}}el comparendo {{carta.comparendo}}{{/si}}.\nAgradecemos su respuesta al correo {{respuesta.correo}}, citando el radicado {{insistencia.radicado}}."
+  }
+}

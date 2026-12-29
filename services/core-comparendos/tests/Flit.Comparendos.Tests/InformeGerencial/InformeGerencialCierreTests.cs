@@ -1,4 +1,5 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Domain.Modelo;
@@ -25,7 +26,7 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
         if (renting)
         {
             // HU #13882: el conjunto sale del enrutamiento de Trámites; «API Renting cliente» es Renting (como en AutorizacionMembreteTests).
-            api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", NitGestora, CanalCorreo.EmpresaApi);
+            api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", Flit.Comparendos.Api.Plataforma.CanalDeTramites.NitRenting, CanalCorreo.EmpresaApi);
             api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(Flit.Comparendos.Api.Plataforma.CanalDeTramites.ClaveCache);
         }
 
@@ -163,7 +164,7 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
             await using var scope = api.App.Services.CreateAsyncScope();
             var r = await new InformeGerencialServicio(scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>(),
                 scope.ServiceProvider.GetRequiredService<ServicioReportes>(), scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.Bandeja.ConsultaBandeja>(),
-                scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>()).GenerarAsync(a, c);
+                scope.ServiceProvider.GetRequiredService<IMarcaEmpresa>(), scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>()).GenerarAsync(a, c);
             pdf = r.Pdf;
             return r;
         });
@@ -187,7 +188,7 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
         await using var scope = api.App.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         return await new InformeGerencialServicio(sp.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>(), sp.GetRequiredService<ServicioReportes>(),
-            sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Bandeja.ConsultaBandeja>(), sp.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>())
+            sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Bandeja.ConsultaBandeja>(), sp.GetRequiredService<IMarcaEmpresa>(), sp.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>())
             .LeerAsync(new Alcance(empresa, null, desde, hasta), TestContext.Current.CancellationToken);
     }
 }

@@ -42,6 +42,3 @@ export function resumenDestinatarios(d: Destinatarios): string {
   if (visibles.length === 0) return "—";
   return visibles.length === 1 ? visibles[0]! : `${visibles[0]} y ${visibles.length - 1} más`;
 }
-
-/** Solo un correo FALLIDO se reintenta: un rebote significa que la dirección no existe y hay que corregirla. */
-export const sePuedeReintentar = (estado: string, esSuperAdmin: boolean) => estado === "Fallido" && !esSuperAdmin;
