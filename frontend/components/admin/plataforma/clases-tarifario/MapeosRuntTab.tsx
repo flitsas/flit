@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
@@ -31,6 +31,7 @@ export function MapeosRuntTab({ catalogo }: { catalogo: CatalogoClases }) {
   const { show } = useToast();
   const [mapas, setMapas] = useState<RuntVehicleClassMap[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
+  const carga = useRef<AbortController | null>(null);
   const [form, setForm] = useState<"create" | RuntVehicleClassMap | null>(null);
   const [baja, setBaja] = useState<{ mapa: RuntVehicleClassMap; modo: "desactivar" | "reactivar" } | null>(null);
   const [busyBaja, setBusyBaja] = useState(false);
@@ -64,24 +65,27 @@ export function MapeosRuntTab({ catalogo }: { catalogo: CatalogoClases }) {
 
   const filtros = useTablaFiltros({ columnas: columnasFiltro, onCambio: volverAPrimeraPagina });
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  // Una sola carga viva: la última cancela a la anterior, que ya no puede pintar una lista vieja.
+  const load = useCallback(async () => {
+    carga.current?.abort();
+    const controller = new AbortController();
+    carga.current = controller;
     setStatus("loading");
     try {
-      const list = await listRuntVehicleClassMaps(signal);
-      if (signal?.aborted) return;
+      const list = await listRuntVehicleClassMaps(controller.signal);
+      if (controller.signal.aborted) return;
       setMapas(list);
       setStatus(list.length === 0 ? "empty" : "ready");
     } catch (err) {
-      if (signal?.aborted || esAborto(err)) return;
+      if (controller.signal.aborted || esAborto(err)) return;
       setStatus("error");
     }
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => carga.current?.abort();
   }, [load]);
 
   const visibles = useMemo(
