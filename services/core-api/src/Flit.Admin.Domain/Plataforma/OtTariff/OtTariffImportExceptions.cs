@@ -18,6 +18,24 @@ public sealed class OtTariffImportReferenceException : Exception
     }
 }
 
+/// <summary>El lote no está en <c>preview</c> (p. ej. rechazado). El API responde 422.</summary>
+public sealed class OtTariffImportNotPendingException : Exception
+{
+    public OtTariffImportNotPendingException()
+        : base("El lote de tarifario no está pendiente de confirmación.")
+    {
+    }
+}
+
+/// <summary>El lote no tiene filas: confirmarlo retiraría todo el tarifario. El API responde 422.</summary>
+public sealed class OtTariffImportEmptyException : Exception
+{
+    public OtTariffImportEmptyException()
+        : base("El lote de tarifario no tiene filas.")
+    {
+    }
+}
+
 /// <summary>Conflicto de <c>row_version</c> al confirmar el lote. El API responde 409.</summary>
 public sealed class OtTariffImportConcurrencyException : Exception
 {

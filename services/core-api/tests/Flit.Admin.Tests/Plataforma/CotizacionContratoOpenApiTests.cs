@@ -42,6 +42,26 @@ public sealed class CotizacionContratoOpenApiTests
             .And.Contain("\"409\": { description: conflicto_concurrencia");
     }
 
+    [Fact]
+    public void HU15293_Importacion_DeclaraTodosSusCodigosYElConteoDeControl()
+    {
+        var preview = Path(Tarifas + "/imports/preview");
+        foreach (var codigo in new[]
+                 {
+                     "archivo_requerido", "archivo_invalido", "codigo_ot_no_coincide", "anio_no_coincide", "anio_invalido",
+                     "codigo_tramite_desconocido", "clase_desconocida", "grano_duplicado", "celda_invalida",
+                     "limite_filas", "archivo_sin_filas", "conflicto_concurrencia", "actor_requerido",
+                 })
+            preview.Should().Contain(codigo);
+        preview.Should().Contain("#/components/schemas/OtTariffImportError");
+
+        var confirm = Path(Tarifas + "/imports/{importId}/confirm");
+        confirm.Should().Contain("importacion_no_pendiente | archivo_sin_filas | anio_invalido")
+            .And.Contain("actor_requerido").And.NotContain("archivo_invalido");
+        Schema("OtTariffImport").Should().Contain("controlNoOkCount:");
+        Schema("OtTariffImportError").Should().Contain("maxItems: 50").And.Contain("formula_sin_valor");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

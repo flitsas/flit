@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -115,6 +117,114 @@ internal static class OtTariffXlsxBuilder
         page,
         observation,
     ];
+
+    /// <summary>Celda con tipo explícito, para probar números, fórmulas y errores de Excel.</summary>
+    public static Cell Numero(string xmlValue) => new() { CellValue = new CellValue(xmlValue) };
+
+    public static Cell Texto(string value) => new()
+    {
+        DataType = CellValues.InlineString,
+        InlineString = new InlineString(new Text(value) { Space = SpaceProcessingModeValues.Preserve }),
+    };
+
+    public static Cell ErrorExcel(string code) => new() { DataType = CellValues.Error, CellValue = new CellValue(code) };
+
+    public static Cell Formula(string? resultado) => new()
+    {
+        CellFormula = new CellFormula("1+1"),
+        CellValue = resultado is null ? null : new CellValue(resultado),
+    };
+
+    /// <summary>Fila base válida (MATRICULA_INICIAL, CARRO) con celdas sustituidas por letra de columna.</summary>
+    public static Cell[] Fila(params (string Columna, Cell Celda)[] cambios)
+    {
+        var celdas = BaseRow(
+                "MATRICULA_INICIAL", "Matricula", "", "CARRO", "Documento", "MATRICULA_NUEVA",
+                "100000", "50000", "29000", "179000", "179000", "OK", "1", "")
+            .Select(Texto)
+            .ToArray();
+        foreach (var (columna, celda) in cambios)
+            celdas[columna[0] - 'A'] = celda;
+        return celdas;
+    }
+
+    public static Cell[] FilaVacia() => Enumerable.Range(0, Headers.Length).Select(_ => Texto(string.Empty)).ToArray();
+
+    /// <summary>Libro con las filas de datos dadas desde la 5 y las hojas adicionales vacías que se pidan.</summary>
+    public static byte[] Libro(
+        string title,
+        IEnumerable<Cell[]> filas,
+        string sheetName = "Tarifas",
+        IReadOnlyList<string>? hojasExtra = null)
+    {
+        using var buffer = new MemoryStream();
+        using (var document = SpreadsheetDocument.Create(buffer, SpreadsheetDocumentType.Workbook))
+        {
+            var workbookPart = document.AddWorkbookPart();
+            workbookPart.Workbook = new Workbook();
+            var sheets = new Sheets();
+            var data = new SheetData();
+            data.Append(ConReferencias(1, [Texto(title)]));
+            data.Append(TextRow(4, Headers));
+            var index = 5u;
+            foreach (var fila in filas)
+                data.Append(ConReferencias(index++, fila));
+
+            AgregarHoja(workbookPart, sheets, sheetName, data);
+            foreach (var extra in hojasExtra ?? [])
+                AgregarHoja(workbookPart, sheets, extra, new SheetData());
+            workbookPart.Workbook.AppendChild(sheets);
+            workbookPart.Workbook.Save();
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>Reescribe el paquete zip: permite partes que el SDK no genera (DTD, macros, entradas de más).</summary>
+    public static byte[] EditarPaquete(byte[] xlsx, Action<ZipArchive> editar)
+    {
+        using var buffer = new MemoryStream();
+        buffer.Write(xlsx);
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
+            editar(zip);
+        return buffer.ToArray();
+    }
+
+    public static void EditarEntrada(ZipArchive zip, string nombre, Func<string, string> editar)
+    {
+        var entry = zip.GetEntry(nombre)!;
+        string xml;
+        using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+            xml = reader.ReadToEnd();
+        entry.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry(nombre).Open(), new UTF8Encoding(false));
+        writer.Write(editar(xml));
+    }
+
+    private static void AgregarHoja(WorkbookPart workbookPart, Sheets sheets, string name, SheetData data)
+    {
+        var part = workbookPart.AddNewPart<WorksheetPart>();
+        part.Worksheet = new Worksheet(data);
+        part.Worksheet.Save();
+        sheets.Append(new Sheet
+        {
+            Id = workbookPart.GetIdOfPart(part),
+            SheetId = (uint)sheets.ChildElements.Count + 1,
+            Name = name,
+        });
+    }
+
+    private static Row ConReferencias(uint index, Cell[] cells)
+    {
+        var row = new Row { RowIndex = index };
+        for (var c = 0; c < cells.Length; c++)
+        {
+            cells[c].CellReference = ColumnName(c) + index.ToString(CultureInfo.InvariantCulture);
+            row.Append(cells[c]);
+        }
+
+        return row;
+    }
 
     private static Row TextRow(uint index, IReadOnlyList<string> values)
     {
