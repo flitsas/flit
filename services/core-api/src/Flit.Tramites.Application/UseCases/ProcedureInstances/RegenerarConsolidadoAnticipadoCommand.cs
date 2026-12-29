@@ -45,8 +45,8 @@ public enum ResultadoRegeneracionAnticipada
 /// <see cref="GenerarConsolidadoMaestroHandler"/> sin <c>force</c> para el maestro): aquí no hay
 /// composición de PDF. Las excepciones se comprueban ANTES de invocarlos porque ninguno de los dos las
 /// cubre todas: el del wizard no mira el estado final de un trámite no migrado (lo frena el gate del
-/// gestor, que la regeneración interna no atraviesa) y el maestro no mira ni estado, ni migración, ni
-/// <c>Source</c>. Una regeneración automática no puede reemplazar documentación definitiva.</para>
+/// gestor, que la regeneración interna no atraviesa) y el maestro no mira ni estado ni migración.
+/// Una regeneración automática no puede reemplazar documentación definitiva.</para>
 ///
 /// <para>El orden de precedencia del maestro sale del propio handler (configuración del OT vía
 /// <c>IOtConfiguredDocumentOrderProvider</c>, con respaldo por modalidad); <c>matrizPrecedencia</c> va

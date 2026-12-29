@@ -321,9 +321,48 @@ function AnularModal({ open, onClose, item, tenantId, onSuccess, onError }: Moda
 }
 
 /**
+ * Avisos no bloqueantes de una acción sobre el consolidado. Región viva SIEMPRE montada (vacía hasta que
+ * llegan avisos): así el lector de pantalla anuncia los avisos asíncronos sin interrumpir. No usa
+ * `InlineAlert` porque el tono warning la convertiría en `role="alert"` anidado. Colores del tono warning.
+ */
+function AvisosConsolidado({ id, titulo, avisos }: { id: string; titulo: string; avisos: string[] }) {
+  return (
+    <div role="status" aria-live="polite">
+      {avisos.length > 0 ? (
+        <div
+          className="flex items-start gap-3 rounded-xl p-3"
+          style={{
+            background: INLINE_ALERT_TONES.warning.background,
+            border: `1px solid ${INLINE_ALERT_TONES.warning.border}`,
+            color: INLINE_ALERT_TONES.warning.color,
+          }}
+        >
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0 flex-1 text-xs leading-relaxed">
+            <p className="font-semibold">{titulo}</p>
+            <ul id={id} aria-label={titulo} className="mt-0.5 list-disc space-y-1 pl-4">
+              {avisos.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Mensajes de los avisos del backend; vacío si la respuesta no los trae (backend anterior). */
+function mensajesDeAvisos(res: { avisos?: { mensaje: string }[] } | null | undefined): string[] {
+  return (res?.avisos ?? []).map((a) => a.mensaje).filter(Boolean);
+}
+
+/**
  * HU #12158 — Limpiar/Cargar consolidado: dos secciones independientes, cada una gateada por su permiso.
  * HU #14547 — tercera sección «Regenerar mandato y consolidado», gateada por ROL (SuperAdmin) y no por
  * permiso: no depende de `canLimpiar`/`canCargar`.
+ * Bug #15315 — el PDF cargado a mano lo ven el gestor y el organismo de tránsito; regenerar encima de él pide
+ * confirmación, porque se descarta para los dos.
  */
 function ConsolidadoModal({
   open,
@@ -341,9 +380,15 @@ function ConsolidadoModal({
   const [busyRegenerar, setBusyRegenerar] = useState(false);
   const [confirmRegenerarOpen, setConfirmRegenerarOpen] = useState(false);
   const [avisosRegenerar, setAvisosRegenerar] = useState<string[]>([]);
+  const [confirmDescartarOpen, setConfirmDescartarOpen] = useState(false);
+  const [avisosLimpiar, setAvisosLimpiar] = useState<string[]>([]);
+  const [avisosCargar, setAvisosCargar] = useState<string[]>([]);
+  // Origen tras una acción de ESTE modal: `item` viene del listado y tarda en refrescarse.
+  const [origenTrasAccion, setOrigenTrasAccion] = useState<'user' | 'system' | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = busyLimpiar || busyCargar || busyRegenerar;
+  const cargadoAMano = (origenTrasAccion ?? item.consolidadoWizard?.origen) === 'user';
   const regenerarPermitido = permiteRegenerarMandato(item.estado);
   const regenerarDescId = `admin-regenerar-mandato-desc-${item.id}`;
   const regenerarMotivoId = `admin-regenerar-mandato-motivo-${item.id}`;
@@ -359,18 +404,30 @@ function ConsolidadoModal({
     setFile(null);
     setError(null);
     setAvisosRegenerar([]);
+    setAvisosLimpiar([]);
+    setAvisosCargar([]);
     setConfirmRegenerarOpen(false);
+    setConfirmDescartarOpen(false);
+    setOrigenTrasAccion(null);
   }, [open]);
+
+  // Cada acción empieza sin los mensajes de la anterior.
+  const limpiarMensajes = () => {
+    setError(null);
+    setAvisosRegenerar([]);
+    setAvisosLimpiar([]);
+    setAvisosCargar([]);
+  };
 
   // HU #14547 — tras la confirmación: regenera el mandato y ambos consolidados; los avisos del backend
   // (maestro radicado conservado, éxito parcial, mandato sin firmar…) quedan visibles en el modal.
   const regenerarMandato = async () => {
     setBusyRegenerar(true);
-    setError(null);
-    setAvisosRegenerar([]);
+    limpiarMensajes();
     try {
       const res = await tramitesClient.regenerarMandatoYConsolidado(item.id, tenantId);
-      setAvisosRegenerar((res.avisos ?? []).map((a) => a.mensaje).filter(Boolean));
+      setAvisosRegenerar(mensajesDeAvisos(res));
+      if (res.consolidado?.estado === 'regenerado') setOrigenTrasAccion('system');
       // Éxito parcial (200 con consolidado o maestro en `fallo`): el mandato sí cambió, así que también
       // se relee el detalle, pero el toast no anuncia un éxito total; los avisos dicen qué faltó.
       const parcial = res.consolidado?.estado === 'fallo' || res.maestro?.estado === 'fallo';
@@ -391,26 +448,41 @@ function ConsolidadoModal({
 
   const limpiar = async () => {
     setBusyLimpiar(true);
-    setError(null);
+    limpiarMensajes();
     try {
-      await tramitesClient.adminLimpiarConsolidado(item.id, tenantId);
-      onSuccess('Consolidado regenerado.');
+      const avisos = mensajesDeAvisos(await tramitesClient.adminLimpiarConsolidado(item.id, tenantId));
+      setAvisosLimpiar(avisos);
+      setOrigenTrasAccion('system');
+      onSuccess(
+        avisos.length > 0
+          ? 'Consolidado regenerado con avisos: revisa el detalle.'
+          : 'Consolidado regenerado.',
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'No se pudo regenerar el consolidado.';
       setError(msg);
       onError(msg);
     } finally {
       setBusyLimpiar(false);
+      setConfirmDescartarOpen(false);
     }
   };
 
   const cargar = async () => {
     if (!file) return;
     setBusyCargar(true);
-    setError(null);
+    limpiarMensajes();
     try {
-      await tramitesClient.adminCargarConsolidado(item.id, file, tenantId);
-      onSuccess('Consolidado cargado.');
+      const avisos = mensajesDeAvisos(
+        await tramitesClient.adminCargarConsolidado(item.id, file, tenantId),
+      );
+      setAvisosCargar(avisos);
+      setOrigenTrasAccion('user');
+      onSuccess(
+        avisos.length > 0
+          ? 'Consolidado cargado con avisos: revisa el detalle.'
+          : 'Consolidado cargado.',
+      );
       setFile(null);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'No se pudo cargar el consolidado.';
@@ -431,19 +503,27 @@ function ConsolidadoModal({
       description={`Trámite ${item.referenceNumber}`}
       size="sm"
       // Con la confirmación abierta encima, Escape/backdrop solo deben cerrar la confirmación.
-      busy={busy || confirmRegenerarOpen}
+      busy={busy || confirmRegenerarOpen || confirmDescartarOpen}
     >
       <div className="space-y-4" onClick={(e) => e.stopPropagation()}>
         {canLimpiar ? (
           <div className="space-y-2 rounded-xl border p-3" style={FIELD_BORDER}>
             <p className="text-xs font-semibold text-foreground">Limpiar consolidado</p>
             <p className="text-xs text-muted-foreground">
-              Descarta el consolidado vigente (incluso si lo cargó un admin) y lo regenera desde
-              cero.
+              Vuelve al consolidado que genera FLIT, para el gestor y para el organismo de tránsito.
+              Si hay un PDF cargado a mano, te pedimos confirmar antes de descartarlo.
             </p>
-            <SecondaryButton onClick={() => void limpiar()} disabled={busy}>
+            <SecondaryButton
+              onClick={() => (cargadoAMano ? setConfirmDescartarOpen(true) : void limpiar())}
+              disabled={busy}
+            >
               {busyLimpiar ? 'Regenerando…' : 'Regenerar consolidado'}
             </SecondaryButton>
+            <AvisosConsolidado
+              id={`admin-limpiar-consolidado-avisos-${item.id}`}
+              titulo="Avisos del consolidado regenerado"
+              avisos={avisosLimpiar}
+            />
           </div>
         ) : null}
 
@@ -451,8 +531,8 @@ function ConsolidadoModal({
           <div className="space-y-2 rounded-xl border p-3" style={FIELD_BORDER}>
             <p className="text-xs font-semibold text-foreground">Cargar consolidado</p>
             <p className="text-xs text-muted-foreground">
-              Registra un PDF externo como el expediente consolidado. Reemplaza cualquier
-              consolidado vigente.
+              Registra un PDF externo como el expediente consolidado. Lo verán el gestor y el
+              organismo de tránsito. Reemplaza cualquier consolidado vigente.
             </p>
             <input
               ref={fileInputRef}
@@ -496,6 +576,11 @@ function ConsolidadoModal({
             <SecondaryButton onClick={() => void cargar()} disabled={busy || !file}>
               {busyCargar ? 'Cargando…' : 'Cargar PDF'}
             </SecondaryButton>
+            <AvisosConsolidado
+              id={`admin-cargar-consolidado-avisos-${item.id}`}
+              titulo="Avisos de la carga"
+              avisos={avisosCargar}
+            />
           </div>
         ) : null}
 
@@ -536,40 +621,52 @@ function ConsolidadoModal({
             >
               {busyRegenerar ? 'Regenerando…' : 'Regenerar mandato'}
             </SecondaryButton>
-            {/* Región viva SIEMPRE montada (vacía hasta que llegan avisos): así el lector de pantalla
-                anuncia los avisos asíncronos sin interrumpir. No usa `InlineAlert` porque el tono
-                warning la convertiría en `role="alert"` anidado. Colores del tono warning. */}
-            <div role="status" aria-live="polite">
-              {avisosRegenerar.length > 0 ? (
-                <div
-                  className="flex items-start gap-3 rounded-xl p-3"
-                  style={{
-                    background: INLINE_ALERT_TONES.warning.background,
-                    border: `1px solid ${INLINE_ALERT_TONES.warning.border}`,
-                    color: INLINE_ALERT_TONES.warning.color,
-                  }}
-                >
-                  <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
-                  <div className="min-w-0 flex-1 text-xs leading-relaxed">
-                    <p className="font-semibold">Avisos de la regeneración</p>
-                    <ul
-                      id={regenerarAvisosId}
-                      aria-label="Avisos de la regeneración"
-                      className="mt-0.5 list-disc space-y-1 pl-4"
-                    >
-                      {avisosRegenerar.map((m) => (
-                        <li key={m}>{m}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            <AvisosConsolidado
+              id={regenerarAvisosId}
+              titulo="Avisos de la regeneración"
+              avisos={avisosRegenerar}
+            />
           </section>
         ) : null}
 
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
       </div>
+
+      <Modal
+        open={confirmDescartarOpen}
+        onClose={() => setConfirmDescartarOpen(false)}
+        title="Descartar el PDF cargado a mano"
+        titleClassName="text-base font-bold text-flit-brand"
+        icono="alerta"
+        iconBg="var(--color-flit-alert)"
+        description={`Trámite ${item.referenceNumber}`}
+        size="sm"
+        zClassName="z-[110]"
+        busy={busyLimpiar}
+      >
+        <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+          <p className="text-sm text-foreground">
+            Este trámite usa un consolidado que se cargó a mano. Si continúas, se descarta, y el
+            gestor y el organismo de tránsito vuelven a ver el que genera FLIT.
+          </p>
+          <div className="flex gap-3 pt-1">
+            <SecondaryButton
+              className="flex-1"
+              onClick={() => setConfirmDescartarOpen(false)}
+              disabled={busyLimpiar}
+            >
+              Cancelar
+            </SecondaryButton>
+            <PrimaryButton
+              className="flex-1"
+              onClick={() => void limpiar()}
+              disabled={busyLimpiar}
+            >
+              {busyLimpiar ? 'Regenerando…' : 'Sí, descartar y regenerar'}
+            </PrimaryButton>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={confirmRegenerarOpen}
