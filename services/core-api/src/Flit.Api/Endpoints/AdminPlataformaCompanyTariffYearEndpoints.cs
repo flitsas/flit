@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.CompanyTariff;
 using Flit.Api.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,6 +27,7 @@ public static class AdminPlataformaCompanyTariffYearEndpoints
         years.MapPost("", CreateYearAsync)
             .WithName("AdminPlataformaCompanyTariffYearsCreate")
             .Produces<CompanyTariffYearResponse>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
@@ -38,7 +38,9 @@ public static class AdminPlataformaCompanyTariffYearEndpoints
         settings.MapPut("", UpsertSettingsAsync)
             .WithName("AdminTransitOfficeTariffYearSettingsUpsert")
             .Produces<TransitOfficeYearSettingsResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         return app;
@@ -55,8 +57,11 @@ public static class AdminPlataformaCompanyTariffYearEndpoints
         [FromServices] CreateCompanyTariffYearHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (created, error) = await handler
-            .HandleAsync(request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (error == CompanyTariffYearErrors.AnioDuplicado)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
@@ -73,20 +78,19 @@ public static class AdminPlataformaCompanyTariffYearEndpoints
         [FromServices] UpsertTransitOfficeYearSettingsHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (saved, error, notFound) = await handler
-            .HandleAsync(id, year, request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(id, year, request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
+        if (error == CompanyTariffYearErrors.ConflictoConcurrencia)
+            return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
         if (error is not null)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status422UnprocessableEntity);
         return Results.Ok(saved);
-    }
-
-    private static Guid? ResolveUserId(ClaimsPrincipal user)
-    {
-        var raw = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(raw, out var id) ? id : null;
     }
 
     private sealed record ErrorResponse(string Error);

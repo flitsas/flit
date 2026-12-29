@@ -17262,7 +17262,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CompanyTariffYear" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "409": { description: anio_duplicado. }
         "422": { description: anio_obligatorio | anio_invalido. }
@@ -17290,9 +17290,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TransitOfficeYearSettings" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "409": { description: conflicto_concurrencia (otra persona cambió la marca a la vez). }
         "422": { description: flag_obligatorio | anio_invalido. }
   /api/v1/admin/plataforma/ot-tariff-template:
     get:

@@ -106,6 +106,10 @@ internal sealed class CompanyTariffYearRepository : ICompanyTariffYearRepository
         {
             await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new CompanyTariffYearConcurrencyException();
+        }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex) || IsForeignKeyViolation(ex))
         {
             _context.Entry(existing).State = EntityState.Detached;

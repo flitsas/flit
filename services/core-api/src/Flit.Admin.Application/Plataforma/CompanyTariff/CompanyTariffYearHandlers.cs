@@ -74,8 +74,7 @@ public sealed class UpsertTransitOfficeYearSettingsHandler(ICompanyTariffYearRep
 
         try
         {
-            var saved = await repository
-                .UpsertYearSettingsAsync(transitOfficeId, tariffYear, flag, actorId, cancellationToken)
+            var saved = await SaveAsync(transitOfficeId, tariffYear, flag, actorId, cancellationToken)
                 .ConfigureAwait(false);
             return (new TransitOfficeYearSettingsResponse(
                 saved.Id,
@@ -87,16 +86,31 @@ public sealed class UpsertTransitOfficeYearSettingsHandler(ICompanyTariffYearRep
         {
             return (null, CompanyTariffYearErrors.AnioNoEncontrado, true);
         }
+        catch (Exception ex) when (ex is CompanyTariffYearConcurrencyException or CompanyTariffYearDuplicateException)
+        {
+            return (null, CompanyTariffYearErrors.ConflictoConcurrencia, false);
+        }
+    }
+
+    /// <summary>Si otra persona creó la marca a la vez, el segundo intento la encuentra y la actualiza.</summary>
+    private async Task<TransitOfficeYearSettingsItem> SaveAsync(
+        Guid transitOfficeId,
+        short year,
+        bool flag,
+        Guid? actorId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await repository
+                .UpsertYearSettingsAsync(transitOfficeId, year, flag, actorId, cancellationToken)
+                .ConfigureAwait(false);
+        }
         catch (CompanyTariffYearDuplicateException)
         {
-            var saved = await repository
-                .UpsertYearSettingsAsync(transitOfficeId, tariffYear, flag, actorId, cancellationToken)
+            return await repository
+                .UpsertYearSettingsAsync(transitOfficeId, year, flag, actorId, cancellationToken)
                 .ConfigureAwait(false);
-            return (new TransitOfficeYearSettingsResponse(
-                saved.Id,
-                saved.TransitOfficeId,
-                saved.Year,
-                saved.ChargesTaxOrSemaforizacion), null, false);
         }
     }
 }
