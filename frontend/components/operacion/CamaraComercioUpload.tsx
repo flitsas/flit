@@ -58,7 +58,7 @@ export function CamaraComercioUpload({
   onChanged,
 }: Props) {
   const docTipo = requirement.tipo || camaraComercioTipo(requirement.rol);
-  const { state, upload, remove } = useProcedureDocuments(instanceId);
+  const { state, upload, remove, dialogoMotivo } = useProcedureDocuments(instanceId);
   const { attachments, uploadingTipos, analyzingTipos, deletingId, ocrResults, error } = state;
 
   const attachment = attachments.find((a) => a.tipo.toLowerCase() === docTipo.toLowerCase());
@@ -199,6 +199,7 @@ export function CamaraComercioUpload({
         </p>
       )}
 
+      {dialogoMotivo}
       <DocumentPreviewModal
         open={!!previewAttachment}
         onClose={closePreview}

@@ -10,6 +10,9 @@ import {
 } from '@/lib/tramites/archivo-en-memoria';
 import { CODIGO_ADJUNTO_BLOQUEADO_FLITO, mensajeErrorAdjunto } from '@/lib/tramites/flito';
 import { soloVigentes } from '@/lib/documents/vigencia';
+import { esTipoDocumentoMultiple } from '@/lib/tramites/documentos-multiples';
+import { catalogDocumentTitle } from '@/lib/tramites/document-labels';
+import { esMotivoRequerido, useMotivoDocumento } from '@/components/operacion/use-motivo-documento';
 import type {
   AttachmentOcrReason,
   AttachmentOcrVerdict,
@@ -357,6 +360,9 @@ export interface UseProcedureDocumentsOptions {
  * OCR no bloquea el cargue en ninguna modalidad: el documento se sube igual y el rechazo
  * queda marcado en la UI (ocrResults[tipo].status = 'rejected').
  * `instanceId` null deja el hook inerte (la instancia draft aún no existe).
+ *
+ * HU #15271 — si quien usa el asistente es Super Admin, reemplazar o borrar pide antes el motivo: hay
+ * que pintar `dialogoMotivo`. Cancelar no analiza, no sube y no borra nada.
  */
 export function useProcedureDocuments(
   instanceId: string | null,
@@ -364,6 +370,8 @@ export function useProcedureDocuments(
   { tenantId }: UseProcedureDocumentsOptions = {},
 ) {
   const [state, setState] = useState<ProcedureDocumentsState>(INITIAL_STATE);
+  const { exigeMotivo, pedirMotivo, dialogoMotivo } = useMotivoDocumento();
+  const checklistRef = useRef<ChecklistView | null>(state.checklist);
 
   // VIN del trámite (de field_values) para el cruce con el documento leído por OCR. Se lee una vez por
   // instancia; en la modalidad VIN-first el paso de documentos viene después de consultar/persistir el VIN.
@@ -379,6 +387,16 @@ export function useProcedureDocuments(
   useEffect(() => {
     attachmentsRef.current = state.attachments;
   }, [state.attachments]);
+  useEffect(() => {
+    checklistRef.current = state.checklist;
+  }, [state.checklist]);
+
+  const nombreDocumento = useCallback((tipo: string) => {
+    const item = checklistRef.current?.items.find(
+      (i) => (i.docTipo ?? i.key).toLowerCase() === tipo.toLowerCase(),
+    );
+    return catalogDocumentTitle(tipo, item?.label);
+  }, []);
 
   /**
    * Relee checklist y adjuntos.
@@ -455,9 +473,17 @@ export function useProcedureDocuments(
     };
   }, [instanceId, tenantId]);
 
-  const upload = useCallback(
-    async (tipo: string, original: File) => {
+  /** `cambio` presente ⇒ reemplazo del Super Admin: va con motivo y sus errores los muestra la ventana. */
+  const subir = useCallback(
+    async (tipo: string, original: File, cambio?: { motivo: string; attachmentId?: string }) => {
       if (!instanceId) return false;
+
+      const cambiarConMotivo = (archivo: File, motivo: string, attachmentId?: string) =>
+        tramitesClient.adminCargarDocumento(
+          instanceId,
+          { file: archivo, tipo, observacion: motivo, ...(attachmentId ? { attachmentId } : {}) },
+          tenantId,
+        );
 
       // Una sola lectura del disco, antes de OCR y de la subida. El resto trabaja con la copia.
       let file: File;
@@ -587,7 +613,9 @@ export function useProcedureDocuments(
       }));
       try {
         // Bug #14559 — el veredicto viaja en el register; sin OCR se llama como siempre (4 argumentos).
-        if (veredicto) {
+        if (cambio) {
+          await cambiarConMotivo(fileToUpload, cambio.motivo, cambio.attachmentId);
+        } else if (veredicto) {
           await tramitesClient.uploadAttachment(instanceId, tipo, fileToUpload, tenantId, veredicto);
         } else {
           await tramitesClient.uploadAttachment(instanceId, tipo, fileToUpload, tenantId);
@@ -599,6 +627,22 @@ export function useProcedureDocuments(
         await refresh();
         return true;
       } catch (err) {
+        if (cambio) {
+          setState((s) => ({ ...s, uploadingTipos: withoutTipoInSet(s.uploadingTipos, tipo) }));
+          throw err;
+        }
+        // HU #15271 — había un documento que esta pantalla no conocía: se pide el motivo y se reemplaza.
+        if (esMotivoRequerido(err)) {
+          setState((s) => ({ ...s, uploadingTipos: withoutTipoInSet(s.uploadingTipos, tipo) }));
+          return pedirMotivo({
+            accion: 'reemplazar',
+            documento: nombreDocumento(tipo),
+            ejecutar: async (motivo) => {
+              await cambiarConMotivo(fileToUpload, motivo);
+              await refresh();
+            },
+          });
+        }
         setState((s) => ({
           ...s,
           uploadingTipos: withoutTipoInSet(s.uploadingTipos, tipo),
@@ -614,11 +658,29 @@ export function useProcedureDocuments(
         return false;
       }
     },
-    [instanceId, tenantId, refresh],
+    [instanceId, tenantId, refresh, pedirMotivo, nombreDocumento],
   );
 
-  const remove = useCallback(
-    async (attachmentId: string) => {
+  const upload = useCallback(
+    async (tipo: string, original: File) => {
+      // Los tipos múltiples («otro») acumulan: subir ahí nunca reemplaza.
+      const vigente =
+        exigeMotivo && !esTipoDocumentoMultiple(tipo)
+          ? state.attachments.find((a) => a.tipo.toLowerCase() === tipo.toLowerCase())
+          : undefined;
+      if (!vigente) return subir(tipo, original);
+      return pedirMotivo({
+        accion: 'reemplazar',
+        documento: nombreDocumento(tipo),
+        ejecutar: (motivo) => subir(tipo, original, { motivo, attachmentId: vigente.id }),
+      });
+    },
+    [exigeMotivo, state.attachments, subir, pedirMotivo, nombreDocumento],
+  );
+
+  /** `motivo` presente ⇒ borrado del Super Admin: sus errores los muestra la ventana. */
+  const borrar = useCallback(
+    async (attachmentId: string, motivo?: string): Promise<boolean> => {
       if (!instanceId) return false;
       setState((s) => {
         const att = s.attachments.find((a) => a.id === attachmentId);
@@ -630,16 +692,31 @@ export function useProcedureDocuments(
         };
       });
       try {
-        await tramitesClient.deleteAttachment(
-          instanceId,
-          attachmentId,
-          tenantId,
-        );
+        if (motivo) {
+          await tramitesClient.deleteAttachment(instanceId, attachmentId, tenantId, motivo);
+        } else {
+          await tramitesClient.deleteAttachment(instanceId, attachmentId, tenantId);
+        }
         setState((s) => ({ ...s, deletingId: null }));
         await refresh();
         return true;
       } catch (err) {
         const adjunto = attachmentsRef.current.find((a) => a.id === attachmentId) ?? null;
+        if (motivo) {
+          setState((s) => ({ ...s, deletingId: null }));
+          throw err;
+        }
+        if (esMotivoRequerido(err)) {
+          setState((s) => ({ ...s, deletingId: null }));
+          return pedirMotivo({
+            accion: 'borrar',
+            documento: nombreDocumento(adjunto?.tipo ?? ''),
+            ejecutar: async (m) => {
+              await tramitesClient.deleteAttachment(instanceId, attachmentId, tenantId, m);
+              await refresh();
+            },
+          });
+        }
         setState((s) => ({
           ...s,
           deletingId: null,
@@ -649,12 +726,25 @@ export function useProcedureDocuments(
         return false;
       }
     },
-    [instanceId, tenantId, refresh],
+    [instanceId, tenantId, refresh, pedirMotivo, nombreDocumento],
+  );
+
+  const remove = useCallback(
+    async (attachmentId: string) => {
+      if (!exigeMotivo) return borrar(attachmentId);
+      const adjunto = state.attachments.find((a) => a.id === attachmentId);
+      return pedirMotivo({
+        accion: 'borrar',
+        documento: adjunto ? nombreDocumento(adjunto.tipo) : 'Documento',
+        ejecutar: (motivo) => borrar(attachmentId, motivo),
+      });
+    },
+    [exigeMotivo, state.attachments, borrar, pedirMotivo, nombreDocumento],
   );
 
   const clearError = useCallback(() => {
     setState((s) => ({ ...s, error: null }));
   }, []);
 
-  return { state, refresh, upload, remove, clearError };
+  return { state, refresh, upload, remove, clearError, dialogoMotivo };
 }

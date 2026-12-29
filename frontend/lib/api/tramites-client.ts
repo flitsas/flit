@@ -1930,17 +1930,20 @@ export const tramitesClient = {
       fallbackFilename || versionId,
     ),
 
-  // DELETE adjunto -> 204.
+  // DELETE adjunto -> 204. HU #15250: el Super Admin envía el motivo en el cuerpo (sin él, 409
+  // `motivo_requerido`); los demás roles no mandan cuerpo.
   deleteAttachment: (
     instanceId: string,
     attachmentId: string,
     tenantId?: string,
+    motivo?: string,
   ) =>
     request<void>(
       `/api/v1/tramites/instances/${instanceId}/attachments/${attachmentId}`,
       {
         method: 'DELETE',
         headers: tenantHeader(tenantId),
+        ...(motivo ? { body: JSON.stringify({ motivo }) } : {}),
       },
     ),
 
@@ -3085,13 +3088,14 @@ export const tramitesClient = {
    */
   adminCargarDocumento: async (
     instanceId: string,
-    input: { file: File; tipo: string; observacion: string },
+    input: { file: File; tipo: string; observacion: string; attachmentId?: string },
     tenantId?: string,
   ): Promise<AdminCargarDocumentoResult> => {
     const form = new FormData();
     form.append('file', input.file);
     form.append('tipo', input.tipo);
     form.append('observacion', input.observacion);
+    if (input.attachmentId) form.append('attachmentId', input.attachmentId);
     const res = await fetch(apiUrl(`/api/v1/admin/tramites/${instanceId}/documentos`), {
       method: 'POST',
       headers: tenantHeader(tenantId),

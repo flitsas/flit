@@ -363,7 +363,7 @@ export function useProcedureBatchUpload(
    * Devuelve true si todo entró. Si algo falla, las que sí entraron desaparecen de la lista y las
    * fallidas quedan con su motivo, de modo que reintentar no duplica adjuntos.
    */
-  const confirm = useCallback(async (): Promise<boolean> => {
+  const confirm = useCallback(async (motivo?: string): Promise<boolean> => {
     if (!instanceId) return false;
 
     const seleccionadas = state.items.filter((i) => i.decision === 'accept');
@@ -377,18 +377,28 @@ export function useProcedureBatchUpload(
     for (const item of seleccionadas) {
       const { piece } = item;
       try {
-        if (item.conflicto) {
-          await tramitesClient.deleteAttachment(instanceId, item.conflicto.id, tenantId);
-        }
+        const archivo = base64ToFile(piece.contentBase64, piece.filename, piece.mimetype);
+        if (item.conflicto && motivo) {
+          // HU #15271 — el Super Admin reemplaza con motivo: la versión anterior se conserva.
+          await tramitesClient.adminCargarDocumento(
+            instanceId,
+            { file: archivo, tipo: piece.tipo, observacion: motivo, attachmentId: item.conflicto.id },
+            tenantId,
+          );
+        } else {
+          if (item.conflicto) {
+            await tramitesClient.deleteAttachment(instanceId, item.conflicto.id, tenantId);
+          }
 
-        // Bug #14559: el veredicto viaja con el registro para que el checklist lo rehidrate.
-        await tramitesClient.uploadAttachment(
-          instanceId,
-          piece.tipo,
-          base64ToFile(piece.contentBase64, piece.filename, piece.mimetype),
-          tenantId,
-          veredictoDeLote(item),
-        );
+          // Bug #14559: el veredicto viaja con el registro para que el checklist lo rehidrate.
+          await tramitesClient.uploadAttachment(
+            instanceId,
+            piece.tipo,
+            archivo,
+            tenantId,
+            veredictoDeLote(item),
+          );
+        }
         subidas.push(item.id);
 
         // Mismo enriquecimiento que el cargue campo a campo: sólo de documentos verificados, y
