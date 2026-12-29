@@ -782,6 +782,14 @@ public interface IProcedureInstanceRepository
 
     Task SaveChangesAsync(CancellationToken ct = default);
 
+    /// <summary>Bug #15233 — guardado aparte, releyendo la fila (triggers suben <c>row_version</c>); solo borrador.</summary>
+    Task GuardarOrganismoDeBorradorAsync(
+        ProcedureInstance instance, Guid? transitOfficeId, CancellationToken ct = default)
+    {
+        instance.TransitOfficeId = transitOfficeId;
+        return SaveChangesAsync(ct);
+    }
+
     /// <summary>
     /// Olvida TODO lo rastreado por el contexto (HU #11029). Necesario cuando un flujo encadena varios
     /// handlers que guardan sobre la misma instancia: los adjuntos borrados por el handler anterior
