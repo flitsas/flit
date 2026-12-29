@@ -66,6 +66,9 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   DEPARTAMENTO_NO_SOPORTADO: "Departamento sin cobertura",
   // Contrato 1.6.0 §1.1 (decisión del orquestador): el código se conserva; el locatario sale solo del RUNT.
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario",
+  // Contrato 1.9.0 (HU #14959): la carga automática no consulta el impuesto ya consultado o en curso hoy.
+  YA_LIQUIDADA_HOY: "Ya consultado hoy: paz y salvo",
+  EN_CURSO_HOY: "Consulta de impuesto en curso hoy",
 };
 
 /** Nota corta bajo el chip de una celda en ERROR, por tipo_error; el resto dice «No se pudo consultar». */
@@ -87,7 +90,7 @@ const NOTAS_ERROR: Record<string, string> = {
 };
 
 /**
- * Línea secundaria del estado (HU #14584, spec-ui §6.2): va en el tooltip del chip y, por debajo de 900 px, en línea bajo él.
+ * Línea secundaria del estado (HU #14584, spec-ui §6.2): va en el tooltip del chip y, por debajo de 1024 px, en línea bajo él.
  * Ejecutado / Con deuda: la fecha del dato (o «Consultado en este lote»); Error: la nota; Novedad: el motivo; Sin ejecutar:
  * «La consulta aún no termina».
  */
@@ -111,10 +114,10 @@ function ContenidoTooltip({ texto, nota }: { texto: string; nota: string | null 
   );
 }
 
-/** La línea secundaria en la celda solo por debajo de 900 px (tarjeta); arriba la lleva el tooltip, que ya la anuncia. */
+/** La línea secundaria en la celda solo por debajo de 1024 px (tarjeta); arriba la lleva el tooltip, que ya la anuncia. */
 function LineaMovil({ children }: { children: ReactNode }) {
   return (
-    <span aria-hidden="true" className="text-xs text-muted-foreground min-[900px]:hidden">
+    <span aria-hidden="true" className="text-xs text-muted-foreground lg:hidden">
       {children}
     </span>
   );

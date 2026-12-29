@@ -258,7 +258,7 @@ internal sealed class ConsultaDeuda(DiagnosticoDb db, UsuarioActual usuario, Lec
         return new FuenteDeudaDto(
             FuentesDeuda.Impuesto, deuda ? EstadosDeuda.ConDeuda : EstadosDeuda.SinHallazgo, seccion.DatoObtenidoEn,
             MontoTotal: impuesto.MontoTotal,
-            Vigencias: [.. (impuesto.Vigencias ?? []).Select(v => new VigenciaDeudaDto(v.Anio, v.Valor, v.Pagada))]);
+            Vigencias: [.. (impuesto.Vigencias ?? []).Select(v => new VigenciaDeudaDto(v.Anio, v.Valor, v.Pagada, v.ProcesosFiscales, v.ValorPorConfirmar))]);
     }
 
     /// <summary>SOAT: cubierto (VIGENTE o NO REQUIERE) sin hallazgo; si no, NO_VIGENTE salvo el remolque, que no lo exige (C4).</summary>

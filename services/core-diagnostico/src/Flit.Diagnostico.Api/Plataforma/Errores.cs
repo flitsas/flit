@@ -54,6 +54,9 @@ public sealed class ReglaException : Exception
     /// <summary>Segundos de la cabecera <c>Retry-After</c> (solo en un 503 de una dependencia caída); null si no aplica.</summary>
     public int? RetryAfterSegundos { get; init; }
 
+    /// <summary>Departamentos en conflicto (409 <c>DEPARTAMENTO_YA_CONFIGURADO</c> de los contactos del impuesto, HU #14959 D8); null si no aplica.</summary>
+    public IReadOnlyList<string>? Departamentos { get; init; }
+
     public static ReglaException NoEncontrado(string que) => new("NO_ENCONTRADO", $"{que} no existe o no es de tu empresa.", StatusCodes.Status404NotFound);
 
     public static ReglaException Conflicto(string codigo, string mensaje) => new(codigo, mensaje, StatusCodes.Status409Conflict);
@@ -73,7 +76,8 @@ public sealed class ReglaException : Exception
 /// (SQLSTATE 23514) que se escape a la validación de la aplicación también es una regla de dominio: 422
 /// <c>VALOR_INVALIDO</c>, sin el nombre del CHECK ni el detalle de la base (HU #13741). Si la regla trae
 /// <see cref="ReglaException.RetryAfterSegundos"/>, la respuesta lleva <c>Retry-After</c> (HU #13742). Cualquier otro error
-/// sigue su curso. Si la regla nombra el campo (<see cref="ReglaException.Campo"/>), el cuerpo lo trae en <c>campo</c>.
+/// sigue su curso. Si la regla nombra el campo (<see cref="ReglaException.Campo"/>), el cuerpo lo trae en <c>campo</c>; si trae
+/// departamentos en conflicto (<see cref="ReglaException.Departamentos"/>, HU #14959 D8), en <c>departamentos</c>.
 /// </summary>
 internal sealed class ManejadorReglas : IExceptionHandler
 {
@@ -100,9 +104,12 @@ internal sealed class ManejadorReglas : IExceptionHandler
         httpContext.Response.StatusCode = regla.Status;
         if (regla.RetryAfterSegundos is { } segundos)
             httpContext.Response.Headers.RetryAfter = segundos.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        object cuerpo = regla.Campo is null
-            ? new { code = regla.Codigo, error = regla.Message }
-            : new { code = regla.Codigo, error = regla.Message, campo = regla.Campo };
+        object cuerpo = (regla.Campo, regla.Departamentos) switch
+        {
+            (_, { } departamentos) => new { code = regla.Codigo, error = regla.Message, departamentos },
+            (null, null) => new { code = regla.Codigo, error = regla.Message },
+            _ => new { code = regla.Codigo, error = regla.Message, campo = regla.Campo },
+        };
         await httpContext.Response.WriteAsJsonAsync(cuerpo, cancellationToken).ConfigureAwait(false);
         return true;
     }

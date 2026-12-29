@@ -97,9 +97,12 @@ internal sealed partial class CorteSesionProductoIdentidad(
                 cancellationToken: ct).ConfigureAwait(false);
             corte = r.CorteUnixSegundos > 0 ? r.CorteUnixSegundos : null;
         }
-        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        // Cualquier falla de Identidad (caída, plazo, método no implementado, token de servicio rechazado o sin respuesta, que
+        // Grpc.Net.Client envuelve en RpcException, o la red) deja pasar la petición: el corte por producto no puede tumbar
+        // rutas que no dependen de él (p. ej. el 503 IDENTIDAD_NO_DISPONIBLE del backoffice). La cancelación del cliente se propaga.
+        catch (Exception ex) when (ex is RpcException or HttpRequestException && !ct.IsCancellationRequested)
         {
-            LogIdentidadNoDisponible(logger, ex.StatusCode);
+            LogIdentidadNoDisponible(logger, ex is RpcException rpc ? rpc.StatusCode.ToString() : ex.GetType().Name);
             return null;
         }
 
@@ -108,7 +111,7 @@ internal sealed partial class CorteSesionProductoIdentidad(
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No se pudo consultar el corte de sesión por producto en Identidad ({Estado}); se permite la petición.")]
-    private static partial void LogIdentidadNoDisponible(ILogger logger, StatusCode estado);
+    private static partial void LogIdentidadNoDisponible(ILogger logger, string estado);
 }
 
 public static class GuardSesionProductoExtensions

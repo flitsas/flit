@@ -7,7 +7,7 @@ namespace Flit.Diagnostico.Tests.Saneamiento;
 
 /// <summary>
 /// Elegibilidad para solicitar (plan §3.1, S3, S5, S26; HU #14576 AC1, AC2 y AC3 en el dominio): vehículo terminado (todas sus
-/// celdas en COMPLETADO o NA) y sin saneamiento no anulado. No mira modo, veredicto ni trámite.
+/// celdas en COMPLETADO, NA o ERROR desde HU #14872) y sin saneamiento no anulado. No mira modo, veredicto ni trámite.
 /// </summary>
 /// <example>
 /// <code>
@@ -29,9 +29,9 @@ public sealed class ElegibilidadSaneamientoTests
     public void HU14576_AC2_una_celda_abierta_es_NO_TERMINADO(EstadoCelda abierta) =>
         ElegibilidadSaneamiento.MotivoNoElegible([EstadoCelda.Completado, abierta], null).Should().Be(ElegibilidadSaneamiento.NoTerminado);
 
-    // HU #14872: una celda en ERROR ya no deja el vehículo sin terminar (AvanceVehiculo.Terminado), así que se puede marcar.
+    // HU #14872: una celda en ERROR ya no deja el vehículo abierto (AvanceVehiculo.Terminado); es elegible si no hay saneamiento vigente.
     [Fact]
-    public void HU14872_una_celda_en_ERROR_cuenta_como_terminada() =>
+    public void HU14872_una_celda_en_error_cuenta_como_terminada_y_es_elegible() =>
         ElegibilidadSaneamiento.MotivoNoElegible([EstadoCelda.Completado, EstadoCelda.Error], null).Should().BeNull();
 
     [Fact]

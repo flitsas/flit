@@ -49,6 +49,14 @@ public sealed class CeldaConsulta : IEntidadDeEmpresa
     /// </summary>
     public byte[]? RespuestaFuenteCifrada { get; set; }
 
+    /// <summary>
+    /// HU #14959 (D5, D7=b): solo IMPUESTO_DEPARTAMENTAL. De dónde salió el contacto del propietario de la última consulta armada
+    /// (<see cref="ContactoAplicadoImpuesto"/> en JSON): estado de la configuración de la compañía y origen de dirección, correo y
+    /// teléfono (RUNT, CONFIGURACION o NINGUNO), con el nombre del contacto si se aplicó. Nunca los datos de contacto. Null en las
+    /// demás fuentes o si la celda aún no armó una consulta.
+    /// </summary>
+    public string? ContactoImpuesto { get; set; }
+
     /// <summary>Usuario del backoffice que la llenó a mano; nunca va en un DTO de cliente.</summary>
     public Guid? UsuarioManualId { get; set; }
 

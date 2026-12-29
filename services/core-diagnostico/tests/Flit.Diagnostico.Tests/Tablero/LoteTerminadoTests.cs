@@ -21,8 +21,8 @@ namespace Flit.Diagnostico.Tests.Tablero;
 
 /// <summary>
 /// HU #13743 (ADR-0075, brecha 2, Q8) — <c>diagnostico.lote.terminado</c>: en los tres caminos que cierran el lote (el cierre
-/// automático de una celda, <see cref="RecalculadorEstado.TrasCerrar"/>; el cierre del panel, INCOMPLETO; y el llenado manual de la
-/// última celda, COMPLETADO) la misma transacción encola en la outbox UN evento por transición con el id, el estado, la versión del
+/// automático de una celda, <see cref="RecalculadorEstado.TrasCerrar"/>, COMPLETADO o, con ERROR y nada pendiente, INCOMPLETO desde
+/// HU #14872; el cierre del panel, INCOMPLETO; y el llenado manual de la última celda, COMPLETADO) la misma transacción encola en la outbox UN evento por transición con el id, el estado, la versión del
 /// tablero, la fecha de cierre y los totales por estado de celda y por tipo de error, sin placas ni documentos. Un lote que sigue
 /// EN_PROCESO no emite; si un reproceso lo reabre y se vuelve a cerrar, emite otra vez con una <c>version</c> mayor (los
 /// consumidores deduplican por <c>(diagnosticoId, version)</c>). PostgreSQL real; RUNT simulado de Intempo (TST##1 natural,
@@ -66,25 +66,33 @@ public sealed class LoteTerminadoTests
             evento.Payload.Should().NotContain(dato, "el evento no lleva placas ni documentos");
     }
 
-    // El lote sigue EN_PROCESO (la RUNT de TST008 y su bloqueada quedan en ERROR, sin cierre del panel): ningún evento.
+    // El lote sigue EN_PROCESO (una celda en ERROR y otra aún PENDIENTE: desde HU #14872 el ERROR solo ya no lo deja abierto): el
+    // recálculo no transiciona y no hay evento.
     [Fact]
     public async Task Lote_que_sigue_en_proceso_no_publica()
     {
         var ct = TestContext.Current.CancellationToken;
-        var orden = new ConcurrentQueue<string>();
-        await using var api = await MotorNa.ArrancarAsync(b => MotorNa.Espias(b, orden, Fuente.SimitVehiculo));
+        await using var api = await ApiDePrueba.ConBaseAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
-        var id = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001"), Lotes.Fila("TST008")], [Fuente.Runt, Fuente.SimitVehiculo], null, null, ct);
+        var lote = await Tablero.SembrarAsync(empresa, ct, version: 3, vehiculos:
+            [new("TST751", [new(Fuente.Runt, EstadoCelda.Error, 1), new(Fuente.SimitVehiculo, EstadoCelda.Pendiente, 1)])]);
 
-        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api, maxReintentos: 0), ct);
+        await using (var scope = OutboxDePrueba.Scope(api, empresa.Id))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DiagnosticoDb>();
+            var outbox = scope.ServiceProvider.GetRequiredService<IPlatformOutbox>();
+            (await RecalculadorEstado.RecalcularAsync(db, outbox, lote.Id, 3, DateTimeOffset.UtcNow, ct)).Should().BeNull();
+            await db.SaveChangesAsync(ct);
+        }
 
-        (await Cabeceras.LeerAsync(api, empresa.Id, id, ct)).Estado.Should().Be(EstadoDiagnostico.EnProceso);
+        (await Cabeceras.LeerAsync(api, empresa.Id, lote.Id, ct)).Estado.Should().Be(EstadoDiagnostico.EnProceso);
         (await OutboxDePrueba.EventosAsync(api, LoteTerminado.Tipo, ct)).Should().BeEmpty();
     }
 
-    // Reproceso y nuevo cierre: un segundo evento con una version mayor. El SIMIT falla la primera vez (definitivo), el panel cierra
-    // el lote en INCOMPLETO (primer evento), el reproceso lo reabre y el cierre automático lo deja COMPLETADO (segundo evento).
+    // Reproceso y nuevo cierre: un segundo evento con una version mayor. El SIMIT falla la primera vez (definitivo), el cierre
+    // automático deja el lote en INCOMPLETO (primer evento, HU #14872), el reproceso lo reabre y el cierre automático lo deja
+    // COMPLETADO (segundo evento).
     [Fact]
     public async Task Reproceso_y_nuevo_cierre_publica_otro_evento_con_version_mayor()
     {
@@ -94,7 +102,7 @@ public sealed class LoteTerminadoTests
         var empresa = DosEmpresas.En(api).A;
         var id = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001")], [Fuente.Runt, Fuente.SimitVehiculo], null, null, ct);
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api, maxReintentos: 0), ct);
-        (await CerrarPanelAsync(api, empresa, id, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Cabeceras.LeerAsync(api, empresa.Id, id, ct)).Estado.Should().Be(EstadoDiagnostico.Incompleto);
         var primero = (await OutboxDePrueba.EventosAsync(api, LoteTerminado.Tipo, ct)).Should().ContainSingle().Subject;
         primero.Data.GetProperty("estado").GetString().Should().Be("INCOMPLETO");
         var simit = (await Motor.CeldasAsync(api, empresa.Id, id, ct)).Single(c => c.Fuente == Fuente.SimitVehiculo);
@@ -113,10 +121,10 @@ public sealed class LoteTerminadoTests
         segundo.Data.GetProperty("diagnosticoId").GetGuid().Should().Be(id);
     }
 
-    // Cierre del panel (TST008: RUNT en ERROR y su SIMIT bloqueada): un evento INCOMPLETO con los totales por estado y por tipo de
-    // error, la versión del tablero y la fecha de cierre del lote; volver a cerrar (409) no emite otro.
+    // Cierre automático con ERROR (HU #14872; TST008: RUNT en ERROR y su SIMIT bloqueada): un evento INCOMPLETO con los totales por
+    // estado y por tipo de error, la versión del tablero y la fecha de cierre del lote; cerrar el panel después (409) no emite otro.
     [Fact]
-    public async Task Cerrar_el_panel_publica_el_evento_INCOMPLETO_con_los_totales()
+    public async Task Cierre_automatico_con_error_publica_el_evento_INCOMPLETO_con_los_totales()
     {
         var ct = TestContext.Current.CancellationToken;
         var orden = new ConcurrentQueue<string>();
@@ -125,10 +133,8 @@ public sealed class LoteTerminadoTests
         var empresa = DosEmpresas.En(api).A;
         var id = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001"), Lotes.Fila("TST008")], [Fuente.Runt, Fuente.SimitVehiculo], null, null, ct);
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api, maxReintentos: 0), ct);
-        (await OutboxDePrueba.EventosAsync(api, LoteTerminado.Tipo, ct)).Should().BeEmpty("con errores el lote sigue EN_PROCESO hasta el panel");
 
-        (await CerrarPanelAsync(api, empresa, id, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await CerrarPanelAsync(api, empresa, id, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CerrarPanelAsync(api, empresa, id, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict, "el lote ya cerró solo");
 
         var cabecera = await Cabeceras.LeerAsync(api, empresa.Id, id, ct);
         cabecera.Estado.Should().Be(EstadoDiagnostico.Incompleto);
@@ -142,6 +148,31 @@ public sealed class LoteTerminadoTests
         Conteos(data.GetProperty("celdas")).Should().Equal(new Dictionary<string, int> { ["COMPLETADO"] = 2, ["ERROR"] = 2 });
         Conteos(data.GetProperty("erroresPorTipo")).Should().Equal(new Dictionary<string, int> { ["BLOQUEADA_POR_RUNT"] = 1, ["RESPUESTA_INVALIDA"] = 1 });
         evento.Payload.Should().NotContain("TST008");
+    }
+
+    // Cierre del panel de un lote EN_PROCESO con ERROR y nada pendiente que el recálculo no movió (sembrado sin procesador): un
+    // evento INCOMPLETO con la versión del tablero y la fecha de cierre; volver a cerrar (409) no emite otro.
+    [Fact]
+    public async Task Cerrar_el_panel_publica_el_evento_INCOMPLETO()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await Tablero.SembrarAsync(empresa, ct, version: 2, vehiculos:
+            [new("TST752", [new(Fuente.Runt, EstadoCelda.Completado, 1), new(Fuente.SimitVehiculo, EstadoCelda.Error, 1)])]);
+
+        (await CerrarPanelAsync(api, empresa, lote.Id, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await CerrarPanelAsync(api, empresa, lote.Id, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var cabecera = await Cabeceras.LeerAsync(api, empresa.Id, lote.Id, ct);
+        cabecera.Estado.Should().Be(EstadoDiagnostico.Incompleto);
+        var evento = (await OutboxDePrueba.EventosAsync(api, LoteTerminado.Tipo, ct)).Should().ContainSingle("una sola transición, un solo evento").Subject;
+        evento.Sobre.TenantId.Should().Be(empresa.Id);
+        evento.Data.GetProperty("estado").GetString().Should().Be("INCOMPLETO");
+        evento.Data.GetProperty("version").GetInt64().Should().Be(cabecera.VersionTablero);
+        evento.Data.GetProperty("terminadoEn").GetDateTimeOffset().Should().Be(cabecera.CerradoEn!.Value);
+        Conteos(evento.Data.GetProperty("celdas")).Should().Equal(new Dictionary<string, int> { ["COMPLETADO"] = 1, ["ERROR"] = 1 });
     }
 
     // Llenado manual desde el backoffice de la última celda en ERROR: el lote pasa a COMPLETADO y emite un evento, con la empresa

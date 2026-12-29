@@ -796,3 +796,21 @@ describe("HU #14811 — reconsulta en la gestión del backoffice", () => {
     expect(screen.queryByText("Otra persona cambió este saneamiento")).toBeNull();
   });
 });
+
+describe("Gestión del saneamiento — PDF del historial (Feature B, oleada 5)", () => {
+  it("el «Historial» ofrece el PDF y lo pide con ?empresa= de la compañía dueña", async () => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const f = api(saneamientoBo(), {
+      [`GET ${RUTA_DETALLE}/historial/pdf`]: () => new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="historial-saneamiento-TST001.pdf"' } }),
+    });
+    montar();
+    await listo();
+    const historial = screen.getByRole("region", { name: "Historial" });
+    fireEvent.click(within(historial).getByRole("button", { name: "Descargar PDF del historial del saneamiento" }));
+    expect(await within(historial).findByText("Descarga iniciada: historial-saneamiento-TST001.pdf")).toBeInTheDocument();
+    const pedida = f.mock.calls.map(([u]) => new URL(String(u), "http://localhost")).find((u) => u.pathname.endsWith("/historial/pdf"));
+    expect(pedida?.searchParams.get("empresa")).toBe(EMPRESA_A);
+  });
+});

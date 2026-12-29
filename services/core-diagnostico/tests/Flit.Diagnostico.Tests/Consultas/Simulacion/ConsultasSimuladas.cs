@@ -161,7 +161,6 @@ internal static class ConsultasSimuladas
         {
             case TipoErrorFuente.NoConectado:
                 return RespuestaSimulada.Fallo(StatusCode.FailedPrecondition);
-            // HU #14872 H-08: el «no encontrado» de Intempo se mapea a VehiculoNoRegistrado; EstadoNoOk se deja por compatibilidad.
             case TipoErrorFuente.EstadoNoOk:
             case TipoErrorFuente.VehiculoNoRegistrado:
                 respuesta.Resultado = ResultadoRuntIntempo.NoEncontrado;
@@ -357,7 +356,27 @@ internal static class ConsultasSimuladas
         };
         if (r.MontoTotal is { } monto)
             respuesta.MontoTotal = monto;
-        respuesta.Vigencias.AddRange(r.Vigencias.Select(v => new VigenciaImpuesto { Anio = v.Anio, Valor = v.Valor, Pagada = v.Pagada }));
+        foreach (var v in r.Vigencias)
+        {
+            // HU #14959: los procesos fiscales y el valor por confirmar también pasan por el contrato simulado.
+            var vigencia = new VigenciaImpuesto { Anio = v.Anio, Valor = v.Valor, Pagada = v.Pagada, ValorPorConfirmar = v.ValorPorConfirmar };
+            foreach (var p in v.ProcesosFiscales ?? [])
+            {
+                var proceso = new ProcesoFiscalImpuesto();
+                if (p.Codigo is { } codigo)
+                    proceso.Codigo = codigo;
+                if (p.Descripcion is { } descripcion)
+                    proceso.Descripcion = descripcion;
+                if (p.Estado is { } estado)
+                    proceso.Estado = estado;
+                if (p.Resolucion is { } resolucion)
+                    proceso.Resolucion = resolucion;
+                vigencia.ProcesosFiscales.Add(proceso);
+            }
+
+            respuesta.Vigencias.Add(vigencia);
+        }
+
         return respuesta;
     }
 

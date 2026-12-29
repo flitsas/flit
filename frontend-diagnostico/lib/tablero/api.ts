@@ -9,7 +9,8 @@ import type { EstadoDiagnostico, ModoDiagnostico } from "@/lib/diagnosticos/api"
 import type { SaneamientoFila } from "@/lib/saneamiento/api";
 
 export type EstadoCelda = "PENDIENTE" | "EN_CURSO" | "COMPLETADO" | "ERROR" | "NA";
-export type MotivoNa = "SERVICIO_PUBLICO" | "DEPARTAMENTO_NO_SOPORTADO" | "SIN_DOCUMENTO_LOCATARIO";
+/** Contrato 1.9.0: YA_LIQUIDADA_HOY y EN_CURSO_HOY (regla del mismo día del impuesto, D10.2 y D10.3). */
+export type MotivoNa = "SERVICIO_PUBLICO" | "DEPARTAMENTO_NO_SOPORTADO" | "SIN_DOCUMENTO_LOCATARIO" | "YA_LIQUIDADA_HOY" | "EN_CURSO_HOY";
 
 /** tipo_error de la celda que depende de un RUNT en error: no se reprocesa sola (409), se reprocesa el RUNT. */
 export const BLOQUEADA_POR_RUNT = "BLOQUEADA_POR_RUNT";

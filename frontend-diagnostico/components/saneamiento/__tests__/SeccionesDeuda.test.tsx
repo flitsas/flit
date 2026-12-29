@@ -180,6 +180,18 @@ describe("SeccionesDeuda — HU #14585: tabla por defecto y motivo del locatario
   });
 });
 
+// Contrato de Diagnóstico 1.9.0 (HU #14959): el impuesto no consultado por la regla del mismo día dice por qué.
+describe("SeccionesDeuda — motivos N/A del impuesto por la regla del mismo día", () => {
+  it.each([
+    ["YA_LIQUIDADA_HOY", "Ya consultado hoy: paz y salvo"],
+    ["EN_CURSO_HOY", "Consulta de impuesto en curso hoy"],
+  ] as const)("%s → «%s»", (motivo, texto) => {
+    const base = deudaSinPendientes();
+    render(<SeccionesDeuda deuda={{ ...base, fuentes: base.fuentes.map((f) => (f.fuente === "IMPUESTO" ? { fuente: "IMPUESTO", estado: "NO_APLICA", motivo_na: motivo } : f)) as typeof base.fuentes }} />);
+    expect(contenidoDe(tarjeta(/^Impuesto vehicular/))).toHaveTextContent(texto);
+  });
+});
+
 // Corrección de la épica #14776 (auditoría UI #14807): cada tabla recuerda su propio tamaño de página. Con una clave común, elegir
 // 20 en los comparendos lo aplicaba también a las vigencias del impuesto.
 describe("SeccionesDeuda — HU #14807: tamaño de página por tabla", () => {

@@ -22,6 +22,8 @@
     <ProjectReference Include="..\..\..\core-api\src\Flit.Tramites.Grpc.Contracts\Flit.Tramites.Grpc.Contracts.csproj" />
     <!-- HU #13791 / ADR-0075: los *Request y *Response proto de core-consultas que viajan por el bus, y su gRPC del catálogo de impuesto. -->
     <ProjectReference Include="..\..\..\core-consultas\src\Flit.Consultas.Grpc.Contracts\Flit.Consultas.Grpc.Contracts.csproj" />
+    <!-- HU #14959 (D5, D8): contactos de liquidación del impuesto en core-impuestos (flit.impuestos.v1.ImpuestosService). Solo el contrato público. -->
+    <ProjectReference Include="..\..\..\core-impuestos\src\Flit.Impuestos.Grpc.Contracts\Flit.Impuestos.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

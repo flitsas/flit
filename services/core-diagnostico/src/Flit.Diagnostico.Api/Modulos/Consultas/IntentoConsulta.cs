@@ -59,4 +59,13 @@ public sealed class IntentoConsulta : IEntidadDeEmpresa
     /// null en las fuentes por vehículo.
     /// </summary>
     public Guid? PersonaId { get; init; }
+
+    /// <summary>
+    /// HU #14959 (B9): en un intento exitoso de IMPUESTO_DEPARTAMENTAL, el <c>tiene_deuda</c> que dejó la consulta (la lista de
+    /// consultas de impuesto del vehículo muestra cada una con su resultado). Null en las demás fuentes, en error o sin el dato.
+    /// </summary>
+    public bool? TieneDeuda { get; init; }
+
+    /// <summary>HU #14959 (B9): el <c>monto_total</c> del impuesto de un intento exitoso; null si no se informó o en otra fuente.</summary>
+    public long? MontoTotal { get; init; }
 }

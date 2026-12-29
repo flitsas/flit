@@ -1,4 +1,3 @@
-using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,16 +13,22 @@ internal static class CambiosContratoLista
 
     /// <summary>Historial visible: filas reales para el SuperAdmin y lista vacía para cualquier otro rol.</summary>
     public static Task<IReadOnlyList<CambioContratoDto>> VisiblesAsync(
-        bool esSuperAdmin, DiagnosticoDb db, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
+        bool esSuperAdmin, IQueryable<CambioContrato> origen, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct) =>
         esSuperAdmin
-            ? UltimosAsync(db, empresa, nombres, ct)
+            ? UltimosAsync(origen, empresa, nombres, ct)
             : Task.FromResult<IReadOnlyList<CambioContratoDto>>([]);
 
+    /// <summary>
+    /// <paramref name="origen"/> ya viene acotado a <paramref name="empresa"/>: la compañía pasa <c>db.Set&lt;CambioContrato&gt;()</c>
+    /// (filtro global por empresa del token) y el backoffice su lectura entre empresas (<c>DeLaEmpresa</c>), que es el único
+    /// módulo que puede saltarse el filtro (HU #13728, <c>IgnoreQueryFiltersSoloEnBackofficeTests</c>).
+    /// </summary>
     public static async Task<IReadOnlyList<CambioContratoDto>> UltimosAsync(
-        DiagnosticoDb db, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct)
+        IQueryable<CambioContrato> origen, Guid empresa, IResolutorNombresUsuario nombres, CancellationToken ct)
     {
-        var filas = await db.Set<CambioContrato>()
-            .IgnoreQueryFilters()
+        ArgumentNullException.ThrowIfNull(origen);
+        ArgumentNullException.ThrowIfNull(nombres);
+        var filas = await origen
             .AsNoTracking()
             .Where(c => c.TenantId == empresa)
             .OrderByDescending(c => c.Fecha)

@@ -497,6 +497,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("actualizado_en")
                         .HasComment("Último cambio de la celda (timestamptz).");
 
+                    b.Property<string>("ContactoImpuesto")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("contacto_impuesto")
+                        .HasComment("@pii:low Solo IMPUESTO_DEPARTAMENTAL (HU #14959 D5): estado de la configuración de contacto de la compañía y origen (RUNT, CONFIGURACION o NINGUNO) de dirección, correo y teléfono, con el nombre del contacto aplicado. Nunca los datos de contacto.");
+
                     b.Property<DateTimeOffset?>("DatoObtenidoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("dato_obtenido_en")
@@ -647,7 +652,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_consultas_intentos_auto", "intentos_auto >= 0");
 
-                            t.HasCheckConstraint("ck_consultas_motivo_na", "motivo_na IS NULL OR motivo_na IN ('SERVICIO_PUBLICO', 'DEPARTAMENTO_NO_SOPORTADO', 'SIN_DOCUMENTO_LOCATARIO')");
+                            t.HasCheckConstraint("ck_consultas_motivo_na", "motivo_na IS NULL OR motivo_na IN ('SERVICIO_PUBLICO', 'DEPARTAMENTO_NO_SOPORTADO', 'SIN_DOCUMENTO_LOCATARIO', 'YA_LIQUIDADA_HOY', 'EN_CURSO_HOY')");
 
                             t.HasCheckConstraint("ck_consultas_origen", "origen IS NULL OR origen IN ('API', 'MANUAL')");
 
@@ -730,6 +735,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("mensaje_error")
                         .HasComment("@pii:low Mensaje de error de la fuente; sin documentos en claro.");
 
+                    b.Property<long?>("MontoTotal")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monto_total")
+                        .HasComment("Impuesto (HU #14959): monto_total en pesos del intento exitoso; null si no se informó o en otras fuentes.");
+
                     b.Property<Guid?>("PersonaId")
                         .HasColumnType("uuid")
                         .HasColumnName("persona_id")
@@ -745,6 +755,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id")
                         .HasComment("Empresa dueña de la celda.");
+
+                    b.Property<bool?>("TieneDeuda")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tiene_deuda")
+                        .HasComment("Impuesto (HU #14959): tiene_deuda del resultado del intento exitoso; null en otras fuentes, en error o sin dato.");
 
                     b.Property<string>("TipoError")
                         .HasMaxLength(32)

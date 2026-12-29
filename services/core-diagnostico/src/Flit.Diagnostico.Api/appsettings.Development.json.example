@@ -30,7 +30,11 @@
     "Identidad": { "SimularSuscripcionActiva": true },
     // Catálogo de tipos de trámite (HU #13742): gRPC de core-api con Ict__GrpcPort=8082 (docs/suite/local.md). Sin esta
     // dirección GET /tipos-tramite responde 503: no hay lista de respaldo.
-    "Tramites": { "Address": "http://127.0.0.1:8082" }
+    "Tramites": { "Address": "http://127.0.0.1:8082" },
+    // HU #14959 (D5, D8): gRPC interno de core-impuestos (Servicio:GrpcPort 8089). Contactos de liquidación del impuesto de la
+    // compañía: el BFF /configuracion/contactos-impuesto y completar el contacto de la consulta de impuesto. Sin dirección, el BFF
+    // responde 503 IMPUESTOS_NO_DISPONIBLE y la consulta sigue con el RUNT. svc-diagnostico necesita el scope platform.impuestos.
+    "Impuestos": { "Address": "http://127.0.0.1:8089" }
   },
   "Platform": {
     "Auth": {

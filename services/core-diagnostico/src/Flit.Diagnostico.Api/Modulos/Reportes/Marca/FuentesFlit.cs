@@ -12,17 +12,29 @@ internal static class FuentesFlit
 {
     internal static readonly string[] Archivos = ["Poppins-Regular.ttf", "Poppins-Medium.ttf", "Poppins-Bold.ttf"];
 
-    private static int _registradas;
+    private static readonly object Candado = new();
+    private static volatile bool _registradas;
 
-    /// <summary>Registra las tres fuentes una sola vez por proceso (thread-safe).</summary>
+    /// <summary>
+    /// Registra las tres fuentes una sola vez por proceso. La bandera se levanta DESPUÉS de registrarlas y bajo candado: un segundo hilo
+    /// espera a que el primero termine (antes, un Interlocked.Exchange la levantaba primero y una petición simultánea podía armar el
+    /// PDF sin Poppins; REX, Feature B oleada 5).
+    /// </summary>
     public static void Registrar()
     {
-        if (Interlocked.Exchange(ref _registradas, 1) != 0)
+        if (_registradas)
             return;
-        foreach (var archivo in Archivos)
+        lock (Candado)
         {
-            using var stream = BrandingAssets.Abrir(archivo);
-            FontManager.RegisterFont(stream);
+            if (_registradas)
+                return;
+            foreach (var archivo in Archivos)
+            {
+                using var stream = BrandingAssets.Abrir(archivo);
+                FontManager.RegisterFont(stream);
+            }
+
+            _registradas = true;
         }
     }
 }

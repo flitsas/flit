@@ -84,12 +84,18 @@ public static class Program
         builder.Services.AddScoped<Modulos.Vehiculos.AuditoriaSondeoPropietario>();
         // HU #13743: tablero del lote (grilla incremental, cierre del panel e historial de estados).
         Modulos.Tablero.EndpointsTablero.AddTablero(builder.Services);
+        // Feature B (Oleada 5): generador de los PDF de tracking (sin estado).
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<
+            Modulos.Reportes.Tracking.IDocumentoPdfGenerador, Modulos.Reportes.Tracking.DocumentoPdfGenerador>(builder.Services);
         // HU #14576 (ADR-0087): saneamiento del cliente (marcar, desmarcar, masivo y detalle).
         Modulos.Saneamiento.SaneamientoEndpoints.AddSaneamiento(builder.Services);
         // Punto 4 (ADR-0084): «Crear trámite» individual, apagado por defecto (Diagnostico:Derivacion:Habilitada).
         Modulos.Derivacion.DerivacionEndpoints.AddDerivacion(builder.Services, builder.Configuration);
+        // HU #14959 (D5, D8): contactos de liquidación del impuesto en core-impuestos (Diagnostico:Impuestos:Address, scope platform.impuestos).
+        Modulos.Configuracion.ContactosImpuestoPlataforma.AddContactosImpuesto(builder.Services, builder.Configuration);
         // HU #13746: reproceso de una celda en ERROR (POST /consultas/{cid}/reprocesar).
         Modulos.Consultas.EndpointsReproceso.AddReproceso(builder.Services);
+        Modulos.Consultas.EndpointsImpuesto.AddConsultasImpuesto(builder.Services);
         // HU #13800: llenado manual de una celda en ERROR desde el backoffice (PUT /backoffice/consultas/{cid}/manual).
         Modulos.Backoffice.LlenadoManualEndpoints.AddLlenadoManual(builder.Services);
         // HU #14579 (ADR-0088): reportes con PII de la compañía y, aparte, los del backoffice (consumo y restricción de {tipo}); las
@@ -104,6 +110,8 @@ public static class Program
         builder.Services.AddRedactorDictamen(builder.Configuration);
         builder.Services.AddFlitGrpcServer();
         builder.Services.AddFlitOutbox<DiagnosticoDb>(builder.Configuration);
+        // Contrato ia-consumo v1 (ADR-0090): cada llamada del redactor queda en diagnostico.ia_consumo_log.
+        builder.Services.AddFlitIaConsumo<DiagnosticoDb>(builder.Configuration, aplicativo: "flit", servicio: "core-diagnostico");
         // HU #14587 (ADR-0089): usuarios de Diagnóstico delegados en el gRPC de core-api (mismo Diagnostico:Tramites:Address).
         Modulos.Usuarios.UsuariosEndpoints.AddUsuarios(builder.Services, builder.Configuration);
         builder.Services.AddExceptionHandler<ManejadorReglas>();

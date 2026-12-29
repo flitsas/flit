@@ -57,6 +57,9 @@ internal static class RegistroIntentos
             TransaccionProveedorId = Recortar(datos?.TransaccionProveedorId, LargoTransaccion),
             DesdeCache = disparador is null && exito && resultado.ReutilizadaDeId is not null,
             UsuarioId = disparador is null ? celda.ReprocesoUsuarioId : null,
+            // HU #14959 (B9): el resultado del impuesto queda en el intento; el payload de la celda solo guarda el último.
+            TieneDeuda = exito && celda.Fuente == Fuente.ImpuestoDepartamental ? ReglaMismoDiaImpuesto.TieneDeuda(resultado.Payload) : null,
+            MontoTotal = exito && celda.Fuente == Fuente.ImpuestoDepartamental ? ReglaMismoDiaImpuesto.MontoTotal(resultado.Payload) : null,
         };
     }
 

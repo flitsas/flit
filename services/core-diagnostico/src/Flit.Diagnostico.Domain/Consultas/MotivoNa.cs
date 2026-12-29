@@ -14,4 +14,16 @@ public enum MotivoNa
 
     /// <summary>RUNT o SIMIT del locatario sin documento declarado ni hidratado (R-3).</summary>
     SinDocumentoLocatario,
+
+    /// <summary>
+    /// La última consulta de impuesto de hoy (Bogotá) de la misma placa y compañía quedó en paz y salvo o sin obligación: la carga
+    /// automática no la repite (HU #14959, D10.1). Con deuda o en error sí se vuelve a consultar.
+    /// </summary>
+    YaLiquidadaHoy,
+
+    /// <summary>
+    /// La última consulta de impuesto de hoy (Bogotá) de la misma placa y compañía sigue en curso: la carga automática no envía otra
+    /// (HU #14959, D10.3). Se distingue de <see cref="YaLiquidadaHoy"/> porque todavía no se sabe si quedó en paz y salvo.
+    /// </summary>
+    EnCursoHoy,
 }
