@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.0.7"
+  version: "1.0.8"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -14344,22 +14344,33 @@ paths:
       operationId: adminTramiteLimpiarConsolidado
       security:
         - bearerAuth: []
+      parameters:
+        - name: descartarManual
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Confirma que se descarta un PDF cargado a mano.
       description: >
-        Descarta el consolidado vigente y lo regenera desde cero, incluso si el vigente lo cargó el
-        admin a mano (Source="user"): es la ÚNICA acción que puede descartarlo. El nuevo consolidado
-        queda con Source="system". Requiere el permiso `AdminTramiteLimpiarConsolidado` (SuperAdmin
-        bypassa). La acción queda registrada en la bitácora del trámite con usuario, fecha y hora.
+        Descarta el consolidado vigente del gestor y lo regenera desde cero. El nuevo queda con
+        Source="system". Si el vigente lo cargó el admin a mano (Source="user") exige
+        `descartarManual=true`; sin él responde 409 y no lo descarta (Bug #15315). Si el
+        `consolidado_maestro` del organismo también se cargó a mano, lo rearma en la misma acción. Si no se
+        pudo, responde 200 con el aviso `maestro_fallo` y repetir la acción lo completa. Si ya está radicado
+        en Quipux se conserva (`maestro_radicado_conservado`), y si hay un envío pendiente avisa que puede
+        fijar el anterior (`maestro_radicacion_en_curso`). Un maestro generado por FLIT no se toca: se rearma
+        al abrirlo. Requiere el permiso `AdminTramiteLimpiarConsolidado` (SuperAdmin bypassa). La acción queda registrada en la bitácora del trámite con usuario, fecha y hora.
       responses:
         "200":
-          description: Consolidado regenerado (adjunto tipo "consolidado", Source="system").
+          description: Consolidado regenerado (adjunto tipo "consolidado", Source="system"), con los avisos del maestro si los hay.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AttachmentDto" }
+              schema: { $ref: "#/components/schemas/LimpiarConsolidadoResponse" }
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteLimpiarConsolidado." }
         "404": { description: "Trámite no encontrado." }
-        "409": { description: "Trámite migrado (solo lectura), FUR faltante, documentos incompletos o adjunto no disponible." }
+        "409": { description: "PDF cargado a mano sin confirmar (error consolidado_manual_sin_confirmar), trámite migrado (solo lectura), FUR faltante, sin adjuntos o adjunto no disponible." }
+        "503": { description: "No se pudo guardar el consolidado en el almacenamiento." }
 
   /api/v1/admin/tramites/{id}/consolidado/cargar:
     parameters:
@@ -14376,9 +14387,13 @@ paths:
         - bearerAuth: []
       description: >
         Registra un PDF provisto por el admin (multipart/form-data, campo `file`) como el expediente
-        consolidado del trámite, con Source="user". Reemplaza CUALQUIER consolidado vigente sin
-        importar su Source actual, y a partir de ahí prevalece sobre cualquier regeneración
-        automática futura hasta que se reemplace con "Limpiar consolidado" u otra carga. Requiere el
+        consolidado del trámite, con Source="user". Queda en los DOS consolidados: el del gestor
+        (`consolidado`) y el del organismo (`consolidado_maestro`, Bug #15315). Reemplaza CUALQUIER
+        consolidado vigente sin importar su Source actual, y a partir de ahí prevalece sobre cualquier
+        regeneración automática, y sobre `force`, hasta que se reemplace con "Limpiar consolidado",
+        "Regenerar mandato y consolidado" u otra carga. Si el maestro ya está radicado en Quipux no se
+        toca y llega el aviso `maestro_radicado_conservado`; si hay un envío pendiente, el PDF se carga y
+        llega `maestro_radicacion_en_curso`. Requiere el
         permiso `AdminTramiteCargarConsolidado` (SuperAdmin bypassa). La acción queda registrada en
         la bitácora del trámite con usuario, fecha y hora.
       requestBody:
@@ -14395,10 +14410,10 @@ paths:
               required: [file]
       responses:
         "201":
-          description: Consolidado externo registrado (adjunto tipo "consolidado", Source="user").
+          description: Consolidado externo registrado (adjunto tipo "consolidado", Source="user"), con los avisos del maestro si los hay.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AttachmentDto" }
+              schema: { $ref: "#/components/schemas/ConsolidadoCargadoResponse" }
         "400": { description: "Falta el header X-Tenant-Id, falta el archivo, el mimetype no es PDF o excede el tamaño máximo." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteCargarConsolidado." }
@@ -14608,7 +14623,7 @@ paths:
         maestro ya radicado en Quipux se conserva (`maestro.estado=radicado_conservado`). Una vez confirmado el
         mandato, el fallo de cualquiera de los dos consolidados es un éxito parcial (`consolidado.estado=fallo` /
         `maestro.estado=fallo`, con aviso `consolidado_fallo` / `maestro_fallo`): ese consolidado queda invalidado
-        para rearmarse al abrirlo, y el maestro se intenta aunque falle el del gestor. Con mandato personalizado de
+        para rearmarse al abrirlo (uno cargado a mano se conserva hasta repetir la acción), y el maestro se intenta aunque falle el del gestor. Con mandato personalizado de
         la compañía no se recalcula ni se sobrescribe el mandatario ni se registra `mandato_regenerado_admin`. Solo el rol SuperAdmin: ningún permiso delegable la habilita (los 6 slugs de
         `admin-tramites-avanzado` no bastan). Sin cuerpo.
       responses:
@@ -15239,7 +15254,8 @@ paths:
       description: |
         Fusiona todos los adjuntos activos del trámite del cliente (tabla maestra) en un PDF único,
         excluyendo consolidados previos. No requiere gate FUR a diferencia del consolidado del wizard.
-        Si ya existe un consolidado_maestro previo, se reemplaza (Feature #10701 / HU #10706).
+        Si ya existe un consolidado_maestro previo, se reemplaza (Feature #10701 / HU #10706), salvo que un
+        administrador lo haya cargado a mano (Source="user", Bug #15315): ese se devuelve tal cual, también con force.
         HU #12787 (AC2) — si el trámite ya se radicó ante Quipux, NO se regenera (ni con force): se
         devuelve el maestro radicado tal cual (modo "radicado_fijo"); un maestro radicado nunca se retira
         ni se borra. Si ese adjunto ya no existe, se devuelve el maestro existente (modo "solo_lectura") o
@@ -22675,6 +22691,45 @@ components:
                 type: string
                 enum: [consolidado_fallo, maestro_radicado_conservado, maestro_fallo, mandato_sin_firmar, mandato_personalizado_conservado, mandato_personalizado_aplicado, mandato_super_admin_conservado]
               mensaje: { type: string, description: "Texto en español, sin datos personales." }
+    AvisoConsolidado:
+      type: object
+      description: Bug #15315 — aviso no bloqueante sobre el consolidado del organismo.
+      required: [codigo, mensaje]
+      properties:
+        codigo: { type: string, enum: [maestro_fallo, maestro_radicado_conservado, maestro_radicacion_en_curso] }
+        mensaje: { type: string, description: "Texto en español, sin datos personales." }
+    LimpiarConsolidadoResponse:
+      type: object
+      description: HU #12158 / Bug #15315 — resultado de «Limpiar consolidado».
+      required: [document, regenerado, incompleto, avisos]
+      properties:
+        document:
+          type: object
+          required: [attachmentId, tipo, filename, sha256]
+          properties:
+            attachmentId: { type: string, format: uuid }
+            tipo: { type: string, example: consolidado }
+            filename: { type: string }
+            sha256: { type: string }
+        regenerado: { type: boolean }
+        incompleto: { type: boolean }
+        documentosFaltantes: { type: array, nullable: true, items: { type: string } }
+        avisosCascada: { type: array, nullable: true, items: { type: string } }
+        avisos:
+          type: array
+          items: { $ref: "#/components/schemas/AvisoConsolidado" }
+    ConsolidadoCargadoResponse:
+      type: object
+      description: HU #12158 / Bug #15315 — adjunto `consolidado` registrado y avisos sobre el del organismo.
+      required: [attachmentId, tipo, filename, sha256, avisos]
+      properties:
+        attachmentId: { type: string, format: uuid }
+        tipo: { type: string, example: consolidado }
+        filename: { type: string }
+        sha256: { type: string }
+        avisos:
+          type: array
+          items: { $ref: "#/components/schemas/AvisoConsolidado" }
     AttachmentDto:
       type: object
       properties:

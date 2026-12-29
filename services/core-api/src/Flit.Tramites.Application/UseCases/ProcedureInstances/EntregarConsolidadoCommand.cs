@@ -55,6 +55,10 @@ public static class ConsolidadoEntregaModos
             .Where(a => string.Equals(a.Tipo, tipoAdjunto, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(a => a.UploadedAt)
             .FirstOrDefault();
+
+    /// <summary>¿El vigente del tipo lo cargó el admin a mano (<c>Source="user"</c>)? (Bug #15315).</summary>
+    internal static bool CargadoAMano(ProcedureInstance instance, string tipoAdjunto) =>
+        string.Equals(Existente(instance, tipoAdjunto)?.Source, "user", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Petición a la ruta de entrega del consolidado (HU #12785).</summary>
@@ -183,8 +187,8 @@ public sealed class EntregarConsolidadoHandler(
                 : (Servir(existente, ConsolidadoEntregaModos.SoloLectura, definitivo: false), null);
         }
 
-        // AC4 — el PDF cargado a mano por el SuperAdmin no se pisa, ni con `force`. El generador del
-        // wizard ya lo protege (HU #12158); el del maestro no conoce ese origen, por eso el corte vive aquí.
+        // AC4 — el PDF cargado a mano por el SuperAdmin no se pisa, ni con `force`. Los dos generadores ya lo
+        // protegen (HU #12158, Bug #15315); el corte se queda aquí para informar `modo=cargado_por_usuario`.
         if (existente is not null && string.Equals(existente.Source, "user", StringComparison.OrdinalIgnoreCase))
             return (Servir(existente, ConsolidadoEntregaModos.CargadoPorUsuario, definitivo: false), null);
 

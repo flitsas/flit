@@ -1054,12 +1054,14 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   // vuelo (p. ej. el estado sembrado desde la URL, HU #14481), la respuesta vieja no puede pisar a la nueva.
   const cargaVigenteRef = useRef(0);
 
-  const load = useCallback(async () => {
+  // Bug #15315 — `conservarFilas`: refresca sin pasar por «cargando», que desmonta las filas y con ellas la
+  // ventana de la acción que se acaba de ejecutar (el usuario no alcanzaba a leer sus avisos).
+  const load = useCallback(async ({ conservarFilas = false }: { conservarFilas?: boolean } = {}) => {
     // HU #12363 — la cabeza espera a conocer su alcance guardado: si no, pediría primero «lo propio»
     // y acto seguido «la red», y la primera respuesta se pintaría para desaparecer al instante.
     if (!alcanceListo) return;
     const carga = ++cargaVigenteRef.current;
-    setLoading(true);
+    if (!conservarFilas) setLoading(true);
     setError(null);
     try {
       // HU #12188 — se pide LA PÁGINA, no una ventana fija. Antes iba `take: 200, skip: 0` y la
@@ -1094,7 +1096,9 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       if (page > ultimaPagina) setPage(ultimaPagina);
     } catch (err) {
       if (carga !== cargaVigenteRef.current) return;
-      setError(err instanceof Error ? err.message : 'Error desconocido');
+      // La acción sí se hizo: si solo falló el refresco, la tabla se queda y se ofrece actualizarla.
+      if (conservarFilas) setHayCambios(true);
+      else setError(err instanceof Error ? err.message : 'Error desconocido');
     } finally {
       if (carga === cargaVigenteRef.current) setLoading(false);
     }
@@ -1972,7 +1976,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           puedeVerHistorialPlaca={puedeVerHistorialPlaca}
           onVerHistorialPlaca={verHistorialPlaca}
           isAdmin={isAdmin}
-          onAdminActionSuccess={() => void load()}
+          onAdminActionSuccess={() => void load({ conservarFilas: true })}
           currentTenantId={currentTenantId}
         />
       </div>

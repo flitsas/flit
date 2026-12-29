@@ -276,7 +276,7 @@ describe('HU #14547 — Regenerar mandato y consolidado', () => {
     expect(within(dialog).getByText('Limpiar consolidado')).toBeInTheDocument();
     expect(within(dialog).getByText('Cargar consolidado')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Regenerar consolidado' }));
-    await waitFor(() => expect(limpiar).toHaveBeenCalledWith('inst-8', 't-1'));
+    await waitFor(() => expect(limpiar).toHaveBeenCalledWith('inst-8', 't-1', false));
     expect(regenerar).not.toHaveBeenCalled();
     expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
   });
