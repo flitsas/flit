@@ -154,6 +154,11 @@ public sealed class VerifikSimitMulta
     [JsonConverter(typeof(VerifikTextoTolerante))]
     public string? PoseeCurso { get; set; }
 
+    /// <summary>DP 2.0: detectado por cámara; booleano en la respuesta viva («comparendoElectronico»: false).</summary>
+    [JsonPropertyName("comparendoElectronico")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? ComparendoElectronico { get; set; }
+
     [JsonPropertyName("fechaNotificacion")]
     [JsonConverter(typeof(VerifikTextoTolerante))]
     public string? FechaNotificacion { get; set; }

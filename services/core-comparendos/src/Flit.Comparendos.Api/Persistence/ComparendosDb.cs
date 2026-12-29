@@ -60,6 +60,15 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<ComunicacionAdjunto> ComunicacionAdjuntos => Set<ComunicacionAdjunto>();
     public DbSet<ComunicacionIntento> ComunicacionIntentos => Set<ComunicacionIntento>();
     public DbSet<DerechoPeticion> DerechosPeticion => Set<DerechoPeticion>();
+    public DbSet<CartaDp> CartasDp => Set<CartaDp>();
+    public DbSet<CartaDpInsistencia> CartaDpInsistencias => Set<CartaDpInsistencia>();
+    public DbSet<CartaDpInsistenciaItem> CartaDpInsistenciaItems => Set<CartaDpInsistenciaItem>();
+    public DbSet<TextoDpVersion> TextosDpVersion => Set<TextoDpVersion>();
+    public DbSet<MembreteEmpresa> MembretesEmpresa => Set<MembreteEmpresa>();
+    public DbSet<OrganismoCanalDp> OrganismosCanalDp => Set<OrganismoCanalDp>();
+    public DbSet<CamaraAutorizada> CamarasAutorizadas => Set<CamaraAutorizada>();
+    public DbSet<CamaraCarga> CamaraCargas => Set<CamaraCarga>();
+    public DbSet<OrganismoCamara> OrganismosCamara => Set<OrganismoCamara>();
     public DbSet<RadicadoReservado> RadicadosReservados => Set<RadicadoReservado>();
     public DbSet<LoteDp> LotesDp => Set<LoteDp>();
     public DbSet<LoteDpItem> LoteDpItems => Set<LoteDpItem>();
@@ -106,6 +115,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         Configuracion(modelBuilder);
         ComparendosEIngesta(modelBuilder);
         Gestion(modelBuilder);
+        CartasDerechoPeticion(modelBuilder);
         Ocr(modelBuilder);
         Reportes(modelBuilder);
         Buzon(modelBuilder);
@@ -132,6 +142,10 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.RecibidoEn });
             e.HasIndex(x => x.DerechoPeticionId);
             e.HasIndex(x => x.ComparendoId);
+            e.HasIndex(x => x.CartaId).HasFilter("carta_id IS NOT NULL");
+            e.HasIndex(x => x.CartaInsistenciaId).HasFilter("carta_insistencia_id IS NOT NULL");
+            e.HasOne<CartaDp>().WithMany().HasForeignKey(x => x.CartaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CartaDpInsistencia>().WithMany().HasForeignKey(x => x.CartaInsistenciaId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<DerechoPeticion>().WithMany().HasForeignKey(x => x.DerechoPeticionId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -193,6 +207,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         {
             e.ToTable("informe_programado");
             e.HasKey(x => x.Id);
+            // Con valor por defecto: durante el despliegue la versión anterior sigue insertando sin esta columna.
+            e.Property(x => x.Tipo).HasMaxLength(20).HasDefaultValue(InformeProgramado.Gerencial);
             e.Property(x => x.Periodicidad).HasMaxLength(10);
             e.Property(x => x.UltimoResultado).HasMaxLength(300);
             e.Property(x => x.Asunto).HasMaxLength(200);
@@ -265,6 +281,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             // HU #14614: las empresas que ya existen quedan con el envío automático apagado y el tope en 50.
             e.Property(x => x.DpAutomaticoActivo).HasDefaultValue(false);
             e.Property(x => x.DpAutomaticoTopeDiario).HasDefaultValue((short)50);
+            e.Property(x => x.DpInsistenciaAutomaticaActiva).HasDefaultValue(false);
         });
         m.Entity<IdentificacionMonitoreada>(e =>
         {
@@ -294,6 +311,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Correo).HasMaxLength(254);
             e.Property(x => x.Telefono).HasMaxLength(30);
             e.Property(x => x.DireccionNotificacion).HasMaxLength(250);
+            e.Property(x => x.CiudadNotificacion).HasMaxLength(100);
             e.HasIndex(x => x.TenantId).IsUnique().HasFilter("alcance = 'Empresa' AND activo").HasDatabaseName("ux_representante_legal_empresa_activo");
             e.HasIndex(x => new { x.TenantId, x.IdentificacionMonitoreadaId }).IsUnique()
                 .HasFilter("alcance = 'Identificacion' AND activo").HasDatabaseName("ux_representante_legal_nit_activo");
@@ -640,7 +658,13 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.ResultadoPlataforma).HasMaxLength(60);
             e.HasIndex(x => new { x.TenantId, x.CreadoEn });
             e.HasIndex(x => new { x.TenantId, x.Tipo, x.Estado });
+            // La cola de salida: se mira cada pocos segundos y casi todo lo guardado ya salió.
+            e.HasIndex(x => x.CreadoEn).HasFilter("estado = 'Pendiente'").HasDatabaseName("ix_comunicacion_saliente_por_enviar");
             e.HasIndex(x => x.ComparendoId);
+            e.HasIndex(x => x.CartaId).HasFilter("carta_id IS NOT NULL");
+            e.HasIndex(x => x.CartaInsistenciaId).HasFilter("carta_insistencia_id IS NOT NULL");
+            e.HasOne<CartaDp>().WithMany().HasForeignKey(x => x.CartaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CartaDpInsistencia>().WithMany().HasForeignKey(x => x.CartaInsistenciaId).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<ComunicacionAdjunto>(e =>
         {
@@ -669,10 +693,20 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.LegacyV1Id).HasMaxLength(60);
             e.HasIndex(x => x.RadicadoOrganismo).HasFilter("radicado_organismo IS NOT NULL");
             e.HasIndex(x => x.ComparendoId).IsUnique();
-            e.HasIndex(x => x.Radicado).IsUnique();
+            // DP 2.0: el radicado es de la carta (único allá) y se repite en sus renglones. Mientras el DP no tenga carta, sigue siendo único aquí.
+            e.HasIndex(x => x.Radicado).IsUnique().HasFilter("carta_id IS NULL");
             e.HasIndex(x => new { x.TenantId, x.Estado });
             e.HasIndex(x => new { x.TenantId, x.FechaRadicacion });
             e.HasIndex(x => new { x.TenantId, x.RespuestaSentido });
+            e.HasIndex(x => new { x.TenantId, x.CartaId, x.Orden }).IsUnique();
+            // El buzón busca los de una carta antes de saber de qué empresa es el correo.
+            e.HasIndex(x => x.CartaId);
+            // Lo vencido sin respuesta de fondo: Inicio, la bandeja, las cartas y la insistencia.
+            e.HasIndex(x => new { x.TenantId, x.FechaLimiteRespuestaOt }).HasFilter("estado = 'Enviado' AND (respuesta_sentido IS NULL OR respuesta_sentido = 'SinFondo')").HasDatabaseName("ix_derecho_peticion_por_vencer");
+            e.Property(x => x.Orden).HasDefaultValue(1);
+            e.Property(x => x.Argumentos).HasDefaultValueSql("'{}'");
+            // La llave lleva la empresa: un renglón nunca puede colgar de la carta de otra.
+            e.HasOne<CartaDp>().WithMany().HasForeignKey(x => new { x.TenantId, x.CartaId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<RadicadoReservado>(e =>
         {
@@ -723,6 +757,143 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Filtros).HasColumnType("jsonb");
             e.HasIndex(x => new { x.TenantId, x.CreadoEn });
         });
+    }
+
+    /// <summary>DP 2.0 (épicas #15228 a #15232): cartas, insistencias, textos, membrete, canales y registro de cámaras.</summary>
+    private static void CartasDerechoPeticion(ModelBuilder m)
+    {
+        m.Entity<CartaDp>(e =>
+        {
+            e.ToTable("carta_dp", t => t.HasCheckConstraint("ck_carta_dp_total", "total BETWEEN 1 AND 250"));
+            EnvioCarta(e);
+            e.Property(x => x.PropietarioDocumento).HasMaxLength(20);
+            e.Property(x => x.PropietarioNombre).HasMaxLength(200);
+            e.Property(x => x.EnvioAutomatico).HasDefaultValue(false);
+            e.HasIndex(x => new { x.TenantId, x.Estado, x.CreadoEn });
+            e.HasIndex(x => new { x.TenantId, x.OrganismoTransitoId });
+            e.HasIndex(x => new { x.TenantId, x.PropietarioDocumento });
+            e.HasIndex(x => new { x.TenantId, x.FechaRadicacion });
+            // Tope diario del envío automático, que cuenta cartas.
+            e.HasIndex(x => new { x.TenantId, x.CreadoEn }).HasFilter("envio_automatico").HasDatabaseName("ix_carta_dp_automaticas");
+            e.HasIndex(x => x.RadicadoOrganismo).HasFilter("radicado_organismo IS NOT NULL");
+            e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TipologiaDp>().WithMany().HasForeignKey(x => x.TipologiaId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<CartaDpInsistencia>(e =>
+        {
+            e.ToTable("carta_dp_insistencia", t => t.HasCheckConstraint("ck_carta_dp_insistencia_total", "total BETWEEN 1 AND 250"));
+            EnvioCarta(e);
+            e.Property(x => x.EnvioAutomatico).HasDefaultValue(false);
+            e.HasIndex(x => new { x.CartaId, x.Numero }).IsUnique();
+            // Tope diario del envío automático, que también cuenta insistencias.
+            e.HasIndex(x => new { x.TenantId, x.CreadoEn }).HasFilter("envio_automatico").HasDatabaseName("ix_carta_dp_insistencia_automaticas");
+            // Una sola insistencia a medias por carta: dos personas no la envían a la vez.
+            e.HasIndex(x => x.CartaId).IsUnique().HasFilter("estado IN ('EnPreparacion', 'Enviando', 'PorRadicar', 'EnvioFallido')").HasDatabaseName("ux_carta_dp_insistencia_abierta");
+            e.HasOne<CartaDp>().WithMany().HasForeignKey(x => new { x.TenantId, x.CartaId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<CartaDpInsistenciaItem>(e =>
+        {
+            e.ToTable("carta_dp_insistencia_item");
+            e.HasKey(x => new { x.InsistenciaId, x.DerechoPeticionId });
+            e.Property(x => x.RespuestaAnterior).HasColumnType("jsonb");
+            e.HasIndex(x => x.DerechoPeticionId);
+            e.HasOne<CartaDpInsistencia>().WithMany().HasForeignKey(x => x.InsistenciaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DerechoPeticion>().WithMany().HasForeignKey(x => x.DerechoPeticionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<TextoDpVersion>(e =>
+        {
+            e.ToTable("texto_dp_version");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Contenido).HasColumnType("jsonb");
+            e.Property(x => x.Nota).HasMaxLength(1000);
+            e.Property(x => x.AprobadaPorNombre).HasMaxLength(200);
+            // Sin empresa es la de FLIT y también cuenta como una sola.
+            e.HasIndex(x => new { x.TenantId, x.NumeroVersion }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => x.TenantId, "ux_texto_dp_version_borrador").IsUnique().AreNullsDistinct(false).HasFilter("estado = 'Borrador'").HasDatabaseName("ux_texto_dp_version_borrador");
+            e.HasIndex(x => x.TenantId, "ux_texto_dp_version_aprobada").IsUnique().AreNullsDistinct(false).HasFilter("estado = 'Aprobada'").HasDatabaseName("ux_texto_dp_version_aprobada");
+            e.HasOne<TextoDpVersion>().WithMany().HasForeignKey(x => x.BasadaEnId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<MembreteEmpresa>(e =>
+        {
+            e.ToTable("membrete_empresa");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TextoPieDocumento).HasMaxLength(300);
+            e.Property(x => x.TextoPieCorreo).HasMaxLength(500);
+            e.Property(x => x.ColorCorreo).HasMaxLength(7);
+            e.Property(x => x.PublicadoPorNombre).HasMaxLength(200);
+            e.HasIndex(x => new { x.TenantId, x.NumeroVersion }).IsUnique();
+            e.HasIndex(x => x.ClavePublica).IsUnique();
+            e.HasIndex(x => x.TenantId, "ux_membrete_empresa_borrador").IsUnique().HasFilter("estado = 'Borrador'").HasDatabaseName("ux_membrete_empresa_borrador");
+            e.HasIndex(x => x.TenantId, "ux_membrete_empresa_publicado").IsUnique().HasFilter("estado = 'Publicado'").HasDatabaseName("ux_membrete_empresa_publicado");
+        });
+        m.Entity<OrganismoCanalDp>(e =>
+        {
+            e.ToTable("organismo_canal_dp");
+            e.HasKey(x => x.OrganismoTransitoId);
+            e.Property(x => x.Correos).HasColumnType("jsonb");
+            e.Property(x => x.EnlacePortal).HasMaxLength(500);
+            e.Property(x => x.Instrucciones).HasMaxLength(1000);
+            e.Property(x => x.SitioOficial).HasMaxLength(500);
+            e.Property(x => x.NombreOficial).HasMaxLength(200);
+            e.Property(x => x.Direccion).HasMaxLength(250);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasOne<OrganismoTransito>().WithOne().HasForeignKey<OrganismoCanalDp>(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<CamaraAutorizada>(e =>
+        {
+            e.ToTable("camara_autorizada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Solicitud).HasMaxLength(60);
+            e.Property(x => x.CodigoUnico).HasMaxLength(60);
+            e.Property(x => x.Departamento).HasMaxLength(100);
+            e.Property(x => x.Municipio).HasMaxLength(100);
+            e.Property(x => x.Jurisdiccion).HasMaxLength(60);
+            e.Property(x => x.Solicitante).HasMaxLength(300);
+            e.Property(x => x.Direccion).HasMaxLength(500);
+            e.Property(x => x.Codigo).HasMaxLength(60);
+            e.Property(x => x.Tecnologia).HasMaxLength(100);
+            e.Property(x => x.EstadoOperacion).HasMaxLength(100);
+            e.Property(x => x.VelocidadMaxima).HasMaxLength(20);
+        });
+        m.Entity<OrganismoCamara>(e =>
+        {
+            e.ToTable("organismo_camara");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Departamento).HasMaxLength(100);
+            e.Property(x => x.Municipio).HasMaxLength(100);
+            e.Property(x => x.Solicitante).HasMaxLength(300);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasIndex(x => new { x.OrganismoTransitoId, x.Departamento, x.Municipio, x.Solicitante }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<CamaraCarga>(e =>
+        {
+            e.ToTable("camara_carga");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Detalle).HasMaxLength(500);
+            e.HasIndex(x => x.CargadaEn);
+        });
+    }
+
+    /// <summary>Lo común de <see cref="CartaDp"/> y <see cref="CartaDpInsistencia"/> (dos tablas; la clase base no es una entidad).</summary>
+    private static void EnvioCarta<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e)
+        where T : EnvioCartaDp
+    {
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Radicado).HasMaxLength(40);
+        e.Property(x => x.PeticionarioSnapshot).HasColumnType("jsonb");
+        e.Property(x => x.DatosDocumento).HasColumnType("jsonb");
+        e.Property(x => x.Anexos).HasColumnType("jsonb");
+        e.Property(x => x.RadicadoOrganismo).HasMaxLength(60);
+        e.Property(x => x.MotivoFallo).HasMaxLength(500);
+        e.Property(x => x.ParteSolicitud).HasDefaultValue((short)1);
+        e.HasIndex(x => x.Radicado).IsUnique();
+        e.HasIndex(x => new { x.TenantId, x.ClaveSolicitud, x.ParteSolicitud }).IsUnique().HasFilter("clave_solicitud IS NOT NULL");
+        // La cola del trabajo de fondo que genera el PDF.
+        e.HasIndex(x => x.CreadoEn).HasFilter("estado = 'EnPreparacion'");
+        e.HasOne<TextoDpVersion>().WithMany().HasForeignKey(x => x.TextoVersionId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<MembreteEmpresa>().WithMany().HasForeignKey(x => x.MembreteId).OnDelete(DeleteBehavior.Restrict);
     }
 
     private static void Ocr(ModelBuilder m)

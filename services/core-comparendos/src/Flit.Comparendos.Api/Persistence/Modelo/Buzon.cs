@@ -25,6 +25,12 @@ public sealed class CorreoEntrante : Auditada
     public Guid? DerechoPeticionId { get; set; }
     public Guid? ComparendoId { get; set; }
 
+    /// <summary>DP 2.0: la carta a la que responde. Puede quedar con carta y sin comparendo: la persona confirma uno por uno.</summary>
+    public Guid? CartaId { get; set; }
+
+    /// <summary>DP 2.0: si responde a una insistencia, a cuál.</summary>
+    public Guid? CartaInsistenciaId { get; set; }
+
     /// <summary>De 0 a 1: qué tan segura es la asociación automática.</summary>
     public decimal? Confianza { get; set; }
     public MetodoAsociacionCorreo? MetodoAsociacion { get; set; }

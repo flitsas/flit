@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Infraestructura.Pdf.Seguimiento;
 using Flit.Comparendos.Api.Modulos.Bandeja;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
 using Microsoft.EntityFrameworkCore;
@@ -11,12 +12,14 @@ namespace Flit.Comparendos.Api.Modulos.Comparendos.Seguimiento;
 /// empresa o un comparendo inexistente es 404; el SuperAdmin lee todo y la lectura queda anotada) y entrega el PDF. Si el
 /// comparendo supera el tope de eventos o de cambios falla con <see cref="SeguimientoDemasiadoGrandeException"/>: nunca un PDF parcial.
 /// </summary>
-public sealed class SeguimientoPdfServicio(AccesoComparendo acceso, ComparendosDb db, ISeguimientoPdfGenerador generador, Reloj reloj)
+public sealed class SeguimientoPdfServicio(AccesoComparendo acceso, ComparendosDb db, ISeguimientoPdfGenerador generador, IMarcaEmpresa marca, Reloj reloj)
 {
     public async Task<(byte[] Pdf, string Numero)> GenerarAsync(Guid id, CancellationToken ct)
     {
         var datos = await LeerAsync(id, ct).ConfigureAwait(false);
-        var contenido = SeguimientoPdfConstructor.Construir(datos);
+        // La lectura de arriba ya comprobó el acceso: el membrete es el de la empresa del comparendo, no el de quien lo descarga.
+        var empresa = await db.Comparendos.AsNoTracking().Where(c => c.Id == id).Select(c => c.TenantId).SingleAsync(ct).ConfigureAwait(false);
+        var contenido = SeguimientoPdfConstructor.Construir(datos) with { Membrete = (await marca.VigenteAsync(empresa, ct).ConfigureAwait(false)).Documento };
         return (generador.Generar(contenido, reloj.Ahora), datos.Numero);
     }
 

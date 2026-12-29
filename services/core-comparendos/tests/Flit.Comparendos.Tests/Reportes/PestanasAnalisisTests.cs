@@ -116,7 +116,7 @@ public sealed class PestanasAnalisisTests(ApiConFuente api) : IClassFixture<ApiC
 
         var ids = await IngresarAsync(api, empresa, Item("D-1"), Item("D-2"), Item("D-3", valor: 1000000m) with { CodigoInfraccion = "D02" });
         foreach (var numero in new[] { "D1", "D2", "D3" })
-            (await cliente.PostAsJsonAsync($"{Base}/comparendos/{ids[numero]}/dp", new { tipologiaId = da }, ct)).EnsureSuccessStatusCode();
+            (await EnviarDpAsync(api, cliente, ids[numero], da, ct)).EnsureSuccessStatusCode();
         foreach (var (numero, sentido) in new[] { ("D1", "Favorable"), ("D2", "Desfavorable") })
         {
             using var respuesta = new MultipartFormDataContent
@@ -227,6 +227,27 @@ public sealed class PestanasAnalisisTests(ApiConFuente api) : IClassFixture<ApiC
         p.GetProperty("erroresPorTipo").ValueKind.Should().Be(JsonValueKind.Null, "con una empresa elegida no hay errores técnicos sin empresa");
         (await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/reportes/plataforma?{periodo}", ct)).GetProperty("erroresPorTipo").ValueKind.Should().Be(JsonValueKind.Array);
         (await Super.GetAsync($"{Base}/admin/reportes/plataforma?desde=2025-01-01&hasta=2026-10-09", ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, "más de un año");
+    }
+
+    /// <summary>HU #15276: Inicio decía «0 con error» el día que falló un municipio, porque esa consulta queda «Parcial».</summary>
+    [Fact]
+    public async Task HU15276_UnaConsultaParcial_CuentaConError_EnInicioYEnPlataforma()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 11, 20));
+        var empresa = await EmpresaAsync(api, reportes: true);
+        await IngresarAsync(api, empresa, Item("PAR-1"));
+        async Task<(int Inicio, int Empresas, int Plataforma)> ConErrorAsync()
+        {
+            var i = (await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/resumen", ct)).GetProperty("ingesta24h");
+            var p = await Super.GetFromJsonAsync<JsonElement>($"{Base}/admin/reportes/plataforma?desde=2026-11-20&hasta=2026-11-20&empresa={empresa}", ct);
+            return (i.GetProperty("conError").GetInt32(), i.GetProperty("empresasConError").GetInt32(), p.GetProperty("fuentes").EnumerateArray().Sum(f => f.GetProperty("conError").GetInt32()));
+        }
+
+        (await ConErrorAsync()).Should().Be((0, 0, 0));
+        await api.EnDbAsync(db => db.LogMigracion.Where(l => l.TenantId == empresa).ExecuteUpdateAsync(u => u.SetProperty(l => l.Resultado, Flit.Comparendos.Domain.Modelo.ResultadoCiclo.Parcial), ct));
+        (await ConErrorAsync()).Should().Be((1, 1, 1));
     }
 
     [Fact]

@@ -13,7 +13,7 @@ namespace Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
 /// deuda por organismo y calendario legal) y «Gestión jurídica» (tablas). Las gráficas se dibujan con elementos de QuestPDF, no con
 /// SVG: el texto va siempre en Poppins y se puede copiar. El SVG solo pone el recuadro redondeado de las tarjetas.
 /// FLIT: carta con las bandas del membrete. Renting: su membrete de página completa, en A4 como <see cref="HtmlAPdf"/> (la imagen
-/// es A4 y en carta se estiraría). Falla con excepción: nunca devuelve un archivo parcial.
+/// es A4 y en carta se estiraría). Con membrete propio, el de la empresa. Falla con excepción: nunca devuelve un archivo parcial.
 /// </summary>
 public sealed class InformeGerencialPdfGenerador
 {
@@ -39,44 +39,12 @@ public sealed class InformeGerencialPdfGenerador
     {
         ArgumentNullException.ThrowIfNull(c);
         HtmlAPdf.Inicializar();
-        var membrete = c.Renting ? ServicioPlantillas.Membrete(ConjuntoPlantillas.Renting) : MembretePdf.Flit;
-        var margen = HtmlAPdf.MargenMembreteCm;
+        var membrete = c.Membrete ?? (c.Renting ? ServicioPlantillas.Membrete(ConjuntoPlantillas.Renting) : MembretePdf.Flit);
 
         return Document.Create(doc => doc.Page(page =>
         {
             page.DefaultTextStyle(t => t.FontFamily("Poppins").FontSize(Texto).FontColor(Tinta));
-            IContainer contenido;
-            if (membrete.Fondo is { Length: > 0 } fondo)
-            {
-                // Renting: el membrete de página completa trae su logo y su pie; el encabezado y la numeración van dentro de los márgenes.
-                page.Size(PageSizes.A4);
-                page.MarginHorizontal(2.4f, Unit.Centimetre);
-                page.MarginTop(4f, Unit.Centimetre);
-                page.MarginBottom(4.2f, Unit.Centimetre);
-                page.Background().Image(fondo).FitUnproportionally();
-                page.Header().Element(x => PintarEncabezado(x, c));
-                page.Footer().Element(x => PintarPie(x, c));
-                contenido = page.Content().PaddingVertical(8);
-            }
-            else
-            {
-                // FLIT: las bandas van de borde a borde; la hoja no tiene margen y el cuerpo se separa con su propio relleno.
-                page.Size(PageSizes.Letter);
-                page.Margin(0);
-                page.Header().Column(h =>
-                {
-                    h.Item().Height(margen, Unit.Centimetre).AlignTop().Svg(membrete.BandaSuperiorSvg!);
-                    h.Item().PaddingHorizontal(margen, Unit.Centimetre).Element(x => PintarEncabezado(x, c));
-                });
-                page.Footer().Column(p =>
-                {
-                    p.Item().PaddingHorizontal(margen, Unit.Centimetre).PaddingBottom(4).Element(x => PintarPie(x, c));
-                    p.Item().Height(margen, Unit.Centimetre).AlignBottom().Svg(membrete.BandaInferiorSvg!);
-                });
-                contenido = page.Content().PaddingHorizontal(margen, Unit.Centimetre).PaddingVertical(8);
-            }
-
-            contenido.Column(col =>
+            membrete.Hoja(page, x => PintarEncabezado(x, c), x => PintarPie(x, c)).Column(col =>
             {
                 col.Spacing(12);
                 Portada(col, c);

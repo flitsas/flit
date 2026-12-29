@@ -27,6 +27,8 @@ export const ESTADO_PROCESO: Record<string, Etiqueta> = {
   DerechoPeticion: { texto: "Derecho de petición", tono: "info" },
   RespuestaFavorable: { texto: "Respuesta OT: favorable", tono: "success" },
   RespuestaDesfavorable: { texto: "Respuesta OT: desfavorable", tono: "danger" },
+  // DP 2.0: contestó sin resolver lo pedido; no es éxito y se puede insistir.
+  RespuestaSinFondo: { texto: "Respuesta OT: sin fondo", tono: "warning" },
   // Frente 2: el comparendo dejó de aparecer con el DP enviado; no es éxito hasta confirmarse.
   RespuestaPorConfirmar: { texto: "Respuesta OT: favorable por confirmar", tono: "warning" },
   NoEncontrado: { texto: "No encontrado en fuente", tono: "neutral" },
@@ -104,10 +106,48 @@ export const RESULTADO_DP: Record<string, Etiqueta> = {
   // Frente 2: amarillo; el verde queda para lo confirmado y lo que registra la gestora.
   FavorablePorConfirmar: { texto: "Favorable por confirmar", tono: "warning" },
   Desfavorable: { texto: "Desfavorable", tono: "danger" },
+  SinFondo: { texto: "Sin respuesta de fondo", tono: "warning" },
+};
+
+/** DP 2.0: en qué va una carta o una insistencia. «Enviada» exige que el organismo la tenga. */
+export const ESTADO_CARTA: Record<string, Etiqueta> = {
+  EnPreparacion: { texto: "Preparando el PDF", tono: "info" },
+  Enviando: { texto: "Enviando", tono: "info" },
+  PorRadicar: { texto: "Por radicar", tono: "warning" },
+  Enviada: { texto: "Enviada", tono: "success" },
+  EnvioFallido: { texto: "Envío fallido", tono: "danger" },
+  Descartada: { texto: "Descartada", tono: "neutral" },
+};
+
+/** DP 2.0: por dónde recibe peticiones el organismo. */
+export const MEDIO_RADICACION: Record<string, string> = {
+  Correo: "Correo electrónico",
+  Portal: "Portal del organismo",
+  Presencial: "Ventanilla",
+  CorreoCertificado: "Correo certificado",
+};
+
+/** DP 2.0: quién tiene los vehículos del propietario; cambia lo que la carta puede afirmar. */
+export const TIPO_FLOTA: Record<string, string> = {
+  Arrendada: "Arrendada",
+  Propia: "Propia",
+};
+
+/** DP 2.0: para qué usa el organismo cada correo de su directorio. */
+export const USO_CORREO_ORGANISMO: Record<string, string> = {
+  Peticiones: "Peticiones",
+  PeticionesTransito: "Peticiones de tránsito",
+  Comparendos: "Comparendos",
+  Fotodeteccion: "Fotodetección",
+  OficinaTransito: "Oficina de tránsito",
+  CobroCoactivo: "Cobro coactivo",
+  NotificacionesTransito: "Notificaciones de tránsito",
+  NotificacionesJudiciales: "Notificaciones judiciales",
 };
 
 export const ESTADO_DP: Record<string, Etiqueta> = {
   Enviando: { texto: "Enviando", tono: "info" },
+  PorRadicar: { texto: "Por radicar", tono: "warning" },
   Enviado: { texto: "Enviado", tono: "info" },
   EnvioFallido: { texto: "Envío fallido", tono: "danger" },
   Respondido: { texto: "Respondido", tono: "success" },
@@ -148,6 +188,7 @@ export const TRABAJO: Record<string, string> = {
   EnvioAutomaticoDp: "Envío automático de derechos de petición",
   ConfirmacionDp: "Confirmación de derechos de petición favorables",
   LecturaBuzonDp: "Lectura de respuestas del organismo por correo",
+  RegistroCamaras: "Registro de cámaras autorizadas",
 };
 
 export const TIPO_ALERTA: Record<string, string> = {
@@ -202,6 +243,12 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   // Frente 4: los dos que salían con su nombre interno (el mismo texto que el PDF de seguimiento).
   DpAutomaticoOmitido: "DP automático omitido",
   DpEnviandoSinReaccion: "DP sin confirmación de envío",
+  // DP 2.0: cartas e insistencias (el mismo texto que el PDF de seguimiento).
+  DpPorRadicar: "Carta lista para radicar en el portal",
+  DpRadicado: "Carta radicada ante el organismo",
+  DpInsistenciaEnviada: "Insistencia enviada",
+  DpInsistenciaFallida: "Insistencia no enviada",
+  DpDescartado: "Carta descartada",
   NotaManual: "Observación",
 };
 
@@ -227,6 +274,8 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   Aviso4: "Aviso 4 (cambio de contraventor)",
   Evidencia: "Documento del comparendo al conductor",
   DpOt: "Derecho de petición al OT",
+  InsistenciaDpOt: "Insistencia al OT",
+  ResumenEnvioAutomaticoDp: "Resumen del envío automático",
   CambioContraventorOt: "Cambio de contraventor al OT",
   AlertaFalloIntegracion: "Alerta de integración",
   AlertaFalloOcr: "Alerta de OCR",
@@ -235,6 +284,7 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   ReporteMensual: "Reporte mensual",
   ConsultaProgramada: "Consulta programada",
   InformeProgramado: "Informe gerencial programado",
+  SeguimientoDiario: "Seguimiento diario",
   ExportacionLista: "Exportación lista",
 };
 

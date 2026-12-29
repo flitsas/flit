@@ -27,6 +27,8 @@ const TODAS: (PestanaReporte & { visible: (s: SesionComparendos | null) => boole
   { id: "vehiculos", label: "Vehículos", segmento: "vehiculos", visible: (s) => tienePermiso(s, P.reportesVer) },
   { id: "productividad", label: "Productividad", segmento: "productividad", visible: (s) => tienePermiso(s, P.productividadVer) },
   { id: "consultas", label: "Consultas", segmento: "consultas", visible: (s) => tienePermiso(s, P.reportesConsultas) },
+  // Épica #15278: lo usa el equipo de FLIT para el mensaje del día; muestra fallas de las fuentes, que la empresa no ve.
+  { id: "seguimiento", label: "Seguimiento diario", segmento: "seguimiento", visible: (s) => !!s?.usuario.esSuperAdmin },
   { id: "plataforma", label: "Plataforma", segmento: "plataforma", visible: (s) => !!s?.usuario.esSuperAdmin },
 ];
 

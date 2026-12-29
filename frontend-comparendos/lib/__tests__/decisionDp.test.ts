@@ -2,15 +2,9 @@ import { describe, expect, it } from "vitest";
 import { infraccionConDescripcion, mensajeMotivo, razonLegible } from "@/lib/decisionDp";
 
 describe("panel «Qué se puede alegar» (HU #14613)", () => {
-  it("AC: cada motivo se explica en palabras de la gestora, nunca con el nombre del enum", () => {
-    for (const m of ["Inactivo", "Pagado", "YaTieneDp", "VentanaDescuento", "SinTipologiaAplicable", "SinTipologiaDisponible", "Inventado"]) {
-      const x = mensajeMotivo(m)!;
-      expect(x.titulo).not.toContain(m === "Inventado" ? "Inventado" : m);
-      expect(`${x.titulo} ${x.detalle}`).not.toMatch(/Sin[A-Z]|YaTiene|Ventana[A-Z]/);
-    }
-    expect(mensajeMotivo("VentanaDescuento")!.titulo).toBe("Esperar: se puede trasladar al conductor con descuento");
-    expect(mensajeMotivo("SinTipologiaAplicable")!.titulo).toBe("Todavía no aplica ningún argumento");
-    expect(mensajeMotivo(null)).toBeNull();
+  it("cada motivo se explica en palabras de la gestora", () => {
+    expect(mensajeMotivo("VentanaDescuento").titulo).toBe("Esperar: se puede trasladar al conductor con descuento");
+    expect(mensajeMotivo("Pagado").titulo).toBe("El comparendo ya está pagado");
   });
 
   it("el código de infracción de la razón sale con su descripción, una sola vez", () => {

@@ -50,6 +50,8 @@ public sealed class PlazoRespuestaTests(ApiConFuente api) : IClassFixture<ApiCon
             ("P-09", hoy.AddDays(-7), EstadoDp.Enviado, null),
             // Pagado: aunque el organismo nunca respondió, ya no hay nada que hacer con él.
             ("P-10", hoy.AddDays(-7), EstadoDp.Enviado, null),
+            // DP 2.0: contestó sin resolver de fondo; sigue debiendo la respuesta.
+            ("P-11", hoy.AddDays(-5), EstadoDp.Enviado, SentidoRespuestaOt.SinFondo),
         };
         await api.EnDbAsync(async db =>
         {
@@ -78,16 +80,17 @@ public sealed class PlazoRespuestaTests(ApiConFuente api) : IClassFixture<ApiCon
         todos.Skip(1).Take(7).Should().OnlyContain(f => f.GetProperty("plazoRespuesta").ValueKind == JsonValueKind.Null);
         todos[8].GetProperty("plazoRespuesta").GetProperty("diasVencidos").GetInt32().Should().Be(7);
         todos[9].GetProperty("plazoRespuesta").ValueKind.Should().Be(JsonValueKind.Null, "un pagado no sale como vencido");
+        todos[10].GetProperty("plazoRespuesta").GetProperty("diasVencidos").GetInt32().Should().Be(5, "una respuesta que no resuelve no detiene el plazo");
 
         const string filtro = "sinRespuestaFueraDePlazo=true&buscar=AAA123&orden=numero";
         var pagina = await Lista($"{filtro}&tamano=1&pagina=2");
-        pagina.GetProperty("total").GetInt32().Should().Be(2);
+        pagina.GetProperty("total").GetInt32().Should().Be(3);
         pagina.GetProperty("items").GetArrayLength().Should().Be(1);
         pagina.GetProperty("items")[0].GetProperty("numero").GetString().Should().Be("P-09");
         (await Lista("sinRespuestaFueraDePlazo=false")).GetProperty("total").GetInt32().Should().Be(casos.Length);
         (await Lista("sinRespuestaFueraDePlazo=true&buscar=zzz")).GetProperty("total").GetInt32().Should().Be(0);
         var contadores = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/contadores?{filtro}", ct);
-        contadores.GetProperty("total").GetInt32().Should().Be(2);
+        contadores.GetProperty("total").GetInt32().Should().Be(3);
         var ajeno = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.BandejaVer]));
         (await ajeno.GetFromJsonAsync<JsonElement>($"{Base}?{filtro}", ct)).GetProperty("total").GetInt32().Should().Be(0);
 
@@ -98,7 +101,7 @@ public sealed class PlazoRespuestaTests(ApiConFuente api) : IClassFixture<ApiCon
         var xml = System.Xml.Linq.XDocument.Load(hoja);
         System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var filas = xml.Descendants(ns + "row").ToList();
-        filas.Should().HaveCount(3);
+        filas.Should().HaveCount(4);
         filas[0].Elements(ns + "c").Select(c => c.Value).Should().Equal("Número", "Fecha límite de respuesta", "Días vencidos");
         filas[1].Elements(ns + "c").Last().Value.Should().Be("1");
         filas[2].Elements(ns + "c").Last().Value.Should().Be("7");

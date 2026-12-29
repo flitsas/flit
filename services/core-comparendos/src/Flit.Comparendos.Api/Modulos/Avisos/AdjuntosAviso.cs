@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
@@ -16,7 +17,7 @@ public sealed record Adjuntos(IReadOnlyList<AdjuntoCorreo> Archivos, bool Autori
 /// legales). Si falta el representante, su firma o el poder, el aviso sale sin ese adjunto (nunca con un archivo vacío,
 /// como pasaba en V1) y queda dicho en la línea de tiempo.
 /// </summary>
-public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArchivos archivos, ContextoPlantilla contexto, ServicioPlantillas plantillas, FotoFotomulta foto)
+public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArchivos archivos, ContextoPlantilla contexto, ServicioPlantillas plantillas, FotoFotomulta foto, IMarcaEmpresa marca)
 {
     public async Task<Adjuntos> ParaAvisoAsync(Comparendo c, ConfiguracionEmpresa config, TipoAviso tipo, CancellationToken ct)
     {
@@ -27,16 +28,20 @@ public sealed class AdjuntosAviso(ResolutorRepresentante resolutor, RegistroArch
         var (_, rl) = await resolutor.DelPropietarioAsync(c, config.EmpresaNit, ParaFirmar.CambioContraventor, ct).ConfigureAwait(false);
         var firma = rl?.FirmaArchivoId is { } f ? (await archivos.LeerAsync(f, ct).ConfigureAwait(false))?.Contenido : null;
 
+        var valores = firma is { Length: > 0 } ? await contexto.DeAsync(c, new ExtrasContexto(Representante: rl, FirmaPng: firma), ct).ConfigureAwait(false) : null;
+
         var autorizacion = false;
         if (rl is null)
             faltantes.Add("la autorización y el poder (la empresa no tiene un representante legal con permiso para el cambio de contraventor)");
-        else if (firma is not { Length: > 0 })
+        else if (valores is null)
             faltantes.Add("la autorización (el representante legal no tiene la firma cargada)");
+        else if (string.IsNullOrWhiteSpace(valores["peticionario.nombre"]))
+            faltantes.Add("la autorización (no sabemos el nombre del propietario: agrégalo en los NITs vigilados)");
         else
         {
-            var valores = await contexto.DeAsync(c, new ExtrasContexto(Representante: rl, FirmaPng: firma), ct).ConfigureAwait(false);
             var armado = await plantillas.ArmarAsync(config.ConjuntoPlantillas, TipoPlantilla.AutorizacionCambioInfractor, null, valores, ct).ConfigureAwait(false);
-            var pdf = ServicioPlantillas.Pdf(armado, titulo: $"Autorización de cambio de infractor — {c.Numero}", membrete: ServicioPlantillas.Membrete(config.ConjuntoPlantillas));
+            var membrete = (await marca.VigenteAsync(c.TenantId, ct).ConfigureAwait(false)).Documento ?? ServicioPlantillas.Membrete(config.ConjuntoPlantillas);
+            var pdf = ServicioPlantillas.Pdf(armado, titulo: $"Autorización de cambio de infractor — {c.Numero}", membrete: membrete);
             lista.Add(new AdjuntoCorreo($"autorizacion-cambio-infractor-{c.Placa ?? c.Numero}.pdf", "application/pdf", pdf));
             autorizacion = true;
         }

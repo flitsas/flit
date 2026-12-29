@@ -48,7 +48,7 @@ describe("resultadoDelDp", () => {
   it("estados y ahorro solo con el favorable confirmado", () => {
     expect(resultadoDelDp({ dp: null } as DetalleComparendo)).toBeNull();
     expect(resultadoDelDp(dp({ estado: "EnvioFallido" }))?.tono).toBe("danger");
-    expect(resultadoDelDp(dp({ estado: "Enviado" }))?.estado).toBe("Enviado, sin respuesta");
+    expect(resultadoDelDp(dp({ estado: "Enviado" }))?.estado).toBe("Esperando respuesta");
     expect(resultadoDelDp(dp({ estado: "Borrador" }))?.estado).toBe("Borrador");
     const r = (sentido: string, v = 100) => resultadoDelDp(dp({ valorAlRadicar: v, respuesta: { sentido, respuestaFecha: "2026-11-06T15:00:00Z" } }))!;
     expect(r("Desfavorable").ahorro).toBeNull();

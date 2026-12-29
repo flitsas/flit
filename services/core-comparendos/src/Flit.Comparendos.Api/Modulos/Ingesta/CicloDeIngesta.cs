@@ -105,7 +105,7 @@ public sealed partial class CicloDeIngesta(
         {
             await CorrerAsync(ciclo, proveedores, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFalloCiclo(logger, canal, ex);
             ciclo.Resultado = ResultadoCiclo.Fallido;
@@ -203,7 +203,7 @@ public sealed partial class CicloDeIngesta(
                     catch (DbUpdateException ex) when (intento == 1 && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
                     {
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
                         LogFalloReparto(logger, ciclo.Canal, m.EtiquetaLog, ex);
                         ciclo.ClavesError++;
@@ -232,7 +232,14 @@ public sealed partial class CicloDeIngesta(
 
         if (errores.Count > 0)
         {
-            var fallos = errores.Select(e => (e.Registro, (IReadOnlyList<Guid>)monitoreadas.Where(m => m.Variantes.Contains(e.Clave)).Select(m => m.TenantId).Distinct().ToList())).ToList();
+            // HU #15276: una falla se avisa una sola vez por documento (o placa) y municipio. La misma puede venir repetida: la fuente
+            // devuelve a veces el municipio dos veces y cada NIT se consulta con y sin dígito de verificación. consulta_fuente las conserva todas.
+            var fallos = errores
+                .Select(e => (e.Registro, Monitoreadas: monitoreadas.Where(m => m.Variantes.Contains(e.Clave)).ToList()))
+                .GroupBy(x => (x.Registro.TipoDocumento, Clave: x.Monitoreadas.Select(m => m.Documento).FirstOrDefault(d => d is not null) ?? x.Registro.ClaveConsultada, x.Registro.MunicipioCodigo))
+                .Select(g => (g.OrderBy(x => x.Registro.ClaveConsultada.Length).First().Registro,
+                    (IReadOnlyList<Guid>)g.SelectMany(x => x.Monitoreadas).Select(m => m.TenantId).Distinct().ToList()))
+                .ToList();
             await alertas.FallosDelCicloAsync(ciclo, fallos, ct).ConfigureAwait(false);
         }
     }
@@ -269,7 +276,7 @@ public sealed partial class CicloDeIngesta(
                 else
                     LogResolucionesSinDatos(logger, m.EtiquetaLog, r.Mensaje);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 LogResolucionesSinDatos(logger, m.EtiquetaLog, ex.Message);
             }

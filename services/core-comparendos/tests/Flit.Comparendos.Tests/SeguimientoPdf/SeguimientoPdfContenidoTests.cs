@@ -19,10 +19,10 @@ public sealed class SeguimientoPdfContenidoTests
     private static readonly DateOnly Infraccion = new(2026, 9, 28);
     private static readonly string[] PdftotextRutas = ["/opt/homebrew/bin/pdftotext", "/usr/bin/pdftotext", "/usr/local/bin/pdftotext"];
 
-    private static EventoLinea Ev(string tipo, string descripcion, int minutos = 0, string actor = "Sistema", string nombre = "Sistema") =>
+    internal static EventoLinea Ev(string tipo, string descripcion, int minutos = 0, string actor = "Sistema", string nombre = "Sistema") =>
         new(Guid.CreateVersion7(), tipo, T0.AddMinutes(minutos), actor, nombre, descripcion, null, null, null);
 
-    private static SeguimientoDatos Datos(
+    internal static SeguimientoDatos Datos(
         IReadOnlyList<EventoLinea>? eventos = null, IReadOnlyList<CambioDeDato>? cambios = null,
         IReadOnlyList<CambioDeConductor>? conductores = null, IReadOnlyList<IntentoCambio>? intentos = null) =>
         new("C-1234567", "ABC123", Infraccion, "SECRETARIA DISTRITAL DE MOVILIDAD · Bogotá", "SinProcesar", "GESTORA DE PRUEBA S.A.S.",
@@ -149,6 +149,7 @@ public sealed class SeguimientoPdfContenidoTests
         EtiquetasSeguimiento.Canal.Should().BeEquivalentTo(Bloque(texto, "CANAL", "texto"));
         EtiquetasSeguimiento.EstadoSolicitud.Should().BeEquivalentTo(Bloque(texto, "ESTADO_SOLICITUD", "texto"));
         EtiquetasSeguimiento.EstadoProceso.Should().BeEquivalentTo(Bloque(texto, "ESTADO_PROCESO", "texto"));
+        Bloque(texto, "TIPO_COMUNICACION").Keys.Should().BeEquivalentTo(Enum.GetNames<TipoComunicacion>(), "sin etiqueta, el Centro de Mensajes muestra el nombre interno");
     }
 
     /// <summary>Lee <c>export const NOMBRE… = { Clave: "texto", … }</c> o <c>{ Clave: { texto: "…" } }</c> del etiquetas.ts.</summary>

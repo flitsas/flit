@@ -72,7 +72,13 @@ export interface FilaProductividad {
   avisosManuales: number;
   ocrRegistrados: number;
   respuestasOt: number;
+  /** En cuántas cartas salieron sus DP: no es una métrica más, solo acompaña a `dpEnviados`. */
+  cartasEnviadas?: number;
 }
+
+/** «en 3 cartas». Solo si son menos que los enviados: cuando cada comparendo salió en la suya, no dice nada nuevo. */
+export const textoEnCartas = (enviados: number, cartas: number | null | undefined): string | null =>
+  cartas && cartas < enviados ? `en ${cartas.toLocaleString("es-CO")} ${cartas === 1 ? "carta" : "cartas"}` : null;
 
 export interface ComparendoMetrica {
   id: string;
@@ -101,7 +107,7 @@ export function accionesProductividad(acciones: string[] | undefined): string {
   return METRICAS.map((m) => m.clave as string).filter((c) => acciones?.includes(c)).map((c) => ACCION[c] ?? c).join(" · ") || "—";
 }
 
-export type Metrica = Exclude<keyof FilaProductividad, "usuarioId" | "usuario">;
+export type Metrica = Exclude<keyof FilaProductividad, "usuarioId" | "usuario" | "cartasEnviadas">;
 
 /** Las 7 métricas de §6.12 en el orden de la tabla; la primera es la base si el reporte se usa para facturar (§9.3-Q11). */
 export const METRICAS: { clave: Metrica; titulo: string }[] = [
@@ -331,7 +337,7 @@ export interface Operacion {
   /** Epic #14971: las 5 placas con más valor pendiente (valor null sin el módulo). */
   placasPorValor?: PlacaValor[];
   antiguedad: { tramo: string; cantidad: number; valor: number | null; desde: string | null; hasta: string | null }[];
-  dpPorOrganismo: { organismoId: string | null; nombre: string; enviados: number; favorables: number; respondidos: number; diasPromedio: number | null }[];
+  dpPorOrganismo: { organismoId: string | null; nombre: string; enviados: number; favorables: number; respondidos: number; diasPromedio: number | null; cartas?: number }[];
 }
 
 export interface RespuestaOperacion {
@@ -398,6 +404,8 @@ export const PASOS_GESTION: Record<string, string> = {
   DerechoPeticion: "Con derecho de petición",
   RespuestaDesfavorable: "Respuesta desfavorable",
   RespuestaFavorable: "Respuesta favorable",
+  // DP 2.0: el organismo contestó sin resolver lo pedido; se sigue esperando y no cuenta en la tasa de éxito.
+  RespuestaSinFondo: "Sin respuesta de fondo",
   // Frente 2: el comparendo dejó de aparecer en la fuente con el DP enviado.
   RespuestaPorConfirmar: "Favorable por confirmar",
 };

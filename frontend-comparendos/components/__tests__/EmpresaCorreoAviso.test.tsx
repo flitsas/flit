@@ -3,9 +3,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import Pagina from "@/app/(app)/configuracion/empresa/page";
 import { ToastProvider } from "@/components/Toast";
 
-// Rediseño S3: «Correo para respuestas» va dentro del DP y de la solicitud de cambio de contraventor; vacío, se usa el
-// del representante legal y, sin ninguno, ServicioDp responde SIN_CORREO_RESPUESTA. La pantalla lo avisa y, a quien
-// puede verlos, le ofrece revisar los representantes. El SuperAdmin no ve el enlace: esa pantalla no recibe la empresa.
+// Rediseño S3: «Correo para respuestas» va dentro del DP y de la solicitud de cambio de contraventor. Vacío, los DP se contestan al buzón
+// de FLIT (ContextoPlantilla.CorreoDeRespuesta); el cambio de contraventor sí pide este correo o el del representante legal. La pantalla lo
+// avisa y, a quien puede verlos, le ofrece revisar los representantes. El SuperAdmin no ve el enlace: esa pantalla no recibe la empresa.
 const apiFetch = vi.fn();
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
@@ -69,7 +69,7 @@ function abrir(correoRespuesta: string | null, permisos: string[], esSuperAdmin 
   );
 }
 
-const aviso = () => screen.queryByText(/Sin este correo usamos el del representante legal/);
+const aviso = () => screen.queryByText(/^Sin este correo, /);
 const enlace = () => screen.queryByRole("link", { name: "Revisar representantes legales" });
 
 describe("aviso del correo para respuestas (rediseño S3)", () => {
@@ -81,7 +81,7 @@ describe("aviso del correo para respuestas (rediseño S3)", () => {
   it("vacío: avisa y ofrece revisar los representantes a quien puede verlos", async () => {
     abrir(null, [VER, REPRESENTANTES]);
     await screen.findByText("Cómo salen tus correos");
-    expect(aviso()).not.toBeNull();
+    expect(aviso()).toHaveTextContent(/el organismo contesta los derechos de petición al buzón de FLIT\. Para pedir un cambio de contraventor hace falta este correo o el del representante legal\./);
     expect(enlace()).toHaveAttribute("href", "/configuracion/representantes");
   });
 

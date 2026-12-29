@@ -1,8 +1,11 @@
+using System.Net;
 using System.Net.Http.Json;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Ingesta.Fuentes;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Flit.Comparendos.Tests.Api;
 
@@ -78,6 +81,29 @@ public static class ComparendosDePrueba
         Secretaria = "SECRETARIA DISTRITAL DE MOVILIDAD DE BOGOTA", ValorTotal = valor, CodigoInfraccion = "C29", DescripcionInfraccion = "Exceso de velocidad",
         TipoDocumentoInfractor = TipoDocumento.NIT, NumeroDocumentoInfractor = "900123456", NombreInfractor = "TITULAR DE PRUEBA S.A.S.",
     };
+
+    /// <summary>
+    /// Envía el escrito de un comparendo (audiencia, notificación o acto) y espera a que salga su correo. Devuelve la respuesta de la API.
+    /// Bogotá recibe por portal desde DP 2.0; aquí se escribe a los correos de su catálogo.
+    /// </summary>
+    public static async Task<HttpResponseMessage> EnviarDpAsync(ApiConFuente api, HttpClient cliente, Guid comparendo, Guid tipologia, CancellationToken ct)
+    {
+        await PorCorreoAsync(api, ct);
+        var r = await cliente.PostAsJsonAsync("/api/v1/comparendos/cartas-dp", new { claveSolicitud = Guid.NewGuid(), comparendoIds = new[] { comparendo }, tipologiaId = tipologia }, ct);
+        if (r.StatusCode == HttpStatusCode.Accepted)
+        {
+            while (await api.App.Services.GetRequiredService<ProcesadorCartas>().ProcesarSiguienteAsync(ct))
+            {
+            }
+        }
+
+        return r;
+    }
+
+    /// <summary>El organismo de las pruebas (Bogotá) recibe en los correos de su catálogo.</summary>
+    public static Task<int> PorCorreoAsync(ApiConFuente api, CancellationToken ct) => api.EnDbAsync(db =>
+        db.OrganismosCanalDp.Where(x => x.OrganismoTransitoId == Guid.Parse("aaaaaaaa-0001-4000-8000-000000000001"))
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Canal, CanalRadicacionDp.Correo).SetProperty(x => x.Correos, "[]"), ct));
 
     /// <summary>Representante legal del NIT vigilado de la empresa (el que firma por ese propietario).</summary>
     public static async Task RepresentanteDelNitAsync(ApiConFuente api, HttpClient cliente, Guid empresa, CancellationToken ct)

@@ -39,7 +39,7 @@ public sealed class ParametrizadorTests(ApiConFuente api) : IClassFixture<ApiCon
         var fila = lista.EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == empresa);
         fila.GetProperty("estadoConfiguracion").GetString().Should().Be("Pendiente", "naranja hasta que la empresa pueda operar (Epic GDC-3)");
         fila.GetProperty("faltantes").EnumerateArray().Select(x => x.GetString()).Should()
-            .Contain(["Sin NIT ni placa monitoreados", "Consultas sin activar", "Sin representante legal", "Sin tipologías de DP habilitadas"]);
+            .Contain(["Sin NIT ni placa monitoreados", "Consultas sin activar", "Sin representante legal"]);
         (await Super.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/admin/empresas/{empresa}/auditoria", ct)).GetArrayLength().Should().BeGreaterThan(0);
     }
 
@@ -171,6 +171,49 @@ public sealed class ParametrizadorTests(ApiConFuente api) : IClassFixture<ApiCon
             api.Empresas.Caida = false;
             OlvidarCanales();
         }
+    }
+
+    /// <summary>El juego de Renting es solo de Renting; otra empresa con su propia API de correo conserva su canal y sale con el de FLIT.</summary>
+    [Theory]
+    [InlineData("811011779", "Renting")]
+    [InlineData("8110117798", "Renting")] // con el dígito pegado
+    [InlineData("900123456", "Flit")]
+    public async Task ElJuegoDeRenting_PideSuNit_YElCanalNoCambia(string nit, string conjunto)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        api.Empresas.Agregar(empresa, "Empresa con API propia", nit, CanalCorreo.EmpresaApi);
+        OlvidarCanales();
+
+        (await JuegoAsync(empresa)).Should().Be(("EmpresaApi", conjunto));
+
+        // Con el correo de FLIT, ni Renting lleva el suyo: igual que antes.
+        api.Empresas.Agregar(empresa, "Empresa con API propia", nit, CanalCorreo.FlitSmtp);
+        OlvidarCanales();
+        (await JuegoAsync(empresa)).Should().Be(("FlitSmtp", "Flit"));
+    }
+
+    [Theory]
+    [InlineData("811011779", "Renting")]
+    [InlineData("900123456", "Flit")]
+    public async Task SiIdentidadNoTraeElNit_SeConservaElJuegoGuardado(string nit, string conjunto)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        api.Empresas.Agregar(empresa, "Empresa con API propia", nit, CanalCorreo.EmpresaApi);
+        OlvidarCanales();
+        (await JuegoAsync(empresa)).Conjunto.Should().Be(conjunto);
+
+        api.Empresas.Agregar(empresa, "Empresa con API propia", null, CanalCorreo.EmpresaApi);
+        OlvidarCanales();
+
+        (await JuegoAsync(empresa)).Should().Be(("EmpresaApi", conjunto));
+    }
+
+    private async Task<(string Canal, string Conjunto)> JuegoAsync(Guid empresa)
+    {
+        var c = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionVer])).GetFromJsonAsync<JsonElement>("/api/v1/comparendos/configuracion", TestContext.Current.CancellationToken);
+        return (c.GetProperty("canalCorreo").GetString()!, c.GetProperty("conjuntoPlantillas").GetString()!);
     }
 
     private void OlvidarCanales() =>
