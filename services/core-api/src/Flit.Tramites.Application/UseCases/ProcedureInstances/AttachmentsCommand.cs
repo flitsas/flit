@@ -57,7 +57,10 @@ public sealed record UploadAttachmentInput(
     /// </summary>
     string? OcrStatus = null,
     string? OcrReason = null,
-    /// <summary>HU #15250 — carga de un Super Admin: no puede reemplazar sin motivo (<see cref="AttachmentRules.MotivoRequerido"/>).</summary>
+    /// <summary>
+    /// HU #15250 — carga de un Super Admin: no puede reemplazar sin motivo (<see cref="AttachmentRules.MotivoRequerido"/>).
+    /// HU #15251 — y lo que adjunte sin reemplazar queda protegido (<c>IsSuperAdminUpload</c>).
+    /// </summary>
     bool ExigeMotivoParaReemplazar = false);
 
 /// <summary>Reglas de validación de adjuntos (compartidas con el contrato del front).</summary>
@@ -69,8 +72,8 @@ public static class AttachmentRules
     public const string MotivoRequerido = "motivo_requerido";
 
     /// <summary>
-    /// HU #15251 — el documento vigente de ese tipo lo puso el Super Admin: ni el gestor, ni el portal, ni la licencia de
-    /// tránsito lo pisan ni le agregan otro al lado.
+    /// HU #15251 — el documento vigente de ese tipo lo puso el Super Admin: ni el gestor (salvo al subsanar), ni el
+    /// portal, ni la licencia de tránsito lo pisan ni le agregan otro al lado.
     /// </summary>
     public const string ProtegidoSuperAdmin = "documento_de_super_admin";
 
@@ -80,6 +83,21 @@ public static class AttachmentRules
     /// </summary>
     public static bool BloqueadoPorSuperAdmin(IEnumerable<ProcedureInstanceAttachment> adjuntos, string tipo) =>
         ReemplazaAlSubir(tipo) && adjuntos.TieneDocumentoDeSuperAdmin(tipo);
+
+    /// <summary>HU #15251 — motivo con el que queda en versiones lo que el gestor reemplaza al subsanar.</summary>
+    internal const string MotivoReemplazoEnSubsanacion = "El gestor lo reemplazó al subsanar el trámite.";
+
+    /// <summary>
+    /// HU #15251 — ¿puede el gestor, por el asistente, subir <paramref name="tipo"/>? El documento del Super Admin lo
+    /// protege salvo en subsanación: ahí el gestor corrige y el anterior pasa al almacén de versiones. Solo para las
+    /// cargas del gestor; portal, lotes de integración y licencia de tránsito usan <see cref="BloqueadoPorSuperAdmin"/>.
+    /// </summary>
+    internal static bool GestorBloqueadoPorSuperAdmin(ProcedureInstance instance, string tipo) =>
+        BloqueadoPorSuperAdmin(instance.Attachments, tipo) && !EnSubsanacion(instance);
+
+    private static bool EnSubsanacion(ProcedureInstance instance) =>
+        TramiteEstado.PermiteEdicionDatos(instance.Status, instance.SubsanacionActiva)
+        && !string.Equals(instance.Status, TramiteEstado.Borrador, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// ¿La carga por las vías del asistente retiraría este adjunto? Lo generado por el sistema y lo personalizado por la
@@ -334,7 +352,7 @@ public sealed class UploadAttachmentHandler(
         var previos = AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo);
         if (input.ExigeMotivoParaReemplazar && previos.Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
-        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+        if (AttachmentRules.GestorBloqueadoPorSuperAdmin(instance, tipo))
             return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         // HU #14174 — captura el adjunto anterior ANTES de retirarlo para construir la bitácora.
@@ -350,7 +368,8 @@ public sealed class UploadAttachmentHandler(
         var borrarTrasGuardar = new List<string>();
         foreach (var prev in previos)
         {
-            if (!preservePaths.Contains(prev.StoragePath))
+            // HU #15251 — el binario del Super Admin se conserva: lo sigue usando su versión.
+            if (!preservePaths.Contains(prev.StoragePath) && !prev.IsSuperAdminUpload)
                 borrarTrasGuardar.Add(prev.StoragePath);
             instance.Attachments.Remove(prev);
             repo.RemoveAttachment(prev);
@@ -370,6 +389,7 @@ public sealed class UploadAttachmentHandler(
             StoragePath = stored.StoragePath,
             Source = "user",
             Provider = string.IsNullOrWhiteSpace(input.Provider) ? null : input.Provider.Trim().ToLowerInvariant(),
+            IsSuperAdminUpload = input.ExigeMotivoParaReemplazar,
             UploadedAt = now,
             UploadedBy = uploadedBy,
         };
@@ -381,6 +401,7 @@ public sealed class UploadAttachmentHandler(
         // PK store-generated (uuidv7) con Id ya seteado: marcar Added explícito para forzar
         // INSERT. Sin esto, EF infiere Modified por la PK no-default → UPDATE de 0 filas.
         repo.Add(attachment);
+        AttachmentRetiro.VersionarDelSuperAdmin(previos, attachment.Id, repo, now, uploadedBy);
 
         // Auto-marca: si la tipología tiene un ítem cuyo docTipo == tipo subido, lo marca en checklist_estado.
         ChecklistEstadoJson.AutoMark(instance, tipo);
@@ -479,7 +500,7 @@ public sealed class PresignAttachmentHandler(
         // HU #15250 — tampoco se emite la URL si el registro se va a rechazar.
         if (input.ExigeMotivoParaReemplazar && AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo).Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
-        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+        if (AttachmentRules.GestorBloqueadoPorSuperAdmin(instance, tipo))
             return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         var filename = string.IsNullOrWhiteSpace(input.Filename) ? "file" : input.Filename.Trim();
@@ -538,7 +559,7 @@ public sealed class RegisterAttachmentHandler(
         var previos = AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo);
         if (input.ExigeMotivoParaReemplazar && previos.Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
-        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+        if (AttachmentRules.GestorBloqueadoPorSuperAdmin(instance, tipo))
             return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         // HU #14174 — captura el adjunto anterior ANTES de retirarlo para construir la bitácora.
@@ -549,7 +570,8 @@ public sealed class RegisterAttachmentHandler(
         var borrarTrasGuardar = new List<string>();
         foreach (var prev in previos)
         {
-            if (!preservePaths.Contains(prev.StoragePath))
+            // HU #15251 — el binario del Super Admin se conserva: lo sigue usando su versión.
+            if (!preservePaths.Contains(prev.StoragePath) && !prev.IsSuperAdminUpload)
                 borrarTrasGuardar.Add(prev.StoragePath);
             instance.Attachments.Remove(prev);
             repo.RemoveAttachment(prev);
@@ -568,6 +590,7 @@ public sealed class RegisterAttachmentHandler(
             Sha256 = input.Sha256.Trim().ToLowerInvariant(),
             StoragePath = input.StoragePath.Trim(),
             Source = "user",
+            IsSuperAdminUpload = input.ExigeMotivoParaReemplazar,
             UploadedAt = now,
             UploadedBy = uploadedBy,
         };
@@ -576,6 +599,7 @@ public sealed class RegisterAttachmentHandler(
         instance.Attachments.Add(attachment);
         // PK store-generated con Id ya seteado: Added explícito para forzar INSERT (igual que la subida).
         repo.Add(attachment);
+        AttachmentRetiro.VersionarDelSuperAdmin(previos, attachment.Id, repo, now, uploadedBy);
 
         ChecklistEstadoJson.AutoMark(instance, tipo);
 
@@ -1025,6 +1049,24 @@ internal static class AttachmentRetiro
             return sinSistema;
         var protegidos = await maestroRadicado.AttachmentsProtegidosAsync(tenantId, instanceId, ct).ConfigureAwait(false);
         return sinSistema.Where(a => !protegidos.Contains(a.Id)).ToList();
+    }
+
+    /// <summary>
+    /// HU #15251 — de lo que el gestor acaba de reemplazar al subsanar, deja en el almacén de versiones lo que era del
+    /// Super Admin. La fila ya la retiró el llamador y va en su mismo <c>SaveChanges</c>.
+    /// </summary>
+    public static void VersionarDelSuperAdmin(
+        IReadOnlyList<ProcedureInstanceAttachment> reemplazados,
+        Guid nuevoId,
+        IProcedureInstanceRepository repo,
+        DateTimeOffset now,
+        Guid? userId)
+    {
+        foreach (var anterior in reemplazados.Where(a => a.IsSuperAdminUpload))
+        {
+            repo.Add(ProcedureInstanceAttachmentVersion.From(
+                anterior, nuevoId, AttachmentRules.MotivoReemplazoEnSubsanacion, now, userId));
+        }
     }
 
     /// <summary>

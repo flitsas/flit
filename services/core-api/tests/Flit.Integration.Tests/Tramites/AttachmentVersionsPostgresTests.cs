@@ -453,6 +453,33 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
 
     private sealed record Acceso(bool Permitido) : IAccesoVersionesAnteriores;
 
+    // HU #15251 AC4/AC5 — en subsanación el gestor reemplaza lo que el Super Admin adjuntó: la marca se persiste, el
+    // anterior pasa al almacén en el mismo guardado y fuera de subsanación la misma carga se rechaza.
+    [PostgresFact]
+    public async Task Subsanacion_ElGestorReemplazaLoQueAdjuntoElSuperAdmin_YPasaAlAlmacen()
+    {
+        await SembrarAsync();
+        var storage = Substitute.For<IAttachmentStorage>();
+        storage.SaveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(c => new StoredFile($"ruta/{Guid.NewGuid():N}", "sha", 3));
+
+        var (delAdmin, errorAdmin) = await SubirAsync(storage, superAdmin: true);
+        errorAdmin.Should().BeNull();
+        (await EscalarAsync<bool>($"SELECT is_super_admin_upload FROM {Adjuntos}")).Should().BeTrue();
+        (await SubirAsync(storage, superAdmin: false)).Error.Should().Be(AttachmentRules.ProtegidoSuperAdmin);
+
+        await EjecutarAsync($"UPDATE tramites.procedure_instances SET status = 'subsanacion' WHERE id = '{Tramite}'");
+        var (delGestor, error) = await SubirAsync(storage, superAdmin: false);
+
+        error.Should().BeNull();
+        (await IdsAsync(Adjuntos)).Should().Equal(delGestor!.Id);
+        (await EscalarAsync<bool>($"SELECT is_super_admin_upload FROM {Adjuntos}")).Should().BeFalse();
+        (await EscalarAsync<bool>(
+            $"SELECT id = '{delAdmin!.Id}' AND replacement_attachment_id = '{delGestor.Id}' AND replaced_by = '{Admin}' FROM {Versiones}"))
+            .Should().BeTrue();
+        storage.DidNotReceive().Delete(Arg.Any<string>());
+    }
+
     // ── Soporte ──────────────────────────────────────────────────────────────────────────────────
 
     private async Task<(AdminCargarDocumentoResult? Result, string? Error)> ReemplazarAsync(
@@ -483,6 +510,20 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
                 new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.7"))),
             Admin,
             Ct);
+    }
+
+    private async Task<(AttachmentDto? Result, string? Error)> SubirAsync(IAttachmentStorage storage, bool superAdmin)
+    {
+        await using var ctx = NewContext();
+        var bytes = Encoding.UTF8.GetBytes("%PDF-1.7");
+        return await new UploadAttachmentHandler(new ProcedureInstanceRepository(ctx), storage).HandleAsync(
+            Tramite,
+            Compania,
+            new UploadAttachmentInput(
+                "soat", "soat.pdf", "application/pdf", bytes.Length, new MemoryStream(bytes),
+                ExigeMotivoParaReemplazar: superAdmin),
+            Admin,
+            ct: Ct);
     }
 
     private async Task<Guid> AdjuntoAsync(string tipo, bool historico)

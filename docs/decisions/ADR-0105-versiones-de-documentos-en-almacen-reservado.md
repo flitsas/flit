@@ -64,3 +64,10 @@ convivir con los borrados y regeneraciones de esa tabla.
 - Filtrado en servidor para los demás roles: adjuntos (listado, vista, descarga, borrado, red, organismo), historial,
   detalle y PDF de seguimiento. Sin contexto HTTP se oculta. El retiro del Super Admin guarda su motivo en la bitácora.
 - El historial marca `documento.esVersion` y `documento.anteriorEsVersion` para que el Super Admin abra la versión.
+
+## Ajuste HU #15251 (decisión del usuario)
+- En subsanación el gestor sí reemplaza el documento del Super Admin (subida y presign/register, también por carga masiva):
+  el nuevo queda vigente y el anterior pasa al almacén con `replacement_attachment_id`, sin borrar el binario. Procesos
+  automáticos, portal, lotes de integración, licencia de tránsito y borrado del gestor no cambian.
+- Lo que un Super Admin adjunta por primera vez (asistente o carga masiva) también queda marcado y protegido. Lo cargado
+  así antes de esta versión no se puede identificar y el DDL 227 no lo marca.
