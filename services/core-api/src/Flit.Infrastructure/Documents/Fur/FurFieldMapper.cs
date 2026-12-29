@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Application.Documents;
 using Flit.Tramites.Application.Identity;
 using Flit.Tramites.Domain.Tramites.ValueObjects;
@@ -726,14 +727,23 @@ public static class FurFieldMapper
 
     /// <summary>
     /// HU #10688 — reparte el nombre de la parte en las casillas del FUR. Persona jurídica: la razón social
-    /// va COMPLETA en la casilla de nombre (sin trocear), apellidos vacíos. Persona natural: se trocea con
-    /// <see cref="SplitName"/> como antes.
+    /// va COMPLETA en la casilla de nombre (sin trocear), apellidos vacíos. Persona natural: manda el
+    /// desglose estructurado si es coherente con el nombre (Bug #15211); sin él se trocea con
+    /// <see cref="SplitName"/>.
     /// </summary>
     private static (string Ap1, string Ap2, string Nom) NameParts(DocumentParte? parte)
     {
         if (parte is null)
             return ("", "", "");
-        return parte.EsJuridica ? ("", "", parte.Nombre?.Trim() ?? "") : SplitName(parte.Nombre);
+        if (parte.EsJuridica)
+            return ("", "", parte.Nombre?.Trim() ?? "");
+
+        var desglose = parte.Desglose is null
+            ? null
+            : DriverNameResolver.AlignToFullName(parte.Desglose, parte.Nombre);
+        return desglose is null
+            ? SplitName(parte.Nombre)
+            : (desglose.FirstLastName, desglose.SecondLastName, desglose.GivenNames);
     }
 
     private static (string Ap1, string Ap2, string Nom) JoinNameColumns(List<DocumentParte> partes)
@@ -774,16 +784,21 @@ public static class FurFieldMapper
         return string.Join("\n", docs);
     }
 
+    /// <summary>
+    /// Respaldo sin desglose: agrupa partículas ("DE LA CRUZ" es un solo apellido) y toma los dos últimos
+    /// grupos como apellidos. Con tres grupos se asume un nombre y dos apellidos; el caso «dos nombres y un
+    /// apellido» no se puede distinguir sin desglose.
+    /// </summary>
     private static (string Ap1, string Ap2, string Nom) SplitName(string? full)
     {
-        if (string.IsNullOrWhiteSpace(full)) return ("", "", "");
-        var parts = full.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length switch
+        var groups = DriverNameResolver.GroupWords(full, startsWithGivenName: true);
+        return groups.Count switch
         {
-            1 => ("", "", parts[0]),
-            2 => (parts[0], "", parts[1]),
-            3 => (parts[1], parts[2], parts[0]),
-            _ => (parts[^2], parts[^1], string.Join(' ', parts[..^2])),
+            0 => ("", "", ""),
+            1 => ("", "", groups[0]),
+            2 => (groups[1], "", groups[0]),
+            3 => (groups[1], groups[2], groups[0]),
+            _ => (groups[^2], groups[^1], string.Join(' ', groups.Take(groups.Count - 2))),
         };
     }
 }

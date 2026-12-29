@@ -277,6 +277,7 @@ public static class DependencyInjection
         services.AddScoped<SolicitarFirmaHandler>();
         services.AddScoped<ListFirmasHandler>();
         services.AddScoped<SimularFirmaHandler>();
+        services.AddScoped<ActorNameBreakdownReader>();
         services.AddScoped<GenerarFurHandler>();
         services.AddScoped<PreviewFurHandler>();
         services.AddScoped<ListFurClassificationsHandler>();
