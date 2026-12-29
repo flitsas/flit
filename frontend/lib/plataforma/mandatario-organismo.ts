@@ -4,8 +4,11 @@ import { ApiError } from "@/lib/api/types";
 
 export const MANDATARIO_DEL_ORGANISMO_EXISTENTE = "mandatario_del_organismo_existente";
 
-/** Aviso de prevalencia de un organismo. */
-export function avisoPrevaleceOrganismo(nombreOrganismo: string): string {
+/** Aviso de prevalencia de un organismo. Con el Mandatario de FLIT firmando, no se dice que prevalece otro. */
+export function avisoPrevaleceOrganismo(nombreOrganismo: string, firmaFlit = false): string {
+  if (firmaFlit) {
+    return `Para ${nombreOrganismo} ya hay un mandatario del organismo, así que la compañía no puede configurar otro. Allí firma el Mandatario de FLIT.`;
+  }
   return `Para ${nombreOrganismo} ya hay un mandatario. Prevalece el del organismo, así que la compañía no puede configurar otro.`;
 }
 
@@ -20,7 +23,7 @@ export function mensajeConflictoOrganismo(error: unknown): string | null {
   const avisos = (body.transitOffices ?? [])
     .map((o) => o.name)
     .filter((n): n is string => !!n)
-    .map(avisoPrevaleceOrganismo);
+    .map((n) => avisoPrevaleceOrganismo(n));
   return avisos.length > 0
     ? avisos.join(" ")
     : "El organismo ya tiene un mandatario para esta compañía. Prevalece el del organismo, así que la compañía no puede configurar otro.";
