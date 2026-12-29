@@ -51,7 +51,8 @@ public interface IConsolidadoMaestroPrecedenciaProvider
 /// </list>
 /// Una vez confirmado el mandato, un fallo de cualquiera de los dos consolidados es ÉXITO PARCIAL (200 con
 /// <c>estado=fallo</c> y aviso): responder error escondería un cambio de firmante ya hecho. El consolidado que falla
-/// queda invalidado (la emisión del mandato bajó ambas marcas) y se rearma de forma perezosa al abrirlo.
+/// queda invalidado (la emisión del mandato bajó ambas marcas) y se rearma de forma perezosa al abrirlo; si era un PDF
+/// cargado a mano sigue protegido (Bug #15315) y el aviso pide repetir la acción.
 /// </summary>
 public sealed partial class RegenerarMandatoYConsolidadoHandler(
     IProcedureInstanceRepository repo,
@@ -75,6 +76,7 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
 
     public const string AvisoConsolidadoFallo = "consolidado_fallo";
     public const string AvisoMaestroRadicadoConservado = "maestro_radicado_conservado";
+    public const string AvisoMaestroRadicacionEnCurso = "maestro_radicacion_en_curso";
     public const string AvisoMaestroFallo = "maestro_fallo";
     public const string AvisoMandatoSinFirmar = "mandato_sin_firmar";
     public const string AvisoMandatoPersonalizadoConservado = "mandato_personalizado_conservado";
@@ -97,6 +99,9 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
 
         var procedureTypeId = instance.ProcedureTypeId;
         var transitOfficeId = instance.TransitOfficeId;
+        // Bug #15315 — un PDF cargado a mano no se rearma al abrirlo: si falla, el aviso lo dice.
+        var wizardManual = ConsolidadoEntregaModos.CargadoAMano(instance, RegenerarConsolidadoAnticipadoHandler.TipoAdjuntoWizard);
+        var maestroManual = ConsolidadoEntregaModos.CargadoAMano(instance, RegenerarConsolidadoAnticipadoHandler.TipoAdjuntoMaestro);
 
         // Emite, sustituye el adjunto y registra la bitácora en un solo guardado (atómico).
         var (mandato, errorMandato) = await mandatoRegenerador
@@ -121,12 +126,14 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
         repo.ResetTracking();
         var wizardId = await RearmarWizardAsync(id, tenantId, ct).ConfigureAwait(false);
         if (wizardId is null)
-            avisos.Add(new(AvisoConsolidadoFallo,
-                "El mandato se regeneró, pero no se pudo armar el consolidado; se rearmará al abrirlo."));
+            avisos.Add(new(AvisoConsolidadoFallo, wizardManual
+                ? "El mandato se regeneró, pero no se pudo armar el consolidado: sigue el PDF cargado a mano. Vuelve a intentarlo."
+                : "El mandato se regeneró, pero no se pudo armar el consolidado; se rearmará al abrirlo."));
 
         // El maestro se intenta aunque el wizard haya fallado: no depende de él.
         repo.ResetTracking();
-        var (maestroDto, avisoMaestro) = await RearmarMaestroAsync(id, tenantId, procedureTypeId, transitOfficeId, ct)
+        var (maestroDto, avisoMaestro) = await RearmarMaestroAsync(
+                id, tenantId, procedureTypeId, transitOfficeId, maestroManual, ct)
             .ConfigureAwait(false);
         if (avisoMaestro is not null)
             avisos.Add(avisoMaestro);
@@ -180,7 +187,7 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
     }
 
     private async Task<(MaestroRegeneradoDto Maestro, AvisoRegeneracionDto? Aviso)> RearmarMaestroAsync(
-        Guid id, Guid tenantId, Guid procedureTypeId, Guid? transitOfficeId, CancellationToken ct)
+        Guid id, Guid tenantId, Guid procedureTypeId, Guid? transitOfficeId, bool maestroManual, CancellationToken ct)
     {
         try
         {
@@ -215,8 +222,9 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
         }
 
         return (new MaestroRegeneradoDto(MaestroFallo, null, null),
-            new AvisoRegeneracionDto(AvisoMaestroFallo,
-                "El mandato y el consolidado del gestor se regeneraron, pero el consolidado del organismo no: se rearmará al abrirlo."));
+            new AvisoRegeneracionDto(AvisoMaestroFallo, maestroManual
+                ? "No se pudo armar el consolidado del organismo: el OT sigue viendo el PDF cargado a mano. Vuelve a intentarlo."
+                : "El mandato y el consolidado del gestor se regeneraron, pero el consolidado del organismo no: se rearmará al abrirlo."));
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

@@ -73,7 +73,7 @@ public sealed class ProcedureMessageContratoOpenApiTests
         Schema(yaml, "ProcedureMessageRevisionItem").Should().NotContain("editedBy");
         var result = Schema(yaml, "ProcedureMessageThreadResult");
         result.Should().Contain("companyName:").And.Contain("readOnly:").And.Contain("availableThreads:").And.Contain("cannotPublishCode:");
-        Regex.Match(yaml, "^  version: \"(?<v>[^\"]+)\"", RegexOptions.Multiline).Groups["v"].Value.Should().Be("1.1.8");
+        Regex.Match(yaml, "^  version: \"(?<v>[^\"]+)\"", RegexOptions.Multiline).Groups["v"].Value.Should().Be("1.1.9");
     }
 
     private static string Yaml()

@@ -18,6 +18,8 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 ///   <item>Tipo del adjunto resultante: <c>consolidado_maestro</c>.</item>
 /// </list>
 /// Idempotente: re-generar reemplaza el adjunto previo de tipo <c>consolidado_maestro</c>.
+/// <para>Bug #15315 — un maestro cargado a mano por el admin (<c>Source="user"</c>) no se regenera, ni con <c>force</c>:
+/// solo lo descarta una acción explícita del admin (<see cref="RegenerarSinCascadaRespetandoRadicacionAsync"/>).</para>
 /// </summary>
 public sealed class GenerarConsolidadoMaestroHandler(
     IProcedureInstanceRepository repo,
@@ -80,11 +82,14 @@ public sealed class GenerarConsolidadoMaestroHandler(
         bool force,
         bool soloSiNoExiste,
         CancellationToken ct = default) =>
-        HandleRespetandoRadicacionAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, ct);
+        HandleRespetandoRadicacionAsync(
+            id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, bypassSourceUserProtection: false, ct);
 
     /// <summary>
     /// HU #14547 (R3) — rearma el maestro tras regenerar SOLO el mandato: respeta el radicado ante Quipux y la matriz
     /// del OT, fuerza la reconstrucción y NO regenera el FUR aunque esté desactualizado.
+    /// <para>Bug #15315 — es la vía de las acciones explícitas del admin («Regenerar mandato» y «Limpiar consolidado»): la
+    /// única que descarta un maestro cargado a mano (<c>Source="user"</c>).</para>
     /// </summary>
     /// <param name="id">Trámite.</param>
     /// <param name="tenantId">Compañía dueña del trámite.</param>
@@ -95,7 +100,8 @@ public sealed class GenerarConsolidadoMaestroHandler(
         Guid tenantId,
         IReadOnlyList<string>? matrizPrecedencia,
         CancellationToken ct = default) =>
-        HandleRespetandoRadicacionAsync(id, tenantId, matrizPrecedencia, true, false, sinCascadaFur: true, ct);
+        HandleRespetandoRadicacionAsync(
+            id, tenantId, matrizPrecedencia, true, false, sinCascadaFur: true, bypassSourceUserProtection: true, ct);
 
     /// <summary>
     /// Núcleo de las sobrecargas de arriba: maestro radicado ante Quipux ⇒ se sirve fijo; si no, se genera.
@@ -109,6 +115,10 @@ public sealed class GenerarConsolidadoMaestroHandler(
     /// HU #14547 (R3) — la regeneración del mandato del SuperAdmin rearma el maestro SIN regenerar el FUR aunque esté
     /// desactualizado (Bug #13055): solo cambió el mandato. Con <c>false</c>, el comportamiento de siempre.
     /// </param>
+    /// <param name="bypassSourceUserProtection">
+    /// Bug #15315 — <c>true</c> solo desde una acción explícita del admin: descarta el maestro cargado a mano. Espejo del
+    /// parámetro del mismo nombre de <see cref="GenerarConsolidadoHandler"/> (HU #12158 AC2).
+    /// </param>
     /// <param name="ct">Cancelación.</param>
     public async Task<(GenerarConsolidadoResult? Result, string? Error)> HandleRespetandoRadicacionAsync(
         Guid id,
@@ -117,6 +127,7 @@ public sealed class GenerarConsolidadoMaestroHandler(
         bool force,
         bool soloSiNoExiste,
         bool sinCascadaFur,
+        bool bypassSourceUserProtection,
         CancellationToken ct = default)
     {
         var radicadoId = await _maestroRadicado.AttachmentRadicadoAsync(tenantId, id, ct).ConfigureAwait(false);
@@ -130,7 +141,8 @@ public sealed class GenerarConsolidadoMaestroHandler(
             return fijo.Error is null ? (fijo.Result, null) : (null, fijo.Error);
         }
 
-        return await HandleCoreAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur, ct)
+        return await HandleCoreAsync(
+                id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur, bypassSourceUserProtection, ct)
             .ConfigureAwait(false);
     }
 
@@ -167,7 +179,8 @@ public sealed class GenerarConsolidadoMaestroHandler(
         bool force,
         bool soloSiNoExiste,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, ct);
+        HandleCoreAsync(
+            id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, bypassSourceUserProtection: false, ct);
 
     private async Task<(GenerarConsolidadoResult? Result, string? Error)> HandleCoreAsync(
         Guid id,
@@ -176,6 +189,7 @@ public sealed class GenerarConsolidadoMaestroHandler(
         bool force,
         bool soloSiNoExiste,
         bool sinCascadaFur,
+        bool bypassSourceUserProtection,
         CancellationToken ct)
     {
         // Graph con FieldValues (HU #10857): necesarios para los datos de la portada (placa, secretaría).
@@ -197,6 +211,16 @@ public sealed class GenerarConsolidadoMaestroHandler(
         {
             var existenteDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(vigente, instance);
             return (new GenerarConsolidadoResult(existenteDto, Regenerado: false), null);
+        }
+
+        // Bug #15315 — el PDF que el admin cargó a mano es el que ve el OT: ni un cambio del expediente ni
+        // `force` lo reemplazan (misma regla que GenerarConsolidadoHandler). Va ANTES de leer `force` y la bandera.
+        if (!bypassSourceUserProtection
+            && vigente is not null
+            && string.Equals(vigente.Source, "user", StringComparison.OrdinalIgnoreCase))
+        {
+            var protegidoDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(vigente, instance);
+            return (new GenerarConsolidadoResult(protegidoDto, Regenerado: false), null);
         }
 
         // Bug #11612 — el atajo de caché queda EXACTAMENTE como estaba: la compañía radicadora ya no
@@ -229,6 +253,16 @@ public sealed class GenerarConsolidadoMaestroHandler(
             // Mismo motivo que ReloadAsync del wizard: row_version nuevo y adjuntos sin fantasmas.
             repo.ResetTracking();
             instance = await repo.GetByIdWithChecklistGraphAsync(id, tenantId, ct).ConfigureAwait(false) ?? instance;
+
+            // Bug #15315 — mientras se regeneraba el FUR pudieron cargar un PDF a mano: se vuelve a mirar. De aquí al
+            // guardado ya lo cubre row_version.
+            if (!bypassSourceUserProtection
+                && ConsolidadoEntregaModos.CargadoAMano(instance, "consolidado_maestro")
+                && ConsolidadoEntregaModos.Existente(instance, "consolidado_maestro") is { } recienCargado)
+            {
+                var recienCargadoDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(recienCargado, instance);
+                return (new GenerarConsolidadoResult(recienCargadoDto, Regenerado: false), null);
+            }
         }
 
         // Fuente = tabla maestra de adjuntos de la instancia (AC2), excluyendo solo los consolidados

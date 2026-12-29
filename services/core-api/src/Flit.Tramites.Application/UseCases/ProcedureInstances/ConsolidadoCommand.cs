@@ -349,6 +349,15 @@ public sealed class GenerarConsolidadoHandler(
                 : await matrixCompleteness.TryComputeAsync(instance, tenantId, ct).ConfigureAwait(false);
         }
 
+        // Bug #15315 — las recargas de arriba (force, FUR, impronta) tardan y en ese rato pudieron cargar un PDF a
+        // mano: se vuelve a mirar antes de armar. De aquí al guardado ya lo cubre row_version.
+        if (!bypassSourceUserProtection
+            && ConsolidadoEntregaModos.CargadoAMano(instance, "consolidado")
+            && ConsolidadoEntregaModos.Existente(instance, "consolidado") is { } recienCargado)
+        {
+            return (new GenerarConsolidadoResult(NombreDocumentoEntrega.ParaDocumento(recienCargado, instance), Regenerado: false), null);
+        }
+
         // HU #11017 — los documentos obligatorios faltantes YA NO bloquean (antes: documentos_incompletos).
         // El consolidado se genera igual y se devuelve MARCADO, con la lista de lo que falta, para que el
         // gestor lo sepa antes de que el organismo se lo rechace.

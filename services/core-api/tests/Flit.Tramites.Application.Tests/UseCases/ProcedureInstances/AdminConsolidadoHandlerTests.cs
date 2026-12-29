@@ -121,13 +121,13 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId, descartarManual: true, CancellationToken.None);
 
         error.Should().BeNull();
         result.Should().NotBeNull();
-        result!.Regenerado.Should().BeTrue("AC1: Limpiar SIEMPRE regenera, sin importar el Source vigente");
+        result!.Regenerado.Should().BeTrue("AC1: confirmado el descarte, Limpiar regenera sin importar el Source vigente");
         instance.Attachments.Should().ContainSingle(a => a.Tipo == "consolidado")
             .Which.Source.Should().Be("system");
         instance.Attachments.Should().NotContain(a => a.Filename == "consolidado_user.pdf");
@@ -146,9 +146,9 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, descartarManual: false, CancellationToken.None);
 
         error.Should().BeNull();
         result!.Regenerado.Should().BeTrue();
@@ -165,9 +165,9 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, descartarManual: false, CancellationToken.None);
 
         error.Should().Be("migrado_solo_lectura");
         result.Should().BeNull();
@@ -189,10 +189,10 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
         var antes = DateTimeOffset.UtcNow;
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId, descartarManual: true, CancellationToken.None);
 
         error.Should().BeNull();
         await _repo.Received(1).AddEventAsync(
@@ -232,7 +232,8 @@ public sealed class AdminConsolidadoHandlerTests
         attachment.Source.Should().Be("user");
         attachment.UploadedBy.Should().Be(userId);
         attachment.Filename.Should().Be("externo.pdf");
-        _storage.Saved.Should().ContainSingle();
+        _storage.Saved.Should().HaveCount(2, "Bug #15315: el PDF queda en el consolidado del gestor y en el del OT");
+        result.Avisos.Should().BeEmpty();
         await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
