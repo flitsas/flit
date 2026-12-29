@@ -2906,6 +2906,26 @@ export interface DocumentoActualizado {
   filename: string;
   anteriorAttachmentId?: string | null;
   anteriorFilename?: string | null;
+  /** HU #15255 — `true`: ese archivo se abre por los endpoints de versiones (solo Super Admin). */
+  esVersion?: boolean;
+  anteriorEsVersion?: boolean;
+}
+
+/** HU #15255 — `GET /admin/tramites/{id}/documentos/versiones` (solo Super Admin). */
+export interface DocumentoVersionAnterior {
+  versionId: string;
+  tipo: string;
+  nombre: string;
+  filename: string;
+  mimetype: string;
+  sizeBytes: number;
+  replacedAt: string;
+  replacedByUserId?: string | null;
+  replacedByName?: string | null;
+  motivo: string;
+  /** `null` = retiro sin reemplazo. */
+  replacementAttachmentId?: string | null;
+  uploadedAt: string;
 }
 
 /** HU #11470 — fila de despacho de correo (dirección enmascarada). */
