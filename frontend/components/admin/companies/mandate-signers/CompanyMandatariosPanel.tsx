@@ -382,7 +382,8 @@ export function CompanyMandatariosPanel({
   const conFormato = offices.some((o) => o.formatName);
   // HU #15270 — organismos con mandatario propio del organismo: ahí no se configura otro.
   const ocupados = new Map(delOrganismo.map((o) => [o.transitOfficeId, o.transitOfficeName]));
-  const todosOcupados = !sinOrganismos && offices.every((o) => ocupados.has(o.transitOfficeId));
+  // Épica #15144: si un organismo ya creó el mandatario, el alta queda deshabilitada.
+  const altaBloqueada = ocupados.size > 0;
   const firmaFlitEn = new Set(
     flit.datos?.identityApproved
       ? flit.datos.offices.filter((o) => o.signer.isFlit).map((o) => o.transitOfficeId)
@@ -436,8 +437,8 @@ export function CompanyMandatariosPanel({
               className={rlPrimaryCtaClass}
               style={rlPrimaryCtaStyle}
               onClick={openCreate}
-              disabled={!cargada || sinOrganismos || todosOcupados}
-              aria-describedby={cargada && todosOcupados ? "mandatario-alta-bloqueada" : undefined}
+              disabled={!cargada || sinOrganismos || altaBloqueada}
+              aria-describedby={cargada && altaBloqueada ? "mandatario-alta-bloqueada" : undefined}
             >
               Nuevo mandatario
             </button>
@@ -445,9 +446,9 @@ export function CompanyMandatariosPanel({
         </div>
       )}
 
-      {canCreate && cargada && todosOcupados && (
+      {canCreate && cargada && altaBloqueada && (
         <p id="mandatario-alta-bloqueada" className="text-right text-xs text-muted-foreground">
-          No puedes crear otro mandatario: el organismo de tránsito ya creó uno para cada organismo de esta compañía.
+          No puedes crear otro mandatario: {[...ocupados.values()].join(", ")} ya tiene uno creado por el organismo.
         </p>
       )}
 
