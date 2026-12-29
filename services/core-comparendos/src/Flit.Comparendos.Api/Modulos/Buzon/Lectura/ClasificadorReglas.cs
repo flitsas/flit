@@ -121,12 +121,18 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
 
     private static readonly string[] DominiosPropios = ["flitsas.com", "flitsas.io"];
 
+    /// <summary>La dirección es de un dominio nuestro o de uno de sus servidores.</summary>
+    public static bool EsDominioPropio(string? remitente)
+    {
+        var r = (remitente ?? string.Empty).Trim().Trim('<', '>').ToLowerInvariant();
+        var dominio = r[(r.LastIndexOf('@') + 1)..];
+        return r.Contains('@', StringComparison.Ordinal) && DominiosPropios.Any(d => dominio == d || dominio.EndsWith("." + d, StringComparison.Ordinal));
+    }
+
     /// <summary>Remitente de servidor de un dominio propio + informe de no entrega + el texto cita el radicado de un DP.</summary>
     public static bool EsNoEntregaPropiaDeUnDp(string remitente, string? asunto, string crudo)
     {
-        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
-        var dominio = r.Contains('@', StringComparison.Ordinal) ? r[(r.LastIndexOf('@') + 1)..] : string.Empty;
-        if (!DominiosPropios.Any(d => dominio == d || dominio.EndsWith("." + d, StringComparison.Ordinal)) || !Asociacion.AcusesEntrega.RemitenteDeServidor(r))
+        if (!EsDominioPropio(remitente) || !Asociacion.AcusesEntrega.RemitenteDeServidor(remitente))
             return false;
         return Asociacion.AcusesEntrega.EsRebote(asunto, crudo) && Ocr.PistasDeTexto.Extraer(crudo).RadicadosDp.Count > 0;
     }

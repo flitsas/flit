@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Portal;
 using Flit.Platform.Sdk.Grpc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +21,16 @@ public static class Modulos
         return bool.TryParse(configuration["Comparendos:Simulacion:Habilitada"], out var explicito)
             ? explicito
             : entorno.IsDevelopment() || entorno.IsEnvironment("Dev") || entorno.IsEnvironment("Local");
+    }
+
+    /// <summary>
+    /// Si la semilla puede poner los correos reales de los organismos de tránsito, en el catálogo y en el directorio de cartas. Solo se enciende
+    /// en producción. Sin configurar es que no: en los demás ambientes los correos son los de quien prueba.
+    /// </summary>
+    public static bool UsaCorreosReales(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return bool.TryParse(configuration["Comparendos:Organismos:CorreosReales"], out var usa) && usa;
     }
 
     public static IServiceCollection AddModulosComparendos(this IServiceCollection services, IConfiguration configuration, IHostEnvironment entorno)
@@ -57,11 +68,11 @@ public static class Modulos
         services.AddScoped<CambioContraventor.ServicioCambioContraventor>();
         services.AddScoped<DerechosPeticion.ServicioDp>();
         services.AddScoped<Correo.IReaccionCorreo, DerechosPeticion.ReaccionDp>();
-        services.AddSingleton<DerechosPeticion.ProcesadorLotesDp>();
         services.AddScoped<Correo.IReaccionCorreo, CambioContraventor.ReaccionCambioContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Avisos.SchedulerAvisos>();
         services.AddScoped<Correo.IReaccionCorreo, Avisos.ReaccionAvisos>();
         services.AddLimitePortal();
+        services.AddLimiteMembrete();
         // API de contratos (HU #13712): por core-consultas si hay dirección; si no, simulada en DEV y nada fuera.
         if (configuration["Comparendos:Consultas:Address"] is { Length: > 0 })
             services.AddScoped<Contraventor.IApiContratos>(sp => new Contraventor.ApiContratosCoreConsultas(
@@ -73,6 +84,35 @@ public static class Modulos
             services.AddScoped<Contraventor.IApiContratos, Contraventor.ApiContratosNoConectada>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
+
+        // DP 2.0 (épicas #15228 a #15232).
+        services.AddScoped<TextosDp.ITextosDp, TextosDp.ServicioTextosDp>();
+        services.AddScoped<TextosDp.IArgumentosDp, TextosDp.ServicioArgumentosDp>();
+        services.AddScoped<TextosDp.CompositorCarta>();
+        services.AddScoped<TextosDp.ICompositorCarta>(sp => sp.GetRequiredService<TextosDp.CompositorCarta>());
+        services.AddScoped<TextosDp.EditorTextosDp>();
+        services.AddSingleton<Marca.CacheMembretes>();
+        services.AddScoped<Marca.MarcaEmpresa>();
+        services.AddScoped<Marca.IMarcaEmpresa>(sp => sp.GetRequiredService<Marca.MarcaEmpresa>());
+        services.AddScoped<Marca.ServicioMembrete>();
+        services.AddScoped<Camaras.IVeredictoCamaras, Camaras.VeredictoCamaras>();
+        services.AddScoped<Trabajos.IEjecutorTrabajo, Camaras.CargaRegistroCamaras>();
+        // El archivo pesa 5 MB; el tope y el tiempo cubren la descarga completa.
+        services.AddHttpClient(Camaras.CargaRegistroCamaras.ClienteHttp, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromMinutes(2), 40 * 1024 * 1024));
+        services.AddScoped<DerechosPeticion.Cartas.CanalesDp>();
+        services.AddScoped<DerechosPeticion.Cartas.PreparadorCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.AnulacionRadicacion>();
+        services.AddScoped<DerechosPeticion.Cartas.LecturaCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.EstadosCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.EscritosAMano>();
+        services.AddScoped<DerechosPeticion.Cartas.EnvioCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.RadicacionCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.EstadosInsistencia>();
+        services.AddScoped<DerechosPeticion.Cartas.PreparadorInsistencia>();
+        services.AddScoped<DerechosPeticion.Cartas.InsistenciasCarta>();
+        services.AddSingleton<DerechosPeticion.Cartas.ProcesadorCartas>();
+        services.AddScoped<DerechosPeticion.Cartas.RespuestasCarta>();
+        services.AddScoped<DerechosPeticion.Cartas.IRespuestasCarta>(s => s.GetRequiredService<DerechosPeticion.Cartas.RespuestasCarta>());
         // Frente 2 (HU #15030): confirma los «favorable por confirmar».
         services.AddScoped<DerechosPeticion.ConfirmacionDp>();
         services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<DerechosPeticion.ConfirmacionDp>());
@@ -184,7 +224,7 @@ public static class Modulos
             services.AddHostedService<Trabajos.ProgramadorTrabajos>();
             services.AddHostedService<Trabajos.ProcesadorTrabajos>();
             services.AddHostedService(sp => sp.GetRequiredService<Correo.DespachadorCorreos>());
-            services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.ProcesadorLotesDp>());
+            services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.Cartas.ProcesadorCartas>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorOcr>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorAsociacionLote>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.EvaluadorPromptOcr>());
@@ -218,6 +258,10 @@ public static class Modulos
         CambioContraventor.CambioContraventorEndpoints.Map(api);
         DerechosPeticion.DpEndpoints.Map(api);
         DerechosPeticion.LotesDpEndpoints.Map(api);
+        DerechosPeticion.Cartas.CartasDpEndpoints.Map(api);
+        DerechosPeticion.Cartas.CanalesDpEndpoints.Map(api);
+        TextosDp.TextosDpEndpoints.Map(api);
+        Marca.MembreteEndpoints.Map(api);
         Pagos.PagosEndpoints.Map(api);
         Ocr.OcrEndpoints.Map(api);
         Ocr.PromptsOcrEndpoints.Map(api);

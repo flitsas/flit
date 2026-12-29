@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarRespuestaDp, avanceLote, hojaLote, erroresRespuestaDp, ordenarTipologias, revisarLote, type FilaLote, type FormRespuestaDp } from "@/lib/dp";
+import { armarRespuestaDp, avanceLote, hojaLote, erroresRespuestaDp, ordenarTipologias, type FormRespuestaDp } from "@/lib/dp";
 import { diaColombia } from "@/lib/format/date";
 
 const pdf = new File(["%PDF"], "respuesta.pdf", { type: "application/pdf" });
@@ -40,38 +40,7 @@ describe("tipologías", () => {
   });
 });
 
-const fila = (n: string, extra: Partial<FilaLote> = {}): FilaLote => ({
-  id: n,
-  numero: n,
-  organismoTransitoId: "ot-1",
-  organismo: "Movilidad de Bogotá",
-  activo: true,
-  pagado: false,
-  tieneDp: false,
-  ...extra,
-});
-
-describe("revisión del lote de DP", () => {
-  it("un lote de un solo organismo pasa y anticipa los que se omitirán", () => {
-    const r = revisarLote([fila("1"), fila("2", { tieneDp: true }), fila("3", { pagado: true }), fila("4", { activo: false })]);
-    expect(r.errores).toEqual([]);
-    expect(r.organismo).toBe("Movilidad de Bogotá");
-    expect(r.omitiran).toEqual([
-      { numero: "2", motivo: "Ya tiene derecho de petición" },
-      { numero: "3", motivo: "Está pagado" },
-      { numero: "4", motivo: "Está inactivo" },
-    ]);
-  });
-
-  it("rechaza organismos distintos, comparendos sin organismo, vacío y más de 500", () => {
-    expect(revisarLote([fila("1"), fila("2", { organismoTransitoId: "ot-2" })]).errores).toEqual([
-      "Todos los comparendos del lote deben ser del mismo organismo de tránsito.",
-    ]);
-    expect(revisarLote([fila("1", { organismoTransitoId: null })]).errores).toEqual(["Hay comparendos sin organismo de tránsito identificado."]);
-    expect(revisarLote([]).errores).toEqual(["Selecciona al menos un comparendo."]);
-    expect(revisarLote(Array.from({ length: 501 }, (_, i) => fila(String(i)))).errores).toEqual(["Selecciona como máximo 500 comparendos."]);
-  });
-
+describe("lotes de DP", () => {
   it("calcula el avance sobre lo ya resuelto", () => {
     expect(avanceLote({ total: 4, enviados: 1, omitidos: 1, fallidos: 0 })).toBe(50);
     expect(avanceLote({ total: 0, enviados: 0, omitidos: 0, fallidos: 0 })).toBe(100);
@@ -82,6 +51,10 @@ describe("día de Colombia", () => {
   it("un instante de madrugada UTC sigue siendo el día anterior en Bogotá", () => {
     expect(diaColombia("2026-10-09T03:00:00Z")).toBe("2026-10-08");
     expect(diaColombia(new Date("2026-10-09T15:00:00Z"))).toBe("2026-10-09");
+  });
+
+  it("una fecha sin hora es ese mismo día", () => {
+    expect(diaColombia("2026-10-09")).toBe("2026-10-09");
   });
 });
 

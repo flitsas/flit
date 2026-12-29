@@ -1,7 +1,10 @@
+using Flit.Comparendos.Api.Modulos.Camaras;
 using Flit.Comparendos.Api.Modulos.Catalogos;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,5 +72,35 @@ public sealed class SincronizacionOrganismosTests(ApiDePrueba api) : IClassFixtu
         (await new SincronizacionOrganismos(db, new PlataformaFalsa([]), reloj, scope.ServiceProvider.GetRequiredService<RemapeoOrganismos>(), NullLogger<SincronizacionOrganismos>.Instance).SincronizarAsync(ct))
             .Should().BeNull("una lista vacía sería borrar el catálogo");
         (await db.OrganismosTransito.CountAsync(o => o.ActivoPlataforma, ct)).Should().Be(activos);
+    }
+    /// <remarks>Obando (Valle) impone comparendos y no está en el catálogo de la plataforma: sin su fila, ninguno podía entrar a una carta.</remarks>
+    [Fact]
+    public async Task ObandoQueLaPlataformaNoTrae_RecibeSusComparendos_ConSuCanalYSinCamarasEnElRegistro()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        const string Obando = "76497000";
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        await api.EnDbAsync(db =>
+        {
+            db.Comparendos.Add(new Comparendo { Id = id, TenantId = Guid.NewGuid(), Numero = $"{Obando}000000000001", NumeroNormalizado = $"{Obando}000000000001", SecretariaTexto = "OBANDO", CreadoEn = api.Reloj.Ahora, UltimoEventoEn = api.Reloj.Ahora });
+            return db.SaveChangesAsync(ct);
+        });
+
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        var lista = await db.OrganismosTransito.AsNoTracking().Where(o => o.Codigo != Obando)
+            .Select(o => new OrganismoPlataforma(o.Id, o.Codigo, o.Nombre, o.CodigoDivipola, o.Municipio, o.Departamento, o.ActivoPlataforma)).ToListAsync(ct);
+        await new SincronizacionOrganismos(db, new PlataformaFalsa(lista), scope.ServiceProvider.GetRequiredService<Reloj>(), scope.ServiceProvider.GetRequiredService<RemapeoOrganismos>(), NullLogger<SincronizacionOrganismos>.Instance)
+            .SincronizarAsync(ct);
+
+        var (organismo, canal) = await api.EnDbAsync(async d =>
+        {
+            var o = await d.OrganismosTransito.AsNoTracking().SingleAsync(x => d.Comparendos.Any(c => c.Id == id && c.OrganismoTransitoId == x.Id), ct);
+            return (o, await d.OrganismosCanalDp.AsNoTracking().SingleAsync(x => x.OrganismoTransitoId == o.Id, ct));
+        });
+        organismo.Codigo.Should().Be(Obando);
+        CanalesDp.Resolver(organismo, canal).Destino.Should().Equal("alcaldia@obando-valle.gov.co");
+        ReglasCamaras.Evaluar(new HechoCamara(id, organismo.Id, new DateOnly(2026, 11, 3), "C29"), [.. OrganismosDelRegistro.Filas[Obando]], [], new DateOnly(2026, 12, 28)).Should().Be(VeredictoCamara.SinRegistro);
     }
 }

@@ -183,9 +183,12 @@ app.UseMiddleware<LecturasSuperAdmin>();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(30));
         await db.Database.MigrateAsync().ConfigureAwait(false);
         db.Database.SetCommandTimeout(timeoutOriginal);
-        await Semillas.Semillas.SembrarAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None).ConfigureAwait(false);
+        await Semillas.Semillas.SembrarAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None,
+            Modulos.Modulos.SimulacionHabilitada(app.Configuration, app.Environment), Modulos.Modulos.UsaCorreosReales(app.Configuration)).ConfigureAwait(false);
+        Semillas.AvisoCorreosReales.Revisar(app.Logger, app.Configuration);
         await Modulos.Comparendos.CorreccionFechaVacia.AplicarAsync(db, scope.ServiceProvider.GetRequiredService<Modulos.Calendario.CalendarioService>(),
             scope.ServiceProvider.GetRequiredService<Modulos.Comparendos.Timeline>(), scope.ServiceProvider.GetRequiredService<Reloj>(), CancellationToken.None).ConfigureAwait(false);
+        await Modulos.DerechosPeticion.Cartas.DatosAnteriores.CompletarAsync(db, app.Logger, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Tokens de servicio de svc-comparendos (mismo registro que hace el SDK para sus clientes gRPC).</summary>

@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Flit.Comparendos.Api.Modulos.DerechosPeticion;
+using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -13,7 +15,7 @@ using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
 
 namespace Flit.Comparendos.Tests.Api;
 
-/// <summary>HU #13488 (DP individual), #13489 (lote) y #13490 (respuesta del OT).</summary>
+/// <summary>HU #13488 (el derecho de petición de un comparendo), #13489 (los lotes de antes) y #13490 (respuesta del OT).</summary>
 public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiConFuente>
 {
     private static readonly string[] Operador =
@@ -51,7 +53,7 @@ public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiC
     }
 
     [Fact]
-    public async Task HU13488_VistaPrevia_Envio_YUnSoloDp()
+    public async Task HU13488_Envio_ConSusCopias_YUnSoloDp()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
@@ -62,49 +64,42 @@ public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiC
             .SetProperty(e => e.Cc, """[{"correo":"juridico@gestora.test","tipos":["DpOt"]},{"correo":"solo-avisos@gestora.test","tipos":["Aviso1"]}]""")
             .SetProperty(e => e.Bcc, """[{"correo":"archivo@gestora.test","tipos":[]}]"""), ct));
 
-        var previa = await (await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp/vista-previa", new { tipologiaId = da }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        previa.GetProperty("puedeEnviar").GetBoolean().Should().BeTrue();
-        previa.GetProperty("cc").EnumerateArray().Select(x => x.GetString()).Should().Equal(["juridico@gestora.test"], "§7.3.1: solo las copias configuradas para los DP");
-        previa.GetProperty("bcc").EnumerateArray().Select(x => x.GetString()).Should().Equal("archivo@gestora.test");
-        previa.GetProperty("radicado").GetString().Should().Be("DA-XXXXXXXXXXXX-XXX");
-        var pdf = await cliente.GetAsync($"/api/v1/comparendos/comparendos/{id}/dp/vista-previa.pdf?tipologiaId={da}", ct);
-        (await pdf.Content.ReadAsByteArrayAsync(ct)).Take(4).Should().Equal("%PDF"u8.ToArray());
-
-        var respuestaEnvio = await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = da }, ct);
-        var envio = await respuestaEnvio.Content.ReadFromJsonAsync<JsonElement>(ct);
-        envio.GetProperty("radicado").GetString().Should().MatchRegex(@"^DA-261009090000-\d{3}$", "formato de la Epic #12980: PREFIJO-AAMMDDHHMMSS-mmm en hora de Colombia");
-        envio.GetProperty("estado").GetString().Should().Be("Enviado");
+        var envio = await EnviarDpAsync(api, cliente, id, da, ct);
+        envio.StatusCode.Should().Be(HttpStatusCode.Accepted, await envio.Content.ReadAsStringAsync(ct));
+        var destinatarios = await api.EnDbAsync(db => db.Comunicaciones.Where(m => m.ComparendoId == id && m.Tipo == TipoComunicacion.DpOt).Select(m => m.Destinatarios).ToListAsync(ct));
+        destinatarios.SelectMany(ServicioCorreo.Para).Should().BeEquivalentTo(["radicacion@movilidad.test", "juridico@gestora.test"], "§7.3.1: solo las copias configuradas para los DP");
+        destinatarios.Should().OnlyContain(d => d.Contains("archivo@gestora.test") && !d.Contains("solo-avisos@gestora.test"));
         var c = await api.EnDbAsync(db => db.Comparendos.SingleAsync(x => x.Id == id, ct));
         c.EstadoGestion.Should().Be(EstadoGestion.DpEnviado);
         c.TieneDp.Should().BeTrue();
         var dp = await api.EnDbAsync(db => db.DerechosPeticion.SingleAsync(d => d.ComparendoId == id, ct));
+        dp.Estado.Should().Be(EstadoDp.Enviado);
+        dp.Radicado.Should().MatchRegex(@"^DA-261009090000-\d{3}$", "formato de la Epic #12980: PREFIJO-AAMMDDHHMMSS-mmm en hora de Colombia");
         dp.FechaLimiteRespuestaOt.Should().Be(new DateOnly(2026, 11, 3), "15 días hábiles desde el 9-oct (12-oct y 2-nov festivos)");
 
-        var segundo = await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = da }, ct);
+        var segundo = await EnviarDpAsync(api, cliente, id, da, ct);
         (await segundo.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("YA_TIENE_DP");
     }
 
     [Fact]
-    public async Task HU13488_Bloqueos_EstadoLegal_Pagado_YSinRepresentanteConAlerta()
+    public async Task HU13488_Bloqueos_Pagado_YSinRepresentanteConAlerta()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var (empresa, cliente) = await EmpresaConDpAsync(false, "DA", "DPR");
+        var (empresa, cliente) = await EmpresaConDpAsync(false, "DA");
         await cliente.PutAsJsonAsync("/api/v1/comparendos/configuracion/correo", new { canalCorreo = "FlitSmtp", correosAlertaOperativa = new[] { "alertas@gestora.test" } }, ct);
         var ids = await IngresarAsync(api, empresa, Item("DP-2"), Item("DP-3"));
 
-        var dpr = await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids["DP2"]}/dp", new { tipologiaId = await TipologiaAsync("DPR") }, ct);
-        (await dpr.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("ESTADO_LEGAL_NO_PERMITIDO");
-
-        var sinRl = await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids["DP2"]}/dp", new { tipologiaId = await TipologiaAsync("DA") }, ct);
+        var da = await TipologiaAsync("DA");
+        var sinRl = await EnviarDpAsync(api, cliente, ids["DP2"], da, ct);
         (await sinRl.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("SIN_REPRESENTANTE_LEGAL");
         (await api.EnDbAsync(db => db.Timeline.AnyAsync(t => t.ComparendoId == ids["DP2"] && t.Tipo == TipoEventoTimeline.DpBloqueadoSinRl, ct))).Should().BeTrue();
-        await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids["DP3"]}/dp", new { tipologiaId = await TipologiaAsync("DA") }, ct);
+        await EnviarDpAsync(api, cliente, ids["DP3"], da, ct);
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(x => x.TenantId == empresa && x.Tipo == TipoComunicacion.AlertaSinRepresentante, ct))).Should().Be(1, "máximo una alerta por empresa y día");
 
         await api.EnDbAsync(db => db.Comparendos.Where(x => x.Id == ids["DP3"]).ExecuteUpdateAsync(u => u.SetProperty(x => x.Pagado, true)));
-        var previa = await (await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids["DP3"]}/dp/vista-previa", new { tipologiaId = await TipologiaAsync("DA") }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        previa.GetProperty("bloqueos").EnumerateArray().Select(b => b.GetProperty("codigo").GetString()).Should().Contain("COMPARENDO_PAGADO");
+        var pagado = await EnviarDpAsync(api, cliente, ids["DP3"], da, ct);
+        (await pagado.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("COMPARENDO_PAGADO");
     }
 
     /// <summary>Hallazgo B9-1: el DP va a nombre del propietario; si la fuente dice que es otra empresa, no se envía.</summary>
@@ -116,9 +111,11 @@ public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiC
         var (empresa, cliente) = await EmpresaConDpAsync(true, "DA");
         var id = (await IngresarAsync(api, empresa, Item("DP-AJ") with { NumeroDocumentoInfractor = "860000001", NombreInfractor = "OTRA EMPRESA S.A.S." })).Values.Single();
 
-        var previa = await (await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp/vista-previa", new { tipologiaId = await TipologiaAsync("DA") }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        previa.GetProperty("bloqueos").EnumerateArray().Select(b => b.GetProperty("codigo").GetString()).Should().Equal("PROPIETARIO_AJENO");
-        var envio = await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = await TipologiaAsync("DA") }, ct);
+        var da = await TipologiaAsync("DA");
+        var preparada = await (await cliente.PostAsJsonAsync("/api/v1/comparendos/cartas-dp/preparar", new { comparendoIds = new[] { id }, tipologiaId = da }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
+        preparada.GetProperty("cartas").GetArrayLength().Should().Be(0);
+        preparada.GetProperty("fuera").EnumerateArray().Select(b => b.GetProperty("codigo").GetString()).Should().Equal("PROPIETARIO_AJENO");
+        var envio = await EnviarDpAsync(api, cliente, id, da, ct);
         (await envio.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("PROPIETARIO_AJENO");
     }
 
@@ -129,7 +126,7 @@ public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiC
         var ct = TestContext.Current.CancellationToken;
         var (empresa, cliente) = await EmpresaConDpAsync(true, "DA");
         var id = (await IngresarAsync(api, empresa, Item("DP-4"))).Values.Single();
-        await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{id}/dp", new { tipologiaId = await TipologiaAsync("DA") }, ct);
+        (await EnviarDpAsync(api, cliente, id, await TipologiaAsync("DA"), ct)).EnsureSuccessStatusCode();
 
         MultipartFormDataContent Formulario() => new()
         {
@@ -148,30 +145,99 @@ public sealed class DerechosPeticionTests(ApiConFuente api) : IClassFixture<ApiC
         (await Bandeja("SinRespuesta")).Should().NotContain(id.ToString());
     }
 
+    /// <summary>Los envíos masivos de antes de las cartas se consultan, pero ya no se crean.</summary>
     [Fact]
-    public async Task HU13489_Lote_MismoOt_OmiteLosQueYaTienenDp()
+    public async Task HU13489_LosLotesDeAntes_SoloSeConsultan()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
-        var (empresa, cliente) = await EmpresaConDpAsync(true, "DC", "DA");
-        // Notificados hace más de un año: caducados (DC solo procede en caducidad).
-        var ids = await IngresarAsync(api, empresa, Item("LT-1", notificacion: new DateOnly(2025, 9, 1)), Item("LT-2", notificacion: new DateOnly(2025, 9, 2)), Item("LT-3", notificacion: new DateOnly(2025, 9, 3)));
-        await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids["LT1"]}/dp", new { tipologiaId = await TipologiaAsync("DC") }, ct);
-
-        var lote = await (await cliente.PostAsJsonAsync("/api/v1/comparendos/dp/lotes", new { tipologiaId = await TipologiaAsync("DC"), comparendoIds = ids.Values }, ct)).Content.ReadFromJsonAsync<JsonElement>(ct);
-        var procesador = api.App.Services.GetRequiredService<ProcesadorLotesDp>();
-        while (await procesador.ProcesarSiguienteAsync(ct))
+        var (empresa, cliente) = await EmpresaConDpAsync(false);
+        var ids = await IngresarAsync(api, empresa, Item("LT-1"), Item("LT-2"));
+        var lote = Guid.CreateVersion7();
+        await api.EnDbAsync(async db =>
         {
+            db.LotesDp.Add(new LoteDp
+            {
+                Id = lote, TenantId = empresa, TipologiaId = await db.Tipologias.Where(t => t.Codigo == "DC").Select(t => t.Id).SingleAsync(ct), OrganismoTransitoId = Guid.Parse("aaaaaaaa-0001-4000-8000-000000000001"),
+                Estado = EstadoLoteDp.Completado, Total = 2, Enviados = 1, Omitidos = 1, CreadoPor = Guid.NewGuid(), CreadoEn = api.Reloj.Ahora,
+            });
+            db.LoteDpItems.AddRange(
+                new LoteDpItem { Id = Guid.CreateVersion7(), LoteId = lote, ComparendoId = ids["LT1"], Estado = EstadoItemLote.Omitido, Motivo = "El comparendo ya tiene un derecho de petición." },
+                new LoteDpItem { Id = Guid.CreateVersion7(), LoteId = lote, ComparendoId = ids["LT2"], Estado = EstadoItemLote.Enviado });
+            return await db.SaveChangesAsync(ct);
+        });
+
+        (await cliente.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/dp/lotes", ct)).EnumerateArray().Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(lote);
+        var detalle = await cliente.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/dp/lotes/{lote}", ct);
+        detalle.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("numero").GetString() == "LT-1").GetProperty("motivo").GetString().Should().Contain("ya tiene");
+        var (_, otra) = await EmpresaConDpAsync(false);
+        (await otra.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/dp/lotes", ct)).GetArrayLength().Should().Be(0);
+        (await otra.GetAsync($"/api/v1/comparendos/dp/lotes/{lote}", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ConMembretePropio_ElCorreoAlOrganismo_YLaAlertaSinRepresentante_LlevanSuColor()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        async Task<string> CorreoAsync(bool conRepresentante, string numero, TipoComunicacion tipo)
+        {
+            var (empresa, cliente) = await EmpresaConDpAsync(conRepresentante, "DA");
+            (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ConfiguracionEditar])).PutAsJsonAsync("/api/v1/comparendos/configuracion/correo", new { canalCorreo = "FlitSmtp", correosAlertaOperativa = new[] { "alertas@gestora.test" } }, ct)).EnsureSuccessStatusCode();
+            await api.EnDbAsync(async db =>
+            {
+                db.MembretesEmpresa.Add(new MembreteEmpresa { Id = Guid.CreateVersion7(), TenantId = empresa, NumeroVersion = 1, Estado = EstadoMembrete.Publicado, ColorCorreo = "#7A1F3D", ClavePublica = Guid.NewGuid(), CreadoEn = api.Reloj.Ahora });
+                return await db.SaveChangesAsync(ct);
+            });
+            var id = (await IngresarAsync(api, empresa, Item(numero))).Values.Single();
+            await EnviarDpAsync(api, cliente, id, await TipologiaAsync("DA"), ct);
+            var archivo = await api.EnDbAsync(db => db.Comunicaciones.Where(m => m.TenantId == empresa && m.Tipo == tipo).Select(m => m.CuerpoHtmlArchivoId).FirstAsync(ct));
+            await using var scope = api.App.Services.CreateAsyncScope();
+            return System.Text.Encoding.UTF8.GetString((await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().LeerAsync(archivo, ct))!.Value.Contenido);
         }
 
-        var detalle = await cliente.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/dp/lotes/{lote.GetProperty("id").GetGuid()}", ct);
-        detalle.GetProperty("estado").GetString().Should().Be("Completado");
-        detalle.GetProperty("enviados").GetInt32().Should().Be(2);
-        var radicados = await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.TenantId == empresa).Select(d => d.Radicado).ToListAsync(ct));
-        radicados.Should().OnlyHaveUniqueItems("en el mismo milisegundo cada DP recibe su propio radicado").And.OnlyContain(r => r.StartsWith("DC-", StringComparison.Ordinal));
-        detalle.GetProperty("omitidos").GetInt32().Should().Be(1);
-        detalle.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("numero").GetString() == "LT-1").GetProperty("motivo").GetString().Should().Contain("ya tiene");
+        (await CorreoAsync(true, "COLOR-1", TipoComunicacion.DpOt)).Should().Contain("#7A1F3D");
+        (await CorreoAsync(false, "COLOR-2", TipoComunicacion.AlertaSinRepresentante)).Should().Contain("#7A1F3D");
+    }
 
-        (await cliente.PostAsJsonAsync("/api/v1/comparendos/dp/lotes", new { tipologiaId = await TipologiaAsync("DA"), comparendoIds = ids.Values }, ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    /// <summary>Todo sale por una carta: por las rutas de antes nacería un derecho de petición sin ella.</summary>
+    [Theory]
+    [InlineData("POST", "comparendos/{0}/dp")]
+    [InlineData("POST", "comparendos/{0}/dp/vista-previa")]
+    [InlineData("GET", "comparendos/{0}/dp/vista-previa.pdf")]
+    [InlineData("GET", "comparendos/{0}/dp/decision")]
+    [InlineData("POST", "dp/lotes")]
+    public async Task LasRutasDeAntes_YaNoExisten(string metodo, string ruta)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (empresa, cliente) = await EmpresaConDpAsync(true, "DA");
+        var id = (await IngresarAsync(api, empresa, Item("RUTA-1"))).Values.Single();
+        using var pedido = new HttpRequestMessage(new HttpMethod(metodo), $"/api/v1/comparendos/{ruta.Replace("{0}", id.ToString(), StringComparison.Ordinal)}");
+        if (metodo == "POST")
+            pedido.Content = JsonContent.Create(new { tipologiaId = await TipologiaAsync("DA"), comparendoIds = new[] { id } });
+
+        (await cliente.SendAsync(pedido, ct)).StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed);
+
+        (await api.EnDbAsync(db => db.DerechosPeticion.AnyAsync(d => d.ComparendoId == id, ct))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SoloSeOfrecenLosTresEscritosAMano_AunqueLaEmpresaTuvieraOtros()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (empresa, cliente) = await EmpresaConDpAsync(false, "DA", "AA");
+        await api.EnDbAsync(async db =>
+        {
+            foreach (var t in await db.Tipologias.Where(t => t.Codigo == "DC" || t.Codigo == "DCI").Select(t => t.Id).ToListAsync(ct))
+                db.TipologiasEmpresa.Add(new TipologiaEmpresa { TenantId = empresa, TipologiaId = t, Habilitada = true, CreadoEn = api.Reloj.Ahora });
+            return await db.SaveChangesAsync(ct);
+        });
+        var id = (await IngresarAsync(api, empresa, Item("OFRECE-1"))).Values.Single();
+
+        var lista = await cliente.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/comparendos/{id}/dp/tipologias", ct);
+
+        lista.EnumerateArray().Select(t => t.GetProperty("codigo").GetString()).Should().BeEquivalentTo(["AA", "DA"], "AN no la tiene habilitada y las demás van como argumentos de la carta");
     }
 }

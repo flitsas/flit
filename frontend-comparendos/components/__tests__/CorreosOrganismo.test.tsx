@@ -38,6 +38,7 @@ const conCorreo: CorreosOrganismo = {
       sentidoSugerido: "Desfavorable",
       adjuntos: [{ archivoId: "a1", nombre: "respuesta-organismo.pdf" }],
       cuerpo: "Cordial saludo.\n\nAdjuntamos la respuesta <b>de fondo</b>.",
+      sinRegistrar: true,
     },
   ],
 };
@@ -124,7 +125,7 @@ describe("Respuesta del organismo por correo", () => {
   });
 
   it("acuse de radicación con PDF: sin botón de confirmar ni la nota", async () => {
-    correos = unCorreo({ clasificacion: "AcuseRadicacion", sentidoSugerido: "Favorable" });
+    correos = unCorreo({ clasificacion: "AcuseRadicacion", sentidoSugerido: "Favorable", sinRegistrar: false });
     montar(ctx());
     await screen.findByTestId("correos-organismo");
     expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
@@ -132,14 +133,14 @@ describe("Respuesta del organismo por correo", () => {
   });
 
   it("en estudio con PDF: sin botón de confirmar ni la nota", async () => {
-    correos = unCorreo({ clasificacion: "EnEstudio", sentidoSugerido: null });
+    correos = unCorreo({ clasificacion: "EnEstudio", sentidoSugerido: null, sinRegistrar: false });
     montar(ctx());
     await screen.findByText(/la solicitud está en estudio/);
     expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
     expect(screen.queryByText(/Al confirmar se abre el formulario/)).toBeNull();
   });
 
-  it("el formulario no muestra errores al abrirse; los muestra al salir del radicado o al intentar guardar, sin enviar", async () => {
+  it("el formulario no muestra errores al abrirse; los muestra al intentar guardar, sin enviar", async () => {
     correos = unCorreo({ sentidoSugerido: null });
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
@@ -153,9 +154,10 @@ describe("Respuesta del organismo por correo", () => {
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
     const otro = await screen.findByRole("dialog");
-    expect(within(otro).queryByText(/Escribe el radicado/)).toBeNull();
+    // Salir de un campo no muestra el aviso: movía el diálogo a mitad del clic y el sentido elegido no quedaba marcado.
     fireEvent.blur(within(otro).getByLabelText("Radicado de la respuesta"));
-    expect(within(otro).getByText(/Escribe el radicado/)).toBeInTheDocument();
+    fireEvent.blur(within(otro).getByLabelText("Fecha de la respuesta"));
+    expect(within(otro).queryByText(/Escribe el radicado/)).toBeNull();
   });
 
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {
@@ -182,8 +184,8 @@ describe("Respuesta del organismo por correo", () => {
     expect(screen.queryByRole("button", { name: "No es de este comparendo" })).toBeNull();
   });
 
-  it("si la ruta todavía no responde (501) el bloque no aparece y el resto del panel sigue", async () => {
-    correos = new Error("No implementado");
+  it("si los correos no se pudieron leer, el bloque no aparece y el resto del panel sigue", async () => {
+    correos = new Error("El servicio no respondió.");
     montar(ctx());
     expect(await screen.findByRole("button", { name: /Registrar respuesta del organismo/ })).toBeInTheDocument();
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/comparendos/c1/correos-organismo", expect.anything()));

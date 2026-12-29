@@ -14,6 +14,7 @@ const correo = (mas: Partial<CorreoOrganismo> = {}): CorreoOrganismo => ({
   sentidoSugerido: "Favorable",
   adjuntos: [{ archivoId: "a1", nombre: "respuesta-organismo.pdf" }],
   cuerpo: null,
+  sinRegistrar: true,
   ...mas,
 });
 
@@ -32,6 +33,11 @@ describe("textos del correo del organismo", () => {
     expect(clasificacionCorreo("Nuevo")).toEqual({ texto: "Nuevo", tono: "neutral" });
   });
 
+  it("un rebote dice que no se entregó; los demás avisos del servidor de correo no afirman ni que sí ni que no", () => {
+    expect(clasificacionCorreo("AcuseEntrega", true)).toEqual({ texto: "Aviso de no entrega", tono: "warning" });
+    expect(clasificacionCorreo("AcuseEntrega")).toEqual({ texto: "Aviso del servidor de correo", tono: "neutral" });
+  });
+
   it("ningún texto nombra proveedores ni tecnología", () => {
     const textos = [...Object.values(CLASIFICACION_CORREO).map((e) => e.texto), ...Object.values(METODO_ASOCIACION)].join(" ");
     expect(textos).not.toMatch(/\bIA\b|Graph|Microsoft|Anthropic|Verifik|SmartCloud|modelo|OCR|API/i);
@@ -39,18 +45,10 @@ describe("textos del correo del organismo", () => {
 });
 
 describe("confirmar desde el correo", () => {
-  it("respuesta de fondo con PDF siempre; «Otro» con sentido; acuses y en estudio nunca", () => {
-    // Respuesta de fondo con PDF: siempre, haya o no sentido sugerido (si la lectura no lo dedujo, la gestora lo elige).
+  it("solo el que trae PDF y sigue sin registrar, según la API", () => {
     expect(puedeConfirmarDesdeCorreo(correo())).toBe(true);
-    expect(puedeConfirmarDesdeCorreo(correo({ sentidoSugerido: null }))).toBe(true);
     expect(puedeConfirmarDesdeCorreo(correo({ adjuntos: [] }))).toBe(false);
-    // «Otro» solo con un sentido que el formulario acepta.
-    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: "Desfavorable" }))).toBe(true);
-    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: null }))).toBe(false);
-    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: "FavorablePorConfirmar" }))).toBe(false);
-    // Acuses y «En estudio» no son la respuesta, aunque traigan PDF y sugerencia.
-    for (const clasificacion of ["AcuseEntrega", "AcuseRadicacion", "EnEstudio", "SinClasificar"])
-      expect(puedeConfirmarDesdeCorreo(correo({ clasificacion, sentidoSugerido: "Favorable" }))).toBe(false);
+    expect(puedeConfirmarDesdeCorreo(correo({ sinRegistrar: false }))).toBe(false);
   });
 
   it("primero la respuesta de fondo, luego en estudio, luego lo demás; dentro, la más reciente", () => {
@@ -83,7 +81,7 @@ describe("búsqueda de candidatos", () => {
   });
 
   it("une candidatos sin repetir el mismo derecho de petición", () => {
-    const c = (id: string) => ({ derechoPeticionId: id, comparendoId: "c", empresa: "E", radicadoDp: id, placa: null, numeroComparendo: "1" });
+    const c = (id: string) => ({ derechoPeticionId: id, comparendoId: "c", empresa: "E", radicadoDp: id, placa: null, numeroComparendo: "1", comparendos: 1 });
     expect(unirCandidatos([c("a")], [c("a"), c("b")]).map((x) => x.derechoPeticionId)).toEqual(["a", "b"]);
   });
 });

@@ -31,12 +31,22 @@ public sealed class ConfiguracionEmpresa : Auditada
 
     /// <summary>
     /// HU #14614 (Epic #14606): el sistema envía solo los derechos de petición elegibles, una vez por día hábil. Nace apagado y
-    /// solo lo enciende el SuperAdmin; además cada tipología debe estar marcada <see cref="TipologiaEmpresa.Automatizable"/>.
+    /// solo lo enciende el SuperAdmin; además hace falta un texto de la carta aprobado.
     /// </summary>
     public bool DpAutomaticoActivo { get; set; }
 
-    /// <summary>HU #14614: cuántos derechos de petición como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
+    /// <summary>
+    /// DP 2.0: el sistema insiste solo, una vez por carta, cuando el organismo dejó vencer el plazo. Nace apagado, solo lo enciende el
+    /// SuperAdmin y no depende de <see cref="DpAutomaticoActivo"/>.
+    /// </summary>
+    public bool DpInsistenciaAutomaticaActiva { get; set; }
+
+    /// <summary>HU #14614: cuántas cartas e insistencias como máximo envía el trabajo por día y empresa; el resto queda para el siguiente día hábil.</summary>
     public short DpAutomaticoTopeDiario { get; set; } = 50;
+
+    /// <summary>DP 2.0: si entrega sus vehículos a terceros o los usa ella. Vacío = no lo ha dicho, y la carta no afirma nada sobre la tenencia. Es la de su
+    /// propio NIT: la de otro propietario va en <see cref="IdentificacionMonitoreada.TipoFlota"/>.</summary>
+    public TipoFlota? TipoFlota { get; set; }
     public List<string> DestinatariosReportes { get; set; } = [];
     public List<string> CorreosAlertaOperativa { get; set; } = [];
 }
@@ -57,6 +67,12 @@ public sealed class IdentificacionMonitoreada : Auditada
     /// cambia el SuperAdmin y solo cuenta si la empresa tiene la integración por API encendida (el interruptor general).
     /// </summary>
     public bool ConsultaContratoApi { get; set; }
+
+    /// <summary>
+    /// DP 2.0: si este propietario entrega sus vehículos a terceros o los usa él. Una gestora vigila varios propietarios y cada carta es de
+    /// uno solo. Vacío = no se sabe, y la carta no afirma nada sobre la tenencia.
+    /// </summary>
+    public TipoFlota? TipoFlota { get; set; }
 
     /// <summary>
     /// HU #14767: baja lógica. Un NIT eliminado no se consulta ni se muestra, pero la fila (y los comparendos que cuelgan de ella) se
@@ -91,6 +107,9 @@ public sealed class RepresentanteLegal : Auditada
     public string? Correo { get; set; }
     public string? Telefono { get; set; }
     public string? DireccionNotificacion { get; set; }
+
+    /// <summary>DP 2.0: desde dónde se firma la carta («Medellín, 23 de diciembre…»).</summary>
+    public string? CiudadNotificacion { get; set; }
     public Guid? FirmaArchivoId { get; set; }
     public Guid? CedulaArchivoId { get; set; }
     public Guid? CertificadoArchivoId { get; set; }
@@ -181,8 +200,7 @@ public sealed class TipologiaEmpresa : Auditada
     public bool Habilitada { get; set; }
 
     /// <summary>
-    /// HU #14614: el envío automático puede usar esta tipología en esta empresa. Nace apagado y solo se enciende si la versión
-    /// publicada de su plantilla tiene revisión jurídica (<see cref="PlantillaVersion.RevisadaJuridicamenteEn"/>).
+    /// Sin uso desde DP 2.0: el envío automático arma cartas y ya no elige tipologías. Queda lo que se marcó antes.
     /// </summary>
     public bool Automatizable { get; set; }
 }
@@ -214,8 +232,8 @@ public sealed class PlantillaVersion : Auditada
     public Guid? PublicadaPor { get; set; }
 
     /// <summary>
-    /// HU #14614 / #14612: cuándo un abogado aprobó este texto. Se registra sobre una versión ya publicada (el cuerpo sigue
-    /// inmutable). Sin aprobación, la tipología no puede enviarse en automático.
+    /// HU #14614 / #14612: cuándo un abogado aprobó este texto. Desde DP 2.0 ya no se registra aquí: se aprueba el texto de la carta
+    /// de cada empresa. Quedan las aprobaciones de antes.
     /// </summary>
     public DateTimeOffset? RevisadaJuridicamenteEn { get; set; }
     public Guid? RevisadaJuridicamentePor { get; set; }

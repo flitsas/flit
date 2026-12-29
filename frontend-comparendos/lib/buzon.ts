@@ -1,6 +1,7 @@
 // Épica #14915: la respuesta del organismo que llega por correo. Tipos de las rutas congeladas en
 // services/core-comparendos/.../Modulos/Buzon/ContratoBuzon.cs y textos para la gestora. El cliente nunca ve cómo se
 // lee el buzón ni con qué se lee el PDF: solo «Sugerencia automática».
+import type { SentidoRespuesta } from "@/lib/dp";
 import type { Etiqueta } from "@/lib/etiquetas";
 
 export interface AdjuntoCorreo {
@@ -22,6 +23,8 @@ export interface CorreoOrganismo {
   adjuntos: AdjuntoCorreo[];
   /** Texto plano del correo; se muestra tal cual (nunca como HTML). */
   cuerpo: string | null;
+  /** Es la respuesta del organismo y nadie la ha registrado: la misma regla de «Respuesta por registrar» y del freno de la insistencia. */
+  sinRegistrar: boolean;
 }
 
 /** `GET /comparendos/{id}/correos-organismo`. */
@@ -38,7 +41,13 @@ export interface CandidatoDp {
   radicadoDp: string;
   placa: string | null;
   numeroComparendo: string;
+  /** Cuántos lleva la carta: cada una es un solo candidato, con los datos de uno de sus comparendos. */
+  comparendos: number;
 }
+
+/** «110…1 y 11 más»: el candidato es la carta entera, no solo el comparendo que se nombra. */
+export const comparendosDeCandidato = (c: Pick<CandidatoDp, "numeroComparendo" | "comparendos">) =>
+  c.comparendos > 1 ? `${c.numeroComparendo} y ${(c.comparendos - 1).toLocaleString("es-CO")} más en la misma carta` : c.numeroComparendo;
 
 /** `GET /buzon/sin-asociar` (solo superadmin). */
 export interface CorreoSinAsociar {
@@ -57,11 +66,14 @@ export interface CorreoSinAsociar {
   dominioRemitente: string | null;
   /** Lo decide la API: «automatico» (oficial y verificado, se aprende solo), «opcional» (la casilla manda) o «no». */
   aprendizajeDominio: "automatico" | "opcional" | "no";
+  /** El mensaje dice que un correo no se entregó: al asignarlo se puede confirmar (`confirmaRebote`). */
+  rebote: boolean;
 }
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {
   SinClasificar: { texto: "Sin clasificar", tono: "neutral" },
-  AcuseEntrega: { texto: "Acuse de entrega", tono: "neutral" },
+  /** Todo lo que manda un servidor de correo: también los que dicen que no se pudo entregar. */
+  AcuseEntrega: { texto: "Aviso del servidor de correo", tono: "neutral" },
   AcuseRadicacion: { texto: "Acuse de radicación", tono: "info" },
   EnEstudio: { texto: "En estudio", tono: "warning" },
   RespuestaFondo: { texto: "Respuesta de fondo", tono: "info" },
@@ -80,7 +92,9 @@ export const METODO_ASOCIACION: Record<string, string> = {
   Manual: "Asignado a mano",
 };
 
-export function clasificacionCorreo(v: string | null | undefined): Etiqueta {
+/** @param rebote Lo dice la API: el aviso es de que un correo no se entregó. */
+export function clasificacionCorreo(v: string | null | undefined, rebote = false): Etiqueta {
+  if (rebote) return { texto: "Aviso de no entrega", tono: "warning" };
   return (v && CLASIFICACION_CORREO[v]) || { texto: v || "—", tono: "neutral" };
 }
 
@@ -93,18 +107,8 @@ export function textoAsociacion(metodo: string | null, confianza: number | null)
   return `${pista} · coincidencia ${nivel}`;
 }
 
-const SENTIDOS_DEL_FORMULARIO = new Set(["Favorable", "Desfavorable"]);
-
-/**
- * ¿Se ofrece «Confirmar y registrar respuesta»? Hace falta un PDF y que sea la respuesta del organismo: una respuesta de
- * fondo (con o sin sentido sugerido: si la lectura no lo dedujo, la gestora lo elige) u «Otro» con un sentido sugerido.
- * Los acuses (de entrega y de radicación) y «En estudio» no son la respuesta: nunca.
- */
-export function puedeConfirmarDesdeCorreo(c: CorreoOrganismo): boolean {
-  if (c.adjuntos.length === 0) return false;
-  if (c.clasificacion === "RespuestaFondo") return true;
-  return c.clasificacion === "Otro" && SENTIDOS_DEL_FORMULARIO.has(c.sentidoSugerido ?? "");
-}
+/** ¿Se ofrece «Confirmar y registrar respuesta»? Qué correo es la respuesta y si ya se registró lo dice la API; aquí hace falta su PDF. */
+export const puedeConfirmarDesdeCorreo = (c: Pick<CorreoOrganismo, "adjuntos" | "sinRegistrar">): boolean => c.adjuntos.length > 0 && c.sinRegistrar;
 
 /** El correo más útil primero: respuesta de fondo, luego en estudio, luego el resto; dentro de cada uno, el más reciente. */
 export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {
@@ -113,7 +117,7 @@ export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {
 }
 
 /** Cuerpo de `POST /comparendos/{id}/dp/respuesta-desde-correo` (`PedidoRespuestaDesdeCorreo`). */
-export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: "Favorable" | "Desfavorable") {
+export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: SentidoRespuesta) {
   return { correoId, archivoId, radicadoOt: radicadoOt.trim(), fecha, sentido };
 }
 

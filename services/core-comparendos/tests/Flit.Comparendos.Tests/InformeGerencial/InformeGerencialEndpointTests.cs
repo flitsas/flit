@@ -80,7 +80,7 @@ public sealed class InformeGerencialEndpointTests(ApiConFuente api) : IClassFixt
         api.Reloj.Hoy(new DateOnly(2026, 10, 9));
         var (empresa, cliente, da) = await EscenarioGerente.EmpresaConDpAsync(api, ct);
         var ids = await IngresarAsync(api, empresa, Item("91000001", placa: "GZL987", valor: 1_200_000m), Item("91000002", placa: "GZL987"), Item("91000003", placa: "LLX518", fotomulta: false));
-        await EscenarioGerente.DpAsync(cliente, ids.Single(x => x.Key.EndsWith("91000001", StringComparison.Ordinal)).Value, da, "Favorable", "2026-10-09", ct);
+        await EscenarioGerente.DpAsync(api, cliente, ids.Single(x => x.Key.EndsWith("91000001", StringComparison.Ordinal)).Value, da, "Favorable", "2026-10-09", ct);
         const string alcance = "desde=2026-09-01&hasta=2026-10-09";
 
         var r = await cliente.GetAsync($"{Url}?{alcance}", ct);

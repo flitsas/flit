@@ -45,7 +45,7 @@ describe("menú «Filtros» y etiquetas (HU #13868)", () => {
       "Organismo de tránsito no es Bogotá",
       "Placa es 3 valores",
       "Imposición: desde 01 de ene de 2026",
-      "Resultado del DP: Enviado, sin respuesta",
+      "Resultado del DP: Esperando respuesta",
       "Sin pago",
     ]);
     expect(textos(f({ estadoProceso: ["DerechoPeticion"], activos: "todos" }))).toEqual(["Estado del proceso es Derecho de petición"]);

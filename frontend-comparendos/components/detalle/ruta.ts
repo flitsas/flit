@@ -15,6 +15,21 @@ export function rutaDetalle(id: string, opciones: { volver?: string | null; secc
   return `/comparendos/${encodeURIComponent(id)}${q ? `?${q}` : ""}`;
 }
 
+/** Ruta de la ficha de una carta (DP 2.0), con la pantalla a la que se vuelve. */
+export function rutaCarta(id: string, volver?: string | null): string {
+  return `/cartas/${encodeURIComponent(id)}${volver ? `?${new URLSearchParams({ volver })}` : ""}`;
+}
+
+/**
+ * De un comparendo a su carta. Si ya se venía de ella se vuelve tal como estaba, sin encadenar regresos; si no, al volver se
+ * llega otra vez al derecho de petición.
+ */
+export function rutaCartaDelComparendo(cartaId: string, comparendoId: string): string {
+  const volver = new URLSearchParams(window.location.search).get("volver");
+  const carta = rutaCarta(cartaId);
+  return volver === carta || volver?.startsWith(`${carta}?`) ? volver : rutaCarta(cartaId, rutaDetalle(comparendoId, { seccion: "dp", volver }));
+}
+
 /** La ruta actual del navegador con su query, para usarla como `volver`. */
 export function rutaActual(): string {
   return `${window.location.pathname}${window.location.search}`;
@@ -22,16 +37,20 @@ export function rutaActual(): string {
 
 /**
  * Solo se vuelve a una ruta de esta misma app: empieza por «/», no por «//» ni «/\» (otro dominio), sin esquema ni
- * saltos de línea. Lo demás se ignora en silencio y se usa la bandeja.
+ * saltos de línea. Lo demás se ignora en silencio y se usa la bandeja (o la pantalla que diga quien pregunta).
  */
-export function volverSeguro(valor: string | null | undefined): string {
-  if (!valor || !valor.startsWith("/") || valor.startsWith("//") || valor.startsWith("/\\")) return VOLVER_POR_DEFECTO;
-  if (/[\u0000-\u001f\\]/.test(valor) || /^\/[a-z][a-z0-9+.-]*:/i.test(valor)) return VOLVER_POR_DEFECTO;
+export function volverSeguro(valor: string | null | undefined, porDefecto = VOLVER_POR_DEFECTO): string {
+  if (!valor || !valor.startsWith("/") || valor.startsWith("//") || valor.startsWith("/\\")) return porDefecto;
+  if (/[\u0000-\u001f\\]/.test(valor) || /^\/[a-z][a-z0-9+.-]*:/i.test(valor)) return porDefecto;
   return valor;
 }
 
 const ORIGENES: ReadonlyArray<[RegExp, string]> = [
   [/^\/bandeja/, "Bandeja"],
+  [/^\/cartas\/[^/?]/, "Carta"],
+  [/^\/cartas/, "Cartas a organismos"],
+  [/^\/comparendos\//, "Comparendo"],
+  [/^\/(\?|$)/, "Inicio"],
   [/^\/mensajes/, "Centro de mensajes"],
   [/^\/ocr\/paquetes\//, "Paquete OCR"],
   [/^\/ocr\/documentos\//, "Documento OCR"],

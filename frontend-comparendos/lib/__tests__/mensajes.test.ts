@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leerDestinatarios, resumenDestinatarios, sePuedeReintentar } from "@/lib/mensajes";
+import { leerDestinatarios, resumenDestinatarios } from "@/lib/mensajes";
 
 describe("leerDestinatarios", () => {
   it("lee el JSON del backend con nombre y copias", () => {
@@ -11,13 +11,5 @@ describe("leerDestinatarios", () => {
   it("tolera texto plano y vacío", () => {
     expect(leerDestinatarios("a@x.co, b@x.co").para).toEqual(["a@x.co", "b@x.co"]);
     expect(resumenDestinatarios(leerDestinatarios(null))).toBe("—");
-  });
-});
-
-describe("sePuedeReintentar", () => {
-  it("solo los fallidos y nunca el SuperAdmin", () => {
-    expect(sePuedeReintentar("Fallido", false)).toBe(true);
-    expect(sePuedeReintentar("Rebotado", false)).toBe(false);
-    expect(sePuedeReintentar("Fallido", true)).toBe(false);
   });
 });

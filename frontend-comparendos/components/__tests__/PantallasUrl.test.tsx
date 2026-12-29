@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import CentroMensajes from "@/app/(app)/mensajes/page";
 import Productividad from "@/app/(app)/reportes/productividad/page";
 import { ToastProvider } from "@/components/Toast";
+import { ApiError } from "@/lib/api";
 
 // Rediseño S1: Mensajes y Productividad vuelven del detalle del comparendo como estaban. La API está simulada.
 let qs = "";
@@ -25,7 +26,7 @@ vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({
     sesion: {
       usuario: { id: "u0", esSuperAdmin: false },
-      permisos: ["comparendos.mensajes.ver", "comparendos.reportes.productividad", "comparendos.reportes.ver"],
+      permisos: ["comparendos.mensajes.ver", "comparendos.avisos.enviar", "comparendos.reportes.productividad", "comparendos.reportes.ver"],
       empresa: { id: "e1", nombre: "Empresa", capacidades: { reportes: true } },
     },
     cargando: false,
@@ -123,6 +124,39 @@ describe("Centro de mensajes: volver y escritura", () => {
     await waitFor(() => expect(llamadas("/mensajes").length).toBeGreaterThan(0));
     expect(llamadas("/mensajes").every((q) => q.empresa === undefined)).toBe(true);
   });
+
+  it("DP 2.0: reintentar se ofrece solo si el servidor dice que esa persona puede", async () => {
+    qs = "mensaje=m1";
+    const normal = apiFetch.getMockImplementation()!;
+    let puede = false;
+    apiFetch.mockImplementation((ruta: string) => (ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido", motivoFallo: "El buzón está lleno", puedeReintentar: puede })) : normal(ruta)));
+    // Falló y tiene el permiso de los avisos, pero es una carta y no puede enviarlas.
+    const { unmount } = render(<ToastProvider><CentroMensajes /></ToastProvider>);
+    expect(await screen.findByText(/El buzón está lleno/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar envío" })).toBeNull();
+    unmount();
+    puede = true;
+    render(<ToastProvider><CentroMensajes /></ToastProvider>);
+    expect(await screen.findByRole("button", { name: "Reintentar envío" })).toBeEnabled();
+  });
+
+  it("DP 2.0: si la carta ya se volvió a enviar, el rechazo del reintento se dice y queda a la vista", async () => {
+    qs = "mensaje=m1";
+    const normal = apiFetch.getMockImplementation()!;
+    const motivo = "La carta DP-1 se volvió a enviar después de este correo. Mira en qué va desde su ficha.";
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/mensajes/m1/reintentar") return Promise.reject(new ApiError(409, motivo, "CORREO_REEMPLAZADO"));
+      return ruta === "/mensajes/m1" ? normal(ruta).then((m: object) => ({ ...m, estado: "Fallido", puedeReintentar: true })) : normal(ruta);
+    });
+    const vistos: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function () {
+      vistos.push(this.textContent);
+    };
+    await act(async () => render(<ToastProvider><CentroMensajes /></ToastProvider>));
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Reintentar envío" })));
+    expect(screen.getByText(motivo)).toBeInTheDocument();
+    expect(vistos).toContain(motivo);
+  });
 });
 
 describe("Productividad", () => {
@@ -132,6 +166,20 @@ describe("Productividad", () => {
     await waitFor(() => expect(llamadas("/reportes/productividad").at(-1)).toMatchObject({ desde: "2026-10-01", hasta: "2026-10-31" }));
     await waitFor(() => expect(llamadas("/reportes/productividad/detalle").at(-1)).toMatchObject({ usuarioId: "u1", metrica: "pagos", desde: "2026-10-01" }));
     expect(await screen.findByText("Pagos registrados · Ana Gestora")).toBeInTheDocument();
+  });
+
+  it("al lado de los DP enviados dice en cuántas cartas salieron", async () => {
+    const normal = apiFetch.getMockImplementation()!;
+    const fila = { gestionados: 9, contraventoresAsignados: 0, pagos: 0, avisosManuales: 0, ocrRegistrados: 0, respuestasOt: 0 };
+    apiFetch.mockImplementation((r: string) =>
+      r === "/reportes/productividad"
+        ? Promise.resolve({ filas: [{ ...fila, usuarioId: "u1", usuario: "Ana Gestora", dpEnviados: 9, cartasEnviadas: 2 }, { ...fila, usuarioId: "u2", usuario: "Luis Gestor", dpEnviados: 1, cartasEnviadas: 1 }] })
+        : normal(r),
+    );
+    await act(async () => render(<ToastProvider><Productividad /></ToastProvider>));
+    expect(await screen.findByText("en 2 cartas")).toBeInTheDocument();
+    expect(screen.queryByText("en 1 carta")).toBeNull();
+    expect(screen.getByRole("group", { name: "Totales del periodo" })).toHaveTextContent("en 3 cartas · 0 respuestas del organismo registradas");
   });
 
   it("ver un comparendo de la cifra vuelve con el periodo y la cifra abierta", async () => {

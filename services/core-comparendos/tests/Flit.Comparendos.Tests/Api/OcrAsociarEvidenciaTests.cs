@@ -178,7 +178,7 @@ public sealed partial class OcrAsociarTests
     /// <summary>Espera hasta que el plazo propio la cancele; con <paramref name="tiempoInterno"/> lanza de inmediato un TaskCanceledException con el token VIVO (como un HttpClient que vence).</summary>
     private sealed class PlantillasLentas(ComparendosDb db, IConfiguration configuracion, bool tiempoInterno = false) : ServicioPlantillas(db, configuracion)
     {
-        public override Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct) =>
+        public override Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct, Flit.Comparendos.Api.Modulos.Marca.MarcaCorreo? marca = null) =>
             tiempoInterno
                 ? throw new TaskCanceledException("tiempo de espera interno del transporte")
                 : Task.Delay(Timeout.Infinite, ct).ContinueWith<Armado>(_ => throw new InvalidOperationException("inalcanzable"), TaskScheduler.Default);
@@ -201,7 +201,7 @@ public sealed partial class OcrAsociarTests
         sp.GetRequiredService<ContextoPlantilla>(), sp.GetRequiredService<ServicioPortal>(), sp.GetRequiredService<ServicioCorreo>(), sp.GetRequiredService<Timeline>(),
         sp.GetRequiredService<IProductosHabilitados>(),
         despachoLento ? new DespachadorLento(sp.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, sp.GetRequiredService<ILogger<DespachadorCorreos>>(), tiempoInterno) : sp.GetRequiredService<DespachadorCorreos>(),
-        sp.GetRequiredService<ILogger<ServicioEvidencia>>())
+        sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Marca.IMarcaEmpresa>(), sp.GetRequiredService<ILogger<ServicioEvidencia>>())
     {
         Plazo = TimeSpan.FromSeconds(segundos),
     };
@@ -251,6 +251,41 @@ public sealed partial class OcrAsociarTests
 
         r.Should().Be(new ResultadoEvidencia(ResultadoEvidencia.Pendiente, null));
         (await EvidenciasAsync(comparendo)).Should().ContainSingle().Which.Estado.Should().Be(EstadoComunicacion.Pendiente);
+    }
+
+    /// <summary>Notificaciones tarda más que el plazo: la pantalla no la espera, y el correo termina de salir por detrás, una sola vez.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task EnviarAlAsociar_ConNotificacionesLento_RespondePendiente_YElCorreoSaleUnaSolaVez()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (empresa, cliente, comparendo) = await ComparendoAsync("EVI-16");
+        await ConConductorAsync(cliente, comparendo, "lento@example.test");
+        var (_, doc) = await SubirAsync(cliente, "EVI-16", "evi-lento");
+        await using var scope = api.App.Services.CreateAsyncScope();
+        async Task<EstadoComunicacion> EstadoAsync() => (await EvidenciasAsync(comparendo)).Should().ContainSingle().Which.Estado;
+
+        var contesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Envio.AlEntregar = () => contesta.Task;
+        try
+        {
+            var r = await ServicioConPlazo(scope.ServiceProvider, plantillasLentas: false, despachoLento: false, segundos: 4)
+                .EnviarAlAsociarAsync(comparendo, empresa, doc.ArchivoId, reemplazo: false, Actor.Sistema, ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+            r.Should().Be(new ResultadoEvidencia(ResultadoEvidencia.Pendiente, null));
+            (await EstadoAsync()).Should().Be(EstadoComunicacion.Pendiente);
+        }
+        finally
+        {
+            api.Envio.AlEntregar = null;
+            contesta.SetResult();
+        }
+
+        for (var i = 0; i < 100 && await EstadoAsync() == EstadoComunicacion.Pendiente; i++)
+            await Task.Delay(100, ct);
+        (await EstadoAsync()).Should().Be(EstadoComunicacion.Enviado);
+        api.Reloj.Ahora = api.Reloj.Ahora.AddMinutes(11);
+        await api.App.Services.GetRequiredService<DespachadorCorreos>().DespacharPendientesAsync(ct);
+        api.Envio.Enviados.GetValueOrDefault("lento@example.test").Should().Be(1);
     }
 
     /// <summary>

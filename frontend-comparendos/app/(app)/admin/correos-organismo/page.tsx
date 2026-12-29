@@ -6,9 +6,10 @@ import { Estado } from "@/components/detalle/EstadoTexto";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { useToast } from "@/components/Toast";
 import { CuerpoCorreo } from "@/components/detalle/CorreosOrganismo";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
-import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
+import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, comparendosDeCandidato, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
 import { formatoFechaHora } from "@/lib/format/date";
 import { useCarga } from "@/lib/useCarga";
 
@@ -32,7 +33,7 @@ function OpcionCandidato({ c, elegido, onElegir }: { c: CandidatoDp; elegido: st
         <span className="break-all font-mono font-semibold">{c.radicadoDp}</span>
         <span className="text-muted-foreground">
           {c.empresa} · {c.placa ? `${c.placa} · ` : ""}
-          <span className="break-all">{c.numeroComparendo}</span>
+          <span className="wrap-anywhere">{comparendosDeCandidato(c)}</span>
         </span>
       </span>
     </label>
@@ -57,6 +58,7 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
   const dominio = correo.dominioRemitente;
   const aprendizaje = dominio ? correo.aprendizajeDominio : "no";
   const [confiar, setConfiar] = useState(false);
+  const [rebotado, setRebotado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const corta = buscar.trim().length > 0 && buscar.trim().length < BUSQUEDA_MIN;
@@ -67,7 +69,10 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
     setOcupado(true);
     setError(null);
     try {
-      await apiFetch(`/buzon/correos/${correo.id}/asignar`, { method: "POST", body: { derechoPeticionId: elegido, aprenderDominio: aprendizaje === "opcional" && confiar } });
+      await apiFetch(`/buzon/correos/${correo.id}/asignar`, {
+        method: "POST",
+        body: { derechoPeticionId: elegido, aprenderDominio: aprendizaje === "opcional" && confiar, ...(correo.rebote && { confirmaRebote: rebotado }) },
+      });
       toast.show("Correo asignado al derecho de petición.", "success");
       onHecho();
       onCerrar();
@@ -139,6 +144,23 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
             </p>
           )
         )}
+        {correo.rebote && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={rebotado}
+              onChange={(e) => {
+                setRebotado(e.target.checked);
+                setError(null);
+              }}
+            />
+            <span className="flex min-w-0 flex-col">
+              <span>El correo sí rebotó: la carta no le llegó al organismo</span>
+              <span className="text-xs text-muted-foreground">Si no le llegó a ningún buzón del organismo, la carta queda con el envío fallido y se puede volver a enviar.</span>
+            </span>
+          </label>
+        )}
         {aprendizaje === "opcional" && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
@@ -160,9 +182,11 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
         )}
         <p className="text-xs text-muted-foreground">Al asignarlo, la empresa del correo es la del derecho de petición elegido y queda registrado quién lo asignó.</p>
         {error && (
-          <InlineAlert tone="error" compact>
-            {error}
-          </InlineAlert>
+          <AvisoVisible>
+            <InlineAlert tone="error" compact>
+              {error}
+            </InlineAlert>
+          </AvisoVisible>
         )}
       </div>
     </Modal>
@@ -264,7 +288,7 @@ function Lista() {
               </span>
             ),
           },
-          { key: "tipo", header: "Tipo", render: (c) => <Estado e={clasificacionCorreo(c.clasificacion)} /> },
+          { key: "tipo", header: "Tipo", render: (c) => <Estado e={clasificacionCorreo(c.clasificacion, c.rebote)} /> },
           {
             key: "motivo",
             header: "Motivo",

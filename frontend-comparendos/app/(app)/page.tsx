@@ -10,6 +10,8 @@ import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
+import { AvisoTextos } from "@/components/inicio/AvisoTextos";
+import { CartasInicio } from "@/components/inicio/CartasInicio";
 import { DineroInicio } from "@/components/inicio/DineroInicio";
 import { OperacionInicio } from "@/components/inicio/OperacionInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
@@ -245,6 +247,8 @@ function Contenido() {
           después, empujaría toda la operación hacia abajo. */}
       {/* Con error no se queda cargando para siempre: el aviso de arriba ya dice qué pasó y ofrece «Reintentar» (GIA). */}
       {conDinero && dinero.estado !== "error" && <DineroInicio datos={dinero.estado === "ready" ? dinero.datos : null} />}
+      {listo && veBandeja && capacidades(sesion).derechosPeticion && <CartasInicio empresa={empresaQuery} />}
+      {listo && !esSuperAdmin && capacidades(sesion).derechosPeticion && tienePermiso(sesion, P.dpTextos) && <AvisoTextos />}
       {listo && !veBandeja && !conDinero && (
         <EstadoVacio
           titulo="Tu Inicio está vacío por ahora"
