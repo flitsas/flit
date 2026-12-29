@@ -9,6 +9,15 @@ public sealed class CompanyTariffYearDuplicateException : Exception
     }
 }
 
+/// <summary>Otra persona cambió la marca entre la lectura y el guardado. El API responde 409.</summary>
+public sealed class CompanyTariffYearConcurrencyException : Exception
+{
+    public CompanyTariffYearConcurrencyException()
+        : base("La marca de impuesto fue modificada por otra operación.")
+    {
+    }
+}
+
 /// <summary>FK rota al persistir settings (PostgreSQL 23503). El API responde 404.</summary>
 public sealed class CompanyTariffYearReferenceException : Exception
 {
