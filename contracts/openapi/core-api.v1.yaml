@@ -17469,7 +17469,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OtTariffRow" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
         "409": { description: conflicto_concurrencia (row_version). }
@@ -29204,6 +29204,6 @@ components:
     PatchOtTariffRowTotalRequest:
       type: object
       properties:
-        totalCop: { type: integer, format: int64, minimum: 0 }
+        totalCop: { type: integer, format: int64, minimum: 0, maximum: 999999999999 }
         rowVersion: { type: integer, format: int64 }
       required: [totalCop, rowVersion]

@@ -180,7 +180,7 @@ public sealed class OtTariffRowsTests : IClassFixture<WebApplicationFactory<Prog
             .Where(e =>
             {
                 var raw = e.RoutePattern.RawText ?? string.Empty;
-                return raw.Contains("/tariffs/{year}", StringComparison.Ordinal)
+                return raw.Contains("/tariffs/{year:int}", StringComparison.Ordinal)
                     && !raw.Contains("/imports", StringComparison.Ordinal)
                     && !raw.Contains("/settings", StringComparison.Ordinal);
             })
@@ -560,7 +560,226 @@ public sealed class OtTariffRowsTests : IClassFixture<WebApplicationFactory<Prog
         }
     }
 
+    // ── Correcciones de la revisión y de seguridad ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task CR2_DosPatchSeguidos_ConElRowVersionDeLaRespuesta_NoChocan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, fixture, ct);
+            var first = await client.PatchAsJsonAsync(
+                RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 1_000, rowVersion = 0L }, ct);
+            first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync(ct));
+            using var doc = JsonDocument.Parse(await first.Content.ReadAsStringAsync(ct));
+            var devuelto = doc.RootElement.GetProperty("rowVersion").GetInt64();
+            devuelto.Should().Be(
+                await ScalarAsync<long>(db, "SELECT row_version FROM admin.transit_office_tariff_rows WHERE id = {0}", ct, rowId),
+                "CR-2: la respuesta lleva la versión posterior al trigger");
+
+            var second = await client.PatchAsJsonAsync(
+                RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 2_000, rowVersion = devuelto }, ct);
+            second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync(ct));
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Fact]
+    public async Task CR10_PatchConRowVersionViejo_409_YNoCambiaElTotal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, fixture, ct);
+            (await client.PatchAsJsonAsync(
+                    RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 1_000, rowVersion = 0L }, ct))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync(
+                    RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 9_999, rowVersion = 0L }, ct),
+                HttpStatusCode.Conflict, "conflicto_concurrencia", ct);
+            (await TotalAsync(db, rowId, ct)).Should().Be(1_000);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(1_000_000_000_000)]
+    [InlineData(long.MaxValue)]
+    public async Task C5_PatchPorEncimaDelMaximo_422_YElMaximoSeAcepta(long excedido)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, fixture, ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync(
+                    RowPatchPath(fixture.OfficeId, rowId), new { totalCop = excedido, rowVersion = 0L }, ct),
+                HttpStatusCode.UnprocessableEntity, "total_invalido", ct);
+            (await TotalAsync(db, rowId, ct)).Should().Be(BaseTotalCop);
+
+            var maximo = await client.PatchAsJsonAsync(
+                RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 999_999_999_999, rowVersion = 0L }, ct);
+            maximo.StatusCode.Should().Be(HttpStatusCode.OK, await maximo.Content.ReadAsStringAsync(ct));
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Fact]
+    public async Task C4_PatchSinActorValido_401_YNoCambiaElTotal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, fixture, ct);
+            foreach (var sub in CotizacionTestSupport.SubsSinActor)
+            {
+                using var client = ClientWith(CotizacionTestSupport.TokenConSub("SuperAdmin", sub));
+                await CotizacionTestSupport.EsperarErrorAsync(
+                    await client.PatchAsJsonAsync(
+                        RowPatchPath(fixture.OfficeId, rowId), new { totalCop = 1, rowVersion = 0L }, ct),
+                    HttpStatusCode.Unauthorized, "actor_requerido", ct);
+            }
+
+            (await TotalAsync(db, rowId, ct)).Should().Be(BaseTotalCop);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Fact]
+    public async Task SP10_FilaDeOtroOrganismoDeOtroAnioODeUnPreview_404_YQuedaIgual()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var a = await ArrangeOfficeAsync(db, ct);
+        var b = await ArrangeOfficeAsync(db, ct);
+        await ExecuteAsync(
+            db, "INSERT INTO admin.company_tariff_years (year) VALUES (2093) ON CONFLICT (year) DO NOTHING", ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, a, ct);
+            var body = new { totalCop = 1, rowVersion = 0L };
+            string[] rutas =
+            [
+                RowPatchPath(b.OfficeId, rowId),
+                $"/api/v1/admin/transit-offices/{a.OfficeId}/tariffs/2093/rows/{rowId}",
+            ];
+            foreach (var ruta in rutas)
+                await CotizacionTestSupport.EsperarErrorAsync(
+                    await client.PatchAsJsonAsync(ruta, body, ct), HttpStatusCode.NotFound, "fila_no_encontrada", ct);
+
+            using var deB = JsonDocument.Parse(await client.GetStringAsync(RowsPath(b.OfficeId), ct));
+            RowItems(deB.RootElement).Should().BeEmpty("el listado de B no muestra filas de A");
+
+            await ExecuteAsync(db, "UPDATE admin.transit_office_tariff_rows SET is_current = false WHERE id = {0}", ct, rowId);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync(RowPatchPath(a.OfficeId, rowId), body, ct),
+                HttpStatusCode.NotFound, "fila_no_encontrada", ct);
+            (await TotalAsync(db, rowId, ct)).Should().Be(BaseTotalCop);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, a, ct);
+            await CleanupOfficeAsync(db, b, ct);
+        }
+    }
+
+    [Fact]
+    public async Task SP9_TodaRutaDelTarifario_ExigeSuperAdmin_403OtrosRoles_401SinToken()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rutas = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => (e.RoutePattern.RawText ?? string.Empty) is var raw
+                && (raw.Contains("/tariffs/{year", StringComparison.Ordinal)
+                    || raw.Contains("ot-tariff", StringComparison.Ordinal)
+                    || raw.Contains("company-tariff-years", StringComparison.Ordinal)
+                    || raw.Contains("vehicle-tariff-classes", StringComparison.Ordinal)
+                    || raw.Contains("vehicle-class-maps", StringComparison.Ordinal)))
+            .ToList();
+        rutas.Should().HaveCountGreaterThanOrEqualTo(16);
+
+        string?[] tokens =
+        [
+            null,
+            TestTokenFactory.CreateToken("Gerente"),
+            TestTokenFactory.CreateToken("Operador"),
+            TestTokenFactory.CreateToken("AdminCompany"),
+            TestTokenFactory.CreateToken("ot_admin"),
+        ];
+        foreach (var ruta in rutas)
+        {
+            ruta.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Should().Contain(a => a.Policy == AdminAuthorization.SuperAdminPolicy, ruta.RoutePattern.RawText);
+
+            var metodo = ruta.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single();
+            var url = System.Text.RegularExpressions.Regex.Replace(
+                ruta.RoutePattern.RawText!,
+                @"\{(\w+)(:\w+)?\}",
+                m => m.Groups[1].Value == "year" ? "2094" : Guid.NewGuid().ToString());
+            foreach (var token in tokens)
+            {
+                using var client = CotizacionTestSupport.Cliente(_factory, token);
+                using var request = new HttpRequestMessage(new HttpMethod(metodo), url);
+                (await client.SendAsync(request, ct)).StatusCode.Should().Be(
+                    token is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, $"{metodo} {url}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CR9_AnioNoNumerico_404ComoLasRutasHermanas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = SuperAdminClient();
+        (await client.GetAsync($"/api/v1/admin/transit-offices/{Guid.NewGuid()}/tariffs/abc/imports", ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v1/admin/transit-offices/{Guid.NewGuid()}/tariffs/abc", ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     // ── Soporte ─────────────────────────────────────────────────────────────────────────────────
+
+    private static async Task<Guid> SeedBaseRowAsync(FlitDbContext db, OfficeFixture fixture, CancellationToken ct)
+    {
+        var ids = await SeedLookupCatalogAsync(db, fixture, ct);
+        return await InsertRowAsync(
+            db, fixture.OfficeId, "MATRICULA_INICIAL", "Matricula inicial sintetica", "",
+            ids.CarroClassId, "MATRICULA_NUEVA", ids.MatriculaTypeId, BaseTotalCop, "OK", 100_000, ct);
+    }
+
+    private static Task<long> TotalAsync(FlitDbContext db, Guid rowId, CancellationToken ct) =>
+        ScalarAsync<long>(db, "SELECT total_cop FROM admin.transit_office_tariff_rows WHERE id = {0}", ct, rowId);
 
     private static string RowsPath(Guid officeId) =>
         $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}";
