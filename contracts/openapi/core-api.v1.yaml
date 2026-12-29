@@ -26677,7 +26677,7 @@ components:
             type: object
             required: [rol, ordinal, validationId, enviado]
             properties:
-              rol: { type: string, description: comprador, vendedor o locatario }
+              rol: { type: string, description: "comprador, vendedor o locatario" }
               ordinal: { type: integer }
               validationId: { type: string, format: uuid }
               enviado: { type: boolean, description: false si el correo con el enlace nuevo no salió }
