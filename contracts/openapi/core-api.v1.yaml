@@ -13340,7 +13340,7 @@ paths:
         "409":
           description: >
             HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
-            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`.
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza antes de guardar el binario.
@@ -13405,7 +13405,7 @@ paths:
         "409":
           description: >
             HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
-            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`.
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza ANTES de emitir la política presigned.
@@ -13442,7 +13442,7 @@ paths:
         "409":
           description: >
             HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
-            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`.
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. El adjunto de FLITO no se retira.

@@ -292,6 +292,110 @@ public sealed class ProteccionDocumentosSuperAdminHu15251Tests
         AdjuntarArchivoCargaDocumentosHandler.MotivoDe(AttachmentRules.ProtegidoSuperAdmin)
             .Should().Be(Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosMotivos.YaCargado);
 
+    // ── AC4: subsanación ──────────────────────────────────────────────────────────────────────────
+
+    private ProcedureInstance Subsanando(string status, params ProcedureInstanceAttachment[] adjuntos)
+    {
+        var instance = Instance(status, adjuntos);
+        instance.SubsanacionActiva = status == TramiteEstado.Rechazado;
+        return instance;
+    }
+
+    private void ElDelSuperAdminPasoAVersiones(ProcedureInstanceAttachment doc, Guid nuevo)
+    {
+        var version = _versiones.Should().ContainSingle().Subject;
+        version.Id.Should().Be(doc.Id);
+        version.ReplacementAttachmentId.Should().Be(nuevo);
+        version.ReplacedBy.Should().Be(_userId);
+        version.Motivo.Should().NotBeNullOrWhiteSpace();
+        _storage.DidNotReceive().Delete(doc.StoragePath);
+    }
+
+    [Theory]
+    [InlineData(TramiteEstado.Subsanacion)]
+    [InlineData(TramiteEstado.Rechazado)]
+    public async Task Subsanacion_ElGestorSubeYReemplaza_YElDelSuperAdminPasaAVersiones(string estado)
+    {
+        var doc = DeSuperAdmin("soat");
+        var instance = Subsanando(estado, doc);
+
+        var (result, error) = await new UploadAttachmentHandler(_repo, _storage)
+            .HandleAsync(_id, _tenant, Archivo("soat"), _userId, ct: _ct);
+
+        error.Should().BeNull();
+        var nuevo = instance.Attachments.Should().ContainSingle().Subject;
+        nuevo.Id.Should().Be(result!.Id);
+        nuevo.IsSuperAdminUpload.Should().BeFalse("lo del gestor vuelve a ser un documento corriente");
+        ElDelSuperAdminPasoAVersiones(doc, nuevo.Id);
+    }
+
+    [Theory]
+    [InlineData(TramiteEstado.Subsanacion)]
+    [InlineData(TramiteEstado.Rechazado)]
+    public async Task Subsanacion_ElGestorPidePresignYRegistra_YElDelSuperAdminPasaAVersiones(string estado)
+    {
+        var doc = DeSuperAdmin("soat");
+        var instance = Subsanando(estado, doc);
+        _storage.CreatePresignedUploadAsync(_id, "soat", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new PresignedUpload("ruta/s3", "https://s3", new Dictionary<string, string>()));
+
+        var (_, presign) = await new PresignAttachmentHandler(_repo, _storage).HandleAsync(
+            _id, _tenant, new PresignAttachmentInput("soat", "g.pdf", "application/pdf", 3), _ct);
+        var (result, error) = await new RegisterAttachmentHandler(_repo, _storage).HandleAsync(
+            _id, _tenant, new RegisterAttachmentInput("soat", "g.pdf", "application/pdf", 3, "bb", "ruta/s3"),
+            _userId, _ct);
+
+        presign.Should().BeNull();
+        error.Should().BeNull();
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result!.Id);
+        ElDelSuperAdminPasoAVersiones(doc, result.Id);
+    }
+
+    [Fact]
+    public async Task Subsanacion_LosProcesosAutomaticos_YElBorradoDelGestor_SiguenSinTocarlo()
+    {
+        var doc = DeSuperAdmin("soat");
+        var fur = DeSuperAdmin("fur");
+        var instance = Subsanando(TramiteEstado.Subsanacion, doc, fur);
+        Organismo(instance);
+
+        var (_, regenerar) = await Fur().HandleAsync(_id, _tenant, _ct);
+        var (_, avisos) = await new RegisterIntegrationAttachmentHandler(_repo).HandleBatchAsync(
+            _id, _tenant,
+            [new RegisterAttachmentInput("soat", "g.pdf", "application/pdf", 3, "bb", "ruta/s3")],
+            ct: _ct);
+        var borrar = await new DeleteAttachmentHandler(_repo, _storage).HandleAsync(_id, _tenant, doc.Id, _userId, _ct);
+
+        regenerar.Should().BeNull();
+        avisos.Should().Equal($"soat:{AttachmentRules.ProtegidoSuperAdmin}");
+        borrar.Should().Be(DeleteAttachmentHandler.AdjuntoProtegido);
+        instance.Attachments.Where(a => a.Tipo is "soat" or "fur").Should().BeEquivalentTo([doc, fur]);
+        _versiones.Should().BeEmpty();
+    }
+
+    // ── AC5: primera carga del Super Admin ────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrimeraCarga_PorElAsistente_SoloLaDelSuperAdminQuedaProtegida(bool superAdmin)
+    {
+        var instance = Instance(TramiteEstado.Borrador);
+
+        await new UploadAttachmentHandler(_repo, _storage)
+            .HandleAsync(_id, _tenant, Archivo("soat", superAdmin), _userId, ct: _ct);
+        await new RegisterAttachmentHandler(_repo, _storage).HandleAsync(
+            _id, _tenant,
+            new RegisterAttachmentInput("factura", "f.pdf", "application/pdf", 3, "bb", "ruta/s3",
+                ExigeMotivoParaReemplazar: superAdmin),
+            _userId, _ct);
+
+        instance.Attachments.Should().HaveCount(2).And.OnlyContain(a => a.IsSuperAdminUpload == superAdmin);
+        var (_, gestor) = await new UploadAttachmentHandler(_repo, _storage)
+            .HandleAsync(_id, _tenant, Archivo("soat"), _userId, ct: _ct);
+        gestor.Should().Be(superAdmin ? AttachmentRules.ProtegidoSuperAdmin : null);
+    }
+
     // ── Licencia de tránsito, consolidado y prenda ────────────────────────────────────────────────
 
     [Fact]
