@@ -9,7 +9,7 @@ namespace Flit.Infrastructure.Migrations;
 
 /// <summary>
 /// Épica #15203 · Features #15280–#15287 — schema de cotización de trámite de compañía.
-/// DDL: <c>226-Epica15203-cotizacion-compania.sql</c>. ADR-0104 y ADR-0105 (Propuesto).
+/// DDL: <c>229-Epica15203-cotizacion-compania.sql</c>. ADR-0107 y ADR-0108 (Propuesto).
 /// Sin Designer (atributos inline). No toca <c>admin.persona_natural_tariffs</c> ni
 /// <c>tramites.procedure_instance_commercial.valor_venta</c>.
 /// </summary>
@@ -19,7 +19,7 @@ public partial class Epica15203_CotizacionCompania : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.Sql(EmbeddedDdl.LoadUp("226-Epica15203-cotizacion-compania.sql"));
+        migrationBuilder.Sql(EmbeddedDdl.LoadUp("229-Epica15203-cotizacion-compania.sql"));
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder) =>

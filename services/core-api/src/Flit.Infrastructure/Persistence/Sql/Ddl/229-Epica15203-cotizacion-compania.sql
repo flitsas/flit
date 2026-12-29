@@ -1,18 +1,18 @@
 -- =============================================================================
 -- Épica #15203 · Features #15280–#15287 — cotización de trámite de compañía.
 -- Migración: 20261229120000_Epica15203_CotizacionCompania.
--- ADR-0104 (tarifario por plantilla, Propuesto) · ADR-0105 (snapshot fuera de field_values, Propuesto).
+-- ADR-0107 (tarifario por plantilla, Propuesto) · ADR-0108 (snapshot fuera de field_values, Propuesto).
 --
 -- Aditiva: no altera admin.persona_natural_tariffs ni tramites.procedure_instance_commercial.valor_venta.
 -- Semilla SIN montos: 5 clases canónicas, mapas RUNT básicos, 34 códigos de plantilla.
 -- catalogs.soat_displacement_bands queda VACÍA: los tramos los fija Super Admin / LT (diseño §11.3).
 --
 -- Excepciones de checklist (documentadas):
---   A4/A10/A11 — tablas globales de plataforma sin tenant_id ni RLS (ADR-0104, precedente
+--   A4/A10/A11 — tablas globales de plataforma sin tenant_id ni RLS (ADR-0107, precedente
 --                ADR-0058 banners y admin.persona_natural_tariffs).
---   A14 — montos en bigint COP (pesos enteros), precedente HU #14071 / ADR-0104; no numeric(15,2).
+--   A14 — montos en bigint COP (pesos enteros), precedente HU #14071 / ADR-0107; no numeric(15,2).
 --   A6  — historial de tarifas, cotizaciones y conciliaciones: se cierra con is_current=false,
---         no se borra (ADR-0104 / ADR-0105). Catálogos sí llevan deleted_at.
+--         no se borra (ADR-0107 / ADR-0108). Catálogos sí llevan deleted_at.
 --   A3  — admin.company_tariff_years conserva PK uuid (trg_audit_log exige NEW.id); year es UNIQUE.
 --
 -- UNIQUE del grano de plantilla es PARCIAL (WHERE is_current): reimportar retira filas
@@ -688,13 +688,13 @@ COMMENT ON COLUMN catalogs.soat_displacement_bands.max_cc IS
     'Tope superior inclusive. NULL = sin tope superior.';
 
 COMMENT ON TABLE admin.company_tariff_years IS
-    'Épica #15203 — cabecera de año calendario America/Bogota. Crear el año no inserta tarifas. Global sin tenant_id (ADR-0104 / ADR-0058).';
+    'Épica #15203 — cabecera de año calendario America/Bogota. Crear el año no inserta tarifas. Global sin tenant_id (ADR-0107 / ADR-0058).';
 COMMENT ON TABLE admin.transit_office_year_settings IS
-    'Épica #15203 F2 — flag impuesto/semaforización por organismo × año. No viene en la plantilla. Global sin tenant_id (ADR-0104).';
+    'Épica #15203 F2 — flag impuesto/semaforización por organismo × año. No viene en la plantilla. Global sin tenant_id (ADR-0107).';
 COMMENT ON TABLE admin.transit_office_tariff_imports IS
-    'Épica #15203 F2 — lote de carga de plantilla (preview|confirmed|rejected). Historial; el xlsx no se guarda como blob. Global sin tenant_id (ADR-0104).';
+    'Épica #15203 F2 — lote de carga de plantilla (preview|confirmed|rejected). Historial; el xlsx no se guarda como blob. Global sin tenant_id (ADR-0107).';
 COMMENT ON TABLE admin.transit_office_tariff_rows IS
-    'Épica #15203 F2 — fila de plantilla de 21 columnas. Grano vigente UNIQUE parcial WHERE is_current. Lookup cotizable: procedure_type_id NOT NULL, variant vacío, total_cop > 0, is_current. Montos bigint COP (A14, ADR-0104). Global sin tenant_id.';
+    'Épica #15203 F2 — fila de plantilla de 21 columnas. Grano vigente UNIQUE parcial WHERE is_current. Lookup cotizable: procedure_type_id NOT NULL, variant vacío, total_cop > 0, is_current. Montos bigint COP (A14, ADR-0107). Global sin tenant_id.';
 COMMENT ON COLUMN admin.transit_office_tariff_rows.variant IS
     'Variante de plantilla. Vacía se guarda como cadena vacía, nunca NULL. Solo variant = '''' entra al lookup de cotización.';
 COMMENT ON COLUMN admin.transit_office_tariff_rows.flit_type_raw IS
@@ -708,12 +708,12 @@ COMMENT ON COLUMN admin.transit_office_tariff_rows.is_current IS
 COMMENT ON COLUMN admin.transit_office_tariff_rows.organism_rights_cop IS
     'Concepto de plantilla en pesos. NULL = NO APLICA (no se convierte a 0).';
 COMMENT ON TABLE admin.soat_renewal_tariffs IS
-    'Épica #15203 F3 — prima de renovación SOAT por año × clase × tramo. Sin semilla de montos. Global sin tenant_id (ADR-0104).';
+    'Épica #15203 F3 — prima de renovación SOAT por año × clase × tramo. Sin semilla de montos. Global sin tenant_id (ADR-0107).';
 COMMENT ON TABLE admin.company_flit_service_tariffs IS
     'Épica #15203 F3 — servicio FLIT de la gestora por año × tipo. tenant_id + RLS. Sin valor por defecto.';
 
 COMMENT ON TABLE tramites.procedure_instance_quotes IS
-    'Épica #15203 F4b — snapshot de cotización de compañía. Una is_current por instancia. Historial sin soft-delete (ADR-0105). No escribe field_values ni valor_venta.';
+    'Épica #15203 F4b — snapshot de cotización de compañía. Una is_current por instancia. Historial sin soft-delete (ADR-0108). No escribe field_values ni valor_venta.';
 COMMENT ON COLUMN tramites.procedure_instance_quotes.runt_class IS
     '@pii:low — clase RUNT hidratada del vehículo cotizado.';
 COMMENT ON COLUMN tramites.procedure_instance_quotes.sale_cop IS
@@ -729,7 +729,7 @@ COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_type IS
 COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_number IS
     '@pii:high — número de documento del comprador o vendedor (Ley 1581). NULL si source_kind = vehicle.';
 COMMENT ON TABLE tramites.procedure_instance_quote_reconciliations IS
-    'Épica #15203 F7 — conciliación factura organismo vs rubro organismo de la cotización vigente. Historial is_current (ADR-0105).';
+    'Épica #15203 F7 — conciliación factura organismo vs rubro organismo de la cotización vigente. Historial is_current (ADR-0108).';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Semilla F1/F2 — SIN montos. ON CONFLICT DO NOTHING: no pisa ediciones posteriores.

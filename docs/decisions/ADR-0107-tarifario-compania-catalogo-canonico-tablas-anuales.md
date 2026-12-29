@@ -1,4 +1,4 @@
-# ADR-0104: Tarifario de compañía cargable desde plantilla estándar, con catálogo canónico y tablas anuales independientes de Persona Natural
+# ADR-0107: Tarifario de compañía cargable desde plantilla estándar, con catálogo canónico y tablas anuales independientes de Persona Natural
 
 **Fecha**: 2026-12-29  
 **Status**: Propuesto  
@@ -109,7 +109,7 @@ Se elige la **Opción 2**. Se acepta un modelo más ancho a cambio de cargar la 
 - `ADR-0027-ot-traspaso-fijado-runt-sin-cambio-manual.md` — OT de traspaso desde RUNT.
 - `ADR-0041-certificaciones-externas-modelo-canonico-persistido.md` — no usar JSON como almacén de negocio.
 - `ADR-0077-invitacion-masiva-excel-sincrona-sin-persistir-lote.md` (core-api) — precedente OpenXml; **este** tarifario sí persiste lote porque el Excel es la fuente anual.
-- ADR-0105 — snapshot de cotización que lee el TOTAL de la fila cotizable.
+- ADR-0108 — snapshot de cotización que lee el TOTAL de la fila cotizable.
 
 ## Notas para agentes
 

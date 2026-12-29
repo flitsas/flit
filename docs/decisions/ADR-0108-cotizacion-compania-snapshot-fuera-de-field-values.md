@@ -1,4 +1,4 @@
-# ADR-0105: La cotización de compañía se persiste en tablas propias, legible fuera de borrador; recotizar solo en borrador
+# ADR-0108: La cotización de compañía se persiste en tablas propias, legible fuera de borrador; recotizar solo en borrador
 
 **Fecha**: 2026-12-29  
 **Status**: Propuesto  
@@ -105,7 +105,7 @@ Se elige la **Opción 2**. Se acepta persistir y congelar a cambio de un total r
 - `ADR-0029-avaluo-comercial-multiproveedor.md` — avalúo sugerido Fasecolda como base del 1 %.
 - `ADR-0020-consultas-multiproveedor.md` — consultas normalizadas.
 - `ADR-0059-estados-preasignado-asignado-matricula-inicial.md` — estados extra; recotizar sigue siendo solo `borrador`.
-- ADR-0104 — tarifario que este snapshot congela (ids de celda y año).
+- ADR-0107 — tarifario que este snapshot congela (ids de celda y año).
 
 ## Notas para agentes
 
