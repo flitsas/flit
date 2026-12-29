@@ -16,6 +16,12 @@ public enum MandateSignerAccess
 
     /// <summary>Configurado por el organismo de tránsito y el actor es de la compañía: 403 con candado.</summary>
     LockedByOtOrigin,
+
+    /// <summary>
+    /// HU #15268 — mandatario del organismo asignado o asociado a la compañía: la compañía lo ve pero no lo
+    /// modifica (403). No es suyo, así que tampoco lo consulta contra el proveedor.
+    /// </summary>
+    OrganismReadOnly,
 }
 
 /// <summary>
@@ -29,8 +35,13 @@ public sealed class MandateSignerAccessGuard
 {
     private readonly IMandateSignerReader _reader;
 
-    public MandateSignerAccessGuard(IMandateSignerReader reader)
+    private readonly IOrganismMandateSignerReader? _organismReader;
+
+    public MandateSignerAccessGuard(
+        IMandateSignerReader reader,
+        IOrganismMandateSignerReader? organismReader = null)
     {
+        _organismReader = organismReader;
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     }
 
@@ -56,6 +67,14 @@ public sealed class MandateSignerAccessGuard
 
         if (origin is null)
         {
+            // HU #15268 (AC4) — sin vínculo propietario, pero visible en su lista: 403 en vez de 404.
+            if (actor == MandateSignerActorKind.CompanyAdmin && _organismReader is not null
+                && (await _organismReader.ListForCompanyAsync(companyTenantId, cancellationToken).ConfigureAwait(false))
+                    .Any(s => s.Id == mandateSignerId))
+            {
+                return MandateSignerAccess.OrganismReadOnly;
+            }
+
             return MandateSignerAccess.NotFound;
         }
 

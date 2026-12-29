@@ -32,6 +32,18 @@ public sealed class MandateSignerLinkConflictFilter : IEndpointFilter
                 new { code = ErrorCode, error = ex.Message },
                 statusCode: StatusCodes.Status409Conflict);
         }
+        catch (OrganismMandateSignerExistsException ex)
+        {
+            // HU #15268 (AC3) — el organismo ya configuró el suyo para esta compañía: no se guardó nada.
+            return Results.Json(
+                new
+                {
+                    code = OrganismMandateSignerExistsException.Code,
+                    error = ex.Message,
+                    transitOffices = ex.TransitOffices.Select(o => new { transitOfficeId = o.Id, name = o.Name }),
+                },
+                statusCode: StatusCodes.Status409Conflict);
+        }
         catch (AssociatedCompanyOutOfScopeException ex)
         {
             // HU #13179 (AC2) — el Admin de Compañía envió una compañía asociada que no es su hija: no se guardó nada.

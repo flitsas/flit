@@ -190,6 +190,32 @@ public sealed class MandatarioIdentidadAvisosTests
     }
 
     [Fact]
+    public async Task HU15259_ElDeFlit_ConVariasCompanias_RecibeUnSoloAvisoAlDia_YQuedaRegistrado()
+    {
+        var e = new Escenario();
+        var flit = await e.ElegibleAsync(3);
+        flit.IsFlit = true;
+        flit.TransitOfficeId = null;
+        for (var i = 0; i < 3; i++)
+        {
+            e.Db.MandateSignerCompanies.Add(new MandateSignerCompany
+            {
+                Id = Guid.NewGuid(), MandateSignerId = flit.Id, TransitOfficeId = Guid.NewGuid(),
+                CompanyTenantId = Guid.NewGuid(), IsActive = true, CreatedAt = Mediodia,
+            });
+        }
+
+        await e.Db.SaveChangesAsync(Ct);
+
+        await e.CorrerAsync();
+        var segunda = await e.CorrerAsync();
+
+        segunda.YaAvisados.Should().Be(1);
+        e.Emisor.Enviados.Should().ContainSingle();
+        e.Almacen.Filas.Values.Should().ContainSingle().Which.Resultado.Should().Be(MandatarioIdentidadAvisoResultados.Enviado);
+    }
+
+    [Fact]
     public async Task AC1_ElDiaDelFin_SeEnviaConElAsuntoVenceHoy()
     {
         var e = new Escenario();

@@ -36,6 +36,11 @@ const createMandateSigner = vi.fn();
 const fetchMandateSigners = vi.fn();
 const fetchMandateSignerSignatureImage = vi.fn();
 
+// HU #15266 — sin asignación del Mandatario de FLIT en estas pruebas.
+vi.mock("@/lib/api/flit-mandatario-lectura", () => ({
+  fetchAsignacionFlitDeCompania: () => Promise.resolve(null),
+  fetchCompaniasFlitDelOrganismo: () => Promise.resolve([]),
+}));
 vi.mock("@/lib/api/admin-plataforma-mandatos", () => ({
   fetchMandateOtConfig: (...a: unknown[]) => fetchMandateOtConfig(...a),
   listCompanyOtMandateRules: (...a: unknown[]) => listCompanyOtMandateRules(...a),

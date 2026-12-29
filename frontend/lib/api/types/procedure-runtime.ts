@@ -2965,6 +2965,7 @@ export type MandateSignerPrevistoEstado =
   | 'pendiente_eleccion_ot';
 
 export type MandateSignerNivel =
+  | 'mandatario_flit'
   | 'explicita'
   | 'ot_para_compania'
   | 'propio_de_compania'
@@ -2979,7 +2980,7 @@ export interface MandateSignerPrevisto {
   formaFirma?: 'baul' | 'biometria' | null;
   /**
    * HU #13180/#13183 — nivel de la prelación que eligió al mandatario (solo con `estado = valido`):
-   * `explicita`, `ot_para_compania`, `propio_de_compania`, `asociado_de_otra_compania` o
+   * `mandatario_flit`, `explicita`, `ot_para_compania`, `propio_de_compania`, `asociado_de_otra_compania` o
    * `default_del_ot`. Nunca trae la compañía de origen.
    */
   nivel?: MandateSignerNivel | null;

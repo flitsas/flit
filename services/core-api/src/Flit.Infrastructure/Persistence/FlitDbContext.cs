@@ -124,6 +124,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     /// HU #11201 — organismos donde aplica cada mandatario. Fuente de verdad desde este cambio;
     /// <c>MandateSigner.TransitOfficeId</c> queda como organismo primario para compatibilidad.
     /// </summary>
+    public DbSet<Entities.Admin.FlitMandataryAssignment> FlitMandataryAssignments =>
+        Set<Entities.Admin.FlitMandataryAssignment>();
+
     public DbSet<MandateSignerTransitOffice> MandateSignerTransitOffices =>
         Set<MandateSignerTransitOffice>();
 
