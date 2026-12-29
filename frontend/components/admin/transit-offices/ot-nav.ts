@@ -13,7 +13,8 @@ export type OtHubTabId =
   | "imprint-validation"
   | "revocation-requests"
   | "portal-persona-natural"
-  | "configuracion";
+  | "configuracion"
+  | "tarifario";
 
 export interface OtHubTab {
   id: OtHubTabId;
@@ -53,6 +54,8 @@ export const OT_HUB_TABS: OtHubTab[] = [
   // feature flags operativos: antes SOLO vivían en la ruta legacy `tramites`, que dejó de estar
   // enlazada desde cualquier menú cuando este hub se reorganizó (quedó huérfana, solo por URL).
   { id: "configuracion", label: "Configuración", segment: "configuracion" },
+  // HU #15295 (Épica #15203) — tarifario de compañía del organismo por año. Solo SuperAdmin: sin entrada en el dock.
+  { id: "tarifario", label: "Tarifario", segment: "tarifario" },
 ];
 
 /** Keys del dock Admin OT (agrupación distinta a SuperAdmin). */

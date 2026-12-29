@@ -30,6 +30,7 @@ export const RUTAS_RESPONSIVE: readonly RutaResponsive[] = [
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/client-procedures' },
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/imprint-validation' },
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/configuracion' },
+  { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/tarifario' },
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/revocation-requests' },
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/documents' },
   { grupo: 'ot', ruta: '/admin/transit-offices/011f2320-2ac5-4a07-8700-5da2b1e4fed9/rules' },

@@ -257,10 +257,10 @@ const ROUTE_API_ADMIN ={ kind: "policy", policy: "SuperAdmin", source: "services
 export const PORTAL_PN_MODULE_ID = "admin-transit-offices-portal-persona-natural";
 
 export const ROUTE_ACCESS: readonly RouteAccessRule[] = [
-  // HU #12856 — Reglas, Requisitos y Configuración del organismo: exclusivos de SuperAdmin.
+  // HU #12856 — Reglas, Requisitos y Configuración del organismo: exclusivos de SuperAdmin. HU #15295 — también Tarifario.
   {
     id: "admin-transit-offices-config",
-    pattern: /^\/admin\/transit-offices\/[^/]+\/(rules|requirements|configuracion)(\/|$)/,
+    pattern: /^\/admin\/transit-offices\/[^/]+\/(rules|requirements|configuracion|tarifario)(\/|$)/,
     requirement: { superAdminOnly: true, api: ROUTE_API_ADMIN },
   },
   // Pestañas del organismo (HU #13655): ot_admin o SuperAdmin; otro rol del organismo solo con el permiso OT de la
