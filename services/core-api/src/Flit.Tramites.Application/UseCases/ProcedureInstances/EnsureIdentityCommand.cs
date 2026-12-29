@@ -24,6 +24,12 @@ public static class EnsureIdentityOutcomes
     /// </summary>
     public const string FirmaBaul = "firma_baul";
 
+    /// <summary>
+    /// Bug #15279 — la identidad que servía a este trámite venció por tiempo. NO se envía nada automáticamente: el gestor
+    /// decide (reenviar o iniciar la validación).
+    /// </summary>
+    public const string IdentidadVencida = "identidad_vencida";
+
     /// <summary>No hay validación vigente → el cliente debe validar (el front la dispara automáticamente).</summary>
     public const string RequiereValidacion = "requiere_validacion";
 
@@ -67,6 +73,26 @@ public sealed class EnsureIdentityHandler(
     // ADR-0025 §4 — política del baúl de firmas (activa el flag signature_vault_enabled). Default seguro
     // (NUNCA resuelve firma) cuando no se cablea, para no alterar los tests de identidad existentes.
     private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
+
+    /// <summary>Bug #15279 — ¿algún actor del rol (incluidos copropietarios) tiene la identidad vencida y sin firma?</summary>
+    public async Task<bool> HayActorVencidoAsync(Guid instanceId, Guid tenantId, string parte, CancellationToken ct = default)
+    {
+        var instance = await repo.GetByIdWithBiometricsAndActorsAsync(instanceId, tenantId, ct).ConfigureAwait(false);
+        var actores = instance?.Actors
+            .Where(a => string.Equals(a.ActorType, parte, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (actores is not { Count: > 1 })
+            return false; // Con un solo actor ya lo respondió HandleAsync.
+
+        foreach (var actor in actores)
+        {
+            if (await IdentidadVencidaRevalidacion
+                    .EsRevalidableAsync(repo, _vaultPolicy, instance!, actor, DateTimeOffset.UtcNow, ct).ConfigureAwait(false))
+                return true;
+        }
+
+        return false;
+    }
 
     /// <param name="documento">
     /// ADR-0053 (Múltiple Propietario) — documento del SUJETO de identidad al que se refiere esta
@@ -202,6 +228,18 @@ public sealed class EnsureIdentityHandler(
         {
             if (changed) await repo.SaveChangesAsync(ct);
             return (new EnsureIdentityResult(EnsureIdentityOutcomes.Reusada, source.Id), null);
+        }
+
+        // 2.5) Bug #15279 — la aprobada PROPIA de este trámite venció por tiempo: no se renueva sola; lo decide el gestor.
+        // Sin aprobada propia (nunca validó, o venció en otro trámite o prevalidación) sigue como siempre.
+        if (await IdentidadVencidaRevalidacion.VencioAsync(
+                repo, instance, normalized, tipoActual, docActual, now, ct))
+        {
+            var conserva = await IdentidadVencidaRevalidacion.ConservaOTieneOtraAsync(
+                repo, instance, normalized, tipoActual, docActual, now, ct);
+            if (changed) await repo.SaveChangesAsync(ct);
+            return (new EnsureIdentityResult(
+                conserva ? EnsureIdentityOutcomes.YaVigente : EnsureIdentityOutcomes.IdentidadVencida), null);
         }
 
         // 3) No hay vigente → el cliente debe validar (el frontend dispara la validación automáticamente).

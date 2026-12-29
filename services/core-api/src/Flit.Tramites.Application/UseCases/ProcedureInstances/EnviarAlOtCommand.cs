@@ -86,7 +86,11 @@ public sealed class EnviarAlOtHandler(
                     ct).ConfigureAwait(false);
                 if (ultimoBloqueo is not null)
                     ultimoBloqueo.PartesSinFirma = notificadas;
-                return (null, TramiteEstadoErrores.FirmaPendiente, null);
+                return (null,
+                    notificadas.Any(p => p.Notificacion == FirmaNotificacionEstados.IdentidadVencida)
+                        ? TramiteEstadoErrores.IdentidadVencida
+                        : TramiteEstadoErrores.FirmaPendiente,
+                    null);
             }
         }
 

@@ -37,7 +37,11 @@ public sealed record IdentityAuditEventDto(
     // HU #14938 — qué hacer tras un rechazo (resultado rechazado/intento_rechazado): del catálogo para motivos manuales, genérica para el resto.
     string? AccionSugerida = null,
     // Solo uso interno: guid de quien envió/reenvió/resolvió; nunca se serializa.
-    [property: JsonIgnore] Guid? AutorId = null);
+    [property: JsonIgnore] Guid? AutorId = null,
+    // Bug #15279 — solo en la etapa identidad_vencida: true si el trámite conserva la firma; null sin trámite.
+    bool? ConservaFirma = null,
+    // Bug #15279 — el evento viene de una validación ANTERIOR (ya vencida) de la misma persona en el trámite.
+    Guid? ValidacionAnteriorId = null);
 
 /// <summary>Completa <see cref="IdentityAuditEventDto.Revisor"/> para el Super Admin resolviendo el usuario al leer.</summary>
 public static class IdentityAuditRevisor
@@ -496,6 +500,7 @@ public sealed class GetIdentityAuditHandler(IProcedureInstanceRepository repo)
 
         var events = await repo.ListIdentityAuditByValidationAsync(validationId, ct);
         var dtos = IdentityAuditEventMapper.ToDtos(events);
+        await IdentidadVencidaHitos.AgregarABitacoraAsync(repo, dtos, v, ct);
 
         return (new IdentityAuditResponse(validationId, dtos, referenciada), null);
     }

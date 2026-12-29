@@ -2309,6 +2309,7 @@ export const tramitesClient = {
     firmaBaulPartes: string[];
     /** ADR-0053 (Múltiple Propietario) — cobertura del baúl por actor (documento del RL + ordinal). */
     firmaBaulActores: FirmaBaulActorCoberturaDto[];
+    identidadVencidaActores?: BiometricValidationsResponse['identidadVencidaActores'];
   }> => {
     const res = await request<BiometricValidationsResponse>(
       `/api/v1/tramites/instances/${instanceId}/biometric`,
@@ -2316,6 +2317,7 @@ export const tramitesClient = {
     );
     return {
       validations: res?.validations ?? [],
+      identidadVencidaActores: res?.identidadVencidaActores ?? null,
       firmaBaulPartes: res?.firmaBaulPartes ?? [],
       firmaBaulActores: res?.firmaBaulActores ?? [],
     };
@@ -3320,6 +3322,8 @@ export interface AdminValidacionReenviable {
   captureUrl: string | null;
   captureExpiresAt: string | null;
   esFlujoManual: boolean;
+  /** Bug #15279 — aprobó, pero la identidad venció y el trámite no conserva la firma. */
+  identidadVencida?: boolean;
 }
 
 export interface AdminValidacionesReenviablesResult {

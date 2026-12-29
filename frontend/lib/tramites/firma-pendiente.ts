@@ -19,8 +19,17 @@
 
 export const FIRMA_PENDIENTE_CODE = 'firma_pendiente';
 
+/** Bug #15279 — la parte sí validó, pero su identidad venció: mismo gate, otra salida. */
+export const IDENTIDAD_VENCIDA_CODE = 'identidad_vencida';
+
 /** Estado del correo de validación de identidad (VID) que el backend reporta por parte. */
-export type NotificacionVid = 'no_requerida' | 'enviada' | 'ya_en_curso' | 'fallida' | 'no_configurada';
+export type NotificacionVid =
+  | 'no_requerida'
+  | 'enviada'
+  | 'ya_en_curso'
+  | 'fallida'
+  | 'no_configurada'
+  | 'identidad_vencida';
 
 export interface ParteFirmaPendiente {
   /** Rol normalizado (`comprador`, `vendedor`, …). */
@@ -49,6 +58,7 @@ const NOTIFICACIONES: readonly NotificacionVid[] = [
   'ya_en_curso',
   'fallida',
   'no_configurada',
+  'identidad_vencida',
 ];
 
 const CODE_KEYS = ['title', 'code', 'errorCode', 'error'] as const;
@@ -63,13 +73,15 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** ¿El ProblemDetails es el del gate de firma? */
-export function esFirmaPendiente(problem: Problem): boolean {
+function tieneCodigo(problem: Problem, code: string): boolean {
   const p = asRecord(problem);
   if (!p) return false;
-  return CODE_KEYS.some(
-    (k) => typeof p[k] === 'string' && (p[k] as string).trim().toLowerCase() === FIRMA_PENDIENTE_CODE,
-  );
+  return CODE_KEYS.some((k) => typeof p[k] === 'string' && (p[k] as string).trim().toLowerCase() === code);
+}
+
+/** ¿El ProblemDetails es el del gate de firma? Incluye la identidad vencida. */
+export function esFirmaPendiente(problem: Problem): boolean {
+  return tieneCodigo(problem, FIRMA_PENDIENTE_CODE) || tieneCodigo(problem, IDENTIDAD_VENCIDA_CODE);
 }
 
 /** Igual que {@link esFirmaPendiente} pero sobre el error lanzado por el cliente (`TramitesApiError`). */
@@ -131,7 +143,8 @@ export function partesFirmaPendiente(problem: Problem): ParteFirmaPendiente[] {
 
   // Sin extensión: `FirmaGate.Detalle` («… de: comprador (notificación: enviada), vendedor.»).
   if (out.length === 0 && typeof p.detail === 'string') {
-    const m = /de:\s*([^.]+)\.?\s*$/i.exec(p.detail);
+    // Sin ancla al final: con identidad vencida el backend añade otra frase después (Bug #15279).
+    const m = /de:\s*([^.]+)/i.exec(p.detail);
     if (m) {
       for (const token of m[1].split(/,|\s+y\s+/)) {
         const t = TOKEN_DETAIL.exec(token);
@@ -186,6 +199,27 @@ function mensajeFirmaPendienteAsignado(partes: ParteFirmaPendiente[]): string {
 }
 
 /**
+ * Bug #15279 — la identidad venció: no hay enlace vigente (nunca «ya tiene el enlace») y nada se envía
+ * solo, así que se remite a «Reenviar validación». Las demás partes sin firma se nombran aparte.
+ */
+function mensajeIdentidadVencida(partes: ParteFirmaPendiente[]): string {
+  const marcadas = partes.filter((x) => x.notificacion === 'identidad_vencida');
+  // Con el código `identidad_vencida` y sin detalle por parte, valen las partes que vengan.
+  const vencidas = (marcadas.length > 0 ? marcadas : partes).map((x) => x.parte);
+  const otras = partes.map((x) => x.parte).filter((p) => !vencidas.includes(p));
+  const frases = [
+    vencidas.length === 0
+      ? 'La identidad de una de las partes venció.'
+      : vencidas.length === 1
+        ? `La identidad ${listaDel(vencidas)} venció.`
+        : `Las identidades ${listaDel(vencidas)} vencieron.`,
+  ];
+  if (otras.length > 0) frases.push(`También falta la firma ${listaDel(otras)}.`);
+  frases.push('Usa «Reenviar validación», en el menú «Acciones» del trámite. Cuando la persona firme, podrás enviar el trámite.');
+  return frases.join(' ');
+}
+
+/**
  * Texto de UI del 409 `firma_pendiente`. Nunca devuelve vacío: sin partes ni notificación cae al
  * genérico.
  */
@@ -194,6 +228,10 @@ export function mensajeFirmaPendiente(
   contexto: FirmaPendienteContexto = 'wizard',
 ): string {
   const partes = partesFirmaPendiente(problem);
+  // Al radicar o preparar el código sigue siendo `firma_pendiente` y el vencimiento llega por parte.
+  if (tieneCodigo(problem, IDENTIDAD_VENCIDA_CODE) || partes.some((x) => x.notificacion === 'identidad_vencida')) {
+    return mensajeIdentidadVencida(partes);
+  }
   if (contexto === 'asignado') return mensajeFirmaPendienteAsignado(partes);
 
   const frases: string[] = [];

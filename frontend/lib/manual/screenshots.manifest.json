@@ -221,6 +221,38 @@
           "waitFor": "text=Sin alcance"
         }
       ]
+    },
+    {
+      "id": "identidad-vencida-listado",
+      "articleSlug": "1-gestor/5-seguimiento",
+      "profile": "superadmin",
+      "route": "/?m=tramites",
+      "origen": "captura-bug15279",
+      "captura": "Listado con «Identidad vencida» y menú del trámite"
+    },
+    {
+      "id": "identidad-vencida-reenviar",
+      "articleSlug": "1-gestor/5-seguimiento",
+      "profile": "superadmin",
+      "route": "/?m=tramites",
+      "origen": "captura-bug15279",
+      "captura": "Ventana «Reenviar validación de identidad»"
+    },
+    {
+      "id": "identidad-vencida-asistente",
+      "articleSlug": "1-gestor/5-seguimiento",
+      "profile": "superadmin",
+      "route": "/tramites",
+      "origen": "captura-bug15279",
+      "captura": "Paso de identidad con «Enviar validación nueva»"
+    },
+    {
+      "id": "identidad-vencida-historial",
+      "articleSlug": "1-gestor/5-seguimiento",
+      "profile": "superadmin",
+      "route": "/?m=tramites",
+      "origen": "captura-bug15279",
+      "captura": "Ventana de identidad del trámite con la validación anterior vencida"
     }
   ]
 }
