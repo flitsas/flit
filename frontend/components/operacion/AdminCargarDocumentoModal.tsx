@@ -7,7 +7,7 @@ import { InlineAlert } from '@/components/atom/InlineAlert';
 import { SeccionCargando, SeccionError, SeccionVacia } from '@/components/operacion/detalle/primitivos';
 import { WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { tramitesClient, type AdminTipoDocumento } from '@/lib/api/tramites-client';
-import { estadoLabel, estaEnManosDelOrganismo } from '@/lib/tramites/estados';
+import { estadoLabel } from '@/lib/tramites/estados';
 import { mismoDocTipo } from '@/lib/documents/doc-tipo';
 import { esVigente } from '@/lib/documents/vigencia';
 import type { InstanceSummary } from '@/lib/api/types/procedure-runtime';
@@ -134,7 +134,6 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
   const tipoYaCargado = !!tipo && !!vigentes?.some((v) => mismoDocTipo(v, tipo));
   // Sin saber qué hay cargado no se promete ni «Reemplazar» ni «Adjuntar».
   const textoEnviar = tipo && vigentes === null ? 'Actualizar documento' : tipoYaCargado ? 'Reemplazar archivo' : 'Adjuntar archivo';
-  const radicado = estaEnManosDelOrganismo(item.estado);
 
   const onPickFile = (f: File | null) => {
     setFile(f);
@@ -280,11 +279,9 @@ export function AdminCargarDocumentoModal({ open, onClose, item, tenantId, onSuc
               </p>
             </div>
 
-            {radicado ? (
+            {item.estado === 'rechazado' ? (
               <InlineAlert tone="warning">
-                {item.estado === 'rechazado'
-                  ? 'El organismo ya recibió el documento anterior. Al volver a radicar, verifica que vaya el nuevo.'
-                  : 'El organismo de tránsito conserva el documento anterior. Este cambio no se le reenvía.'}
+                El organismo ya recibió el documento anterior. Al volver a radicar, verifica que vaya el nuevo.
               </InlineAlert>
             ) : null}
 

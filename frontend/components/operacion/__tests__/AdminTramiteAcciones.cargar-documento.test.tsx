@@ -75,7 +75,6 @@ async function abrir(item = base, onChanged = vi.fn()) {
 const botonEnviar = () => screen.getByRole('button', { name: /^(Adjuntar archivo|Reemplazar archivo|Subiendo…)$/ });
 
 const soatCargado = [{ id: '1', tipo: 'SOAT', filename: 'v.pdf', uploadedAt: '2026-01-01T00:00:00Z' }];
-const AVISO_ORGANISMO = 'El organismo de tránsito conserva el documento anterior. Este cambio no se le reenvía.';
 
 async function llenar(user: ReturnType<typeof userEvent.setup>, motivo = 'Corrección') {
   await screen.findByLabelText('Tipo de documento');
@@ -161,23 +160,17 @@ describe('Actualizar documento (acciones del admin)', () => {
     await abrir({ ...base, estado: 'rechazado' } as InstanceSummary);
     await screen.findByLabelText('Tipo de documento');
     expect(screen.getByText('El organismo ya recibió el documento anterior. Al volver a radicar, verifica que vaya el nuevo.')).toBeInTheDocument();
-    expect(screen.queryByText(AVISO_ORGANISMO)).not.toBeInTheDocument();
   });
 
-  it.each(['preasignacion', 'asignado', 'entregado', 'aprobado', 'subsanacion', 'revocado'])(
-    'AC3 — radicado (%s): avisa que el organismo conserva el documento anterior',
+  // La épica #14659 no pide este aviso y confundía: en FLIT el organismo ve el archivo nuevo.
+  it.each(['borrador', 'preparado', 'preasignacion', 'asignado', 'entregado', 'aprobado', 'subsanacion', 'revocado', 'anulado'])(
+    'AC3 — %s: no muestra avisos sobre lo que conserva el organismo',
     async (estado) => {
       await abrir({ ...base, estado } as InstanceSummary);
       await screen.findByLabelText('Tipo de documento');
-      expect(screen.getByText(AVISO_ORGANISMO)).toBeInTheDocument();
+      expect(screen.queryByText(/el organismo/i)).not.toBeInTheDocument();
     },
   );
-
-  it.each(['borrador', 'preparado', 'anulado'])('AC3 — sin radicar (%s): no muestra ese aviso', async (estado) => {
-    await abrir({ ...base, estado } as InstanceSummary);
-    await screen.findByLabelText('Tipo de documento');
-    expect(screen.queryByText(AVISO_ORGANISMO)).not.toBeInTheDocument();
-  });
 
   it('AC5 — el botón dice «Reemplazar archivo» o «Adjuntar archivo» según el documento elegido', async () => {
     getAttachments.mockResolvedValue(soatCargado);
