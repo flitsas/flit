@@ -3966,7 +3966,7 @@
             {
               "variant": "warning",
               "title": null,
-              "text": "Si el trámite ya se radicó ante el organismo (Preasignación, Asignado, Entregado, Aprobado, En subsanación o Revocado), la ventana avisa que el organismo de tránsito conserva el documento anterior: este cambio no se le reenvía. En Rechazado avisa que el organismo ya recibió el documento anterior: al volver a radicar, verifica que vaya el nuevo."
+              "text": "En FLIT el organismo de tránsito ve el archivo nuevo; lo que ya haya recibido por fuera o haya descargado no se actualiza ni se le reenvía. En Rechazado la ventana avisa que el organismo ya recibió el documento anterior: al volver a radicar, verifica que vaya el nuevo."
             },
             {
               "variant": "info",
