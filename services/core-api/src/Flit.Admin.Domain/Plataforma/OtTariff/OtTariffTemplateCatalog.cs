@@ -20,10 +20,19 @@ public static class OtTariffTemplateCatalog
     public const int MaxImportHistory = 100;
 
     /// <summary>
-    /// Tope de filas vigentes por organismo × año (B7). El GET no pagina en esta HU;
-    /// devuelve como máximo <see cref="MaxCurrentRows"/> filas.
+    /// Tope de filas por organismo × año (B7), igual para el archivo y para el GET, que no pagina:
+    /// así nunca se importa una fila que después no se lista.
     /// </summary>
     public const int MaxCurrentRows = 2000;
+
+    /// <summary>Tamaño máximo del archivo .xlsx.</summary>
+    public const int MaxFileBytes = 5 * 1024 * 1024;
+
+    /// <summary>Valor máximo admitido, en pesos, para TOTAL y conceptos (C-5).</summary>
+    public const long MaxAmountCop = 999_999_999_999;
+
+    /// <summary>Tope de celdas rechazadas que se informan por archivo.</summary>
+    public const int MaxCellIssues = 50;
 
     public static readonly IReadOnlyList<string> Headers =
     [
@@ -49,6 +58,11 @@ public static class OtTariffTemplateCatalog
         "PÁGINA",
         "OBSERVACIÓN",
     ];
+
+    /// <summary>Letra de Excel de una de las 21 columnas (0 = A).</summary>
+    public static string ColumnLetter(int column) => ((char)('A' + column)).ToString();
+
+    public const string ControlOk = "OK";
 
     public static readonly IReadOnlySet<string> ControlStatuses = new HashSet<string>(StringComparer.Ordinal)
     {

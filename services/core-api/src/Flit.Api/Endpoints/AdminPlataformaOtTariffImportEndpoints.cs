@@ -1,7 +1,8 @@
-using System.Security.Claims;
+using System.Text.Json.Serialization;
 using Flit.Admin.Application.Plataforma.OtTariff;
 using Flit.Api.Authorization;
 using Flit.Admin.Domain.Plataforma.OtTariff;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Flit.Api.Endpoints;
@@ -13,6 +14,9 @@ namespace Flit.Api.Endpoints;
 public static class AdminPlataformaOtTariffImportEndpoints
 {
     public const string TemplatePath = "/api/v1/admin/plataforma/ot-tariff-template";
+
+    /// <summary>Tope del cuerpo: el archivo más 1 MiB para los separadores del multipart (SP-2).</summary>
+    private const long MaxRequestBytes = OtTariffTemplateCatalog.MaxFileBytes + (1024 * 1024);
 
     public static IEndpointRouteBuilder MapAdminPlataformaOtTariffImportEndpoints(this IEndpointRouteBuilder app)
     {
@@ -40,12 +44,15 @@ public static class AdminPlataformaOtTariffImportEndpoints
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
             .Produces<OtTariffImportResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status422UnprocessableEntity);
+            .Produces(StatusCodes.Status409Conflict)
+            .Produces<PreviewErrorResponse>(StatusCodes.Status422UnprocessableEntity);
 
         imports.MapPost("/{importId:guid}/confirm", ConfirmAsync)
             .WithName("AdminTransitOfficeTariffImportsConfirm")
             .Produces<OtTariffImportResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
@@ -66,18 +73,36 @@ public static class AdminPlataformaOtTariffImportEndpoints
         [FromServices] PreviewOtTariffImportHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
+        // El tope se fija antes de leer: un cuerpo enorme no llega a la memoria del servicio.
+        if (httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = MaxRequestBytes;
+
         IFormFile? file = null;
         if (httpContext.Request.HasFormContentType)
         {
-            var form = await httpContext.Request.ReadFormAsync(cancellationToken).ConfigureAwait(false);
-            file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+            try
+            {
+                var form = await httpContext.Request
+                    .ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = MaxRequestBytes }, cancellationToken)
+                    .ConfigureAwait(false);
+                file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+            }
+            catch (Exception ex) when (ex is BadHttpRequestException or InvalidDataException)
+            {
+                return PreviewError(new PreviewErrorResponse(OtTariffImportErrors.ArchivoInvalido, null));
+            }
         }
 
         await using var stream = file?.OpenReadStream();
-        var (preview, error, notFound) = await handler
-            .HandleAsync(id, year, stream, file?.FileName, ResolveUserId(httpContext.User), cancellationToken)
+        var outcome = await handler
+            .HandleAsync(id, year, stream, file?.FileName, actorId, cancellationToken)
             .ConfigureAwait(false);
-        return ToResult(preview, error, notFound);
+        return outcome.Issues.Count > 0
+            ? PreviewError(new PreviewErrorResponse(outcome.Error!, outcome.Issues))
+            : ToResult(outcome.Preview, outcome.Error, outcome.NotFound);
     }
 
     private static async Task<IResult> ConfirmAsync(
@@ -88,11 +113,12 @@ public static class AdminPlataformaOtTariffImportEndpoints
         [FromServices] ConfirmOtTariffImportHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (result, error, notFound) = await handler
-            .HandleAsync(id, year, importId, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(id, year, importId, actorId, cancellationToken)
             .ConfigureAwait(false);
-        if (error == OtTariffImportErrors.ConflictoConcurrencia)
-            return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
         return ToResult(result, error, notFound);
     }
 
@@ -114,16 +140,21 @@ public static class AdminPlataformaOtTariffImportEndpoints
     {
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
+        if (error == OtTariffImportErrors.ConflictoConcurrencia)
+            return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
         if (error is not null)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status422UnprocessableEntity);
         return Results.Ok(body);
     }
 
-    private static Guid? ResolveUserId(ClaimsPrincipal user)
-    {
-        var raw = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(raw, out var id) ? id : null;
-    }
+    private static IResult PreviewError(PreviewErrorResponse body) =>
+        Results.Json(body, statusCode: StatusCodes.Status422UnprocessableEntity);
 
     private sealed record ErrorResponse(string Error);
+
+    /// <summary><c>details</c> ubica las celdas rechazadas; nunca repite su contenido (SP-17).</summary>
+    private sealed record PreviewErrorResponse(
+        string Error,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<OtTariffCellIssue>? Details);
 }

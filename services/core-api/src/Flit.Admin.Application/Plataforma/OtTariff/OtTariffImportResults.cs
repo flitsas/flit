@@ -15,6 +15,7 @@ public sealed record OtTariffImportResponse(
     int RetiredCount,
     int SinTipoActivoCount,
     int VarianteCount,
+    int ControlNoOkCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ConfirmedAt);
 
@@ -34,5 +35,8 @@ public static class OtTariffImportErrors
     public const string GranoDuplicado = "grano_duplicado";
     public const string ClaseDesconocida = "clase_desconocida";
     public const string CodigoTramiteDesconocido = "codigo_tramite_desconocido";
+    public const string CeldaInvalida = "celda_invalida";
+    public const string LimiteFilas = "limite_filas";
+    public const string ArchivoSinFilas = "archivo_sin_filas";
     public const string ConflictoConcurrencia = "conflicto_concurrencia";
 }
