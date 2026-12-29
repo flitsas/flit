@@ -59,6 +59,38 @@ public sealed class AlertasYCorreoTests(ApiConFuente api) : IClassFixture<ApiCon
         abierta.AbiertoEn.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task LogDeMigracion_FiltraPorEmpresaYExportaExcel()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = Guid.NewGuid();
+        await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar])).PostAsJsonAsync("/api/v1/comparendos/monitoreo/placas", new { placas = new[] { "LOG123" } }, ct);
+        await api.CicloAsync(CanalIngesta.SimitPlaca, empresa);
+
+        var pagina = await Super.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/admin/log-migracion?empresa={empresa}", ct);
+        pagina.GetProperty("total").GetInt32().Should().Be(1);
+        pagina.GetProperty("items")[0].GetProperty("clave").GetString().Should().Be("placa LOG123");
+
+        var excel = await Super.GetAsync($"/api/v1/comparendos/admin/log-migracion/excel?empresa={empresa}", ct);
+        excel.Content.Headers.ContentType!.MediaType.Should().Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        (await excel.Content.ReadAsByteArrayAsync(ct)).Take(2).Should().Equal((byte)'P', (byte)'K');
+
+        (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer])).GetAsync("/api/v1/comparendos/admin/log-migracion", ct))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
+
+/// <summary>HU #15276, en su propia clase: otras pruebas cuentan todas las alertas de su base.</summary>
+public sealed class AlertasSinRepetirTests(ApiConFuente api) : IClassFixture<ApiConFuente>
+{
+    private HttpClient Super => api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+
+    /// <summary>Cada destinatario recibe su propio correo y los demás van en «cc»: se cuentan los de uno solo.</summary>
+    private async Task<int> AvisosAsync(string correo) =>
+        (await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.Tipo == TipoComunicacion.AlertaFalloIntegracion).Select(c => c.Destinatarios).ToListAsync(TestContext.Current.CancellationToken)))
+            .Count(d => JsonSerializer.Deserialize<JsonElement>(d).GetProperty("para")[0].GetProperty("email").GetString() == correo);
+
     /// <summary>
     /// HU #15276. El 29-dic-2026 una falla de un municipio llegó en dos correos iguales: la fuente devolvió el municipio dos veces en la
     /// misma respuesta. También se repetía por consultar el NIT con y sin dígito de verificación. Dos municipios siguen siendo dos avisos.
@@ -83,11 +115,6 @@ public sealed class AlertasYCorreoTests(ApiConFuente api) : IClassFixture<ApiCon
         var variantes = Flit.Comparendos.Domain.Identificadores.Nit.Variantes("900555777").ToList();
         variantes.Should().HaveCountGreaterThan(1);
 
-        // Cada destinatario recibe su propio correo (los demás van en «cc»): se cuentan los de uno solo.
-        async Task<int> AvisosAsync() =>
-            (await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.Tipo == TipoComunicacion.AlertaFalloIntegracion).Select(c => c.Destinatarios).ToListAsync(ct)))
-                .Count(d => JsonSerializer.Deserialize<JsonElement>(d).GetProperty("para")[0].GetProperty("email").GetString() == correo);
-
         async Task<(int Correos, int Registros)> CicloAsync(params string[] fallan)
         {
             foreach (var v in variantes)
@@ -96,9 +123,9 @@ public sealed class AlertasYCorreoTests(ApiConFuente api) : IClassFixture<ApiCon
                     [new ResultadoParcial("REP-C", ResultadoConsulta.ExitosaVacia, []), .. fallan.Select(m => new ResultadoParcial(m, ResultadoConsulta.Error, [], TipoErrorFuente.EstadoNoOk, "The SSL connection could not be established"))], 200, 10, null);
             }
 
-            var antes = await AvisosAsync();
+            var antes = await AvisosAsync(correo);
             var ciclo = await api.CicloAsync(CanalIngesta.MunicipalNit, empresa);
-            var despues = await AvisosAsync();
+            var despues = await AvisosAsync(correo);
             return (despues - antes, await api.EnDbAsync(db => db.ConsultasFuente.CountAsync(f => f.CicloId == ciclo && f.Resultado == ResultadoConsulta.Error, ct)));
         }
 
@@ -107,23 +134,18 @@ public sealed class AlertasYCorreoTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
-    public async Task LogDeMigracion_FiltraPorEmpresaYExportaExcel()
+    public async Task HU15276_DosPlacasQueFallan_SonDosAvisos()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
+        (await Super.PutAsJsonAsync("/api/v1/comparendos/admin/alertas", new { alertasHabilitadas = true, umbralFallosCiclo = 0, plantillaAsunto = "[GDC ALERTA] {FUENTE}", remitenteNombre = "FLIT" }, ct)).EnsureSuccessStatusCode();
+        var correo = $"placas-{Guid.NewGuid():N}@flit.test";
+        (await Super.PostAsJsonAsync("/api/v1/comparendos/admin/alertas/destinatarios", new { correo, nombre = "Placas", tipoAlerta = "SoloSimit" }, ct)).EnsureSuccessStatusCode();
         var empresa = Guid.NewGuid();
-        await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar])).PostAsJsonAsync("/api/v1/comparendos/monitoreo/placas", new { placas = new[] { "LOG123" } }, ct);
+        (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar])).PostAsJsonAsync("/api/v1/comparendos/monitoreo/placas", new { placas = new[] { "ALR101", "ALR102", "ALR103" } }, ct)).EnsureSuccessStatusCode();
+        foreach (var placa in new[] { "ALR101", "ALR102" })
+            api.Fuente.Respuestas[$"SimitPlaca:{placa}"] = () => RespuestaFuente.Error(TipoErrorFuente.Timeout, "Sin respuesta en 30 s");
         await api.CicloAsync(CanalIngesta.SimitPlaca, empresa);
-
-        var pagina = await Super.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/admin/log-migracion?empresa={empresa}", ct);
-        pagina.GetProperty("total").GetInt32().Should().Be(1);
-        pagina.GetProperty("items")[0].GetProperty("clave").GetString().Should().Be("placa LOG123");
-
-        var excel = await Super.GetAsync($"/api/v1/comparendos/admin/log-migracion/excel?empresa={empresa}", ct);
-        excel.Content.Headers.ContentType!.MediaType.Should().Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        (await excel.Content.ReadAsByteArrayAsync(ct)).Take(2).Should().Equal((byte)'P', (byte)'K');
-
-        (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer])).GetAsync("/api/v1/comparendos/admin/log-migracion", ct))
-            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await AvisosAsync(correo)).Should().Be(2);
     }
 }

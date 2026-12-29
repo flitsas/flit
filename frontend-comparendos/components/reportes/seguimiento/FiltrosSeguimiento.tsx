@@ -22,8 +22,10 @@ export function FiltrosSeguimiento({ valor, desdeVigente, onAplicar }: { valor: 
   const hoy = diaColombia();
   const [empresa, setEmpresa] = useState(valor.empresa);
   const [desde, setDesde] = useState<string | null>(null);
-  const [hasta, setHasta] = useState(valor.hasta ?? hoy);
+  // null = sin tocar. «Hoy» no se guarda: con la pestaña abierta de un día para otro, seguiría pidiendo el día anterior.
+  const [hasta, setHasta] = useState<string | null>(null);
   const verDesde = desde ?? desdeVigente;
+  const verHasta = hasta ?? valor.hasta ?? hoy;
   // Con una sola empresa no hay nada que elegir.
   const alCargar = useCallback(
     (empresas: EmpresaResumen[]) => {
@@ -32,9 +34,10 @@ export function FiltrosSeguimiento({ valor, desdeVigente, onAplicar }: { valor: 
     [valor, onAplicar],
   );
   const aplicar = () => {
-    const hastaElegido = hasta && hasta !== hoy ? hasta : null;
+    const hastaElegido = verHasta && verHasta !== hoy ? verHasta : null;
     // Sin tocar el «Desde», solo viaja si ya venía en la dirección: el que se ve lo calculó el servidor. Vacío, lo vuelve a calcular.
     setDesde(null);
+    setHasta(null);
     onAplicar({ empresa, desde: desde === null ? valor.desde : desde || null, hasta: hastaElegido });
   };
 
@@ -47,7 +50,7 @@ export function FiltrosSeguimiento({ valor, desdeVigente, onAplicar }: { valor: 
       </label>
       <label className={ETIQUETA_CLS}>
         Hasta
-        <input type="date" className={`${FECHA_CLS} w-full sm:w-40`} value={hasta} max={hoy} onChange={(e) => setHasta(e.target.value)} />
+        <input type="date" className={`${FECHA_CLS} w-full sm:w-40`} value={verHasta} max={hoy} onChange={(e) => setHasta(e.target.value)} />
       </label>
       <button type="button" className={BOTON_PRIMARIO_CLS} disabled={!empresa} onClick={aplicar}>
         Consultar

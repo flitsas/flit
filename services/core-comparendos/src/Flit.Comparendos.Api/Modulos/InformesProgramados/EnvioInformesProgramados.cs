@@ -206,7 +206,8 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             CreadoPor = p.CreadoPor,
         }, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        // Solo avanza si salió: si un día falla, el siguiente cubre los dos.
+        // Avanza cuando el correo queda en la cola de salida. Si un día no se llega hasta aquí, el siguiente cubre los dos. Lo que pase
+        // después en la entrega se ve en el Centro de Mensajes, y la pestaña muestra cualquier periodo.
         if (programadoPara is not null)
             await db.InformesProgramados.Where(x => x.Id == p.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.CubiertoHasta, periodo.Hasta), ct).ConfigureAwait(false);
         return Enviado(p);

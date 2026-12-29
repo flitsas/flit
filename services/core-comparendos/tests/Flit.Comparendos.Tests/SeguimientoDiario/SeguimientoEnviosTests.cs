@@ -18,12 +18,12 @@ using Xunit;
 namespace Flit.Comparendos.Tests.SeguimientoDiario;
 
 /// <summary>HU #15277: el seguimiento por correo. Lo programa solo FLIT, no deja días sin cubrir y la empresa no lo ve por ningún lado.</summary>
-public sealed class SeguimientoEnviosTests(ApiConFuente api) : IClassFixture<ApiConFuente>
+public sealed class SeguimientoEnviosTests(ApiConProductos api) : IClassFixture<ApiConProductos>
 {
     private const string Base = "/api/v1/comparendos";
     private const string Ruta = $"{Base}/admin/reportes/seguimiento/envios";
     private const string Correo = "samuel.cardenas@flitsas.com";
-    private static readonly string[] DeEmpresa = [Permisos.ReportesProgramar, Permisos.ReportesVer, Permisos.BandejaVer, Permisos.MonitoreoGestionar, Permisos.MensajesVer];
+    private static readonly string[] DeEmpresa = [Permisos.ReportesProgramar, Permisos.ReportesVer, Permisos.BandejaVer, Permisos.MonitoreoGestionar, Permisos.MensajesVer, Permisos.ConfiguracionVer];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -131,9 +131,13 @@ public sealed class SeguimientoEnviosTests(ApiConFuente api) : IClassFixture<Api
         await CorrerAsync(empresa, En(29, "08:00"));
         (await CorreosAsync(para)).Should().ContainSingle().Which.Texto.Should().Contain("Entraron: ninguno.").And.Contain("Salieron: ninguno.");
 
-        // El miércoles no salió (quedó reclamado y sin enviar): el corte sigue en el martes.
+        // El miércoles no salió: el corte sigue en el martes.
         await NuevoAsync(empresa, "MIE001", En(29, "14:30"));
-        await api.EnDbAsync(db => db.InformesProgramados.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ProximaEjecucion, En(31, "08:00")), Ct));
+        api.Productos.Apagadas[empresa] = true;
+        await CorrerAsync(empresa, En(30, "08:00"));
+        api.Productos.Apagadas.TryRemove(empresa, out _);
+        (await CorreosAsync(para)).Should().ContainSingle("el del miércoles no salió");
+        (await FilaAsync(id)).Should().Match<InformeProgramado>(p => p.CubiertoHasta == En(29, "08:00") && p.ProximaEjecucion == En(31, "08:00") && p.UltimoResultado!.StartsWith("No se envió"));
         await CorrerAsync(empresa, En(31, "08:00"));
         (await CorreosAsync(para))[^1].Texto.Should().Contain("jueves 31 de diciembre (desde el martes 29 a las 8:00 a. m.):").And.Contain("MIE001");
     }
@@ -169,6 +173,9 @@ public sealed class SeguimientoEnviosTests(ApiConFuente api) : IClassFixture<Api
         (await cliente.GetAsync($"{Base}/mensajes/{correo.Id}", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == empresa && a.EntidadId == id.ToString(), Ct))).Should().Be(0);
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == null && a.EntidadId == id.ToString(), Ct))).Should().BeGreaterThan(0, "FLIT sí sabe quién lo programó");
+        // Tampoco el rastro de lo que FLIT hizo desde su pantalla: quién, cuándo y con qué ruta. FLIT lo conserva.
+        (await cliente.GetStringAsync($"{Base}/auditoria?tamano=200", Ct)).Should().NotContain("seguimiento");
+        (await Super.GetStringAsync($"{Base}/admin/auditoria?empresa={empresa}&tamano=200", Ct)).Should().Contain("/admin/reportes/seguimiento/envios");
         (await FilaAsync(id)).Activa.Should().BeTrue();
     }
 
@@ -188,6 +195,42 @@ public sealed class SeguimientoEnviosTests(ApiConFuente api) : IClassFixture<Api
         (await cliente.PostAsJsonAsync($"{Base}/reportes/informes-programados", Pedido(), Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/informes-programados", Ct)).GetArrayLength().Should().Be(1);
         (await Super.GetFromJsonAsync<JsonElement>($"{Ruta}?empresa={empresa}", Ct)).GetArrayLength().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task NiElSuperAdminCruzaUnInformeConUnSeguimiento()
+    {
+        var empresa = await EmpresaAsync(En(28, "09:00"));
+        const string gerencial = $"{Base}/reportes/informes-programados";
+        var seguimiento = await ProgramarAsync(empresa);
+        var alta = await Super.PostAsJsonAsync($"{gerencial}?empresa={empresa}", Pedido(), Ct);
+        var informe = (await alta.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        foreach (var (ruta, ajeno) in new[] { (gerencial, seguimiento), (Ruta, informe) })
+        {
+            (await Super.PostAsJsonAsync($"{ruta}?empresa={empresa}", Pedido(ajeno, hora: "09:00"), Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound, $"editar por {ruta}");
+            (await Super.PostAsync($"{ruta}/{ajeno}/enviar-ahora?empresa={empresa}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound, $"enviar por {ruta}");
+            (await Super.DeleteAsync($"{ruta}/{ajeno}?empresa={empresa}", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound, $"borrar por {ruta}");
+            (await FilaAsync(ajeno)).Hora.Should().Be(new TimeOnly(8, 0));
+        }
+    }
+
+    [Fact]
+    public async Task EnviarAhora_TieneUnTopePorHora_ComunATodosLosSeguimientos()
+    {
+        var empresa = await EmpresaAsync(En(20, "09:00"));
+        var id = await ProgramarAsync(empresa);
+        await api.EnDbAsync(async db =>
+        {
+            db.AuditoriasConfiguracion.AddRange(Enumerable.Range(0, 20).Select(_ => new AuditoriaConfiguracion
+            {
+                Id = Guid.NewGuid(), Entidad = "seguimiento_programado", EntidadId = Guid.NewGuid().ToString(), Accion = "ENVIAR_AHORA", Cambios = "[]", UsuarioId = Guid.NewGuid(), UsuarioNombre = "x", RegistradoEn = En(20, "08:30"),
+            }));
+            await db.SaveChangesAsync(Ct);
+        });
+        (await Super.PostAsync($"{Ruta}/{id}/enviar-ahora?empresa={empresa}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        api.Reloj.En(En(20, "09:31"));
+        (await Super.PostAsync($"{Ruta}/{id}/enviar-ahora?empresa={empresa}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Super.PostAsync($"{Ruta}/{id}/enviar-ahora?empresa={empresa}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "dos minutos entre envíos");
     }
 
     [Fact]

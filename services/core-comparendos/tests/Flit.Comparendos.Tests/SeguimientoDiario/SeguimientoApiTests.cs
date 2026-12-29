@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Ingesta.Fuentes;
 using Flit.Comparendos.Api.Modulos.SeguimientoDiario;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -92,13 +93,13 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     /// <param name="fallan">Municipios que fallan. Con <paramref name="todaLaFuente"/> falla la llamada completa, sin decir el municipio.</param>
-    private Task CicloAsync(Guid? empresa, CanalIngesta canal, DateTimeOffset inicio, string[]? fallan = null, bool todaLaFuente = false, string error = ErrorSsl, bool manual = false, ResultadoCiclo? resultado = null, int obtenidas = 1, Guid? dueno = null) =>
+    private Task CicloAsync(Guid? empresa, CanalIngesta canal, DateTimeOffset inicio, string[]? fallan = null, bool todaLaFuente = false, string error = ErrorSsl, bool manual = false, ResultadoCiclo? resultado = null, int obtenidas = 1, Guid? dueno = null, DateTimeOffset? fin = null, int claves = 2) =>
         api.EnDbAsync(async db =>
         {
             fallan ??= [];
             var ciclo = new CicloIngesta
             {
-                Id = Guid.NewGuid(), Canal = canal, Disparo = manual ? Disparo.Manual : Disparo.Programado, TenantIdManual = empresa, InicioEn = inicio.AddSeconds(3), FinEn = inicio.AddMinutes(1), ClavesTotal = 2,
+                Id = Guid.NewGuid(), Canal = canal, Disparo = manual ? Disparo.Manual : Disparo.Programado, TenantIdManual = empresa, InicioEn = inicio.AddSeconds(3), FinEn = fin ?? inicio.AddMinutes(1), ClavesTotal = claves,
                 ClavesError = todaLaFuente || fallan.Length > 0 ? 1 : 0, Resultado = resultado ?? (todaLaFuente ? ResultadoCiclo.Fallido : fallan.Length > 0 ? ResultadoCiclo.Parcial : ResultadoCiclo.Exitoso),
             };
             db.CiclosIngesta.Add(ciclo);
@@ -308,11 +309,117 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
         rondas[4].Detalle.Should().Be("8 comparendos");
         rondas[5].Detalle.Should().Be("Sin comparendos", "responder sin comparendos no es una falla");
         s.GetProperty("rondas")[5].GetProperty("manual").GetBoolean().Should().BeTrue();
-        Linea(s, "Consultas").Should().Be("Consultas: los 8 municipios respondieron bien. El SIMIT por NIT falla desde hoy a las 7:00 a. m.: no respondió a tiempo. No corrió la de SIMIT por placa de hoy a las 7:05 a. m.");
+        Linea(s, "Consultas").Should().Be("Consultas: los 8 municipios respondieron bien. El SIMIT por NIT falla desde hoy a las 7:00 a. m.: no respondió a tiempo. No corrió la de SIMIT por placa de hoy a las 7:05 a. m. La de municipios por NIT de hoy a las 7:10 a. m. sigue corriendo.");
 
         // A los 10 minutos todavía se espera; a los 15 ya no corrió.
         Rondas(await SeguimientoAsync(empresa, En(29, "07:19"))).Should().Contain(r => r.Estado == "Pendiente" && r.Fuente == "SIMIT por placa");
         Rondas(await SeguimientoAsync(empresa, En(29, "07:20"))).Should().Contain(r => r.Estado == "NoCorrio" && r.Fuente == "SIMIT por placa");
+    }
+
+    private Task HorarioAsync(Guid empresa, CanalIngesta canal, params string[] horas) =>
+        api.EnDbAsync(async db =>
+        {
+            (await db.ConfiguracionConsultaCanales.SingleAsync(c => c.TenantId == empresa && c.Canal == canal, Ct)).Horas = [.. horas];
+            await db.SaveChangesAsync(Ct);
+        });
+
+    /// <summary>Revisión de REX: lo que corre a la hora del corte no puede salir como «no hubo ninguna» ni perderse entre dos seguimientos.</summary>
+    [Fact]
+    public async Task LaQueCorreALaHoraDelCorte_SaleEnCurso_YConSuResultadoEnElSiguiente()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        foreach (var c in new[] { CanalIngesta.SimitNit, CanalIngesta.SimitPlaca })
+            await HorarioAsync(empresa, c);
+        await HorarioAsync(empresa, CanalIngesta.MunicipalNit, "07:50", "14:30");
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(29, "07:50"), ["SEG-BEL"], fin: En(29, "08:06"));
+
+        var corte = await SeguimientoAsync(empresa, En(29, "08:00"), "&desde=2026-12-29T00:00");
+        Rondas(corte).Select(r => r.Estado).Should().Equal(["Pendiente", "EnCurso"]);
+        corte.GetProperty("consultas").GetProperty("enCurso").GetInt32().Should().Be(1);
+        Linea(corte, "Consultas").Should().Be("Consultas: la de municipios por NIT de hoy a las 7:50 a. m. sigue corriendo.");
+
+        // Bello falló en esa consulta y se recuperó por la tarde: el seguimiento que empieza a las 8:00 lo cuenta.
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(29, "14:30"));
+        var siguiente = await SeguimientoAsync(empresa, En(29, "18:00"), "&desde=2026-12-29T08:00");
+        Rondas(siguiente).Select(r => r.Estado).Should().Equal(["Bien", "ConFallas"]);
+        Linea(siguiente, "Consultas").Should().Contain("Bello falló hoy a las 7:50 a. m. y ya se recuperó.");
+        // Y el que termina antes de esa hora ya no la repite.
+        Rondas(await SeguimientoAsync(empresa, En(29, "18:00"), "&desde=2026-12-29T08:06")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task LaPendienteALaHoraDelCorte_SeResuelveEnElSiguiente_YLaQueSiCorrioNoSeReclama()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        await HorarioAsync(empresa, CanalIngesta.SimitNit, "07:44");
+        await HorarioAsync(empresa, CanalIngesta.SimitPlaca, "07:50");
+        await HorarioAsync(empresa, CanalIngesta.MunicipalNit, "07:52");
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(29, "07:52"));
+
+        Rondas(await SeguimientoAsync(empresa, En(29, "08:00"), "&desde=2026-12-29T00:00")).Select(r => (r.Estado, r.Fuente)).Should().Equal(
+            ("Bien", "Municipios por NIT"), ("Pendiente", "SIMIT por placa"), ("NoCorrio", "SIMIT por NIT"));
+        // La de las 7:44 ya se dijo en el corte anterior; la de las 7:52 corrió y también. Solo queda la que estaba pendiente.
+        var s = await SeguimientoAsync(empresa, En(29, "09:00"), "&desde=2026-12-29T08:00");
+        Rondas(s).Select(r => (r.Estado, r.Fuente)).Should().Equal(("NoCorrio", "SIMIT por placa"));
+        Linea(s, "Consultas").Should().Be("Consultas: no corrió la de SIMIT por placa de hoy a las 7:50 a. m.");
+    }
+
+    [Fact]
+    public async Task UnaConsultaSinRespuestaDeNadie_NoAcortaDesdeCuandoFallaUnMunicipio()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        await DiaAsync(empresa, 26);
+        await DiaAsync(empresa, 27, tarde: false, fallan: ["SEG-BEL"]);
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(27, "14:30"), todaLaFuente: true);
+        await DiaAsync(empresa, 28, tarde: false, fallan: ["SEG-BEL"]);
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(28, "14:30"), ["SEG-BEL"]);
+        await DiaAsync(empresa, 29, tarde: false, fallan: ["SEG-BEL"]);
+        foreach (var desde in new[] { "", "&desde=2026-12-26T08:00" })
+            Linea(await SeguimientoAsync(empresa, En(29, "08:00"), desde), "Consultas").Should().Contain("Bello falla desde el domingo 27 a las 7:10 a. m.", $"desde «{desde}»");
+    }
+
+    [Fact]
+    public async Task ColgadaMasDeDosHoras_NoRespondio_YSinClavesNoSeDiceQueElSimitRespondio()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(29, "07:10"), resultado: ResultadoCiclo.EnCurso);
+        await CicloAsync(empresa, CanalIngesta.SimitNit, En(29, "07:00"), claves: 0, obtenidas: 0);
+        Rondas(await SeguimientoAsync(empresa, En(29, "09:09"))).Should().Contain(r => r.Estado == "EnCurso");
+        var s = await SeguimientoAsync(empresa, En(29, "09:11"));
+        Rondas(s).Should().Contain(r => r.Estado == "NoRespondio" && r.Detalle.StartsWith("La consulta no terminó."));
+        Rondas(s).Should().Contain(r => r.Detalle == "No había NIT ni placas para consultar.");
+        Linea(s, "Consultas").Should().NotContain("respondió bien").And.Contain("la consulta de municipios falla desde hoy a las 7:10 a. m.: la consulta no terminó.");
+    }
+
+    /// <summary>Con el ciclo de verdad, para que un cambio en lo que registra la ingesta se note aquí.</summary>
+    [Fact]
+    public async Task ConElCicloReal_FallaUnaParteDeLasPlacas_YUnaParteDeLosMunicipios()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        api.Reloj.En(En(29, "07:05"));
+        string[] placas = ["SGA101", "SGA102", "SGA103", "SGA104"];
+        var gestora = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoGestionar]));
+        (await gestora.PostAsJsonAsync("/api/v1/comparendos/monitoreo/placas", new { placas }, Ct)).EnsureSuccessStatusCode();
+        (await gestora.PostAsJsonAsync("/api/v1/comparendos/monitoreo/nits", new { numero = "900777123" }, Ct)).EnsureSuccessStatusCode();
+        api.Fuente.Respuestas["SimitPlaca:SGA102"] = () => RespuestaFuente.Error(TipoErrorFuente.Timeout, "Sin respuesta en 30 s");
+        await api.CicloAsync(CanalIngesta.SimitPlaca, empresa);
+        var variantes = Flit.Comparendos.Domain.Identificadores.Nit.Variantes("900777123").ToList();
+        variantes.Should().HaveCount(2);
+        var activos = await api.EnDbAsync(db => db.MunicipiosFuente.Where(m => m.Activo).Select(m => m.CodigoFuente).ToListAsync(Ct));
+        api.Fuente.Respuestas[$"MunicipalNit:{variantes[0]}"] = () => new RespuestaFuente(activos.Select(m => new ResultadoParcial(m, ResultadoConsulta.ExitosaVacia, [])).ToList(), 200, 5, null, null);
+        api.Fuente.Respuestas[$"MunicipalNit:{variantes[1]}"] = () => RespuestaFuente.Error(TipoErrorFuente.Timeout, "Sin respuesta en 30 s");
+        await api.CicloAsync(CanalIngesta.MunicipalNit, empresa);
+
+        var s = await SeguimientoAsync(empresa, En(29, "08:00"));
+        Rondas(s).Single(r => r.Fuente == "SIMIT por placa" && r.Estado == "ConFallas").Detalle.Should().Be("No respondió a tiempo en 1 de 4 placas. Falla desde esta consulta.");
+        var municipal = Rondas(s).Single(r => r.Fuente == "Municipios por NIT" && r.Estado == "ConFallas");
+        municipal.Detalle.Should().StartWith("No respondió a tiempo. Falla desde esta consulta.").And.NotContain("Bello");
+        Linea(s, "Consultas").Should().Contain("La consulta de municipios falla desde hoy a las 7:05 a. m.: no respondió a tiempo.").And.NotContain("municipios respondieron");
     }
 
     [Fact]
@@ -395,6 +502,8 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
         await Rechaza("", HttpStatusCode.BadRequest, "EMPRESA_REQUERIDA");
         await Rechaza($"?empresa={empresa}&hasta=2026-12-30", HttpStatusCode.UnprocessableEntity, "RANGO_INVALIDO");
         await Rechaza($"?empresa={empresa}&desde=2026-11-01T08:00", HttpStatusCode.UnprocessableEntity, "RANGO_INVALIDO");
+        await Rechaza($"?empresa={empresa}&hasta=0001-01-01", HttpStatusCode.UnprocessableEntity, "RANGO_INVALIDO");
+        await Rechaza($"?empresa={empresa}&desde=9999-12-31T23:59", HttpStatusCode.UnprocessableEntity, "RANGO_INVALIDO");
         (await Super.GetAsync($"{Base}?empresa={Guid.NewGuid()}", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

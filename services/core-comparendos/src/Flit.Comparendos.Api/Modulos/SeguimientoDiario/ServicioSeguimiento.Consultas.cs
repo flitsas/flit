@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Calendario;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Domain.Tiempo;
@@ -75,8 +76,8 @@ public sealed partial class ServicioSeguimiento
         }
 
         filas.AddRange(rondas.Where(r => r.Estado == EstadoRonda.EnCurso)
-            .Select(r => new RondaSeguimiento(r.Cuando, NombreFuente(r.Canal), r.Estado, r.Manual, "Está corriendo en este momento.", null, r.Ciclo)));
-        var (sinCorrer, hayProgramadas) = await ProgramadasSinCorrerAsync(empresa, p, rondas, habiles, ct).ConfigureAwait(false);
+            .Select(r => new RondaSeguimiento(r.Cuando, NombreFuente(r.Canal), r.Estado, r.Manual, p.HastaAhora ? "Está corriendo en este momento." : "Seguía corriendo al cierre del día.", null, r.Ciclo)));
+        var (sinCorrer, hayProgramadas) = await ProgramadasSinCorrerAsync(empresa, p, habiles, ct).ConfigureAwait(false);
         filas.AddRange(sinCorrer);
 
         var terminadas = rondas.Where(r => r.Estado != EstadoRonda.EnCurso).ToList();
@@ -93,11 +94,12 @@ public sealed partial class ServicioSeguimiento
             pendientes.Count,
             sinCorrer.Count - pendientes.Count,
             terminadas.SelectMany(r => r.Municipios).Distinct(StringComparer.Ordinal).Count(),
-            terminadas.Any(r => EsSimit(r.Canal)),
+            terminadas.Any(r => EsSimit(r.Canal) && !r.SinClaves),
             terminadas.Any(r => ColombiaTime.DayOf(r.Cuando) == p.Dia),
             hayProgramadas,
             pendientes.Count > 0 ? pendientes.Min(f => f.Cuando) : null,
-            [.. vigentes, .. yaBien]),
+            [.. vigentes, .. yaBien],
+            rondas.Count - terminadas.Count),
             [.. filas.OrderByDescending(f => f.Cuando).ThenBy(f => f.Fuente, StringComparer.Ordinal)]);
     }
 
@@ -105,15 +107,19 @@ public sealed partial class ServicioSeguimiento
     private static IEnumerable<Quien> Consultados(Ronda r) =>
         [Toda(r.Canal), .. r.Municipios.Select(m => new Quien(m, EsMunicipio: true, EsSimit: false))];
 
-    /// <summary>La primera consulta seguida en la que <paramref name="quien"/> ya fallaba, contando hacia atrás desde <paramref name="ronda"/>.</summary>
+    /// <summary>
+    /// La primera consulta seguida en la que <paramref name="quien"/> ya fallaba, contando hacia atrás desde <paramref name="ronda"/>. Una en la
+    /// que no se supo nada de él (no respondió ningún municipio) no corta la cuenta: tampoco se había recuperado.
+    /// </summary>
     private static DateTimeOffset InicioDeRacha(List<Ronda> historia, Ronda ronda, Quien quien)
     {
         var desde = ronda.Cuando;
         foreach (var r in historia.Where(r => r.Estado != EstadoRonda.EnCurso).OrderByDescending(r => r.Cuando))
         {
-            if (r.Fallas.All(f => f.Quien != quien))
+            if (r.Fallas.Any(f => f.Quien == quien))
+                desde = r.Cuando;
+            else if (Consultados(r).Contains(quien))
                 break;
-            desde = r.Cuando;
         }
 
         return desde;
@@ -142,15 +148,21 @@ public sealed partial class ServicioSeguimiento
         return string.Join(' ', frases);
     }
 
+    /// <summary>Cuándo terminó una consulta. A la que se quedó a medias se le da por terminada al pasar el máximo.</summary>
+    private static DateTimeOffset Fin(CicloIngesta c) => c.FinEn ?? (c.Resultado == ResultadoCiclo.EnCurso ? c.InicioEn + MaximoEnCurso : c.InicioEn);
+
     /// <summary>
-    /// Las consultas de la empresa que empezaron en el rango, de la más antigua a la más reciente. Se cuenta en la base: una consulta de
-    /// SIMIT por placa deja una fila por placa.
+    /// Las consultas de la empresa que terminaron en el rango y las que seguían corriendo al final de él, de la más antigua a la más
+    /// reciente. Se ubican por su final para que la que corre a la hora del corte no se pierda: sale «en curso» en ese seguimiento y con
+    /// su resultado en el siguiente. Se cuenta en la base: una consulta de SIMIT por placa deja una fila por placa.
     /// </summary>
     private async Task<List<Ronda>> RondasAsync(Guid empresa, CanalIngesta? canal, DateTimeOffset desde, DateTimeOffset hasta, Dictionary<string, string> municipios, CancellationToken ct)
     {
-        var ciclos = db.CiclosIngesta.AsNoTracking().Where(c => c.TenantIdManual == empresa && (canal == null || c.Canal == canal) && c.InicioEn >= desde && c.InicioEn < hasta);
-        var ids = ciclos.Select(c => c.Id);
-        var cabezas = await ciclos.OrderBy(c => c.InicioEn).ToListAsync(ct).ConfigureAwait(false);
+        // Un día hacia atrás alcanza de sobra para las que ya venían corriendo.
+        var cercanas = desde.AddDays(-1);
+        var cabezas = (await db.CiclosIngesta.AsNoTracking().Where(c => c.TenantIdManual == empresa && (canal == null || c.Canal == canal) && c.InicioEn >= cercanas && c.InicioEn < hasta)
+            .OrderBy(c => c.InicioEn).ToListAsync(ct).ConfigureAwait(false)).Where(c => Fin(c) > desde).ToList();
+        var ids = cabezas.Select(c => c.Id).ToList();
         var logs = (await db.LogMigracion.AsNoTracking().Where(l => l.TenantId == empresa && ids.Contains(l.CicloId))
             .GroupBy(l => new { l.CicloId, l.MunicipioCodigo })
             .Select(g => new
@@ -169,8 +181,7 @@ public sealed partial class ServicioSeguimiento
         var rondas = new List<Ronda>();
         foreach (var c in cabezas)
         {
-            var enCurso = c.Resultado == ResultadoCiclo.EnCurso;
-            if (enCurso && reloj.Ahora - c.InicioEn <= MaximoEnCurso)
+            if (Fin(c) > hasta)
             {
                 rondas.Add(new Ronda(c.Id, c.Canal, c.InicioEn, c.Disparo == Disparo.Manual, EstadoRonda.EnCurso, 0, false, [], []));
                 continue;
@@ -178,12 +189,18 @@ public sealed partial class ServicioSeguimiento
 
             var delCiclo = logs[c.Id].ToList();
             var fallas = new List<FallaDeRonda>();
+            var incompletos = new HashSet<string>(StringComparer.Ordinal);
             foreach (var l in delCiclo.Where(l => l.Mal > 0))
             {
                 var error = errores[(c.Id, l.MunicipioCodigo)].OrderByDescending(e => e.N).FirstOrDefault();
-                // Si a una parte de la consulta no le respondió ningún municipio, todos quedan incompletos sin haber fallado ellos.
-                if (l.MunicipioCodigo is not null && error is null && errores[(c.Id, null)].Any())
+                // Si a una parte de la consulta no le respondió ningún municipio, todos quedan incompletos sin haber fallado ellos: no se
+                // cuentan como falla ni como que respondieron bien.
+                if (l.MunicipioCodigo is { } incompleto && error is null && errores[(c.Id, null)].Any())
+                {
+                    incompletos.Add(incompleto);
                     continue;
+                }
+
                 var quien = l.MunicipioCodigo is { } m ? new Quien(Nombre(m), EsMunicipio: true, EsSimit: false) : Toda(c.Canal);
                 var tecnico = error?.MensajeError ?? l.Mensaje;
                 var motivo = MotivosDeFallo.EnPalabras(error?.TipoError, tecnico, quien.EsMunicipio);
@@ -194,12 +211,12 @@ public sealed partial class ServicioSeguimiento
 
             // La consulta terminó mal y ninguna fila dice por qué: se detuvo antes de repartir los comparendos.
             if (fallas.Count == 0 && c.Resultado != ResultadoCiclo.Exitoso)
-                fallas.Add(new FallaDeRonda(Toda(c.Canal), enCurso ? "la consulta no terminó" : "la consulta se detuvo por un error", c.MensajeError));
+                fallas.Add(new FallaDeRonda(Toda(c.Canal), c.Resultado == ResultadoCiclo.EnCurso ? "la consulta no terminó" : "la consulta se detuvo por un error", c.MensajeError));
 
             rondas.Add(new Ronda(c.Id, c.Canal, c.InicioEn, c.Disparo == Disparo.Manual,
                 fallas.Count == 0 ? EstadoRonda.Bien : c.Resultado is ResultadoCiclo.Fallido or ResultadoCiclo.EnCurso ? EstadoRonda.NoRespondio : EstadoRonda.ConFallas,
                 delCiclo.Sum(l => l.Comparendos), c.ClavesTotal == 0 && c.Resultado == ResultadoCiclo.Exitoso,
-                delCiclo.Where(l => l.MunicipioCodigo is not null).Select(l => Nombre(l.MunicipioCodigo!)).Order(StringComparer.Ordinal).ToList(), fallas));
+                delCiclo.Where(l => l.MunicipioCodigo is { } m && !incompletos.Contains(m)).Select(l => Nombre(l.MunicipioCodigo!)).Order(StringComparer.Ordinal).ToList(), fallas));
         }
 
         return rondas;
@@ -207,9 +224,10 @@ public sealed partial class ServicioSeguimiento
 
     /// <summary>
     /// Las horas programadas del periodo que no tienen su consulta. Solo se miran las posteriores al último cambio de la configuración:
-    /// antes de eso el horario podía ser otro y se inventarían faltas.
+    /// antes de eso el horario podía ser otro y se inventarían faltas. Una hora pertenece al seguimiento en el que se le acaba la espera:
+    /// la que en el corte anterior quedó «pendiente» se resuelve en este.
     /// </summary>
-    private async Task<(List<RondaSeguimiento> SinCorrer, bool HayProgramadas)> ProgramadasSinCorrerAsync(Guid empresa, PeriodoSeguimiento p, List<Ronda> rondas, CalendarioHabil habiles, CancellationToken ct)
+    private async Task<(List<RondaSeguimiento> SinCorrer, bool HayProgramadas)> ProgramadasSinCorrerAsync(Guid empresa, PeriodoSeguimiento p, CalendarioHabil habiles, CancellationToken ct)
     {
         var canales = await (from c in db.ConfiguracionConsultaCanales.AsNoTracking()
                              join e in db.ConfiguracionesConsultas.AsNoTracking() on c.TenantId equals e.TenantId
@@ -217,25 +235,27 @@ public sealed partial class ServicioSeguimiento
                              select new { Canal = c, EmpresaDesde = e.ActualizadoEn ?? e.CreadoEn }).ToListAsync(ct).ConfigureAwait(false);
         // Un envío programado corta a su hora: lo que arrancó después todavía no cuenta, ni como corrida ni como falta.
         var ahora = p.HastaAhora ? p.Hasta : reloj.Ahora;
+        var primera = p.Desde - Margen;
+        var arranques = (await db.CiclosIngesta.AsNoTracking().Where(c => c.TenantIdManual == empresa && c.Disparo != Disparo.Manual && c.InicioEn >= primera && c.InicioEn < p.Hasta)
+            .Select(c => new { c.Canal, c.InicioEn }).ToListAsync(ct).ConfigureAwait(false)).ToLookup(c => c.Canal, c => c.InicioEn);
         var filas = new List<RondaSeguimiento>();
         foreach (var x in canales)
         {
             var agenda = x.Canal.Agenda();
             var horas = agenda.Disparos().Order().ToList();
-            var vigenteDesde = new[] { p.Desde, x.Canal.ActualizadoEn ?? x.Canal.CreadoEn, x.EmpresaDesde }.Max();
-            var programadas = rondas.Where(r => r.Canal == x.Canal.Canal && !r.Manual).Select(r => r.Cuando).ToList();
-            for (var dia = ColombiaTime.DayOf(vigenteDesde); dia <= p.Dia; dia = dia.AddDays(1))
+            var vigenteDesde = new[] { x.Canal.ActualizadoEn ?? x.Canal.CreadoEn, x.EmpresaDesde }.Max();
+            for (var dia = ColombiaTime.DayOf(vigenteDesde > primera ? vigenteDesde : primera); dia <= p.Dia; dia = dia.AddDays(1))
             {
                 if (agenda.SoloDiasHabiles && !habiles.EsHabil(dia))
                     continue;
                 for (var i = 0; i < horas.Count; i++)
                 {
                     var toca = PeriodoSeguimiento.En(dia, horas[i]);
-                    if (toca < vigenteDesde)
+                    if (toca < vigenteDesde || toca <= primera)
                         continue;
                     // Una que arrancó tarde cuenta para su hora mientras no haya llegado la siguiente.
                     var siguiente = i + 1 < horas.Count ? PeriodoSeguimiento.En(dia, horas[i + 1]) : PeriodoSeguimiento.En(dia.AddDays(1), TimeOnly.MinValue);
-                    if (programadas.Any(r => r >= toca && r < siguiente))
+                    if (arranques[x.Canal.Canal].Any(r => r >= toca && r < siguiente))
                         continue;
                     var pendiente = ahora < toca + Margen;
                     filas.Add(new RondaSeguimiento(toca, NombreFuente(x.Canal.Canal), pendiente ? EstadoRonda.Pendiente : EstadoRonda.NoCorrio, Manual: false,

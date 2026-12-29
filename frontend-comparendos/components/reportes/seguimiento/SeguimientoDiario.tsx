@@ -43,7 +43,7 @@ export function SeguimientoDiario() {
   }
 
   const desdeVigente = s ? aCampoFechaHora(s.periodo.desde) : (filtros.desde ?? "");
-  const hoy = s && !s.periodo.hastaAhora ? (filtros.hasta ?? diaColombia()) : diaColombia();
+  const hoy = diaColombia();
   const volver = `${ruta}?${params.toString()}`;
   const conProblemas = !!s && (s.consultas.sinFallas < s.consultas.corrieron || s.consultas.noCorrieron > 0);
 
