@@ -1016,7 +1016,7 @@ paths:
             schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
       responses:
         "200": { description: Actualizado. }
-        "403": { description: Sin permiso, candado por origen o compañía fuera de alcance. }
+        "403": { description: "Sin permiso, candado por origen o compañía fuera de alcance." }
         "404": { description: No existe en esta compañía. }
         "409":
           description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
@@ -1145,7 +1145,7 @@ paths:
             schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
       responses:
         "200": { description: Actualizado. }
-        "403": { description: Sin permiso, candado por origen o compañía fuera de alcance. }
+        "403": { description: "Sin permiso, candado por origen o compañía fuera de alcance." }
         "404": { description: No existe en esta compañía. }
         "409":
           description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
@@ -20223,7 +20223,7 @@ components:
       properties:
         status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
         mandateSignerId: { type: string, format: uuid, nullable: true }
-        fullName: { type: string, nullable: true, description: En not_applicable, el mandatario institucional. }
+        fullName: { type: string, nullable: true, description: "En not_applicable, el mandatario institucional." }
         isFlit: { type: boolean }
     FlitAssignmentPreview:
       type: object
