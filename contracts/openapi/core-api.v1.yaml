@@ -14486,7 +14486,7 @@ paths:
       description: >
         Descarta el consolidado vigente del gestor y lo regenera desde cero. El nuevo queda con
         Source="system". Si el vigente lo cargó el admin a mano (Source="user") exige
-        `descartarManual=true`; sin él responde 409 y no cambia nada (Bug #15315). Si el
+        `descartarManual=true`; sin él responde 409 y no lo descarta (Bug #15315). Si el
         `consolidado_maestro` del organismo también se cargó a mano, lo rearma en la misma acción. Si no se
         pudo, responde 200 con el aviso `maestro_fallo` y repetir la acción lo completa. Si ya está radicado
         en Quipux se conserva (`maestro_radicado_conservado`), y si hay un envío pendiente avisa que puede
