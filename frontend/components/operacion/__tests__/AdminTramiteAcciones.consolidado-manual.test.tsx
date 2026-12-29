@@ -174,6 +174,18 @@ describe('Bug #15315 — consolidado cargado a mano', () => {
     expect(limpiar).not.toHaveBeenCalled();
   });
 
+  it('tras regenerar el mandato el PDF manual ya se descartó: regenerar no vuelve a pedir confirmación', async () => {
+    regenerarMandato.mockResolvedValue({ consolidado: { estado: 'regenerado' }, maestro: { estado: 'regenerado' }, avisos: [] });
+    const dialog = await abrir(conOrigen('user'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Regenerar mandato' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sí, regenerar' }));
+    expect(await screen.findByText('Mandato y consolidado regenerados.')).toBeInTheDocument();
+
+    await regenerar(dialog);
+
+    expect(limpiar).toHaveBeenCalledTimes(1);
+  });
+
   it('si el del organismo ya se radicó, la carga muestra el aviso y no anuncia éxito total', async () => {
     cargar.mockResolvedValue({
       attachmentId: 'a-1',

@@ -284,12 +284,15 @@ public sealed class RegenerarMandatoYConsolidadoHandlerTests
         instance.Attachments.Should().ContainSingle(a => a.Tipo == "consolidado_maestro").Which.Source.Should().Be("system");
     }
 
-    [Fact]
-    public async Task Bug15315_SiFallaRearmarUnPdfCargadoAMano_ElAvisoNoPrometeQueSeRearmaSolo()
+    [Theory]
+    [InlineData("user", "user")]
+    [InlineData("user", "system")]
+    [InlineData("system", "user")]
+    public async Task Bug15315_SiFallaRearmarUnPdfCargadoAMano_ElAvisoNoPrometeQueSeRearmaSolo(string gestor, string ot)
     {
         var instance = Seed(TramiteEstado.Entregado, guardado: Ana);
-        AddAttachment(instance, "consolidado", "user");
-        AddAttachment(instance, "consolidado_maestro", "user");
+        AddAttachment(instance, "consolidado", gestor);
+        AddAttachment(instance, "consolidado_maestro", ot);
 
         var (result, error) = await Handler(maestroMerger: new ThrowingMerger(), wizardMerger: new ThrowingMerger())
             .HandleAsync(InstanceId, TenantId, UserId, TestContext.Current.CancellationToken);
@@ -297,9 +300,16 @@ public sealed class RegenerarMandatoYConsolidadoHandlerTests
         error.Should().BeNull();
         result!.Avisos.Select(a => a.Codigo).Should().BeEquivalentTo(
             RegenerarMandatoYConsolidadoHandler.AvisoConsolidadoFallo, RegenerarMandatoYConsolidadoHandler.AvisoMaestroFallo);
-        result.Avisos.Should().OnlyContain(a =>
-            a.Mensaje.Contains("cargado a mano", StringComparison.Ordinal)
-            && !a.Mensaje.Contains("se rearmará al abrirlo", StringComparison.Ordinal));
+        foreach (var (codigo, origen) in new[]
+                 {
+                     (RegenerarMandatoYConsolidadoHandler.AvisoConsolidadoFallo, gestor),
+                     (RegenerarMandatoYConsolidadoHandler.AvisoMaestroFallo, ot),
+                 })
+        {
+            var mensaje = result.Avisos.Single(a => a.Codigo == codigo).Mensaje;
+            mensaje.Contains("cargado a mano", StringComparison.Ordinal).Should().Be(origen == "user", mensaje);
+            mensaje.Contains("se rearmará al abrirlo", StringComparison.Ordinal).Should().Be(origen == "system", mensaje);
+        }
     }
 
     [Fact]
