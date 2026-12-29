@@ -253,6 +253,16 @@ public sealed class GenerarConsolidadoMaestroHandler(
             // Mismo motivo que ReloadAsync del wizard: row_version nuevo y adjuntos sin fantasmas.
             repo.ResetTracking();
             instance = await repo.GetByIdWithChecklistGraphAsync(id, tenantId, ct).ConfigureAwait(false) ?? instance;
+
+            // Bug #15315 — mientras se regeneraba el FUR pudieron cargar un PDF a mano: se vuelve a mirar. De aquí al
+            // guardado ya lo cubre row_version.
+            if (!bypassSourceUserProtection
+                && ConsolidadoEntregaModos.CargadoAMano(instance, "consolidado_maestro")
+                && ConsolidadoEntregaModos.Existente(instance, "consolidado_maestro") is { } recienCargado)
+            {
+                var recienCargadoDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(recienCargado, instance);
+                return (new GenerarConsolidadoResult(recienCargadoDto, Regenerado: false), null);
+            }
         }
 
         // Fuente = tabla maestra de adjuntos de la instancia (AC2), excluyendo solo los consolidados

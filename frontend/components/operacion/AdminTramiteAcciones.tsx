@@ -19,7 +19,11 @@ import {
 } from './ReenviarValidacionIdentidadModal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/components/admin/Toast';
-import { tramitesClient, type GestorOption } from '@/lib/api/tramites-client';
+import {
+  esConsolidadoManualSinConfirmar,
+  tramitesClient,
+  type GestorOption,
+} from '@/lib/api/tramites-client';
 import { ConsultNowConflictError, consultRuntNow, RUNT_VERDICT_LABEL } from '@/lib/api/admin-runt-confirmation';
 import { estadoLabel } from '@/lib/tramites/estados';
 import {
@@ -446,11 +450,14 @@ function ConsolidadoModal({
     }
   };
 
-  const limpiar = async () => {
+  const limpiar = async (descartarManual: boolean) => {
     setBusyLimpiar(true);
     limpiarMensajes();
+    let pedirConfirmacion = false;
     try {
-      const avisos = mensajesDeAvisos(await tramitesClient.adminLimpiarConsolidado(item.id, tenantId));
+      const avisos = mensajesDeAvisos(
+        await tramitesClient.adminLimpiarConsolidado(item.id, tenantId, descartarManual),
+      );
       setAvisosLimpiar(avisos);
       setOrigenTrasAccion('system');
       onSuccess(
@@ -459,12 +466,18 @@ function ConsolidadoModal({
           : 'Consolidado regenerado.',
       );
     } catch (e) {
+      // El listado puede estar viejo: otra persona cargó un PDF y el servidor no lo descarta sin confirmar.
+      if (!descartarManual && esConsolidadoManualSinConfirmar(e)) {
+        pedirConfirmacion = true;
+        setOrigenTrasAccion('user');
+        return;
+      }
       const msg = e instanceof Error ? e.message : 'No se pudo regenerar el consolidado.';
       setError(msg);
       onError(msg);
     } finally {
       setBusyLimpiar(false);
-      setConfirmDescartarOpen(false);
+      setConfirmDescartarOpen(pedirConfirmacion);
     }
   };
 
@@ -514,7 +527,7 @@ function ConsolidadoModal({
               Si hay un PDF cargado a mano, te pedimos confirmar antes de descartarlo.
             </p>
             <SecondaryButton
-              onClick={() => (cargadoAMano ? setConfirmDescartarOpen(true) : void limpiar())}
+              onClick={() => (cargadoAMano ? setConfirmDescartarOpen(true) : void limpiar(false))}
               disabled={busy}
             >
               {busyLimpiar ? 'Regenerando…' : 'Regenerar consolidado'}
@@ -659,7 +672,7 @@ function ConsolidadoModal({
             </SecondaryButton>
             <PrimaryButton
               className="flex-1"
-              onClick={() => void limpiar()}
+              onClick={() => void limpiar(true)}
               disabled={busyLimpiar}
             >
               {busyLimpiar ? 'Regenerando…' : 'Sí, descartar y regenerar'}

@@ -76,6 +76,7 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
 
     public const string AvisoConsolidadoFallo = "consolidado_fallo";
     public const string AvisoMaestroRadicadoConservado = "maestro_radicado_conservado";
+    public const string AvisoMaestroRadicacionEnCurso = "maestro_radicacion_en_curso";
     public const string AvisoMaestroFallo = "maestro_fallo";
     public const string AvisoMandatoSinFirmar = "mandato_sin_firmar";
     public const string AvisoMandatoPersonalizadoConservado = "mandato_personalizado_conservado";
