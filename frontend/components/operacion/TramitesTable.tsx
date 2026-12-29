@@ -1096,7 +1096,9 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       if (page > ultimaPagina) setPage(ultimaPagina);
     } catch (err) {
       if (carga !== cargaVigenteRef.current) return;
-      setError(err instanceof Error ? err.message : 'Error desconocido');
+      // La acción sí se hizo: si solo falló el refresco, la tabla se queda y se ofrece actualizarla.
+      if (conservarFilas) setHayCambios(true);
+      else setError(err instanceof Error ? err.message : 'Error desconocido');
     } finally {
       if (carga === cargaVigenteRef.current) setLoading(false);
     }

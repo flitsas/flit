@@ -105,6 +105,28 @@ public sealed class ConsolidadoManualOtTests
         _instance.ConsolidadoMaestroVigente.Should().BeTrue();
         _instance.ConsolidadoMaestroGeneradoEn.Should().Be(ot.UploadedAt).And.BeOnOrAfter(antes);
         await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        // Id ya asignado: sin el Add explícito EF no inserta la fila.
+        _repo.Received(1).Add(gestor);
+        _repo.Received(1).Add(ot);
+        await _repo.Received(1).AddEventAsync(
+            Arg.Is<ProcedureInstanceEvent>(e => e.Tipo == "consolidado_cargado_admin"
+                && e.Payload!.Contains(gestor.Id.ToString()) && e.Payload.Contains(ot.Id.ToString())),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(TramiteEstado.Aprobado)]
+    [InlineData(TramiteEstado.Anulado)]
+    [InlineData(TramiteEstado.Revocado)]
+    public async Task Cargar_EnUnTramiteCerrado_ElOtTambienLoVe(string estado)
+    {
+        // Acordado en el bug: en estados finales Operaciones puede cargar y el OT ve ese PDF (salvo migrados de V1).
+        Adjuntar("consolidado_maestro");
+        _instance.Status = estado;
+
+        await Cargar();
+
+        (await VerComoOt(force: true)).Should().Be(PdfManual);
     }
 
     [Fact]
@@ -267,6 +289,18 @@ public sealed class ConsolidadoManualOtTests
     }
 
     [Fact]
+    public async Task Limpiar_SiElDelOtDevuelveError_TambienAvisa()
+    {
+        await Cargar();
+        // El maestro no encuentra los binarios de los documentos: error de negocio, no excepción.
+        var (result, error) = await Limpiar(storageDelOt: new MemStorage());
+
+        error.Should().BeNull();
+        result!.Avisos.Should().ContainSingle().Which.Codigo.Should().Be("maestro_fallo");
+        (await VerComoOt(force: false)).Should().Be(PdfManual);
+    }
+
+    [Fact]
     public async Task Limpiar_ConElPdfCargadoYaRadicado_ElOtLoConserva_YAvisa()
     {
         await Cargar();
@@ -292,11 +326,12 @@ public sealed class ConsolidadoManualOtTests
             .Returns(new HashSet<Guid> { maestro.Id });
     }
 
-    private Task<(LimpiarConsolidadoResult? Result, string? Error)> Limpiar(FakeMerger? mergerDelOt = null) =>
+    private Task<(LimpiarConsolidadoResult? Result, string? Error)> Limpiar(
+        FakeMerger? mergerDelOt = null, MemStorage? storageDelOt = null) =>
         new LimpiarConsolidadoHandler(
                 _repo,
                 new GenerarConsolidadoHandler(_repo, _merger, _storage),
-                new GenerarConsolidadoMaestroHandler(_repo, mergerDelOt ?? _merger, _storage, maestroRadicado: _radicado),
+                new GenerarConsolidadoMaestroHandler(_repo, mergerDelOt ?? _merger, storageDelOt ?? _storage, maestroRadicado: _radicado),
                 _precedencia)
             .HandleAsync(_instance.Id, _instance.TenantId, Guid.NewGuid(), Ct);
 
