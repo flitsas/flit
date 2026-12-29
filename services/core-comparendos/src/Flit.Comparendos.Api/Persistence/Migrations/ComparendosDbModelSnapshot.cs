@@ -3849,6 +3849,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("creado_por");
 
+                    b.Property<DateTimeOffset?>("CubiertoHasta")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cubierto_hasta");
+
                     b.Property<string>("Cuerpo")
                         .HasMaxLength(20000)
                         .HasColumnType("character varying(20000)")
@@ -3885,6 +3889,14 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("gerencial")
+                        .HasColumnName("tipo");
 
                     b.Property<DateTimeOffset?>("UltimaEjecucion")
                         .HasColumnType("timestamp with time zone")

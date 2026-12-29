@@ -19,8 +19,8 @@ public sealed record PeriodoSeguimiento(DateTimeOffset Desde, DateTimeOffset Has
     /// <summary>El último día que cubre, en Colombia.</summary>
     public DateOnly Dia => ColombiaTime.DayOf(HastaAhora ? Hasta : Hasta.AddTicks(-1));
 
-    /// <summary>¿Cubre lo de siempre, desde las 8:00 a. m. de ayer? Si no, el mensaje dice desde cuándo.</summary>
-    public bool EsDeUnDia => Desde == En(Dia.AddDays(-1), HoraDeCorte);
+    /// <summary>¿Cubre lo de siempre (desde las 8:00 a. m. de ayer, o el día que va de un envío al siguiente)? Si no, el mensaje dice desde cuándo.</summary>
+    public bool EsDeUnDia => Desde == En(Dia.AddDays(-1), HoraDeCorte) || (DesdeElCorte && HastaAhora && Hasta - Desde <= TimeSpan.FromDays(1) && Desde < En(Dia, TimeOnly.MinValue));
 
     public static DateTimeOffset En(DateOnly dia, TimeOnly hora) => new DateTimeOffset(dia.ToDateTime(hora), ColombiaTime.Offset).ToUniversalTime();
 
@@ -58,6 +58,21 @@ public sealed record PeriodoSeguimiento(DateTimeOffset Desde, DateTimeOffset Has
         if (dia.DayNumber - ColombiaTime.DayOf(inicio).DayNumber > MaxDias)
             throw Invalido($"El periodo máximo es de {MaxDias} días.");
         return new PeriodoSeguimiento(inicio, fin, hastaAhora, inicio == porDefecto);
+    }
+
+    /// <summary>Cuánto puede atrasarse un envío y seguir cortando a su hora. El trabajo corre cada 15 minutos.</summary>
+    private static readonly TimeSpan AtrasoNormal = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Lo que cubre un envío programado: desde donde llegó el anterior hasta la hora programada. Se corta a la hora y no al minuto en
+    /// que salió el correo, para que dos envíos seguidos no dejen huecos ni repitan. Sin envío anterior, o si fue hace más de
+    /// <see cref="MaxDias"/> días, empieza donde siempre.
+    /// </summary>
+    public static PeriodoSeguimiento DelEnvio(DateTimeOffset? cubiertoHasta, DateTimeOffset programadoPara, DateTimeOffset ahora, CalendarioHabil calendario)
+    {
+        var hasta = ahora - programadoPara <= AtrasoNormal ? programadoPara : ahora;
+        var desde = cubiertoHasta is { } c && c < hasta && hasta - c <= TimeSpan.FromDays(MaxDias) ? c : InicioPorDefecto(ColombiaTime.DayOf(hasta), calendario);
+        return new PeriodoSeguimiento(desde, hasta, HastaAhora: true, DesdeElCorte: true);
     }
 
     private static ReglaException Invalido(string mensaje) => new("RANGO_INVALIDO", mensaje);

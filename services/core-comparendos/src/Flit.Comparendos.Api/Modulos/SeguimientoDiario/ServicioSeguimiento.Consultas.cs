@@ -215,7 +215,8 @@ public sealed partial class ServicioSeguimiento
                              join e in db.ConfiguracionesConsultas.AsNoTracking() on c.TenantId equals e.TenantId
                              where c.TenantId == empresa && c.Encendido && c.Proveedor != string.Empty && e.Estado == EstadoConfiguracionConsultas.Activa
                              select new { Canal = c, EmpresaDesde = e.ActualizadoEn ?? e.CreadoEn }).ToListAsync(ct).ConfigureAwait(false);
-        var ahora = reloj.Ahora;
+        // Un envío programado corta a su hora: lo que arrancó después todavía no cuenta, ni como corrida ni como falta.
+        var ahora = p.HastaAhora ? p.Hasta : reloj.Ahora;
         var filas = new List<RondaSeguimiento>();
         foreach (var x in canales)
         {

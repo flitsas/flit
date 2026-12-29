@@ -28,6 +28,15 @@ public static class MensajeSeguimiento
         return $"{Encabezado(d, ahora, hoy)}\n\n{string.Join('\n', lineas.Select(l => $"- {l}"))}";
     }
 
+    /// <summary>El mismo mensaje para un correo: el saludo y la lista.</summary>
+    public static string Html(string mensaje)
+    {
+        ArgumentNullException.ThrowIfNull(mensaje);
+        var lineas = mensaje.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+        return $"<p>{E(lineas[0])}</p><ul style=\"margin:0 0 16px;padding-left:20px;line-height:1.6\">{string.Concat(lineas.Skip(1).Select(l => $"<li style=\"margin-bottom:6px\">{E(l[2..])}</li>"))}</ul>";
+    }
+
     private static string Encabezado(DatosSeguimiento d, DateTimeOffset ahora, DateOnly hoy)
     {
         var hora = ColombiaTime.From(ahora).Hour;
