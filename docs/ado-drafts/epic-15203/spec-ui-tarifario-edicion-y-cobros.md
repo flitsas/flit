@@ -400,3 +400,15 @@ En el modal de confirmar se repite el cambio de la marca de impuesto, si lo hay.
 - **A-17.** Los cuatro estados del bloque, uso solo con teclado, sin infracciones serias o críticas de axe y sin desborde a 375, 768 y 1440 px.
 
 **E2E sugeridos:** Excel de varias hojas de Sabaneta, con derechos municipales por clase y facturación sin importe (A-4, A-12, A-14); Excel de Barbosa, con semaforización por año (A-5); después, el Excel de una hoja del mismo organismo (A-13); crear, editar y retirar un cobro comprobando que los TOTAL no cambian (A-3); gestor por API (A-16).
+
+---
+
+# Ajustes tras contrastar con los AC de Azure DevOps (2026-12-29)
+
+Prevalecen sobre lo anterior.
+
+1. **Aviso de cobros (#15318 AC1 y AC4).** `Estos cobros no están incluidos en el TOTAL…` se muestra solo si hay al menos un cobro con `isNotice`. Sin ninguno no aparece, y se puede registrar el primero. Sustituye «siempre visible» de B.3 y el criterio A-1 de B.9.
+2. **Cambios sobre registros manuales (#15318 AC3).** El bloque de A.5 se construye en #15318, para filas y cobros (`kind`), porque la API lo entrega con #15316. #15319 conserva el bloqueo por vista previa desactualizada (A.6) y sus pruebas con filas.
+3. **Cobros del archivo (#15318 AC3).** Además del recuento, la vista previa lista los cobros que se guardarán (`additionalCharges`), en `TarjetaPlegable` cerrada `Cobros que trae el archivo`, con las columnas de B.3 menos `Origen` y `Acciones` y las mismas reglas de VALOR.
+4. **Formato reconocido (#15318 AC3).** Con `sourceFormat`, el panel muestra `Formato: Excel de una hoja` o `Formato: Excel de varias hojas`.
+5. **Retomar.** `GET /imports/{importId}` se usa desde #15318. Si falla, se muestra el error con `Reintentar` y no se ofrece confirmar.
