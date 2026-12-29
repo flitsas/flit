@@ -526,7 +526,8 @@ public sealed class TramiteLifecycleService(
             .ResolveAsync(
                 _mandateDirectory, _vaultPolicy, transitOfficeId, instance.TenantId,
                 MandateSignerSelectionResolver.ResolveNitMandante(instance), config,
-                command.MandateSignerId, instance.MandateSignerId, ct)
+                command.MandateSignerId, instance.MandateSignerId,
+                TramiteEstado.PermiteEdicionDatos(instance.Status, instance.SubsanacionActiva), ct)
             .ConfigureAwait(false);
 
         var resolution = MandateSignerPrelacionLoader.Decidir(prelacion, command.ChangedByUserId);

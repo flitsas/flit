@@ -23,6 +23,7 @@ public sealed class UpdateMandateSignerHandler
     private readonly IMandateSignerIdentityLauncher? _identityLauncher;
     private readonly ISignatureVaultReader? _vaultReader;
     private readonly IOtUserClientScopeResolver? _clientScope;
+    private readonly IOrganismMandateSignerReader? _organismReader;
 
     public UpdateMandateSignerHandler(
         ITransitOfficeOperationalStatusReader otStatus,
@@ -31,9 +32,11 @@ public sealed class UpdateMandateSignerHandler
         IMandatarioAssociableCompanies? associable = null,
         IMandateSignerIdentityLauncher? identityLauncher = null,
         ISignatureVaultReader? vaultReader = null,
-        IOtUserClientScopeResolver? clientScope = null)
+        IOtUserClientScopeResolver? clientScope = null,
+        IOrganismMandateSignerReader? organismReader = null)
     {
         _clientScope = clientScope;
+        _organismReader = organismReader;
         _vaultReader = vaultReader;
         _identityLauncher = identityLauncher;
         _associable = associable;
@@ -206,6 +209,10 @@ public sealed class UpdateMandateSignerHandler
         {
             return UpdateMandateSignerResult.Invalid(errors);
         }
+
+        await MandateSignerAssociationRules.EnsureNoOrganismSignerAsync(
+                _organismReader, companyIds, officeCompanies, signer.OfficeCompanies, cancellationToken)
+            .ConfigureAwait(false);
 
         var fullName = profile.FullName;
         var documentNumber = profile.DocumentNumber;

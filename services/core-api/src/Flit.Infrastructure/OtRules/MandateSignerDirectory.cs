@@ -49,6 +49,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
         public DateOnly? ValidTo { get; init; }
         public bool IsActive { get; init; }
         public string Origen { get; init; } = string.Empty;
+        public bool DelOrganismo { get; init; }
     }
 
     /// <summary>Identidad de un mandatario: su estado (ADR-0050), certificado y hasta cuándo vale.</summary>
@@ -140,8 +141,38 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // HU #15269 (ADR-0080) — el mandatario DEL ORGANISMO (sin compañía propietaria) asociado a la del trámite:
+        // no tiene vínculo propietario, así que la consulta anterior no lo ve. El default general no entra por aquí.
+        var delOrganismo = await (
+            from a in _context.MandateSignerAssociatedCompanies.AsNoTracking()
+            join s in _context.MandateSigners.AsNoTracking() on a.MandateSignerId equals s.Id
+            where a.TransitOfficeId == transitOfficeId
+                && a.AssociatedCompanyTenantId == companyTenantId
+                && a.IsActive
+                && s.IsActive
+                && s.DeletedAt == null
+                // HU #15263 — el Mandatario de FLIT no es un mandatario del organismo.
+                && !s.IsFlit
+                && !_context.MandateSignerCompanies.Any(x =>
+                    x.MandateSignerId == s.Id && (x.IsActive || x.TransitOfficeId == transitOfficeId))
+                && (s.TransitOfficeId == transitOfficeId
+                    || _context.MandateSignerTransitOffices.Any(o =>
+                        o.MandateSignerId == s.Id && o.TransitOfficeId == transitOfficeId && o.IsActive))
+            select new SignerRow
+            {
+                Id = s.Id, FullName = s.FullName, DocumentNumber = s.DocumentNumber, UserId = s.UserId,
+                SignatureVaultId = s.SignatureVaultId, DocumentType = s.DocumentType, SignerModel = s.SignerModel,
+                SignatureMethod = s.SignatureMethod, ValidityKind = s.ValidityKind, ValidFrom = s.ValidFrom,
+                ValidTo = s.ValidTo, IsActive = s.IsActive,
+                Origen = MandateSignerOrigins.Organismo,
+                DelOrganismo = true,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         var signers = propios
             .Concat(asociados.DistinctBy(x => x.Id))
+            .Concat(delOrganismo.DistinctBy(x => x.Id))
             .ToList();
 
         if (signers.Count == 0)
@@ -155,7 +186,6 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             [.. signers.Select(s => s.Id).Distinct()], cancellationToken).ConfigureAwait(false);
 
         var identidades = await LoadIdentitiesAsync(
-            transitOfficeId,
             // HU #13129 — Persona jurídica y Formato en blanco no tienen identidad que resolver.
             signers.Where(s => s.SignerModel == "natural" && !string.IsNullOrWhiteSpace(s.DocumentNumber))
                 .DistinctBy(s => s.Id)
@@ -193,7 +223,8 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
                     VaultTenantIds: tenantsVinculados.GetValueOrDefault(s.Id),
                     RubricaIdentidadPath: vigentes.GetValueOrDefault(s.Id)?.RubricaPath,
                     SelloIdentidad: SelloDe(vigentes.GetValueOrDefault(s.Id), s.ValidityKind, s.ValidTo),
-                    RubricaIdentidadManual: EsManual(vigentes.GetValueOrDefault(s.Id)));
+                    RubricaIdentidadManual: EsManual(vigentes.GetValueOrDefault(s.Id)),
+                    DelOrganismo: s.DelOrganismo);
             }),
         ];
     }
@@ -221,8 +252,8 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             .Select(s => new
             {
                 s.Id, s.FullName, s.DocumentNumber, s.UserId, s.SignatureVaultId, s.DocumentType,
-                s.TransitOfficeId, s.SignerModel, s.SignatureMethod, s.ValidityKind, s.ValidFrom, s.ValidTo,
-                s.IsActive, Eliminado = s.DeletedAt != null,
+                s.SignerModel, s.SignatureMethod, s.ValidityKind, s.ValidFrom, s.ValidTo,
+                s.IsActive, Eliminado = s.DeletedAt != null, s.IsFlit,
             })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -232,10 +263,9 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             return null;
         }
 
-        // Sin OT (registro huérfano) no hay tenant contra el que resolver identidad: se devuelve el
-        // candidato sin vigencia, igual que antes cuando no había fila admin.
+        // HU #15258 — la identidad se resuelve por ficha (mandate_signer_id): no depende del organismo, así que el
+        // Mandatario de FLIT (sin organismo) también la tiene.
         var identidades = await LoadIdentitiesAsync(
-            signer.TransitOfficeId,
             signer.SignerModel == "natural" && !string.IsNullOrWhiteSpace(signer.DocumentNumber)
                 ? [(signer.Id, signer.DocumentType, signer.DocumentNumber,
                     MandatarioIdentidadRango.FinDeIdentidad(
@@ -263,7 +293,21 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
                 .GetValueOrDefault(signer.Id),
             RubricaIdentidadPath: vigente?.RubricaPath,
             SelloIdentidad: SelloDe(vigente, signer.ValidityKind, signer.ValidTo),
-            RubricaIdentidadManual: EsManual(vigente));
+            RubricaIdentidadManual: EsManual(vigente),
+            EsFlit: signer.IsFlit);
+    }
+
+    public async Task<MandateSignerCandidate?> GetFlitAssignedAsync(
+        Guid companyTenantId, CancellationToken cancellationToken = default)
+    {
+        var signerId = await _context.FlitMandataryAssignments.AsNoTracking()
+            .Where(a => a.CompanyTenantId == companyTenantId && a.IsActive)
+            .Select(a => (Guid?)a.MandateSignerId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return signerId is { } id
+            ? await GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     // Bug #14661 — la firma de una validación MANUAL se prepara antes de estamparse (ver MandatarioFirmaResolver).
@@ -300,7 +344,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
 
         var organismos = await (
             from s in _context.MandateSigners.AsNoTracking()
-            join p in _context.TransitOfficeProfiles.AsNoTracking() on s.TransitOfficeId equals p.TransitOfficeId
+            join p in _context.TransitOfficeProfiles.AsNoTracking() on s.TransitOfficeId equals (Guid?)p.TransitOfficeId
             where signerIds.Contains(s.Id)
             select new { MandateSignerId = s.Id, p.TenantId })
             .ToListAsync(cancellationToken)
@@ -349,14 +393,14 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
     /// Identidades de los mandatarios indicados (HU #11752, ADR-0050; ahora con su estado para HU #13130), resueltas
     /// contra el módulo Identidad en el tenant de la(s) COMPAÑÍA(S) que registró al mandatario (HU #13121;
     /// vigente en alguna de sus compañías vinculadas). El tenant del OT solo es respaldo si no tiene compañías.
+    /// La lectura es por ficha: no depende del tenant ni del organismo (HU #15258).
     /// </summary>
     private async Task<Dictionary<Guid, IdentidadResuelta>> LoadIdentitiesAsync(
-        Guid transitOfficeId,
         List<(Guid Id, string DocumentType, string DocumentNumber, DateOnly? FinIdentidad)> signers,
         CancellationToken cancellationToken)
     {
         var map = new Dictionary<Guid, IdentidadResuelta>();
-        if (signers.Count == 0 || transitOfficeId == Guid.Empty)
+        if (signers.Count == 0)
         {
             return map;
         }
