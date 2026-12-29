@@ -78,7 +78,7 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
     // ── Cobertura: el mapa es el inventario del Anexo y apunta a rutas reales ──────────────────
 
     [Fact]
-    public void Mapa_Tiene112RutasConElConteoDelAnexoPorSlug()
+    public void Mapa_Tiene113RutasConElConteoDelAnexoPorSlug()
     {
         // 90 del Anexo A + 2 de la invitación masiva OT (Feature #14420, HU #14425): plantilla y carga, ambas ot.usuarios.manage.
         // + 1 de Reportes: trámites por cliente corporativo del Inicio del organismo (rediseño 2026-11-17).
@@ -88,11 +88,12 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
         // + 3 de Trámites: muro de mensajes del trámite (Épica #14775): listar, publicar y editar.
         // + 12 de Trámites: lote de licencias de tránsito del OT (Épica #14676, HU #15066), mismo slug que adjuntar la LT.
         // + 1 de Trámites: pedir la devolución del estado (HU #15121).
-        OtPermissionMap.BySignature.Should().HaveCount(112);
+        // + 1 de Mandatos: lectura del mandatario de FLIT desde el organismo (HU #15264).
+        OtPermissionMap.BySignature.Should().HaveCount(113);
         OtPermissionMap.BySignature.GroupBy(kv => kv.Value).ToDictionary(g => g.Key, g => g.Count()).Should().BeEquivalentTo(
             new Dictionary<string, int>
             {
-                [OtPermissionMap.Tramites] = 47, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
+                [OtPermissionMap.Tramites] = 47, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 12,
                 [OtPermissionMap.Mandatarios] = 11, [OtPermissionMap.Usuarios] = 9, [OtPermissionMap.Improntas] = 4,
                 [OtPermissionMap.Integracion] = 4, [OtPermissionMap.Documentos] = 2,
             });
@@ -127,7 +128,8 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
         // + las 3 del muro de mensajes del trámite (Épica #14775, slug Tramites).
         // + las 12 del lote de licencias del OT (Épica #14676, HU #15066, slug Tramites).
         // + la devolución de estado del organismo (HU #15121, slug Tramites).
-        conPolicyOt.Should().HaveCount(148);
+        // + la lectura del mandatario de FLIT desde el organismo (HU #15264, slug Mandatos).
+        conPolicyOt.Should().HaveCount(149);
         // Las 33 del Anexo A + las 3 del alcance de clientes: son solo del Admin OT y del Super Admin aunque el Gestor
         // tenga «Usuarios» delegado, así que no llevan slug (un slug las abriría a quien lo tenga). clientes-por-familia
         // sí lleva slug (Reportes), así que no suma aquí.

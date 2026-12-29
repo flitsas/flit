@@ -86,7 +86,7 @@ public sealed class MandateSignerDefaultResolverTests
     public void Ac2_LosNivelesSeEvaluanEnElOrdenDelEnum()
     {
         Enum.GetValues<MandateSignerLevel>().Should().Equal(
-            MandateSignerLevel.Explicita, MandateSignerLevel.OtParaCompania, MandateSignerLevel.PropioDeCompania,
+            MandateSignerLevel.MandatarioFlit, MandateSignerLevel.Explicita, MandateSignerLevel.OtParaCompania, MandateSignerLevel.PropioDeCompania,
             MandateSignerLevel.AsociadoDeOtraCompania, MandateSignerLevel.DefaultDelOt, MandateSignerLevel.Ninguno);
     }
 
