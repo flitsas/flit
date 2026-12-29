@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Modal } from '@/components/atom/Modal';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import { etiquetaKit } from '@flit/ui/StatusBadge';
 import {
   SeccionCargando,
   SeccionError,
@@ -101,6 +102,21 @@ function claveParOrdinal(p: { partyRole: string | null; ordinal: number | null }
   return `${p.partyRole ?? ''}:${p.ordinal ?? ''}`;
 }
 
+/** Bug #15279 — la entrada vencida (sin id) de la persona pedida; `undefined` si no se puede saber cuál es. */
+function vencidaDe(
+  personas: AdminValidacionReenviable[],
+  buscada: { partyRole: string | null; name: string } | undefined,
+): AdminValidacionReenviable | undefined {
+  if (!buscada) return undefined;
+  const normal = (s: string | null) => (s ?? '').trim().toLowerCase();
+  const nombre = normal(buscada.name);
+  const delRol = personas.filter(
+    (p) => p.identidadVencida && (!buscada.partyRole || normal(p.partyRole) === normal(buscada.partyRole)),
+  );
+  const porNombre = delRol.filter((p) => normal(p.name) === nombre);
+  return porNombre.length === 1 ? porNombre[0] : undefined;
+}
+
 function PrimaryButton({
   children,
   disabled,
@@ -163,6 +179,11 @@ export interface ReenviarValidacionIdentidadModalProps {
    * entre las personas sin firmar, el modal lo indica con un aviso en vez de fallar.
    */
   initialValidationId?: string;
+  /**
+   * Bug #15279 — de quién es esa validación. Una identidad vencida llega sin `validationId`, así que la
+   * persona pedida se reconoce por parte (y nombre, si hay copropietarios).
+   */
+  initialPersona?: { partyRole: string | null; name: string };
   /** Texto del estado vacío según las partes del trámite (ver `mensajeTodosFirmaron`). */
   mensajeVacio?: string;
   onSuccess: (message: string) => void;
@@ -177,6 +198,7 @@ export function ReenviarValidacionIdentidadModal({
   referenceNumber,
   tenantId,
   initialValidationId,
+  initialPersona,
   mensajeVacio = MSG_TODOS_FIRMARON,
   onSuccess,
   onError,
@@ -223,11 +245,13 @@ export function ReenviarValidacionIdentidadModal({
         // `status === 'no_iniciada'` (sin fila) SIEMPRE es elegible: nunca es `esFlujoManual`.
         const elegibles = lista.filter((p) => !p.esFlujoManual);
         const inicial = initialValidationId
-          ? elegibles.find((p) => p.validationId === initialValidationId)
+          ? (elegibles.find((p) => p.validationId === initialValidationId) ??
+            vencidaDe(elegibles, initialPersona))
           : undefined;
         setInicialAusente(Boolean(initialValidationId) && !inicial && lista.length > 0);
         if (inicial) setMarcadas({ [claveFila(inicial)]: true });
-        else if (elegibles.length === 1) setMarcadas({ [claveFila(elegibles[0]!)]: true });
+        // Bug #15279 — si se pidió a alguien y no está, no se marca a otra persona en su lugar.
+        else if (!initialValidationId && elegibles.length === 1) setMarcadas({ [claveFila(elegibles[0]!)]: true });
         else setMarcadas({});
       })
       .catch((e: unknown) => {
@@ -259,8 +283,10 @@ export function ReenviarValidacionIdentidadModal({
   // que sin selección se conserva el texto de siempre); selección MIXTA → texto neutro
   // "Enviar/Reenviar" (no hay un verbo único que describa la acción conjunta sin mentirle a una de
   // las dos mitades de la selección).
-  const todasNuevas = seleccionadas.length > 0 && seleccionadas.every((p) => p.validationId === null);
-  const todasExistentes = seleccionadas.every((p) => p.validationId !== null);
+  // Bug #15279 — una vencida no trae id, pero para el gestor es un reenvío: ya había validado.
+  const esNueva = (p: AdminValidacionReenviable) => p.validationId === null && !p.identidadVencida;
+  const todasNuevas = seleccionadas.length > 0 && seleccionadas.every(esNueva);
+  const todasExistentes = !seleccionadas.some(esNueva);
   const accionInfinitivo = todasNuevas ? 'Enviar' : todasExistentes ? 'Reenviar' : 'Enviar/Reenviar';
   const accionGerundio = todasNuevas
     ? 'Enviando…'
@@ -319,8 +345,10 @@ export function ReenviarValidacionIdentidadModal({
   };
   // Original (pre-envío) de esta fila, para saber si fue un envío nuevo o un reenvío.
   const seleccionPorParOrdinal = new Map(seleccionadas.map((p) => [claveParOrdinal(p), p]));
-  const eraEnvioNuevo = (r: Pick<AdminReenviarLoteItemResult, 'partyRole' | 'ordinal'>): boolean =>
-    seleccionPorParOrdinal.get(claveParOrdinal(r))?.validationId === null;
+  const eraEnvioNuevo = (r: Pick<AdminReenviarLoteItemResult, 'partyRole' | 'ordinal'>): boolean => {
+    const p = seleccionPorParOrdinal.get(claveParOrdinal(r));
+    return p !== undefined && esNueva(p);
+  };
 
   const mostrarVacio = !loading && !loadError && personas.length === 0;
   const mostrarLista = !loading && !loadError && personas.length > 0 && resultados === null;
@@ -388,6 +416,9 @@ export function ReenviarValidacionIdentidadModal({
                       >
                         {etiqueta}
                       </label>
+                      {p.identidadVencida ? (
+                        <span {...etiquetaKit('warning', { className: 'ml-auto shrink-0' })}>Identidad vencida</span>
+                      ) : null}
                     </div>
                     {p.esFlujoManual ? (
                       <p className="text-xs text-muted-foreground">{MSG_MANUAL}</p>

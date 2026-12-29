@@ -21,6 +21,8 @@ import { SoporteFlitVerify } from '@/components/atom/modules/SoporteFlitVerify';
  * Desconocidas se muestran tal cual. "webhook" → "Notificación" en UI.
  */
 const STAGE_LABEL: Record<string, string> = {
+  identidad_aprobada: 'Identidad aprobada',
+  identidad_vencida: 'Identidad vencida',
   send: 'Envío al proveedor',
   send_response: 'Respuesta del proveedor',
   send_error: 'Error de envío',

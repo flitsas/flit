@@ -1962,6 +1962,13 @@ export function TramiteWizard(props: Props) {
               // Si la parte deja de estar cubierta (p.ej. se reemplazó el NIT por una persona natural),
               // se limpia la marca para no arrastrar el estado del baúl de un guardado anterior.
               setVaultCoveredPartes((prev) => prev.filter((p) => p !== parteIdentidad));
+              // Bug #15279 — venció: nada se envía solo, pero el gestor tiene que saberlo.
+              if (ensured.outcome === 'identidad_vencida') {
+                show(
+                  `La identidad del ${parteIdentidad} venció y no se envió ninguna validación. Envíala desde el paso de Identidad.`,
+                  'error',
+                );
+              }
               if (ensured.outcome === 'requiere_validacion') {
                 etapa = 'proveedor';
                 const { provider } = await tramitesClient.getBiometricState(instanceId);

@@ -209,7 +209,7 @@ public static class IdentitySoporteMapper
             case IdentityValidationAuditStages.ContactEdited:
                 return (TextoDeCorreo(e), Bien);
             case IdentityValidationAuditStages.Resend:
-                return ("Se reenvió el enlace.", Bien);
+                return ("Se pidió reenviar el enlace.", Bien);
             case IdentityValidationAuditStages.ManualActivado:
                 return ("Se activó la validación manual.", Bien);
             case IdentityValidationAuditStages.KyverumCanceladoPorManual:

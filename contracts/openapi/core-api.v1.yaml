@@ -10960,6 +10960,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/instances/{id}/enviar-al-ot:
+    post:
+      operationId: enviarProcedureInstanceAlOt
+      tags: [Tramites]
+      summary: Enviar al organismo de tránsito un trámite asignado (alias `plate-flow/complete`)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Enviado (puede traer advertencia de SOAT). }
+        "404": { description: Trámite no encontrado. }
+        "409":
+          description: >
+            ProblemDetails. `title` es `identidad_vencida` (Bug #15279: venció la identidad de una parte y no se envió
+            validación automáticamente; usar «Reenviar validación»), `firma_pendiente`, `soat_no_vigente` o conflicto de
+            concurrencia. En los dos primeros trae `partesSinFirma: [{ parte, notificacion }]`, donde `notificacion`
+            puede ser `identidad_vencida`.
+        "422": { description: El trámite no está en asignado u otro gate del ciclo de vida. }
   /api/v1/tramites/instances/{id}/biometric:
     post:
       operationId: iniciarProcedureInstanceBiometric
@@ -14953,6 +14979,13 @@ paths:
         de reenvíos y cooldown que la prevalidación standalone (429). Requiere el permiso
         `AdminTramiteReenviarValidacion` (SuperAdmin bypassa). El reenvío queda registrado en el
         historial del trámite y en la bitácora técnica de identidad (correo siempre enmascarado).
+
+        Bug #15279 — si `validationId` es una aprobada vencida por tiempo y el trámite (borrador,
+        subsanación, preparado, preasignación o asignado) no conserva esa firma, se crea una validación
+        NUEVA (la respuesta trae su id) y la aprobada queda intacta. Si ya hay un intento posterior
+        (rechazado o expirado), se reenvía esa fila con su tope de rondas. El envío por `partyRole` + `ordinal`
+        responde `identidad_aprobada` (409) si la cubre la firma del baúl y `parte_no_valida_identidad` (422)
+        si la parte no firma.
       requestBody:
         required: false
         content:
@@ -14992,7 +15025,7 @@ paths:
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteReenviarValidacion." }
         "404": { description: "Trámite o validación de identidad no encontrada." }
-        "409": { description: "La identidad ya está aprobada: revalidar exige una validación nueva." }
+        "409": { description: "La identidad ya está aprobada: y no se puede revalidar (vigente, conservada, cubierta por el baúl o estado que no lo admite; `identidad_aprobada`), o hay una validación en curso (`validacion_en_curso`) o en flujo manual (`identidad_manual`)." }
         "422": { description: "El trámite está en 'aprobado', 'anulado' o 'revocado' (identidad no accionable)." }
         "429": { description: "Tope de reenvíos agotado, o en cooldown entre reenvíos." }
         "502": { description: "El proveedor de validación de identidad rechazó la solicitud." }
@@ -15049,6 +15082,11 @@ paths:
                         captureUrl: { type: string, nullable: true }
                         captureExpiresAt: { type: string, format: date-time, nullable: true }
                         esFlujoManual: { type: boolean }
+                        identidadVencida:
+                          type: boolean
+                          description: >-
+                            Bug #15279 — la identidad venció y se puede enviar una nueva. Sin intento posterior llega con
+                            validationId null y status "vencida" (se envía por partyRole + ordinal).
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteReenviarValidacion." }
@@ -26685,8 +26723,9 @@ components:
       properties:
         outcome:
           type: string
-          enum: [ya_vigente, en_proceso, reusada, requiere_validacion, sin_actor]
+          enum: [ya_vigente, en_proceso, reusada, firma_baul, requiere_validacion, sin_actor, parte_no_valida_identidad, identidad_vencida]
           description: >
+            `identidad_vencida` (Bug #15279): venció por tiempo; no se envía nada automáticamente, decide el gestor.
             `ya_vigente`/`en_proceso`: el trámite ya tiene una validación utilizable. `reusada`: se clonó
             una validación vigente de la persona. `requiere_validacion`: no hay vigente → enviar a validar.
             `sin_actor`: la parte aún no tiene actor con documento.
@@ -26778,6 +26817,15 @@ components:
         email: { type: string, format: email }
     BiometricValidationDto:
       type: object
+      x-bug-15279: >
+        `vencidaPorTiempoAt` (date-time|null): fin de vigencia de una aprobación ya vencida. La bitácora de la validación
+        añade las etapas derivadas `identidad_aprobada` (solo si faltaba) e `identidad_vencida` (con `conservaFirma`), también
+        las de validaciones anteriores de la misma persona y parte en el trámite (con `validacionAnteriorId`); el
+        detalle del trámite añade eventos `identidad_vencida` (`partyRole`, `persona`, `aprobadaAt`, `conservaFirma`) y el
+        historial de estados una modificación «Identidad vencida».
+        `identidadVencida` (boolean): la identidad de esa persona venció en este trámite. La respuesta del listado trae
+        además `identidadVencidaActores: [{ parte, documento, ordinal }]`. La validación nueva se inicia con
+        `POST /api/v1/tramites/instances/{id}/biometric` (borrador/subsanación, sin permiso de administración).
       required: [id, status, intentos, maxIntentos, expiresAt, expired, provider]
       properties:
         id: { type: string, format: uuid }
@@ -27056,6 +27104,11 @@ components:
           description: >
             Días calendario restantes de vigencia (0 = vencida). Se calcula al vuelo contra HOY, no se
             persiste. Null si no hay aprobación (HU #10350).
+        puedeRevalidar:
+          type: boolean
+          description: >
+            Bug #15279 — aprobada vencida, sin firma conservada y en borrador, subsanación, preparado, preasignación
+            o asignado. Se reenvía con `POST /api/v1/admin/tramites/{instanceId}/validaciones-identidad/{validationId}/reenviar`.
         linkedProcedures:
           type: array
           description: >
@@ -27143,6 +27196,11 @@ components:
         rondas:
           type: integer
           description: Ronda vigente (1 + reenvíos). No son los intentos del enlace.
+        puedeRevalidar:
+          type: boolean
+          description: >
+            Bug #15279 — aprobada vencida, sin firma conservada y en borrador, subsanación, preparado, preasignación
+            o asignado. Se reenvía con `POST /api/v1/admin/tramites/{instanceId}/validaciones-identidad/{validationId}/reenviar`.
         rondasMaximas:
           type: integer
           description: Máximo de rondas configurado.

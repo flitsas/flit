@@ -49,7 +49,9 @@ public sealed record TenantBiometricPersonDto(
     int Rondas = 1,
     int RondasMaximas = 3,
     // Épica #14777 — el tope mostrado es el de esta validación, no el configurador global de hoy.
-    bool LimiteRondasActivo = true);
+    bool LimiteRondasActivo = true,
+    // Bug #15279 — última validación vencida, sin firma conservada y en un estado que admite revalidar.
+    bool PuedeRevalidar = false);
 
 /// <summary>
 /// Respuesta del listado agrupado. <see cref="Stats"/> cuenta PERSONAS por el estado de su validación
@@ -226,6 +228,14 @@ public sealed class ListTenantBiometricPersonsHandler(
             }
         }
 
+        // Bug #15279 — solo la última validación aprobada y vencida de un trámite puede ofrecer revalidar.
+        var revalidables = await IdentidadVencidaRevalidacion.ResolverEnLoteAsync(
+            repo,
+            rows.Where(r => !r.EsMandatario && r.Status == BiometricEstados.Aprobado && r.ProcedureInstanceId is not null
+                    && (r.ValidUntil ?? r.ValidatedAt?.AddDays(BiometricRules.VigenciaDias)) <= now)
+                .Select(r => r.ProcedureInstanceId!.Value).Distinct().ToList(),
+            now, ct);
+
         var persons = rows.Select(r =>
         {
             var clave = PersonKey(r.TenantId, $"{r.DocumentTypeNorm}|{r.DocumentNumberNorm}");
@@ -237,7 +247,13 @@ public sealed class ListTenantBiometricPersonsHandler(
             var maximo = r.RondasMaximasAplicables > 0
                 ? r.RondasMaximasAplicables
                 : Flit.Tramites.Domain.Identity.IdentityRoundsConfig.DefaultRondas;
-            return ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), maximo, rondas);
+            var dto = ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), maximo, rondas);
+            return dto with
+            {
+                PuedeRevalidar = !r.EsMandatario && r.Status == BiometricEstados.Aprobado
+                    && r.ProcedureInstanceId is { } tramiteId
+                    && revalidables.Contains((tramiteId, IdentidadVencidaRevalidacion.ClaveDocumento(r.DocumentNumber))),
+            };
         }).ToList();
 
         return (new TenantBiometricPersonsResponse(persons, stats, page, pageSize, totalPersons), null);

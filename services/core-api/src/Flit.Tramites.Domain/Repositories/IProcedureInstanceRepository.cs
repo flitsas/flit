@@ -405,6 +405,13 @@ public interface IProcedureInstanceRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Bug #15279 — trámites (tipo, actores y validaciones) por id, en UNA carga, para decidir en lote qué identidades
+    /// vencidas se pueden revalidar. El llamador pasa ids ya acotados por compañía.
+    /// </summary>
+    Task<IReadOnlyList<ProcedureInstance>> ListByIdsConActoresYValidacionesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// Carga la instancia con sus validaciones biométricas + actores (Slice M4 — simular biométrica:
     /// resuelve el actor de la parte para poblar nombre/documento/email de la validación aprobada).
     /// </summary>

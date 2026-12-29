@@ -89,7 +89,14 @@ public record BiometricValidationDto(
     /// Admin (<c>provider-images</c>). Solo es significativo con la validación aprobada (Kyverum) o con captura recibida
     /// (manual); antes todas vienen <c>no_devuelta</c>.
     /// </summary>
-    IdentityImagesStatusDto? Imagenes = null);
+    IdentityImagesStatusDto? Imagenes = null,
+    /// <summary>Bug #15279 — la identidad de esta persona venció en este trámite y se puede iniciar una validación nueva.</summary>
+    bool IdentidadVencida = false,
+    /// <summary>Bug #15279 — fin de vigencia de una aprobación que ya venció por tiempo; null en cualquier otro caso.</summary>
+    DateTimeOffset? VencidaPorTiempoAt = null);
+
+/// <summary>Bug #15279 — actor cuya identidad aprobada en este trámite venció.</summary>
+public sealed record IdentidadVencidaActorDto(string Parte, string Documento, int Ordinal);
 
 /// <summary>HU #14951 — <c>BiometricValidationDto.imagenes</c>: un estado por imagen (<see cref="IdentityImageStates"/>).</summary>
 public sealed record IdentityImagesStatusDto(string Rostro, string Anverso, string Reverso, string Firma)
@@ -145,7 +152,9 @@ public sealed record BiometricValidationsResponse(
     // permite al frontend saber CUÁL actor específico (documento/ordinal) está cubierto, para no pintar
     // "firmado desde el baúl" a un copropietario que en realidad todavía necesita validar. Null cuando
     // ningún actor está cubierto por el baúl.
-    IReadOnlyList<FirmaBaulActorCoberturaDto>? FirmaBaulActores = null);
+    IReadOnlyList<FirmaBaulActorCoberturaDto>? FirmaBaulActores = null,
+    // Bug #15279 — actores con la identidad vencida (incluye copropietarios). Null cuando no hay ninguno.
+    IReadOnlyList<IdentidadVencidaActorDto>? IdentidadVencidaActores = null);
 
 /// <summary>
 /// ADR-0053 (Múltiple Propietario) — cobertura del baúl de UN actor específico dentro de su rol.
@@ -289,13 +298,18 @@ public sealed class IniciarBiometriaHandler(
         // PartyRole+DocumentNumber (el modelo ya lo soportaba); lo que faltaba era esta guarda. Con 1
         // solo actor por rol (caso mayoritario) NO se exige documento: cero regresión, mismo criterio
         // que <see cref="SimularBiometriaHandler"/>.
+        // Bug #15279 — una aprobada vencida por tiempo que el trámite no conserva ya no bloquea la validación nueva.
+        var salida = IdentityApprovalResolver.TieneVencidaLocal(instance, now)
+            ? await IdentityApprovalResolver.SalidaDeBorradorAsync(repo, instance, ct)
+            : null;
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, tipoDoc, documento))
             && !BiometricRules.EsAprobadaDeOtraPersona(v, tipoDoc, documento)
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso or BiometricEstados.Aprobado
             // HU #13824 — una aprobada que un Super Admin venció a mano ya no bloquea: es justo lo que se revalida.
-            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now)));
+            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now))
+            && !IdentidadVencidaRevalidacion.YaNoBloquea(v, instance, now, salida));
         if (existing is not null)
             return (null, "biometria_activa", null);
 
@@ -378,7 +392,8 @@ public sealed class IniciarBiometriaHandler(
                     ? v.RejectionReasonCode
                     : null,
             CartaDisponible: v.CorrespondeCartaIdentidad && v.TieneCartaIdentidad,
-            Imagenes: IdentityImagesStatusDto.From(v));
+            Imagenes: IdentityImagesStatusDto.From(v),
+            VencidaPorTiempoAt: IdentidadVencidaHitos.VencidaPorTiempoAt(v, now));
 
     /// <summary>
     /// Motivo de rechazo SANITIZADO para mostrar al gestor (HU #10234 AC4). Solo se expone en estado
@@ -716,6 +731,38 @@ public sealed class ListBiometriaHandler(
                     : dto)
             .ToList();
 
+        // Bug #15279 — vencidos: quien firma, sin cobertura (ni fila vigente, referenciada o baúl) y con la aprobada propia vencida.
+        var vencidos = new List<IdentidadVencidaActorDto>();
+        foreach (var actor in instance.Actors.OrderBy(a => a.ActorType, StringComparer.Ordinal).ThenBy(a => a.Ordinal))
+        {
+            var parte = actor.ActorType.ToLowerInvariant();
+            var subject = IdentitySubjectResolver.For(actor);
+            if (!PartesDeclaradas.Incluye(Estados.FirmaGate.PartesQueFirman(instance), parte)
+                || string.IsNullOrWhiteSpace(subject.TipoDocumento) || string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+                continue;
+
+            var documento = subject.NumeroDocumento.Trim();
+            if (prevalecientePorClave.ContainsKey(parte) || prevalecientePorClave.ContainsKey($"{parte}#{actor.Ordinal}")
+                || firmaBaulActores.Exists(f => f.Ordinal == actor.Ordinal
+                    && string.Equals(f.Parte, parte, StringComparison.OrdinalIgnoreCase))
+                || !await IdentidadVencidaRevalidacion.VencioAsync(
+                    repo, instance, parte, subject.TipoDocumento.Trim(), documento, now, ct))
+                continue;
+
+            vencidos.Add(new IdentidadVencidaActorDto(parte, documento, actor.Ordinal));
+        }
+
+        if (vencidos.Count > 0)
+        {
+            dtos = dtos
+                .Select(dto => vencidos.Exists(v =>
+                    (dto.PartyRole is null || string.Equals(dto.PartyRole, v.Parte, StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(dto.DocumentNumber?.Trim(), v.Documento, StringComparison.OrdinalIgnoreCase))
+                        ? dto with { IdentidadVencida = true }
+                        : dto)
+                .ToList();
+        }
+
         // Bug #15224 (A-02) — la aprobación de quien ya no ocupa el rol sigue intacta en BD (la conservan sus otros trámites),
         // pero en ESTE trámite se muestra como expirada: no representa a la persona actual.
         dtos = dtos
@@ -735,7 +782,8 @@ public sealed class ListBiometriaHandler(
             firmaBaulPartes,
             superseded.Count > 0 ? superseded : null,
             motivosNoEnvio.Count > 0 ? motivosNoEnvio : null,
-            firmaBaulActores.Count > 0 ? firmaBaulActores : null), null);
+            firmaBaulActores.Count > 0 ? firmaBaulActores : null,
+            vencidos.Count > 0 ? vencidos : null), null);
     }
 
     private static bool EsAprobadaDeQuienYaNoOcupaElRol(BiometricValidationDto dto, ProcedureInstance instance)
@@ -1029,11 +1077,16 @@ public sealed class SimularBiometriaHandler(
         // exige documento — mismo comportamiento de siempre: la fila existente de la parte se reutiliza y
         // se refresca con los datos del actor aunque su documento haya cambiado (p.ej. una corrección),
         // que es justo lo que este flujo mock ya hacía.
+        var salida = IdentityApprovalResolver.TieneVencidaLocal(instance, now)
+            ? await IdentityApprovalResolver.SalidaDeBorradorAsync(repo, instance, ct)
+            : null;
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, normalized, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1
                 || BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, subject.NumeroDocumento))
-            && !BiometricRules.EsAprobadaDeOtraPersona(v, subject.TipoDocumento, subject.NumeroDocumento));
+            && !BiometricRules.EsAprobadaDeOtraPersona(v, subject.TipoDocumento, subject.NumeroDocumento)
+            // Bug #15279 — la aprobada vencida queda como historial; se crea una fila nueva.
+            && !IdentidadVencidaRevalidacion.YaNoBloquea(v, instance, now, salida));
         if (existing is { Status: BiometricEstados.Aprobado })
             return (IniciarBiometriaHandler.ToDto(existing, now, actor.Ordinal), null);
 

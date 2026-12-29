@@ -33,6 +33,8 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         ["resend"] = "Reenvío",
         ["kyverum_recuperado"] = "Aprobación recuperada",
         ["vencida_admin"] = "Identidad vencida por un administrador",
+        [IdentidadVencidaHitos.EtapaAprobada] = "Identidad aprobada",
+        [IdentidadVencidaHitos.EtapaVencida] = "Identidad vencida",
         ["kyverum_cancelado_por_manual"] = "Validación anterior cancelada",
     };
 
@@ -132,11 +134,15 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             persona.Length == 0 ? null : persona);
 
         var soporte = response.Soporte;
-        var rows = soporte is not null ? FilasDeSoporte(response) : response.Events
+        // La vista de soporte no trae el vencimiento (es derivado): se añade para que el PDF no lo pierda.
+        var rows = soporte is not null ? [.. FilasDeSoporte(response), .. response.Events
+            .Where(e => e.Stage == IdentidadVencidaHitos.EtapaVencida || e.ValidacionAnteriorId is not null)
+            .Select(e => new TrackingPdfRow("evento", Etapa(e.Stage) + DeAnterior(e), e.OccurredAt, Quien(e), null, null, null))]
+            : response.Events
             .OrderBy(e => e.OccurredAt)
             .Select(e => new TrackingPdfRow(
                 "evento",
-                $"{Etapa(e.Stage)}: {Resultado(e)}",
+                $"{Etapa(e.Stage)}{DeAnterior(e)}: {Resultado(e)}",
                 e.OccurredAt,
                 Quien(e),
                 null,
@@ -153,6 +159,9 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         return (new TrackingPdfContent(
             "Trazabilidad de identidad", header, rows, baseArchivo, aviso, TextoSinSaneo: soporte is not null), null);
     }
+
+    private static string DeAnterior(IdentityAuditEventDto e) =>
+        e.ValidacionAnteriorId is null ? string.Empty : " (validación anterior)";
 
     /// <summary>Los mismos textos de la pantalla de soporte, en orden ascendente como el resto del PDF.</summary>
     private static List<TrackingPdfRow> FilasDeSoporte(IdentityAuditResponse response) =>

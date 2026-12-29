@@ -19,7 +19,7 @@ import {
   MANUAL_ESTADO_META,
   esperaCapturaManual,
   puedeActivarFlujoManual,
-  tieneDetalleManual,
+  tieneDetalleManual, esAprobadaVigente,
 } from '@/lib/identity/manual-flow';
 import { modoReenvio } from '@/lib/identity/reenvio-validacion';
 import { CertificadoIdentidadAccion } from '@/components/atom/modules/CertificadoIdentidadAccion';
@@ -442,6 +442,7 @@ export function PersonIdentityDetailDrawer({
                 }}
                 onVerEnManuales={onVerEnManuales}
                 reenviar={esLaUltima ? reenvioDeLaSesion(sesion, reenvio) : undefined}
+                onVerLaMasReciente={esLaUltima ? undefined : () => setSesionElegida(null)}
               />
             </div>
           )}
@@ -459,8 +460,12 @@ export function PersonIdentityDetailDrawer({
 function reenvioDeLaSesion(
   v: BiometricValidation,
   reenvio: PersonIdentityDetailDrawerProps['reenvio'],
-): { onClick: () => void; disabledReason?: string | null } | undefined {
+): { onClick: () => void; disabledReason?: string | null; etiqueta?: string } | undefined {
   if (!reenvio) return undefined;
+  // Bug #15279 — identidad vencida con el trámite sin firma (mismo permiso que el reenvío del trámite).
+  if (v.puedeRevalidar && v.procedureInstanceId && reenvio.canAdminReenviar) {
+    return { onClick: () => reenvio.onReenviar(v), disabledReason: null, etiqueta: 'Reenviar validación' };
+  }
   // Vencida por un administrador y sin trámite: no hay reenvío sobre una aprobada; se crea una validación nueva.
   if (v.status === 'aprobado' && v.vencidaPorAdminAt && !v.procedureInstanceId) {
     return { onClick: () => reenvio.onReenviar(v), disabledReason: null };
@@ -493,6 +498,7 @@ function SesionDeIdentidad({
   onManualChanged,
   onVerEnManuales,
   reenviar,
+  onVerLaMasReciente,
 }: {
   validation: BiometricValidation;
   pestana: PestanaId;
@@ -510,7 +516,9 @@ function SesionDeIdentidad({
   onManualChanged: () => void;
   onVerEnManuales?: (validationId: string) => void;
   /** «Enviar enlace nuevo» (solo la sesión más reciente lo recibe). */
-  reenviar?: { onClick: () => void; disabledReason?: string | null };
+  reenviar?: { onClick: () => void; disabledReason?: string | null; etiqueta?: string };
+  /** Solo en una sesión anterior: lleva a la más reciente. */
+  onVerLaMasReciente?: () => void;
 }) {
   // Rechazada del flujo manual: el motivo que eligió el Super Admin (etiqueta homologada); Kyverum/mock, el texto de siempre.
   const motivoManual =
@@ -527,6 +535,7 @@ function SesionDeIdentidad({
   const gestiona = !soloConsulta && esSuperAdmin;
   const respuesta = respuestaDeValidacion(v, {
     enviarEnlace: !soloConsulta && Boolean(reenviar) && !reenviar?.disabledReason,
+    revalidar: !soloConsulta && Boolean(v.puedeRevalidar && reenviar?.etiqueta),
     validacionManual: gestiona && puedeActivarFlujoManual(v),
     regenerarEnlace: gestiona && esperaCapturaManual(v),
     revisar: gestiona && Boolean(onVerEnManuales) && tieneDetalleManual(v),
@@ -534,6 +543,11 @@ function SesionDeIdentidad({
 
   // Aprobada con fecha de fin: el contador de vigencia reemplaza al aviso.
   const vigencia = vigenciaDeIdentidad(v);
+
+  // Bug #15279 — aprobada vencida con una sesión posterior: aquí no hay nada que gestionar.
+  const reemplazada =
+    Boolean(onVerLaMasReciente) && v.status === 'aprobado' && (vigencia?.estado === 'vencida' || !esAprobadaVigente(v));
+  const vencioEn = formatFechaHora(v.vencidaPorAdminAt ?? v.vigenciaHasta, '');
 
   // Bug #15020 — en el flujo manual, el número que sirve es el de la verificación que hay que cancelar en Verify.
   const anterior = v.provider === 'manual' ? v.kyverumVerificationIdPrevious : null;
@@ -543,8 +557,26 @@ function SesionDeIdentidad({
 
   const resumen = (
     <div className="space-y-3 text-xs">
-      {vigencia ? (
-        <AnilloVigencia vigencia={vigencia} respuesta={respuesta} />
+      {reemplazada ? (
+        <InlineAlert tone="warning" title="La identidad venció" vivo={false}>
+          <p>
+            {vencioEn ? `La aprobación venció el ${vencioEn}.` : 'La aprobación venció.'} Hay una validación más
+            reciente.
+          </p>
+          <button
+            type="button"
+            onClick={onVerLaMasReciente}
+            className="mt-1 min-h-11 text-xs font-semibold text-flit-brand-ink underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Ver la más reciente
+          </button>
+        </InlineAlert>
+      ) : vigencia ? (
+        <AnilloVigencia
+          vigencia={vigencia}
+          respuesta={respuesta}
+          vencioEn={vencioEn}
+        />
       ) : (
         <InlineAlert tone={respuesta.tono} title={respuesta.titulo} vivo={false}>
           {respuesta.texto}
@@ -581,7 +613,7 @@ function SesionDeIdentidad({
         </div>
       )}
 
-      {!soloConsulta && (
+      {!soloConsulta && !(reemplazada && v.provider !== 'manual') && (
         <IdentityManualFlowActions
           validation={v}
           onChanged={onManualChanged}

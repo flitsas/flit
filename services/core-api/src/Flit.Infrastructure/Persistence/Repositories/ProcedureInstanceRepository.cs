@@ -618,6 +618,17 @@ internal sealed partial class ProcedureInstanceRepository(
             .Include(x => x.BiometricValidations)
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId && x.DeletedAt == null, ct);
 
+    public async Task<IReadOnlyList<ProcedureInstance>> ListByIdsConActoresYValidacionesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        await db.ProcedureInstances
+            .AsNoTracking()
+            .Include(x => x.ProcedureType)
+            .Include(x => x.BiometricValidations)
+            .Include(x => x.Actors)
+            .Where(x => ids.Contains(x.Id) && x.DeletedAt == null)
+            .AsSplitQuery()
+            .ToListAsync(ct);
+
     public Task<ProcedureInstance?> GetByIdWithBiometricsAndActorsAsync(Guid id, Guid tenantId, CancellationToken ct) =>
         db.ProcedureInstances
             .Include(x => x.ProcedureType)

@@ -107,6 +107,12 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
         var allMods = MergeModificaciones(entries, modsResult?.Items);
         var modTotal = modsResult?.Total ?? 0;
 
+        // Bug #15279 — vencimientos derivados: van en la primera página (lo más reciente) y suman al total.
+        var vencidas = await VencimientosAsync(id, ct);
+        modTotal += vencidas.Count;
+        if (page == 1 && vencidas.Count > 0)
+            allMods = [.. allMods.Concat(vencidas).OrderByDescending(m => m.ChangedAt)];
+
         // Total combinado: suma de ambas fuentes (la deduplicación exacta aplica solo a la página).
         var combinedModTotal = total + modTotal;
 
@@ -145,11 +151,19 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
         // Una fila nueva entre dos páginas desplazaría el corte: el Id único evita duplicarla.
         var estadosUnicos = statusEntries.DistinctBy(e => e.Id).ToList();
         var rows = MergeModificaciones(estadosUnicos, dataEntries)
+            .Concat(await VencimientosAsync(id, ct))
             .OrderBy(m => m.ChangedAt)
             .ThenBy(m => m.Id)
             .ToList();
         return (rows, null);
     }
+
+    private async Task<List<StatusHistoryModificationDto>> VencimientosAsync(Guid id, CancellationToken ct) =>
+        (await IdentidadVencidaHitos.DelTramiteAsync(repo, id, DateTimeOffset.UtcNow, ct))
+            .Select(h => new StatusHistoryModificationDto(
+                h.Validacion.Id, "Identidad vencida", "identidad", "", IdentidadVencidaHitos.Texto(h),
+                h.VencidaAt, null, StatusHistoryModificacionLectura.ActorIdentidad, null))
+            .ToList();
 
     private static List<StatusHistoryItemDto> ToItems(IReadOnlyList<ProcedureInstanceStatusHistoryEntry> entries) =>
         entries

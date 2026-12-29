@@ -1121,9 +1121,15 @@ function ValidacionesLista({
     captureUrl: v.captureUrl,
     linkExpiresAt: v.expiresAt,
     email: v.email,
+    puedeRevalidar: v.puedeRevalidar,
   });
   const reenviarDesdeDetalle = (v: BiometricValidation) => {
     const row = filaDesdeDetalle(v);
+    // Bug #15279 — identidad vencida con el trámite sin firma: reenvío del trámite, lo decide quien gestiona.
+    if (v.puedeRevalidar && row.instanceId && puedeReenviarValidacionAdmin) {
+      setAdminReenviarRow(row);
+      return;
+    }
     if (v.status === 'aprobado' && v.vencidaPorAdminAt && !row.instanceId) {
       setPersonDetail(null);
       closeTenantScope();
@@ -1632,6 +1638,7 @@ function ValidacionesLista({
           instanceId={adminReenviarRow.instanceId}
           referenceNumber={adminReenviarRow.referenceNumber ?? ''}
           initialValidationId={adminReenviarRow.id}
+          initialPersona={{ partyRole: adminReenviarRow.partyRole, name: adminReenviarRow.name }}
           onSuccess={handleAdminReenviarSuccess}
           onError={handleAdminReenviarError}
         />
@@ -2361,6 +2368,7 @@ function PersonasTable({
     rondasMaximas: p.rondasMaximas,
     limiteRondasActivo: p.limiteRondasActivo,
     esMandatario: p.esMandatario,
+    puedeRevalidar: p.puedeRevalidar,
   }));
 
   const counts = new Map(rows.map((r) => [r.latestValidationId, r.validationCount]));
@@ -2654,7 +2662,16 @@ function ValidacionRow({
     // Validación de trámite terminada mal: sin esta salida el trámite se queda atascado — la identidad
     // no se puede reenviar por id (D12) y habría que entrar al wizard. Se lanza una validación NUEVA
     // para la parte, exactamente lo que hace "Reintentar validación" del paso de identidad.
-    if (esTerminalRecuperable(r)) {
+    if (r.puedeRevalidar && canAdminReenviar) {
+      // Bug #15279 — aprobada pero vencida y el trámite sin firma: antes no había cómo reenviar. Va antes
+      // que el reintento por parte porque una aprobada vencida también puede venir con `expired`.
+      actionItems.push({
+        key: 'revalidar',
+        label: 'Reenviar validación',
+        icon: iconoComo("radicacion"),
+        onSelect: () => onAdminReenviarClick(r),
+      });
+    } else if (esTerminalRecuperable(r)) {
       const sinParte = !r.partyRole;
       actionItems.push({
         key: 'reintentar',

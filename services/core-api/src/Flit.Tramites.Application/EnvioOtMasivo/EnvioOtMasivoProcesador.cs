@@ -97,6 +97,7 @@ public sealed class EnvioOtMasivoItemProcessor(
     {
         EnviarAlOtHandler.SoatNoVigente => "El RUNT no reporta un SOAT vigente y la compañía no permite continuar sin él.",
         TramiteEstadoErrores.FirmaPendiente => "Faltan firmas por completar.",
+        TramiteEstadoErrores.IdentidadVencida => "La identidad de una parte está vencida: usa «Reenviar validación».",
         TramiteEstadoErrores.TransicionNoPermitida => "El trámite ya no está en «asignado».",
         TramiteEstadoErrores.ConflictoConcurrencia => "El trámite cambió mientras se procesaba.",
         "not_found" => "No se encontró el trámite en esta compañía.",

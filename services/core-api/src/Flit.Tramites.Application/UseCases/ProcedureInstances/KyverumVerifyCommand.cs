@@ -144,6 +144,10 @@ public sealed class IniciarKyverumVerifyHandler(
         // BiometricaCommand.cs). Sin el filtro, el segundo actor jurídico de un rol recibía
         // `biometria_activa` contra la validación del primero y nunca llegaba a tener la suya propia.
         // Con 1 solo actor por rol NO se exige documento: cero regresión.
+        // Bug #15279 — una aprobada vencida por tiempo que el trámite no conserva ya no bloquea la validación nueva.
+        var salida = IdentityApprovalResolver.TieneVencidaLocal(instance, nowDecision)
+            ? await IdentityApprovalResolver.SalidaDeBorradorAsync(repo, instance, ct)
+            : null;
         var existing = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, tipoDoc, documento))
@@ -151,7 +155,8 @@ public sealed class IniciarKyverumVerifyHandler(
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso
                 or BiometricEstados.Aprobado or BiometricEstados.PendienteEnvio
             // HU #13824 — una aprobada que un Super Admin venció a mano ya no bloquea: es justo lo que se revalida.
-            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, nowDecision)));
+            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, nowDecision))
+            && !IdentidadVencidaRevalidacion.YaNoBloquea(v, instance, nowDecision, salida));
         if (existing is not null)
         {
             // Un enlace VENCIDO no debe bloquear el reenvío. Si la validación activa es en_proceso/enviado y

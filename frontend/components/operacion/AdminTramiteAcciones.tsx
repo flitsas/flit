@@ -971,8 +971,9 @@ export function useAdminTramiteAcciones({
   // sobre un trámite con identidad ya `aprobado` (derivado con identidad reusada), el backend
   // respondía "Trámite o validación de identidad no encontrada" en vez de explicar que no hacía
   // falta reenviar nada.
+  // Bug #15279 — salvo que esa identidad aprobada haya vencido y el trámite no conserve la firma.
   const identidadNoAccionable =
-    esAprobado || esAnulado || item.identityValidationStatus === 'aprobado';
+    esAprobado || esAnulado || (item.identityValidationStatus === 'aprobado' && !item.identidadVencida);
   // Épica #13817 — la matrícula solo tiene comprador: no se habla de «comprador y vendedor».
   const todosFirmaron = mensajeTodosFirmaron(item.modalidad, item.tipoCodigo);
 
