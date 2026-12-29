@@ -84,12 +84,10 @@ export function OtTarifarioHistorial({
       key: "archivo",
       header: "Archivo",
       render: (l) => (
-        <>
-          <span className="block break-words font-semibold">{l.sourceFilename}</span>
-          {l.sourceTitle && (
-            <span className="block break-words text-[color:var(--di-text-tertiary)]">{l.sourceTitle}</span>
-          )}
-        </>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <span className="block font-semibold">{l.sourceFilename}</span>
+          {l.sourceTitle && <span className="block text-[color:var(--di-text-tertiary)]">{l.sourceTitle}</span>}
+        </div>
       ),
     },
     { key: "estado", header: "Estado", render: (l) => <StatusBadge {...estadoDe(l, lotes)} /> },
