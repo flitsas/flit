@@ -218,6 +218,8 @@ public sealed class AdminCargarDocumentoHandler(
             Sha256 = stored.Sha256,
             StoragePath = stored.StoragePath,
             Source = "user",
+            // HU #15251 — desde aquí ningún proceso posterior lo pisa, duplica ni borra.
+            IsSuperAdminUpload = true,
             UploadedAt = now,
             UploadedBy = userId,
         };

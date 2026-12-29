@@ -69,6 +69,19 @@ public static class AttachmentRules
     public const string MotivoRequerido = "motivo_requerido";
 
     /// <summary>
+    /// HU #15251 — el documento vigente de ese tipo lo puso el Super Admin: ni el gestor, ni el portal, ni la licencia de
+    /// tránsito lo pisan ni le agregan otro al lado.
+    /// </summary>
+    public const string ProtegidoSuperAdmin = "documento_de_super_admin";
+
+    /// <summary>
+    /// HU #15251 — ¿una carga de <paramref name="tipo"/> chocaría con el documento del Super Admin? Los tipos «bolsa»
+    /// (<see cref="TiposMultiples"/>) solo agregan, así que no chocan.
+    /// </summary>
+    public static bool BloqueadoPorSuperAdmin(IEnumerable<ProcedureInstanceAttachment> adjuntos, string tipo) =>
+        ReemplazaAlSubir(tipo) && adjuntos.TieneDocumentoDeSuperAdmin(tipo);
+
+    /// <summary>
     /// ¿La carga por las vías del asistente retiraría este adjunto? Lo generado por el sistema y lo personalizado por la
     /// compañía se retiran por sus propias vías, nunca de rebote por una carga.
     /// </summary>
@@ -321,6 +334,8 @@ public sealed class UploadAttachmentHandler(
         var previos = AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo);
         if (input.ExigeMotivoParaReemplazar && previos.Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
+        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+            return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         // HU #14174 — captura el adjunto anterior ANTES de retirarlo para construir la bitácora.
         var previoParaEvento = previos.Count > 0 ? previos[0] : null;
@@ -464,6 +479,8 @@ public sealed class PresignAttachmentHandler(
         // HU #15250 — tampoco se emite la URL si el registro se va a rechazar.
         if (input.ExigeMotivoParaReemplazar && AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo).Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
+        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+            return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         var filename = string.IsNullOrWhiteSpace(input.Filename) ? "file" : input.Filename.Trim();
         var presigned = await storage.CreatePresignedUploadAsync(id, tipo, filename, ct);
@@ -521,6 +538,8 @@ public sealed class RegisterAttachmentHandler(
         var previos = AttachmentRules.RetiradosAlSubir(instance.Attachments, tipo);
         if (input.ExigeMotivoParaReemplazar && previos.Count > 0)
             return (null, AttachmentRules.MotivoRequerido);
+        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+            return (null, AttachmentRules.ProtegidoSuperAdmin);
 
         // HU #14174 — captura el adjunto anterior ANTES de retirarlo para construir la bitácora.
         var previoParaEvento = previos.Count > 0 ? previos[0] : null;
@@ -706,6 +725,12 @@ public sealed class RegisterIntegrationAttachmentHandler(IProcedureInstanceRepos
                 continue; // ya registrado (dentro del lote o en un intento previo) — idempotente.
 
             var tipo = input.Tipo.Trim().ToLowerInvariant();
+            if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+            {
+                warnings.Add($"{label}:{AttachmentRules.ProtegidoSuperAdmin}");
+                continue;
+            }
+
             var attachment = new ProcedureInstanceAttachment
             {
                 Id = Guid.NewGuid(),
@@ -877,6 +902,9 @@ public sealed class DeleteAttachmentHandler(
         // HU #13265 — lo cargado por FLITO solo lo corrige FLITO reenviando.
         if (ExternalAttachmentRules.IsFromProvider(attachment.Provider))
             return AdjuntoProtegido;
+        // HU #15251 — lo del Super Admin solo lo retira un Super Admin, con motivo y hacia el almacén de versiones.
+        if (attachment.IsSuperAdminUpload && porSuperAdmin is null)
+            return AdjuntoProtegido;
         var protegidos = await _maestroRadicado.AttachmentsProtegidosAsync(tenantId, id, ct).ConfigureAwait(false);
         if (protegidos.Contains(attachment.Id))
             return AdjuntoProtegido;
@@ -979,6 +1007,31 @@ internal static class AttachmentRetiro
             return sinSistema;
         var protegidos = await maestroRadicado.AttachmentsProtegidosAsync(tenantId, instanceId, ct).ConfigureAwait(false);
         return sinSistema.Where(a => !protegidos.Contains(a.Id)).ToList();
+    }
+
+    /// <summary>
+    /// HU #15251 — retiro de rebote de un documento del Super Admin: pasa al almacén de versiones (sin reemplazo) y el
+    /// binario se conserva. No llama a <c>SaveChanges</c>.
+    /// </summary>
+    public static void Archivar(
+        ProcedureInstance instance,
+        IReadOnlyList<ProcedureInstanceAttachment> adjuntos,
+        IProcedureInstanceRepository repo,
+        string motivo,
+        Guid? userId,
+        IVehicleSignatureImprintRepository? imprintAudit)
+    {
+        if (adjuntos.Count == 0)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var attachment in adjuntos)
+        {
+            repo.Add(ProcedureInstanceAttachmentVersion.From(
+                attachment, replacementAttachmentId: null, motivo, now, userId));
+        }
+
+        Retirar(instance, adjuntos, repo, storage: null, imprintAudit);
     }
 
     /// <summary>

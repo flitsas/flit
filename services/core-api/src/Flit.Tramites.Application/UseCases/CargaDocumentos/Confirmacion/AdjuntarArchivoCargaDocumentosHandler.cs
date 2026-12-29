@@ -225,7 +225,7 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
     internal static string MotivoDe(string? error) => error switch
     {
         "not_draft" => CargaDocumentosMotivos.EstadoNoEditable,
-        AttachmentRules.MotivoRequerido => CargaDocumentosMotivos.YaCargado,
+        AttachmentRules.MotivoRequerido or AttachmentRules.ProtegidoSuperAdmin => CargaDocumentosMotivos.YaCargado,
         "not_found" => CargaDocumentosMotivos.TramiteNoDisponible,
         ExternalAttachmentRules.BlockedCode => CargaDocumentosMotivos.YaCargadoFlito,
         "invalid_tipo" or "invalid_mime" or "file_too_large" or "missing_file" => CargaDocumentosMotivos.TipoNoCargable,

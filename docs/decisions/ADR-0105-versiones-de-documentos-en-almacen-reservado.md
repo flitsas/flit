@@ -46,3 +46,12 @@ convivir con los borrados y regeneraciones de esa tabla.
   operación manual y deliberada.
 - Un trámite con versiones no se puede borrar físicamente.
 - La retención y supresión (Ley 1581) queda sin definir: requiere PO y Legal.
+
+## Ampliación HU #15251 (procesos posteriores)
+- El documento puesto o reemplazado por el Super Admin se marca en el adjunto (`is_super_admin_upload`, DDL 227, con
+  relleno desde los eventos `documento_cargado_admin`). `source` no basta: el gestor también carga como `user`.
+- Regeneración, cargas del gestor, portal, lotes, licencia de tránsito y borrado del gestor no lo pisan, duplican ni
+  retiran (`documento_de_super_admin` / `adjunto_protegido`). La firma automática de impronta no reescribe su archivo.
+- Las rutas que sí deben retirarlo (cambio de la persona de un actor: certificado de identidad, RUES y escritura; cambio
+  de decisión de prenda: su soporte) lo mueven al almacén, sin id de reemplazo y sin borrar el binario.
+- La revocatoria no cambia: queda histórico, visible, como los demás.

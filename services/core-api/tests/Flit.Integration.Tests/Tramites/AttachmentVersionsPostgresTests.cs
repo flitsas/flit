@@ -4,6 +4,7 @@ using Flit.Infrastructure.Persistence.Repositories;
 using Flit.Infrastructure.Persistence.Sql;
 using Flit.Integration.Tests.Postgres;
 using Flit.Tramites.Application.Storage;
+using Flit.Tramites.Application.UseCases.ExternalAttachments;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Repositories;
 using Flit.Tramites.Domain.Tramites.Catalog;
@@ -210,6 +211,60 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
             $"SELECT id = '{adjunto}' AND replacement_attachment_id IS NULL AND motivo = 'Era de otro vehículo' FROM {Versiones}"))
             .Should().BeTrue();
         storage.DidNotReceive().Delete(Arg.Any<string>());
+    }
+
+    // HU #15251 — tras el cambio del Super Admin, ni FLITO ni el gestor lo pisan ni le ponen otro al lado, y la versión
+    // reservada no vuelve a los adjuntos.
+    [PostgresFact]
+    public async Task TrasElCambioDelSuperAdmin_ElReenvioDeFlito_YLaCargaDelGestor_SeRechazan()
+    {
+        await SembrarAsync();
+        var deFlito = await AdjuntoAsync("liquidacion_impuesto", historico: false);
+        await EjecutarAsync($"UPDATE {Adjuntos} SET provider = 'flito' WHERE id = '{deFlito}'");
+        await EjecutarAsync(
+            $"""
+             INSERT INTO tramites.procedure_instance_status_history (tenant_id, procedure_instance_id, to_status, changed_at)
+             VALUES ('{Compania}', '{Tramite}', 'entregado', now())
+             """);
+        var (cambio, _) = await ReemplazarAsync("liquidacion_impuesto");
+        var storage = Substitute.For<IAttachmentStorage>();
+        var matriz = Substitute.For<IResolvedChecklistMatrixProvider>();
+        matriz.GetForAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(new List<ResolvedChecklistDoc>());
+
+        await using var ctx = NewContext();
+        var envio = await new SubmitExternalAttachmentHandler(new ExternalAttachmentRepository(ctx), storage, matriz)
+            .HandleAsync(
+                Tramite, "liquidacion_impuesto",
+                new ExternalAttachmentFile("flito.pdf", "application/pdf", Encoding.UTF8.GetBytes("%PDF-1.7 otro")), Ct);
+
+        envio.Status.Should().Be(SubmitExternalAttachmentStatus.Rejected);
+        envio.Error.Should().Be("attachment_exists");
+        await storage.DidNotReceive().SaveAsync(default, default!, default!, default!, default);
+
+        await using var ctxGestor = NewContext();
+        var errorGestor = await new DeleteAttachmentHandler(new ProcedureInstanceRepository(ctxGestor), storage)
+            .HandleAsync(Tramite, Compania, cambio!.AttachmentId, Admin, Ct);
+        errorGestor.Should().BeOneOf("adjunto_protegido", "not_draft");
+
+        (await IdsAsync(Adjuntos)).Should().Equal(cambio.AttachmentId);
+        (await IdsAsync(Versiones)).Should().Equal(deFlito);
+        (await EscalarAsync<bool>($"SELECT is_super_admin_upload FROM {Adjuntos}")).Should().BeTrue();
+    }
+
+    [PostgresFact]
+    public async Task Migracion227_MarcaSoloLoCargadoConActualizarDocumento_YEsReaplicable()
+    {
+        await SembrarAsync();
+        var cargadoPorAdmin = await AdjuntoAsync("soat", historico: false);
+        var delGestor = await AdjuntoAsync("factura", historico: false);
+        await EventoAsync(cargadoPorAdmin, "Corrección", Guid.CreateVersion7());
+
+        await EjecutarAsync(EmbeddedDdl.LoadUp("227-HU15251-attachment-super-admin.sql"));
+        await EjecutarAsync(EmbeddedDdl.LoadUp("227-HU15251-attachment-super-admin.sql"));
+
+        (await EscalarAsync<Guid>($"SELECT id FROM {Adjuntos} WHERE is_super_admin_upload")).Should().Be(cargadoPorAdmin);
+        (await IdsAsync(Adjuntos)).Should().BeEquivalentTo([cargadoPorAdmin, delGestor]);
     }
 
     // ── Soporte ──────────────────────────────────────────────────────────────────────────────────
