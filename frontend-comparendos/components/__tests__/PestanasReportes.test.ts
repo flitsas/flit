@@ -9,13 +9,18 @@ function sesion(permisos: string[], esSuperAdmin = false): SesionComparendos {
 const LECTURA = ["comparendos.reportes.ver", "comparendos.productividad.ver", "comparendos.reportes.consultas"];
 
 describe("Pestañas de Reportes", () => {
-  it("un rol de lectura ve todo menos Plataforma, con Productividad como pestaña", () => {
+  it("un rol de lectura ve todo menos Seguimiento diario y Plataforma, con Productividad como pestaña", () => {
     expect(pestanasVisibles(sesion(LECTURA)).map((p) => p.id)).toEqual(["resumen", "gestion", "dp", "vehiculos", "productividad", "consultas"]);
   });
 
   it("Plataforma es solo del SuperAdmin", () => {
     expect(pestanasVisibles(sesion([], true)).map((p) => p.id)).toContain("plataforma");
     expect(pestanasVisibles(sesion(LECTURA)).map((p) => p.id)).not.toContain("plataforma");
+  });
+
+  it("Épica #15278: «Seguimiento diario» va antes de Plataforma y es solo del SuperAdmin", () => {
+    expect(pestanasVisibles(sesion([], true)).map((p) => p.id).slice(-2)).toEqual(["seguimiento", "plataforma"]);
+    expect(pestanasVisibles(sesion(LECTURA)).map((p) => p.id)).not.toContain("seguimiento");
   });
 
   it("sin el permiso de la pestaña, no aparece", () => {

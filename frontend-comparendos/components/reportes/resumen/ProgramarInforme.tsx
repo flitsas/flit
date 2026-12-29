@@ -23,6 +23,7 @@ import { mensajeDeError } from "@/lib/api/consultas-personalizadas";
 import { borrarInformeProgramado, enviarAhoraInformeProgramado, guardarInformeProgramado, listarInformesProgramados } from "@/lib/api/informes-programados";
 import { formatoFechaHora } from "@/lib/format/date";
 import type { GuardarInformeProgramado, InformeProgramado, PeriodicidadInforme } from "@/lib/informesProgramados";
+import { CampoAsunto, type DatoAsunto } from "./CampoAsunto";
 
 /** Tope del servidor: programaciones de informe por empresa (contrato F6). */
 export const MAX_PROGRAMACIONES = 10;
@@ -44,6 +45,62 @@ export function periodoDelInforme(periodicidad: PeriodicidadInforme, diasSemana:
   return periodicidad === "semanal" && diasSemana.length === 1 ? "Los últimos 7 días" : "Los últimos 30 días";
 }
 
+/** Lo que cambia entre un envío programado y otro (informe gerencial o seguimiento diario): textos, opciones y llamadas. */
+export interface VarianteProgramar {
+  titulo: string;
+  descripcion: string;
+  /** Lo que va antes del nombre de la empresa: «Para» si el correo es para ella. */
+  etiquetaEmpresa: string;
+  /** Correos de ejemplo en los campos «Para» y «Con copia». */
+  ejemplos: { para: string; cc: string };
+  /** Cómo se nombra en las confirmaciones: «el informe». */
+  nombre: string;
+  sinEmpresa: string;
+  etiquetaLista: string;
+  vacio: string;
+  alBorrar: string;
+  etiquetaPeriodo: string;
+  ayudaPeriodo: string;
+  periodo: (periodicidad: PeriodicidadInforme, diasSemana: number[]) => string;
+  asuntoPorDefecto: string;
+  /** Con ellos, el asunto se arma con botones y se ve cómo llega. Sin ellos es un campo de texto. */
+  datosAsunto?: (empresaNombre: string) => DatoAsunto[];
+  /** Sin él, el correo lleva un texto fijo y no se pide mensaje. */
+  cuerpoPorDefecto: string | null;
+  nota: string;
+  /** Sin mensual solo se eligen los días de la semana. */
+  conMensual: boolean;
+  inicial: { diasSemana: number[]; hora: string };
+  listar: (empresa: string | null, signal?: AbortSignal) => Promise<InformeProgramado[]>;
+  guardar: (entrada: GuardarInformeProgramado, empresa: string | null) => Promise<InformeProgramado>;
+  borrar: (id: string, empresa: string | null) => Promise<void>;
+  enviarAhora: (id: string, empresa: string | null) => Promise<{ resultado: string }>;
+}
+
+const GERENCIAL: VarianteProgramar = {
+  titulo: "Programar informe gerencial",
+  descripcion: "El informe gerencial en PDF llega por correo cuando tú digas.",
+  etiquetaEmpresa: "Para",
+  ejemplos: { para: "correo@empresa.com", cc: "copia@empresa.com" },
+  nombre: "el informe",
+  sinEmpresa: "Elige una empresa para programar el informe",
+  etiquetaLista: "Informes programados",
+  vacio: "Todavía no hay envíos programados de este informe.",
+  alBorrar: "Se borrará esta programación. El informe dejará de llegar por correo en estos días.",
+  etiquetaPeriodo: "Periodo del informe",
+  ayudaPeriodo: "Con un solo día a la semana cubre los últimos 7 días; con varios días o cada mes, los últimos 30 días. Siempre hasta el día del envío. Incluye todos los NIT de la empresa.",
+  periodo: periodoDelInforme,
+  asuntoPorDefecto: ASUNTO_POR_DEFECTO,
+  cuerpoPorDefecto: CUERPO_POR_DEFECTO,
+  nota: "Cada envío lleva el informe en PDF. Si el informe no se puede generar, el correo no sale y queda el aviso en la programación.",
+  conMensual: true,
+  inicial: { diasSemana: [1], hora: "07:00" },
+  listar: listarInformesProgramados,
+  guardar: guardarInformeProgramado,
+  borrar: borrarInformeProgramado,
+  enviarAhora: enviarAhoraInformeProgramado,
+};
+
 interface Borrador {
   id?: string;
   periodicidad: PeriodicidadInforme;
@@ -59,7 +116,7 @@ interface Borrador {
   activa: boolean;
 }
 
-const BORRADOR_NUEVO: Borrador = { periodicidad: "semanal", diasSemana: [1], diaMes: 1, hora: "07:00", destinatarios: [], cc: [], asunto: "", cuerpo: "", activa: true };
+const borradorNuevo = ({ inicial }: VarianteProgramar): Borrador => ({ periodicidad: "semanal", diasSemana: [...inicial.diasSemana], diaMes: 1, hora: inicial.hora, destinatarios: [], cc: [], asunto: "", cuerpo: "", activa: true });
 
 function desde(p: InformeProgramado): Borrador {
   const hora = p.hora.slice(0, 5);
@@ -101,7 +158,8 @@ const nDestinatarios = (n: number) => (n === 1 ? "1 destinatario" : `${n} destin
  * El diálogo. Quien lo usa lo monta solo mientras está abierto y con `key` por empresa: otra empresa es otro diálogo, sin
  * nada de lo escrito para la anterior.
  */
-export function ProgramarInforme(props: {
+export function ProgramarInforme({ variante = GERENCIAL, ...props }: {
+  variante?: VarianteProgramar;
   empresa: string | null;
   empresaNombre: string | null;
   /** SuperAdmin sin empresa elegida. */
@@ -110,16 +168,16 @@ export function ProgramarInforme(props: {
 }) {
   if (props.sinEmpresa)
     return (
-      <Modal open onClose={props.onCerrar} title="Programar informe gerencial" icono="calendario" size="md">
+      <Modal open onClose={props.onCerrar} title={variante.titulo} icono="calendario" size="md">
         <div data-testid={`${PREFIJO}-sin-empresa`}>
-          <InlineAlert tone="info">Elige una empresa para programar el informe</InlineAlert>
+          <InlineAlert tone="info">{variante.sinEmpresa}</InlineAlert>
         </div>
       </Modal>
     );
-  return <DeEmpresa {...props} />;
+  return <DeEmpresa v={variante} {...props} />;
 }
 
-function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | null; empresaNombre: string | null; onCerrar: () => void }) {
+function DeEmpresa({ v, empresa, empresaNombre, onCerrar }: { v: VarianteProgramar; empresa: string | null; empresaNombre: string | null; onCerrar: () => void }) {
   const [todas, setTodas] = useState<InformeProgramado[] | null>(null);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
@@ -169,7 +227,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
 
   useEffect(() => {
     const controller = new AbortController();
-    listarInformesProgramados(empresa, controller.signal)
+    v.listar(empresa, controller.signal)
       .then((datos) => {
         if (controller.signal.aborted) return;
         setTodas(datos);
@@ -179,7 +237,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
         if (!controller.signal.aborted) setErrorCarga(mensajeDeError(e, "No se pudieron cargar los envíos programados."));
       });
     return () => controller.abort();
-  }, [empresa, recarga]);
+  }, [v, empresa, recarga]);
 
   const reemplazar = (p: InformeProgramado) =>
     setTodas((prev) => ((prev ?? []).some((x) => x.id === p.id) ? (prev ?? []).map((x) => (x.id === p.id ? p : x)) : [...(prev ?? []), p]));
@@ -206,7 +264,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     setGuardando(true);
     setPie(null);
     try {
-      const guardada = await guardarInformeProgramado(aEntrada(b), empresa);
+      const guardada = await v.guardar(aEntrada(b), empresa);
       if (!vivo.current) return;
       reemplazar(guardada);
       cerrarFormulario();
@@ -226,7 +284,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     setAviso(null);
     let guardada: InformeProgramado;
     try {
-      guardada = await guardarInformeProgramado(aEntrada(b), empresa);
+      guardada = await v.guardar(aEntrada(b), empresa);
     } catch (e: unknown) {
       setPie({ mensaje: mensajeDeError(e, "No se pudo guardar la programación. El correo no salió."), aviso: false });
       setGuardando(false);
@@ -237,7 +295,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     // Con su id: si el envío falla, reintentar edita esta programación en vez de crear otra.
     setBorrador({ ...b, id: guardada.id });
     try {
-      const { resultado } = await enviarAhoraInformeProgramado(guardada.id, empresa);
+      const { resultado } = await v.enviarAhora(guardada.id, empresa);
       if (!vivo.current) return;
       cerrarFormulario();
       setAviso(clasificarResultado(resultado));
@@ -256,7 +314,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     setOperando(p.id);
     reenfocar.current = `${PREFIJO}-enviar-ahora-${p.id}`;
     try {
-      const { resultado } = await enviarAhoraInformeProgramado(p.id, empresa);
+      const { resultado } = await v.enviarAhora(p.id, empresa);
       setAviso(clasificarResultado(resultado));
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
@@ -274,7 +332,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     setOperando(p.id);
     reenfocar.current = `${PREFIJO}-activo-${p.id}`;
     try {
-      reemplazar(await guardarInformeProgramado({ ...aEntrada(desde(p)), activa }, empresa));
+      reemplazar(await v.guardar({ ...aEntrada(desde(p)), activa }, empresa));
     } catch (e: unknown) {
       setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo cambiar la programación."), aviso: false });
     } finally {
@@ -289,7 +347,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     setOperando(p.id);
     reenfocar.current = `${PREFIJO}-borrar-si-${p.id}`;
     try {
-      await borrarInformeProgramado(p.id, empresa);
+      await v.borrar(p.id, empresa);
       reenfocar.current = null;
       setTodas((prev) => (prev ?? []).filter((x) => x.id !== p.id));
       setPorBorrar(null);
@@ -316,14 +374,14 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
     <Modal
       open
       onClose={onCerrar}
-      title="Programar informe gerencial"
+      title={v.titulo}
       icono="calendario"
       description={
         <>
-          El informe gerencial en PDF llega por correo cuando tú digas.
+          {v.descripcion}
           {empresaNombre && (
             <span className="mx-auto mt-2 block w-fit max-w-full break-words rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-1.5 text-base font-bold text-[color:var(--badge-info-fg)]" data-testid={`${PREFIJO}-para-empresa`}>
-              Para: {empresaNombre}
+              {v.etiquetaEmpresa}: {empresaNombre}
             </span>
           )}
         </>
@@ -352,7 +410,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
                 }}
               >
                 <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-                  Se enviará ahora {empresaNombre ? `el informe de ${empresaNombre}` : "el informe"} a {nDestinatarios(borrador.destinatarios.length)}
+                  Se enviará ahora {empresaNombre ? `${v.nombre} de ${empresaNombre}` : v.nombre} a {nDestinatarios(borrador.destinatarios.length)}
                   {borrador.cc.length > 0 ? ` (y ${borrador.cc.length} en copia)` : ""}. La programación queda guardada{borrador.activa ? `: ${frecuenciaDe(borrador).toLowerCase()}.` : ", en pausa."}
                 </span>
                 <button type="button" autoFocus className="min-h-9 rounded-[9px] px-3 text-xs font-semibold" onClick={() => setConfirmandoEnvio(false)}>
@@ -390,10 +448,10 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
 
         {borrador ? (
           // Con el formulario abierto la lista se quita: en celular empujaba los campos fuera de la vista.
-          <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={alPendiente} bloqueado={guardando || confirmandoEnvio} />
+          <Formulario v={v} empresaNombre={empresaNombre} borrador={borrador} onCambio={setBorrador} onPendiente={alPendiente} bloqueado={guardando || confirmandoEnvio} />
         ) : (
           <>
-            <section aria-label="Informes programados" className="flex flex-col gap-3">
+            <section aria-label={v.etiquetaLista} className="flex flex-col gap-3">
               {errorCarga ? (
                 <InlineAlert
                   tone="error"
@@ -412,12 +470,13 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
                 </p>
               ) : todas.length === 0 ? (
                 <p className="rounded-[9px] border border-dashed border-[color:var(--di-border)] px-4 py-4 text-sm text-[color:var(--di-text-tertiary)]" data-testid={`${PREFIJO}-vacio`}>
-                  Todavía no hay envíos programados de este informe.
+                  {v.vacio}
                 </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-3 p-0" data-testid={`${PREFIJO}-lista`}>
                   {todas.map((p) => (
                     <Tarjeta
+                      v={v}
                       key={p.id}
                       p={p}
                       empresaNombre={empresaNombre}
@@ -456,7 +515,7 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
               className={`${BOTON_PRIMARIO_CLS} self-start`}
               // Sin la lista no se ofrece crear (se podría duplicar lo que ya existe) y con el tope lleno tampoco.
               disabled={todas === null || !!errorCarga || lleno || operando !== null}
-              onClick={() => abrirFormulario({ ...BORRADOR_NUEVO })}
+              onClick={() => abrirFormulario(borradorNuevo(v))}
               data-testid={`${PREFIJO}-nuevo`}
             >
               <Icono nombre="calendario" className="h-4 w-4" />
@@ -476,16 +535,16 @@ function DeEmpresa({ empresa, empresaNombre, onCerrar }: { empresa: string | nul
 
 const BOTON_SECUNDARIO_CLS = "min-h-9 rounded-[9px] border border-[color:var(--di-border-control)] px-4 text-sm font-semibold text-flit-primary disabled:opacity-50";
 
-function Formulario({ borrador, onCambio, onPendiente, bloqueado }: { borrador: Borrador; onCambio: (b: Borrador) => void; onPendiente: (pendiente: boolean) => void; bloqueado: boolean }) {
+function Formulario({ v, empresaNombre, borrador, onCambio, onPendiente, bloqueado }: { v: VarianteProgramar; empresaNombre: string | null; borrador: Borrador; onCambio: (b: Borrador) => void; onPendiente: (pendiente: boolean) => void; bloqueado: boolean }) {
   const set = (parcial: Partial<Borrador>) => onCambio({ ...borrador, ...parcial });
   // Al abrir, el botón que tenía el foco («Nuevo envío» o «Editar») desaparece: el foco va al primer control.
   const raiz = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     raiz.current?.querySelector<HTMLElement>("select")?.focus();
   }, []);
-  const [pendientes, setPendientes] = useState({ para: false, cc: false });
-  const avisarPendiente = (campo: "para" | "cc") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
-  const hayPendiente = pendientes.para || pendientes.cc;
+  const [pendientes, setPendientes] = useState({ para: false, cc: false, asunto: false });
+  const avisarPendiente = (campo: "para" | "cc" | "asunto") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
+  const hayPendiente = pendientes.para || pendientes.cc || pendientes.asunto;
   useEffect(() => onPendiente(hayPendiente), [hayPendiente, onPendiente]);
   useEffect(() => () => onPendiente(false), [onPendiente]);
 
@@ -508,13 +567,15 @@ function Formulario({ borrador, onCambio, onPendiente, bloqueado }: { borrador: 
       <legend className="px-1 text-sm font-semibold text-[color:var(--di-heading)]">{borrador.id ? "Editar envío" : "Nuevo envío"}</legend>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className={ETIQUETA_CLS}>
-          Periodicidad
-          <select className={INPUT_CLS} value={borrador.periodicidad} onChange={(e) => set({ periodicidad: e.target.value as PeriodicidadInforme })} data-testid={`${PREFIJO}-periodicidad`}>
-            <option value="semanal">Semanal</option>
-            <option value="mensual">Mensual</option>
-          </select>
-        </label>
+        {v.conMensual && (
+          <label className={ETIQUETA_CLS}>
+            Periodicidad
+            <select className={INPUT_CLS} value={borrador.periodicidad} onChange={(e) => set({ periodicidad: e.target.value as PeriodicidadInforme })} data-testid={`${PREFIJO}-periodicidad`}>
+              <option value="semanal">Semanal</option>
+              <option value="mensual">Mensual</option>
+            </select>
+          </label>
+        )}
         <label className={ETIQUETA_CLS}>
           Hora (Colombia)
           <select className={INPUT_CLS} value={borrador.hora} onChange={(e) => set({ hora: e.target.value })} data-testid={`${PREFIJO}-hora`}>
@@ -568,61 +629,67 @@ function Formulario({ borrador, onCambio, onPendiente, bloqueado }: { borrador: 
       )}
 
       <div className="flex flex-col gap-1 rounded-[9px] bg-secondary px-3 py-2" data-testid={`${PREFIJO}-periodo`}>
-        <span className="text-[11px] font-semibold text-muted-foreground">Periodo del informe</span>
+        <span className="text-[11px] font-semibold text-muted-foreground">{v.etiquetaPeriodo}</span>
         {(borrador.periodicidad === "mensual" || borrador.diasSemana.length > 0) && (
           <span className="text-sm font-semibold text-flit-primary" data-testid={`${PREFIJO}-periodo-texto`}>
-            {periodoDelInforme(borrador.periodicidad, borrador.diasSemana)}
+            {v.periodo(borrador.periodicidad, borrador.diasSemana)}
           </span>
         )}
-        <span className="text-[11px] text-muted-foreground">Con un solo día a la semana cubre los últimos 7 días; con varios días o cada mes, los últimos 30 días. Siempre hasta el día del envío. Incluye todos los NIT de la empresa.</span>
+        <span className="text-[11px] text-muted-foreground">{v.ayudaPeriodo}</span>
       </div>
 
-      <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
-      <Destinatarios prefijo={PREFIJO} campo="cc" etiqueta="Con copia (opcional)" placeholder="copia@empresa.com" valor={borrador.cc} onCambio={(cc) => set({ cc })} onPendiente={avisarPendiente("cc")} />
+      <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" placeholder={v.ejemplos.para} valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
+      <Destinatarios prefijo={PREFIJO} campo="cc" etiqueta="Con copia (opcional)" placeholder={v.ejemplos.cc} valor={borrador.cc} onCambio={(cc) => set({ cc })} onPendiente={avisarPendiente("cc")} />
 
-      <label className={ETIQUETA_CLS}>
-        Asunto
-        <input type="text" className={INPUT_CLS} value={borrador.asunto} maxLength={200} placeholder={ASUNTO_POR_DEFECTO} onChange={(e) => set({ asunto: e.target.value })} data-testid={`${PREFIJO}-asunto`} />
-      </label>
-
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <label htmlFor={`${PREFIJO}-cuerpo`} className="text-[11px] font-semibold text-muted-foreground">
-          Mensaje
+      {v.datosAsunto ? (
+        <CampoAsunto prefijo={PREFIJO} valor={borrador.asunto} porDefecto={v.asuntoPorDefecto} datos={v.datosAsunto(empresaNombre ?? "")} onCambio={(asunto) => set({ asunto })} onError={avisarPendiente("asunto")} />
+      ) : (
+        <label className={ETIQUETA_CLS}>
+          Asunto
+          <input type="text" className={INPUT_CLS} value={borrador.asunto} maxLength={200} placeholder={v.asuntoPorDefecto} onChange={(e) => set({ asunto: e.target.value })} data-testid={`${PREFIJO}-asunto`} />
         </label>
-        <textarea
-          id={`${PREFIJO}-cuerpo`}
-          ref={cuerpoRef}
-          className={`${TEXTAREA_CLS} min-h-28`}
-          rows={4}
-          value={borrador.cuerpo}
-          maxLength={MAX_CUERPO}
-          placeholder={CUERPO_POR_DEFECTO}
-          aria-describedby={`${PREFIJO}-cuerpo-ayuda`}
-          onChange={(e) => set({ cuerpo: e.target.value })}
-          data-testid={`${PREFIJO}-cuerpo`}
-        />
-        <p id={`${PREFIJO}-cuerpo-ayuda`} className="m-0 text-[11px] text-muted-foreground">
-          Toca una variable para ponerla en el mensaje. Si dejas vacíos el asunto o el mensaje, sale el texto de ejemplo.
-        </p>
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {VARIABLES.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <button
-                type="button"
-                onClick={() => insertar(v.marca)}
-                aria-label={`Insertar ${v.marca}: ${v.descripcion}`}
-                className="min-h-9 rounded-full border border-[color:var(--di-border-control)] bg-card px-3 font-mono text-xs font-semibold text-[color:var(--di-action)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-[var(--di-action)]"
-                data-testid={`${PREFIJO}-insertar-${v.id}`}
-              >
-                {v.marca}
-              </button>
-              <span className="text-[11px] text-muted-foreground">{v.descripcion}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      )}
 
-      <p className="m-0 text-xs text-muted-foreground">Cada envío lleva el informe en PDF. Si el informe no se puede generar, el correo no sale y queda el aviso en la programación.</p>
+      {v.cuerpoPorDefecto !== null && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor={`${PREFIJO}-cuerpo`} className="text-[11px] font-semibold text-muted-foreground">
+            Mensaje
+          </label>
+          <textarea
+            id={`${PREFIJO}-cuerpo`}
+            ref={cuerpoRef}
+            className={`${TEXTAREA_CLS} min-h-28`}
+            rows={4}
+            value={borrador.cuerpo}
+            maxLength={MAX_CUERPO}
+            placeholder={v.cuerpoPorDefecto}
+            aria-describedby={`${PREFIJO}-cuerpo-ayuda`}
+            onChange={(e) => set({ cuerpo: e.target.value })}
+            data-testid={`${PREFIJO}-cuerpo`}
+          />
+          <p id={`${PREFIJO}-cuerpo-ayuda`} className="m-0 text-[11px] text-muted-foreground">
+            Toca una variable para ponerla en el mensaje. Si dejas vacíos el asunto o el mensaje, sale el texto de ejemplo.
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {VARIABLES.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => insertar(x.marca)}
+                  aria-label={`Insertar ${x.marca}: ${x.descripcion}`}
+                  className="min-h-9 rounded-full border border-[color:var(--di-border-control)] bg-card px-3 font-mono text-xs font-semibold text-[color:var(--di-action)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-[var(--di-action)]"
+                  data-testid={`${PREFIJO}-insertar-${x.id}`}
+                >
+                  {x.marca}
+                </button>
+                <span className="text-[11px] text-muted-foreground">{x.descripcion}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <p className="m-0 text-xs text-muted-foreground">{v.nota}</p>
 
       <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
         <input type="checkbox" checked={borrador.activa} onChange={(e) => set({ activa: e.target.checked })} className="h-4 w-4 accent-flit-brand" data-testid={`${PREFIJO}-activo`} />
@@ -633,6 +700,7 @@ function Formulario({ borrador, onCambio, onPendiente, bloqueado }: { borrador: 
 }
 
 function Tarjeta({
+  v,
   p,
   empresaNombre,
   ocupada,
@@ -648,6 +716,7 @@ function Tarjeta({
   onCancelarBorrado,
   onBorrar,
 }: {
+  v: VarianteProgramar;
   p: InformeProgramado;
   empresaNombre: string | null;
   ocupada: boolean;
@@ -681,7 +750,7 @@ function Tarjeta({
       </div>
 
       <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
-        <dt className="font-semibold text-muted-foreground">Periodo del informe</dt>
+        <dt className="font-semibold text-muted-foreground">{v.etiquetaPeriodo}</dt>
         <dd className="m-0">{p.periodoTexto}</dd>
         <dt className="font-semibold text-muted-foreground">Próximo envío</dt>
         <dd className="m-0">{p.activa ? formatoFechaHora(p.proximaEjecucion) : "En pausa"}</dd>
@@ -716,7 +785,7 @@ function Tarjeta({
           }}
         >
           <span className="min-w-0 basis-full text-xs sm:basis-0 sm:flex-1">
-            Se enviará ahora {empresaNombre ? `el informe de ${empresaNombre}` : "el informe"} a {nDestinatarios(p.destinatarios.length)}
+            Se enviará ahora {empresaNombre ? `${v.nombre} de ${empresaNombre}` : v.nombre} a {nDestinatarios(p.destinatarios.length)}
             {p.cc.length > 0 ? ` (y ${p.cc.length} en copia)` : ""}.
           </span>
           <button type="button" autoFocus className="min-h-9 rounded-[9px] px-3 text-xs font-semibold disabled:opacity-50" onClick={onCancelarEnvio} disabled={ocupada}>
@@ -736,7 +805,7 @@ function Tarjeta({
             if (!ocupada) onCancelarBorrado();
           }}
         >
-          <span className="min-w-0 basis-full text-xs sm:basis-0 sm:flex-1">Se borrará esta programación. El informe dejará de llegar por correo en estos días.</span>
+          <span className="min-w-0 basis-full text-xs sm:basis-0 sm:flex-1">{v.alBorrar}</span>
           <button type="button" autoFocus className="min-h-9 rounded-[9px] px-3 text-xs font-semibold disabled:opacity-50" onClick={onCancelarBorrado} disabled={ocupada}>
             Cancelar
           </button>

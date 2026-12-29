@@ -4,10 +4,12 @@ using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Reportes;
+using Flit.Comparendos.Api.Modulos.SeguimientoDiario;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Tiempo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.InformesProgramados;
@@ -44,7 +46,8 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             bool porFlit;
             try
             {
-                porFlit = (await RepositorioInformesProgramados.OrigenAsync(db, p.TenantId, [p], ct).ConfigureAwait(false))[p.Id].PorFlit;
+                // El seguimiento solo lo programa el SuperAdmin.
+                porFlit = p.Tipo == InformeProgramado.Seguimiento || (await RepositorioInformesProgramados.OrigenAsync(db, p.TenantId, [p], ct).ConfigureAwait(false))[p.Id].PorFlit;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -80,7 +83,7 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
                 continue;
 
             var resultado = await IntentarAsync(p, ReglasInformes.FechaDelEnvio(vieja!.Value, ahora),
-                "No se envió por un problema temporal; se intentará de nuevo en la próxima fecha.", ct).ConfigureAwait(false);
+                "No se envió por un problema temporal; se intentará de nuevo en la próxima fecha.", ct, programadoPara: vieja).ConfigureAwait(false);
             await GuardarResultadoAsync(p.Id, ahora, resultado, ct).ConfigureAwait(false);
         }
     }
@@ -110,11 +113,13 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora).SetProperty(x => x.UltimoResultado, texto), ct).ConfigureAwait(false);
     }
 
-    private async Task<string> IntentarAsync(InformeProgramado p, DateOnly hoy, string siFalla, CancellationToken ct)
+    private async Task<string> IntentarAsync(InformeProgramado p, DateOnly hoy, string siFalla, CancellationToken ct, DateTimeOffset? programadoPara = null)
     {
         try
         {
-            return await EnviarAsync(p, hoy, ct).ConfigureAwait(false);
+            return p.Tipo == InformeProgramado.Seguimiento
+                ? await EnviarSeguimientoAsync(p, programadoPara, ct).ConfigureAwait(false)
+                : await EnviarAsync(p, hoy, ct).ConfigureAwait(false);
         }
         // Solo se deja escapar la cancelación real (el apagado): un timeout del HttpClient es una falla más de este informe.
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -165,8 +170,47 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             CreadoPor = p.CreadoPor,
         }, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Enviado(p);
+    }
+
+    private static string Enviado(InformeProgramado p)
+    {
         var cuantos = p.Destinatarios.Count + p.Cc.Count;
         return cuantos == 1 ? "Enviado a 1 destinatario" : $"Enviado a {cuantos} destinatarios";
+    }
+
+    /// <summary>
+    /// HU #15277: el mensaje del seguimiento diario, el mismo de la pantalla, en el cuerpo del correo. Es interno de FLIT (dice qué
+    /// fuente falló): se registra sin empresa, como las alertas, para que la empresa no lo encuentre en su Centro de Mensajes.
+    /// </summary>
+    /// <param name="programadoPara">La hora a la que le tocaba; null en «Enviar ahora», que no mueve el corte de los programados.</param>
+    private async Task<string> EnviarSeguimientoAsync(InformeProgramado p, DateTimeOffset? programadoPara, CancellationToken ct)
+    {
+        if (!await productos.ComparendosHabilitadoAsync(p.TenantId, ct).ConfigureAwait(false))
+            return "No se envió: la empresa no tiene activo Comparendos.";
+
+        var seguimiento = new ServicioSeguimiento(db, bandeja.Calendario, reloj);
+        var periodo = programadoPara is { } toca
+            ? PeriodoSeguimiento.DelEnvio(p.CubiertoHasta, toca, reloj.Ahora, await bandeja.Calendario.ActualAsync(ct).ConfigureAwait(false))
+            : await seguimiento.PeriodoAsync(null, null, ct).ConfigureAwait(false);
+        var datos = await seguimiento.CalcularAsync(p.TenantId, periodo, ct).ConfigureAwait(false);
+        await correo.RegistrarAsync(new CorreoNuevo
+        {
+            Tipo = TipoComunicacion.SeguimientoDiario,
+            Plantilla = "comparendos.seguimiento_diario",
+            Para = p.Destinatarios.Select(d => new Destinatario(d)).ToList(),
+            Cc = p.Cc,
+            Asunto = ReglasInformes.Asunto(p.Asunto, datos.Empresa.Nombre, ColombiaTime.DayOf(periodo.Desde), periodo.Dia, ReglasInformes.AsuntoSeguimiento),
+            Html = HtmlCorreo.Envolver("Seguimiento diario", MensajeSeguimiento.Html(MensajeSeguimiento.Armar(datos, reloj.Ahora)), recursos: $"{correo.AppUrl}/assets/correo"),
+            RemitenteNombre = "FLIT Comparendos",
+            CreadoPor = p.CreadoPor,
+        }, ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        // Avanza cuando el correo queda en la cola de salida. Si un día no se llega hasta aquí, el siguiente cubre los dos. Lo que pase
+        // después en la entrega se ve en el Centro de Mensajes, y la pestaña muestra cualquier periodo.
+        if (programadoPara is not null)
+            await db.InformesProgramados.Where(x => x.Id == p.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.CubiertoHasta, periodo.Hasta), ct).ConfigureAwait(false);
+        return Enviado(p);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "No se pudo leer en la base de datos si el informe programado {Informe} de {Empresa} lo armó FLIT; no se envía en esta corrida")]

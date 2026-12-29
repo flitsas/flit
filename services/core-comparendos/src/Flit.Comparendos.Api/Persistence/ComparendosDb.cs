@@ -207,6 +207,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         {
             e.ToTable("informe_programado");
             e.HasKey(x => x.Id);
+            // Con valor por defecto: durante el despliegue la versión anterior sigue insertando sin esta columna.
+            e.Property(x => x.Tipo).HasMaxLength(20).HasDefaultValue(InformeProgramado.Gerencial);
             e.Property(x => x.Periodicidad).HasMaxLength(10);
             e.Property(x => x.UltimoResultado).HasMaxLength(300);
             e.Property(x => x.Asunto).HasMaxLength(200);
