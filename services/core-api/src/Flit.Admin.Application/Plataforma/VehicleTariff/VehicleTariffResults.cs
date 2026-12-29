@@ -19,12 +19,17 @@ public sealed record TransitOfficeVehicleClassMapResponse(
     string VehicleTariffClassCode,
     bool IsActive);
 
-public sealed record CreateVehicleTariffClassRequest(string? Code, string? Name);
+public sealed record CreateVehicleTariffClassRequest(string? Code, string? Name, bool? IsActive = null);
 
 public sealed record UpdateVehicleTariffClassRequest(string? Name, bool? IsActive);
 
+/// <summary>
+/// Sin <c>VehicleTariffClassId</c> cambia solo <c>IsActive</c> (obligatorio en ese caso) y conserva la
+/// clase guardada; con ella, crea o actualiza el mapeo.
+/// </summary>
 public sealed record RuntVehicleClassMapRequest(string? RuntClass, Guid? VehicleTariffClassId, bool? IsActive);
 
+/// <summary>Misma regla que <see cref="RuntVehicleClassMapRequest"/>.</summary>
 public sealed record TransitOfficeVehicleClassMapRequest(string? OtClass, Guid? VehicleTariffClassId, bool? IsActive);
 
 public static class VehicleTariffErrors
@@ -40,6 +45,9 @@ public static class VehicleTariffErrors
     public const string ClaseOtObligatoria = "clase_ot_obligatoria";
     public const string ClaseTarifarioObligatoria = "clase_tarifario_obligatoria";
     public const string OrganismoNoEncontrado = "organismo_no_encontrado";
+    public const string ClaseInactiva = "clase_inactiva";
+    public const string MapaNoEncontrado = "mapa_no_encontrado";
+    public const string EstadoObligatorio = "estado_obligatorio";
 }
 
 internal static class VehicleTariffMapper

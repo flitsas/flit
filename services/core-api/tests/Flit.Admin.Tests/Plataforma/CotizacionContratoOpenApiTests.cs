@@ -13,6 +13,27 @@ public sealed class CotizacionContratoOpenApiTests
     private const string Plataforma = "/api/v1/admin/plataforma";
     private const string Tarifas = "/api/v1/admin/transit-offices/{id}/tariffs/{year}";
 
+    [Theory]
+    [InlineData(Plataforma + "/runt-vehicle-class-maps", "clase_no_encontrada")]
+    [InlineData("/api/v1/admin/transit-offices/{id}/vehicle-class-maps", "organismo_no_encontrado | clase_no_encontrada")]
+    public void HU15289_LosMapeos_DeclaranSusCodigos(string ruta, string noEncontrados)
+    {
+        var bloque = Path(ruta);
+        bloque.Should().Contain($"\"404\": {{ description: {noEncontrados} | mapa_no_encontrado. }}");
+        bloque.Should().Contain("\"409\": { description: mapa_duplicado. }");
+        bloque.Should().Contain("estado_obligatorio").And.Contain("clase_inactiva").And.Contain("actor_requerido");
+    }
+
+    [Fact]
+    public void HU15289_IsActiveEnElAlta_YClaseOpcionalEnLosMapeos()
+    {
+        Schema("CreateVehicleTariffClassRequest").Should().Contain("isActive:").And.Contain("required: [code, name]");
+        Schema("RuntVehicleClassMapRequest").Should().Contain("required: [runtClass]");
+        Schema("TransitOfficeVehicleClassMapRequest").Should().Contain("required: [otClass]");
+        Path(Plataforma + "/vehicle-tariff-classes").Should().Contain("actor_requerido");
+        Path(Plataforma + "/vehicle-tariff-classes/{id}").Should().Contain("actor_requerido");
+    }
+
     [Fact]
     public void HU15292_AnioYMarca_DeclaranConflictoYActor()
     {
