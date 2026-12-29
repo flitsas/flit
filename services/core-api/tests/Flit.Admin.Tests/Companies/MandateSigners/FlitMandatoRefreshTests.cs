@@ -1,5 +1,8 @@
+using Flit.Admin.Domain.Companies.MandateSigners;
 using Flit.Infrastructure.Messaging;
 using Flit.Infrastructure.Persistence;
+using Flit.Infrastructure.Persistence.Entities.Admin;
+using Flit.Tramites.Application.Identity.Events;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Tramites.Estados;
@@ -77,5 +80,45 @@ public sealed class FlitMandatoRefreshTests
 
         regenerador.ReceivedCalls().Select(c => (Guid)c.GetArguments()[0]!)
             .Should().BeEquivalentTo(sinEntregar.Select(p => p.Id));
+    }
+
+    [Theory]
+    [InlineData("aprobado", "mandatario", true)]
+    [InlineData("rechazado", "mandatario", false)]
+    [InlineData("aprobado", "comprador", false)]
+    public async Task Al_aprobarse_la_identidad_del_mandatario_de_FLIT_pide_actualizar_sus_companias(
+        string estado, string parte, bool actualiza)
+    {
+        var company = Guid.NewGuid();
+        var signer = Guid.NewGuid();
+        var validation = Guid.NewGuid();
+        await using var db = new FlitDbContext(new DbContextOptionsBuilder<FlitDbContext>()
+            .UseInMemoryDatabase($"flit-mandato-aprobado-{Guid.NewGuid()}").Options);
+        db.ProcedureInstanceBiometricValidations.Add(new ProcedureInstanceBiometricValidation
+        {
+            Id = validation, TenantId = Guid.NewGuid(), MandateSignerId = signer, PartyRole = "mandatario",
+            Name = "Ana", DocumentType = "CC", DocumentNumber = "1", Email = "a@b.test",
+            RegisteredEmail = "a@b.test", Status = estado, TokenHash = "x",
+        });
+        db.FlitMandataryAssignments.Add(new FlitMandataryAssignment
+        {
+            Id = Guid.NewGuid(), MandateSignerId = signer, CompanyTenantId = company, IsActive = true,
+            AssignedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(Ct);
+        var refresh = Substitute.For<IFlitMandatoRefresh>();
+
+        await IdentityValidationOutboxProcessor.RefreshFlitMandatesAsync(
+            db,
+            refresh,
+            new IdentityValidationCompleted
+            {
+                TenantId = Guid.NewGuid(), ValidationId = validation, Provider = "kyverum", Parte = parte,
+                Estado = estado,
+            },
+            Ct);
+
+        refresh.Received(actualiza ? 1 : 0).Request(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == company), null);
     }
 }
