@@ -1,5 +1,7 @@
 import type { VarianteProgramar } from "@/components/reportes/resumen/ProgramarInforme";
+import { diaColombia } from "@/lib/format/date";
 import { borrarEnvioSeguimiento, enviarAhoraSeguimiento, guardarEnvioSeguimiento, listarEnviosSeguimiento } from "@/lib/api/envios-seguimiento";
+import { fechaLarga } from "./textos";
 
 /** El diálogo de «Programar informe», para el mensaje del día: de lunes a viernes a las 8:00 a. m., sin mensual ni PDF. */
 export const PROGRAMAR_SEGUIMIENTO: VarianteProgramar = {
@@ -16,6 +18,10 @@ export const PROGRAMAR_SEGUIMIENTO: VarianteProgramar = {
   ayudaPeriodo: "Cada correo empieza donde terminó el anterior, así ningún día queda sin cubrir. El primero cubre desde las 8:00 a. m. del día hábil anterior.",
   periodo: () => "Desde el envío anterior",
   asuntoPorDefecto: "Seguimiento de Comparendos · {{empresa}} · {{fecha}}",
+  datosAsunto: (empresa) => [
+    { id: "empresa", marca: "{{empresa}}", boton: "Empresa", valor: empresa },
+    { id: "fecha", marca: "{{fecha}}", boton: "Fecha del envío", valor: fechaLarga(diaColombia()) },
+  ],
   cuerpoPorDefecto: null,
   nota: "Llega el mismo mensaje que se copia en esta pestaña, también cuando no hay novedades.",
   conMensual: false,

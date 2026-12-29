@@ -8,6 +8,9 @@ const par = (a: string, b: string) => `${a} ${/^([ií]|h[ií](?![ae]))/i.test(b)
 /** Una fecha sin hora se lee al mediodía de Colombia para que no se corra de día. */
 const mediodia = (dia: string) => `${dia}T12:00:00-05:00`;
 
+/** «29 de diciembre de 2026», como la escribe el servidor en el asunto. */
+export const fechaLarga = (dia: string): string => partes(mediodia(dia), { day: "numeric", month: "long", year: "numeric" });
+
 /** «Martes 29, 7:10 a. m.» */
 export function diaYHora(instante: string): string {
   const dia = `${partes(instante, { weekday: "long" })} ${partes(instante, { day: "numeric" })}`;
