@@ -24,6 +24,7 @@ import { fetchAdminAuditLog } from '@/lib/api/audit';
 import type { AdminAuditLogEntry, AdminAuditLogQuery, AdminAuditModule, AdminAuditTenantType } from '@/lib/api/types';
 
 import { formatFechaHora } from '@/lib/format/date';
+import { documentLabel } from '@/lib/tramites/document-labels';
 /**
 
  * Módulo "Auditoría" (HU #10680). Pantalla SuperAdmin-only, montada DENTRO del Shell SPA
@@ -336,6 +337,29 @@ function tipoDeTramiteAceptado(r: AdminAuditLogEntry): string | null {
   }
 }
 
+/**
+ * HU #15256 — línea del cambio de documento del Super Admin (`tramite_documento`): trámite, documento
+ * y motivo vienen en `fieldName`/`targetName` y en el detalle JSON (`newValue`).
+ */
+function cambioDeDocumento(r: AdminAuditLogEntry) {
+  if (r.entityName !== 'tramite_documento') return null;
+  let detalle: { tramite?: unknown; documento?: unknown; motivo?: unknown } = {};
+  try {
+    detalle = (JSON.parse(r.newValue ?? '') as typeof detalle | null) ?? {};
+  } catch {
+    // Detalle ilegible: la fila se arma con lo que viaja fuera del JSON.
+  }
+  const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const radicado = r.targetName?.trim() || texto(detalle.tramite) || shortId(r.targetEntityId);
+  const tipo = r.fieldName?.trim() || texto(detalle.documento);
+  return {
+    afectado: tipo ? `${radicado} · ${documentLabel(tipo)}` : radicado,
+    motivo: texto(detalle.motivo),
+    detalleOperacion:
+      r.operation === 'delete' ? 'Documento retirado' : r.operation === 'create' ? 'Documento adjuntado' : null,
+  };
+}
+
 function AuditoriaRow({ row: r }: { row: AdminAuditLogEntry }) {
   const moduleLabel = r.module ? (MODULE_LABEL[r.module] ?? r.module) : '—';
   const tenantTypeLabel = r.tenantType ? (TENANT_TYPE_LABEL[r.tenantType] ?? r.tenantType) : '—';
@@ -343,7 +367,12 @@ function AuditoriaRow({ row: r }: { row: AdminAuditLogEntry }) {
   const isFailure = r.result === 'failure';
   const resultLabel = isSuccess ? 'Éxito' : isFailure ? 'Fallo' : '—';
   const tramiteAceptado = tipoDeTramiteAceptado(r);
-  const afectado = tramiteAceptado
+  const cambio = cambioDeDocumento(r);
+  const operacion = cambio ? 'Cambio de documento' : (r.operation ?? '—');
+  const actor = cambio ? r.changedByName?.trim() || shortId(r.changedBy) : shortId(r.changedBy);
+  const afectado = cambio
+    ? cambio.afectado
+    : tramiteAceptado
     ? `Trámite · ${tramiteAceptado}`
     : r.targetEntityType
       ? `${r.targetEntityType} · ${shortId(r.targetEntityId)}`
@@ -352,9 +381,11 @@ function AuditoriaRow({ row: r }: { row: AdminAuditLogEntry }) {
         : '—';
   const ariaLabel =
     `Registro de auditoría del ${formatFecha(r.changedAt)}, módulo ${moduleLabel}, ` +
-    `operación ${r.operation ?? 'sin especificar'}, resultado ${resultLabel}` +
+    `operación ${cambio ? operacion : (r.operation ?? 'sin especificar')}, resultado ${resultLabel}` +
     (r.errorCode ? `, código de error ${r.errorCode}` : '') +
-    `, actor ${shortId(r.changedBy)}, afectado ${afectado}, tenant ${tenantTypeLabel}, IP ${r.clientIp ?? 'no disponible'}.`;
+    `, actor ${actor}${cambio ? ' (Super Admin)' : ''}, afectado ${afectado}` +
+    (cambio?.motivo ? `, motivo ${cambio.motivo}` : '') +
+    `, tenant ${tenantTypeLabel}, IP ${r.clientIp ?? 'no disponible'}.`;
 
   return (
     <tr
@@ -365,7 +396,12 @@ function AuditoriaRow({ row: r }: { row: AdminAuditLogEntry }) {
         <span className="opacity-80">{formatFecha(r.changedAt)}</span>
       </td>
       <td className={CELDA} style={CELDA_STYLE}>{moduleLabel}</td>
-      <td className={`${CELDA} font-mono text-[11px]`} style={CELDA_STYLE}>{r.operation ?? '—'}</td>
+      <td className={`${CELDA} ${cambio ? '' : 'font-mono text-[11px]'}`} style={CELDA_STYLE}>
+        {operacion}
+        {cambio?.detalleOperacion ? (
+          <span className="mt-0.5 block text-[10px] opacity-70">{cambio.detalleOperacion}</span>
+        ) : null}
+      </td>
       <td className={CELDA} style={CELDA_STYLE}>
         {r.result ? (
           <StatusBadge
@@ -382,11 +418,19 @@ function AuditoriaRow({ row: r }: { row: AdminAuditLogEntry }) {
           </span>
         )}
       </td>
-      <td className={`${CELDA} font-mono text-[11px]`} style={CELDA_STYLE} title={r.changedBy ?? undefined}>
-        {shortId(r.changedBy)}
+      <td className={`${CELDA} ${cambio ? '' : 'font-mono text-[11px]'}`} style={CELDA_STYLE} title={r.changedBy ?? undefined}>
+        {actor}
+        {cambio ? <span className="mt-0.5 block text-[10px] opacity-70">Super Admin</span> : null}
       </td>
-      <td className={`${CELDA} font-mono text-[11px]`} style={CELDA_STYLE} title={r.targetEntityId ?? undefined}>
+      <td
+        className={`${CELDA} ${cambio ? 'max-w-[18rem] break-words' : 'font-mono text-[11px]'}`}
+        style={CELDA_STYLE}
+        title={r.targetEntityId ?? undefined}
+      >
         {afectado}
+        {cambio?.motivo ? (
+          <span className="mt-0.5 block text-[11px] opacity-70">Motivo: {cambio.motivo}</span>
+        ) : null}
       </td>
       <td className={CELDA} style={CELDA_STYLE}>{tenantTypeLabel}</td>
       <td className={`${CELDA} rounded-r-xl border-r font-mono text-[11px]`} style={CELDA_STYLE}>

@@ -521,6 +521,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "3. Auditoría",
         paragraphs: [
           "Rastro global de operaciones administrativas y de seguridad: usuarios, roles, permisos y autenticación, además del módulo Trámites (creación, aceptación de términos, accesos de red) y el módulo Mandatarios (baja, reactivación, eliminación, retiro del default y reasignación de trámites). Filtra por módulo, actor, entidad y fecha. Es de solo lectura y no se puede alterar (append-only).",
+          "Cambio de documento: al filtrar el módulo «Trámites», cada documento que un Super Admin carga, reemplaza o retira aparece como «Cambio de documento», con la fecha y hora, su nombre marcado como Super Admin, el radicado y el documento afectados y el motivo. El retiro dice además «Documento retirado» y la carga de uno que faltaba, «Documento adjuntado». No se puede editar ni borrar.",
           "Auditoría de permisos individuales: en Usuarios, la pestaña «Auditoría de permisos» lista cada cambio de permisos por usuario con su fecha y hora (DD/MM/AAAA HH:mm), el administrador que lo hizo, el usuario afectado, la compañía, el permiso, la acción (otorgó, denegó, volvió al rol) y el valor antes y después; los intentos rechazados quedan registrados con su motivo. Filtra por usuario, compañía y administrador; si ningún registro coincide, la tabla te lo avisa. La lista se pagina con «Filas por página».",
         ],
       },
@@ -1157,7 +1158,11 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "documento aprobado",
       "version anterior",
       "historico",
+      "motivo",
       "observacion",
+      "reemplazar archivo",
+      "borrar documento",
+      "asistente",
       "linea de tiempo",
       "trazabilidad",
       "consolidado",
@@ -1172,7 +1177,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "1. Qué es y quién lo puede hacer",
         paragraphs: [
           "«Actualizar documento» permite cargar o reemplazar un documento de un trámite en cualquier estado: Borrador, Preparado, Asignado, Entregado, Aprobado, Anulado o Revocado. Ya no hace falta pasar el trámite a Borrador, subir el archivo y volver a moverlo.",
-          "Solo lo tiene el Super Admin de FLIT. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
+          "Solo la ve el rol Super Admin de FLIT: ningún permiso suelto la habilita para otro rol. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
         ],
       },
       {
@@ -1181,12 +1186,16 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Paso 1. En Trámites, busca el trámite y abre «Acciones» en su fila.",
           "Paso 2. Elige «Actualizar documento». La ventana muestra el radicado y el estado actual del trámite.",
-          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás «El documento actual quedará como versión anterior».",
+          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás el aviso de que el documento actual quedará como versión anterior.",
           "Paso 4. Elige el archivo (PDF, JPG, PNG o WEBP, hasta 20 MB).",
-          "Paso 5. Escribe la observación: por qué actualizas el documento. Es obligatoria (hasta 1.000 caracteres) y el botón no se activa sin ella.",
-          "Paso 6. Pulsa «Actualizar documento». Verás «Documento actualizado.» y el trámite sigue en el mismo estado.",
+          "Paso 5. Escribe el motivo: por qué cambias el documento. Es obligatorio (hasta 1.000 caracteres) y el botón no se activa sin él.",
+          "Paso 6. Pulsa «Reemplazar archivo» (si ese documento ya estaba cargado) o «Adjuntar archivo» (si faltaba). Mientras sube dice «Subiendo…». Al terminar verás «Documento actualizado.» y el trámite sigue en el mismo estado. Con «Cancelar» no se guarda nada.",
         ],
         callouts: [
+          {
+            variant: "warning",
+            text: "En FLIT el organismo de tránsito ve el archivo nuevo; lo que ya haya recibido por fuera o haya descargado no se actualiza ni se le reenvía. En Rechazado la ventana avisa que el organismo ya recibió el documento anterior: al volver a radicar, verifica que vaya el nuevo.",
+          },
           {
             variant: "info",
             text: "Si otro proceso ya cargó ese mismo documento al mismo tiempo, el sistema te lo avisa y no reemplaza nada: vuelve a abrir el trámite y revisa antes de intentarlo de nuevo.",
@@ -1196,16 +1205,29 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           {
             kind: "diagram",
             id: "flujo-actualizar-documento-admin",
-            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y la observación obligatoria; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
+            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, el historial y la línea de tiempo registran «Cambio de documento» y el consolidado anterior se retira hasta que se arme de nuevo",
             caption: "Actualizar un documento sin cambiar el estado del trámite.",
           },
+        ],
+      },
+      {
+        id: "asistente",
+        title: "Desde el asistente del trámite",
+        paragraphs: [
+          "En Borrador o Subsanación no necesitas salir del asistente. Al reemplazar un documento ya cargado, o al pulsar «Borrar» (o «Eliminar» en las casillas que admiten varios archivos), se abre una ventana que pide el «Motivo» (obligatorio, hasta 1.000 caracteres). Confirma con «Reemplazar archivo» o «Borrar documento».",
+          "Aplica a los documentos del asistente, incluidos el certificado de blindaje, el de Cámara de Comercio, el soporte de prenda, la escritura del representante legal y los soportes de cambio de color, combustible o carrocería. En la «Carga Masiva» se pide un solo motivo para todos los documentos que se van a reemplazar.",
+          "En los dos casos la versión anterior se conserva y solo la ve el Super Admin. Con el motivo vacío no se puede confirmar, y con «Cancelar» no se sube ni se borra nada. Cargar un documento que faltaba no pide motivo.",
+          "Si una parte deja de ser persona jurídica, la ventana también aparece para retirar su certificado de Cámara de Comercio; si cancelas, el certificado se conserva en el trámite.",
+          "Los demás roles reemplazan y borran como siempre, sin esta ventana.",
         ],
       },
       {
         id: "anterior",
         title: "3. Qué pasa con el archivo anterior",
         paragraphs: [
-          "El archivo anterior no se borra: queda como «Versión anterior» y se puede ver y descargar en «Ver documentos», en el detalle del trámite y en la vista del organismo de tránsito.",
+          "El archivo anterior no se borra: queda guardado como documento anterior y solo lo ve el rol Super Admin. La compañía y el organismo de tránsito ven únicamente el vigente.",
+          "Para compararlo, abre «Ver documentos», los documentos del detalle del trámite o la vista del organismo de tránsito. Dentro de la fila del documento pulsa «Documentos anteriores»: salen del más reciente al más antiguo, cada uno con la fecha y hora (DD/MM/YYYY HH:mm), quién lo reemplazó, el motivo, «Ver» y «Descargar».",
+          "Si un documento se retiró sin reemplazo dice «Retirado» y, cuando no queda una fila de ese tipo, aparece aparte con su nombre. Si no hay ninguno verás «Este trámite no tiene documentos anteriores.»; si la consulta falla, pulsa «Reintentar».",
           "El documento que cuenta para el trámite (el que va al consolidado y el que ve el organismo como vigente) es siempre el nuevo.",
         ],
       },
@@ -1213,16 +1235,17 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "trazabilidad",
         title: "4. Trazabilidad en la línea de tiempo",
         paragraphs: [
-          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y la observación.",
+          "Cada cambio queda como «Cambio de documento · nombre del documento» en «Estado del trámite» (el panel que se abre desde el estado, en el listado) y en «Línea de Tiempo del Trámite», con «Ejecutado por», el motivo y la fecha y hora. En la línea de tiempo, además, «Rol» dice «Super Admin». También queda en Auditoría, módulo «Trámites».",
           "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
-          "La misma tarjeta la ven la compañía y el organismo de tránsito en su línea de tiempo.",
+          "La compañía y el organismo de tránsito ven la línea con el motivo, sin acceso al archivo anterior.",
         ],
       },
       {
         id: "consolidado",
         title: "5. El consolidado",
         paragraphs: [
-          "No tienes que hacer nada: al abrir «Ver consolidado» después de la actualización, el consolidado se vuelve a generar con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "Después de cambiar un documento, el consolidado y el consolidado maestro que contenían el anterior se retiran del trámite, incluido el cargado a mano. Quedan en «Documentos anteriores» con su nombre («Consolidado» o «Consolidado maestro»), visibles solo para el Super Admin. Al abrir «Ver consolidado» se arma de nuevo con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "El consolidado maestro de un trámite ya radicado no se vuelve a armar: verás «El trámite aún no tiene consolidado generado. Si se cambió un documento, el anterior se retiró del trámite.»",
           "En un trámite en estado final verás el aviso «Documento final»: es su expediente definitivo y solo se vuelve a generar si un administrador actualiza un documento.",
           "Los trámites migrados de FLIT 1 en estado final conservan su consolidado original.",
         ],

@@ -118,6 +118,7 @@ public sealed class NombreDocumentoEntregaTests
     [InlineData("rues", "rues_FT1-0000102.pdf", "rues_FT1-0000102_AAA111.pdf")]
     [InlineData("impronta", "impronta_FT1-0000102.pdf", "impronta_FT1-0000102_AAA111.pdf")]
     [InlineData("rues", "rues_FT1-0000102_XXX999.pdf", "rues_FT1-0000102_AAA111.pdf")]
+    [InlineData("consolidado_maestro", "consolidado_maestro_FT1-0000102_SIN-PLACA.pdf", "consolidado_maestro_FT1-0000102_AAA111.pdf")]
     public void RuesEImprontaYaGuardados_ConPatronDelGenerador_SeRenombran_AunqueSeanSourceUser(
         string tipo, string guardado, string esperado)
     {

@@ -746,6 +746,8 @@ export interface ProcedureInstanceEvent {
   estadoAlMomento?: string | null;
   /** Observación obligatoria escrita por el administrador. */
   observacion?: string | null;
+  /** HU #15256 — «Super Admin» si la carga se hizo con ese rol; `null` en eventos anteriores. */
+  createdByRol?: string | null;
   // identidad_manual_rechazada (Bug #14634) — motivo YA homologado a texto (lista cerrada, HU #13299): no
   // delata el mecanismo, así que se ve en el tracking para cualquiera con acceso al módulo. Reutiliza
   // `partyRole` de arriba.
@@ -2920,15 +2922,38 @@ export interface StatusHistoryModification {
   motivo?: string | null;
   /** Bug #14820 — correo de quien hizo el paso de estado. */
   changedByEmail?: string | null;
+  /** HU #15256 — «Super Admin» en los cambios de documento hechos con ese rol; `null` en el resto. */
+  changedByRol?: string | null;
 }
 
 /** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */
 export interface DocumentoActualizado {
   tipo: string;
-  attachmentId: string;
+  /** HU #15252 — `null` sin rol Super Admin cuando ese archivo ya no es el vigente. */
+  attachmentId: string | null;
   filename: string;
   anteriorAttachmentId?: string | null;
   anteriorFilename?: string | null;
+  /** HU #15255 — `true`: ese archivo se abre por los endpoints de versiones (solo Super Admin). */
+  esVersion?: boolean;
+  anteriorEsVersion?: boolean;
+}
+
+/** HU #15255 — `GET /admin/tramites/{id}/documentos/versiones` (solo Super Admin). */
+export interface DocumentoVersionAnterior {
+  versionId: string;
+  tipo: string;
+  nombre: string;
+  filename: string;
+  mimetype: string;
+  sizeBytes: number;
+  replacedAt: string;
+  replacedByUserId?: string | null;
+  replacedByName?: string | null;
+  motivo: string;
+  /** `null` = retiro sin reemplazo. */
+  replacementAttachmentId?: string | null;
+  uploadedAt: string;
 }
 
 /** HU #11470 — fila de despacho de correo (dirección enmascarada). */

@@ -9,7 +9,13 @@ const mocks = vi.hoisted(() => ({
   getAttachments: vi.fn(),
   fetchAttachmentPreviewUrl: vi.fn(),
   downloadAttachment: vi.fn(),
+  getDocumentoVersiones: vi.fn(),
+  fetchDocumentoVersionPreviewUrl: vi.fn(),
+  downloadDocumentoVersion: vi.fn(),
 }));
+
+const permisos = vi.hoisted(() => ({ isSuperAdmin: false }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => permisos }));
 
 vi.mock('@/lib/api/tramites-client', () => ({
   tramitesClient: mocks,
@@ -216,32 +222,119 @@ describe('TramiteDetalleDocumentos', () => {
   });
 });
 
-// Bug #14604 — la versión anterior se ve y se descarga, pero no cuenta como documento vigente.
-describe('TramiteDetalleDocumentos — versiones anteriores', () => {
-  it('lista el histórico aparte y el requisito se empareja con el vigente', async () => {
+// HU #15255 — documentos anteriores dentro de cada fila, solo para Super Admin.
+const CHECKLIST_SOAT = checklist([
+  { key: 'soat', label: 'SOAT vigente', obligatorio: true, docTipo: 'soat', satisfied: true },
+]);
+
+const VERSION_BASE = {
+  tipo: 'soat',
+  nombre: 'SOAT',
+  mimetype: 'application/pdf',
+  sizeBytes: 100,
+  replacedByUserId: 'u1',
+  replacedByName: 'Admin Demo',
+  uploadedAt: '2026-06-01T10:00:00Z',
+};
+
+const VERSIONES = [
+  {
+    ...VERSION_BASE,
+    versionId: 'ver-2',
+    filename: 'soat_segundo.pdf',
+    replacedAt: '2026-06-20T20:40:00Z',
+    motivo: 'Placa equivocada',
+    replacementAttachmentId: 'att-soat',
+  },
+  {
+    ...VERSION_BASE,
+    versionId: 'ver-1',
+    filename: 'soat_primero.pdf',
+    replacedAt: '2026-06-10T15:05:00Z',
+    motivo: 'Vigencia vencida',
+    replacementAttachmentId: 'ver-2',
+  },
+];
+
+describe('TramiteDetalleDocumentos — documentos anteriores (HU #15255)', () => {
+  beforeEach(() => {
+    permisos.isSuperAdmin = true;
+    mocks.getChecklist.mockResolvedValue(CHECKLIST_SOAT);
+    mocks.getAttachments.mockResolvedValue([ATTACHMENT_SOAT]);
+    mocks.getDocumentoVersiones.mockResolvedValue(VERSIONES);
+    mocks.fetchDocumentoVersionPreviewUrl.mockResolvedValue({ url: 'https://x/y', expiresAt: '' });
+    mocks.downloadDocumentoVersion.mockRejectedValue(new Error('sin red'));
+  });
+
+  it('AC1 — lista ambas versiones de la más reciente a la más antigua, con motivo, autor, fecha, Ver y Descargar', async () => {
     const user = userEvent.setup();
-    mocks.getChecklist.mockResolvedValue(
-      checklist([
-        { key: 'soat', label: 'SOAT vigente', obligatorio: true, docTipo: 'soat', satisfied: true },
-      ]),
-    );
+    render(<TramiteDetalleDocumentos instanceId="inst-1" tenantId="t-1" item={ITEM} />);
+
+    const fila = within(
+      await screen.findByRole('list', { name: 'Requisitos del trámite' }),
+    ).getAllByRole('listitem')[0]!;
+    await user.click(await within(fila).findByText('Documentos anteriores (2)'));
+
+    const entradas = within(
+      within(fila).getByRole('list', { name: 'Documentos anteriores de SOAT vigente' }),
+    ).getAllByRole('listitem');
+    expect(entradas[0]).toHaveTextContent('soat_segundo.pdf');
+    expect(entradas[0]).toHaveTextContent('Reemplazado el 20/06/2026 15:40 por Admin Demo');
+    expect(entradas[0]).toHaveTextContent('Motivo: Placa equivocada');
+    expect(entradas[1]).toHaveTextContent('soat_primero.pdf');
+    expect(mocks.getDocumentoVersiones).toHaveBeenCalledWith('inst-1', 't-1');
+
+    await user.click(within(entradas[0]!).getByRole('button', { name: /^Ver documento anterior soat_segundo\.pdf/ }));
+    expect(mocks.fetchDocumentoVersionPreviewUrl).toHaveBeenCalledWith('inst-1', 'ver-2', 't-1');
+    expect(mocks.fetchAttachmentPreviewUrl).not.toHaveBeenCalled();
+
+    await user.click(within(entradas[1]!).getByRole('button', { name: /^Descargar documento anterior soat_primero\.pdf/ }));
+    expect(mocks.downloadDocumentoVersion).toHaveBeenCalledWith('inst-1', 'ver-1', 't-1', 'soat_primero.pdf');
+  });
+
+  it('un retiro sin reemplazo dice «Retirado» y aparece aunque no quede fila', async () => {
+    mocks.getDocumentoVersiones.mockResolvedValue([
+      { ...VERSIONES[0], versionId: 'ret', tipo: 'aduana', nombre: 'Aduana', replacementAttachmentId: null },
+    ]);
+    render(<TramiteDetalleDocumentos instanceId="inst-1" item={ITEM} />);
+
+    expect(await screen.findByText(/Retirado el 20\/06\/2026 15:40 por Admin Demo/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Documentos anteriores de Aduana' })).toBeInTheDocument();
+  });
+
+  it('AC2 — otro rol no ve la sección ni la marca, y no se piden las versiones', async () => {
+    permisos.isSuperAdmin = false;
     mocks.getAttachments.mockResolvedValue([
       { ...ATTACHMENT_SOAT, id: 'att-viejo', filename: 'soat_viejo.pdf', isHistorico: true },
       ATTACHMENT_SOAT,
     ]);
-
     render(<TramiteDetalleDocumentos instanceId="inst-1" item={ITEM} />);
 
-    // El botón de descarga del requisito apunta al vigente, no al histórico.
     expect(await screen.findByRole('button', { name: 'Descargar soat_vigente.pdf' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Descargar soat_viejo.pdf' })).toBeInTheDocument();
+    expect(screen.queryByText(/Documentos anteriores/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Versi[oó]n(es)? anterior/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/soat_viejo/)).not.toBeInTheDocument();
+    expect(mocks.getDocumentoVersiones).not.toHaveBeenCalled();
+  });
 
-    const resumen = screen.getByText('Versiones anteriores (1)');
-    await user.click(resumen);
-    const lista = screen.getByRole('list', { name: 'Versiones anteriores de documentos' });
-    expect(within(lista).getByText(/soat_viejo.pdf/)).toBeInTheDocument();
-    expect(within(lista).getByText(/Versión anterior · Cargado el/)).toBeInTheDocument();
-    // El histórico no aparece como «Otros adjuntos».
-    expect(screen.queryByRole('region', { name: 'Otros adjuntos' })).not.toBeInTheDocument();
+  it('muestra la carga y luego, sin versiones, el estado vacío', async () => {
+    let resolver: (v: unknown[]) => void = () => {};
+    mocks.getDocumentoVersiones.mockReturnValue(new Promise((r) => (resolver = r)));
+    render(<TramiteDetalleDocumentos instanceId="inst-1" item={ITEM} />);
+
+    expect(await screen.findByText('Cargando documentos anteriores…')).toBeInTheDocument();
+    resolver([]);
+    expect(await screen.findByText('Este trámite no tiene documentos anteriores.')).toBeInTheDocument();
+  });
+
+  it('si falla lo dice, no tapa los vigentes y permite reintentar', async () => {
+    const user = userEvent.setup();
+    mocks.getDocumentoVersiones.mockRejectedValueOnce(new Error('500'));
+    render(<TramiteDetalleDocumentos instanceId="inst-1" item={ITEM} />);
+
+    expect(await screen.findByText('No se pudieron cargar los documentos anteriores.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Descargar soat_vigente.pdf' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar documentos anteriores' }));
+    expect(await screen.findByText('Documentos anteriores (2)')).toBeInTheDocument();
   });
 });

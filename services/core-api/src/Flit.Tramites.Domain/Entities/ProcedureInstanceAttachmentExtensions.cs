@@ -33,4 +33,12 @@ public static class ProcedureInstanceAttachmentExtensions
         ArgumentNullException.ThrowIfNull(instance);
         return instance.Attachments.Efectivos();
     }
+
+    /// <summary>
+    /// HU #15251 — ¿el documento efectivo de <paramref name="tipo"/> lo puso un Super Admin? Entonces ninguna ruta lo
+    /// pisa ni le añade otro al lado.
+    /// </summary>
+    public static bool TieneDocumentoDeSuperAdmin(this IEnumerable<ProcedureInstanceAttachment> adjuntos, string tipo) =>
+        adjuntos.Efectivos().Any(a => a.IsSuperAdminUpload
+            && string.Equals(a.Tipo, tipo?.Trim(), StringComparison.OrdinalIgnoreCase));
 }

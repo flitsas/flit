@@ -131,6 +131,27 @@ public sealed class MaestroRadicadoLookupTests
         (await lookup.AttachmentsProtegidosAsync(tenant, otra, ct)).Should().BeEquivalentTo([sinFecha]);
     }
 
+    [Theory]
+    [InlineData(QuipuxSubmissionEstado.Pendiente, true)]
+    [InlineData(QuipuxSubmissionEstado.Registrado, false)]
+    [InlineData(QuipuxSubmissionEstado.Aprobado, false)]
+    [InlineData(QuipuxSubmissionEstado.Rechazado, false)]
+    [InlineData(QuipuxSubmissionEstado.Fallido, false)]
+    public async Task RadicacionEnCurso_SoloLaPendiente_DelMismoTenantYTramite(string estado, bool enCurso)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = NewContext(nameof(RadicacionEnCurso_SoloLaPendiente_DelMismoTenantYTramite) + estado);
+        var (tenant, instance) = (Guid.NewGuid(), Guid.NewGuid());
+        db.QuipuxSubmissions.Add(Submission(tenant, instance, Guid.NewGuid(), estado, registeredAt: null));
+        await db.SaveChangesAsync(ct);
+
+        var lookup = new MaestroRadicadoLookup(db);
+
+        (await lookup.HayRadicacionEnCursoAsync(tenant, instance, ct)).Should().Be(enCurso);
+        (await lookup.HayRadicacionEnCursoAsync(Guid.NewGuid(), instance, ct)).Should().BeFalse();
+        (await lookup.HayRadicacionEnCursoAsync(tenant, Guid.NewGuid(), ct)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task OtroTenant_NoVeLaRadicacion()
     {

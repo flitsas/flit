@@ -299,6 +299,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
 
     // Trámites — rework núcleo (Slice 1): attachments, preflight, comercial, eventos
     public DbSet<ProcedureInstanceAttachment> ProcedureInstanceAttachments => Set<ProcedureInstanceAttachment>();
+
+    /// <summary>HU #15249 (ADR-0105) — almacén reservado de versiones de documentos (solo inserción).</summary>
+    public DbSet<ProcedureInstanceAttachmentVersion> ProcedureInstanceAttachmentVersions => Set<ProcedureInstanceAttachmentVersion>();
     public DbSet<ProcedureInstancePreflightSnapshot> ProcedureInstancePreflightSnapshots => Set<ProcedureInstancePreflightSnapshot>();
     public DbSet<ProcedureInstanceCommercial> ProcedureInstanceCommercials => Set<ProcedureInstanceCommercial>();
     public DbSet<ProcedureInstanceEvent> ProcedureInstanceEvents => Set<ProcedureInstanceEvent>();

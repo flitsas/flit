@@ -181,7 +181,8 @@ public sealed class ConsolidadoReemplazoSeguroTests
                             "externo.pdf", "application/pdf", 12, new MemoryStream(Encoding.UTF8.GetBytes("%PDF-externo")));
                         var (r, e) = await new CargarConsolidadoExternoHandler(Repo, Storage)
                             .HandleAsync(Instance.Id, Instance.TenantId, input, Guid.NewGuid(), CancellationToken.None);
-                        return new Resultado(r, e, null);
+                        return new Resultado(
+                            r is null ? null : new ConsolidadoDocumentDto(r.AttachmentId, r.Tipo, r.Filename, r.Sha256), e, null);
                     }
                 }
             }
@@ -190,6 +191,13 @@ public sealed class ConsolidadoReemplazoSeguroTests
                 return new Resultado(null, null, ex);
             }
         }
+
+        /// <summary>
+        /// Binarios nuevos del tipo bajo prueba. La carga manual sube además el maestro del OT (Bug #15315), que cubre
+        /// <c>ConsolidadoManualOtTests</c>.
+        /// </summary>
+        public List<string> Nuevos() =>
+            Storage.Guardados.Where(g => g.Contains($"/{Tipo}_v", StringComparison.Ordinal)).ToList();
 
         public List<ProcedureInstanceAttachment> Consolidados() =>
             Instance.Attachments.Where(a => string.Equals(a.Tipo, Tipo, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -209,7 +217,7 @@ public sealed class ConsolidadoReemplazoSeguroTests
 
         r.Excepcion.Should().BeNull();
         r.Error.Should().BeNull();
-        var nuevo = f.Storage.Guardados.Should().ContainSingle().Subject;
+        var nuevo = f.Nuevos().Should().ContainSingle().Subject;
         nuevo.Should().NotBe(RutaPrevia, "cada versión tiene su propia clave");
 
         var iSubida = f.Log.IndexOf($"save:{nuevo}");
@@ -242,7 +250,7 @@ public sealed class ConsolidadoReemplazoSeguroTests
         r.Error.Should().BeNull();
         r.Dto.Should().NotBeNull();
         f.Log.Should().Contain($"delete:{RutaPrevia}");
-        f.Consolidados().Should().ContainSingle().Which.StoragePath.Should().Be(f.Storage.Guardados.Single());
+        f.Consolidados().Should().ContainSingle().Which.StoragePath.Should().Be(f.Nuevos().Single());
         f.Bandera.Should().BeTrue();
     }
 
@@ -281,7 +289,7 @@ public sealed class ConsolidadoReemplazoSeguroTests
         var r = await f.EjecutarAsync();
 
         r.Excepcion.Should().BeOfType<InvalidOperationException>();
-        var nuevo = f.Storage.Guardados.Should().ContainSingle().Subject;
+        var nuevo = f.Nuevos().Should().ContainSingle().Subject;
         f.Log.Should().NotContain($"delete:{RutaPrevia}", "sin confirmación no se toca el anterior");
         f.Storage.Files.Should().ContainKey(RutaPrevia, "el anterior sigue descargable");
         f.Consolidados().Should().ContainSingle().Which.Should().BeSameAs(f.Previo);
@@ -351,7 +359,7 @@ public sealed class ConsolidadoReemplazoSeguroTests
 
         r.Excepcion.Should().NotBeNull();
         f.Consolidados().Should().BeEmpty("estado expuesto: inexistente");
-        var nuevo = f.Storage.Guardados.Should().ContainSingle().Subject;
+        var nuevo = f.Nuevos().Should().ContainSingle().Subject;
         f.Storage.Files.Should().NotContainKey(nuevo, "el binario huérfano se compensa");
         f.Bandera.Should().BeFalse();
     }

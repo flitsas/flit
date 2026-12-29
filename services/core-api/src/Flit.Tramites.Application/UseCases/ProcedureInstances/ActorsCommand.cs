@@ -442,6 +442,10 @@ public sealed class PutActorsHandler(
             }
         }
 
+        // HU #15251 — los documentos de la persona anterior que puso el Super Admin no se borran: pasan a versiones.
+        ArchivarDocumentosDelSuperAdminDeLaPersonaAnterior(
+            instance, previousSubjectsByRolOrdinal, previousActorData, newActorsByRol, actorUserId);
+
         // HU #14172 — bitácora de cambios de actores: compara el snapshot previo contra los nuevos.
         // Se llama primero a ProcedureFieldChangeRecorder.Record; como las claves actor_* no están
         // en ProcedureFieldLabels todavía, el recorder devuelve vacío y se escriben los eventos
@@ -1107,6 +1111,54 @@ public sealed class PutActorsHandler(
     /// </summary>
     internal static (string? Ciudad, string? Direccion, ActorRepresentanteLegal? RepresentanteLegal, ActorMandante? Mandante) ParseMetadata(string? metadata) =>
         ActorMetadataReader.Parse(metadata);
+
+    /// <summary>HU #15251 — motivo con el que queda en versiones lo que sale por un cambio de actores.</summary>
+    internal const string MotivoCambioDeActor =
+        "Cambió la persona del actor y este documento correspondía a la anterior.";
+
+    /// <summary>
+    /// HU #15251 — certificado de identidad, certificado RUES y escritura que puso el Super Admin y que eran de una
+    /// persona que dejó de ocupar ese puesto: salen del expediente hacia el almacén de versiones; el archivo se conserva.
+    /// </summary>
+    private void ArchivarDocumentosDelSuperAdminDeLaPersonaAnterior(
+        ProcedureInstance instance,
+        Dictionary<(ParteRol Rol, int Ordinal), IdentitySubject> previousSubjects,
+        Dictionary<(ParteRol Rol, int Ordinal), (string FullName, string DocumentType, string DocumentNumber, string? Email, string? Phone)> previousActorData,
+        Dictionary<ParteRol, List<ProcedureInstanceActor>> newActorsByRol,
+        Guid? actorUserId)
+    {
+        var tipos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ((rol, ordinal), previo) in previousSubjects)
+        {
+            var nuevo = newActorsByRol.GetValueOrDefault(rol)?.FirstOrDefault(a => a.Ordinal == ordinal);
+            if (nuevo is null || !MismoDocumento(IdentitySubjectResolver.For(nuevo).NumeroDocumento, previo.NumeroDocumento))
+                tipos.Add(IdentityCertificateAttachmentTipo.For(RolToCode(rol), ordinal));
+        }
+
+        // RUES y escritura son de la persona jurídica (NIT), no de su representante.
+        foreach (var ((rol, _), previo) in previousActorData)
+        {
+            if (!string.Equals(previo.DocumentType, "NIT", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var esComprador = rol == ParteRol.Comprador;
+            var sigue = newActorsByRol
+                .Where(kv => (kv.Key == ParteRol.Comprador) == esComprador)
+                .SelectMany(kv => kv.Value);
+            if (!sigue.Any(a => MismoDocumento(a.DocumentNumber, previo.DocumentNumber)))
+                tipos.Add(esComprador ? "escritura_comprador" : "escritura");
+
+            if (!(newActorsByRol.GetValueOrDefault(rol) ?? []).Any(a => MismoDocumento(a.DocumentNumber, previo.DocumentNumber)))
+                tipos.Add(esComprador ? "certificado_rues" : $"certificado_rues_{RolToCode(rol)}");
+        }
+
+        AttachmentRetiro.Archivar(
+            instance,
+            instance.Attachments.Where(a => a.IsSuperAdminUpload && tipos.Contains(a.Tipo)).ToList(),
+            repo, MotivoCambioDeActor, actorUserId, imprintAudit: null);
+    }
+
+    private static bool MismoDocumento(string? a, string? b) =>
+        string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // ─────────────────────────────────────────────────────────────────────────
     // HU #14172 — bitácora de cambios de actores

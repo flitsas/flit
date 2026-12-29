@@ -101,7 +101,9 @@ public sealed record ProcedureInstanceEventDto(
     // identidad_solicitada (Épica #14777) — quién (usuario FLIT) pidió la validación de identidad de un actor del trámite: su rol y su
     // compañía. El nombre va en `CreatedByName`. Reutiliza `PartyRole`. Los trámites históricos no tienen este evento.
     string? RequestedByRole = null,
-    string? RequestedByCompany = null);
+    string? RequestedByCompany = null,
+    // documento_cargado_admin (HU #15253) — «Super Admin» si el cambio se hizo con ese rol; null en eventos anteriores.
+    string? CreatedByRol = null);
 
 /// <summary>
 /// HU #12575 (Feature #12565, AC1) — sub-estado ACTIVO de revocatoria sobre un trámite
@@ -250,7 +252,9 @@ public sealed class GetProcedureInstanceHandler(
     Flit.Tramites.Domain.Integration.IProcedureFamilyPermissionGate? familyPermissions = null,
     // HU #15125 — las solicitudes ya guardadas no llevaban las observaciones en el evento.
     // Se leen de la fila para que el historial las muestre. Null en tests que construyen el handler a mano.
-    IProcedureReturnRequestRepository? returnRequests = null)
+    IProcedureReturnRequestRepository? returnRequests = null,
+    // HU #15252 — sin él (o sin rol Super Admin) no se nombra ninguna versión anterior.
+    IAccesoVersionesAnteriores? acceso = null)
 {
     /// <summary>Tipos de <see cref="ProcedureInstanceEvent"/> que el dashboard muestra en el tracking
     /// (ver XML doc de <see cref="ProcedureInstanceEventDto"/> sobre por qué solo estos tres).</summary>
@@ -309,7 +313,7 @@ public sealed class GetProcedureInstanceHandler(
         }
         return (await BuildDetailAsync(
             repo, instance, ct, revocationEligibility, activeRevocationRequest, lastRevocationDecision,
-            notasDevolucion).ConfigureAwait(false), null);
+            notasDevolucion, acceso?.Permitido == true).ConfigureAwait(false), null);
     }
 
     /// <summary>
@@ -420,9 +424,19 @@ public sealed class GetProcedureInstanceHandler(
         // Feature #12565 — misma excepción deliberada que los dos campos de arriba.
         ProcedureInstanceRevocationDecisionDto? lastRevocationDecision = null,
         // HU #15125 — observaciones del organismo cuando el evento de la solicitud no las trae.
-        string? notasSolicitudDevolucion = null)
+        string? notasSolicitudDevolucion = null,
+        // HU #15252 — solo HandleAsync lo pasa en true (Super Admin); la vista de red nunca.
+        bool puedeVerVersiones = false)
     {
         var events = await BuildEventsAsync(repo, instance.Events, ct, notasSolicitudDevolucion).ConfigureAwait(false);
+        if (!puedeVerVersiones && events.Any(e => e.DocumentoFilename is not null))
+        {
+            var ocultacion = await OcultacionDocumentos
+                .CargarAsync(repo, instance.Id, instance.TenantId, puedeVer: false, ct).ConfigureAwait(false);
+            events = events
+                .Select(e => e with { DocumentoFilename = ocultacion.Nombre(e.DocumentoFilename) })
+                .ToList();
+        }
         var actorInfo = await BuildStatusHistoryActorInfoAsync(repo, instance.StatusHistory, ct).ConfigureAwait(false);
         // HU #12791 — el grafo del detalle no carga adjuntos: UNA lectura lean de los consolidados.
         var sources = await repo.GetConsolidadoSourcesAsync(instance.Id, instance.TenantId, ct).ConfigureAwait(false);
@@ -617,7 +631,8 @@ public sealed class GetProcedureInstanceHandler(
                     DocumentoTipo: Str(payload, "tipo"),
                     DocumentoFilename: Str(payload, "filename"),
                     EstadoAlMomento: Str(payload, "estado"),
-                    Observacion: Str(payload, "observacion"));
+                    Observacion: Str(payload, "observacion"),
+                    CreatedByRol: Str(payload, "actorRol"));
             }
 
             // observacion_fur_actualizada (HU #14949) — payload: { observacion, observacion_anterior, estado,
