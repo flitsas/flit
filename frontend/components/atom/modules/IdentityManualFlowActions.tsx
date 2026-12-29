@@ -66,6 +66,8 @@ export interface IdentityManualFlowActionsProps {
     onClick: () => void;
     /** Motivo por el que no se puede reenviar ahora (tope, espera): el botón se ve deshabilitado con el motivo. */
     disabledReason?: string | null;
+    /** Rótulo del botón cuando no es el de siempre. */
+    etiqueta?: string;
   };
 }
 
@@ -159,7 +161,7 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
               data-testid="identity-reenviar"
             >
               <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-              Enviar enlace nuevo
+              {reenviar.etiqueta ?? 'Enviar enlace nuevo'}
             </button>
             {reenviar.disabledReason ? (
               <span

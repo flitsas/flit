@@ -48,7 +48,7 @@ internal static class AdminReenviarValidacionEndpoints
             if (error is null)
             {
                 return result!.Queued
-                    ? Results.Accepted($"/api/v1/tramites/instances/{id}/biometric/{validationId}", result)
+                    ? Results.Accepted($"/api/v1/tramites/instances/{id}/biometric/{result.Validation.Id}", result)
                     : Results.Ok(result);
             }
 

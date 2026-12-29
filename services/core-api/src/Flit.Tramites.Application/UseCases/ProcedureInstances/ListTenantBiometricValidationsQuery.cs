@@ -68,7 +68,9 @@ public sealed record TenantBiometricValidationDto(
     // HU #12706 — compañía dueña de la validación (columna Compañía del SuperAdmin). Aditivos: el
     // front que no los lee sigue funcionando. TenantName null si la compañía no resuelve nombre.
     Guid TenantId = default,
-    string? TenantName = null);
+    string? TenantName = null,
+    // Bug #15279 — vencida, sin firma conservada y en un estado que admite revalidar.
+    bool PuedeRevalidar = false);
 
 /// <summary>KPIs del submódulo: totales por estado (exactos, sin el cap de filas de la tabla).</summary>
 public sealed record BiometricValidationStatsDto(
@@ -146,6 +148,7 @@ public sealed class ListTenantBiometricValidationsHandler(IProcedureInstanceRepo
                 .ToList();
 
             var pageDtos = all.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            // El filtro de motivo solo trae rechazadas: ninguna es revalidable desde una aprobación.
             var statsMotivo = BuildStatsFromRows(all);
             return (new TenantBiometricValidationsResponse(pageDtos, statsMotivo, page, pageSize, all.Count), null);
         }
@@ -156,10 +159,32 @@ public sealed class ListTenantBiometricValidationsHandler(IProcedureInstanceRepo
             scope, (page - 1) * pageSize, pageSize, activeFilter, now, ct);
         var linked = await LoadLinkedProceduresAsync(rows, ct);
         var names = await LoadTenantNamesAsync(rows, ct);
-        var dtos = rows.Select(v => ToDto(v, now, linked, names)).ToList();
+        var revalidables = await RevalidablesAsync(repo, rows, now, ct);
+        var dtos = rows
+            .Select(v => ToDto(v, now, linked, names) with { PuedeRevalidar = PuedeRevalidar(v, revalidables, now) })
+            .ToList();
 
         return (new TenantBiometricValidationsResponse(dtos, stats, page, pageSize, stats.Total), null);
     }
+
+    /// <summary>Bug #15279 — (trámite, documento) revalidables entre las filas aprobadas vencidas de la página.</summary>
+    internal static Task<IReadOnlySet<(Guid InstanceId, string Documento)>> RevalidablesAsync(
+        IProcedureInstanceRepository repo, IReadOnlyList<ProcedureInstanceBiometricValidation> rows,
+        DateTimeOffset now, CancellationToken ct) =>
+        IdentidadVencidaRevalidacion.ResolverEnLoteAsync(
+            repo,
+            rows.Where(v => EsAprobadaVencida(v, now)).Select(v => v.ProcedureInstanceId!.Value).Distinct().ToList(),
+            now, ct);
+
+    private static bool EsAprobadaVencida(ProcedureInstanceBiometricValidation v, DateTimeOffset now) =>
+        v.ProcedureInstanceId is not null && v.MandateSignerId is null && v.Status == BiometricEstados.Aprobado
+        && v.ExpiredManuallyAt is null && !BiometricRules.EsAprobadaVigente(v, now);
+
+    internal static bool PuedeRevalidar(
+        ProcedureInstanceBiometricValidation v, IReadOnlySet<(Guid InstanceId, string Documento)> revalidables,
+        DateTimeOffset now) =>
+        EsAprobadaVencida(v, now)
+        && revalidables.Contains((v.ProcedureInstanceId!.Value, IdentidadVencidaRevalidacion.ClaveDocumento(v.DocumentNumber)));
 
     /// <summary>
     /// Resuelve en lote los trámites vinculados por identidad (documento) para las filas de la página.

@@ -48,6 +48,9 @@ public static class TramiteEstadoErrores
     /// </summary>
     public const string FirmaPendiente = "firma_pendiente";
 
+    /// <summary>Bug #15279 — «Enviar al OT» con la identidad de alguna parte vencida (409).</summary>
+    public const string IdentidadVencida = "identidad_vencida";
+
     /// <summary>RF03 — gate Borrador→Preparado: faltan documentos obligatorios del checklist (422).</summary>
     public const string DocumentosIncompletos = "documentos_incompletos";
 

@@ -16,6 +16,9 @@ public static class IdentityNotificationOutcomes
     /// <summary>Ya hay una validación en curso para la parte: no se duplica la sesión (<c>biometria_activa</c>).</summary>
     public const string YaEnCurso = "ya_en_curso";
 
+    /// <summary>Bug #15279 — venció: no se envió nada; el gestor decide con «Reenviar validación».</summary>
+    public const string IdentidadVencida = "identidad_vencida";
+
     /// <summary>Hacía falta y no se pudo iniciar; <see cref="EnsureIdentityAndNotifyResult.NotificacionError"/> dice por qué.</summary>
     public const string Fallida = "fallida";
 }
@@ -63,6 +66,10 @@ public sealed class EnsureIdentityAndNotifyHandler(
     private const string BiometriaActiva = "biometria_activa";
     private readonly ILogger _logger = logger ?? NullLogger<EnsureIdentityAndNotifyHandler>.Instance;
 
+    /// <summary>Ver <see cref="EnsureIdentityHandler.HayActorVencidoAsync"/>.</summary>
+    public Task<bool> HayActorVencidoAsync(Guid instanceId, Guid tenantId, string parte, CancellationToken ct = default) =>
+        ensureHandler.HayActorVencidoAsync(instanceId, tenantId, parte, ct);
+
     /// <param name="documento">
     /// Documento del sujeto cuando el rol tiene varios actores (ADR-0053); con uno solo es irrelevante.
     /// </param>
@@ -79,6 +86,9 @@ public sealed class EnsureIdentityAndNotifyHandler(
 
         if (ensured.Outcome == EnsureIdentityOutcomes.EnProceso)
             return (new EnsureIdentityAndNotifyResult(ensured.Outcome, ensured.ValidationId, IdentityNotificationOutcomes.YaEnCurso), null);
+
+        if (ensured.Outcome == EnsureIdentityOutcomes.IdentidadVencida)
+            return (new EnsureIdentityAndNotifyResult(ensured.Outcome, null, IdentityNotificationOutcomes.IdentidadVencida), null);
 
         if (ensured.Outcome != EnsureIdentityOutcomes.RequiereValidacion)
             return (new EnsureIdentityAndNotifyResult(ensured.Outcome, ensured.ValidationId, IdentityNotificationOutcomes.NoRequerida), null);

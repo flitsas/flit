@@ -101,7 +101,12 @@ public sealed record ProcedureInstanceEventDto(
     // identidad_solicitada (Épica #14777) — quién (usuario FLIT) pidió la validación de identidad de un actor del trámite: su rol y su
     // compañía. El nombre va en `CreatedByName`. Reutiliza `PartyRole`. Los trámites históricos no tienen este evento.
     string? RequestedByRole = null,
-    string? RequestedByCompany = null);
+    string? RequestedByCompany = null,
+    // identidad_vencida (Bug #15279, derivado al leer) — CreatedAt es el fin de vigencia; persona, aprobación y si el trámite
+    // conserva la firma. Reutiliza `PartyRole`.
+    string? Persona = null,
+    DateTimeOffset? AprobadaAt = null,
+    bool? ConservaFirma = null);
 
 /// <summary>
 /// HU #12575 (Feature #12565, AC1) — sub-estado ACTIVO de revocatoria sobre un trámite
@@ -405,6 +410,18 @@ public sealed class GetProcedureInstanceHandler(
         ProcedureInstanceRevocationDecisionDto? lastRevocationDecision = null)
     {
         var events = await BuildEventsAsync(repo, instance.Events, ct).ConfigureAwait(false);
+        var vencidas = await IdentidadVencidaHitos.DelTramiteAsync(repo, instance.Id, DateTimeOffset.UtcNow, ct)
+            .ConfigureAwait(false);
+        if (vencidas.Count > 0)
+        {
+            events = events
+                .Concat(vencidas.Select(h => new ProcedureInstanceEventDto(
+                    IdentidadVencidaHitos.EtapaVencida, h.VencidaAt, null, PartyRole: h.Validacion.PartyRole,
+                    Persona: h.Validacion.Name, AprobadaAt: h.Validacion.ValidatedAt, ConservaFirma: h.ConservaFirma)))
+                .OrderBy(e => e.CreatedAt)
+                .ToList();
+        }
+
         var actorInfo = await BuildStatusHistoryActorInfoAsync(repo, instance.StatusHistory, ct).ConfigureAwait(false);
         // HU #12791 — el grafo del detalle no carga adjuntos: UNA lectura lean de los consolidados.
         var sources = await repo.GetConsolidadoSourcesAsync(instance.Id, instance.TenantId, ct).ConfigureAwait(false);

@@ -123,6 +123,55 @@ public sealed class ValidacionIdentidadParteJuridicaTests
         validacion.DocumentNumber.Should().NotBe("900123456");
     }
 
+    [Fact]
+    public async Task Bug15279_IdentidadDelRepresentanteVencidaEnOtroTramite_GuardarActoresEnviaComoSiempre()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (id, tenant, _) = NuevoTramite();
+        var fin = DateTimeOffset.UtcNow.AddDays(-10);
+        _repo.ListVencidasPorTiempoKeysAsync(
+                Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, IReadOnlyList<IdentidadVencidaManual>>
+            {
+                [BiometricRules.IdentidadKey(tenant, RlTipoDocumento, RlDocumento)] =
+                    [new IdentidadVencidaManual(fin.AddDays(-30), fin, PorTiempo: true)],
+            });
+
+        var (_, error) = await _put.HandleAsync(id, tenant, new PutActorsRequest([CompradorJuridico()]), ct);
+
+        error.Should().BeNull();
+        await _kyverumClient.Received(1).StartVerificationAsync(
+            Arg.Any<KyverumVerifyStartRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Bug15279_IdentidadVencidaDelRepresentanteEnEsteTramite_GuardarActoresNoEnvia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (id, tenant, instance) = NuevoTramite();
+        var validadaEl = DateTimeOffset.UtcNow.AddDays(-40);
+        instance.BiometricValidations.Add(new ProcedureInstanceBiometricValidation
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            ProcedureInstanceId = id,
+            PartyRole = BiometricRules.ParteComprador,
+            DocumentType = RlTipoDocumento,
+            DocumentNumber = RlDocumento,
+            Status = BiometricEstados.Aprobado,
+            CreatedAt = validadaEl,
+            ValidatedAt = validadaEl,
+            ValidUntil = BiometricRules.FechaFinVigencia(validadaEl),
+        });
+
+        var (_, error) = await _put.HandleAsync(id, tenant, new PutActorsRequest([CompradorJuridico()]), ct);
+
+        error.Should().BeNull();
+        await _kyverumClient.DidNotReceive().StartVerificationAsync(
+            Arg.Any<KyverumVerifyStartRequest>(), Arg.Any<CancellationToken>());
+    }
+
     // ── Regla B.I — baúl vigente Y validación de identidad vigente ────────────────────────────
 
     [Fact]
