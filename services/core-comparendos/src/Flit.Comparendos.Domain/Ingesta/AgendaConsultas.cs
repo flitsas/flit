@@ -81,7 +81,8 @@ public sealed record AgendaConsultas(ModoAgenda Modo, IReadOnlyList<TimeOnly> Ho
         return null;
     }
 
-    private IEnumerable<TimeOnly> Disparos()
+    /// <summary>Las horas del día en que toca consultar (sin mirar si el día es hábil).</summary>
+    public IEnumerable<TimeOnly> Disparos()
     {
         if (Modo == ModoAgenda.HorasFijas)
             return Horas;
