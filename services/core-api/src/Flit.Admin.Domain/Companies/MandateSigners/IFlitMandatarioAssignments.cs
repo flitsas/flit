@@ -76,3 +76,12 @@ public sealed record FlitPreviewSigner(string Status, Guid? MandateSignerId, str
     public const string None = "none";
     public const string NotApplicable = "not_applicable";
 }
+
+/// <summary>
+/// HU #15263 — al cambiar quién representa a una compañía (asociar, quitar, activar o desactivar al Mandatario de
+/// FLIT), los mandatos ya generados de sus trámites SIN entregar al organismo se vuelven a emitir en segundo plano.
+/// </summary>
+public interface IFlitMandatoRefresh
+{
+    void Request(IReadOnlyCollection<Guid> companyTenantIds, Guid? actorId);
+}

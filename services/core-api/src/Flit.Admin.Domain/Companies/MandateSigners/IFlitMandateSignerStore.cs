@@ -34,6 +34,10 @@ public interface IFlitMandateSignerStore
     Task<bool> UpdateAsync(Guid id, SaveFlitMandateSignerData data, CancellationToken cancellationToken = default);
 
     /// <summary><c>false</c> si no existe, no es de FLIT, ya está inactiva o eliminada.</summary>
+    /// <summary>Vuelve a activar la ficha; conserva sus compañías. <c>false</c> si no existe o ya estaba activa.</summary>
+    Task<bool> ReactivateAsync(
+        Guid id, Guid platformTenantId, Guid? changedBy, CancellationToken cancellationToken = default);
+
     Task<bool> InactivateAsync(
         Guid id, Guid platformTenantId, Guid? changedBy, CancellationToken cancellationToken = default);
 }

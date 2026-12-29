@@ -50,7 +50,8 @@ public sealed record FlitAssignmentResult(FlitAssignmentOutcome Outcome, FlitAss
 public sealed class FlitMandatarioAssignmentHandler(
     IMandateSignerReader reader,
     IFlitMandatarioAssignmentStore store,
-    IFlitMandatarioSigningReader signing)
+    IFlitMandatarioSigningReader signing,
+    IFlitMandatoRefresh refresh)
 {
     public const string AssignOperation = "assign";
     public const string ReplaceOperation = "replace";
@@ -104,6 +105,7 @@ public sealed class FlitMandatarioAssignmentHandler(
             .ConfigureAwait(false);
         if (saved)
         {
+            refresh.Request([companyTenantId], actorId);
             return result;
         }
 

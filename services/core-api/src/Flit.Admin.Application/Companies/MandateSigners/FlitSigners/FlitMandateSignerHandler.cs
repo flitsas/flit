@@ -36,7 +36,7 @@ public sealed record FlitMandateSignerResult(
 /// organismo, persona natural que firma con validación de identidad. El alta NO envía el enlace: la ficha nace
 /// pendiente de validación. El control de Super Admin lo aplica la capa API.
 /// </summary>
-public sealed class FlitMandateSignerHandler(IMandateSignerReader reader, IFlitMandateSignerStore store)
+public sealed class FlitMandateSignerHandler(IMandateSignerReader reader, IFlitMandateSignerStore store, IFlitMandatoRefresh refresh)
 {
     public const string SoloNaturalMessage = "El Mandatario de FLIT solo puede ser una persona natural.";
 
@@ -154,7 +154,35 @@ public sealed class FlitMandateSignerHandler(IMandateSignerReader reader, IFlitM
         }
 
         var done = await store.InactivateAsync(id, tenantId, actorId, cancellationToken).ConfigureAwait(false);
+        if (done)
+        {
+            await RefreshMandatesAsync(id, actorId, cancellationToken).ConfigureAwait(false);
+        }
+
         return new(done ? FlitMandateSignerOutcome.Ok : FlitMandateSignerOutcome.NotFound);
+    }
+
+    public async Task<FlitMandateSignerResult> ReactivateAsync(
+        Guid id, Guid? actorId, CancellationToken cancellationToken = default)
+    {
+        if (await store.GetPlatformTenantIdAsync(cancellationToken).ConfigureAwait(false) is not { } tenantId)
+        {
+            return new(FlitMandateSignerOutcome.SinPlataforma);
+        }
+
+        var done = await store.ReactivateAsync(id, tenantId, actorId, cancellationToken).ConfigureAwait(false);
+        if (done)
+        {
+            await RefreshMandatesAsync(id, actorId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new(done ? FlitMandateSignerOutcome.Ok : FlitMandateSignerOutcome.NotFound);
+    }
+
+    private async Task RefreshMandatesAsync(Guid id, Guid? actorId, CancellationToken cancellationToken)
+    {
+        var companies = await store.ListCompanyNamesAsync(id, cancellationToken).ConfigureAwait(false);
+        refresh.Request([.. companies.Select(c => c.CompanyTenantId)], actorId);
     }
 
     private async Task<MandateSignerItem?> FindAsync(Guid id, CancellationToken cancellationToken)
