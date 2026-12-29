@@ -20,7 +20,7 @@ internal static class AdminConsolidadoEndpoints
         var group = app.MapGroup("/api/v1/admin/tramites").WithTags("Admin · Trámites (gestión avanzada)");
 
         // POST /api/v1/admin/tramites/{id}/consolidado/limpiar — AC1: SIEMPRE regenera, incluso si el
-        // vigente es Source="user" (única vía que puede descartarlo).
+        // vigente es Source="user". Bug #15315: si el maestro del OT también se cargó a mano, lo rearma.
         group.MapPost("/{id:guid}/consolidado/limpiar", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
@@ -57,7 +57,8 @@ internal static class AdminConsolidadoEndpoints
         .Produces(StatusCodes.Status409Conflict);
 
         // POST /api/v1/admin/tramites/{id}/consolidado/cargar — AC3: registra un PDF externo con
-        // Source="user"; prevalece sobre regeneraciones automáticas futuras (AC2).
+        // Source="user"; prevalece sobre regeneraciones automáticas futuras (AC2). Bug #15315: queda en el
+        // consolidado del gestor y en el maestro del OT.
         group.MapPost("/{id:guid}/consolidado/cargar", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,

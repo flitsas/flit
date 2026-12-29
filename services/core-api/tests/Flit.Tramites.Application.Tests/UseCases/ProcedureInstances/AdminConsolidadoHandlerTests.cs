@@ -121,7 +121,7 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
         var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
 
@@ -146,7 +146,7 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
         var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
 
@@ -165,7 +165,7 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
         var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
 
@@ -189,7 +189,7 @@ public sealed class AdminConsolidadoHandlerTests
         _repo.GetByIdWithChecklistGraphAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
 
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
-        var handler = new LimpiarConsolidadoHandler(_repo, generar);
+        var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
         var antes = DateTimeOffset.UtcNow;
 
         var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
@@ -232,7 +232,8 @@ public sealed class AdminConsolidadoHandlerTests
         attachment.Source.Should().Be("user");
         attachment.UploadedBy.Should().Be(userId);
         attachment.Filename.Should().Be("externo.pdf");
-        _storage.Saved.Should().ContainSingle();
+        _storage.Saved.Should().HaveCount(2, "Bug #15315: el PDF queda en el consolidado del gestor y en el del OT");
+        result.Avisos.Should().BeEmpty();
         await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
