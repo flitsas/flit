@@ -38,7 +38,11 @@ public sealed record InformeGerencialContenido(
     string LecturaJuridica,
     TablaInforme Tipologias,
     TablaInforme Placas,
-    TablaInforme Infracciones);
+    TablaInforme Infracciones)
+{
+    /// <summary>DP 2.0: el membrete propio de la empresa. Vacío = el de FLIT o el de Renting.</summary>
+    public MembretePdf? Membrete { get; init; }
+}
 
 /// <summary>
 /// Redacta el informe a partir de <see cref="InformeGerencialDatos"/>: función pura, sin base de datos (se prueba sin Postgres).
@@ -198,7 +202,7 @@ public static class InformeGerencialConstructor
     {
         if (dp.Enviados == 0)
             return SinJuridica;
-        var partes = new List<string> { $"En el periodo: {Plural(dp.Enviados, "derecho de petición enviado", "derechos de petición enviados")}, con una tasa de éxito de {Tasa(dp.TasaExito)}." };
+        var partes = new List<string> { $"En el periodo: {Plural(dp.Enviados, "derecho de petición enviado", "derechos de petición enviados")}{(dp.Cartas > 0 && dp.Cartas < dp.Enviados ? $" en {Plural(dp.Cartas, "carta", "cartas")}" : "")}, con una tasa de éxito de {Tasa(dp.TasaExito)}." };
         if (g.Respondidos > 0)
             partes.Add($"{Miles(g.ATiempo)} de {Plural(g.Respondidos, "respondido", "respondidos")} {(g.ATiempo == 1 ? "llegó" : "llegaron")} en término.");
         if (g.Edad.PromedioDias is { } dias)

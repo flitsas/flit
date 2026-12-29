@@ -20,7 +20,7 @@ public sealed partial class ProcesadorOcr(IServiceScopeFactory scopes, TimeProvi
                 {
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 LogFallo(logger, ex);
             }
@@ -51,7 +51,7 @@ public sealed partial class ProcesadorOcr(IServiceScopeFactory scopes, TimeProvi
         {
             await servicio.ProcesarAsync(ids[0], ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Un error propio (no del proveedor) no puede dejar el documento colgado: queda FALLIDO y reintentable.
             LogFallo(logger, ex);

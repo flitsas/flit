@@ -116,6 +116,12 @@ public sealed class ComunicacionSaliente
     public Guid Id { get; set; }
     public Guid? TenantId { get; set; }
     public Guid? ComparendoId { get; set; }
+
+    /// <summary>DP 2.0: la carta que lleva este correo (sin <see cref="ComparendoId"/> cuando son varios).</summary>
+    public Guid? CartaId { get; set; }
+
+    /// <summary>DP 2.0: la insistencia que lleva este correo; <see cref="CartaId"/> es la de su carta.</summary>
+    public Guid? CartaInsistenciaId { get; set; }
     public TipoComunicacion Tipo { get; set; }
     public CanalComunicacion Canal { get; set; } = CanalComunicacion.Email;
     public CanalCorreo? CanalCorreo { get; set; }
@@ -163,14 +169,29 @@ public sealed class ComunicacionIntento
     public DateTimeOffset IntentadoEn { get; set; }
 }
 
-/// <summary>Derecho de petición radicado ante el OT (§3.26). Uno por comparendo [Excel J4].</summary>
+/// <summary>Derecho de petición radicado ante el OT (§3.26). Uno por comparendo [Excel J4]; DP 2.0: es un renglón de su <see cref="CartaDp"/>.</summary>
 public sealed class DerechoPeticion : Auditada
 {
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
     public Guid ComparendoId { get; set; }
-    public Guid TipologiaId { get; set; }
-    public Guid PlantillaVersionId { get; set; }
+
+    /// <summary>DP 2.0: la carta que lo lleva. Vacío solo mientras exista el envío de a uno.</summary>
+    public Guid? CartaId { get; set; }
+
+    /// <summary>Su número en la tabla anexa de la carta (1, 2, 3…).</summary>
+    public int Orden { get; set; } = 1;
+
+    /// <summary>Letras de los argumentos con que salió este comparendo (A a J). Vacío en los anteriores a DP 2.0 y en los de tipología a mano.</summary>
+    public List<string> Argumentos { get; set; } = [];
+
+    /// <summary>Vacío en las cartas con argumentos: no son de una tipología.</summary>
+    public Guid? TipologiaId { get; set; }
+
+    /// <summary>Vacío en las cartas con argumentos: su texto es <see cref="EnvioCartaDp.TextoVersionId"/>.</summary>
+    public Guid? PlantillaVersionId { get; set; }
+
+    /// <summary>El radicado de su carta: se repite en todos sus comparendos.</summary>
     public string Radicado { get; set; } = string.Empty;
     public Guid OrganismoTransitoId { get; set; }
     public List<string> CorreosDestino { get; set; } = [];
@@ -178,7 +199,8 @@ public sealed class DerechoPeticion : Auditada
     public string PeticionarioSnapshot { get; set; } = "{}";
     public string EstadoLegalAlRadicar { get; set; } = string.Empty;
     public decimal? ValorAlRadicar { get; set; }
-    public Guid DocumentoArchivoId { get; set; }
+    /// <summary>Vacío mientras se genera el PDF de su carta.</summary>
+    public Guid? DocumentoArchivoId { get; set; }
     public bool FirmadoDigitalmente { get; set; }
     public Guid? ComunicacionId { get; set; }
 

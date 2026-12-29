@@ -11,11 +11,12 @@ const DIA_HORA = new Intl.DateTimeFormat("es-CO", {
   minute: "2-digit",
 });
 
+const SOLO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
 /** «2026-10-09» (fecha sin hora de la API) → «09 oct 2026». Una fecha sin hora no se corre de día por la zona. */
 export function formatoFecha(valor: string | null | undefined): string {
   if (!valor) return "—";
-  const soloFecha = /^\d{4}-\d{2}-\d{2}$/.test(valor);
-  const fecha = soloFecha ? new Date(`${valor}T12:00:00-05:00`) : new Date(valor);
+  const fecha = SOLO_FECHA.test(valor) ? new Date(`${valor}T12:00:00-05:00`) : new Date(valor);
   return Number.isNaN(fecha.getTime()) ? "—" : DIA.format(fecha);
 }
 
@@ -34,7 +35,11 @@ export function formatoPesos(valor: number | null | undefined): string {
 
 const ISO_DIA = new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_COLOMBIA, year: "numeric", month: "2-digit", day: "2-digit" });
 
-/** Día de Colombia como «2026-10-09» (lo que esperan los formularios de la API y los <input type="date">). */
+/**
+ * Día de Colombia como «2026-10-09» (lo que esperan los formularios de la API y los <input type="date">). Una fecha sin hora ya
+ * es el día: leerla como medianoche UTC la correría al anterior.
+ */
 export function diaColombia(instante: Date | string = new Date()): string {
+  if (typeof instante === "string" && SOLO_FECHA.test(instante)) return instante;
   return ISO_DIA.format(typeof instante === "string" ? new Date(instante) : instante);
 }

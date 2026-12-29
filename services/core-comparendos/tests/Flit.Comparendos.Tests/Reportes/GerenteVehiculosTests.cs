@@ -40,7 +40,7 @@ public sealed class GerenteVehiculosTests(ApiConFuente api) : IClassFixture<ApiC
         await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == v4).ExecuteUpdateAsync(u => u.SetProperty(c => c.Activo, false)
             .SetProperty(c => c.InactivadoEn, DateTimeOffset.UtcNow).SetProperty(c => c.MotivoInactivacion, MotivoInactivacion.InactivadoOperador), ct));
         await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == v5).ExecuteUpdateAsync(u => u.SetProperty(c => c.EnCobroCoactivo, true), ct));
-        await DpAsync(cliente, ids["V1"], da, "Favorable", "2026-10-09", ct);
+        await DpAsync(api, cliente, ids["V1"], da, "Favorable", "2026-10-09", ct);
 
         foreach (var n in new[] { "V1", "V2", "V6" })
             await ConductorAsync(api, empresa, ids[n], TipoDocumento.CC, "79123456", "JUAN PÉREZ ROJAS");

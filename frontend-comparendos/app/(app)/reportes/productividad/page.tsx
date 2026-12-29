@@ -9,13 +9,14 @@ import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { Encabezado } from "@/components/Pantalla";
 import { FiltrosPeriodo, periodoInicial, type Periodo } from "@/components/reportes/FiltrosPeriodo";
+import { EnCartas } from "@/components/reportes/EnCartas";
 import { RequiereReportes } from "@/components/reportes/RequiereReportes";
 import { useToast } from "@/components/Toast";
 import { controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { P } from "@/lib/nav";
-import { accionesProductividad, METRICAS, totalesProductividad, type ComparendoMetrica, type FilaProductividad, type Metrica } from "@/lib/reportes";
+import { accionesProductividad, METRICAS, textoEnCartas, totalesProductividad, type ComparendoMetrica, type FilaProductividad, type Metrica } from "@/lib/reportes";
 import { productividadAParams, productividadDeParams, type CifraAbierta } from "@/lib/estadoProductividad";
 import { useCarga } from "@/lib/useCarga";
 import { crearUrlPropia } from "@/lib/urlPropia";
@@ -129,7 +130,7 @@ function Contenido() {
       {filas.length > 0 && (
         <div className={METRICAS_GRID_CLS} aria-label="Totales del periodo" role="group">
           <TarjetaMetrica etiqueta="Comparendos gestionados" cifra={totales.gestionados.toLocaleString("es-CO")} pie={`${filas.length.toLocaleString("es-CO")} usuarios en el periodo`} />
-          <TarjetaMetrica etiqueta="DPs enviados" cifra={totales.dpEnviados.toLocaleString("es-CO")} pie={`${totales.respuestasOt.toLocaleString("es-CO")} respuestas del organismo registradas`} />
+          <TarjetaMetrica etiqueta="DPs enviados" cifra={totales.dpEnviados.toLocaleString("es-CO")} pie={[textoEnCartas(totales.dpEnviados, filas.reduce((t, f) => t + (f.cartasEnviadas ?? 0), 0)), `${totales.respuestasOt.toLocaleString("es-CO")} respuestas del organismo registradas`].filter(Boolean).join(" · ")} />
           <TarjetaMetrica etiqueta="Pagos registrados" cifra={totales.pagos.toLocaleString("es-CO")} pie={`${totales.contraventoresAsignados.toLocaleString("es-CO")} contraventores asignados`} />
           <TarjetaMetrica etiqueta="Avisos y OCR" cifra={(totales.avisosManuales + totales.ocrRegistrados).toLocaleString("es-CO")} pie={`${totales.avisosManuales.toLocaleString("es-CO")} avisos manuales · ${totales.ocrRegistrados.toLocaleString("es-CO")} por OCR`} />
         </div>
@@ -151,13 +152,16 @@ function Contenido() {
             align: "right" as const,
             render: (f: FilaProductividad) =>
               f[m.clave] > 0 ? (
-                <button
-                  type="button"
-                  className="font-semibold text-flit-brand-ink hover:underline"
-                  onClick={() => setCifra({ usuarioId: f.usuarioId, metrica: m.clave })}
-                >
-                  {f[m.clave].toLocaleString("es-CO")}
-                </button>
+                <span>
+                  <button
+                    type="button"
+                    className="font-semibold text-flit-brand-ink hover:underline"
+                    onClick={() => setCifra({ usuarioId: f.usuarioId, metrica: m.clave })}
+                  >
+                    {f[m.clave].toLocaleString("es-CO")}
+                  </button>
+                  {m.clave === "dpEnviados" && <EnCartas enviados={f.dpEnviados} cartas={f.cartasEnviadas} />}
+                </span>
               ) : (
                 <span className="text-[color:var(--di-text-tertiary)]">0</span>
               ),

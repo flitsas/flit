@@ -48,6 +48,10 @@ export const ESTADOS_TIPOLOGIA = [
   { valor: "Prescrito", texto: "Prescrito" },
 ];
 
+/** DP 2.0: pasaron a ser argumentos de la carta (`TipologiasRetiradas` en la API). Lo que ya se envió con ellas conserva su nombre. */
+const RETIRADAS: readonly string[] = ["DP", "DI", "DC", "DCI", "DBN", "DPR", "DLL", "DRP"];
+export const esRetirada = (t: { codigo: string; activo: boolean }) => !t.activo && RETIRADAS.includes(t.codigo);
+
 export const ADJUNTOS_TIPOLOGIA = [
   { valor: "Cedula", texto: "Cédula del representante" },
   { valor: "CertificadoRepresentacion", texto: "Certificado de representación" },

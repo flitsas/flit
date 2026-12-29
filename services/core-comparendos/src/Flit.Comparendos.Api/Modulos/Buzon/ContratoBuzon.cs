@@ -11,7 +11,8 @@ public sealed record MensajeBuzon(
 {
     /// <summary>
     /// F0e (aviso a la coordinadora): cabecera Authentication-Results que puso el servidor receptor (la primera, la de más
-    /// arriba). Null si no se supo. Va a <c>correo_entrante.autenticacion_remitente</c>; nunca a logs.
+    /// arriba), y por dónde entró si lo dijo (<see cref="Lectura.AutenticacionCorreo"/>). Null si no anotó nada; si no se pudo leer, lleva su marca. Va a
+    /// <c>correo_entrante.autenticacion_remitente</c>; nunca a logs.
     /// </summary>
     public string? AutenticacionRemitente { get; init; }
 
@@ -76,21 +77,24 @@ public interface IAsociadorRespuesta
 public sealed record AdjuntoCorreoDto(Guid ArchivoId, string Nombre);
 
 /// <summary>GET /comparendos/{id}/correos-organismo — correos ya asociados al DP de ese comparendo (gestora de la empresa).</summary>
+/// <param name="SinRegistrar">Es la respuesta del organismo y nadie la ha registrado: la misma regla de «Por confirmar» y del freno de la insistencia.</param>
 public sealed record CorreoOrganismoDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion,
     MetodoAsociacionCorreo? MetodoAsociacion, decimal? Confianza, SentidoRespuestaOt? SentidoSugerido,
-    IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo);
+    IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo, bool SinRegistrar);
 
 /// <summary>Respuesta de GET /comparendos/{id}/correos-organismo.</summary>
 public sealed record CorreosOrganismoDto(DateTimeOffset? UltimaLecturaBuzon, bool BuzonConectado, IReadOnlyList<CorreoOrganismoDto> Correos);
 
-public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, string Empresa, string RadicadoDp, string? Placa, string NumeroComparendo);
+/// <param name="Comparendos">DP 2.0: cuántos lleva la carta. Cada carta es un solo candidato, con los datos de uno de sus comparendos.</param>
+public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, string Empresa, string RadicadoDp, string? Placa, string NumeroComparendo, int Comparendos = 1);
 
 /// <summary>GET /buzon/sin-asociar — solo superadmin.</summary>
 public sealed record CorreoSinAsociarDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion, string? Motivo,
     IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo,
-    bool RemitenteVerificado, string? DominioRemitente, string AprendizajeDominio);
+    bool RemitenteVerificado, string? DominioRemitente, string AprendizajeDominio,
+    /* El mensaje dice que un correo no se entregó: al asignarlo se puede confirmar (PedidoAsignarCorreo.ConfirmaRebote). */ bool Rebote);
 
 // Segunda vuelta (coordinadora, 2026-12-13): el cuerpo (texto ya recortado por s3) va al final de los dos DTO de correo;
 // nunca a logs. GET /buzon/candidatos?buscar= (solo superadmin) devuelve hasta 20 CandidatoDpDto de cualquier empresa.
@@ -101,8 +105,13 @@ public sealed record CorreoSinAsociarDto(
 /// no genérico (p. ej. el proveedor de notificaciones de un municipio) solo si el superadmin lo confirma con
 /// <paramref name="AprenderDominio"/>. La regla vive en el backend: ver <see cref="CorreoSinAsociarDto.AprendizajeDominio"/>
 /// («automatico» | «opcional» | «no»).
+/// <para>
+/// <paramref name="ConfirmaRebote"/>: quien asigna confirma que el correo de verdad no le llegó al organismo. Tiene el mismo efecto que un
+/// rebote comprobado: si no le llegó a ningún buzón, la carta queda con el envío fallido y se puede reenviar. 409 «REBOTE_SIN_EFECTO», sin
+/// asignar nada, si con él no cambiaría el envío.
+/// </para>
 /// </remarks>
-public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId, bool AprenderDominio = false);
+public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId, bool AprenderDominio = false, bool ConfirmaRebote = false);
 
 /// <summary>
 /// POST /comparendos/{id}/dp/respuesta-desde-correo — la gestora confirma la respuesta con el PDF del correo ya guardado

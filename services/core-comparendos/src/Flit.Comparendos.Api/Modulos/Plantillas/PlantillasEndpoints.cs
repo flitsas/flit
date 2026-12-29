@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -32,9 +33,6 @@ public static class PlantillasEndpoints
 
     public sealed record Publicacion(string Nota);
 
-    /// <summary>HU #14614 / #14612: la nota del abogado al aprobar el texto de una versión publicada.</summary>
-    public sealed record RevisionJuridica(string Nota);
-
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/plantillas", Listar).RequirePermiso(Permisos.PlantillasVer);
@@ -48,7 +46,6 @@ public static class PlantillasEndpoints
         admin.MapPost("/{id:guid}/versiones", NuevaVersion);
         admin.MapPut("/versiones/{id:guid}", EditarBorrador);
         admin.MapPost("/versiones/{id:guid}/publicar", Publicar);
-        admin.MapPost("/versiones/{id:guid}/revision-juridica", RevisarJuridicamente);
     }
 
     private static VersionDto Dto(PlantillaVersion v) =>
@@ -109,20 +106,24 @@ public static class PlantillasEndpoints
     }
 
     /// <summary>Vista previa con datos de ejemplo o de un comparendo real de la empresa del usuario; HTML o PDF.</summary>
-    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, CancellationToken ct)
+    private static async Task<IResult> Previsualizar(VistaPrevia pedido, ServicioPlantillas plantillas, UsuarioActual usuario, AccesoComparendo acceso, ContextoPlantilla contexto, IMarcaEmpresa marca,
+        Capacidades capacidades, CancellationToken ct)
     {
         if (!Enum.TryParse<TipoPlantilla>(pedido.Tipo, true, out var tipo))
             throw new ReglaException("TIPO_INVALIDO", "Tipo de plantilla desconocido.");
         var validacion = MotorPlantillas.Validar(pedido.Asunto, pedido.CuerpoHtml);
-        var valores = pedido.ComparendoId is { } id
-            ? await contexto.DeAsync(await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false), null, ct).ConfigureAwait(false)
-            : ContextoPlantilla.Ejemplo();
+        var comparendo = pedido.ComparendoId is { } id ? await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false) : null;
+        var valores = comparendo is null ? ContextoPlantilla.Ejemplo() : await contexto.DeAsync(comparendo, null, ct).ConfigureAwait(false);
         var conjunto = Enum.TryParse<ConjuntoPlantillas>(pedido.Conjunto, true, out var c) ? c : ConjuntoPlantillas.Flit;
-        var armado = ServicioPlantillas.Armar(new PlantillaVersion { Asunto = pedido.Asunto, CuerpoHtml = pedido.CuerpoHtml ?? string.Empty }, tipo, valores, conjunto, plantillas.Recursos);
+        // DP 2.0: el membrete de la empresa del comparendo o, sin él, el de quien mira, tal como saldría. El conjunto de otras no lo lleva.
+        var vigente = (comparendo?.TenantId ?? (usuario.EsSuperAdmin ? null : usuario.EmpresaId)) is { } empresa
+            && (await capacidades.DeAsync(empresa, ct).ConfigureAwait(false)).ConjuntoPlantillas == conjunto
+            ? await marca.VigenteAsync(empresa, ct).ConfigureAwait(false) : null;
+        var armado = ServicioPlantillas.Armar(new PlantillaVersion { Asunto = pedido.Asunto, CuerpoHtml = pedido.CuerpoHtml ?? string.Empty }, tipo, valores, conjunto, plantillas.Recursos, vigente?.Correo);
         // HU #14616: sin comparendo el documento sale con datos de EJEMPLO y así se dice (marca de agua en el PDF, banda en el correo).
         var ejemplo = pedido.ComparendoId is null;
         if (string.Equals(pedido.Formato, "pdf", StringComparison.OrdinalIgnoreCase) && !ServicioPlantillas.EsCorreo(tipo))
-            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
+            return Results.File(ServicioPlantillas.Pdf(armado, ejemplo ? "VISTA PREVIA · DATOS DE EJEMPLO" : "VISTA PREVIA", membrete: vigente?.Documento ?? ServicioPlantillas.MembreteDeDocumento(conjunto)), "application/pdf");
         var html = ejemplo ? ConBandaDeEjemplo(armado.Html) : armado.Html;
         return Results.Ok(new { armado.Asunto, Html = html, desconocidas = validacion.Desconocidas, ejemplo });
     }
@@ -208,39 +209,6 @@ public static class PlantillasEndpoints
         p.VersionPublicadaId = v.Id;
         auditoria.Registrar(null, "plantilla", p.Id, "PUBLICAR", new CambioCampo("version_publicada", numeroAnterior, v.NumeroVersion));
 
-        // HU #14614: un texto nuevo nace sin revisión jurídica, así que ninguna empresa sigue enviando en automático con él.
-        // Se apaga para todas las que tienen la tipología (conservador: apagar de más es seguro; encender, lo decide el SuperAdmin).
-        if (p.Tipo == TipoPlantilla.DpDocumento && p.TipologiaId is { } tipologiaId)
-        {
-            var automatizadas = await db.TipologiasEmpresa.Where(h => h.TipologiaId == tipologiaId && h.Automatizable).ToListAsync(ct).ConfigureAwait(false);
-            foreach (var h in automatizadas)
-            {
-                (h.Automatizable, h.ActualizadoEn, h.ActualizadoPor) = (false, reloj.Ahora, usuario.Id);
-                auditoria.Registrar(h.TenantId, "tipologia_empresa", tipologiaId, "DESAUTOMATIZAR", new CambioCampo("automatizable", true, false));
-            }
-        }
-
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.Ok(Dto(v));
-    }
-
-    /// <summary>
-    /// HU #14614 / #14612: un abogado aprueba el texto de una versión publicada. Solo las versiones publicadas se aprueban
-    /// (el cuerpo no cambia: una versión nueva nace sin aprobación) y la nota es obligatoria. Sin esta aprobación la
-    /// tipología no puede enviarse en automático.
-    /// </summary>
-    private static async Task<IResult> RevisarJuridicamente(Guid id, RevisionJuridica pedido, ComparendosDb db, Auditoria auditoria, Reloj reloj, UsuarioActual usuario, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(pedido.Nota) || pedido.Nota.Trim().Length > 1000)
-            throw new ReglaException("NOTA_REQUERIDA", "Escribe la nota de la revisión jurídica (hasta 1.000 caracteres).");
-        var v = await db.PlantillaVersiones.FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La versión");
-        if (v.Estado != EstadoPlantillaVersion.Publicada)
-            throw ReglaException.Conflicto("VERSION_NO_PUBLICADA", "Solo se aprueba una versión publicada: publícala primero.");
-        // Aprobar de nuevo una versión ya aprobada conserva la primera aprobación (fecha, quién y nota): no se reescribe la historia.
-        if (v.RevisadaJuridicamenteEn is not null)
-            return Results.Ok(Dto(v));
-        (v.RevisadaJuridicamenteEn, v.RevisadaJuridicamentePor, v.RevisadaJuridicamentePorNombre, v.NotaRevisionJuridica, v.ActualizadoEn, v.ActualizadoPor) = (reloj.Ahora, usuario.Id, usuario.Nombre.Length > 200 ? usuario.Nombre[..200] : usuario.Nombre, pedido.Nota.Trim(), reloj.Ahora, usuario.Id);
-        auditoria.Registrar(null, "plantilla", v.PlantillaId, "REVISION_JURIDICA", new CambioCampo("revisada_juridicamente_en", null, reloj.Ahora), new CambioCampo("version_revisada", null, v.NumeroVersion));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(Dto(v));
     }

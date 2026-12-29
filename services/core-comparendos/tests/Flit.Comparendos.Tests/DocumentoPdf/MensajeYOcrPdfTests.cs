@@ -62,6 +62,13 @@ public sealed partial class MensajeYOcrPdfTests
         new() { Id = Guid.NewGuid(), Numero = n, ResultadoPlataforma = resultado, Mensaje = mensaje, DuracionMs = 300, IntentadoEn = T0.AddMinutes(minuto) };
 
     [Fact]
+    public void Mensaje_TodoTipoDeCorreoTieneSuNombre_YElQueNoSalioDicePorQue()
+    {
+        Enum.GetNames<TipoComunicacion>().Should().OnlyContain(t => MensajePdfMapper.Tipo.ContainsKey(t));
+        MensajePdfMapper.Motivo(new ComunicacionSaliente { Estado = EstadoComunicacion.Fallido, ResultadoPlataforma = "YA_NO_APLICA" }, []).Should().StartWith("No salió: lo que decía ya no era cierto");
+    }
+
+    [Fact]
     public void Mensaje_Ficha_ConEtiquetas_DestinatariosEnmascarados_YSinTecnica()
     {
         var c = Correo(abierto: T0.AddHours(3));
@@ -88,7 +95,8 @@ public sealed partial class MensajeYOcrPdfTests
     public void Mensaje_Linea_RegistroIntentosYApertura_EnOrden_SinElMensajeCrudo()
     {
         var c = Correo(abierto: T0.AddHours(3));
-        var t = MensajePdfMapper.Linea(c, [Intento(1, "TIEMPO_AGOTADO", 1), Intento(2, "ENVIADO", 11)]);
+        // Los dos con el número 1: al reenviarlo a mano la cuenta guardada vuelve a empezar.
+        var t = MensajePdfMapper.Linea(c, [Intento(1, "TIEMPO_AGOTADO", 1), Intento(1, "ENVIADO", 11)]);
 
         t.Select(x => x.Titulo).Should().Equal("Correo registrado", "Intento de envío 1", "Intento de envío 2", "Apertura registrada");
         t[1].Marca.Should().Be("No se envió");

@@ -2,6 +2,7 @@ using Flit.Comparendos.Api.Infraestructura.Pdf.InformeGerencial;
 using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -18,14 +19,14 @@ namespace Flit.Comparendos.Api.Modulos.InformesProgramados;
 /// generar, no sale.
 /// </summary>
 public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaBandeja bandeja, ServicioCorreo correo, Reloj reloj, IProductosHabilitados productos,
-    IUsuariosEmpresa usuarios, ILogger logger)
+    IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILogger logger)
 {
     private const int MaxResultado = 300;
 
     /// <summary>Genera el PDF. Las pruebas lo reemplazan; por defecto, el mismo informe de la descarga.</summary>
     internal Func<Alcance, CancellationToken, Task<(byte[] Pdf, string Archivo)>> GenerarInforme
     {
-        get => generarInforme ??= (a, ct) => new InformeGerencialServicio(db, new ServicioReportes(db, bandeja.Calendario, reloj), bandeja, reloj).GenerarAsync(a, ct);
+        get => generarInforme ??= (a, ct) => new InformeGerencialServicio(db, new ServicioReportes(db, bandeja.Calendario, reloj), bandeja, marca, reloj).GenerarAsync(a, ct);
         set => generarInforme = value;
     }
 
@@ -157,7 +158,8 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             Cc = p.Cc,
             Bcc = internos,
             Asunto = ReglasInformes.Asunto(p.Asunto, nombre, desde, hasta),
-            Html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, "Informe gerencial", ReglasInformes.Cuerpo(p.Cuerpo, nombre, desde, hasta), nombre, $"{correo.AppUrl}/assets/correo"),
+            Html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, "Informe gerencial", ReglasInformes.Cuerpo(p.Cuerpo, nombre, desde, hasta), nombre, $"{correo.AppUrl}/assets/correo",
+                (await marca.VigenteAsync(p.TenantId, ct).ConfigureAwait(false)).Correo),
             Adjuntos = [new AdjuntoCorreo(archivo, "application/pdf", pdf)],
             RemitenteNombre = "FLIT Comparendos",
             CreadoPor = p.CreadoPor,

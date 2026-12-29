@@ -35,6 +35,7 @@ interface FormRl {
   correo: string;
   telefono: string;
   direccionNotificacion: string;
+  ciudadNotificacion: string;
   fechaExpedicionCertificado: string;
   permisoEnvioDp: boolean;
   permisoCambioContraventor: boolean;
@@ -52,6 +53,7 @@ function aForm(r: Representante | null): FormRl {
     correo: r?.correo ?? "",
     telefono: r?.telefono ?? "",
     direccionNotificacion: r?.direccionNotificacion ?? "",
+    ciudadNotificacion: r?.ciudadNotificacion ?? "",
     fechaExpedicionCertificado: r?.fechaExpedicionCertificado ?? "",
     permisoEnvioDp: r?.permisoEnvioDp ?? true,
     permisoCambioContraventor: r?.permisoCambioContraventor ?? true,
@@ -199,6 +201,10 @@ function Formulario({ rl, nits, onCerrar, onGuardado }: { rl: Representante | nu
           <input className={INPUT_CLS} value={f.direccionNotificacion} onChange={(e) => setF({ ...f, direccionNotificacion: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
+          Ciudad (va en el DP)
+          <input className={INPUT_CLS} maxLength={100} value={f.ciudadNotificacion} onChange={(e) => setF({ ...f, ciudadNotificacion: e.target.value })} />
+        </label>
+        <label className={ETIQUETA_CLS}>
           Expedición del certificado
           <input className={FECHA_CLS} type="date" value={f.fechaExpedicionCertificado} onChange={(e) => setF({ ...f, fechaExpedicionCertificado: e.target.value })} />
         </label>
@@ -230,7 +236,7 @@ export default function Representantes() {
       <section className="flex flex-col gap-4">
         <Encabezado
           titulo="Representantes legales"
-          descripcion="Firman los derechos de petición y las solicitudes de cambio de contraventor. El de un NIT gana sobre el de la empresa."
+          descripcion="Firman los derechos de petición y las solicitudes de cambio de contraventor. Cada NIT necesita el suyo: el de la empresa firma solo lo que está a nombre de ella."
           acciones={
             puedeGestionar && (
               <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setEditar("nuevo")}>

@@ -2,6 +2,7 @@ using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
@@ -58,7 +59,7 @@ public static class InformesProgramadosEndpoints
     }
 
     private static async Task<IResult> EnviarAhora(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, ConsultaBandeja bandeja,
-        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
+        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, IMarcaEmpresa marca, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
     {
         var tenant = await EmpresaAsync(usuario, capacidades, empresa, reloj, ct).ConfigureAwait(false);
         var p = await new RepositorioInformesProgramados(db, reloj).ParaUsarAsync(tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
@@ -81,7 +82,7 @@ public static class InformesProgramadosEndpoints
             auditoria.Registrar(tenant, RepositorioInformesProgramados.Entidad, p.Id, ProgramacionesDeFlit.EnviarAhora, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "programacion", null));
             return await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
-        var envio = new EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioInformesProgramados>());
+        var envio = new EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, marca, logs.CreateLogger<EnvioInformesProgramados>());
         var resultado = await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false);
         auditoria.Registrar(p.TenantId, RepositorioInformesProgramados.Entidad, p.Id, RepositorioInformesProgramados.ResultadoEnvioAhora, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "resultado", resultado));
         await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);

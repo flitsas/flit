@@ -32,6 +32,33 @@ public sealed class VerifikListasSimitTests
         (r.NumeroResolucion, r.FechaResolucion, r.Secretaria, r.ValorTotal).Should().Be(("R-77", "2026-02-01", "Cali", "2500000.00"));
     }
 
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("\"S\"", true)]
+    [InlineData("false", null)]
+    [InlineData("\"N\"", null)]
+    [InlineData("null", null)]
+    [InlineData("{}", null)]
+    public void Camara_SoloSeGuardaElSi_ParaNoMoverPlazosYaCalculados(string valor, bool? esperado)
+    {
+        var p = Leer("""{"data":{"multas":[{"numeroComparendo":"1","comparendoElectronico":VALOR}]}}""".Replace("VALOR", valor, StringComparison.Ordinal));
+
+        var c = p!.Comparendos.Single();
+        (c.HasEsFotomulta ? c.EsFotomulta : (bool?)null).Should().Be(esperado);
+    }
+
+    [Fact]
+    public void Camara_TambienSeSabePorLaListaDeResoluciones()
+    {
+        var p = Leer("""
+            {"data":{"multas":[{"numeroComparendo":"55"}],
+              "resoluciones":[{"numeroComparendo":"55","resoluciones":"9","fotodeteccion":"S"},{"numeroComparendo":"56","resoluciones":"8","fotodeteccion":"N"}]}}
+            """);
+
+        p!.Comparendos.Single(c => c.Numero == "55").EsFotomulta.Should().BeTrue();
+        p.Comparendos.Single(c => c.Numero == "56").HasEsFotomulta.Should().BeFalse();
+    }
+
     [Fact]
     public void MultasLlena_LlevaListaMultas()
     {

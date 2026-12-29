@@ -1,64 +1,62 @@
 "use client";
 
+import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
-import { Chip } from "@/components/ui/Chip";
-import { apiFetch } from "@/lib/api";
-import { infraccionConDescripcion, mensajeMotivo, razonLegible, type DecisionDp } from "@/lib/decisionDp";
+import { BOTON_PRIMARIO_CLS } from "@/components/ui/estilos";
+import { cartasDp } from "@/lib/cartasDp";
+import { infraccionConDescripcion, mensajeMotivo, razonLegible } from "@/lib/decisionDp";
 import { useCarga } from "@/lib/useCarga";
 
 /**
- * «Qué se puede alegar» y «Qué conviene hacer» (HU #14613): lo que la API decide con los datos de hoy, en palabras de la
- * gestora. Solo lee; no envía nada. Las acciones siguen en «Generar derecho de petición».
+ * «Qué se puede alegar» (HU #14613) con los argumentos de DP 2.0: sale de la misma revisión que arma la carta, así el panel y
+ * la carta nunca dicen cosas distintas. Solo lee; `onArmar` abre la carta.
  */
-export function PanelAlegar({ ctx }: { ctx: ContextoDetalle }) {
+export function PanelAlegar({ ctx, onArmar }: { ctx: ContextoDetalle; onArmar?: () => void }) {
   const d = ctx.detalle;
-  const carga = useCarga(`dp-decision:${d.id}`, (signal) => apiFetch<DecisionDp>(`/comparendos/${d.id}/dp/decision`, { signal }));
-  const decision = carga.datos;
-  const motivo = decision && !decision.elegible ? mensajeMotivo(decision.motivo) : null;
-  const elegida = decision?.aplicables.find((a) => a.codigo === decision.elegida) ?? null;
+  const cerrado = !d.activo ? "Inactivo" : d.pagado ? "Pagado" : null;
+  const carga = useCarga(cerrado ? null : `carta-de:${d.id}`, (signal) => cartasDp.preparar({ comparendoIds: [d.id] }, signal));
+  const argumentos = carga.datos?.cartas[0]?.comparendos[0]?.argumentos ?? [];
+  const fuera = carga.datos?.fuera[0] ?? null;
   const infraccion = infraccionConDescripcion(d.infraccion.codigo, d.infraccion.descripcion);
+  const conDescuento = d.situacion.ventanaDescuento.startsWith("Descuento");
+  const aviso = cerrado ? mensajeMotivo(cerrado) : conDescuento && argumentos.length > 0 ? mensajeMotivo("VentanaDescuento") : null;
 
   return (
     <section aria-label="Qué se puede alegar" className="flex min-w-0 flex-col gap-3">
       <h4 className="text-xs font-semibold">Qué se puede alegar</h4>
-      {infraccion && <p className="break-words text-xs opacity-70">Infracción: {infraccion}</p>}
-      {carga.estado === "loading" && <p className="text-xs opacity-60">Revisando qué se puede alegar…</p>}
-      {carga.estado === "error" && <InlineAlert tone="error">{carga.error}</InlineAlert>}
-      {decision && (
-        <>
-          {decision.aplicables.length === 0 ? (
-            <p className="text-xs opacity-70">Todavía no aplica ningún argumento.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {decision.aplicables.map((a) => {
-                const marcada = a.codigo === decision.elegida;
-                return (
-                  <li key={a.codigo} className={`flex min-w-0 flex-col gap-1 rounded-md border px-3 py-2 ${marcada ? "border-primary" : "border-border"}`}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="break-words text-xs font-semibold">{a.nombre}</span>
-                      {marcada && <Chip e={{ texto: "La que conviene", tono: "success" }} />}
-                      {!a.disponible && <Chip e={{ texto: "No habilitada en tu empresa", tono: "warning" }} />}
-                    </div>
-                    <p className="break-words text-xs opacity-80">{razonLegible(a.razon, d.infraccion)}</p>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <h4 className="text-xs font-semibold">Qué conviene hacer</h4>
-          {decision.elegible && elegida ? (
-            <InlineAlert tone="info" compact>
-              Conviene alegar «{elegida.nombre}». Elígela abajo en «Generar derecho de petición» y revisa la vista previa antes de enviar.
-            </InlineAlert>
-          ) : (
-            motivo && (
-              <InlineAlert tone={motivo.tono} title={motivo.titulo} compact>
-                {motivo.detalle}
-              </InlineAlert>
-            )
-          )}
-        </>
+      {infraccion && <p className="break-words text-xs text-muted-foreground">Infracción: {infraccion}</p>}
+      {carga.estado === "loading" && <p className="text-xs text-muted-foreground">Revisando qué se puede alegar…</p>}
+      {carga.estado === "error" && (
+        <InlineAlert tone="error" action={<button type="button" className="text-sm font-semibold underline" onClick={carga.recargar}>Reintentar</button>}>
+          {carga.error}
+        </InlineAlert>
+      )}
+      {argumentos.length > 0 && (
+        <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+          {argumentos.map((a) => (
+            <li key={a.letra} className="flex min-w-0 flex-col gap-0.5 px-3 py-2 text-xs">
+              <span className="break-words font-semibold">{a.nombre}</span>
+              <span className="break-words text-muted-foreground">{razonLegible(a.razon, d.infraccion)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fuera && (
+        <InlineAlert tone="info" compact>
+          {fuera.motivo}
+        </InlineAlert>
+      )}
+      {aviso && (
+        <InlineAlert tone="info" title={aviso.titulo} compact>
+          {aviso.detalle}
+        </InlineAlert>
+      )}
+      {onArmar && argumentos.length > 0 && (
+        <button type="button" className={`${BOTON_PRIMARIO_CLS} self-start`} onClick={onArmar}>
+          <Icono nombre="radicacion" className="h-3.5 w-3.5" />
+          Armar la carta
+        </button>
       )}
     </section>
   );
