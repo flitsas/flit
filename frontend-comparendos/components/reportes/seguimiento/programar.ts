@@ -5,6 +5,8 @@ import { borrarEnvioSeguimiento, enviarAhoraSeguimiento, guardarEnvioSeguimiento
 export const PROGRAMAR_SEGUIMIENTO: VarianteProgramar = {
   titulo: "Programar por correo",
   descripcion: "El mensaje del día llega por correo a la hora que elijas. Es interno de FLIT: no lo envíes a la empresa.",
+  etiquetaEmpresa: "Empresa",
+  ejemplos: { para: "nombre@flitsas.com", cc: "copia@flitsas.com" },
   nombre: "el seguimiento",
   sinEmpresa: "Elige una empresa para programar el seguimiento",
   etiquetaLista: "Seguimientos programados",

@@ -48,6 +48,10 @@ export function periodoDelInforme(periodicidad: PeriodicidadInforme, diasSemana:
 export interface VarianteProgramar {
   titulo: string;
   descripcion: string;
+  /** Lo que va antes del nombre de la empresa: «Para» si el correo es para ella. */
+  etiquetaEmpresa: string;
+  /** Correos de ejemplo en los campos «Para» y «Con copia». */
+  ejemplos: { para: string; cc: string };
   /** Cómo se nombra en las confirmaciones: «el informe». */
   nombre: string;
   sinEmpresa: string;
@@ -73,6 +77,8 @@ export interface VarianteProgramar {
 const GERENCIAL: VarianteProgramar = {
   titulo: "Programar informe gerencial",
   descripcion: "El informe gerencial en PDF llega por correo cuando tú digas.",
+  etiquetaEmpresa: "Para",
+  ejemplos: { para: "correo@empresa.com", cc: "copia@empresa.com" },
   nombre: "el informe",
   sinEmpresa: "Elige una empresa para programar el informe",
   etiquetaLista: "Informes programados",
@@ -372,7 +378,7 @@ function DeEmpresa({ v, empresa, empresaNombre, onCerrar }: { v: VarianteProgram
           {v.descripcion}
           {empresaNombre && (
             <span className="mx-auto mt-2 block w-fit max-w-full break-words rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-1.5 text-base font-bold text-[color:var(--badge-info-fg)]" data-testid={`${PREFIJO}-para-empresa`}>
-              Para: {empresaNombre}
+              {v.etiquetaEmpresa}: {empresaNombre}
             </span>
           )}
         </>
@@ -629,8 +635,8 @@ function Formulario({ v, borrador, onCambio, onPendiente, bloqueado }: { v: Vari
         <span className="text-[11px] text-muted-foreground">{v.ayudaPeriodo}</span>
       </div>
 
-      <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
-      <Destinatarios prefijo={PREFIJO} campo="cc" etiqueta="Con copia (opcional)" placeholder="copia@empresa.com" valor={borrador.cc} onCambio={(cc) => set({ cc })} onPendiente={avisarPendiente("cc")} />
+      <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" placeholder={v.ejemplos.para} valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
+      <Destinatarios prefijo={PREFIJO} campo="cc" etiqueta="Con copia (opcional)" placeholder={v.ejemplos.cc} valor={borrador.cc} onCambio={(cc) => set({ cc })} onPendiente={avisarPendiente("cc")} />
 
       <label className={ETIQUETA_CLS}>
         Asunto

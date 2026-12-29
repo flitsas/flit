@@ -188,6 +188,7 @@ describe("Seguimiento diario", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Programar por correo" }));
     const dialogo = within(await screen.findByRole("dialog"));
     expect(dialogo.getByText(/Es interno de FLIT/)).toBeTruthy();
+    expect(dialogo.getByTestId("cmp-informe-programar-para-empresa").textContent).toBe("Empresa: Leasing A");
     fireEvent.click(await dialogo.findByRole("button", { name: /^Enviar ahora/ }));
     expect(dialogo.getByText(/Se enviará ahora el seguimiento de Leasing A a 1 destinatario/)).toBeTruthy();
     fireEvent.click(dialogo.getByRole("button", { name: "Sí, enviar ahora" }));
