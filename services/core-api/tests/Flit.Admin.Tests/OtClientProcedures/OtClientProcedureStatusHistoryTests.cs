@@ -305,6 +305,44 @@ public sealed class OtClientProcedureStatusHistoryTests
         second.Procedure!.Modificaciones.Where(m => m.Campo == "reasignacion_gestor").Should().HaveCount(2);
     }
 
+    // ── HU #15252 — el organismo ve el cambio y su motivo, no la versión anterior ───────────────
+
+    [Fact]
+    public async Task HU15252_AC3_DetalleYPdfDelOt_VenElCambioConMotivo_SinElDocumentoAnterior()
+    {
+        var anterior = Guid.Parse("c0000000-0000-4000-8000-000000015252");
+        var nuevo = Guid.Parse("c0000000-0000-4000-8000-000000015253");
+        var db = await SembrarConEventosAsync(
+        [
+            Evento("documento_cargado_admin", ChangedAt,
+                $$"""{"tipo":"soat","filename":"nuevo.pdf","attachmentId":"{{nuevo}}","previousAttachmentIds":["{{anterior}}"],"replacedAttachmentIds":["{{anterior}}"],"previousFilenames":["viejo.pdf"],"estado":"aprobado","observacion":"SOAT de otro vehículo"}"""),
+            Evento("dato_modificado", ChangedAt.AddHours(-1),
+                """{"etiqueta":"Documento","campo":"documento","anterior":"","nuevo":"Cargado · soat · viejo.pdf"}"""),
+        ]);
+        await using (var ctx = NewContext(db))
+        {
+            ctx.ProcedureInstanceAttachmentVersions.Add(ProcedureInstanceAttachmentVersion.From(
+                new ProcedureInstanceAttachment
+                {
+                    Id = anterior, TenantId = ClientTenant, ProcedureInstanceId = ProcedureId, Tipo = "soat",
+                    Filename = "viejo.pdf", Mimetype = "application/pdf", Sha256 = "aa", StoragePath = "ruta/viejo",
+                },
+                nuevo, "SOAT de otro vehículo", ChangedAt, ActorUserId));
+            await ctx.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var result = await DetalleAsync(db, OtTenant, ProcedureId);
+
+        var detalle = JsonSerializer.Serialize(result.Procedure, WebJson);
+        var pdf = JsonSerializer.Serialize(
+            Flit.Infrastructure.Documents.Tracking.OtTrackingPdfMapper.Map(result.Procedure!, "OT"), WebJson);
+        foreach (var texto in new[] { detalle, pdf })
+            texto.Should().NotContainAny("viejo.pdf", anterior.ToString()).And.Contain("SOAT de otro");
+        var cambio = result.Procedure!.Modificaciones.Single(m => m.Campo == "documento_admin");
+        cambio.Documento!.AttachmentId.Should().Be(nuevo);
+        cambio.Documento.AnteriorAttachmentId.Should().BeNull();
+    }
+
     private static ProcedureInstanceEvent Evento(string tipo, DateTimeOffset at, string payload, bool sinUsuario = false) =>
         new()
         {

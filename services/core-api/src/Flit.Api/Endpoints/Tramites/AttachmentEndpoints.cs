@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Flit.Api.Authorization;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.ExternalSync;
 using Microsoft.AspNetCore.Builder;
@@ -35,7 +36,8 @@ internal static class AttachmentEndpoints
                 file.FileName,
                 file.ContentType,
                 file.Length,
-                stream);
+                stream,
+                ExigeMotivoParaReemplazar: CompanyTenantAccess.IsSuperAdmin(http.User));
 
             var userId = ResolveUserId(http.User);
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, input, userId, ct);
@@ -47,6 +49,9 @@ internal static class AttachmentEndpoints
                 "file_too_large" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "El archivo excede el tamaño máximo permitido para este documento."),
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
+                AttachmentRules.MotivoRequerido => MotivoRequerido(
+                    "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -65,6 +70,7 @@ internal static class AttachmentEndpoints
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             [FromBody] PresignAttachmentRequest? body,
             PresignAttachmentHandler handler,
+            HttpContext http,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
@@ -76,7 +82,8 @@ internal static class AttachmentEndpoints
                 body.Tipo ?? string.Empty,
                 body.Filename ?? string.Empty,
                 body.Mimetype ?? string.Empty,
-                body.SizeBytes);
+                body.SizeBytes,
+                ExigeMotivoParaReemplazar: CompanyTenantAccess.IsSuperAdmin(http.User));
 
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, input, ct);
             return error switch
@@ -87,6 +94,9 @@ internal static class AttachmentEndpoints
                 "file_too_large" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "El archivo excede el tamaño máximo permitido para este documento."),
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
+                AttachmentRules.MotivoRequerido => MotivoRequerido(
+                    "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -118,7 +128,8 @@ internal static class AttachmentEndpoints
                 body.Sha256 ?? string.Empty,
                 body.StoragePath ?? string.Empty,
                 body.OcrStatus,
-                body.OcrReason);
+                body.OcrReason,
+                ExigeMotivoParaReemplazar: CompanyTenantAccess.IsSuperAdmin(http.User));
 
             var userId = ResolveUserId(http.User);
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, input, userId, ct);
@@ -132,6 +143,9 @@ internal static class AttachmentEndpoints
                 "missing_sha256" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta sha256."),
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
+                AttachmentRules.MotivoRequerido => MotivoRequerido(
+                    "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -203,6 +217,7 @@ internal static class AttachmentEndpoints
             Guid id,
             Guid attachmentId,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            [FromBody] RetirarAdjuntoRequest? body,
             DeleteAttachmentHandler handler,
             HttpContext http,
             CancellationToken ct) =>
@@ -211,7 +226,8 @@ internal static class AttachmentEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
             var userId = ResolveUserId(http.User);
-            var error = await handler.HandleAsync(id, tenantId.Value, attachmentId, userId, ct);
+            var porSuperAdmin = CompanyTenantAccess.IsSuperAdmin(http.User) ? new RetiroSuperAdmin(body?.Motivo, TrustedClientIp.Resolve(http)) : null;
+            var error = await handler.HandleAsync(id, tenantId.Value, attachmentId, userId, porSuperAdmin, ct);
             return error switch
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
@@ -223,6 +239,16 @@ internal static class AttachmentEndpoints
                     title: "Conflict",
                     detail: "Este documento lo genera el sistema y no se puede eliminar.",
                     extensions: new Dictionary<string, object?> { ["error"] = DeleteAttachmentHandler.AdjuntoProtegido }),
+                AttachmentRules.MotivoRequerido => MotivoRequerido(
+                    "Para eliminar un documento como Super Admin debes indicar el motivo."),
+                AdminCargarDocumentoHandler.ObservacionDemasiadoLarga => Results.Problem(
+                    statusCode: 400,
+                    title: "Bad Request",
+                    detail: $"El motivo no puede superar {AdminCargarDocumentoHandler.MaxObservacion} caracteres."),
+                AdminCargarDocumentoHandler.CambioSimultaneo => Results.Problem(
+                    statusCode: 409,
+                    title: "Conflict",
+                    detail: "El documento cambió mientras se guardaba. Actualice la página e intente de nuevo."),
                 _ => Results.NoContent(),
             };
         }).WithName("DeleteProcedureInstanceAttachment");
@@ -350,6 +376,22 @@ internal static class AttachmentEndpoints
     }
 
     /// <summary>Id del usuario autenticado (claim <c>sub</c>/NameIdentifier), o null si no resuelve.</summary>
+    /// <summary>HU #15250 — 409 con el código estable en <c>error</c>: el Super Admin no cambia documentos sin motivo.</summary>
+    private static IResult MotivoRequerido(string detail) =>
+        Results.Problem(
+            statusCode: 409,
+            title: "Conflict",
+            detail: detail,
+            extensions: new Dictionary<string, object?> { ["error"] = AttachmentRules.MotivoRequerido });
+
+    /// <summary>HU #15251 — el documento vigente lo puso el Super Admin y esta vía no puede tocarlo.</summary>
+    private static IResult DocumentoDeSuperAdmin() =>
+        Results.Problem(
+            statusCode: 409,
+            title: "Conflict",
+            detail: "Este documento lo cargó un administrador de FLIT y no se puede reemplazar.",
+            extensions: new Dictionary<string, object?> { ["error"] = AttachmentRules.ProtegidoSuperAdmin });
+
     private static Guid? ResolveUserId(ClaimsPrincipal user)
     {
         var raw = user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -358,6 +400,9 @@ internal static class AttachmentEndpoints
 }
 
 /// <summary>Cuerpo del POST /attachments/presign (JSON): metadata del archivo, sin binario.</summary>
+/// <summary>HU #15250 — cuerpo opcional del borrado: el Super Admin debe enviar el motivo.</summary>
+internal sealed record RetirarAdjuntoRequest(string? Motivo);
+
 internal sealed record PresignAttachmentRequest(
     string? Tipo,
     string? Filename,

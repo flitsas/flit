@@ -60,6 +60,7 @@ import {
   representanteDocIdentity,
 } from './EscrituraRepresentanteUpload';
 import { CamaraComercioUpload, camaraComercioTipo } from './CamaraComercioUpload';
+import { useMotivoDocumento } from './use-motivo-documento';
 import { WizardCardHeader } from './wizard-atoms';
 import { cn } from '@/lib/utils';
 import { WizardAccordion, WizardAccordionRow } from './WizardAccordion';
@@ -1259,6 +1260,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
    * trámite que se abre con el actor ya jurídico no dispara ningún borrado.</p>
    */
   const rolesJuridicosPrevios = useRef<Set<string>>(new Set());
+  const { exigeMotivo, pedirMotivo, dialogoMotivo } = useMotivoDocumento();
 
   useEffect(() => {
     const ahora = new Set<string>(actors.filter((a) => isJuridical(a)).map((a) => a.rol));
@@ -1279,15 +1281,27 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     const sigueNatural = (rol: string) => !rolesJuridicosPrevios.current.has(rol);
     void tramitesClient
       .getAttachments(instanceId)
-      .then((adjuntos) => {
+      .then((adjuntos): Promise<unknown> => {
         const tipos = new Set(
           dejaronDeSerJuridicos.filter(sigueNatural).map((rol) => camaraComercioTipo(rol)),
         );
-        return Promise.all(
-          adjuntos
-            .filter((a) => tipos.has(a.tipo.toLowerCase()))
-            .map((a) => tramitesClient.deleteAttachment(instanceId, a.id).catch(() => undefined)),
-        );
+        const sobrantes = adjuntos.filter((a) => tipos.has(a.tipo.toLowerCase()));
+        const borrar = (motivo?: string) =>
+          Promise.all(
+            sobrantes.map((a) =>
+              motivo
+                ? tramitesClient.deleteAttachment(instanceId, a.id, undefined, motivo)
+                : tramitesClient.deleteAttachment(instanceId, a.id).catch(() => undefined),
+            ),
+          );
+        // HU #15271 — el Super Admin solo borra dando un motivo; si cancela, el certificado se queda.
+        if (!exigeMotivo || sobrantes.length === 0) return borrar();
+        return pedirMotivo({
+          accion: 'borrar',
+          documento: 'Certificado de Cámara de Comercio',
+          nota: 'La parte dejó de ser persona jurídica. Si cancelas, el certificado se conserva en el trámite.',
+          ejecutar: borrar,
+        });
       })
       .then(() => {
         const descartados = dejaronDeSerJuridicos.filter(sigueNatural);
@@ -4084,6 +4098,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
        </fieldset>
       </form>
       {manualConfirmationModal}
+      {dialogoMotivo}
       {emailChangeConfirm && (
         <EmailReenvioConfirmModal
           changes={emailChangeConfirm}
@@ -4717,6 +4732,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
      </fieldset>
     </form>
     {manualConfirmationModal}
+    {dialogoMotivo}
     {emailChangeConfirm && (
       <EmailReenvioConfirmModal
         changes={emailChangeConfirm}

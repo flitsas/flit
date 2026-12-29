@@ -570,7 +570,10 @@ public sealed class GenerarConsolidadoHandler(
             .GroupBy(a => a.Tipo, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
-                g => TiposConPrecedenciaDeclarada.Contains(g.Key)
+                // HU #15251 — ante un duplicado anterior a la protección, manda el del Super Admin.
+                g => g.Where(x => x.IsSuperAdminUpload).MaxBy(x => x.UploadedAt) is { } delSuperAdmin
+                    ? delSuperAdmin
+                    : TiposConPrecedenciaDeclarada.Contains(g.Key)
                     ? AttachmentSourcePrecedence.SelectWinner(g, a => a.Source, a => a.UploadedAt)
                     : g.OrderByDescending(x => x.UploadedAt).First(),
                 StringComparer.OrdinalIgnoreCase);

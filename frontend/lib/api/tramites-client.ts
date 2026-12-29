@@ -75,6 +75,7 @@ import type {
   PreflightSnapshot,
   PresignAttachmentResponse,
   ProcedureActor,
+  DocumentoVersionAnterior,
   ProcedureAttachment,
   ProcedureConfiguration,
   ProcedureInstanceDetail,
@@ -1899,17 +1900,50 @@ export const tramitesClient = {
       { headers: tenantHeader(tenantId) },
     ),
 
-  // DELETE adjunto -> 204.
+  // HU #15255 — versiones anteriores, solo Super Admin (otro rol: 404). Más reciente primero.
+  getDocumentoVersiones: async (
+    instanceId: string,
+    tenantId?: string,
+  ): Promise<DocumentoVersionAnterior[]> => {
+    const res = await request<{ versiones: DocumentoVersionAnterior[] }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones`,
+      { headers: tenantHeader(tenantId) },
+    );
+    return res?.versiones ?? [];
+  },
+
+  fetchDocumentoVersionPreviewUrl: (instanceId: string, versionId: string, tenantId?: string) =>
+    request<{ url: string; expiresAt: string; filename?: string | null }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/preview-url`,
+      { headers: tenantHeader(tenantId) },
+    ),
+
+  downloadDocumentoVersion: (
+    instanceId: string,
+    versionId: string,
+    tenantId?: string,
+    fallbackFilename?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadBinary(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/download`,
+      tenantHeader(tenantId),
+      fallbackFilename || versionId,
+    ),
+
+  // DELETE adjunto -> 204. HU #15250: el Super Admin envía el motivo en el cuerpo (sin él, 409
+  // `motivo_requerido`); los demás roles no mandan cuerpo.
   deleteAttachment: (
     instanceId: string,
     attachmentId: string,
     tenantId?: string,
+    motivo?: string,
   ) =>
     request<void>(
       `/api/v1/tramites/instances/${instanceId}/attachments/${attachmentId}`,
       {
         method: 'DELETE',
         headers: tenantHeader(tenantId),
+        ...(motivo ? { body: JSON.stringify({ motivo }) } : {}),
       },
     ),
 
@@ -3054,13 +3088,14 @@ export const tramitesClient = {
    */
   adminCargarDocumento: async (
     instanceId: string,
-    input: { file: File; tipo: string; observacion: string },
+    input: { file: File; tipo: string; observacion: string; attachmentId?: string },
     tenantId?: string,
   ): Promise<AdminCargarDocumentoResult> => {
     const form = new FormData();
     form.append('file', input.file);
     form.append('tipo', input.tipo);
     form.append('observacion', input.observacion);
+    if (input.attachmentId) form.append('attachmentId', input.attachmentId);
     const res = await fetch(apiUrl(`/api/v1/admin/tramites/${instanceId}/documentos`), {
       method: 'POST',
       headers: tenantHeader(tenantId),

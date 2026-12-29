@@ -195,7 +195,7 @@ public sealed class RegistrarPrendaHandler(
         // Bug #13240 — el soporte de la decisión anterior no sobrevive al cambio de decisión.
         var vigentesResultantes = vigentes.Except(aReemplazar).Append(nueva).ToList();
         await RetirarSoportesHuerfanosAsync(
-            instanceId, tenantId, vigentesResultantes, aReemplazar, permiteComplementaria, ct).ConfigureAwait(false);
+            instanceId, tenantId, vigentesResultantes, aReemplazar, permiteComplementaria, userId, ct).ConfigureAwait(false);
 
         return (ToDto(nueva), null);
     }
@@ -220,6 +220,7 @@ public sealed class RegistrarPrendaHandler(
         IReadOnlyList<ProcedureInstancePrenda> vigentes,
         IReadOnlyList<ProcedureInstancePrenda> reemplazadas,
         bool permiteComplementaria,
+        Guid? userId,
         CancellationToken ct)
     {
         if (_storage is null)
@@ -255,7 +256,12 @@ public sealed class RegistrarPrendaHandler(
 
         // O3 (review PR #508): este save solo borra adjuntos porque AutoUnmark es no-op para prenda_*. Si un
         // ítem del catálogo llegara a usarlos, recargar la entrada antes de Retirar (row_version obsoleto).
-        AttachmentRetiro.Retirar(instance, retirables, instances, _storage, _imprintAudit);
+        // HU #15251 — el soporte que puso el Super Admin no se borra: se archiva.
+        AttachmentRetiro.Archivar(
+            instance, retirables.Where(a => a.IsSuperAdminUpload).ToList(), instances,
+            "La decisión de prenda cambió y este soporte dejó de exigirse.", userId, _imprintAudit);
+        AttachmentRetiro.Retirar(
+            instance, retirables.Where(a => !a.IsSuperAdminUpload).ToList(), instances, _storage, _imprintAudit);
         await instances.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

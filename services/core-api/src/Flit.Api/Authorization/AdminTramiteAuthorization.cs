@@ -44,7 +44,10 @@ public static class AdminTramiteAuthorization
     /// <summary>Reasignar el gestor de un trámite (HU #12162).</summary>
     public const string ReasignarGestorSlug = "AdminTramiteReasignarGestor";
 
-    /// <summary>Cargar un documento a un trámite en cualquier estado (Bug #14604).</summary>
+    /// <summary>
+    /// Cargar un documento a un trámite en cualquier estado (Bug #14604). Desde la HU #15250 las rutas exigen el rol
+    /// SuperAdmin: este permiso ya no las habilita y queda solo en el catálogo.
+    /// </summary>
     public const string CargarDocumentoSlug = "AdminTramiteCargarDocumento";
 
     /// <summary>Los 7 slugs del catálogo, útil para pruebas parametrizadas y validaciones cruzadas.</summary>

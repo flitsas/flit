@@ -15,8 +15,8 @@ namespace Flit.Tramites.Application.Tests.UseCases.ProcedureInstances;
 
 /// <summary>
 /// Bug #14604 — «Cargar documento» del admin FLIT en cualquier estado: tipos habilitados por la matriz del tipo de
-/// trámite, observación obligatoria, el vigente anterior queda histórico (no se borra), evento propio en la bitácora y
-/// consumidores que ignoran las versiones anteriores.
+/// trámite, observación obligatoria, el vigente anterior pasa al almacén reservado de versiones (HU #15249, sin borrar
+/// el binario), evento propio en la bitácora y consumidores que ignoran los históricos.
 /// </summary>
 public sealed class AdminCargarDocumentoBug14604Tests
 {
@@ -29,6 +29,9 @@ public sealed class AdminCargarDocumentoBug14604Tests
     private readonly Guid _userId = Guid.NewGuid();
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly List<ProcedureInstanceEvent> _events = [];
+    private readonly List<ProcedureInstanceAttachmentVersion> _versiones = [];
+    private readonly List<Guid> _deRevocatoria = [];
+    private readonly IVehicleSignatureImprintRepository _improntas = Substitute.For<IVehicleSignatureImprintRepository>();
 
     private sealed class FakeStorage : IAttachmentStorage
     {
@@ -57,6 +60,10 @@ public sealed class AdminCargarDocumentoBug14604Tests
     {
         _repo.AddEventAsync(Arg.Do<ProcedureInstanceEvent>(e => _events.Add(e)), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
+        _repo.When(r => r.Add(Arg.Any<ProcedureInstanceAttachmentVersion>()))
+            .Do(c => _versiones.Add(c.Arg<ProcedureInstanceAttachmentVersion>()));
+        _repo.ListAttachmentIdsReferencedByRevocationAsync(_id, _tenant, Arg.Any<CancellationToken>())
+            .Returns(_deRevocatoria);
         // El catálogo marca como generado por el sistema el mandato condicional que el motor del checklist agrega.
         _catalog.ListSystemGeneratedCodesAsync(Arg.Any<CancellationToken>())
             .Returns(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mandato", "fur" });
@@ -104,11 +111,11 @@ public sealed class AdminCargarDocumentoBug14604Tests
         };
 
     private AdminCargarDocumentoHandler Handler() =>
-        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog)), new AttachmentValidator(_catalog));
+        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog), new RegistroCambioDocumentoFalso(_repo), new AttachmentValidator(_catalog), _improntas);
 
     private static AdminCargarDocumentoInput Input(
         string tipo = "soat", string? observacion = "El usuario aportó el SOAT correcto", string mime = "application/pdf") =>
-        new(tipo, observacion, "soat_nuevo.pdf", mime, 1024, new MemoryStream(Encoding.UTF8.GetBytes("pdf")));
+        new(tipo, observacion, "soat_nuevo.pdf", mime, 1024, new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.7")));
 
     // ── Cualquier estado ────────────────────────────────────────────────────────────────────────
 
@@ -200,7 +207,7 @@ public sealed class AdminCargarDocumentoBug14604Tests
                 new("rtm", "Revisión técnico-mecánica", false, 2),
             });
 
-        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog))
+        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog)
             .HandleAsync(_id, _tenant, _ct);
 
         error.Should().BeNull();
@@ -210,42 +217,125 @@ public sealed class AdminCargarDocumentoBug14604Tests
     [Fact]
     public async Task Tipos_TramiteInexistente_NotFound()
     {
-        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog))
+        var (tipos, error) = await new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog)
             .HandleAsync(_id, _tenant, _ct);
 
         tipos.Should().BeNull();
         error.Should().Be("not_found");
     }
 
-    // ── El anterior queda histórico, no se borra ────────────────────────────────────────────────
+    // ── HU #15249: el anterior pasa al almacén reservado ────────────────────────────────────────
 
     [Theory]
+    [InlineData(TramiteEstado.Borrador)]
     [InlineData(TramiteEstado.Aprobado)]
     [InlineData(TramiteEstado.Anulado)]
     [InlineData(TramiteEstado.Revocado)]
-    public async Task ElVigenteAnterior_QuedaHistorico_NoSeBorraNiSeQuitaDeLaInstancia(string estado)
+    public async Task ElVigenteAnterior_PasaAlAlmacenReservado_YSoloElNuevoQuedaVigente(string estado)
     {
         var anterior = Adjunto("soat");
+        anterior.TenantId = _tenant;
+        anterior.Mimetype = "application/pdf";
+        anterior.SizeBytes = 2048;
+        anterior.Sha256 = "hash-anterior";
+        anterior.UploadedBy = Guid.NewGuid();
+        anterior.OcrStatus = "rejected";
+        anterior.OcrReason = "vin_mismatch";
         var instance = Instance(estado, anterior);
+        var antes = DateTimeOffset.UtcNow;
+
+        var (result, error) = await Handler().HandleAsync(
+            _id, _tenant, Input(observacion: "  Era de otro vehículo  "), _userId, _ct);
+
+        error.Should().BeNull();
+        result!.PreviousAttachmentIds.Should().ContainSingle().Which.Should().Be(anterior.Id);
+
+        var version = _versiones.Should().ContainSingle().Subject;
+        version.Should().BeEquivalentTo(new
+        {
+            anterior.Id,
+            anterior.TenantId,
+            anterior.ProcedureInstanceId,
+            anterior.Tipo,
+            anterior.Filename,
+            anterior.Mimetype,
+            anterior.SizeBytes,
+            anterior.Sha256,
+            anterior.StoragePath,
+            anterior.Source,
+            anterior.Provider,
+            anterior.OcrStatus,
+            anterior.OcrReason,
+            anterior.UploadedAt,
+            anterior.UploadedBy,
+            ReplacedBy = (Guid?)_userId,
+            Motivo = "Era de otro vehículo",
+            ReplacementAttachmentId = (Guid?)result.AttachmentId,
+        });
+        version.ReplacedAt.Should().BeOnOrAfter(antes);
+
+        _repo.Received(1).RemoveAttachment(anterior);
+        _improntas.Received(1).SoftDeleteByAttachmentIds(
+            Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { anterior.Id })), Arg.Any<DateTimeOffset>());
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result.AttachmentId);
+        _storage.Deleted.Should().BeEmpty("el binario anterior se conserva");
+        await _repo.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ElReferenciadoPorUnaRevocatoria_NoSaleDeLosAdjuntos_QuedaHistoricoYVisible()
+    {
+        var soporte = Adjunto("soat");
+        var otro = Adjunto("soat");
+        var instance = Instance(TramiteEstado.Aprobado, soporte, otro);
+        _deRevocatoria.Add(soporte.Id);
 
         var (result, error) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
 
         error.Should().BeNull();
-        result!.PreviousAttachmentIds.Should().ContainSingle().Which.Should().Be(anterior.Id);
-        anterior.IsHistorico.Should().BeTrue();
-        instance.Attachments.Should().Contain(anterior, "sigue visible y descargable");
+        result!.PreviousAttachmentIds.Should().BeEquivalentTo([soporte.Id, otro.Id]);
+        soporte.IsHistorico.Should().BeTrue();
+        instance.Attachments.Should().Contain(soporte).And.NotContain(otro);
+        _repo.DidNotReceive().RemoveAttachment(soporte);
+        _versiones.Should().ContainSingle().Which.Id.Should().Be(otro.Id);
+        _improntas.Received(1).SoftDeleteByAttachmentIds(
+            Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { otro.Id })), Arg.Any<DateTimeOffset>());
+    }
+
+    [Fact]
+    public async Task GuardadoEnConflictoDeConcurrencia_Responde409_YBorraElBinarioSubido()
+    {
+        Instance(TramiteEstado.Aprobado, Adjunto("soat"));
+        var conflicto = new InvalidOperationException("otro cambió la fila");
+        _repo.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(conflicto));
+        _repo.IsConcurrentWriteConflict(conflicto).Returns(true);
+
+        var (result, error) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
+
+        result.Should().BeNull();
+        error.Should().Be(AdminCargarDocumentoHandler.CambioSimultaneo);
+        _storage.Deleted.Should().Equal(_storage.Saved);
+    }
+
+    [Fact]
+    public async Task UnHistoricoDeRevocatoria_NoSeMueveAlAlmacen()
+    {
+        var revocado = Adjunto("soat", historico: true);
+        var instance = Instance(TramiteEstado.Revocado, revocado);
+
+        var (result, _) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
+
+        result!.PreviousAttachmentIds.Should().BeEmpty();
+        _versiones.Should().BeEmpty();
+        instance.Attachments.Should().Contain(revocado);
         _repo.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
-        _storage.Deleted.Should().BeEmpty("el binario anterior se conserva");
-        instance.Attachments.Count(a => a.Tipo == "soat" && !a.IsHistorico).Should().Be(1);
     }
 
     [Fact]
     public async Task TipoMultiple_Otro_TambienReemplaza_NoAcumulaEnElConsolidado()
     {
         // Novedad QA 2026-11-19: "Otros documentos" es tipo «bolsa» para la subida del gestor (añade sin
-        // retirar, Bug #14570), pero «Actualizar documento» del admin siempre reemplaza, sin importar el
-        // tipo — el modal le promete al admin «El documento actual quedará como versión anterior» para
-        // cualquier tipo. No choca con #14570: esa bolsa visible solo gobierna UploadAttachmentHandler.
+        // retirar, Bug #14570), pero «Actualizar documento» del admin siempre reemplaza, sin importar el tipo.
         var existente = Adjunto("otro");
         var instance = Instance(TramiteEstado.Aprobado, existente);
 
@@ -253,9 +343,8 @@ public sealed class AdminCargarDocumentoBug14604Tests
 
         error.Should().BeNull();
         result!.PreviousAttachmentIds.Should().ContainSingle().Which.Should().Be(existente.Id);
-        existente.IsHistorico.Should().BeTrue();
-        instance.Attachments.Count(a => a.Tipo == "otro" && !a.IsHistorico).Should().Be(1);
-        // El histórico queda excluido del consolidado (Efectivos() lo filtra porque ya hay un vigente de ese tipo).
+        _versiones.Should().ContainSingle().Which.Id.Should().Be(existente.Id);
+        instance.Attachments.Count(a => a.Tipo == "otro").Should().Be(1);
         instance.AdjuntosEfectivos().Count(a => a.Tipo == "otro").Should().Be(1);
     }
 
@@ -280,15 +369,17 @@ public sealed class AdminCargarDocumentoBug14604Tests
     }
 
     [Fact]
-    public async Task LoGeneradoPorElSistema_NoSeMarcaHistorico()
+    public async Task LoGeneradoPorElSistema_TambienSeReemplaza()
     {
+        // HU #15250 — antes quedaba vigente junto al nuevo.
         var delSistema = Adjunto("soat", source: "system");
-        Instance(TramiteEstado.Aprobado, delSistema);
+        var instance = Instance(TramiteEstado.Aprobado, delSistema);
 
         var (result, _) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
 
-        result!.PreviousAttachmentIds.Should().BeEmpty();
-        delSistema.IsHistorico.Should().BeFalse();
+        result!.PreviousAttachmentIds.Should().Equal(delSistema.Id);
+        _versiones.Should().ContainSingle().Which.Id.Should().Be(delSistema.Id);
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result.AttachmentId);
     }
 
     [Fact]
@@ -301,6 +392,7 @@ public sealed class AdminCargarDocumentoBug14604Tests
         var (result, _) = await Handler().HandleAsync(_id, _tenant, Input(), _userId, _ct);
 
         result!.PreviousAttachmentIds.Should().ContainSingle().Which.Should().Be(vigente.Id);
+        _versiones.Should().ContainSingle().Which.Id.Should().Be(vigente.Id);
     }
 
     // ── Bitácora ────────────────────────────────────────────────────────────────────────────────
@@ -348,19 +440,18 @@ public sealed class AdminCargarDocumentoBug14604Tests
     // ── Validaciones heredadas ──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task BloqueadoPorFlito_Responde409_SinTocarNada()
+    public async Task LoCargadoPorFlito_TambienSeReemplaza()
     {
+        // HU #15250 — «gana quien carga primero» sigue para el gestor, no para el Super Admin con motivo.
         var deFlito = Adjunto(ExternalAttachmentRules.LiquidacionImpuesto, provider: ExternalAttachmentRules.Provider);
-        Instance(TramiteEstado.Aprobado, deFlito);
-        Matriz((ExternalAttachmentRules.LiquidacionImpuesto, "Liquidación del impuesto"));
+        var instance = Instance(TramiteEstado.Aprobado, deFlito);
 
         var (result, error) = await Handler().HandleAsync(
             _id, _tenant, Input(tipo: ExternalAttachmentRules.LiquidacionImpuesto), _userId, _ct);
 
-        result.Should().BeNull();
-        error.Should().Be(ExternalAttachmentRules.BlockedCode);
-        deFlito.IsHistorico.Should().BeFalse();
-        _storage.Saved.Should().BeEmpty();
+        error.Should().BeNull();
+        _versiones.Should().ContainSingle().Which.Provider.Should().Be(ExternalAttachmentRules.Provider);
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(result!.AttachmentId);
     }
 
     [Fact]
