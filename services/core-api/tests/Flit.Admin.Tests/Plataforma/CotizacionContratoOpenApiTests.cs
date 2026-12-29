@@ -62,6 +62,13 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("OtTariffImportError").Should().Contain("maxItems: 50").And.Contain("formula_sin_valor");
     }
 
+    [Fact]
+    public void HU15294_Patch_DeclaraMaximoYActor()
+    {
+        Path(Tarifas + "/rows/{rowId}").Should().Contain("actor_requerido");
+        Schema("PatchOtTariffRowTotalRequest").Should().Contain("maximum: 999999999999");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

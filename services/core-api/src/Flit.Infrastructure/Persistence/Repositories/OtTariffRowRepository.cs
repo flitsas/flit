@@ -108,6 +108,8 @@ internal sealed class OtTariffRowRepository : IOtTariffRowRepository
         try
         {
             await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            // row_version lo sube un trigger: sin releer, la respuesta llevaría la versión anterior.
+            await _context.Entry(entity).ReloadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateConcurrencyException)
         {
