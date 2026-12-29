@@ -90,7 +90,9 @@ export function MapeoFormModal({
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     const nuevos: { clave?: string; canonica?: string } = {};
-    if (!edicion && !valor.trim()) nuevos.clave = `${etiquetaClave} es obligatorio.`;
+    if (!edicion && !valor.trim()) {
+      nuevos.clave = tipo === "runt" ? "La clase RUNT es obligatoria." : "La etiqueta del organismo es obligatoria.";
+    }
     if (!canonica && !(soloEstado && !activa)) {
       nuevos.canonica =
         soloEstado && actualInactiva
@@ -103,7 +105,8 @@ export function MapeoFormModal({
       else document.getElementById(CANONICA_ID)?.focus();
       return;
     }
-    if (catalogo.fallo) return; // El aviso con Reintentar ya está a la vista.
+    // Con el catálogo caído no se cambia de clase, pero sí de estado. El aviso con Reintentar ya está a la vista.
+    if (catalogo.fallo && !soloEstado) return;
     const cambio = { ...(soloEstado ? {} : { vehicleTariffClassId: canonica }), isActive: activa };
     setBusy(true);
     setGeneral(null);
@@ -168,6 +171,18 @@ export function MapeoFormModal({
           )}
         </div>
         <div>
+          {/* Encima del selector: su lista se abre hacia abajo al recibir el foco y taparía estos textos. */}
+          {avisoInactiva && (
+            <p id="mapeo-canonica-aviso" className={`${HINT_CLS} mb-2`}>
+              La clase actual, {etiquetaCanonico(actual.code, actual.name)}, está inactiva. Elige una clase activa para
+              usar este mapeo.
+            </p>
+          )}
+          {errores.canonica && (
+            <p id="mapeo-canonica-error" role="alert" className={`${FIELD_ERROR_CLS} mb-2`}>
+              {errores.canonica}
+            </p>
+          )}
           <SearchableSelect
             id={CANONICA_ID}
             label="Clase canónica"
@@ -182,17 +197,6 @@ export function MapeoFormModal({
                 .join(" ") || undefined
             }
           />
-          {avisoInactiva && (
-            <p id="mapeo-canonica-aviso" className={HINT_CLS}>
-              La clase actual, {etiquetaCanonico(actual.code, actual.name)}, está inactiva. Elige una clase activa para
-              usar este mapeo.
-            </p>
-          )}
-          {errores.canonica && (
-            <p id="mapeo-canonica-error" role="alert" className={FIELD_ERROR_CLS}>
-              {errores.canonica}
-            </p>
-          )}
         </div>
         <label className="flex items-center gap-2 text-sm text-flit-primary">
           <input

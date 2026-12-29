@@ -246,8 +246,6 @@ describe("CR-5 — catálogo de clases al día en las pestañas de mapeo", () =>
     await userEvent.click(await screen.findByRole("button", { name: "Editar mapeo RUNT AUTOMOVIL" }));
     const dialogo = await screen.findByRole("dialog", { name: "Editar mapeo RUNT" });
     expect(within(dialogo).getByRole("combobox", { name: "Clase canónica" })).toHaveValue("CARRO");
-    await guardar(dialogo);
-    expect(upsertRuntVehicleClassMaps).not.toHaveBeenCalled();
 
     const reintento = diferida<VehicleTariffClass[]>();
     vi.mocked(listVehicleTariffClasses).mockReturnValue(reintento.promesa);
@@ -259,6 +257,57 @@ describe("CR-5 — catálogo de clases al día en las pestañas de mapeo", () =>
     await waitFor(() =>
       expect(within(dialogo).getByRole("combobox", { name: "Clase canónica" })).toHaveValue("CARRO · Carro"),
     );
+  });
+
+  it("con el catálogo caído, un cambio solo de estado sí se envía", async () => {
+    vi.mocked(listVehicleTariffClasses).mockRejectedValue(new Error("caído"));
+    render(<AdminClasesTarifarioPage />);
+    await abrir("Mapeos RUNT");
+    await userEvent.click(await screen.findByRole("button", { name: "Editar mapeo RUNT AUTOMOVIL" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar mapeo RUNT" });
+    await userEvent.click(within(dialogo).getByRole("checkbox", { name: "Activa" }));
+    await guardar(dialogo);
+    expect(upsertRuntVehicleClassMaps).toHaveBeenCalledWith([{ runtClass: "AUTOMOVIL", isActive: false }]);
+  });
+
+  it("con el catálogo caído tras una recarga, un cambio de clase no se envía", async () => {
+    render(<AdminClasesTarifarioPage />);
+    await screen.findByText("CARRO");
+    vi.mocked(listVehicleTariffClasses).mockRejectedValue(new Error("caído"));
+    await userEvent.click(screen.getByRole("button", { name: "Desactivar clase MOTO" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Desactivar" }));
+    await screen.findByText("No se pudieron cargar las clases canónicas.");
+
+    await abrir("Mapeos RUNT");
+    await userEvent.click(await screen.findByRole("button", { name: "Editar mapeo RUNT AUTOMOVIL" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar mapeo RUNT" });
+    await elegirClase(dialogo, "MOTO · Moto");
+    await guardar(dialogo);
+    expect(upsertRuntVehicleClassMaps).not.toHaveBeenCalled();
+    expect(within(dialogo).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it("RUNT: con dos guardados seguidos queda la lista del último, aunque la primera recarga llegue después", async () => {
+    render(<AdminClasesTarifarioPage />);
+    await abrir("Mapeos RUNT");
+    await screen.findByText("AUTOMOVIL");
+    const primera = diferida<RuntVehicleClassMap[]>();
+    const segunda = diferida<RuntVehicleClassMap[]>();
+    vi.mocked(listRuntVehicleClassMaps).mockReturnValueOnce(primera.promesa).mockReturnValueOnce(segunda.promesa);
+
+    for (const clave of ["CAMIONETA", "CAMPERO"]) {
+      await userEvent.click(screen.getByRole("button", { name: "Nuevo mapeo RUNT" }));
+      const dialogo = await screen.findByRole("dialog", { name: "Nuevo mapeo RUNT" });
+      await userEvent.type(within(dialogo).getByLabelText("Clase RUNT"), clave);
+      await elegirClase(dialogo, "CARRO · Carro");
+      await guardar(dialogo);
+      await waitFor(() => expect(dialogo).not.toBeInTheDocument());
+    }
+    const nuevo = (clave: string): RuntVehicleClassMap => ({ ...RUNT[0], id: clave, runtClassNormalized: clave });
+    await act(async () => segunda.resolver([...RUNT, nuevo("CAMIONETA"), nuevo("CAMPERO")]));
+    expect(await screen.findByText("CAMPERO")).toBeInTheDocument();
+    await act(async () => primera.resolver([...RUNT, nuevo("CAMIONETA")]));
+    expect(screen.getByText("CAMPERO")).toBeInTheDocument();
   });
 
   describe("editar un mapeo cuya clase está inactiva", () => {
@@ -280,6 +329,12 @@ describe("CR-5 — catálogo de clases al día en las pestañas de mapeo", () =>
       await guardar(dialogo);
       expect(upsertRuntVehicleClassMaps).not.toHaveBeenCalled();
       expect(combo).toHaveFocus();
+      // La lista se abre hacia abajo al enfocar: el aviso y el error van encima para que no los tape.
+      for (const texto of [/La clase actual, CARRO/, /^Elige una clase activa, o desmarca/]) {
+        const nodo = within(dialogo).getByText(texto);
+        expect(nodo.compareDocumentPosition(combo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(combo).toHaveAccessibleDescription(/está inactiva.*Elige una clase activa, o desmarca/);
 
       await userEvent.click(await screen.findByRole("option", { name: "MOTO · Moto" }));
       await guardar(dialogo);
@@ -369,7 +424,7 @@ describe("CR-11 — foco y errores asociados a su campo", () => {
     await guardar(dialogo);
     expect(clave).toHaveFocus();
     expect(clave).toHaveAttribute("aria-invalid", "true");
-    expect(clave).toHaveAccessibleDescription(/Se guarda normalizada.*Clase RUNT es obligatorio\./);
+    expect(clave).toHaveAccessibleDescription(/Se guarda normalizada.*La clase RUNT es obligatoria\./);
     expect(combo).toHaveAttribute("aria-invalid", "true");
     expect(combo).toHaveAccessibleDescription("La clase canónica es obligatoria.");
 
@@ -377,6 +432,18 @@ describe("CR-11 — foco y errores asociados a su campo", () => {
     await guardar(dialogo);
     expect(combo).toHaveFocus();
     expect(clave).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("mapeo del organismo: la etiqueta vacía se nombra en femenino", async () => {
+    render(<AdminClasesTarifarioPage />);
+    await abrir("Mapeos por organismo");
+    await elegirOrganismo("Organismo A");
+    await userEvent.click(await screen.findByRole("button", { name: "Nuevo mapeo del organismo Organismo A" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Nuevo mapeo" });
+    await guardar(dialogo);
+    expect(within(dialogo).getByLabelText("Etiqueta del organismo")).toHaveAccessibleDescription(
+      /La etiqueta del organismo es obligatoria\./,
+    );
   });
 
   it("clase: cada error se asocia a su campo y el foco va al primero", async () => {
