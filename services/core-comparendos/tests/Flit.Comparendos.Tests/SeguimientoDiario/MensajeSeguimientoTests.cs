@@ -204,6 +204,9 @@ public sealed class MensajeSeguimientoTests
     [InlineData("ROBLES (LA PAZ)", "Robles (La Paz)")]
     [InlineData("SEC MOVILIDAD DPTAL DE BOLIVAR", "Sec Movilidad Dptal de Bolívar")]
     [InlineData("Itagüí", "Itagüí")]
+    [InlineData("Medellin", "Medellín")]
+    [InlineData("Secretaria de transito de La Dorada", "Secretaría de tránsito de La Dorada")]
+    [InlineData("Sabaneta STT", "Sabaneta STT")]
     [InlineData("  ", "")]
     [InlineData(null, "")]
     public void NombreLugar_DevuelveElNombreLegible(string? fuente, string esperado) => NombreLugar.De(fuente).Should().Be(esperado);
