@@ -51,6 +51,7 @@ internal static class AttachmentEndpoints
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
                 AttachmentRules.MotivoRequerido => MotivoRequerido(
                     "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -95,6 +96,7 @@ internal static class AttachmentEndpoints
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
                 AttachmentRules.MotivoRequerido => MotivoRequerido(
                     "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -143,6 +145,7 @@ internal static class AttachmentEndpoints
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden adjuntar documentos en borrador o con subsanación activa."),
                 AttachmentRules.MotivoRequerido => MotivoRequerido(
                     "Ya hay un documento cargado. Para cambiarlo usa «Actualizar documento» en el menú Acciones e indica el motivo."),
+                AttachmentRules.ProtegidoSuperAdmin => DocumentoDeSuperAdmin(),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",
@@ -380,6 +383,14 @@ internal static class AttachmentEndpoints
             title: "Conflict",
             detail: detail,
             extensions: new Dictionary<string, object?> { ["error"] = AttachmentRules.MotivoRequerido });
+
+    /// <summary>HU #15251 — el documento vigente lo puso el Super Admin y esta vía no puede tocarlo.</summary>
+    private static IResult DocumentoDeSuperAdmin() =>
+        Results.Problem(
+            statusCode: 409,
+            title: "Conflict",
+            detail: "Este documento lo cargó un administrador de FLIT y no se puede reemplazar.",
+            extensions: new Dictionary<string, object?> { ["error"] = AttachmentRules.ProtegidoSuperAdmin });
 
     private static Guid? ResolveUserId(ClaimsPrincipal user)
     {

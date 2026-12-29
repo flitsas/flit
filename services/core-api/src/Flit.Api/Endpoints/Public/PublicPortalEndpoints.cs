@@ -72,6 +72,11 @@ internal static class PublicPortalEndpoints
                 "invalid_mime" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Tipo MIME no permitido (use pdf/jpeg/png/webp)."),
                 "file_too_large" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "El archivo excede el tamaño máximo permitido para este documento."),
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "El trámite ya no admite cambios."),
+                Flit.Tramites.Application.UseCases.ProcedureInstances.AttachmentRules.ProtegidoSuperAdmin => Results.Problem(
+                    statusCode: 409,
+                    title: "Conflict",
+                    detail: "Este documento ya fue cargado y no se puede reemplazar.",
+                    extensions: new Dictionary<string, object?> { ["error"] = Flit.Tramites.Application.UseCases.ProcedureInstances.AttachmentRules.ProtegidoSuperAdmin }),
                 ExternalAttachmentRules.BlockedCode => Results.Problem(
                     statusCode: 409,
                     title: "Conflict",

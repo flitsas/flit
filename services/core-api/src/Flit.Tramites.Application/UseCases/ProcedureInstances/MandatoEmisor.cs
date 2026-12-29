@@ -49,7 +49,8 @@ public sealed record MandatoRegenerado(
     Guid? FirmanteNuevoId,
     bool SinFirmar,
     bool PersonalizadoConservado,
-    bool PersonalizadoAplicado = false)
+    bool PersonalizadoAplicado = false,
+    bool SuperAdminConservado = false)
 {
     /// <summary>Sin generador de mandato en la composición: no hay nada que emitir.</summary>
     public const string NoDisponible = "mandato_no_disponible";

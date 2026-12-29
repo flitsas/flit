@@ -2386,6 +2386,11 @@ public static partial class AdminOtEndpoints
             "file_too_large" => Results.BadRequest(new { error = "file_too_large", message = "El archivo excede el tamaño máximo permitido para este documento." }),
             "not_found" => Results.NotFound(new { error = "Trámite no encontrado" }),
             "estado_invalido" => Results.Conflict(new { error = "INVALID_STATE", message = "La Licencia de Tránsito solo se adjunta con el trámite entregado o aprobado." }),
+            Flit.Tramites.Application.UseCases.ProcedureInstances.AttachmentRules.ProtegidoSuperAdmin => Results.Conflict(new
+            {
+                error = error,
+                message = "La Licencia de Tránsito la cargó un administrador de FLIT y no se puede reemplazar.",
+            }),
             // HU #11996 — el adjunto se crea SIEMPRE; `ocr` es informativo y puede venir null cuando el
             // análisis no se pudo hacer (proveedor caído, sin key, archivo >10 MB). La pantalla lo
             // presenta como «no analizado», nunca como un fallo del cargue.

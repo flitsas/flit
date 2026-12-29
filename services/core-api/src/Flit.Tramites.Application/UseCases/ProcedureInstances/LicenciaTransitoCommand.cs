@@ -78,6 +78,10 @@ public sealed class AdjuntarLicenciaTransitoHandler(
         if (instance.Status is not (TramiteEstado.Entregado or TramiteEstado.Aprobado))
             return (null, "estado_invalido", null);
 
+        // HU #15251 — la LT que puso el Super Admin no la pisa el organismo (ni la carga masiva).
+        if (instance.Attachments.TieneDocumentoDeSuperAdmin(Tipo))
+            return (null, AttachmentRules.ProtegidoSuperAdmin, null);
+
         // El stream se consume una sola vez y el OCR necesita los mismos bytes que se guardan,
         // así que se materializa antes de tocar el almacenamiento.
         var bytes = await LeerTodoAsync(input.Content, ct).ConfigureAwait(false);
