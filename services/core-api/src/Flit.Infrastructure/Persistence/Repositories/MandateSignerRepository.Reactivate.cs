@@ -21,7 +21,7 @@ internal sealed partial class MandateSignerRepository
             .ConfigureAwait(false);
 
         // Idempotente: 404 si no existe, está eliminado (no se reactiva) o ya estaba activo.
-        if (signer is null || signer.IsActive || signer.DeletedAt is not null)
+        if (signer is null || signer.IsFlit || signer.IsActive || signer.DeletedAt is not null)
         {
             return MandateSignerLifecycleResult.NotApplied;
         }
@@ -116,6 +116,9 @@ internal sealed partial class MandateSignerRepository
             };
         }
 
+        // HU #15269 (HU #15268 AC3) — el propio no vuelve donde el organismo ya configuró el suyo (409, nada cambia).
+        await EnsureNoOrganismSignerAsync(restoredLinks, cancellationToken).ConfigureAwait(false);
+
         signer.IsActive = true;
         signer.UpdatedAt = now;
         signer.UpdatedBy = data.ChangedBy;
@@ -181,6 +184,26 @@ internal sealed partial class MandateSignerRepository
 
         return new MandateSignerLifecycleResult(
             true, MandateSignerReassignmentResult.None, restoredLinks, conflictLinks, 0, restoredDefaults.Count);
+    }
+
+    private async Task EnsureNoOrganismSignerAsync(
+        IReadOnlyCollection<MandateSignerLinkRef> links, CancellationToken cancellationToken)
+    {
+        var reader = new DbOrganismMandateSignerReader(_context);
+        var blocked = new List<(Guid Id, string Name)>();
+        foreach (var company in links.GroupBy(l => l.CompanyTenantId))
+        {
+            var offices = company.Select(l => l.TransitOfficeId).ToHashSet();
+            var signers = await reader.ListForCompanyAsync(company.Key, cancellationToken).ConfigureAwait(false);
+            blocked.AddRange(signers
+                .Where(s => offices.Contains(s.TransitOfficeId))
+                .Select(s => (s.TransitOfficeId, s.TransitOfficeName)));
+        }
+
+        if (blocked.Count > 0)
+        {
+            throw new OrganismMandateSignerExistsException([.. blocked.Distinct()]);
+        }
     }
 
     /// <summary>Vínculos, organismos y defaults que retiró la última baja (inactivación) del mandatario.</summary>
@@ -249,7 +272,7 @@ internal sealed partial class MandateSignerRepository
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var wanted = retiredOffices.Append(signer.TransitOfficeId).Distinct().ToHashSet();
+        var wanted = retiredOffices.Append(signer.TransitOfficeId!.Value).Distinct().ToHashSet();
         var rows = await _context.MandateSignerTransitOffices
             .Where(o => o.MandateSignerId == signer.Id)
             .ToListAsync(cancellationToken)

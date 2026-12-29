@@ -63,7 +63,9 @@ public sealed class ResendMandateSignerIdentityHandler
     {
         // GetByIdAsync ya excluye a los eliminados (baja lógica): un eliminado responde 404.
         var signer = await _reader.GetByIdAsync(mandateSignerId, cancellationToken).ConfigureAwait(false);
+        // HU #15259 — el de FLIT solo lo reenvía el Super Admin por su propia ruta.
         if (signer is null
+            || signer.IsFlit
             || (transitOfficeId is { } office
                 && signer.TransitOfficeId != office
                 && !signer.TransitOfficeIds.Contains(office)))
