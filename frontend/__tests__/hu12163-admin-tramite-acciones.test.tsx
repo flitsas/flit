@@ -403,7 +403,11 @@ describe('HU #12163 — Gestionar consolidado (Limpiar/Cargar)', () => {
     expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
   });
 
-  it('Bug #15315: la ventana sigue abierta con sus avisos mientras el listado se refresca', async () => {
+  // El refresco del listado en vuelo o fallido no puede desmontar la fila: se llevaba la ventana y sus avisos.
+  it.each([
+    ['mientras el listado se refresca', () => new Promise(() => {})],
+    ['aunque el refresco del listado falle', () => Promise.reject(new Error('sin red'))],
+  ])('Bug #15315: la ventana sigue abierta con sus avisos %s', async (_caso, refresco) => {
     setToken(['AdminTramiteLimpiarConsolidado']);
     mocks.listInstances.mockResolvedValue([makeInstance()]);
     mocks.adminLimpiarConsolidado.mockResolvedValue({
@@ -415,13 +419,13 @@ describe('HU #12163 — Gestionar consolidado (Limpiar/Cargar)', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Gestionar consolidado' }));
     const dialog = await screen.findByRole('dialog', { name: /Gestionar consolidado/ });
 
-    // El refresco queda en vuelo: es cuando la tabla en «cargando» desmontaba la fila y su ventana.
     mocks.listInstances.mockClear();
-    mocks.listInstances.mockReturnValue(new Promise(() => {}));
+    mocks.listInstances.mockImplementation(refresco);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Regenerar consolidado' }));
 
     await waitFor(() => expect(mocks.listInstances).toHaveBeenCalled());
-    expect(await screen.findByText('El OT conserva el expediente radicado.')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText('El OT conserva el expediente radicado.')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: /Gestionar consolidado/ })).toBeInTheDocument();
   });
 
