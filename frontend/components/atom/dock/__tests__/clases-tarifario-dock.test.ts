@@ -26,12 +26,19 @@ describe("HU15291 — entrada «Clases de tarifario» de Plataforma", () => {
     const entrada = hijos.find((c) => c.key === "admin-clases-tarifario");
     expect(entrada?.label).toBe("Clases de tarifario");
     expect(entrada?.href).toBe("/admin/plataforma/clases-tarifario");
-    expect(entrada?.permission).toBeUndefined();
     const iTipos = hijos.findIndex((c) => c.key === "admin-tipos-tramite");
     const iClases = hijos.findIndex((c) => c.key === "admin-clases-tarifario");
     const iRunt = hijos.findIndex((c) => c.key === "admin-confirmacion-runt");
     expect(iClases).toBe(iTipos + 1);
     expect(iRunt).toBe(iClases + 1);
+  });
+
+  it("se declara solo para SuperAdmin y no pide ningún permiso", () => {
+    const entrada = tramitesNav(base)
+      .items.flatMap((i) => [i, ...(i.children ?? [])])
+      .find((i) => i.key === "admin-clases-tarifario");
+    expect(entrada?.superAdminOnly).toBe(true);
+    expect(entrada?.permission).toBeUndefined();
   });
 
   it("quien solo consulta trámites no ve la entrada, aunque tenga permisos de consulta", () => {
