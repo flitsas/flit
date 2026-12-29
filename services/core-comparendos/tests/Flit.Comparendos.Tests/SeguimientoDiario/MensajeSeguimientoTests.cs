@@ -129,7 +129,7 @@ public sealed class MensajeSeguimientoTests
         var entraron = Enumerable.Range(1, 43).Select(i => Mov($"AAA{i:000}", "Cali", 100, En(28, "14:30"))).ToList();
         Linea(Datos(ahora, Bien(4), 5800, 5843, entraron), ahora, "Entraron")
             .Should().Be("Entraron 43: AAA001 (Cali, $100), AAA002 (Cali, $100), AAA003 (Cali, $100), AAA004 (Cali, $100), AAA005 (Cali, $100) y 38 más.");
-        Linea(Datos(ahora, Bien(4), 5800, 5843, entraron), ahora, "Comparendos").Should().Be("Comparendos activos: 5843, 43 más que en el corte anterior (5800).");
+        Linea(Datos(ahora, Bien(4), 5800, 5843, entraron), ahora, "Comparendos").Should().Be("Comparendos activos: 5.843, 43 más que en el corte anterior (5.800).");
         // Cinco justos no dejan un «y 0 más».
         Linea(Datos(ahora, Bien(4), entraron: entraron.Take(5).ToList()), ahora, "Entraron").Should().EndWith("AAA004 (Cali, $100) y AAA005 (Cali, $100).");
 

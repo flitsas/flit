@@ -53,5 +53,8 @@ export function pieDescuentos(filas: DescuentoPorVencer[], hoy: string): string 
   const deHoy = filas.filter((f) => f.vence === hoy).length;
   if (deHoy > 0) return deHoy === 1 ? "Uno vence hoy" : `${deHoy} vencen hoy`;
   const primero = filas.reduce((a, b) => (b.vence < a.vence ? b : a)).vence;
-  return `El ${partes(mediodia(primero), { weekday: "long" })} ${partes(mediodia(primero), { day: "numeric" })}`;
+  const dia = `el ${partes(mediodia(primero), { weekday: "long" })} ${partes(mediodia(primero), { day: "numeric" })}`;
+  // Si no vencen todos ese día, dice cuántos: «El miércoles 30» debajo de un 3 se leería como que vencen los tres.
+  const ese = filas.filter((f) => f.vence === primero).length;
+  return ese === filas.length ? mayuscula(dia) : ese === 1 ? `Uno vence ${dia}` : `${ese} vencen ${dia}`;
 }

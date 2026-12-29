@@ -133,29 +133,29 @@ public static class MensajeSeguimiento
         var corte = d.Periodo.DesdeElCorte ? "en el corte anterior" : "al inicio del periodo";
         var diferencia = d.Activos - d.ActivosAlInicio;
         return diferencia == 0
-            ? $"{d.Activos}, igual que {corte}."
-            : $"{d.Activos}, {EnLetras(Math.Abs(diferencia))} {(diferencia > 0 ? "más" : "menos")} que {corte} ({d.ActivosAlInicio}).";
+            ? $"{Miles(d.Activos)}, igual que {corte}."
+            : $"{Miles(d.Activos)}, {EnLetras(Math.Abs(diferencia))} {(diferencia > 0 ? "más" : "menos")} que {corte} ({Miles(d.ActivosAlInicio)}).";
     }
 
     private static string Entraron(DatosSeguimiento d) => d.Entraron.Count switch
     {
         0 => "Entraron: ninguno.",
         1 => $"Entró 1: {Nombrar(d.Entraron)}.",
-        var n => $"Entraron {n}: {Nombrar(d.Entraron)}.",
+        var n => $"Entraron {Miles(n)}: {Nombrar(d.Entraron)}.",
     };
 
     private static string Salieron(DatosSeguimiento d)
     {
         if (d.Salieron.Count == 0)
             return "Salieron: ninguno.";
-        var cabeza = d.Salieron.Count == 1 ? "Salió 1" : $"Salieron {d.Salieron.Count}";
+        var cabeza = d.Salieron.Count == 1 ? "Salió 1" : $"Salieron {Miles(d.Salieron.Count)}";
         var deLaFuente = d.Salieron.Where(m => !m.PorUsuario).ToList();
         var porUsuario = d.Salieron.Where(m => m.PorUsuario).ToList();
         var fuente = deLaFuente.Count == 1 ? "ya no aparece en las fuentes" : "ya no aparecen en las fuentes";
         var usuario = porUsuario.Count == 1 ? "lo inactivó un usuario" : "los inactivó un usuario";
         return porUsuario.Count == 0 ? $"{cabeza}, {fuente}: {Nombrar(deLaFuente)}."
             : deLaFuente.Count == 0 ? $"{cabeza}, {usuario}: {Nombrar(porUsuario)}."
-            : $"{cabeza}. {deLaFuente.Count} {fuente}: {Nombrar(deLaFuente)}. {porUsuario.Count} {usuario}: {Nombrar(porUsuario)}.";
+            : $"{cabeza}. {Miles(deLaFuente.Count)} {fuente}: {Nombrar(deLaFuente)}. {Miles(porUsuario.Count)} {usuario}: {Nombrar(porUsuario)}.";
     }
 
     private static string Nombrar(IReadOnlyList<MovimientoSeguimiento> lista) =>
@@ -172,7 +172,7 @@ public static class MensajeSeguimiento
 
     /// <summary>Los primeros <see cref="MaxNombrados"/> y «N más».</summary>
     private static List<string> Recortar(List<string> todos) =>
-        todos.Count <= MaxNombrados ? todos : [.. todos.Take(MaxNombrados), $"{todos.Count - MaxNombrados} más"];
+        todos.Count <= MaxNombrados ? todos : [.. todos.Take(MaxNombrados), $"{Miles(todos.Count - MaxNombrados)} más"];
 
     private static string Descuentos(DatosSeguimiento d, DateOnly hoy)
     {

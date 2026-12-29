@@ -56,7 +56,10 @@ internal static partial class TextoSeguimiento
         s.Length > 0 && ("iíIÍ".Contains(s[0], StringComparison.Ordinal)
             || (s.StartsWith("hi", StringComparison.OrdinalIgnoreCase) && !(s.Length > 2 && "aeAE".Contains(s[2], StringComparison.Ordinal))));
 
-    public static string EnLetras(int n) => n >= 0 && n < Numeros.Length ? Numeros[n] : n.ToString(CultureInfo.InvariantCulture);
+    public static string EnLetras(int n) => n >= 0 && n < Numeros.Length ? Numeros[n] : Miles(n);
+
+    /// <summary>«6.141», como en las tarjetas.</summary>
+    public static string Miles(int n) => n.ToString("N0", CultureInfo.InvariantCulture).Replace(',', '.');
 
     /// <summary>«$633.111», pegado, para que no se parta en el chat.</summary>
     public static string? Pesos(decimal? v) => Formato.Pesos(v)?.Replace("$ ", "$", StringComparison.Ordinal);

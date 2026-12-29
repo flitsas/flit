@@ -264,7 +264,9 @@ describe("Textos del seguimiento", () => {
     expect(pieMovimientos([{ ...mov(1), valor: null }])).toBe("Sin valor registrado");
     expect(pieMovimientos([mov(1), mov(2)]).replace(/\s/g, " ")).toBe("Suman $ 200.000");
     const d = base().descuentos[0]!;
-    expect(pieDescuentos([d, { ...d, vence: "2026-12-30" }], "2026-12-29")).toBe("El miércoles 30");
+    expect(pieDescuentos([d, { ...d, vence: "2026-12-30" }], "2026-12-29")).toBe("Uno vence el miércoles 30");
+    expect(pieDescuentos([d, d, { ...d, vence: "2027-01-04" }], "2026-12-29")).toBe("2 vencen el jueves 31");
+    expect(pieDescuentos([d, d], "2026-12-29")).toBe("El jueves 31");
     expect(pieDescuentos([d, { ...d, vence: "2026-12-29" }], "2026-12-29")).toBe("Uno vence hoy");
   });
 });
