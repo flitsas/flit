@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   inactivate: vi.fn(),
+  reactivate: vi.fn(),
   resend: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/api/admin-flit-mandate-signers", () => ({
   createFlitMandateSigner: api.create,
   updateFlitMandateSigner: api.update,
   inactivateFlitMandateSigner: api.inactivate,
+  reactivateFlitMandateSigner: api.reactivate,
   resendFlitMandateSignerIdentity: api.resend,
   // La ficha carga también sus compañías (HU #15265).
   listFlitAssignments: () => Promise.resolve([]),
@@ -178,5 +180,22 @@ describe("Mandatario de FLIT (HU #15261)", () => {
     await user.click(screen.getByRole("button", { name: "Guardar" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe un Mandatario de FLIT");
+  });
+
+  it("una ficha inactiva se puede activar y avisa que los mandatos se actualizan", async () => {
+    const user = userEvent.setup();
+    api.list.mockResolvedValue([{ ...ana("valid"), isActive: false }]);
+    api.reactivate.mockResolvedValue(undefined);
+    renderPanel();
+    await screen.findByText("Inactivo");
+
+    await pulsarAccion(user, /^activar$/i);
+    const dialogo = await screen.findByRole("dialog");
+    expect(dialogo).toHaveTextContent("Los contratos de mandato de los trámites sin entregar");
+    await user.click(within(dialogo).getByRole("button", { name: "Activar" }));
+
+    expect(api.reactivate).toHaveBeenCalledWith("1");
+    expect(await screen.findByText("Se activó a Ana Alba.")).toBeInTheDocument();
+    expect(screen.queryByText("Inactivo")).not.toBeInTheDocument();
   });
 });

@@ -36,6 +36,7 @@ import {
   textoFirmante,
   vistaPreviaDelConflicto,
 } from "@/lib/plataforma/mandatario-flit-companias";
+import { AVISO_ACTUALIZA_MANDATOS } from "@/lib/plataforma/mandatario-flit";
 
 type Operacion = "assign" | "remove";
 
@@ -303,6 +304,7 @@ function Confirmacion({
           </table>
         )}
         {identidad && <p style={{ color: "var(--flit-warning-ink)" }}>{identidad}</p>}
+        {preview.operation !== "none" && <p>{AVISO_ACTUALIZA_MANDATOS}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button
             type="button"

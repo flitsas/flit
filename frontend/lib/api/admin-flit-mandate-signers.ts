@@ -67,6 +67,10 @@ export async function inactivateFlitMandateSigner(id: string): Promise<void> {
   await apiFetch<void>(`${base}/${id}/inactivate`, { method: "POST" });
 }
 
+export async function reactivateFlitMandateSigner(id: string): Promise<void> {
+  await apiFetch<void>(`${base}/${id}/reactivate`, { method: "POST" });
+}
+
 export function resendFlitMandateSignerIdentity(id: string): Promise<FlitIdentityResend> {
   return apiFetch<FlitIdentityResend>(`${base}/${id}/identity-validation/resend`, { method: "POST" });
 }

@@ -16,9 +16,10 @@ import { useToast } from "@/components/admin/Toast";
 import {
   inactivateFlitMandateSigner,
   listFlitMandateSigners,
+  reactivateFlitMandateSigner,
   type FlitMandateSigner,
 } from "@/lib/api/admin-flit-mandate-signers";
-import { presentarValidacionFlit } from "@/lib/plataforma/mandatario-flit";
+import { AVISO_ACTUALIZA_MANDATOS, presentarValidacionFlit } from "@/lib/plataforma/mandatario-flit";
 import { FlitMandatarioFicha } from "./FlitMandatarioFicha";
 import { FlitMandatarioForm } from "./FlitMandatarioForm";
 import { vigenciaFlit } from "./vigencia";
@@ -29,8 +30,9 @@ export function FlitMandatarioPanel() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [fichaId, setFichaId] = useState<string | null>(null);
   const [form, setForm] = useState<{ editing: FlitMandateSigner | null } | null>(null);
-  const [baja, setBaja] = useState<FlitMandateSigner | null>(null);
-  const [bajando, setBajando] = useState(false);
+  // Desactivar o activar: según el estado de la ficha elegida.
+  const [cambio, setCambio] = useState<FlitMandateSigner | null>(null);
+  const [cambiando, setCambiando] = useState(false);
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -55,17 +57,18 @@ export function FlitMandatarioPanel() {
     );
   }, []);
 
-  const desactivar = async (signer: FlitMandateSigner) => {
-    setBajando(true);
+  const cambiarEstado = async (signer: FlitMandateSigner) => {
+    const activar = !signer.isActive;
+    setCambiando(true);
     try {
-      await inactivateFlitMandateSigner(signer.id);
-      upsert({ ...signer, isActive: false });
-      showToast(`Se desactivó a ${signer.fullName}.`, "success");
+      await (activar ? reactivateFlitMandateSigner : inactivateFlitMandateSigner)(signer.id);
+      upsert({ ...signer, isActive: activar });
+      showToast(`Se ${activar ? "activó" : "desactivó"} a ${signer.fullName}.`, "success");
     } catch {
-      showToast("No se pudo desactivar. Inténtalo de nuevo.", "error");
+      showToast(`No se pudo ${activar ? "activar" : "desactivar"}. Inténtalo de nuevo.`, "error");
     } finally {
-      setBajando(false);
-      setBaja(null);
+      setCambiando(false);
+      setCambio(null);
     }
   };
 
@@ -122,10 +125,17 @@ export function FlitMandatarioPanel() {
                     label: "Desactivar",
                     icon: iconoComo("encendido"),
                     tone: "danger" as const,
-                    onSelect: () => setBaja(row),
+                    onSelect: () => setCambio(row),
                   },
                 ]
-              : []),
+              : [
+                  {
+                    key: "activar",
+                    label: "Activar",
+                    icon: iconoComo("encendido"),
+                    onSelect: () => setCambio(row),
+                  },
+                ]),
           ]}
         />
       ),
@@ -179,36 +189,42 @@ export function FlitMandatarioPanel() {
         <FlitMandatarioFicha key={ficha.id} signer={ficha} onChange={upsert} onClose={() => setFichaId(null)} />
       ) : null}
 
-      {baja ? (
+      {cambio ? (
         <Modal
           open
-          icono="alerta"
-          iconBg="var(--destructive)"
-          title="Desactivar Mandatario de FLIT"
-          onClose={() => setBaja(null)}
-          busy={bajando}
+          icono={cambio.isActive ? "alerta" : "persona"}
+          iconBg={cambio.isActive ? "var(--destructive)" : undefined}
+          title={`${cambio.isActive ? "Desactivar" : "Activar"} Mandatario de FLIT`}
+          onClose={() => setCambio(null)}
+          busy={cambiando}
           size="md"
         >
           <div className="space-y-3 text-xs">
             <p>
-              <strong>{baja.fullName}</strong> dejará de actuar como mandatario de FLIT.
+              <strong>{cambio.fullName}</strong>{" "}
+              {cambio.isActive
+                ? "dejará de actuar como mandatario de FLIT."
+                : "volverá a actuar como mandatario de FLIT en sus compañías asociadas."}
             </p>
+            <p>{AVISO_ACTUALIZA_MANDATOS}</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setBaja(null)}
-                disabled={bajando}
+                onClick={() => setCambio(null)}
+                disabled={cambiando}
                 className={buttonClass({ variant: "secondary", size: "sm" })}
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={() => void desactivar(baja)}
-                disabled={bajando}
+                onClick={() => void cambiarEstado(cambio)}
+                disabled={cambiando}
                 className={buttonClass({ size: "sm" })}
               >
-                {bajando ? "Desactivando…" : "Desactivar"}
+                {cambio.isActive
+                  ? cambiando ? "Desactivando…" : "Desactivar"
+                  : cambiando ? "Activando…" : "Activar"}
               </button>
             </div>
           </div>
