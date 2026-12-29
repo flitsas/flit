@@ -16,7 +16,7 @@ public static class AdminPlataformaOtTariffRowEndpoints
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        var rows = app.MapGroup("/api/v1/admin/transit-offices/{id:guid}/tariffs/{year:int}")
+        var rows = app.MapGroup("/api/v1/admin/transit-offices/{id:guid}/tariffs/{year}")
             .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
             .WithTags("Admin · Plataforma · Cotización");
 
