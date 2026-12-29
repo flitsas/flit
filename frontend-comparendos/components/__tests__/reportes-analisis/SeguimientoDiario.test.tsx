@@ -231,6 +231,48 @@ describe("Seguimiento diario", () => {
     expect(post.query).toEqual({ empresa: "e1" });
     expect(post.body).toMatchObject({ periodicidad: "semanal", diasSemana: [1, 2, 3, 4, 5], hora: "08:00", destinatarios: ["operaciones@x.test"], cuerpo: null, activa: true });
   });
+
+  it("el asunto: vacío sale el de siempre, los datos se ponen con botones y uno a medias no deja guardar", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T13:00:00Z") });
+    try {
+      conEmpresa();
+      render(<Page />);
+      fireEvent.click(await screen.findByRole("button", { name: "Programar por correo" }));
+      const dialogo = within(await screen.findByRole("dialog"));
+      fireEvent.click(await dialogo.findByRole("button", { name: /Nuevo envío/ }));
+      const para = dialogo.getByLabelText(/^Para/);
+      fireEvent.change(para, { target: { value: "operaciones@x.test" } });
+      fireEvent.keyDown(para, { key: "Enter" });
+      const asunto = dialogo.getByLabelText(/^Asunto/) as HTMLInputElement;
+      const llega = () => dialogo.getByTestId("cmp-informe-programar-asunto-ayuda").textContent;
+      const guardar = () => dialogo.getByRole("button", { name: "Guardar programación" }) as HTMLButtonElement;
+      expect(asunto.value).toBe("");
+      expect(llega()).toBe("Si sale hoy, llega así: Seguimiento de Comparendos · Leasing A · 29 de diciembre de 2026");
+
+      // El dato entra donde está el cursor.
+      fireEvent.change(asunto, { target: { value: "Daily  del " } });
+      asunto.setSelectionRange(6, 6);
+      fireEvent.click(dialogo.getByRole("button", { name: "Agregar al asunto: Empresa" }));
+      asunto.setSelectionRange(asunto.value.length, asunto.value.length);
+      fireEvent.click(dialogo.getByRole("button", { name: "Agregar al asunto: Fecha del envío" }));
+      expect(asunto.value).toBe("Daily {{empresa}} del {{fecha}}");
+      expect(llega()).toBe("Si sale hoy, llega así: Daily Leasing A del 29 de diciembre de 2026");
+      expect(guardar().disabled).toBe(false);
+
+      fireEvent.change(asunto, { target: { value: "Daily {{empresa} del {{fecha}}" } });
+      expect(dialogo.getByRole("alert").textContent).toContain("Hay un dato incompleto en el asunto");
+      expect(guardar().disabled).toBe(true);
+      expect((dialogo.getByRole("button", { name: "Enviar ahora" }) as HTMLButtonElement).disabled).toBe(true);
+
+      fireEvent.click(dialogo.getByRole("button", { name: "Usar el de siempre" }));
+      expect(asunto.value).toBe("");
+      fireEvent.click(guardar());
+      await waitFor(() => expect(llamadas.find((l) => l.metodo === "POST")).toBeTruthy());
+      expect(llamadas.find((l) => l.metodo === "POST")!.body).toMatchObject({ asunto: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Textos del seguimiento", () => {

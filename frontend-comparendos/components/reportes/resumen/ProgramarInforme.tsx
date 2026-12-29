@@ -23,6 +23,7 @@ import { mensajeDeError } from "@/lib/api/consultas-personalizadas";
 import { borrarInformeProgramado, enviarAhoraInformeProgramado, guardarInformeProgramado, listarInformesProgramados } from "@/lib/api/informes-programados";
 import { formatoFechaHora } from "@/lib/format/date";
 import type { GuardarInformeProgramado, InformeProgramado, PeriodicidadInforme } from "@/lib/informesProgramados";
+import { CampoAsunto, type DatoAsunto } from "./CampoAsunto";
 
 /** Tope del servidor: programaciones de informe por empresa (contrato F6). */
 export const MAX_PROGRAMACIONES = 10;
@@ -62,6 +63,8 @@ export interface VarianteProgramar {
   ayudaPeriodo: string;
   periodo: (periodicidad: PeriodicidadInforme, diasSemana: number[]) => string;
   asuntoPorDefecto: string;
+  /** Con ellos, el asunto se arma con botones y se ve cómo llega. Sin ellos es un campo de texto. */
+  datosAsunto?: (empresaNombre: string) => DatoAsunto[];
   /** Sin él, el correo lleva un texto fijo y no se pide mensaje. */
   cuerpoPorDefecto: string | null;
   nota: string;
@@ -445,7 +448,7 @@ function DeEmpresa({ v, empresa, empresaNombre, onCerrar }: { v: VarianteProgram
 
         {borrador ? (
           // Con el formulario abierto la lista se quita: en celular empujaba los campos fuera de la vista.
-          <Formulario v={v} borrador={borrador} onCambio={setBorrador} onPendiente={alPendiente} bloqueado={guardando || confirmandoEnvio} />
+          <Formulario v={v} empresaNombre={empresaNombre} borrador={borrador} onCambio={setBorrador} onPendiente={alPendiente} bloqueado={guardando || confirmandoEnvio} />
         ) : (
           <>
             <section aria-label={v.etiquetaLista} className="flex flex-col gap-3">
@@ -532,16 +535,16 @@ function DeEmpresa({ v, empresa, empresaNombre, onCerrar }: { v: VarianteProgram
 
 const BOTON_SECUNDARIO_CLS = "min-h-9 rounded-[9px] border border-[color:var(--di-border-control)] px-4 text-sm font-semibold text-flit-primary disabled:opacity-50";
 
-function Formulario({ v, borrador, onCambio, onPendiente, bloqueado }: { v: VarianteProgramar; borrador: Borrador; onCambio: (b: Borrador) => void; onPendiente: (pendiente: boolean) => void; bloqueado: boolean }) {
+function Formulario({ v, empresaNombre, borrador, onCambio, onPendiente, bloqueado }: { v: VarianteProgramar; empresaNombre: string | null; borrador: Borrador; onCambio: (b: Borrador) => void; onPendiente: (pendiente: boolean) => void; bloqueado: boolean }) {
   const set = (parcial: Partial<Borrador>) => onCambio({ ...borrador, ...parcial });
   // Al abrir, el botón que tenía el foco («Nuevo envío» o «Editar») desaparece: el foco va al primer control.
   const raiz = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     raiz.current?.querySelector<HTMLElement>("select")?.focus();
   }, []);
-  const [pendientes, setPendientes] = useState({ para: false, cc: false });
-  const avisarPendiente = (campo: "para" | "cc") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
-  const hayPendiente = pendientes.para || pendientes.cc;
+  const [pendientes, setPendientes] = useState({ para: false, cc: false, asunto: false });
+  const avisarPendiente = (campo: "para" | "cc" | "asunto") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
+  const hayPendiente = pendientes.para || pendientes.cc || pendientes.asunto;
   useEffect(() => onPendiente(hayPendiente), [hayPendiente, onPendiente]);
   useEffect(() => () => onPendiente(false), [onPendiente]);
 
@@ -638,10 +641,14 @@ function Formulario({ v, borrador, onCambio, onPendiente, bloqueado }: { v: Vari
       <Destinatarios prefijo={PREFIJO} campo="destinatarios" etiqueta="Para" placeholder={v.ejemplos.para} valor={borrador.destinatarios} onCambio={(destinatarios) => set({ destinatarios })} onPendiente={avisarPendiente("para")} />
       <Destinatarios prefijo={PREFIJO} campo="cc" etiqueta="Con copia (opcional)" placeholder={v.ejemplos.cc} valor={borrador.cc} onCambio={(cc) => set({ cc })} onPendiente={avisarPendiente("cc")} />
 
-      <label className={ETIQUETA_CLS}>
-        Asunto
-        <input type="text" className={INPUT_CLS} value={borrador.asunto} maxLength={200} placeholder={v.asuntoPorDefecto} onChange={(e) => set({ asunto: e.target.value })} data-testid={`${PREFIJO}-asunto`} />
-      </label>
+      {v.datosAsunto ? (
+        <CampoAsunto prefijo={PREFIJO} valor={borrador.asunto} porDefecto={v.asuntoPorDefecto} datos={v.datosAsunto(empresaNombre ?? "")} onCambio={(asunto) => set({ asunto })} onError={avisarPendiente("asunto")} />
+      ) : (
+        <label className={ETIQUETA_CLS}>
+          Asunto
+          <input type="text" className={INPUT_CLS} value={borrador.asunto} maxLength={200} placeholder={v.asuntoPorDefecto} onChange={(e) => set({ asunto: e.target.value })} data-testid={`${PREFIJO}-asunto`} />
+        </label>
+      )}
 
       {v.cuerpoPorDefecto !== null && (
         <div className="flex min-w-0 flex-col gap-1.5">
