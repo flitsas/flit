@@ -310,7 +310,8 @@ public sealed class OtClientProcedureModificacion
 public sealed class OtDocumentoActualizado
 {
     public string Tipo { get; init; } = string.Empty;
-    public Guid AttachmentId { get; init; }
+    /// <summary>HU #15252 — null sin rol Super Admin cuando ese archivo ya no es el vigente.</summary>
+    public Guid? AttachmentId { get; init; }
     public string Filename { get; init; } = string.Empty;
     public Guid? AnteriorAttachmentId { get; init; }
     public string? AnteriorFilename { get; init; }

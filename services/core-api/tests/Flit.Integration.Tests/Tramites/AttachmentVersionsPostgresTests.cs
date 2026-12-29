@@ -326,6 +326,21 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
     }
 
     [PostgresFact]
+    public async Task HU15252_OtroRol_CadaLineaDiceQueDocumentoCambio_AunqueSuArchivoYaNoSeaElVigente()
+    {
+        var (_, _, vigente) = await DosCambiosAsync();
+        await using var ctx = NewContext();
+
+        var (historial, _) = await new GetStatusHistoryHandler(new ProcedureInstanceRepository(ctx, acceso: OtroRol))
+            .HandleAsync(Tramite, Compania, 1, 50, Ct);
+
+        var documentos = historial!.Modificaciones!.Where(m => m.Documento is not null).Select(m => m.Documento!).ToList();
+        documentos.Should().HaveCount(2).And.OnlyContain(d => d.Tipo == "soat" && d.AnteriorAttachmentId == null);
+        documentos.Select(d => d.AttachmentId).Should().BeEquivalentTo(new Guid?[] { vigente, null });
+        documentos.Single(d => d.AttachmentId == null).Filename.Should().BeEmpty();
+    }
+
+    [PostgresFact]
     public async Task HU15252_ElSuperAdmin_SigueViendoElAnterior_YSabeQueSeAbreComoVersion()
     {
         var (primera, segunda, vigente) = await DosCambiosAsync();

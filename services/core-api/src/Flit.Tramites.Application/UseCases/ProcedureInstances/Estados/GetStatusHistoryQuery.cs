@@ -581,7 +581,7 @@ public static class StatusHistoryModificacionLectura
 
     /// <summary>
     /// HU #15252 — sin rol Super Admin no sale el id ni el nombre del anterior; si el propio documento cargado ya es una
-    /// versión anterior, no hay bloque. Con rol, cada id dice si se abre por los endpoints de versiones.
+    /// versión anterior, el bloque conserva el tipo (la línea sigue diciendo qué documento cambió) sin archivo. Con rol, cada id dice si se abre por los endpoints de versiones.
     /// </summary>
     private static DocumentoActualizadoLectura? Filtrar(
         DocumentoActualizadoLectura? documento, OcultacionDocumentos? ocultacion)
@@ -590,14 +590,15 @@ public static class StatusHistoryModificacionLectura
             return documento;
         if (!ocultacion.PuedeVer)
         {
-            return ocultacion.Oculta(documento.AttachmentId)
-                ? null
-                : documento with { AnteriorAttachmentId = null, AnteriorFilename = null };
+            var visible = documento with { AnteriorAttachmentId = null, AnteriorFilename = null };
+            return documento.AttachmentId is { } nuevo && ocultacion.Oculta(nuevo)
+                ? visible with { AttachmentId = null, Filename = "" }
+                : visible;
         }
 
         return documento with
         {
-            EsVersion = ocultacion.EsVersion(documento.AttachmentId),
+            EsVersion = documento.AttachmentId is { } actual && ocultacion.EsVersion(actual),
             AnteriorEsVersion = documento.AnteriorAttachmentId is { } anterior && ocultacion.EsVersion(anterior),
         };
     }

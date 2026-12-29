@@ -2906,7 +2906,8 @@ export interface StatusHistoryModification {
 /** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */
 export interface DocumentoActualizado {
   tipo: string;
-  attachmentId: string;
+  /** HU #15252 — `null` sin rol Super Admin cuando ese archivo ya no es el vigente. */
+  attachmentId: string | null;
   filename: string;
   anteriorAttachmentId?: string | null;
   anteriorFilename?: string | null;
