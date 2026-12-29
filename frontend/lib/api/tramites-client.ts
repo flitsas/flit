@@ -75,6 +75,7 @@ import type {
   PreflightSnapshot,
   PresignAttachmentResponse,
   ProcedureActor,
+  DocumentoVersionAnterior,
   ProcedureAttachment,
   ProcedureConfiguration,
   ProcedureInstanceDetail,
@@ -1897,6 +1898,36 @@ export const tramitesClient = {
     request<{ url: string; expiresAt: string; filename?: string | null; visorUrl?: string | null }>(
       `/api/v1/tramites/instances/${instanceId}/attachments/${attachmentId}/preview-url`,
       { headers: tenantHeader(tenantId) },
+    ),
+
+  // HU #15255 — versiones anteriores, solo Super Admin (otro rol: 404). Más reciente primero.
+  getDocumentoVersiones: async (
+    instanceId: string,
+    tenantId?: string,
+  ): Promise<DocumentoVersionAnterior[]> => {
+    const res = await request<{ versiones: DocumentoVersionAnterior[] }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones`,
+      { headers: tenantHeader(tenantId) },
+    );
+    return res?.versiones ?? [];
+  },
+
+  fetchDocumentoVersionPreviewUrl: (instanceId: string, versionId: string, tenantId?: string) =>
+    request<{ url: string; expiresAt: string; filename?: string | null }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/preview-url`,
+      { headers: tenantHeader(tenantId) },
+    ),
+
+  downloadDocumentoVersion: (
+    instanceId: string,
+    versionId: string,
+    tenantId?: string,
+    fallbackFilename?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadBinary(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/download`,
+      tenantHeader(tenantId),
+      fallbackFilename || versionId,
     ),
 
   // DELETE adjunto -> 204.

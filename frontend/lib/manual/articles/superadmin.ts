@@ -1205,7 +1205,9 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "anterior",
         title: "3. Qué pasa con el archivo anterior",
         paragraphs: [
-          "El archivo anterior no se borra: queda como «Versión anterior» y se puede ver y descargar en «Ver documentos», en el detalle del trámite y en la vista del organismo de tránsito.",
+          "El archivo anterior no se borra: queda guardado como documento anterior y solo lo ve el rol Super Admin. La compañía y el organismo de tránsito ven únicamente el vigente.",
+          "Para compararlo, abre «Ver documentos», los documentos del detalle del trámite o la vista del organismo de tránsito. Dentro de la fila del documento pulsa «Documentos anteriores»: salen del más reciente al más antiguo, cada uno con la fecha y hora (DD/MM/YYYY HH:mm), quién lo reemplazó, el motivo, «Ver» y «Descargar».",
+          "Si un documento se retiró sin reemplazo dice «Retirado» y, cuando no queda una fila de ese tipo, aparece aparte con su nombre. Si no hay ninguno verás «Este trámite no tiene documentos anteriores.»; si la consulta falla, pulsa «Reintentar».",
           "El documento que cuenta para el trámite (el que va al consolidado y el que ve el organismo como vigente) es siempre el nuevo.",
         ],
       },
@@ -1215,7 +1217,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y el motivo que escribiste.",
           "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
-          "La misma tarjeta la ven la compañía y el organismo de tránsito en su línea de tiempo.",
+          "La compañía y el organismo de tránsito ven la tarjeta en su línea de tiempo con el archivo nuevo y el motivo, sin el archivo anterior.",
         ],
       },
       {

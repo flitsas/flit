@@ -241,13 +241,19 @@ export function mapModificacionesToTimelineNodes(
         ? {
             documento: {
               tipoLabel: documentLabel(m.documento.tipo),
-              nuevo: { id: m.documento.attachmentId, filename: m.documento.filename, tipo: m.documento.tipo },
+              nuevo: {
+                id: m.documento.attachmentId,
+                filename: m.documento.filename,
+                tipo: m.documento.tipo,
+                ...(m.documento.esVersion ? { esVersion: true } : {}),
+              },
               ...(m.documento.anteriorAttachmentId
                 ? {
                     anterior: {
                       id: m.documento.anteriorAttachmentId,
                       filename: m.documento.anteriorFilename || "Archivo anterior",
                       tipo: m.documento.tipo,
+                      ...(m.documento.anteriorEsVersion ? { esVersion: true } : {}),
                     },
                   }
                 : {}),

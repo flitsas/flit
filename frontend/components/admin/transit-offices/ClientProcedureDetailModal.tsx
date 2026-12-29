@@ -252,7 +252,7 @@ export function ClientProcedureDetailModal({
 
   const row = detail ?? procedure;
   // Bug #14604 — «Ver» del archivo nuevo o anterior de un documento actualizado, desde la línea de tiempo.
-  const visorArchivo = useOtVisorArchivo(procedure?.id ?? "", scope);
+  const visorArchivo = useOtVisorArchivo(procedure?.id ?? "", scope, procedure?.clientTenantId);
   if (!open || !row) return null;
 
   if (sinAlcance) {
@@ -497,6 +497,7 @@ export function ClientProcedureDetailModal({
     return (
       <OtDetalleDocumentos
         procedureId={row.id}
+        clientTenantId={row.clientTenantId}
         scope={scope}
         readOnly={readOnly}
         quipuxRadicadoEn={row.quipuxRadicadoEn ?? null}

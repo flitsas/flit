@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import {
   AttachmentPreview,
@@ -16,8 +16,15 @@ import {
 } from '@/lib/tramites/network-scope';
 import { documentLabel } from '@/lib/tramites/document-labels';
 import { DocumentCatalogCaption } from '@/components/shared/DocumentCatalogCaption';
-import { findAttachmentByDocTipo } from '@/lib/documents/doc-tipo';
-import { soloHistoricos, soloVigentes } from '@/lib/documents/vigencia';
+import { findAttachmentByDocTipo, mismoDocTipo } from '@/lib/documents/doc-tipo';
+import { repartirAnteriores, type DocumentoAnterior } from '@/lib/documents/versiones';
+import {
+  AvisoDocumentosAnteriores,
+  DocumentosAnteriores,
+  DocumentosAnterioresSinFila,
+  useDocumentosAnteriores,
+} from '@/components/shared/DocumentosAnteriores';
+import { soloVigentes } from '@/lib/documents/vigencia';
 import { formatFechaHora } from '@/lib/format/date';
 import {
   ATTACHMENT_SOURCE_LABELS,
@@ -98,15 +105,16 @@ function RequisitoRow({
   item,
   attachment,
   onDownload,
+  anteriores,
 }: {
   item: ChecklistItemView;
   attachment: ProcedureAttachment | undefined;
   onDownload: (attachment: ProcedureAttachment) => void;
+  anteriores?: ReactNode;
 }) {
   return (
-    <li
-      className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 border-border"
-    >
+    <li className="flex flex-col gap-2 rounded-xl border px-3 py-2 border-border">
+      <div className="flex items-center justify-between gap-2">
       <span className="min-w-0">
         <span className="block truncate text-xs font-medium text-foreground">
           <DocumentCatalogCaption nombre={item.label} codigo={item.docTipo ?? item.key} />
@@ -125,6 +133,8 @@ function RequisitoRow({
           <DownloadButton filename={attachment.filename} onClick={() => onDownload(attachment)} />
         ) : null}
       </span>
+      </div>
+      {anteriores}
     </li>
   );
 }
@@ -133,14 +143,15 @@ function RequisitoRow({
 function AdjuntoRow({
   attachment,
   onDownload,
+  anteriores,
 }: {
   attachment: ProcedureAttachment;
   onDownload: (attachment: ProcedureAttachment) => void;
+  anteriores?: ReactNode;
 }) {
   return (
-    <li
-      className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 border-border"
-    >
+    <li className="flex flex-col gap-2 rounded-xl border px-3 py-2 border-border">
+      <div className="flex items-center justify-between gap-2">
       <span className="min-w-0">
         <span className="block truncate text-xs font-medium text-foreground">
           {documentLabel(attachment.tipo)} · {attachment.filename}
@@ -150,46 +161,9 @@ function AdjuntoRow({
         </span>
       </span>
       <DownloadButton filename={attachment.filename} onClick={() => onDownload(attachment)} />
+      </div>
+      {anteriores}
     </li>
-  );
-}
-
-/**
- * Bug #14604 — versiones anteriores de documentos (reemplazadas por una carga del administrador).
- * Colapsable y sin contar para el checklist: solo se pueden abrir/descargar, con su fecha de carga.
- */
-function VersionesAnteriores({
-  historicos,
-  onDownload,
-}: {
-  historicos: ProcedureAttachment[];
-  onDownload: (attachment: ProcedureAttachment) => void;
-}) {
-  if (historicos.length === 0) return null;
-  return (
-    <details className="rounded-xl border border-border px-3 py-2">
-      <summary className="cursor-pointer text-xs font-semibold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand">
-        Versiones anteriores ({historicos.length})
-      </summary>
-      <ul className="mt-2 flex flex-col gap-2" aria-label="Versiones anteriores de documentos">
-        {historicos.map((a) => (
-          <li
-            key={a.id}
-            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 border-border"
-          >
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-medium text-foreground">
-                {documentLabel(a.tipo)} · {a.filename}
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                Versión anterior · Cargado el {formatFechaHora(a.uploadedAt)}
-              </span>
-            </span>
-            <DownloadButton filename={a.filename} onClick={() => onDownload(a)} />
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }
 
@@ -318,8 +292,6 @@ function TramiteDetalleDocumentosConsulta({ instanceId, tenantId }: SeccionDetal
     );
   }
 
-  const historicosConsulta = soloHistoricos(attachments);
-
   if (attachments.length === 0) {
     return (
       <TarjetaDetalle titulo={titulo} accion={<RotuloSoloConsulta />}>
@@ -345,11 +317,6 @@ function TramiteDetalleDocumentosConsulta({ instanceId, tenantId }: SeccionDetal
           ))}
         </ul>
       </TarjetaDetalle>
-
-      <VersionesAnteriores
-        historicos={historicosConsulta}
-        onDownload={(att) => void preview.download(att)}
-      />
 
       {/* 403/404 de alcance: solo texto. 503 audit_unavailable: texto + «Reintentar». */}
       <AvisoDescargaFallida preview={preview} />
@@ -422,12 +389,38 @@ function TramiteDetalleDocumentosPropio({ instanceId, tenantId }: SeccionDetalle
     checklist.map((i) => i.docTipo?.toLowerCase()).filter(Boolean),
   );
   const vigentes = soloVigentes(attachments);
-  // Bug #14604 — versiones anteriores: se ven y se descargan, pero no cuentan como el documento vigente.
-  const historicos = soloHistoricos(attachments);
   const otrosAdjuntos = vigentes.filter(
     (a) => a.source !== 'system' && !checklistDocTipos.has(a.tipo.toLowerCase()),
   );
-  const isEmpty = checklist.length === 0 && otrosAdjuntos.length === 0;
+  // HU #15255 — solo Super Admin: cada anterior va dentro de la fila de su documento.
+  const historial = useDocumentosAnteriores({
+    instanceId,
+    tenantId,
+    adjuntos: attachments,
+  });
+  const reparto = repartirAnteriores(historial.anteriores, [
+    ...checklist
+      .filter((i) => i.docTipo)
+      .map((i) => ({
+        key: `req:${i.key}`,
+        tipo: i.docTipo!,
+        ids: vigentes.filter((a) => mismoDocTipo(a.tipo, i.docTipo)).map((a) => a.id),
+      })),
+    ...otrosAdjuntos.map((a) => ({ key: `adj:${a.id}`, tipo: a.tipo, ids: [a.id] })),
+  ]);
+  const verAnterior = (d: DocumentoAnterior) => void preview.open(d);
+  const descargarAnterior = (d: DocumentoAnterior) => void preview.download(d);
+  const anterioresDe = (key: string, nombre: string) =>
+    reparto.porFila[key] ? (
+      <DocumentosAnteriores
+        anteriores={reparto.porFila[key]}
+        nombre={nombre}
+        onVer={verAnterior}
+        onDescargar={descargarAnterior}
+      />
+    ) : null;
+  const isEmpty =
+    checklist.length === 0 && otrosAdjuntos.length === 0 && !historial.cargando && !historial.anteriores.length;
 
   if (loading) {
     return (
@@ -459,6 +452,7 @@ function TramiteDetalleDocumentosPropio({ instanceId, tenantId }: SeccionDetalle
 
   return (
     <div className="flex flex-col gap-4">
+      <AvisoDocumentosAnteriores estado={historial} />
       <TarjetaDetalle
         titulo="Documentos del trámite"
         className="h-full"
@@ -471,7 +465,7 @@ function TramiteDetalleDocumentosPropio({ instanceId, tenantId }: SeccionDetalle
         {checklist.length === 0 ? (
           <SeccionVacia mensaje="Este trámite no tiene requisitos de documentos configurados." />
         ) : (
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Requisitos del trámite">
+          <ul className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Requisitos del trámite">
             {checklist.map((item) => {
               const attachment = findAttachmentByDocTipo(vigentes, item.docTipo);
               return (
@@ -480,6 +474,7 @@ function TramiteDetalleDocumentosPropio({ instanceId, tenantId }: SeccionDetalle
                   item={item}
                   attachment={attachment}
                   onDownload={(a) => void preview.download(a)}
+                  anteriores={anterioresDe(`req:${item.key}`, item.label)}
                 />
               );
             })}
@@ -495,13 +490,22 @@ function TramiteDetalleDocumentosPropio({ instanceId, tenantId }: SeccionDetalle
                 key={a.id}
                 attachment={a}
                 onDownload={(att) => void preview.download(att)}
+                anteriores={anterioresDe(`adj:${a.id}`, documentLabel(a.tipo))}
               />
             ))}
           </ul>
         </TarjetaDetalle>
       ) : null}
 
-      <VersionesAnteriores historicos={historicos} onDownload={(att) => void preview.download(att)} />
+      {reparto.sinFila.length > 0 ? (
+        <TarjetaDetalle titulo="Documentos anteriores sin fila vigente">
+          <DocumentosAnterioresSinFila
+            anteriores={reparto.sinFila}
+            onVer={verAnterior}
+            onDescargar={descargarAnterior}
+          />
+        </TarjetaDetalle>
+      ) : null}
 
       {/* Fallo de una descarga directa: el visor no llega a abrirse, así que el aviso va aquí (mismo
           patrón que TramiteDetalleModal / TramiteDocumentosModal). */}

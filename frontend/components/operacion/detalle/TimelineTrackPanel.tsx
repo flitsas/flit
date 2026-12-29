@@ -3,6 +3,7 @@
 import { CampoValorInline } from './primitivos';
 import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
 import { DETALLE_CARD, DETALLE_NAVY } from './detalle-visual';
+import { usePermissions } from '@/hooks/usePermissions';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 const CARD = `${DETALLE_CARD} flex h-full flex-col p-5`;
@@ -42,6 +43,8 @@ export interface TimelineArchivo {
   id: string;
   filename: string;
   tipo: string;
+  /** HU #15255 — versión anterior: se abre por los endpoints de versiones. */
+  esVersion?: boolean;
 }
 
 export interface TimelineDocumento {
@@ -193,6 +196,8 @@ function DocumentoActualizadoBloque({
   documento: TimelineDocumento;
   onVer?: (archivo: TimelineArchivo) => void;
 }) {
+  // HU #15255 — solo el Super Admin sabe de la versión anterior; para el resto la fila no existe.
+  const { isSuperAdmin } = usePermissions();
   const fila = (rotulo: string, archivo: TimelineArchivo | undefined, vacio: string) => (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <span className="min-w-[7.5rem] opacity-70">{rotulo}</span>
@@ -226,7 +231,7 @@ function DocumentoActualizadoBloque({
         </span>
       </div>
       {fila('Archivo nuevo', documento.nuevo, '—')}
-      {fila('Archivo anterior', documento.anterior, 'No había un archivo anterior')}
+      {isSuperAdmin ? fila('Archivo anterior', documento.anterior, 'No había un archivo anterior') : null}
     </div>
   );
 }
