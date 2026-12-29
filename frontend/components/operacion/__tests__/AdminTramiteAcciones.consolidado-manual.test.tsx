@@ -8,6 +8,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/admin/Toast';
+import { TramitesApiError } from '@/lib/api/tramites-client';
 import { useAdminTramiteAcciones } from '../AdminTramiteAcciones';
 import type { InstanceSummary } from '@/lib/api/types/procedure-runtime';
 
@@ -133,11 +134,38 @@ describe('Bug #15315 — consolidado cargado a mano', () => {
     );
 
     expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
-    expect(limpiar).toHaveBeenCalledExactlyOnceWith('inst-8', 't-1');
+    expect(limpiar).toHaveBeenCalledExactlyOnceWith('inst-8', 't-1', true);
     expect(screen.queryByRole('dialog', { name: /Descartar el PDF/ })).not.toBeInTheDocument();
 
     await regenerar(dialog);
     expect(limpiar).toHaveBeenCalledTimes(2);
+  });
+
+  it('si otra persona cargó un PDF y el listado está viejo, el servidor lo dice y se pide confirmación', async () => {
+    limpiar.mockRejectedValueOnce(
+      new TramitesApiError(409, 'Conflict', { error: 'consolidado_manual_sin_confirmar' }),
+    );
+    const dialog = await abrir(conOrigen('system'));
+    await regenerar(dialog);
+
+    const confirm = await confirmacion();
+    expect(limpiar).toHaveBeenCalledExactlyOnceWith('inst-8', 't-1', false);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Sí, descartar y regenerar' }));
+
+    expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
+    expect(limpiar).toHaveBeenLastCalledWith('inst-8', 't-1', true);
+    expect(screen.queryByRole('dialog', { name: /Descartar el PDF/ })).not.toBeInTheDocument();
+  });
+
+  it('cualquier otro error al regenerar se muestra y no abre la confirmación', async () => {
+    limpiar.mockRejectedValueOnce(new TramitesApiError(409, 'Falta el FUR.', { error: 'fur_requerido' }));
+    const dialog = await abrir(conOrigen('system'));
+    await regenerar(dialog);
+
+    expect((await screen.findAllByText('Falta el FUR.')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog', { name: /Descartar el PDF/ })).not.toBeInTheDocument();
   });
 
   it('Escape con la confirmación abierta cierra solo la confirmación', async () => {

@@ -21,35 +21,47 @@ public sealed record LimpiarConsolidadoResult(
     IReadOnlyList<AvisoRegeneracionDto> Avisos);
 
 /// <summary>
-/// "Limpiar consolidado" (HU #12158, AC1): fuerza SIEMPRE la regeneración del expediente consolidado
-/// del wizard, sin importar si el vigente lo cargó el admin a mano (<c>Source="user"</c>). La regeneración
+/// "Limpiar consolidado" (HU #12158, AC1): fuerza la regeneración del expediente consolidado del wizard, también
+/// si el vigente lo cargó el admin a mano (<c>Source="user"</c>) y se confirma que se descarta. La regeneración
 /// automática/del gestor lo protege (ver <see cref="GenerarConsolidadoHandler"/>, parámetro
 /// <c>bypassSourceUserProtection</c>, AC2). Reutiliza el mecanismo de <c>force</c> ya existente
 /// (Feature #11066) en vez de duplicar la lógica de invalidación/fusión.
 /// <para>Bug #15315 — la carga manual también deja el PDF en el consolidado maestro del OT, así que limpiar rearma los
 /// dos. Un maestro del sistema no se toca aquí: ya quedó invalidado y se rearma al abrirlo. Si el maestro falla, el
 /// del gestor ya está hecho: se informa con un aviso y repetir la acción lo completa.</para>
+/// <para>Bug #15315 — descartar un PDF manual exige <c>descartarManual</c>: la pantalla puede tener el listado viejo y
+/// no saber que otra persona lo cargó. Sin él responde <see cref="ManualSinConfirmar"/> y no cambia nada.</para>
 /// </summary>
 public sealed partial class LimpiarConsolidadoHandler(
     IProcedureInstanceRepository repo,
     GenerarConsolidadoHandler generarConsolidado,
     GenerarConsolidadoMaestroHandler generarMaestro,
     IConsolidadoMaestroPrecedenciaProvider? precedencia = null,
-    ILogger<LimpiarConsolidadoHandler>? logger = null)
+    ILogger<LimpiarConsolidadoHandler>? logger = null,
+    IMaestroRadicadoLookup? maestroRadicado = null)
 {
+    /// <summary>Hay un PDF cargado a mano y no llegó la confirmación de descartarlo (409).</summary>
+    public const string ManualSinConfirmar = "consolidado_manual_sin_confirmar";
+
+    private readonly IMaestroRadicadoLookup _maestroRadicado = maestroRadicado ?? NullMaestroRadicadoLookup.Instance;
+
     private readonly ILogger _logger = (ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
     public async Task<(LimpiarConsolidadoResult? Result, string? Error)> HandleAsync(
         Guid id,
         Guid tenantId,
         Guid? userId,
+        bool descartarManual,
         CancellationToken ct = default)
     {
         var (result, error) = await generarConsolidado
-            .HandleAsync(id, tenantId, userId, force: true, bypassSourceUserProtection: true, ct)
+            .HandleAsync(id, tenantId, userId, force: true, bypassSourceUserProtection: descartarManual, ct)
             .ConfigureAwait(false);
         if (error is not null || result is null)
             return (null, error);
+        // Con force, lo único que se devuelve sin regenerar es un PDF cargado a mano.
+        if (!result.Regenerado)
+            return (null, ManualSinConfirmar);
 
         // AC4 — trazabilidad de la acción explícita del admin. Se registra AQUÍ, además del evento
         // genérico "consolidado_generado" que ya persiste GenerarConsolidadoHandler, para que quede
@@ -86,7 +98,9 @@ public sealed partial class LimpiarConsolidadoHandler(
             // row_version nuevo tras los guardados del wizard (mismo motivo que ReloadAsync de la cascada).
             repo.ResetTracking();
             var instance = await repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).ConfigureAwait(false);
+            // Si el del gestor vuelve a ser manual, cargaron otro PDF después de regenerarlo: ese no se descarta.
             if (instance is null
+                || ConsolidadoEntregaModos.CargadoAMano(instance, RegenerarConsolidadoAnticipadoHandler.TipoAdjuntoWizard)
                 || !ConsolidadoEntregaModos.CargadoAMano(instance, RegenerarConsolidadoAnticipadoHandler.TipoAdjuntoMaestro))
             {
                 return null;
@@ -102,10 +116,17 @@ public sealed partial class LimpiarConsolidadoHandler(
                 .ConfigureAwait(false);
             if (error is null && result is not null)
             {
-                return result.Modo is ConsolidadoEntregaModos.RadicadoFijo or ConsolidadoEntregaModos.SoloLectura
-                    ? new AvisoRegeneracionDto(
+                if (result.Modo is ConsolidadoEntregaModos.RadicadoFijo or ConsolidadoEntregaModos.SoloLectura)
+                {
+                    return new AvisoRegeneracionDto(
                         RegenerarMandatoYConsolidadoHandler.AvisoMaestroRadicadoConservado,
-                        "El consolidado del organismo ya se radicó en Quipux: el OT conserva el expediente radicado.")
+                        "El consolidado del organismo ya se radicó en Quipux: el OT conserva el expediente radicado.");
+                }
+
+                return await _maestroRadicado.HayRadicacionEnCursoAsync(tenantId, id, ct).ConfigureAwait(false)
+                    ? new AvisoRegeneracionDto(
+                        RegenerarMandatoYConsolidadoHandler.AvisoMaestroRadicacionEnCurso,
+                        "El consolidado se regeneró, pero hay un envío a Quipux en curso con el anterior. Si se completa, el OT verá el expediente radicado.")
                     : null;
             }
 
@@ -205,6 +226,7 @@ public sealed class CargarConsolidadoExternoHandler(
 
         var maestroFijo = await _maestroRadicado.AttachmentRadicadoAsync(tenantId, id, ct).ConfigureAwait(false) is not null;
         var protegidos = await _maestroRadicado.AttachmentsProtegidosAsync(tenantId, id, ct).ConfigureAwait(false);
+        var radicacionEnCurso = await _maestroRadicado.HayRadicacionEnCursoAsync(tenantId, id, ct).ConfigureAwait(false);
 
         var filename = string.IsNullOrWhiteSpace(input.Filename) ? "consolidado.pdf" : input.Filename.Trim();
         // El del OT lleva el nombre estándar del maestro: en su lista de documentos no quedan dos archivos iguales.
@@ -270,7 +292,11 @@ public sealed class CargarConsolidadoExternoHandler(
             ? [new AvisoRegeneracionDto(
                 RegenerarMandatoYConsolidadoHandler.AvisoMaestroRadicadoConservado,
                 "El PDF quedó cargado para el gestor. El consolidado del organismo ya se radicó en Quipux: el OT conserva el expediente radicado.")]
-            : [];
+            : radicacionEnCurso
+                ? [new AvisoRegeneracionDto(
+                    RegenerarMandatoYConsolidadoHandler.AvisoMaestroRadicacionEnCurso,
+                    "El PDF quedó cargado, pero hay un envío a Quipux en curso con el consolidado anterior. Si se completa, el OT verá el expediente radicado y no este PDF.")]
+                : [];
         return (new ConsolidadoCargadoDto(delGestor.Id, delGestor.Tipo, delGestor.Filename, delGestor.Sha256, avisos), null);
     }
 

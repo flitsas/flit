@@ -399,7 +399,7 @@ describe('HU #12163 — Gestionar consolidado (Limpiar/Cargar)', () => {
     expect(within(dialog).queryByText('Cargar consolidado')).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Regenerar consolidado' }));
 
-    expect(mocks.adminLimpiarConsolidado).toHaveBeenCalledWith('inst-0001', undefined);
+    expect(mocks.adminLimpiarConsolidado).toHaveBeenCalledWith('inst-0001', undefined, false);
     expect(await screen.findByText('Consolidado regenerado.')).toBeInTheDocument();
   });
 

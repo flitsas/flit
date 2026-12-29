@@ -19,11 +19,13 @@ internal static class AdminConsolidadoEndpoints
     {
         var group = app.MapGroup("/api/v1/admin/tramites").WithTags("Admin · Trámites (gestión avanzada)");
 
-        // POST /api/v1/admin/tramites/{id}/consolidado/limpiar — AC1: SIEMPRE regenera, incluso si el
-        // vigente es Source="user". Bug #15315: si el maestro del OT también se cargó a mano, lo rearma.
+        // POST /api/v1/admin/tramites/{id}/consolidado/limpiar — AC1: regenera, incluso si el vigente es
+        // Source="user". Bug #15315: descartar ese PDF exige descartarManual=true (409 si falta) y, si el
+        // maestro del OT también se cargó a mano, lo rearma.
         group.MapPost("/{id:guid}/consolidado/limpiar", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            [FromQuery] bool? descartarManual,
             HttpContext http,
             LimpiarConsolidadoHandler handler,
             CancellationToken ct) =>
@@ -31,10 +33,13 @@ internal static class AdminConsolidadoEndpoints
             if (tenantId is null || tenantId == Guid.Empty)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
-            var (result, error) = await handler.HandleAsync(id, tenantId.Value, ResolveUserId(http.User), ct);
+            var (result, error) = await handler.HandleAsync(
+                id, tenantId.Value, ResolveUserId(http.User), descartarManual ?? false, ct);
             return error switch
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
+                LimpiarConsolidadoHandler.ManualSinConfirmar => Problem(409, "Conflict", error,
+                    "Este trámite usa un consolidado que se cargó a mano. Confirma que quieres descartarlo."),
                 "migrado_solo_lectura" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Trámite migrado (solo lectura): no se limpia el consolidado."),
                 SubmitGate.FurRequerido => Results.Problem(statusCode: 409, title: "Conflict", detail: "Debe generar el FUR antes del consolidado."),
                 "sin_adjuntos" => Results.Problem(statusCode: 409, title: "Conflict", detail: "No hay adjuntos para consolidar."),

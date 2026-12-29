@@ -31,6 +31,12 @@ public interface IMaestroRadicadoLookup
     /// el reemplazo seguro nunca retira ni borra y que el gestor no puede eliminar.
     /// </summary>
     Task<IReadOnlySet<Guid>> AttachmentsProtegidosAsync(Guid tenantId, Guid instanceId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bug #15315 — ¿hay un envío <c>pendiente</c>? Lleva el adjunto con el que se encoló, no el vigente: si se
+    /// completa, el OT pasa a ver ese expediente.
+    /// </summary>
+    Task<bool> HayRadicacionEnCursoAsync(Guid tenantId, Guid instanceId, CancellationToken ct = default);
 }
 
 /// <summary>Implementación inerte: sin Quipux cableado (tests/composiciones antiguas) nada está radicado.</summary>
@@ -45,6 +51,9 @@ public sealed class NullMaestroRadicadoLookup : IMaestroRadicadoLookup
 
     public Task<IReadOnlySet<Guid>> AttachmentsProtegidosAsync(Guid tenantId, Guid instanceId, CancellationToken ct = default) =>
         Task.FromResult(Vacio);
+
+    public Task<bool> HayRadicacionEnCursoAsync(Guid tenantId, Guid instanceId, CancellationToken ct = default) =>
+        Task.FromResult(false);
 }
 
 /// <summary>

@@ -373,6 +373,11 @@ export class TramitesApiError extends Error {
   }
 }
 
+/** Bug #15315 — 409 de «Limpiar consolidado»: hay un PDF cargado a mano y falta confirmar que se descarta. */
+export function esConsolidadoManualSinConfirmar(err: unknown): boolean {
+  return err instanceof TramitesApiError && err.problem?.error === 'consolidado_manual_sin_confirmar';
+}
+
 /**
  * Duck-typing — 409 informativo de precedencia de envío de identidad (HU #11264/#11267).
  * El cuerpo trae `motivo` (IdentitySendConflictDto), no un ProblemDetails clásico.
@@ -2998,10 +3003,12 @@ export const tramitesClient = {
   /**
    * HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera.
    * Bug #15315 — si el del organismo también se cargó a mano, lo rearma; `avisos` dice si no se pudo.
+   * Descartar un PDF cargado a mano exige `descartarManual`; sin él responde 409 (ver
+   * `esConsolidadoManualSinConfirmar`) y no cambia nada.
    */
-  adminLimpiarConsolidado: (instanceId: string, tenantId?: string) =>
+  adminLimpiarConsolidado: (instanceId: string, tenantId?: string, descartarManual = false) =>
     request<AdminLimpiarConsolidadoResult>(
-      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar`,
+      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar${descartarManual ? '?descartarManual=true' : ''}`,
       { method: 'POST', headers: tenantHeader(tenantId) },
     ),
 
