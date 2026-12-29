@@ -74,6 +74,11 @@ tags:
       SuperAdmin → Plataforma → Configuración de IA (Feature #13508): tools multi-proveedor,
       settings, activate, historial de transitions y alertas de failover (HU #13509 / #13512 / #13513).
       Secretos solo en variables de entorno; responses exponen hasApiKey y apiKeyMask, nunca apiKey.
+  - name: Admin · Plataforma · Cotización
+    description: >
+      SuperAdmin → Plataforma → clases canónicas de tarifario de compañía, mapeos RUNT / organismo,
+      año tarifario e importación de plantilla de 21 columnas
+      (HU #15289, #15292, #15293, Épica #15203). Distinto de tramites.vehicle_classification_fur y de tarifas de Persona Natural.
   - name: Admin · Baúl de Firmas
     description: "Gestión del baúl de firmas precargadas por compañía (HU #10643, ADR-0025). Solo SuperAdmin."
   - name: Admin · Representantes Legales
@@ -17062,6 +17067,393 @@ paths:
         "400": { description: Falta la versión o X-Tenant-Id. }
         "401": { description: No autenticado. }
         "409": { description: "La versión enviada no es la vigente (code consent_version_mismatch, version vigente en el cuerpo)." }
+  /api/v1/admin/plataforma/vehicle-tariff-classes:
+    get:
+      operationId: adminPlataformaVehicleTariffClassesList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista las clases canónicas de tarifario — HU #15289
+      description: >
+        Catálogo global de plataforma (`catalogs.vehicle_tariff_classes`). Semilla sin montos:
+        CARRO, MOTO, MOTOCARRO, REMOLQUE, MAQUINARIA. No usa códigos CAR, MOTORCYCLE ni TRAILER.
+        Distinto de tramites.vehicle_classification_fur. Solo SuperAdmin.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Clases canónicas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VehicleTariffClass" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+    post:
+      operationId: adminPlataformaVehicleTariffClassesCreate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea una clase canónica de tarifario — HU #15289
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateVehicleTariffClassRequest" }
+      responses:
+        "201":
+          description: Clase creada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehicleTariffClass" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "409": { description: codigo_duplicado. }
+        "422": { description: codigo_obligatorio | nombre_obligatorio | codigo_invalido. }
+  /api/v1/admin/plataforma/vehicle-tariff-classes/{id}:
+    patch:
+      operationId: adminPlataformaVehicleTariffClassesUpdate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Actualiza nombre o vigencia de una clase canónica — HU #15289
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateVehicleTariffClassRequest" }
+      responses:
+        "200":
+          description: Clase actualizada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VehicleTariffClass" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: clase_no_encontrada. }
+        "422": { description: nombre_obligatorio. }
+  /api/v1/admin/plataforma/runt-vehicle-class-maps:
+    get:
+      operationId: adminPlataformaRuntVehicleClassMapsList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista el mapa clase RUNT → canónico — HU #15289
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Mapas RUNT.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RuntVehicleClassMap" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+    put:
+      operationId: adminPlataformaRuntVehicleClassMapsUpsert
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea o actualiza mapeos RUNT a clase canónica — HU #15289
+      description: Upsert por `runtClass` normalizado (trim, mayúsculas, sin tildes).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/RuntVehicleClassMapRequest" }
+      responses:
+        "200":
+          description: Mapas vigentes tras el upsert.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RuntVehicleClassMap" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: clase_no_encontrada. }
+        "422": { description: mapa_vacio | clase_runt_obligatoria | clase_tarifario_obligatoria. }
+  /api/v1/admin/transit-offices/{id}/vehicle-class-maps:
+    get:
+      operationId: adminTransitOfficeVehicleClassMapsList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista el mapa de denominaciones de un organismo — HU #15289
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Mapas del organismo.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMap" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado. }
+    put:
+      operationId: adminTransitOfficeVehicleClassMapsUpsert
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea o actualiza mapeos de denominación del organismo — HU #15289
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMapRequest" }
+      responses:
+        "200":
+          description: Mapas vigentes del organismo tras el upsert.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMap" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | clase_no_encontrada. }
+        "422": { description: mapa_vacio | clase_ot_obligatoria | clase_tarifario_obligatoria. }
+  /api/v1/admin/plataforma/company-tariff-years:
+    get:
+      operationId: adminPlataformaCompanyTariffYearsList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista las cabeceras de año tarifario — HU #15292
+      description: >
+        Cabeceras de `admin.company_tariff_years`. El año calendario vigente se interpreta
+        en America/Bogota (`currentYear`, `timeZone`). Crear un año no inserta filas de tarifario.
+        Solo SuperAdmin. No lee tarifas de Persona Natural.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Años tarifarios y año calendario America/Bogota.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyTariffYearList" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+    post:
+      operationId: adminPlataformaCompanyTariffYearsCreate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea un año tarifario vacío — HU #15292
+      description: >
+        Inserta solo la cabecera del año. No inserta filas en `admin.transit_office_tariff_rows`.
+        El año es calendario America/Bogota, entre 2020 y 2100.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCompanyTariffYearRequest" }
+      responses:
+        "201":
+          description: Cabecera de año creada, sin filas de tarifario.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyTariffYear" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "409": { description: anio_duplicado. }
+        "422": { description: anio_obligatorio | anio_invalido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/settings:
+    put:
+      operationId: adminTransitOfficeTariffYearSettingsUpsert
+      tags: [Admin · Plataforma · Cotización]
+      summary: Marca si el organismo cobra impuesto o semaforización — HU #15292
+      description: >
+        Upsert de `admin.transit_office_year_settings` por organismo y año.
+        El flag no viene en la plantilla. Solo SuperAdmin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateTransitOfficeYearSettingsRequest" }
+      responses:
+        "200":
+          description: Flag vigente del organismo para el año.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransitOfficeYearSettings" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "422": { description: flag_obligatorio | anio_invalido. }
+  /api/v1/admin/plataforma/ot-tariff-template:
+    get:
+      operationId: adminPlataformaOtTariffTemplateDownload
+      tags: [Admin · Plataforma · Cotización]
+      summary: Descarga la plantilla vacía de 21 columnas — HU #15293
+      description: >
+        Plantilla xlsx con hoja Tarifas, filas 1–4 fijas y 21 encabezados.
+        Solo SuperAdmin. No lee tarifas de Persona Natural.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Plantilla xlsx vacía.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports:
+    get:
+      operationId: adminTransitOfficeTariffImportsList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Historial de lotes de importación del tarifario OT — HU #15293
+      description: >
+        Lotes del organismo y año, más recientes primero.
+        Tope de 100 lotes por organismo × año (`OtTariffTemplateCatalog.MaxImportHistory`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      responses:
+        "200":
+          description: Hasta 100 lotes del organismo y año, más recientes primero.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffImportList" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "422": { description: anio_invalido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports/preview:
+    post:
+      operationId: adminTransitOfficeTariffImportsPreview
+      tags: [Admin · Plataforma · Cotización]
+      summary: Previsualiza la carga de plantilla de 21 columnas — HU #15293
+      description: >
+        Multipart `file` (.xlsx). Valida hoja Tarifas, 21 encabezados y título
+        `Tarifas {OT} {año} (código {codigo_ot})`. El código debe coincidir con
+        `catalogs.transit_offices.code`. El preview no publica filas vigentes.
+        Código OT distinto o archivo inválido → 422 y no persiste filas.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Lote en estado preview.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffImport" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "422": { description: archivo_invalido | codigo_ot_no_coincide | anio_no_coincide | archivo_requerido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports/{importId}/confirm:
+    post:
+      operationId: adminTransitOfficeTariffImportsConfirm
+      tags: [Admin · Plataforma · Cotización]
+      summary: Confirma el lote y hace upsert idempotente — HU #15293
+      description: >
+        Upsert por año, organismo, código de trámite de plantilla, variante y clase.
+        Conserva las 21 columnas, CONTROL y lote. El valor de cotización es TOTAL.
+        Reimportar el mismo archivo no duplica. Reimportar el mismo OT+año retira
+        filas ausentes y conserva el historial del lote anterior.
+        SIN TIPO ACTIVO y VARIANTE se cargan. TOTAL 0 se persiste. NO APLICA → NULL.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: importId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Lote confirmado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffImport" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | importacion_no_encontrada. }
+        "409": { description: conflicto_concurrencia (unique del grano o row_version). }
+        "422": { description: archivo_invalido | importacion_no_pendiente | anio_invalido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}:
+    get:
+      operationId: adminTransitOfficeTariffRowsList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista las filas vigentes del tarifario OT — HU #15294
+      description: >
+        Filas vigentes del organismo y año, incluidas variantes, bloques PDF y
+        SIN TIPO ACTIVO. Devuelve las 21 columnas de la plantilla más CONTROL y
+        el flag impuesto/semaforización. Tope de 2000 filas por organismo × año.
+        Solo SuperAdmin. No lee tarifas de Persona Natural.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      responses:
+        "200":
+          description: Filas vigentes y flag de impuesto del organismo para el año.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffYearRows" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "422": { description: anio_invalido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/rows/{rowId}:
+    patch:
+      operationId: adminTransitOfficeTariffRowsPatchTotal
+      tags: [Admin · Plataforma · Cotización]
+      summary: Super Admin corrige el TOTAL de una fila — HU #15294
+      description: >
+        Corrige `total_cop` (incluido pasar de 0 o vacío a un valor mayor que 0).
+        Si la fila queda cotizable (tipo FLIT real, variante vacía, total > 0),
+        entra al lookup. Concurrencia optimista por `rowVersion`. El gestor del
+        trámite no tiene endpoint para escribir el TOTAL del organismo.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: rowId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatchOtTariffRowTotalRequest" }
+      responses:
+        "200":
+          description: Fila vigente con el TOTAL corregido.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffRow" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
+        "409": { description: conflicto_concurrencia (row_version). }
+        "422": { description: total_obligatorio | total_invalido | row_version_obligatorio | anio_invalido. }
   /api/v1/admin/plataforma/persona-natural/tarifas:
     get:
       operationId: adminPnTarifasList
@@ -28616,3 +29008,163 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ProcedureMessageItem" }
       required: [procedureInstanceId, referenceNumber, thread, maxCharacters, canPublish, readOnly, counterpartHasRecipients, availableThreads, messages]
+    VehicleTariffClass:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        isActive: { type: boolean }
+      required: [id, code, name, isActive]
+    CreateVehicleTariffClassRequest:
+      type: object
+      properties:
+        code: { type: string, maxLength: 40 }
+        name: { type: string, maxLength: 80 }
+      required: [code, name]
+    UpdateVehicleTariffClassRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 80 }
+        isActive: { type: boolean }
+    RuntVehicleClassMap:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        runtClassNormalized: { type: string }
+        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassCode: { type: string }
+        isActive: { type: boolean }
+      required: [id, runtClassNormalized, vehicleTariffClassId, vehicleTariffClassCode, isActive]
+    RuntVehicleClassMapRequest:
+      type: object
+      properties:
+        runtClass: { type: string }
+        vehicleTariffClassId: { type: string, format: uuid }
+        isActive: { type: boolean }
+      required: [runtClass, vehicleTariffClassId]
+    TransitOfficeVehicleClassMap:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        otClassNormalized: { type: string }
+        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassCode: { type: string }
+        isActive: { type: boolean }
+      required: [id, transitOfficeId, otClassNormalized, vehicleTariffClassId, vehicleTariffClassCode, isActive]
+    TransitOfficeVehicleClassMapRequest:
+      type: object
+      properties:
+        otClass: { type: string }
+        vehicleTariffClassId: { type: string, format: uuid }
+        isActive: { type: boolean }
+      required: [otClass, vehicleTariffClassId]
+    CompanyTariffYear:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        createdAt: { type: string, format: date-time }
+      required: [id, year, createdAt]
+    CompanyTariffYearList:
+      type: object
+      properties:
+        timeZone: { type: string, example: America/Bogota }
+        currentYear: { type: integer, description: Año calendario vigente en America/Bogota. }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CompanyTariffYear" }
+      required: [timeZone, currentYear, items]
+    CreateCompanyTariffYearRequest:
+      type: object
+      properties:
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+      required: [year]
+    TransitOfficeYearSettings:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        chargesTaxOrSemaforizacion: { type: boolean }
+      required: [id, transitOfficeId, year, chargesTaxOrSemaforizacion]
+    UpdateTransitOfficeYearSettingsRequest:
+      type: object
+      properties:
+        chargesTaxOrSemaforizacion: { type: boolean }
+      required: [chargesTaxOrSemaforizacion]
+    OtTariffImport:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        importId: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        sourceFilename: { type: string }
+        sourceTitle: { type: string }
+        sourceOfficeCode: { type: string }
+        status: { type: string, enum: [preview, confirmed, rejected] }
+        rowCount: { type: integer }
+        insertedCount: { type: integer }
+        updatedCount: { type: integer }
+        retiredCount: { type: integer }
+        sinTipoActivoCount: { type: integer }
+        varianteCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+      required: [id, importId, transitOfficeId, year, status, rowCount]
+    OtTariffImportList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OtTariffImport" }
+      required: [items]
+    OtTariffRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        templateProcedureCode: { type: string }
+        procedureName: { type: string, nullable: true }
+        variant: { type: string }
+        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleClassCode: { type: string }
+        documentName: { type: string, nullable: true }
+        flitTypeRaw: { type: string }
+        procedureTypeId: { type: string, format: uuid, nullable: true }
+        organismRightsCop: { type: integer, format: int64, nullable: true }
+        ministryRightsCop: { type: integer, format: int64, nullable: true }
+        runtRightsCop: { type: integer, format: int64, nullable: true }
+        cuplCop: { type: integer, format: int64, nullable: true }
+        licenseOrPlateCop: { type: integer, format: int64, nullable: true }
+        plateSpeciesCop: { type: integer, format: int64, nullable: true }
+        plateIssueCop: { type: integer, format: int64, nullable: true }
+        provisionalPermitCop: { type: integer, format: int64, nullable: true }
+        taxiStickersCop: { type: integer, format: int64, nullable: true }
+        operationCardCop: { type: integer, format: int64, nullable: true }
+        totalCop: { type: integer, format: int64, nullable: true }
+        conceptsSumCop: { type: integer, format: int64, nullable: true }
+        controlStatus: { type: string, enum: [OK, SIN DESGLOSE, TOTAL EN CERO, FALTA TOTAL] }
+        sourcePage: { type: string, nullable: true }
+        observation: { type: string, nullable: true }
+        rowVersion: { type: integer, format: int64 }
+      required: [id, transitOfficeId, year, templateProcedureCode, variant, vehicleClassCode, flitTypeRaw, controlStatus, rowVersion]
+    OtTariffYearRows:
+      type: object
+      properties:
+        transitOfficeId: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        chargesTaxOrSemaforizacion: { type: boolean }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OtTariffRow" }
+      required: [transitOfficeId, year, chargesTaxOrSemaforizacion, items]
+    PatchOtTariffRowTotalRequest:
+      type: object
+      properties:
+        totalCop: { type: integer, format: int64, minimum: 0 }
+        rowVersion: { type: integer, format: int64 }
+      required: [totalCop, rowVersion]

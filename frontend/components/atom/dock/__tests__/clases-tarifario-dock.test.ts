@@ -1,0 +1,48 @@
+// HU #15291 AC2 — «Clases de tarifario» cuelga de Plataforma, solo SuperAdmin, sin permiso nuevo.
+import { describe, expect, it } from "vitest";
+import { buildDock, type NavViewer } from "@flit/shell/nav";
+import { tramitesNav, type TramitesNavContext } from "../tramitesNav";
+
+const base: TramitesNavContext = {
+  isOtUser: false,
+  isOtAdmin: false,
+  isAdminCompany: false,
+  isGroupParent: false,
+  tenantId: null,
+  otTransitOfficeId: null,
+};
+const viewer = (over: Partial<NavViewer> = {}): NavViewer => ({ permissions: [], isSuperAdmin: false, modules: [], ...over });
+const keys = (ctx: Partial<TramitesNavContext>, v: Partial<NavViewer>) =>
+  buildDock(tramitesNav({ ...base, ...ctx }), viewer(v), "/", "").flatMap((g) =>
+    g.items.flatMap((i) => [i.key, ...(i.children?.map((c) => c.key) ?? [])]),
+  );
+
+describe("HU15291 — entrada «Clases de tarifario» de Plataforma", () => {
+  it("el SuperAdmin la ve después de Tipos de trámites y antes de Confirmación RUNT", () => {
+    const plataforma = buildDock(tramitesNav(base), viewer({ isSuperAdmin: true }), "/", "")
+      .find((g) => g.id === "administradores")
+      ?.items.find((i) => i.key === "admin-plataforma");
+    const hijos = plataforma?.children ?? [];
+    const entrada = hijos.find((c) => c.key === "admin-clases-tarifario");
+    expect(entrada?.label).toBe("Clases de tarifario");
+    expect(entrada?.href).toBe("/admin/plataforma/clases-tarifario");
+    expect(entrada?.permission).toBeUndefined();
+    const iTipos = hijos.findIndex((c) => c.key === "admin-tipos-tramite");
+    const iClases = hijos.findIndex((c) => c.key === "admin-clases-tarifario");
+    const iRunt = hijos.findIndex((c) => c.key === "admin-confirmacion-runt");
+    expect(iClases).toBe(iTipos + 1);
+    expect(iRunt).toBe(iClases + 1);
+  });
+
+  it("quien solo consulta trámites no ve la entrada, aunque tenga permisos de consulta", () => {
+    expect(keys({}, { modules: ["tramites", "usuarios"], permissions: ["tramites.read"] })).not.toContain(
+      "admin-clases-tarifario",
+    );
+    expect(
+      keys({ isAdminCompany: true }, { roles: ["AdminCompany"], permissions: ["tramites.read"] }),
+    ).not.toContain("admin-clases-tarifario");
+    expect(
+      keys({ isOtUser: true, isOtAdmin: true, otTransitOfficeId: "ot-1" }, { roles: ["ot_admin"], modules: ["tramites"] }),
+    ).not.toContain("admin-clases-tarifario");
+  });
+});

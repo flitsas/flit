@@ -134,6 +134,8 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       icon: iconoComo("ajustes"),
       children: [
         superAdmin("admin-tipos-tramite", "Tipos de trámites", "/admin/plataforma/tipos-tramite", iconoComo("tipos-tramite")),
+        // HU #15291 (Épica #15203) — catálogo canónico y mapeos del tarifario de compañía. Solo SuperAdmin; sin permiso nuevo.
+        superAdmin("admin-clases-tarifario", "Clases de tarifario", "/admin/plataforma/clases-tarifario", iconoComo("tipos-tramite")),
         {
           key: "admin-confirmacion-runt",
           label: "Confirmación RUNT",

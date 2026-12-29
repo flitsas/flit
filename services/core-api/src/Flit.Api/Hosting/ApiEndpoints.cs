@@ -104,6 +104,10 @@ internal static class ApiEndpoints
         app.MapAdminExternalIntegrationsEndpoints(); // HU #14067 (Épica #14021) — integraciones externas por compañía (SuperAdmin)
         app.MapServiceIrucExternalIntegrationsEndpoints(); // Épica #14780 — clientes de API de IRUC, para core-iruc (svc-iruc)
         app.MapAdminPlataformaPersonaNaturalEndpoints(); // Feature J (Épica #14021) — tarifas, configuración y contenido del portal (SuperAdmin)
+        app.MapAdminPlataformaVehicleTariffEndpoints(); // HU #15289 (Épica #15203) — catálogo canónico y mapeos de clase
+        app.MapAdminPlataformaCompanyTariffYearEndpoints(); // HU #15292 (Épica #15203) — año tarifario vacío y flag impuesto
+        app.MapAdminPlataformaOtTariffImportEndpoints(); // HU #15293 (Épica #15203) — importar plantilla de 21 columnas
+        app.MapAdminPlataformaOtTariffRowEndpoints(); // HU #15294 (Épica #15203) — filas, TOTAL y lookup cotizable
         app.MapAdminOtPortalTarifasEndpoints(); // Épica #14297 (Feature #14387) — precios del portal Persona Natural desde el dashboard del OT
         app.MapAdminPortalCobroEndpoints(); // HU#14393 (Feature #14392, Épica #14297) — medios de pago y switches de cobro del portal
         app.MapAdminPortalCajaUsuariosEndpoints(); // HU#14454/#14455 (Épica #14210) — usuarios de caja del organismo (rol ot_caja)
