@@ -17105,7 +17105,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VehicleTariffClass" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "409": { description: codigo_duplicado. }
         "422": { description: codigo_obligatorio | nombre_obligatorio | codigo_invalido. }
@@ -17129,7 +17129,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VehicleTariffClass" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: clase_no_encontrada. }
         "422": { description: nombre_obligatorio. }
@@ -17154,7 +17154,10 @@ paths:
       operationId: adminPlataformaRuntVehicleClassMapsUpsert
       tags: [Admin · Plataforma · Cotización]
       summary: Crea o actualiza mapeos RUNT a clase canónica — HU #15289
-      description: Upsert por `runtClass` normalizado (trim, mayúsculas, sin tildes).
+      description: >
+        Upsert por `runtClass` normalizado (trim, mayúsculas, sin tildes). Sin
+        `vehicleTariffClassId` cambia solo `isActive` del mapeo existente y conserva su clase.
+        Un mapeo activo exige una clase activa.
       security:
         - bearerAuth: []
       requestBody:
@@ -17172,10 +17175,11 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/RuntVehicleClassMap" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
-        "404": { description: clase_no_encontrada. }
-        "422": { description: mapa_vacio | clase_runt_obligatoria | clase_tarifario_obligatoria. }
+        "404": { description: clase_no_encontrada | mapa_no_encontrado. }
+        "409": { description: mapa_duplicado. }
+        "422": { description: mapa_vacio | clase_runt_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/transit-offices/{id}/vehicle-class-maps:
     get:
       operationId: adminTransitOfficeVehicleClassMapsList
@@ -17200,6 +17204,9 @@ paths:
       operationId: adminTransitOfficeVehicleClassMapsUpsert
       tags: [Admin · Plataforma · Cotización]
       summary: Crea o actualiza mapeos de denominación del organismo — HU #15289
+      description: >
+        Upsert por `otClass` normalizado. Sin `vehicleTariffClassId` cambia solo `isActive` del
+        mapeo existente y conserva su clase. Un mapeo activo exige una clase activa.
       security:
         - bearerAuth: []
       parameters:
@@ -17219,10 +17226,11 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMap" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
-        "404": { description: organismo_no_encontrado | clase_no_encontrada. }
-        "422": { description: mapa_vacio | clase_ot_obligatoria | clase_tarifario_obligatoria. }
+        "404": { description: organismo_no_encontrado | clase_no_encontrada | mapa_no_encontrado. }
+        "409": { description: mapa_duplicado. }
+        "422": { description: mapa_vacio | clase_ot_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/plataforma/company-tariff-years:
     get:
       operationId: adminPlataformaCompanyTariffYearsList
@@ -29022,6 +29030,7 @@ components:
       properties:
         code: { type: string, maxLength: 40 }
         name: { type: string, maxLength: 80 }
+        isActive: { type: boolean, default: true }
       required: [code, name]
     UpdateVehicleTariffClassRequest:
       type: object
@@ -29041,9 +29050,9 @@ components:
       type: object
       properties:
         runtClass: { type: string }
-        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Omitido o null conserva la clase guardada y exige isActive. }
         isActive: { type: boolean }
-      required: [runtClass, vehicleTariffClassId]
+      required: [runtClass]
     TransitOfficeVehicleClassMap:
       type: object
       properties:
@@ -29058,9 +29067,9 @@ components:
       type: object
       properties:
         otClass: { type: string }
-        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Omitido o null conserva la clase guardada y exige isActive. }
         isActive: { type: boolean }
-      required: [otClass, vehicleTariffClassId]
+      required: [otClass]
     CompanyTariffYear:
       type: object
       properties:

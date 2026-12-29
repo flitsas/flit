@@ -9,6 +9,15 @@ public sealed class VehicleTariffDuplicateException : Exception
     }
 }
 
+/// <summary>Se pidió cambiar el estado de un mapeo que no existe. El API responde 404.</summary>
+public sealed class VehicleTariffMapNotFoundException : Exception
+{
+    public VehicleTariffMapNotFoundException()
+        : base("El mapeo de clase no existe.")
+    {
+    }
+}
+
 /// <summary>FK rota al persistir clase o mapa (PostgreSQL 23503). El API responde 404.</summary>
 public sealed class VehicleTariffReferenceException : Exception
 {

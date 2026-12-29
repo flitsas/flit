@@ -16,6 +16,7 @@ public interface IVehicleTariffCatalogRepository
     Task<VehicleTariffClassItem> CreateClassAsync(
         string code,
         string name,
+        bool isActive,
         Guid? createdBy,
         CancellationToken cancellationToken = default);
 

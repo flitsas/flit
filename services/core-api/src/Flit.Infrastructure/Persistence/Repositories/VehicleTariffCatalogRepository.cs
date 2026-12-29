@@ -50,6 +50,7 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
     public async Task<VehicleTariffClassItem> CreateClassAsync(
         string code,
         string name,
+        bool isActive,
         Guid? createdBy,
         CancellationToken cancellationToken = default)
     {
@@ -58,7 +59,7 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
             Id = Guid.CreateVersion7(),
             Code = code,
             Name = name,
-            IsActive = true,
+            IsActive = isActive,
             ExternalRefs = "{}",
             CreatedAt = DateTimeOffset.UtcNow,
             CreatedBy = createdBy,
@@ -143,7 +144,7 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
                 {
                     Id = Guid.CreateVersion7(),
                     RuntClassNormalized = item.RuntClass,
-                    VehicleTariffClassId = item.VehicleTariffClassId,
+                    VehicleTariffClassId = item.VehicleTariffClassId ?? throw new VehicleTariffMapNotFoundException(),
                     IsActive = item.IsActive,
                     ExternalRefs = "{}",
                     CreatedAt = now,
@@ -152,7 +153,8 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
             }
             else
             {
-                existing.VehicleTariffClassId = item.VehicleTariffClassId;
+                if (item.VehicleTariffClassId is { } classId)
+                    existing.VehicleTariffClassId = classId;
                 existing.IsActive = item.IsActive;
                 existing.UpdatedAt = now;
                 existing.UpdatedBy = actorId;
@@ -213,7 +215,7 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
                     Id = Guid.CreateVersion7(),
                     TransitOfficeId = transitOfficeId,
                     OtClassNormalized = item.OtClass,
-                    VehicleTariffClassId = item.VehicleTariffClassId,
+                    VehicleTariffClassId = item.VehicleTariffClassId ?? throw new VehicleTariffMapNotFoundException(),
                     IsActive = item.IsActive,
                     ExternalRefs = "{}",
                     CreatedAt = now,
@@ -222,7 +224,8 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
             }
             else
             {
-                existing.VehicleTariffClassId = item.VehicleTariffClassId;
+                if (item.VehicleTariffClassId is { } classId)
+                    existing.VehicleTariffClassId = classId;
                 existing.IsActive = item.IsActive;
                 existing.UpdatedAt = now;
                 existing.UpdatedBy = actorId;

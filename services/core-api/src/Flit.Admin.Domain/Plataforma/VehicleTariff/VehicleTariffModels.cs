@@ -39,6 +39,8 @@ public sealed class TransitOfficeVehicleClassMapItem
     public bool IsActive { get; init; }
 }
 
-public sealed record RuntVehicleClassMapUpsert(string RuntClass, Guid VehicleTariffClassId, bool IsActive = true);
+/// <summary>Con <c>VehicleTariffClassId</c> null cambia solo <c>IsActive</c> del mapeo existente.</summary>
+public sealed record RuntVehicleClassMapUpsert(string RuntClass, Guid? VehicleTariffClassId, bool IsActive = true);
 
-public sealed record TransitOfficeVehicleClassMapUpsert(string OtClass, Guid VehicleTariffClassId, bool IsActive = true);
+/// <summary>Con <c>VehicleTariffClassId</c> null cambia solo <c>IsActive</c> del mapeo existente.</summary>
+public sealed record TransitOfficeVehicleClassMapUpsert(string OtClass, Guid? VehicleTariffClassId, bool IsActive = true);
