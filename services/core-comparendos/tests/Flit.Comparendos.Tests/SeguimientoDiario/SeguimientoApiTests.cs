@@ -93,7 +93,8 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     /// <param name="fallan">Municipios que fallan. Con <paramref name="todaLaFuente"/> falla la llamada completa, sin decir el municipio.</param>
-    private Task CicloAsync(Guid? empresa, CanalIngesta canal, DateTimeOffset inicio, string[]? fallan = null, bool todaLaFuente = false, string error = ErrorSsl, bool manual = false, ResultadoCiclo? resultado = null, int obtenidas = 1, Guid? dueno = null, DateTimeOffset? fin = null, int claves = 2) =>
+    /// <param name="incompleta">Con <paramref name="todaLaFuente"/>: falló solo una parte de la llamada, y todos los municipios quedan a medias.</param>
+    private Task CicloAsync(Guid? empresa, CanalIngesta canal, DateTimeOffset inicio, string[]? fallan = null, bool todaLaFuente = false, string error = ErrorSsl, bool manual = false, ResultadoCiclo? resultado = null, int obtenidas = 1, Guid? dueno = null, DateTimeOffset? fin = null, int claves = 2, bool incompleta = false) =>
         api.EnDbAsync(async db =>
         {
             fallan ??= [];
@@ -118,7 +119,7 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
             else if (canal is (CanalIngesta.MunicipalNit or CanalIngesta.MunicipalPlaca) && !todaLaFuente)
                 db.LogMigracion.AddRange(Municipios.Select(m => Log(m.Codigo, fallan.Contains(m.Codigo))));
             else
-                db.LogMigracion.Add(Log(null, todaLaFuente));
+                db.LogMigracion.AddRange([Log(null, todaLaFuente), .. incompleta ? Municipios.Select(m => Log(m.Codigo, true)) : []]);
             db.ConsultasFuente.AddRange(todaLaFuente ? [Llamada(null, "900123456")] : fallan.SelectMany(m => new[] { Llamada(m, "900123456"), Llamada(m, "900123456") }));
             await db.SaveChangesAsync(Ct);
         });
@@ -366,14 +367,16 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
         Linea(s, "Consultas").Should().Be("Consultas: no corrió la de SIMIT por placa de hoy a las 7:50 a. m.");
     }
 
-    [Fact]
-    public async Task UnaConsultaSinRespuestaDeNadie_NoAcortaDesdeCuandoFallaUnMunicipio()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnaConsultaSinRespuestaDeNadie_NoAcortaDesdeCuandoFallaUnMunicipio(bool incompleta)
     {
         Omitir(api);
         var empresa = await EmpresaAsync();
         await DiaAsync(empresa, 26);
         await DiaAsync(empresa, 27, tarde: false, fallan: ["SEG-BEL"]);
-        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(27, "14:30"), todaLaFuente: true);
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(27, "14:30"), todaLaFuente: true, incompleta: incompleta);
         await DiaAsync(empresa, 28, tarde: false, fallan: ["SEG-BEL"]);
         await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(28, "14:30"), ["SEG-BEL"]);
         await DiaAsync(empresa, 29, tarde: false, fallan: ["SEG-BEL"]);
