@@ -43,8 +43,11 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
     [GeneratedRegex(@"\b(se\s+(archivan?|archivo|archivaron|niegan?|nego|negaron|revocan?|revoco|revocaron|decreta|decreto|(ordena|ordeno|dispone|dispuso)\s+(el|su)\s+archivo|(accede|accedio)\s+a\s+(lo|la|las|su|sus)\s+(solicitad[oa]s?|solicitud(es)?|pedido|peticion(es)?|pretension(es)?)|(exoneran?|exonero)\s+(del\s+pago|de\s+la\s+(multa|sancion))|(declara|declaro)\s+(probada\s+)?la\s+(caducidad|prescripcion))|(fue|fueron|queda|quedan|quedo|quedaron)\s+(archivad|revocad|exonerad|negad)[oa]s?|(no\s+es|no\s+resulta)\s+procedente|improcedente)\b", RegexOptions.CultureInvariant)]
     private static partial Regex Decision();
 
-    /// <summary>Lo dice el correo con que FLIT insiste («venció sin respuesta de fondo»): citado en un acuse, no es una respuesta.</summary>
-    [GeneratedRegex(@"\bsin[\s>]+respuesta\s+de\s+fondo\b", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// Lo dice el correo con que FLIT insiste («venció el … sin respuesta de fondo»): citado en un acuse, no es una respuesta. Solo esa frase:
+    /// el organismo puede contar con otras lo que le reclamaron y ahí mismo contestar.
+    /// </summary>
+    [GeneratedRegex(@"\bvencio\b[^.]{0,80}?\bsin[\s>]+respuesta[\s>]+de[\s>]+fondo\b", RegexOptions.CultureInvariant)]
     private static partial Regex SinRespuesta();
 
     private static bool Contiene(string texto, string[] senales) => senales.Any(s => texto.Contains(s, StringComparison.Ordinal));

@@ -221,6 +221,7 @@ public sealed class BuzonLecturaUnitTests
     [Theory]
     [InlineData("Hemos recibido su correo.\n> El término para resolverlo venció el 4 de enero sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
     [InlineData("Hemos recibido su correo.\n> El término venció sin respuesta\n> de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData("En relación con su insistencia, en la que afirma que la petición sigue sin respuesta de fondo, ya fue atendida con el oficio 2026-55. Número de radicado 123.", ClasificacionCorreo.RespuestaFondo)]
     [InlineData("Esta es la respuesta de fondo.\n> El término venció sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.RespuestaFondo)]
     public void Nuestra_insistencia_citada_no_es_una_respuesta(string cuerpo, ClasificacionCorreo esperado) =>
         Clasificador.Clasificar(Mensaje("pqr@movilidad.test", "RE: Insistencia", cuerpo)).Should().Be(esperado);
