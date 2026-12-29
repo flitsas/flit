@@ -89,4 +89,27 @@ public static class SiguientePasoServicio
                             && !db.Timeline.Any(x => x.ComparendoId == d.ComparendoId && x.RelacionadoId == d.Id && x.Tipo == TipoEventoTimeline.DpRespuestaAnulada && x.OcurridoEn >= r.OcurridoEn
                                 && EF.Functions.JsonContains(x.Datos!, "{\"anterior\":{\"archivoId\":\"" + a.ArchivoId.ToString() + "\"}}")))))
                     : d.RespuestaOrigen == OrigenRespuestaOt.Operador && d.RespuestaRegistradaEn > k.AsociadoEn));
+
+    /// <summary>
+    /// Los que pueden ser una respuesta. No lo son los avisos del servidor de correo ni los acuses de radicación; pero «se remite respuesta al
+    /// radicado…» también llega como acuse, así que con un PDF, o un enlace al PDF, solo cuenta como acuse si al leerlo lo era.
+    /// </summary>
+    internal static IQueryable<CorreoEntrante> PuedenResponder(ComparendosDb db, IQueryable<CorreoEntrante> correos) => correos.AsNoTracking()
+        .Where(c => c.Clasificacion != ClasificacionCorreo.AcuseEntrega && (c.Clasificacion != ClasificacionCorreo.AcuseRadicacion
+            || (!EF.Functions.JsonContains(c.DatosExtraidos, "{\"lectura\":{\"tipo\":\"AcuseRadicacion\"}}")
+                && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == c.Id)
+                    || (EF.Functions.JsonExists(c.DatosExtraidos, "hostDescarga") && !EF.Functions.JsonContains(c.DatosExtraidos, "{\"hostDescarga\":null}"))))));
+
+    /// <summary>Los asociados que FLIT no reconoció como respuesta y podrían serlo. Mientras haya uno, la insistencia automática no sale.</summary>
+    internal static IQueryable<CorreoEntrante> SinReconocer(ComparendosDb db) => PuedenResponder(db, db.CorreosEntrantes).Where(k => k.Estado == EstadoCorreoEntrante.Asociado
+        && (k.Clasificacion == ClasificacionCorreo.Otro || k.Clasificacion == ClasificacionCorreo.SinClasificar || k.Clasificacion == ClasificacionCorreo.AcuseRadicacion));
+
+    /// <summary>
+    /// De los <see cref="SinReconocer">no reconocidos</see>, los que nadie ha leído todavía. Se da por leído cuando, después de que el correo se
+    /// asoció, una persona registra una respuesta de esa carta o decide insistir. Solo avisa: a diferencia de <see cref="SinRegistrar"/>, no
+    /// impide insistir a mano.
+    /// </summary>
+    internal static IQueryable<CorreoEntrante> PorLeer(ComparendosDb db) => SinReconocer(db).Where(k => k.CartaId != null
+        && !db.DerechosPeticion.Any(d => d.TenantId == k.TenantId && d.CartaId == k.CartaId && d.RespuestaOrigen == OrigenRespuestaOt.Operador && d.RespuestaRegistradaEn > k.AsociadoEn)
+        && !db.CartaDpInsistencias.Any(i => i.TenantId == k.TenantId && i.CartaId == k.CartaId && !i.EnvioAutomatico && i.Estado != EstadoCartaDp.Descartada && i.CreadoEn > k.AsociadoEn));
 }

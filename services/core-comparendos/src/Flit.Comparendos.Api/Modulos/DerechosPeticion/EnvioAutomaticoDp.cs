@@ -223,7 +223,7 @@ public sealed partial class EnvioAutomaticoDp(
         return (await canales.DeAsync(ids, ct).ConfigureAwait(false)).ToDictionary(x => x.Key, x => (x.Value.Organismo.Nombre,
             x.Value.Canal == CanalRadicacionDp.Portal ? "arma la carta desde la bandeja y radícala en el portal del organismo"
             : x.Value.Canal != CanalRadicacionDp.Correo ? "arma la carta desde la bandeja y radícala ante el organismo"
-            : !conMarca.Contains(x.Key) ? $"marca el organismo «{x.Value.Organismo.Nombre}» como que admite derechos de petición por correo"
+            : !conMarca.Contains(x.Key) ? $"marca el organismo «{x.Value.Organismo.Nombre}» como que admite derechos de petición por correo{(x.Value.Destino.Count == 0 ? " y carga su correo de radicación" : string.Empty)}"
             : x.Value.Destino.Count == 0 ? $"carga el correo de radicación del organismo «{x.Value.Organismo.Nombre}»"
             : null));
     }
@@ -512,37 +512,42 @@ public sealed partial class EnvioAutomaticoDp(
         static string E(string texto) => WebUtility.HtmlEncode(texto);
         static string Lista(IEnumerable<string> filas, int total) => $"<ul>{string.Concat(filas.Take(5).Select(f => $"<li>{f}</li>"))}{(total > 5 ? "<li>…</li>" : string.Empty)}</ul>";
 
+        static string Segun(int n, string uno, string varios) => n == 1 ? uno : varios;
+        static string Comparendos(int n) => $"{n} {Segun(n, "comparendo", "comparendos")}";
+        static string Cartas(int n) => $"{n} {Segun(n, "carta", "cartas")}";
+
         var partes = new List<string>();
         if (r.Detenida)
             partes.Add("<p><b>El envío automático se detuvo por errores repetidos.</b> Revisa que el servicio de archivos y de correo estén funcionando; mañana volverá a intentar con los comparendos que quedaron.</p>");
         if (r.InsistenciasDetenidas)
             partes.Add("<p><b>La insistencia automática se detuvo por errores.</b> Pueden quedar cartas vencidas sin insistir; se vuelve a intentar en la siguiente corrida.</p>");
         if (r.SinTexto > 0)
-            partes.Add($"<p>Hay {r.SinTexto} comparendo(s) pendientes y no salió ninguna carta porque <b>no hay un texto aprobado</b> para los derechos de petición. Cuando se apruebe, saldrán en la siguiente corrida.</p>");
+            partes.Add($"<p>Hay {Comparendos(r.SinTexto)} {Segun(r.SinTexto, "pendiente", "pendientes")} y no salió ninguna carta porque <b>no hay un texto aprobado</b> para los derechos de petición. Cuando se apruebe, {Segun(r.SinTexto, "saldrá", "saldrán")} en la siguiente corrida.</p>");
         if (r.Omitidos.Count > 0)
         {
             var filas = r.Omitidos.GroupBy(o => o.Motivo).OrderByDescending(g => g.Count()).Select(g =>
-                $"<li><b>{g.Count()}</b> comparendo(s): {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(o => o.Numero)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span></li>");
-            partes.Add($"<p>El envío automático de derechos de petición de hoy no pudo enviar {r.Omitidos.Count} comparendo(s):</p><ul>{string.Concat(filas)}</ul><p>Cada uno quedó anotado en la línea de tiempo del comparendo. Cuando se corrija el motivo, saldrá en la siguiente corrida.</p>");
+                $"<li><b>{g.Count()}</b> {Segun(g.Count(), "comparendo", "comparendos")}: {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(o => o.Numero)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span></li>");
+            partes.Add($"<p>El envío automático de derechos de petición de hoy no pudo enviar {Comparendos(r.Omitidos.Count)}:</p><ul>{string.Concat(filas)}</ul><p>{Segun(r.Omitidos.Count, "Quedó anotado en la línea de tiempo del comparendo.", "Cada uno quedó anotado en la línea de tiempo del comparendo.")} Cuando se corrija el motivo, saldrá en la siguiente corrida.</p>");
         }
 
         if (r.SinSalir.Count > 0)
-            partes.Add($"<p>{r.SinSalir.Count} carta(s) no salieron. Revísalas en Cartas, donde se pueden reintentar o descartar:</p>{Lista(r.SinSalir.Select(x => $"<b>{E(x.Radicado)}</b>: {E(x.Motivo)}"), r.SinSalir.Count)}");
+            partes.Add($"<p>{Cartas(r.SinSalir.Count)} {Segun(r.SinSalir.Count, "no salió. Revísala en Cartas, donde se puede", "no salieron. Revísalas en Cartas, donde se pueden")} reintentar o descartar:</p>{Lista(r.SinSalir.Select(x => $"<b>{E(x.Radicado)}</b>: {E(x.Motivo)}"), r.SinSalir.Count)}");
         if (r.SinInsistir.Count > 0)
         {
             var motivos = r.SinInsistir.GroupBy(x => x.Motivo).OrderByDescending(g => g.Count()).ToList();
-            partes.Add($"<p>El plazo para responder venció en {r.SinInsistir.Count} carta(s) y FLIT no insistió por su cuenta. Revísalas en Cartas a organismos:</p>"
-                + Lista(motivos.Select(g => $"<b>{g.Count()}</b> carta(s): {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(x => x.Radicado)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span>"), motivos.Count));
+            partes.Add($"<p>El plazo para responder venció en {Cartas(r.SinInsistir.Count)} y FLIT no insistió por su cuenta. {Segun(r.SinInsistir.Count, "Revísala", "Revísalas")} en Cartas a organismos:</p>"
+                + Lista(motivos.Select(g => $"<b>{g.Count()}</b> {Segun(g.Count(), "carta", "cartas")}: {E(g.Key)} <span style=\"color:#5B6B82\">({E(string.Join(", ", g.Take(5).Select(x => x.Radicado)))}{(g.Count() > 5 ? ", …" : string.Empty)})</span>"), motivos.Count));
         }
 
         if (r.Bloqueados.Count > 0)
         {
-            partes.Add($"<p>Hay {r.Bloqueados.Sum(b => b.Comparendos)} comparendo(s) pendientes que el envío automático no toca porque su organismo no puede recibir derechos de petición por correo:</p>"
-                + Lista(r.Bloqueados.Select(b => $"<b>{b.Comparendos}</b> en {E(b.Nombre)}: para que salgan, {E(b.Correccion)}."), r.Bloqueados.Count));
+            var pendientes = r.Bloqueados.Sum(b => b.Comparendos);
+            partes.Add($"<p>Hay {Comparendos(pendientes)} {Segun(pendientes, "pendiente", "pendientes")} que el envío automático no toca porque su organismo no puede recibir derechos de petición por correo:</p>"
+                + Lista(r.Bloqueados.Select(b => $"<b>{b.Comparendos}</b> en {E(b.Nombre)}: para que {Segun(b.Comparendos, "salga", "salgan")}, {E(b.Correccion)}."), r.Bloqueados.Count));
         }
 
         if (r.Rescatadas > 0)
-            partes.Add($"<p>Además, {r.Rescatadas} carta(s) llevan horas sin confirmación de envío; revísalas en el Centro de Mensajes antes de reintentar.</p>");
+            partes.Add($"<p>Además, {Cartas(r.Rescatadas)} {Segun(r.Rescatadas, "lleva horas sin confirmación de envío; revísala", "llevan horas sin confirmación de envío; revísalas")} en el Centro de Mensajes antes de reintentar.</p>");
         return string.Concat(partes);
     }
 

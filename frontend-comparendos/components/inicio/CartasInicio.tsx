@@ -11,7 +11,7 @@ import { useCarga } from "@/lib/useCarga";
 const QUE_HACER: Partial<Record<TarjetaCartas, string>> = {
   porRadicar: "Radicar y registrar el radicado",
   envioFallido: "Reintentar o descartar",
-  porConfirmar: "Registrar lo que respondió",
+  porConfirmar: "Leer y registrar lo que respondió",
   vencidas: "Sin respuesta en el plazo",
 };
 const AVISOS = TARJETAS_CARTAS.filter((t) => QUE_HACER[t.id]);

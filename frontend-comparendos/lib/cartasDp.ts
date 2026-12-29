@@ -135,7 +135,10 @@ export interface CartaFila {
   /** Vencida o con respuestas sin fondo, y sin una insistencia en camino. */
   puedeInsistir: boolean;
   envioAutomatico: boolean;
+  /** Llegó un correo con la respuesta y nadie la ha registrado: mientras tanto no se insiste. */
   porConfirmar: boolean;
+  /** Llegó un correo que no se reconoció como respuesta y nadie lo ha leído. Solo avisa. */
+  correoPorLeer: boolean;
 }
 
 /** Para Inicio: lo que pide atención hoy. */
@@ -145,7 +148,7 @@ export interface ResumenCartas {
   vencidas: number;
   porInsistir: number;
   enCurso: number;
-  /** Llegó un correo con la respuesta y nadie la ha registrado. */
+  /** Llegó un correo del organismo con una respuesta por registrar, o que falta leer. */
   porConfirmar: number;
 }
 
@@ -364,7 +367,7 @@ export interface FiltrosCartas {
   desde?: string;
   hasta?: string;
   vencidas?: boolean;
-  /** Llegó un correo con la respuesta y nadie la ha registrado. */
+  /** Llegó un correo del organismo con una respuesta por registrar, o que falta leer. */
   porConfirmar?: boolean;
 }
 
