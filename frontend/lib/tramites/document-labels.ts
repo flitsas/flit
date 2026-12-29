@@ -38,12 +38,36 @@ export const TIPOS_CATALOGO_DOCUMENTOS: readonly { docTipo: string; label: strin
 
 /** Nombre visible de un tipo de documento; si no está mapeado, humaniza el código crudo. */
 export function documentLabel(tipo: string): string {
+  // Fuera del catálogo: lo arma el sistema y no se ofrece como tipo para cargar.
+  if (tipo === 'consolidado_maestro') return 'Consolidado maestro';
   const known = DOCUMENT_LABELS[tipo];
   if (known) return known;
   return tipo
     .split('_')
     .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w))
     .join(' ');
+}
+
+/** HU #15256 — título de la línea de un cambio de documento, igual en historial, línea de tiempo y bitácora. */
+export function tituloCambioDocumento(tipo?: string | null): string {
+  return tipo?.trim() ? `Cambio de documento · ${documentLabel(tipo.trim())}` : 'Cambio de documento';
+}
+
+/**
+ * HU #15256 — tipo del documento de una modificación: el del bloque de archivos o, en el retiro o
+ * reemplazo del asistente, el segundo dato del texto «Retirado · tipo · archivo».
+ */
+export function tipoDeCambioDocumento(m: {
+  campo: string;
+  nuevo: string;
+  documento?: { tipo: string } | null;
+}): string | undefined {
+  return m.documento?.tipo ?? (m.campo === 'documento' ? m.nuevo.split(' · ')[1] : undefined);
+}
+
+/** HU #15256 — carga administrativa, o cambio del asistente hecho por un Super Admin (trae rol). */
+export function esCambioDeDocumento(m: { campo: string; changedByRol?: string | null }): boolean {
+  return m.campo === 'documento_admin' || (m.campo === 'documento' && Boolean(m.changedByRol));
 }
 
 /**

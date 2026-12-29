@@ -746,6 +746,8 @@ export interface ProcedureInstanceEvent {
   estadoAlMomento?: string | null;
   /** Observación obligatoria escrita por el administrador. */
   observacion?: string | null;
+  /** HU #15256 — «Super Admin» si la carga se hizo con ese rol; `null` en eventos anteriores. */
+  createdByRol?: string | null;
   // identidad_manual_rechazada (Bug #14634) — motivo YA homologado a texto (lista cerrada, HU #13299): no
   // delata el mecanismo, así que se ve en el tracking para cualquiera con acceso al módulo. Reutiliza
   // `partyRole` de arriba.
@@ -2897,6 +2899,8 @@ export interface StatusHistoryModification {
   motivo?: string | null;
   /** Bug #14820 — correo de quien hizo el paso de estado. */
   changedByEmail?: string | null;
+  /** HU #15256 — «Super Admin» en los cambios de documento hechos con ese rol; `null` en el resto. */
+  changedByRol?: string | null;
 }
 
 /** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */

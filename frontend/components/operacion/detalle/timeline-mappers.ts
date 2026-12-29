@@ -8,7 +8,12 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 import { estadoChipStyle, estadoLabel } from '@/lib/tramites/estados';
-import { documentLabel } from '@/lib/tramites/document-labels';
+import {
+  documentLabel,
+  esCambioDeDocumento,
+  tipoDeCambioDocumento,
+  tituloCambioDocumento,
+} from '@/lib/tramites/document-labels';
 import { formatFechaHora } from '@/lib/format/date';
 import { suiteRoleLabel } from '@flit/shell/account';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
@@ -178,7 +183,13 @@ export function mapModificacionesToTimelineNodes(
     const nombre = m.changedByName?.trim() ?? '';
     const sistema = nombre === '' || nombre.startsWith('Sistema');
     const esDevolucion = m.campo === 'devolucion_estado';
-    const titulo = esEstado ? estadoLabel(m.nuevo) : m.etiqueta;
+    // HU #15256 — el cambio de documento tiene su propio título, ejecutor y motivo.
+    const cambioDoc = esCambioDeDocumento(m);
+    const titulo = esEstado
+      ? estadoLabel(m.nuevo)
+      : cambioDoc
+        ? tituloCambioDocumento(tipoDeCambioDocumento(m))
+        : m.etiqueta;
     const faseLista: FaseDevolucionEstado = sorted.some((x) => x.etiqueta === 'Devolución aprobada')
       ? 'aprobada'
       : sorted.some((x) => x.etiqueta === 'Devolución rechazada')
@@ -195,7 +206,7 @@ export function mapModificacionesToTimelineNodes(
               m.anterior.trim() ? estadoLabel(m.anterior) : null,
             )
           : textoSolicitudDevolucion(faseLista, observacionesDevolucion(m.nuevo));
-    const motivo = esEstado ? (m.motivo?.trim() ?? '') : '';
+    const motivo = esEstado || cambioDoc ? (m.motivo?.trim() ?? '') : '';
     const frasePaso = observacionPasoDevolucion(m, sorted);
     const motivoPaso = frasePaso ?? motivo;
     // Documento actualizado por el administrador: el texto llega como una sola línea
@@ -209,13 +220,16 @@ export function mapModificacionesToTimelineNodes(
         gestor: nombre || 'Sistema',
         correo: m.changedByEmail?.trim() || '—',
         empresa: m.changedByCompania?.trim() || '—',
-        rol: esDevolucion
-          ? m.etiqueta.startsWith('Solicitud')
-            ? 'Organismo'
-            : 'Super admin'
-          : sistema
-            ? 'Sistema'
-            : 'Gestor',
+        rol:
+          m.changedByRol?.trim() ||
+          (esDevolucion
+            ? m.etiqueta.startsWith('Solicitud')
+              ? 'Organismo'
+              : 'Super admin'
+            : sistema
+              ? 'Sistema'
+              : 'Gestor'),
+        ...(cambioDoc ? { gestorLabel: 'Ejecutado por', observacionLabel: 'Motivo' } : {}),
         fecha: formatFechaHora(m.changedAt),
         extra: frasePaso
           ? frasePaso
@@ -464,7 +478,7 @@ export function textoDocumentoCargadoAdmin(e: ProcedureInstanceEvent): string {
   const archivo = e.documentoFilename?.trim();
   const partes = [archivo ? `${tipo} · ${archivo}` : tipo];
   if (e.estadoAlMomento) partes.push(`Estado del trámite: ${estadoLabel(e.estadoAlMomento)}`);
-  partes.push(`Observación: ${e.observacion?.trim() || 'Sin observación registrada'}`);
+  partes.push(`Motivo: ${e.observacion?.trim() || 'Sin motivo registrado'}`);
   return partes.join(' · ');
 }
 
@@ -535,13 +549,16 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
 
   if (e.tipo === 'documento_cargado_admin') {
     return {
-      label: 'Documento actualizado por el administrador',
+      label: tituloCambioDocumento(e.documentoTipo),
       color: BLUE,
       info: {
+        gestorLabel: 'Ejecutado por',
         gestor: e.createdByName || '—',
         correo: e.createdByEmail || '—',
         empresa: e.createdByCompania || '—',
-        rol: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
+        rol:
+          e.createdByRol?.trim() ||
+          (e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador'),
         fecha: formatFechaHora(e.createdAt),
         extra: textoDocumentoCargadoAdmin(e),
       },

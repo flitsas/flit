@@ -6,14 +6,20 @@ import { Modal } from '@/components/atom/Modal';
 import { SeccionCargando, SeccionError } from '@/components/operacion/detalle/primitivos';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { estadoLabel, estadoLabelConOrigen } from '@/lib/tramites/estados';
-import { textoDocumentoCargadoAdmin, textoObservacionFurActualizada, faseDevolucionEstado, textoSolicitudDevolucion, textoDecisionDevolucion } from '@/components/operacion/detalle/timeline-mappers';
+import { textoObservacionFurActualizada, faseDevolucionEstado, textoSolicitudDevolucion, textoDecisionDevolucion } from '@/components/operacion/detalle/timeline-mappers';
 import { EtiquetaEstado } from './EtiquetaEstado';
 import { tramiteLabel, vehiculo } from '@/lib/tramites/tramites-row-labels';
 import type {
   InstanceSummary,
   ProcedureInstanceEvent,
   StatusHistoryItem,
+  StatusHistoryModification,
 } from '@/lib/api/types/procedure-runtime';
+import {
+  esCambioDeDocumento,
+  tipoDeCambioDocumento,
+  tituloCambioDocumento,
+} from '@/lib/tramites/document-labels';
 
 import { formatFechaHora } from '@/lib/format/date';
 import { suiteRoleLabel } from '@flit/shell/account';
@@ -52,6 +58,7 @@ export function TramiteTrackingModal({
 }) {
   const [history, setHistory] = useState<StatusHistoryItem[]>([]);
   const [events, setEvents] = useState<ProcedureInstanceEvent[]>([]);
+  const [modificaciones, setModificaciones] = useState<StatusHistoryModification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -78,10 +85,12 @@ export function TramiteTrackingModal({
         // historial dentro de un panel que se abre para ojearlo sería pedirle al gestor que
         // navegue dos veces para responder una sola pregunta.
         setHistory(historyResult.value?.items ?? []);
+        setModificaciones(historyResult.value?.modificaciones ?? []);
       } else {
         const reason = historyResult.reason;
         setError(reason instanceof Error ? reason.message : 'No se pudo cargar el historial del trámite.');
         setHistory([]);
+        setModificaciones([]);
       }
       setEvents(instanceResult.status === 'fulfilled' ? instanceResult.value?.events ?? [] : []);
       setLoading(false);
@@ -95,7 +104,10 @@ export function TramiteTrackingModal({
   // El backend ya ordena de más reciente a más antiguo; se reordena de forma defensiva para que el
   // panel se lea siempre igual aunque el caller entregue los datos desordenados. Los eventos
   // administrativos se mezclan en la misma línea, también por fecha descendente.
-  const movimientos = useMemo(() => construirLinea(history, events), [history, events]);
+  const movimientos = useMemo(
+    () => construirLinea(history, events, modificaciones),
+    [history, events, modificaciones],
+  );
 
   if (!item) return null;
 
@@ -295,7 +307,11 @@ const PARTE_LABEL: Record<string, string> = {
  * (reasignación de gestor, reenvío de validación) en una sola línea de tiempo, ordenada por fecha
  * descendente. Los eventos NUNCA reemplazan un movimiento de estado, solo se agregan.
  */
-function construirLinea(history: StatusHistoryItem[], events: ProcedureInstanceEvent[]): ItemLinea[] {
+function construirLinea(
+  history: StatusHistoryItem[],
+  events: ProcedureInstanceEvent[],
+  modificaciones: StatusHistoryModification[],
+): ItemLinea[] {
     const deEstados: ItemLinea[] = history.map((m) => ({
     key: m.id,
     kind: 'estado',
@@ -308,7 +324,18 @@ function construirLinea(history: StatusHistoryItem[], events: ProcedureInstanceE
     motivo: frasePasoDevolucion(m, events) ?? (m.reason?.trim() || null),
   }));
   const deEventos: ItemLinea[] = events.map((e, i) => eventoALinea(e, i, events));
-  return [...deEstados, ...deEventos].sort((a, b) => {
+  // HU #15256 — el retiro o reemplazo del Super Admin desde el asistente solo llega como modificación.
+  const deDocumentos: ItemLinea[] = modificaciones
+    .filter((m) => m.campo === 'documento' && esCambioDeDocumento(m))
+    .map((m) => ({
+      key: `modificacion-${m.id}`,
+      kind: 'evento',
+      fecha: m.changedAt,
+      titulo: tituloCambioDocumento(tipoDeCambioDocumento(m)),
+      quien: m.changedByName ? `Ejecutado por ${m.changedByName}` : 'Ejecutado por admin',
+      motivo: `Motivo: ${m.motivo?.trim() || 'Sin motivo registrado'}`,
+    }));
+  return [...deEstados, ...deEventos, ...deDocumentos].sort((a, b) => {
     const dt = new Date(b.fecha).getTime() - new Date(a.fecha).getTime();
     // El paso de estado, la decisión y la solicitud se escriben en el mismo instante.
     // La demo los muestra en ese orden: primero a dónde pasó, luego la decisión, luego el pedido.
@@ -375,9 +402,9 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number, events: Procedur
       key,
       kind: 'evento',
       fecha: e.createdAt,
-      titulo: 'Documento actualizado por el administrador',
-      quien: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
-      motivo: textoDocumentoCargadoAdmin(e),
+      titulo: tituloCambioDocumento(e.documentoTipo),
+      quien,
+      motivo: `Motivo: ${e.observacion?.trim() || 'Sin motivo registrado'}`,
     };
   }
 
