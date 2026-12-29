@@ -546,6 +546,15 @@ export interface OrganismMandateSigner {
   fullName: string;
   origin: "organismo";
   readOnly: true;
+  /** Solo viene cuando en ese organismo firma alguien distinto, o nadie. */
+  signing?: OrganismSigningNotice | null;
+}
+
+export interface OrganismSigningNotice {
+  reason: string | null;
+  status: "resolved" | "selection_required" | "none" | "not_applicable";
+  signerName: string | null;
+  isFlit: boolean;
 }
 
 /**
