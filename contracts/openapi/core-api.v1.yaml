@@ -20264,6 +20264,19 @@ components:
         fullName: { type: string }
         origin: { type: string, enum: [organismo] }
         readOnly: { type: boolean, enum: [true] }
+        signing:
+          type: object
+          nullable: true
+          description: HU #15270 — solo viene cuando en ese organismo firma alguien distinto, o nadie.
+          required: [status, isFlit]
+          properties:
+            reason:
+              type: string
+              nullable: true
+              description: Código por el que no puede firmar; null si puede pero firma otro.
+            status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+            signerName: { type: string, nullable: true }
+            isFlit: { type: boolean }
     OrganismMandateSignerConflict:
       type: object
       description: Cuerpo del 409. `transitOffices` solo viene con `mandatario_del_organismo_existente`.

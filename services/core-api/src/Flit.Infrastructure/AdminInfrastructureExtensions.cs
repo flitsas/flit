@@ -171,6 +171,7 @@ public static class AdminInfrastructureExtensions
         // HU #15263 — compañías asignadas al Mandatario de FLIT y su vista previa.
         services.AddScoped<IFlitMandatarioAssignmentStore, FlitMandatarioAssignmentStore>();
         services.AddScoped<IFlitMandatarioSigningReader, OtRules.FlitMandatarioSigningReader>();
+        services.AddScoped<IOrganismMandateSignerSigningReader, OtRules.OrganismMandateSignerSigningReader>();
         // HU #13135 — impacto de dar de baja a un mandatario (solo lectura).
         services.AddScoped<IMandateSignerImpactReader, DbMandateSignerImpactReader>();
         // HU #13137 — reasignación de trámites radicados sin aprobar al dar de baja un mandatario (prelación ADR-0066).

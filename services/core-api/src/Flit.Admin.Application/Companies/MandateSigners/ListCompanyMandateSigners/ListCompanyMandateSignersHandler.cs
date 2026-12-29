@@ -21,7 +21,8 @@ public sealed record OrganismMandateSignerResponse(
     string TransitOfficeName,
     string FullName,
     string Origin = MandateSignerOriginRules.Organismo,
-    bool ReadOnly = true);
+    bool ReadOnly = true,
+    OrganismSigningNotice? Signing = null);
 
 /// <summary>
 /// HU #11202 — mandatarios vistos desde la COMPAÑÍA gestora. Es la vista inversa de la consola del
@@ -33,12 +34,15 @@ public sealed class ListCompanyMandateSignersHandler
     private readonly IMandateSignerReader _reader;
     private readonly IManagingCompanyDirectory? _companies;
     private readonly IOrganismMandateSignerReader? _organismReader;
+    private readonly IOrganismMandateSignerSigningReader? _signingReader;
 
     public ListCompanyMandateSignersHandler(
         IMandateSignerReader reader,
         IManagingCompanyDirectory? companies = null,
-        IOrganismMandateSignerReader? organismReader = null)
+        IOrganismMandateSignerReader? organismReader = null,
+        IOrganismMandateSignerSigningReader? signingReader = null)
     {
+        _signingReader = signingReader;
         _organismReader = organismReader;
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _companies = companies;
@@ -56,10 +60,15 @@ public sealed class ListCompanyMandateSignersHandler
 
         var signers = await _organismReader
             .ListForCompanyAsync(companyTenantId, cancellationToken).ConfigureAwait(false);
+        // HU #15270 — cuando firma otro, la compañía ve por qué y quién.
+        var notices = _signingReader is null
+            ? null
+            : await _signingReader.ReadAsync(companyTenantId, signers, cancellationToken).ConfigureAwait(false);
         return
         [
             .. signers.Select(s => new OrganismMandateSignerResponse(
-                s.Id, s.TransitOfficeId, s.TransitOfficeName, s.FullName)),
+                s.Id, s.TransitOfficeId, s.TransitOfficeName, s.FullName,
+                Signing: notices?.GetValueOrDefault((s.Id, s.TransitOfficeId)))),
         ];
     }
 
