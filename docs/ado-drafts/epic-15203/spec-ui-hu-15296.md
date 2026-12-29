@@ -1,631 +1,271 @@
 # Spec UI — HU #15296 · Cotización compañía – Ver filas, editar TOTAL y marcar impuesto
 
-**Fecha:** 2026-12-29  
-**Agente:** ui-agent (modo B)  
-**Proyecto:** 2.0  
-**Sistemas externos:** ninguno — esta spec queda en el repo; no se publicó en Azure DevOps.  
-**HU:** #15296 `[FRONTEND]` · Feature #15281 · Épica #15203  
-**Rama de contexto:** `feature/AB-15203-cotizacion-tramite`  
-**Ruta:** `/admin/transit-offices/[id]/tarifario`  
-**Depende de:** HU #15294 (GET de filas y PATCH de TOTAL; aún en curso), HU #15292 (años y PUT de settings; ya existe), HU #15295 (carga de plantilla en la misma pestaña). Esta spec no implementa código.
+**Fecha:** 2026-12-29 (reescrita; sustituye la versión anterior)
+**Agente:** ui-agent (modo B) · **Proyecto:** 2.0 · **Sistemas externos:** ninguno; no se publicó en Azure DevOps.
+**HU:** #15296 `[FRONTEND]` · Feature #15281 · Épica #15203
+**Ruta:** `/admin/transit-offices/[id]/tarifario`, la misma pestaña de #15295
+**Se construye después de** `spec-ui-hu-15295.md`, que ya deja la pestaña, el acceso, el año y la tabla de 21 columnas.
 
-**Fuente de diseño usada:** heredada. `docs/suite/design-system.md` no existe / no está Aprobado. Rigen `flit-design-guardian`, `frontend/app/globals.css` (tokens `@flit/ui`) y los patrones vigentes del hub OT, de Plataforma → Clases de tarifario (HU #15291) y de la spec de carga `docs/ado-drafts/epic-15203/spec-ui-hu-15295.md`.
-
-**Patrón base:** hub OT (`OtHubLayout` + `OtTabBar` solo SuperAdmin) con pestaña exclusiva de SuperAdmin, igual que Reglas / Requisitos / Configuración. Tabla del modelo único (`DataTable` con región de scroll horizontal nombrada, `EncabezadoFiltrable`, `UiStateBoundary`, `Pagination`). Flag de año con el interruptor de Requisitos (`INTERRUPTOR_CLS`). Edición puntual en `Modal`. De Persona Natural **no** se toman tarifas, montos de portal ni `TarifasTab`.
+**Fuente de diseño usada:** heredada, igual que en #15295.
+**Mandan sobre esta spec:** `.claude/state/epica-15203/decisiones.md` y, después, `contrato-api.md`.
 
 ---
 
-## 1. Propósito y alcance
+## 1. Alcance
 
-El Super Admin, en el hub de **un** organismo y con un año tarifario elegido:
+Sobre la tabla que creó #15295:
 
-1. Ve las filas vigentes del año: las **21 columnas de la plantilla**, incluida `CONTROL`.
-2. Ve variantes, bloques del PDF y filas `SIN TIPO ACTIVO`.
-3. Filtra por columna.
-4. Corrige un `TOTAL`, incluido pasar de `0` o vacío a un valor.
-5. Marca si ese organismo cobra impuesto o semaforización en ese año.
-6. Un año nuevo se muestra vacío hasta la primera carga.
+1. Filtro en cada una de las 21 columnas.
+2. Marca de impuesto o semaforización del organismo en ese año.
+3. Modal para corregir el TOTAL, incluido pasar de `0` o vacío a un valor.
+4. Comprobación de que Datos comerciales no permite escribir el valor del organismo.
 
-Quien solo consulta el trámite no ve la pestaña, no abre la URL y no edita TOTAL ni el flag.
-
-El gestor del trámite, en Datos comerciales, **no** escribe el valor que cobra el organismo.
-
-Esta pantalla **no** descarga plantilla, **no** sube Excel, **no** previsualiza ni confirma carga (eso es #15295), **no** cotiza, **no** muestra el bloque de cotización del trámite (F5) y **no** toca el FUR.
-
-### Aclaración de columnas (AC1)
-
-La plantilla tiene **21 columnas (A–U)**. `CONTROL` es la columna 19 de esas 21, no una columna 22. El AC dice «21 columnas más CONTROL»; la UI muestra las 21 de la plantilla **con CONTROL visible**. No se duplica CONTROL. La columna **Acciones** es de la tabla FLIT, no de la plantilla.
+**Fuera de esta HU:** editar otros campos, crear o retirar filas y la columna Origen (#15319); cobros adicionales (#15318). No se crea otra tabla, otra pestaña ni otra llamada al GET de filas.
 
 ---
 
-## 2. Decisiones de composición
+## 2. Qué existe hoy y qué llega después
 
-### 2.1 Dónde vive
+Comprobado en `OtTariffRowResults.cs`, `OtTariffRowHandlers.cs` y `CompanyTariffYearResults.cs` el 2026-12-29. Todo lo que esta HU necesita ya existe.
 
-**Recomendación: la misma pestaña Tarifario de #15295.** No se abre otra ruta ni otro ítem de dock.
-
-### 2.2 Cómo se edita el TOTAL
-
-| Opción | Qué es | Tradeoff |
+| Ruta o campo | Estado | Uso |
 |---|---|---|
-| A · Celda editable en la tabla | Input de TOTAL en cada fila | Rápido, pero la tabla ya es ancha; un clic accidental cambia un precio; el foco y el error quedan lejos del contexto de la fila. |
-| B · Modal puntual | `RowActions` abre un `Modal` con identidad de la fila (solo lectura) y un campo TOTAL | Un solo valor editable; cabe el copy de cotizable / No disponible; trampa de foco y Escape del kit. |
-| C · `TablaEditable` de fila completa | Guardar por fila con varios campos | Invita a editar conceptos, variante o CONTROL. El AC solo pide TOTAL. La plantilla sigue siendo la vía masiva. |
+| `GET /api/v1/admin/transit-offices/{id}/tariffs/{year}` | Hoy | Filas y `chargesTaxOrSemaforizacion` |
+| `PATCH .../rows/{rowId}` con `{ totalCop, rowVersion }` | Hoy | Corregir TOTAL; devuelve la fila completa |
+| `PUT .../settings` con `{ chargesTaxOrSemaforizacion }` | Hoy | Guardar la marca |
+| Los 27 campos de la fila, con `procedureTypeId` y `rowVersion` | Hoy | Tabla y modal |
+| Valor `REVISAR` en `controlStatus` | Llega después | Distintivo `warning`, ya previsto en #15295 §7.2 |
+| `isQuotable`, `flitTypeRecognized`, `origin`, `updatedAt` | Llega con #15317 | Opcionales en los tipos |
 
-**Recomendación: B.** El AC pide edición puntual. El modal muestra código, trámite, variante, clase, TIPO EN FLIT, TOTAL actual y CONTROL, y solo deja escribir TOTAL.
+- El `PATCH` de hoy exige un TOTAL: no se puede dejar vacío. Vaciarlo llega con la edición completa.
+- El `PATCH` de hoy puede devolver `OK` aunque la suma no cuadre; el servidor lo corregirá. La pantalla pinta lo que recibe y no recalcula CONTROL.
+- `PATCH` y `PUT` usan la función de petición propia del tarifario (#15295 §2.4), para no perder los códigos 422.
 
-### 2.3 Flag de impuesto
-
-| Opción | Qué es | Tradeoff |
-|---|---|---|
-| A · Interruptor en la misma pestaña, ligado al año | Un `role="switch"` por OT × año | Cumple el AC; el flag no viene en la plantilla. |
-| B · Columna en la tabla de filas | El flag se repetiría en cada fila | El grano es OT × año, no fila. |
-| C · Otra pestaña | Configuración o Requisitos | El diseño fija el flag en Tarifario. |
-
-**Recomendación: A.** Mismo patrón visual que Requisitos (`ToggleRow` + `INTERRUPTOR_CLS`). Guardado inmediato con `PUT .../settings`.
-
-### 2.4 Convivencia con #15295
-
-#15295 dejó la región «Filas del tarifario» como hueco. #15296 **llena esa región**. No se reescribe el flujo de carga.
-
-Orden vertical acordado (de arriba abajo), para que carga y tabla no se pisen:
-
-1. Aviso de alcance (compartido).
-2. Selector de año (compartido; ya lo define #15295).
-3. **Flag impuesto / semaforización (#15296)** — es de cabecera OT × año; se ve aunque el año esté vacío.
-4. Bloque de carga #15295 (pasos, descarga, `ZonaArrastre`, preview, confirmar).
-5. **Filas del tarifario (#15296)** — sustituye el `EstadoVacio` de hueco de #15295.
-6. Historial de lotes (#15295).
-
-Tras confirmar una carga (#15295), se **recarga** el GET de filas de #15296. Un fallo de la tabla no borra un preview ya obtenido, y un fallo del historial no borra la tabla.
-
-Si #15295 aún no está en la rama cuando se implemente #15296: montar igual la página, el selector, el flag y la tabla; dejar el bloque de carga como hueco visible de #15295, sin inventar upload.
+**Una sola regla de «se puede cotizar».** Función `esCotizable(fila)` junto a las columnas: devuelve `isQuotable` si llega; si no, `variant === ""`, `procedureTypeId` no nulo y `totalCop > 0`. Ningún componente repite esa condición.
 
 ---
 
-## 3. Jerarquía de la pantalla
-
-Chrome: el de `/admin/transit-offices/[id]/*`. `OtHubLayout` con `surface="plano"` (la `DataTable` ya trae su contenedor; no envolver la tabla en otra tarjeta).
+## 3. Dónde se inserta
 
 ```
-Shell + dock + topbar
-└─ OtHubLayout  surface="plano"  activeTab="tarifario"
-   ├─ Volver al listado de OT
-   ├─ ModuleTitle  título: Administración OT — Tarifario
-   ├─ OtTabBar
-   └─ OtTarifarioSection
-        ├─ InlineAlert tone="info"                 ← alcance compartido
-        ├─ Selector de año                         ← compartido con #15295
-        ├─ Bloque flag impuesto (#15296)
-        ├─ Bloque de carga (#15295)
-        ├─ h2 Filas del tarifario
-        │    ├─ ayuda de una línea
-        │    ├─ aviso de recuento (sobre TODAS las filas, no las filtradas)
-        │    └─ DataTable 21 columnas + Acciones
-        │         ├─ filtros por columna
-        │         ├─ Modal editar TOTAL
-        │         └─ Pagination  clave ot.tarifario.filas
-        └─ Historial de lotes (#15295)
+OtTarifarioSection
+├─ aviso de alcance · año                      (#15295)
+├─ Impuesto o semaforización                   ← nuevo
+├─ Cargar tarifario desde Excel                (#15295)
+├─ Filas del tarifario                         (#15295)
+│    └─ encabezados con filtro + Acciones      ← se amplía
+└─ Historial de cargas                         (#15295)
 ```
 
-`h1`: el `ModuleTitle` del hub.  
-`h2` de esta HU: `Filas del tarifario`.  
-`h2` del flag: `Impuesto o semaforización`.
-
-Año por defecto y `?year=`: **igual que #15295**. `currentYear` del GET de años si está en la lista; si no, el año más reciente. Cambiar de año limpia filtros de la tabla de filas, vuelve a página 1 y recarga GET de filas + flag.
-
-Orden de pestañas: **Tarifario** al final, después de Configuración (igual que #15295).
-
 ---
 
-## 4. Navegación, dock y acceso
+## 4. Filtros por columna
 
-| Pieza | Spec |
+Los encabezados de `columnas-tarifario.tsx` pasan a `EncabezadoFiltrable`, con `useTablaFiltros` y `filtrarFilas` en cliente: el servidor entrega todas las filas del año.
+
+| Tipo | Columnas |
 |---|---|
-| Layout | Reutilizar `frontend/app/admin/transit-offices/layout.tsx` y `OtHubLayout`. |
-| Entrada | Pestaña del hub, **no** ítem nuevo del dock. |
-| Dock OT | **No** añadir Tarifario. |
-| Dock Plataforma | **No** añadir. |
-| Tab id / segment | `tarifario` (si #15295 ya lo creó, no duplicar). |
-| Label | `Tarifario` |
-| Href | `/admin/transit-offices/{id}/tarifario` |
-| Ruta | `tarifario` en el grupo `superAdminOnly` de Reglas / Requisitos / Configuración en `module-access.ts`. |
-| Defensa en página | Si `!isSuperAdmin`, bloque `NoAccess` **antes** de pedir APIs de tarifario. |
-| Permiso nuevo | Ninguno. |
+| Selección | `VARIANTE`, `CLASE`, `TIPO EN FLIT`, `CONTROL` |
+| Texto | Las otras 17 |
+| Sin filtro | `Acciones` |
 
-Copy de no acceso (unificar con #15295 cuando ambas HUs convivan):  
-`No tienes permiso para administrar el tarifario de este organismo.`
+- Las opciones de selección salen de las filas del año y usan el mismo texto que la celda, incluida `Fila base`.
+- El filtro de texto usa el mismo texto plano que pinta la celda. En dinero se encuentra tanto `279.000` como `279000`, porque `filtrarFilas` ignora puntos y espacios; `NO APLICA` también se puede buscar.
+- Aplicar o quitar un filtro lleva a la página 1. Cambiar de año los limpia todos.
+- El recuento de #15295 sigue contando **todas** las filas. Con filtros se añade: `Se muestran {m} de {n}.`
+- Sin coincidencias: `TablaFiltrosVacio` en `emptyContent`; la cabecera y los filtros siguen visibles.
+- No se añade buscador general ni `TablaFiltrosBar`.
 
-Si #15295 ya publicó `No tienes permiso para cargar el tarifario de este organismo.`, #15296 actualiza ese copy al unificado. No dejar dos `NoAccess` distintos en la misma ruta.
+---
 
-### Qué ve un no-SuperAdmin
+## 5. Marca de impuesto
 
-| Superficie | Comportamiento |
+`h2` `Impuesto o semaforización`. Bloque propio, visible también si el año no tiene filas. El dibujo es el de `ToggleRow` en Requisitos, con `Interruptor` de `packages/ui`.
+
+| Pieza | Texto |
 |---|---|
-| Hub del organismo | No aparece la pestaña Tarifario. El dock OT no gana entrada. |
-| URL directa | Guard de ruta → acceso denegado. Si llegara a montar, `NoAccess` sin tabla, sin interruptor, sin modal, sin llamadas a GET de filas ni PATCH ni PUT settings. |
-| APIs de tarifario | 403. La UI no finge éxito. |
-| Modo solo lectura | **No** se ofrece. El AC no pide consulta para Admin OT ni para el gestor. |
+| Etiqueta | `Este organismo cobra impuesto o semaforización en {año}` |
+| Descripción | `La cotización lo mostrará como aviso. No se suma al total.` |
+| Estado | `Sí cobra` / `No cobra` |
+| Éxito | Aviso `Marca de impuesto actualizada.` |
 
-Admin OT, gestor y quien consulta el trámite quedan fuera de esta pestaña.
+- Se guarda al pulsar. Mientras viaja: interruptor deshabilitado, `aria-busy` y texto `Guardando…`.
+- El valor final es el de la respuesta. Si falla, vuelve al anterior.
+- Tras confirmar una carga se vuelve a leer: con #15316 el archivo podrá cambiarla.
 
----
-
-## 5. Componentes a reutilizar
-
-No crear componentes nuevos en `packages/ui` ni en `packages/shell`. Componer con lo vigente:
-
-| Pieza | Dónde | Uso |
-|---|---|---|
-| `OtHubLayout` | `@/components/admin/transit-offices/OtHubLayout` | Chrome del hub; `surface="plano"` |
-| `OtTabBar` | vía layout | Pestañas SuperAdmin |
-| `ModuleTitle` | vía layout | `Administración OT — Tarifario` |
-| `InlineAlert` | `@/components/atom/InlineAlert` | Aviso de alcance; error de guardado; 403 |
-| `<select>` + `<label>` | nativo, mismo patrón que #15295 | Año tarifario |
-| Interruptor | `@flit/ui/Interruptor` (`INTERRUPTOR_CLS`) | Flag impuesto; mismo dibujo que Requisitos |
-| `DataTable` | `@/components/atom/DataTable` | Filas del año. `allowHorizontalScroll` por defecto. `minWidth` suficiente para 21 columnas + Acciones (orientativo: ≥ 2800). `ariaLabel="Filas del tarifario {año}"` |
-| `EncabezadoFiltrable` | `@/components/atom/TablaFiltrosBar` | Filtro en cada columna con datos |
-| `useTablaFiltros` | `@/lib/tablas/useTablaFiltros` | Estado de filtros |
-| `filtrarFilas` | `@/lib/tablas/filtrar-filas` | Filtro en cliente: el GET previsto no pagina en servidor |
-| `TablaFiltrosVacio` | `@/components/atom/TablaFiltrosBar` | Cero filas por filtro |
-| `usePaginacion` | `@/components/atom/usePaginacion` | Clave `ot.tarifario.filas` |
-| `RowActions` | `@/components/atom/RowActions` | Una acción: editar TOTAL |
-| `StatusBadge` | `@/components/atom/StatusBadge` | CONTROL; marcas `SIN TIPO ACTIVO` / `VARIANTE` |
-| `UiStateBoundary` | `@/components/admin/UiStateBoundary` | Vacío, error, lleno de **este** bloque |
-| Loader vigente | vía `DataTable` `status="loading"` | Carga de filas |
-| `Modal` | `@/components/atom/Modal` | Editar TOTAL |
-| `Button` | `@flit/ui/Button` | Guardar (`primary`), Cancelar (`secondary`) |
-| `Toast` / `useToast` | `@/components/admin/Toast` | Éxito de TOTAL y de flag |
-| `usePermissions` | `@/hooks/usePermissions` | `isSuperAdmin` |
-| `formatCOP` | `@/lib/format/currency` | Celdas de dinero. **No** usar `formatPesos` de Persona Natural |
-| `digitsOnly` / `groupThousands` | `@/lib/format/currency` | Campo TOTAL del modal |
-
-Campos del modal: `<label>` real + input. Un `placeholder` no sustituye el label.
-
-**No reutilizar:** `TarifasTab`, `TarifaFormModal`, `TarifaHistorialModal`, `formatPesos` de `admin-pn-tarifas`, `TablaEditable` (editaría de más), `SelectorColumnas` como requisito (el AC pide **ver** las 21 columnas; no ocultarlas por defecto), `CreateButton` tamaño `sm`.
-
-**No crear** un segundo scroll horizontal a mano: `DataTable` ya envuelve la tabla en `role="region"` con `tabIndex={0}`, `overflow-x-auto` y foco visible (HU #14695). Pasar `ariaLabel` para que el nombre no quede en «Tabla desplazable».
-
----
-
-## 6. APIs que esta HU puede llamar
-
-No inventar endpoints. Contrato de esta spec:
-
-| Método | Path | Estado | Uso en UI |
-|---|---|---|---|
-| GET | `/api/v1/admin/plataforma/company-tariff-years` | Existe (#15292) | Selector de año. Campos: `timeZone`, `currentYear`, `items[].year`. |
-| GET | `/api/v1/admin/transit-offices/{id}/tariffs/{year}` | Previsto (#15294, en curso) | Filas vigentes + flag. **No** llamar hasta que exista. Si #15296 se implementa antes, la región de filas queda en error de dependencia, no con datos inventados. |
-| PATCH | `/api/v1/admin/transit-offices/{id}/tariffs/{year}/rows/{rowId}` | Previsto (#15294) | Solo TOTAL. |
-| PUT | `/api/v1/admin/transit-offices/{id}/tariffs/{year}/settings` | Existe (#15292) | Body `{ chargesTaxOrSemaforizacion: boolean }`. Respuesta: `id`, `transitOfficeId`, `year`, `chargesTaxOrSemaforizacion`. |
-
-**No llamar** desde esta HU: preview, confirm, historial de imports, descarga de plantilla, POST de años. Esos son #15295 / #15292.
-
-**No existe** `GET .../settings`. El flag se lee del GET de filas, como fija el diseño (`GET .../tariffs/{year}` = filas + flag). Si #15294 publica el GET **sin** el flag, **no** inventar un GET de settings: el interruptor queda en hueco documentado hasta que el GET lo traiga. El PUT sí puede guardar; al guardar se usa la respuesta del PUT.
-
-### 6.1 Qué debe pintar el GET de filas (sin inventar nombres si #15294 publica otros)
-
-La UI asume el grano persistido. Si el JSON de #15294 nombra distinto, el cliente se adapta. Campos de negocio:
-
-| Dato | Persistido | Celda |
-|---|---|---|
-| Id de fila | `id` | `rowId` del PATCH |
-| Código trámite | `template_procedure_code` | texto |
-| Trámite | `procedure_name` | texto o `—` |
-| Variante | `variant` (`''` = fila base) | ver §7.2 |
-| Clase | código canónico (join a catálogo) | `CARRO` / `MOTO` / … |
-| Nombre en el documento | `document_name` | texto o `—` |
-| Tipo en FLIT | `flit_type_raw` | texto original, incluido `SIN TIPO ACTIVO` y `VARIANTE` |
-| 10 conceptos | `*_cop` NULL | ver §7.3 |
-| TOTAL | `total_cop` | ver §7.4 |
-| Suma de conceptos | `concepts_sum_cop` | dinero o `—` |
-| CONTROL | `control_status` | badge + texto |
-| Página | `source_page` | texto (puede ser `fila 2`) |
-| Observación | `observation` | texto o `—` |
-| Flag | `chargesTaxOrSemaforizacion` | interruptor |
-
-Solo filas **vigentes** (`is_current`). El historial de lote retirado no entra en esta tabla.
-
-Si el GET pagina en servidor, los filtros de columna van a la API (`condicionesAParams`); **no** filtrar solo la página visible. Si el GET devuelve todas las filas del año (Funza 125, Envigado 122), filtro y paginación en cliente.
-
----
-
-## 7. Tabla de filas
-
-### 7.1 Encabezados visibles (copy = plantilla)
-
-Usar los encabezados de la plantilla, en el mismo orden. El filtro de cada columna usa ese mismo texto.
-
-| # | Encabezado | Filtro | Alineación |
-|---|---|---|---|
-| 1 | `CÓDIGO TRÁMITE` | texto | izquierda |
-| 2 | `TRÁMITE` | texto | izquierda |
-| 3 | `VARIANTE` | selección; opciones = lo que pinta la celda, incluida `Fila base` | izquierda |
-| 4 | `CLASE` | selección | izquierda |
-| 5 | `NOMBRE EN EL DOCUMENTO` | texto | izquierda |
-| 6 | `TIPO EN FLIT` | selección | izquierda |
-| 7 | `DERECHOS DEL ORGANISMO` | texto | derecha |
-| 8 | `DERECHOS MINISTERIO` | texto | derecha |
-| 9 | `DERECHOS RUNT` | texto | derecha |
-| 10 | `CUPL (MINISTERIO + RUNT EN UN COBRO)` | texto | derecha |
-| 11 | `LICENCIA, TARJETA O LÁMINA` | texto | derecha |
-| 12 | `ESPECIE VENAL PLACA` | texto | derecha |
-| 13 | `EXPEDICIÓN DE PLACA` | texto | derecha |
-| 14 | `PERMISO PROVISIONAL SIN PLACA` | texto | derecha |
-| 15 | `AUTOADHESIVOS (TAXI)` | texto | derecha |
-| 16 | `TARJETA DE OPERACIÓN` | texto | derecha |
-| 17 | `TOTAL` | texto | derecha |
-| 18 | `SUMA DE CONCEPTOS` | texto | derecha |
-| 19 | `CONTROL` | selección | izquierda |
-| 20 | `PÁGINA` | texto | izquierda |
-| 21 | `OBSERVACIÓN` | texto | izquierda |
-| — | `Acciones` | **sin** embudo | centro |
-
-Opciones de casillas = la **misma** función que pinta la celda.
-
-Ayuda bajo el `h2`:  
-`Estas filas son el tarifario vigente del año. Las variantes, los bloques del PDF y SIN TIPO ACTIVO se ven aquí y no se usan al cotizar. El motor toma el TOTAL de la fila base.`
-
-Aviso de recuento (sobre **todas** las filas vigentes, no las filtradas), `InlineAlert` `tone="info"` compacto, solo en estado lleno:
-
-`{n} filas vigentes. {sinTipo} con SIN TIPO ACTIVO. {variantes} con variante. {sinTotal} sin TOTAL cotizable (cero o vacío).`
-
-Si algún conteo es 0, igual se muestra el número: el Super Admin ve que no hay hueco.
-
-### 7.2 Variante, bloques PDF y TIPO EN FLIT
-
-| Valor | Celda |
+| Error | Texto, en `InlineAlert` del bloque |
 |---|---|
-| `variant === ''` | Texto `Fila base`. No dejar la celda en blanco: el vacío no se distingue de un dato faltante. |
-| Variante cualquiera, incluidos `Bloque 1 del PDF`, `Bloque 2 del PDF`, `Segundo bloque del PDF` | El texto **tal cual**. Badge `info` `No se cotiza` junto al texto, o en la misma celda. |
-| `flit_type_raw === 'SIN TIPO ACTIVO'` | Texto `SIN TIPO ACTIVO` + badge `warning`. Title: `Se carga y se ve; no se cotiza hasta que exista el tipo FLIT.` |
-| `flit_type_raw === 'VARIANTE'` | Texto `VARIANTE` + badge `info` `No se cotiza`. |
-| Código FLIT real | El código, sin badge extra. |
-
-El estado **nunca** va solo por color: siempre hay texto.
-
-### 7.3 Conceptos y `NO APLICA`
-
-DDL: concepto `NULL` = `NO APLICA` (no se convierte a 0). El análisis también admite concepto vacío en filas `SIN DESGLOSE`.
-
-| Lo que publique #15294 | Celda |
-|---|---|
-| Número | `formatCOP` |
-| Marca explícita de no aplica, si el DTO la trae | `NO APLICA` |
-| `null` sin marca | `NO APLICA` **solo si** #15294 documenta que null = NO APLICA. Si #15294 distingue vacío y NO APLICA, pintar `—` y `NO APLICA` según el DTO. **No** inventar la distinción en el cliente parseando el Excel. |
-
-Hueco: si el GET solo manda `null` y no documenta el significado, la celda muestra `—` y se anota en la HU. No pintar `$ 0` por un null.
-
-### 7.4 TOTAL y CONTROL
-
-| TOTAL | Celda |
-|---|---|
-| `> 0` | `formatCOP` |
-| `0` | `$ 0` (es un valor, no un vacío) |
-| `null` | `—` y el CONTROL ya dice `FALTA TOTAL` |
-
-| CONTROL | Badge | Texto |
-|---|---|---|
-| `OK` | `success` | `OK` |
-| `SIN DESGLOSE` | `info` | `SIN DESGLOSE` |
-| `TOTAL EN CERO` | `warning` | `TOTAL EN CERO` |
-| `FALTA TOTAL` | `danger` | `FALTA TOTAL` |
-
-`SIN DESGLOSE` con TOTAL `> 0` **sí** puede cotizar si la fila es base y el tipo FLIT es real. El badge `info` no debe leerse como error.
-
-Fila con TOTAL `0` o vacío: el rubro organismo queda **No disponible** hasta que Super Admin corrija el TOTAL. Eso se explica en el modal, no hace falta una columna extra.
-
-### 7.5 Scroll horizontal accesible
-
-- `DataTable` con scroll horizontal activo y `minWidth` para que las 21 columnas no se aplasten.
-- La región desplazable tiene nombre (`ariaLabel` de la tabla) y entra en el orden de Tab.
-- Flechas del teclado desplazan cuando la región tiene el foco (comportamiento nativo del contenedor con `tabIndex={0}`).
-- Cabecera fija (`sticky`) del modelo único: al bajar, se sigue viendo qué columna es.
-- Primera columna (`CÓDIGO TRÁMITE`) es el título de la tarjeta bajo 1024 px (`DataTable` ya lo hace).
-- No fijar columnas con CSS inventado: el kit no ofrece sticky de columna. El scroll nombrado es el patrón vigente.
-- Texto de ayuda visible encima de la tabla, una línea: `Desplaza la tabla en horizontal para ver las 21 columnas y CONTROL.` Asociar con `aria-describedby` a la región si el `DataTable` lo permite; si no, el texto visible basta y el `ariaLabel` nombra la región.
-
-### 7.6 Paginación
-
-`Pagination` estándar: «Filas por página» 10/20/30/50, primera/última, numerada. Clave `ot.tarifario.filas`. Aunque un OT chico tenga 40 filas, la tabla pagina. Prohibido «Anterior / Siguiente».
-
-Al aplicar o quitar un filtro: página 1.
-
----
-
-## 8. Editar TOTAL (modal)
-
-Disparador: `RowActions` con icono de lápiz (`iconoComo("lapiz")` o el lápiz ya usado en catálogos).  
-Nombre accesible: `Editar TOTAL de {código} {clase}` y, si hay variante, ` variante {variante}`; si es fila base, ` fila base`.  
-Objetivo 40 px. Prohibido un botón de texto «Editar» suelto en la fila.
-
-`Modal` (`role="dialog"`, trampa de foco, Escape, foco de vuelta al disparador):
-
-- Título: `Editar TOTAL`
-- Identidad en solo lectura (`ListaDefinicion` o pares label/valor): código, trámite, variante (o `Fila base`), clase, TIPO EN FLIT, CONTROL actual, TOTAL actual.
-- Campo único editable: label `TOTAL ($)`, `inputMode="numeric"`, valor agrupado con `groupThousands`.
-- Ayuda: `Pesos enteros. 0 deja el rubro organismo en No disponible. Un valor mayor que 0 permite cotizar solo si la fila es base y TIPO EN FLIT es un tipo real.`
-- Si la fila es variante, bloque PDF o `SIN TIPO ACTIVO`, aviso `InlineAlert` `tone="info"`: `Puedes corregir el TOTAL. Esta fila sigue sin usarse al cotizar.`
-- CTA: `Guardar` (`Button` `primary`, `cargando` mientras PATCH) y `Cancelar` (`secondary`).
-
-Validación de UI (el servidor manda):
-
-| Caso | Copy junto al campo |
-|---|---|
-| Vacío al guardar, si #15294 no admite null | `Ingresa el TOTAL en pesos.` |
-| No numérico | `El TOTAL debe ser un número entero de pesos.` |
-| Negativo | no alcanzable si solo hay dígitos; si llega, `El TOTAL no puede ser negativo.` |
-
-Se admite `0` y se admite pasar de `0` a un valor `> 0`.  
-Si #15294 admite `null` para vaciar el TOTAL, el campo vacío envía null y el copy lo dice: `Déjalo vacío si el organismo no informó el total.` Si #15294 **no** admite null, el vacío no se envía.
-
-PATCH: solo el TOTAL (y `rowVersion` si #15294 lo exige). No reenviar conceptos ni CONTROL. El CONTROL nuevo lo devuelve el servidor o se obtiene al recargar el GET. **No** recalcular CONTROL en el cliente.
-
-Estados del modal:
-
-- Guardando: modal ocupado, botón con `cargando`.
-- Éxito: cierra, toast `TOTAL actualizado.`, recarga la tabla (o sustituye la fila si el PATCH devuelve la fila completa). Conservar filtros y página.
-- 422 / validación: `InlineAlert` **dentro** del modal; no cerrar.
-- 404: `No se encontró esa fila del tarifario.`
-- 409 concurrencia, si #15294 lo publica: `Otra persona actualizó esta fila. Recarga e inténtalo de nuevo.`
-- 403: `No tienes permiso para editar el tarifario de este organismo.`
-- 401: flujo de sesión vigente.
-
-Copy de éxito no afirma que la fila ya cotiza. Si tras el guardado la fila es base, tipo FLIT real y TOTAL `> 0`, el toast puede añadir: `Si la fila es cotizable, el motor ya puede usarla.`
-
----
-
-## 9. Flag impuesto / semaforización
-
-Bloque propio, visible en cuanto hay año elegido (también con tarifario vacío).
-
-Patrón: la fila de interruptor de Requisitos.
-
-- `h2`: `Impuesto o semaforización`
-- Label visible asociado al switch: `Este organismo cobra impuesto o semaforización en {año}`
-- Descripción: `Si lo marcas, la cotización avisará. Ese valor no se suma al total.`
-- `role="switch"`, `aria-checked`, nombre accesible = el label.
-- Estado **apagado por defecto** cuando el GET informa `false` o cuando aún no hay settings (el PUT hace upsert; el default persistido es `false`).
-- Texto de estado junto al interruptor, no solo el color del dibujo: `Sí cobra` / `No cobra`.
-
-Al cambiar:
-
-1. PUT `.../settings` con el booleano nuevo.
-2. Mientras guarda: switch `disabled` + `aria-busy`.
-3. Éxito: toast `Marca de impuesto actualizada.` El texto `Sí cobra` / `No cobra` se actualiza con la respuesta.
-4. Error: revertir el switch al valor anterior + `InlineAlert` `No se pudo guardar la marca de impuesto.`
-5. 404 año u organismo: `Ese año tarifario no existe.` / `No se encontró el organismo.`
-6. 403: `No tienes permiso para marcar el impuesto de este organismo.`
-
-Sin año elegido: no se pinta el interruptor (igual que no se llama al GET de filas).
-
-Este flag **no** liquida impuesto y **no** aparece como campo en Datos comerciales.
-
----
-
-## 10. Los 4 estados
-
-Cada bloque cubre vacío, carga, error y lleno **por su cuenta**. El flag, la tabla de filas, la carga #15295 y el historial no se tumban entre sí.
-
-Carga de tabla: loader de `DataTable` / `UiStateBoundary`. Vacío y error: `UiStateBoundary`. Lleno: `DataTable` + `Pagination`.
-
-### 10.1 Selector de año (compartido)
+| `anio_no_encontrado` | `Ese año tarifario ya no existe. Elige otro.` |
+| `organismo_no_encontrado` | `No se encontró el organismo.` |
+| 403 | `No tienes permiso para administrar el tarifario de este organismo.` |
+| Otro | `No se pudo guardar la marca de impuesto. Inténtalo de nuevo.` |
 
 | Estado | Qué se ve |
 |---|---|
-| Carga de años | Loader breve. Hub y pestañas siguen visibles. |
-| Sin años | `Aún no hay años tarifarios. Crea el año antes de cargar o consultar el tarifario.` Esta HU **no** crea años (igual que #15295). Sin tabla, sin flag. |
-| Error de años | `No se pudieron cargar los años tarifarios.` + Reintentar. |
-| Lleno | Select con los años. |
+| Cargando | `Cargando la marca de impuesto…`, sin interruptor |
+| Vacío (sin años) | El bloque no se monta |
+| Error de lectura | `No se pudo cargar la marca de impuesto.` + `Reintentar`, que repite el GET de filas. Nunca se pinta un valor supuesto |
+| Lleno | Interruptor y `Sí cobra` / `No cobra` |
 
-### 10.2 Flag
+---
 
-| Estado | Qué se ve |
+## 6. Modal de la fila
+
+### 6.1 Un componente que la edición completa amplía
+
+Se llama desde ahora `FilaTarifarioFormModal`, no `EditarTotalTarifarioModal`. Tiene una prop `modo`; esta HU implementa solo `"total"`. #15319 añade `"editar"` y `"crear"`.
+
+| Sección | En `total` (esta HU) | En `editar` y `crear` (#15319) |
+|---|---|---|
+| `Identificación` | Lectura | Campos |
+| `Conceptos` | Lectura | Campos |
+| `Total y control` | TOTAL editable; suma y CONTROL en lectura | Igual |
+| `Documento` | Lectura | Campos |
+
+Para que ampliarlo no obligue a rehacerlo:
+
+- Las cuatro secciones existen desde esta HU, en ese orden, y toman sus etiquetas de `columnas-tarifario.tsx`.
+- En lectura se pintan con `ListaDefinicion` a dos columnas. #15319 solo cambia esa lista por campos.
+- El estado del formulario es un objeto por identificador de columna, no un `useState` suelto para el TOTAL.
+- Los errores se guardan por identificador de columna, más uno general.
+- Guardar es una función que recibe el modo: hoy `PATCH`; después, `PUT` o `POST`.
+- Tamaño `xl` desde el principio. Pie fijo del `Modal`.
+- El campo de dinero es un componente del módulo, `CampoPesos`, que #15319 reutiliza en los diez conceptos.
+
+No se dejan campos deshabilitados ni textos sobre lo que vendrá.
+
+### 6.2 Abrir
+
+Columna `Acciones`, la última. `RowActions` con el lápiz.
+Nombre accesible, que no cambiará con #15319: `Editar {código} · {variante o Fila base} · {clase}`.
+
+### 6.3 Contenido
+
+| Pieza | Texto |
 |---|---|
-| Sin año | No se monta. |
-| Carga | Interruptor deshabilitado; texto `Cargando marca de impuesto…` |
-| Error | `No se pudo cargar la marca de impuesto.` + Reintentar. El interruptor no se muestra en un valor inventado. |
-| Lleno | Interruptor + `Sí cobra` / `No cobra`. |
-| Año vacío de filas | El flag **sí** se muestra: es cabecera OT × año, no depende de haber cargado el Excel. |
+| Título | `Editar TOTAL` |
+| Bajada | `{código} · {variante o Fila base} · {clase}` |
+| Campo | `TOTAL (pesos)`, obligatorio |
+| Ayuda | `Pesos enteros, sin centavos. Con 0 la tarifa queda No disponible.` |
+| Suma y CONTROL | Valor actual, y debajo `El servidor los calcula al guardar.` |
+| Botones | `Cancelar` · `Guardar` |
 
-### 10.3 Filas del tarifario
+- `CampoPesos`: `inputMode="numeric"`, `digitsOnly` y `groupThousands`; máximo 12 dígitos.
+- TOTAL `null` abre el campo vacío; `0` abre `0`.
+- El foco inicial va al TOTAL. `Total y control` es la única sección con campo; en 375 px queda a la vista al abrir, porque el foco la desplaza.
+- Si la fila no se cotiza por su tipo o variante, `InlineAlert tone="info"`: `Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.`
 
-| Estado | Qué se ve |
+### 6.4 Validar y guardar
+
+| Caso | Texto junto al campo |
 |---|---|
-| Sin año | No se llama al GET. Mensaje: `Elige un año tarifario para ver las filas.` |
-| Carga | Loader de la tabla. Flag y carga #15295 pueden seguir visibles. |
-| Vacío (año nuevo o OT sin carga) | `Este año aún no tiene tarifario cargado. Descarga la plantilla y súbela para ver las filas.` Si el bloque #15295 está montado, el CTA puede enfocar la zona de carga (`Subir Excel`); no inventar un segundo upload. **No** es el vacío por filtro. |
-| Error | `No se pudieron cargar las filas del tarifario.` + Reintentar. |
-| Lleno | Tabla con 21 columnas + Acciones. |
-| Filtro sin filas | `TablaFiltrosVacio` («Ningún registro coincide con los filtros» + «Limpiar filtros»). La cabecera y los embudos siguen visibles (`emptyContent` de `DataTable`). |
+| Vacío o `total_obligatorio` | `Escribe el TOTAL en pesos.` |
+| `total_invalido` | `El TOTAL debe ser un número entero de 0 en adelante.` |
+| Sin cambios | `No hay cambios por guardar.` No se llama a la API |
 
-El vacío de año nuevo **no** usa el copy de filtro ni el de error.
-
-### 10.4 Acceso denegado
-
-No es el estado «error» de la tabla. Es `NoAccess` **antes** de pedir APIs. El dock no muestra Tarifario.
-
----
-
-## 11. AC2 — Datos comerciales (gestor)
-
-El gestor consulta o edita Datos comerciales y **no** puede escribir el valor que cobra el organismo.
-
-Hoy `CommercialForm` captura avalúo y **valor de venta**. No hay campo de tarifa de organismo. El detalle muestra valor de venta y, si vinieran persistidos, tasa y derechos en **solo lectura**.
-
-Spec de esta HU:
-
-1. **No añadir** en Datos comerciales ningún input, ni en captura ni en detalle editable, para TOTAL, derechos del organismo, tarifa OT o rubro organismo.
-2. El valor de venta **sigue** en Datos comerciales. No se sustituye por el TOTAL del tarifario.
-3. El rubro organismo, cuando exista UI de cotización, vive en el bloque de cotización (F5), no dentro del formulario comercial. Esta HU **no** implementa ese bloque.
-4. Defensa de UI: prueba de regresión que el formulario `Datos comerciales del trámite` no contiene campos etiquetados como tarifa, derechos del organismo, TOTAL del organismo o impuesto del tarifario.
-5. Si una revisión encuentra un campo editable de cobro del organismo, se retira. No se deja en solo lectura disfrazado de captura.
-
-Copy si hiciera falta un aviso (solo si producto lo pide; no es obligatorio para el AC): no mezclar con el valor de venta.
-
-El gestor **tampoco** entra a la pestaña Tarifario.
-
----
-
-## 12. Copy en español
-
-| Pieza | Copy |
+| Resultado | Comportamiento |
 |---|---|
-| Título hub | `Administración OT — Tarifario` |
-| h2 tabla | `Filas del tarifario` |
-| h2 flag | `Impuesto o semaforización` |
-| Aviso de alcance | `El tarifario es del organismo y del año. El gestor no escribe estos valores. El impuesto no se suma al total.` |
-| Año | `Año tarifario` |
-| Vacío de año nuevo | `Este año aún no tiene tarifario cargado. Descarga la plantilla y súbela para ver las filas.` |
-| Sin años | `Aún no hay años tarifarios. Crea el año antes de cargar o consultar el tarifario.` |
-| Error filas | `No se pudieron cargar las filas del tarifario.` |
-| Error años | `No se pudieron cargar los años tarifarios.` |
-| Fila base | `Fila base` |
-| No cotiza | `No se cotiza` |
-| TOTAL 0 | `$ 0` |
-| TOTAL vacío | `—` |
-| Modal título | `Editar TOTAL` |
-| Guardar | `Guardar` |
-| Cancelar | `Cancelar` |
-| Toast TOTAL | `TOTAL actualizado.` |
-| Toast flag | `Marca de impuesto actualizada.` |
-| Sí / No cobra | `Sí cobra` / `No cobra` |
-| No acceso | `No tienes permiso para administrar el tarifario de este organismo.` |
-| 403 PATCH | `No tienes permiso para editar el tarifario de este organismo.` |
-| 403 PUT | `No tienes permiso para marcar el impuesto de este organismo.` |
+| Guardando | `busy`, `Guardar` con `cargando` |
+| Éxito | Cierra; sustituye la fila por la de la respuesta; conserva filtros y página; el foco vuelve al lápiz |
+| Éxito, si antes no era cotizable y ahora sí | Aviso `TOTAL actualizado. La fila ya se puede usar al cotizar.` |
+| Éxito, en otro caso | Aviso `TOTAL actualizado.` |
+| 409 `conflicto_concurrencia` | Dentro del modal: `Otra persona cambió esta fila. Recarga para ver los datos actuales.` `Guardar` se sustituye por `Cerrar y recargar` |
+| 404 `fila_no_encontrada` | `Esta fila ya no está en el tarifario vigente.` + `Cerrar y recargar` |
+| `row_version_obligatorio`, red o 500 | `No se pudo actualizar el TOTAL. Inténtalo de nuevo.` |
+| 403 | `No tienes permiso para administrar el tarifario de este organismo.` |
 
-Errores de PUT ya conocidos (#15292): `anio_invalido`, `anio_no_encontrado`, `organismo_no_encontrado`, `flag_obligatorio`. Copy: `El año tarifario no es válido.` / `Ese año tarifario no existe.` / `No se encontró el organismo.` / `Indica si el organismo cobra impuesto o semaforización.`
+Si tras guardar la fila deja de cumplir un filtro, desaparece de la vista y el foco pasa al `h2` `Filas del tarifario`.
 
-Códigos de PATCH: usar el `title` / mensaje que publique #15294; no inventar códigos. Mientras no existan, el fallback es `No se pudo actualizar el TOTAL.`
+### 6.5 Estados del modal
+
+Lleno al abrir, porque la fila ya está en memoria; guardando; error de campo; error general. No tiene estado vacío ni de carga propio.
 
 ---
 
-## 13. Accesibilidad WCAG 2.1 AA
+## 7. Datos comerciales (AC2)
 
-| Criterio | Spec |
+Comprobado hoy: `frontend/components/operacion/CommercialForm.tsx` captura avalúo y valor de venta. No hay campo para lo que cobra el organismo.
+
+- No se modifica el formulario ni se le añade ningún campo, tampoco en lectura.
+- Se añade una prueba de regresión: el formulario no contiene campos editables de tarifa, derechos o TOTAL del organismo.
+- El gestor no ve la pestaña Tarifario y recibe 403 en `PATCH` y `PUT`.
+- El valor del organismo se verá en el bloque de cotización de F5, no aquí.
+
+---
+
+## 8. Estados de la tabla
+
+Se mantienen los de #15295 §7.3 y se añade el vacío por filtro. Son tres vacíos distintos y no comparten texto: sin años, año sin tarifario y filtro sin coincidencias.
+
+---
+
+## 9. Componentes
+
+**Reutilizados, además de los de #15295:** `EncabezadoFiltrable` y `TablaFiltrosVacio` (`frontend/components/atom/TablaFiltrosBar`), `useTablaFiltros` y `filtrarFilas` (`frontend/lib/tablas/`), `Interruptor` y `ListaDefinicion` (`packages/ui/src/`), `RowActions` y `Modal` (`frontend/components/atom/`), `digitsOnly`, `groupThousands` y `formatCOP` (`frontend/lib/format/currency.ts`).
+
+**Nuevos, en `frontend/components/admin/transit-offices/tarifario/`:** `MarcaImpuesto`, `FilaTarifarioFormModal`, `CampoPesos`.
+
+**Modificados:** `OtTarifarioSection`, `OtTarifarioFilas`, `columnas-tarifario.tsx` (tipo de filtro y `esCotizable`) y `admin-ot-tarifario.ts` (`PATCH` y `PUT`).
+
+No se usa `TablaEditable`: permitiría editar varias celdas y un clic accidental cambiaría un precio. No se usa `SelectorColumnas`: el AC pide ver las 21. No se toca `packages/ui` ni `packages/shell`.
+
+---
+
+## 10. Responsive
+
+- 1024 px o más: tabla con desplazamiento en su región; `minWidth` sube a 3100 por `Acciones`.
+- Menos de 1024 px: tarjetas del kit; `Acciones` conserva 40 px de zona pulsable.
+- **Etiquetas en las tarjetas.** `DataTable` solo rotula cada dato si el encabezado es texto. Al pasar a `EncabezadoFiltrable` se perderían los 21 rótulos y quedarían cifras sin nombre. Desde esta HU, la celda que genera `columnas-tarifario.tsx` incluye el encabezado en un texto visible solo por debajo de 1024 px (`lg:hidden`), salvo en la primera columna, que es el título de la tarjeta. Vale para toda tabla con filtros de la pestaña.
+- **Filtros en las tarjetas.** El kit oculta la cabecera a la vista, y con ella los filtros. Si hay filtros aplicados, se muestra `Limpiar filtros` junto al recuento. Filtrar por debajo de 1024 px queda como hueco del kit, no de esta HU.
+- Interruptor: texto a la izquierda y control a la derecha; en 375 px no se corta.
+- Modal: dos columnas desde 640 px; una por debajo. El pie queda siempre visible.
+
+## 11. Accesibilidad (WCAG 2.1 AA)
+
+- Interruptor con `role="switch"`, `aria-checked`, nombre igual a la etiqueta visible y descripción asociada. El estado también va en texto.
+- Los filtros se abren, aplican y cierran con teclado y anuncian si están activos.
+- Modal con foco atrapado, cierre con Escape y retorno al lápiz. Secciones con `h3`.
+- Errores del campo con `role="alert"`, `aria-invalid` y `aria-describedby`.
+- Contraste 4.5:1, foco visible, solo tokens, ningún texto por debajo de 12 px.
+
+---
+
+## 12. Criterios verificables
+
+- **A-1.** Las 21 columnas tienen filtro; `Acciones` no.
+- **A-2.** Filtrar `CONTROL` por `SIN DESGLOSE` deja solo esas filas y vuelve a la página 1.
+- **A-3.** Buscar `279000` en `TOTAL` encuentra `$ 279.000`.
+- **A-4.** Un filtro sin coincidencias muestra `TablaFiltrosVacio` con la cabecera visible y no el texto de año vacío.
+- **A-5.** Variantes, bloques del PDF y `SIN TIPO ACTIVO` se ven sin aplicar nada.
+- **A-6.** La marca muestra el valor del servidor con texto, también en un año sin filas.
+- **A-7.** Cambiar la marca hace un `PUT` y persiste al recargar; si falla, vuelve al valor anterior y muestra el error.
+- **A-8.** Si el GET de filas falla, no se pinta un interruptor apagado.
+- **A-9.** El modal `Editar TOTAL` muestra las cuatro secciones y un solo campo editable.
+- **A-10.** Pasar un TOTAL de `0` a un valor envía solo `totalCop` y `rowVersion`; la fila cambia sin perder filtros ni página.
+- **A-11.** El TOTAL vacío no se envía; `0` sí se admite.
+- **A-12.** Un 409 deja el modal abierto con su texto y permite recargar; no se pisa el cambio ajeno.
+- **A-13.** El CONTROL mostrado tras guardar es el de la respuesta.
+- **A-14.** En una variante, el modal avisa que la fila no se usa al cotizar.
+- **A-15.** Un año nuevo se ve vacío hasta la primera carga.
+- **A-16.** `CommercialForm` no tiene ningún campo editable del valor del organismo.
+- **A-17.** Un gestor recibe 403 en `PATCH` y `PUT`, y no ve la pestaña.
+- **A-18.** Con respuestas que no traen `isQuotable`, `flitTypeRecognized` ni `origin`, la pantalla funciona igual.
+- **A-19.** Filtros, interruptor y modal se usan solo con teclado, sin infracciones serias o críticas de axe.
+- **A-20.** Sin desborde de página a 375, 768 y 1440 px, también con el modal abierto.
+- **A-21.** Por debajo de 1024 px cada dato de la tarjeta conserva el nombre de su columna.
+
+**E2E sugeridos** (los define el qa-agent)
+
+1. Funza 2025: filtrar `TOTAL EN CERO`, poner un valor y comprobarlo tras recargar (A-2, A-10, A-13, A-14).
+2. Piedecuesta 2025: corregir la fila `FALTA TOTAL` de `CANCELACION_MATRICULA` · `MAQUINARIA` (A-10).
+3. Dos sesiones sobre la misma fila: la segunda recibe el 409 (A-12).
+4. Marcar y desmarcar impuesto, y recargar (A-7).
+5. Gestor: wizard en Datos comerciales sin campo del organismo; 403 por API (A-16, A-17).
+6. Responsive y axe con el modal abierto (A-19 a A-21).
+
+## 13. AC → criterios
+
+| AC | Criterios |
 |---|---|
-| Nombre de página | `h1` del hub. `h2` de filas y de flag. |
-| Pestañas | `OtTabBar`: `role="tablist"`, `aria-selected`. |
-| Tabla | `<table>` vía `DataTable`. `ariaLabel` propio. Acciones con nombre que incluye código, clase y variante. |
-| Scroll | Región nombrada, `tabIndex={0}`, foco visible. El teclado desplaza en horizontal. |
-| Filtros | Embudo con nombre (`Filtrar por CONTROL`). Activo no solo por color. |
-| Flag | `<label>` + `role="switch"` + texto `Sí cobra` / `No cobra`. |
-| Modal | `role="dialog"`, `aria-modal`, trampa de foco, Escape, retorno al disparador. Label real del TOTAL. |
-| Estado | CONTROL, `SIN TIPO ACTIVO` y `No se cotiza` = badge **y** texto. |
-| Contraste | Texto ≥ 4.5:1. Badges tintados. Prohibido badge sólido con texto blanco. |
-| Foco | Anillo visible. Prohibido `outline-none` sin sustituto. |
-| Teclado | Pestañas, año, switch, región de tabla, filtros, paginación, `RowActions`, modal. |
-| Carga | `aria-busy` / `aria-live` del loader vigente. |
-| Error | `role="alert"` del `UiStateBoundary`. |
-| Tamaño | Ningún texto bajo 12 px. Cabecera del kit (13 px) se reutiliza; no bajar a 10–11 px. |
-| Movimiento | `prefers-reduced-motion` del loader vigente. |
-| Color | Tokens de `globals.css` / `@flit/ui`. Cero HEX sueltos. No `slate-*`. Paleta `chrome` solo en el dock. |
-
----
-
-## 14. Responsive
-
-- Escritorio: 21 columnas + Acciones con scroll horizontal de la `DataTable`. Flag e interruptor en la fila de Requisitos (texto a la izquierda, switch a la derecha).
-- &lt; 1024 px: `DataTable` convierte cada fila en tarjeta; cada concepto muestra su `data-label`. 21 campos por tarjeta es largo y aceptable: es el patrón del kit. Acciones alcanzables (40 px).
-- El scroll horizontal no debe ser la única vía en móvil: las tarjetas ya apilan las columnas.
-- Modal: ancho estándar; campos en una columna.
-- El dock inferior no tapa la paginación: conservar el padding inferior del hub.
-
----
-
-## 15. Tokens y huecos del design system
-
-No hace falta token nuevo. No hace falta componente compartido nuevo.
-
-| Hueco | Qué hacer en esta HU |
-|---|---|
-| GET/PATCH #15294 aún no publicados | No inventar el JSON. Cliente alineado al DDL; adaptar nombres cuando #15294 cierre. Si el GET no existe al implementar, la tabla no finge filas. |
-| GET de filas sin flag | No inventar GET settings. Documentar el hueco; el PUT sigue existiendo. |
-| Distinción null / `NO APLICA` / vacío | Seguir el DTO de #15294. Sin DTO, `—` y hueco. |
-| Sticky de columnas | El kit no lo tiene. Scroll horizontal nombrado. No abrir Modo D salvo pedido. |
-| Crear año desde esta pestaña | Fuera de alcance. POST de años existe en API; la UI de alta de año no es esta HU. |
-| `docs/suite/design-system.md` | Sigue sin existir. Esta spec no lo crea (eso sería Modo A). |
-| Ilustración `tarifario` | `ModuleTitle` resuelve por título (`organismo` → `organismos`). No inventar ilustración. |
-
----
-
-## 16. Qué NO hacer
-
-1. No reutilizar tarifas de Persona Natural ni `formatPesos` de ese módulo.
-2. No tocar el FUR.
-3. No crear permiso nuevo.
-4. No poner Tarifario en el dock OT.
-5. No editar conceptos, variante, clase, CONTROL ni TIPO EN FLIT. Solo TOTAL.
-6. No ocultar variantes, bloques PDF ni `SIN TIPO ACTIVO`.
-7. No cotizar ni pintar el bloque F5.
-8. No añadir el valor del organismo a Datos comerciales.
-9. No inventar GET de filas, GET de settings ni conteos.
-10. No parsear el Excel en el cliente para armar la tabla.
-11. No envolver la tabla en una segunda tarjeta.
-12. No filtrar a mano con inputs en la cabecera.
-13. No paginar con «Anterior / Siguiente».
-14. No hardcodear HEX ni `slate-*`.
-15. No implementar en esta entrega: la spec es para `frontend-agent`.
-16. No reescribir el flujo de #15295; solo insertar flag + tabla en los huecos acordados.
-
----
-
-## 17. Archivos que frontend-agent tocará (orientación, no implementación)
-
-Crear, si #15295 aún no los creó:
-
-- `frontend/app/admin/transit-offices/[id]/tarifario/page.tsx`
-- `frontend/components/admin/transit-offices/tarifario/OtTarifarioSection.tsx` (orquestar año + flag + carga + tabla)
-- cliente API de tarifario OT (años, GET filas, PATCH, PUT settings)
-
-Crear para esta HU:
-
-- `frontend/components/admin/transit-offices/tarifario/OtTarifarioFilas.tsx` — tabla, filtros, 4 estados
-- `frontend/components/admin/transit-offices/tarifario/EditarTotalTarifarioModal.tsx`
-- `frontend/components/admin/transit-offices/tarifario/OtTarifarioImpuestoFlag.tsx`
-- tests de página / tabla / modal / flag / no-acceso / Datos comerciales sin campo de organismo
-
-Modificar:
-
-- `frontend/components/admin/transit-offices/ot-nav.ts` — pestaña `tarifario` si #15295 no lo hizo
-- `frontend/lib/nav/module-access.ts` — `tarifario` en el grupo SuperAdmin
-- `OtTarifarioSection.tsx` de #15295 — sustituir el hueco «Filas del tarifario» y montar el flag
-- copy de `NoAccess` unificado
-- tests de `ot-nav` / `module-access` si la pestaña es nueva
-
-No modificar: portal Persona Natural, overlay FUR, `TarifasTab`, `CommercialForm` salvo que aparezca un campo editable de cobro del organismo (hoy no está). No tocar `packages/ui` ni `packages/shell`.
-
----
-
-## 18. Criterios de aceptación → UI
-
-| AC | Cómo se ve |
-|---|---|
-| AC1 Super Admin abre el año | Pestaña Tarifario. Selector. 21 columnas con CONTROL. Variantes, bloques PDF y `SIN TIPO ACTIVO` visibles. Filtro por columna. Modal para corregir TOTAL, incluido 0 → valor. Interruptor de impuesto. Año nuevo vacío hasta la primera carga. 4 estados. |
-| AC2 gestor en Datos comerciales | No hay campo para escribir lo que cobra el organismo. El valor de venta permanece. El gestor no entra a Tarifario. |
-
----
-
-## 19. Checklist para la auditoría posterior (modo C)
-
-- [ ] Misma pestaña que #15295; orden año → flag → carga → filas → historial
-- [ ] 21 columnas de plantilla, CONTROL visible, sin duplicar CONTROL
-- [ ] Variantes, bloques PDF y `SIN TIPO ACTIVO` visibles y marcados como no cotizables
-- [ ] `DataTable` con scroll horizontal nombrado y foco
-- [ ] Filtros `EncabezadoFiltrable` en las 21 columnas; Acciones sin embudo
-- [ ] Paginación `ot.tarifario.filas`
-- [ ] Modal de TOTAL; no edición masiva
-- [ ] Flag con switch, texto Sí/No y PUT settings
-- [ ] Vacío de año nuevo distinto de filtro y de error
-- [ ] No-SuperAdmin: sin pestaña, `NoAccess`, sin APIs
-- [ ] Datos comerciales sin captura del valor organismo
-- [ ] 4 estados por bloque
-- [ ] WCAG 2.1 AA de §13
-- [ ] Sin endpoints inventados
-- [ ] Captura o lectura de código; no aprobar porque compile
-
-**Veredicto de esta entrega:** spec lista para inyectar a `frontend-agent`. No hay implementación que auditar.
-
-**Publicación:** sistemas externos cerrados. Spec no publicada en ADO.
-
-**Coordinación #15295:** esa spec reservó «Filas del tarifario» y dejó el flag fuera. Esta spec llena ambos huecos y unifica el copy de no acceso.
+| AC1 | A-1 a A-15 |
+| AC2 | A-16, A-17 |
