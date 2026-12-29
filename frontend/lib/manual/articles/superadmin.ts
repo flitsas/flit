@@ -1154,6 +1154,8 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "motivo",
       "observacion",
       "reemplazar archivo",
+      "borrar documento",
+      "asistente",
       "linea de tiempo",
       "trazabilidad",
       "consolidado",
@@ -1199,6 +1201,17 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
             alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
             caption: "Actualizar un documento sin cambiar el estado del trámite.",
           },
+        ],
+      },
+      {
+        id: "asistente",
+        title: "Desde el asistente del trámite",
+        paragraphs: [
+          "En Borrador o Subsanación no necesitas salir del asistente. Al reemplazar un documento ya cargado, o al pulsar «Borrar» (o «Eliminar» en las casillas que admiten varios archivos), se abre una ventana que pide el «Motivo» (obligatorio, hasta 1.000 caracteres). Confirma con «Reemplazar archivo» o «Borrar documento».",
+          "Aplica a los documentos del asistente, incluidos el certificado de blindaje, el de Cámara de Comercio, el soporte de prenda, la escritura del representante legal y los soportes de cambio de color, combustible o carrocería. En la «Carga Masiva» se pide un solo motivo para todos los documentos que se van a reemplazar.",
+          "En los dos casos la versión anterior se conserva y solo la ve el Super Admin. Con el motivo vacío no se puede confirmar, y con «Cancelar» no se sube ni se borra nada. Cargar un documento que faltaba no pide motivo.",
+          "Si una parte deja de ser persona jurídica, la ventana también aparece para retirar su certificado de Cámara de Comercio; si cancelas, el certificado se conserva en el trámite.",
+          "Los demás roles reemplazan y borran como siempre, sin esta ventana.",
         ],
       },
       {

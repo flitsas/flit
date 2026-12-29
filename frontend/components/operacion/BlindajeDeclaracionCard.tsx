@@ -18,6 +18,7 @@ import {
   parseBlindajeOpcion,
 } from '@/lib/catalogs/blindaje';
 import { WIZARD_INPUT, WIZARD_LABEL } from './wizard-field-styles';
+import { esMotivoRequerido, useMotivoDocumento } from './use-motivo-documento';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 interface DocumentoSugerido {
@@ -94,6 +95,7 @@ export function BlindajeDeclaracionCard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { exigeMotivo, pedirMotivo, dialogoMotivo } = useMotivoDocumento();
 
   useEffect(() => {
     if (!instanceId) return;
@@ -171,15 +173,46 @@ export function BlindajeDeclaracionCard({
     onDocumentsChanged?.();
   };
 
+  // HU #15271 — el Super Admin cambia o borra el certificado dando un motivo.
+  const reemplazarConMotivo = (file: File) =>
+    pedirMotivo({
+      accion: 'reemplazar',
+      documento: 'Certificado de blindaje',
+      ejecutar: async (motivo) => {
+        await tramitesClient.adminCargarDocumento(instanceId!, {
+          file,
+          tipo: BLINDAJE_DOC_TIPO,
+          observacion: motivo,
+          ...(certificado ? { attachmentId: certificado.id } : {}),
+        });
+        await refrescarAdjuntos();
+      },
+    });
+
+  const borrarConMotivo = (attachmentId: string) =>
+    pedirMotivo({
+      accion: 'borrar',
+      documento: 'Certificado de blindaje',
+      ejecutar: async (motivo) => {
+        await tramitesClient.deleteAttachment(instanceId!, attachmentId, undefined, motivo);
+        await refrescarAdjuntos();
+      },
+    });
+
   const subir = async (file: File) => {
     if (!instanceId || readOnly) return;
     setError(null);
+    if (exigeMotivo && certificado) {
+      await reemplazarConMotivo(file);
+      return;
+    }
     setUploading(true);
     try {
       await tramitesClient.uploadAttachment(instanceId, BLINDAJE_DOC_TIPO, file);
       await refrescarAdjuntos();
-    } catch {
-      setError('No se pudo adjuntar el certificado. Reintenta.');
+    } catch (err) {
+      if (esMotivoRequerido(err)) await reemplazarConMotivo(file);
+      else setError('No se pudo adjuntar el certificado. Reintenta.');
     } finally {
       setUploading(false);
     }
@@ -188,12 +221,17 @@ export function BlindajeDeclaracionCard({
   const borrar = async (attachmentId: string) => {
     if (!instanceId || readOnly) return;
     setError(null);
+    if (exigeMotivo) {
+      await borrarConMotivo(attachmentId);
+      return;
+    }
     setDeletingId(attachmentId);
     try {
       await tramitesClient.deleteAttachment(instanceId, attachmentId);
       await refrescarAdjuntos();
-    } catch {
-      setError('No se pudo eliminar el certificado. Reintenta.');
+    } catch (err) {
+      if (esMotivoRequerido(err)) await borrarConMotivo(attachmentId);
+      else setError('No se pudo eliminar el certificado. Reintenta.');
     } finally {
       setDeletingId(null);
     }
@@ -206,6 +244,8 @@ export function BlindajeDeclaracionCard({
       <p className="text-[13px] opacity-70">
         Escoge qué declara el trámite y adjunta el certificado: es lo que el FUR va a imprimir.
       </p>
+
+      {dialogoMotivo}
 
       {error && (
         <p className="text-xs font-medium" style={{ color: 'var(--destructive)' }} role="alert">

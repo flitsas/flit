@@ -18,6 +18,7 @@ import { INLINE_ALERT_TONES, InlineAlert } from '@/components/atom/InlineAlert';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
 import { isPrendaManagedChecklistTipo } from './prenda-document-tipos';
+import { useMotivoDocumento } from './use-motivo-documento';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { DocumentPreviewModal } from '@/components/shared/DocumentPreviewModal';
 import { DocumentCatalogCaption } from '@/components/shared/DocumentCatalogCaption';
@@ -1102,7 +1103,10 @@ export function DocumentChecklist({
   permiteGenerarImprontaAutomatica = true,
   improntaGeneracionHabilitada = true,
 }: Props) {
-  const { state, refresh, upload, remove, clearError } = useProcedureDocuments(instanceId);
+  const { state, refresh, upload, remove, clearError, dialogoMotivo } =
+    useProcedureDocuments(instanceId);
+  // HU #15271 — la carga masiva también pisa documentos: el Super Admin da un motivo para el lote.
+  const motivoLote = useMotivoDocumento();
   const { checklist, attachments, uploadingTipos, analyzingTipos, deletingId, ocrResults } =
     state;
 
@@ -1233,6 +1237,8 @@ export function DocumentChecklist({
       error={previewError}
       onDownload={previewAttachment ? () => void handleDownloadFromPreview() : undefined}
     />
+    {dialogoMotivo}
+    {motivoLote.dialogoMotivo}
     <section
       className={
         hideHeader
@@ -1330,13 +1336,23 @@ export function DocumentChecklist({
               aceptadas={batch.aceptadas}
               onToggle={batch.setDecision}
               onCancel={batch.reset}
-              onConfirm={() =>
-                void batch.confirm().then((ok) => {
+              onConfirm={() => {
+                const confirmar = async (motivo?: string) => {
+                  await batch.confirm(motivo);
                   void refresh();
                   onChanged?.();
-                  return ok;
-                })
-              }
+                };
+                const reemplazos = batch.aceptadas.filter((i) => i.conflicto).length;
+                if (!motivoLote.exigeMotivo || reemplazos === 0) {
+                  void confirmar();
+                  return;
+                }
+                void motivoLote.pedirMotivo({
+                  accion: 'reemplazar',
+                  documento: `Carga masiva · ${reemplazos} documento${reemplazos === 1 ? '' : 's'} por reemplazar`,
+                  ejecutar: confirmar,
+                });
+              }}
             />
           ) : (
             <BatchDropzone
