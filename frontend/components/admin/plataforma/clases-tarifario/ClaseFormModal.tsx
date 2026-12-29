@@ -63,8 +63,7 @@ export function ClaseFormModal({
       if (clase) {
         await patchVehicleTariffClass(clase.id, { name, isActive: activa });
       } else {
-        const creada = await createVehicleTariffClass({ code, name });
-        if (!activa) await patchVehicleTariffClass(creada.id, { isActive: false });
+        await createVehicleTariffClass({ code, name, isActive: activa });
       }
       onSaved();
     } catch (err) {
@@ -106,10 +105,11 @@ export function ClaseFormModal({
             maxLength={40}
             readOnly={edicion}
             aria-invalid={Boolean(errores.codigo)}
+            aria-describedby={errores.codigo ? "clase-codigo-error" : undefined}
             className={`${INPUT_CLS} ${errores.codigo ? INPUT_ERROR_CLS : ""}`}
           />
           {errores.codigo && (
-            <p role="alert" className={FIELD_ERROR_CLS}>
+            <p id="clase-codigo-error" role="alert" className={FIELD_ERROR_CLS}>
               {errores.codigo}
             </p>
           )}
@@ -125,10 +125,11 @@ export function ClaseFormModal({
             onChange={(e) => setNombre(e.target.value)}
             maxLength={80}
             aria-invalid={Boolean(errores.nombre)}
+            aria-describedby={errores.nombre ? "clase-nombre-error" : undefined}
             className={`${INPUT_CLS} ${errores.nombre ? INPUT_ERROR_CLS : ""}`}
           />
           {errores.nombre && (
-            <p role="alert" className={FIELD_ERROR_CLS}>
+            <p id="clase-nombre-error" role="alert" className={FIELD_ERROR_CLS}>
               {errores.nombre}
             </p>
           )}

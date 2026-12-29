@@ -7,31 +7,30 @@ import { useToast } from "@/components/admin/Toast";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { CreateButton } from "@/components/atom/CreateButton";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
-import { InlineAlert } from "@/components/atom/InlineAlert";
 import { RowActions, type RowAction } from "@/components/atom/RowActions";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { EncabezadoFiltrable, TablaFiltrosVacio } from "@/components/atom/TablaFiltrosBar";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import {
   listRuntVehicleClassMaps,
-  listVehicleTariffClasses,
+  esClaseInactiva,
   mensajeErrorClasesTarifario,
   upsertRuntVehicleClassMaps,
   type RuntVehicleClassMap,
-  type VehicleTariffClass,
 } from "@/lib/api/admin-plataforma-clases-tarifario";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
+import { CATALOGO_ERROR, CatalogoErrorAlert } from "./CatalogoErrorAlert";
 import { ConfirmarEstadoModal } from "./ConfirmarEstadoModal";
 import { MapeoFormModal } from "./MapeoFormModal";
 import { esAborto, etiquetaCanonico, etiquetaEstado } from "./clases-tarifario-ui";
+import type { CatalogoClases } from "./useClasesCanonicas";
 
-export function MapeosRuntTab() {
+export function MapeosRuntTab({ catalogo }: { catalogo: CatalogoClases }) {
+  const { clases } = catalogo;
   const { show } = useToast();
   const [mapas, setMapas] = useState<RuntVehicleClassMap[]>([]);
-  const [clases, setClases] = useState<VehicleTariffClass[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
-  const [catalogoError, setCatalogoError] = useState<string | null>(null);
   const [form, setForm] = useState<"create" | RuntVehicleClassMap | null>(null);
   const [baja, setBaja] = useState<{ mapa: RuntVehicleClassMap; modo: "desactivar" | "reactivar" } | null>(null);
   const [busyBaja, setBusyBaja] = useState(false);
@@ -85,23 +84,6 @@ export function MapeosRuntTab() {
     return () => controller.abort();
   }, [load]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    listVehicleTariffClasses(controller.signal)
-      .then((list) => {
-        if (!controller.signal.aborted) {
-          setClases(list);
-          setCatalogoError(null);
-        }
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted && !esAborto(err)) {
-          setCatalogoError("No se pudieron cargar las clases canónicas para el formulario.");
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
   const visibles = useMemo(
     () =>
       filtrarFilas(mapas, filtros.condicionesTotales, "", {
@@ -115,8 +97,8 @@ export function MapeosRuntTab() {
   );
 
   function abrirAlta() {
-    if (catalogoError) {
-      show(catalogoError, "error");
+    if (catalogo.fallo) {
+      show(CATALOGO_ERROR, "error");
       return;
     }
     setForm("create");
@@ -130,7 +112,6 @@ export function MapeosRuntTab() {
       await upsertRuntVehicleClassMaps([
         {
           runtClass: baja.mapa.runtClassNormalized,
-          vehicleTariffClassId: baja.mapa.vehicleTariffClassId,
           isActive: baja.modo === "reactivar",
         },
       ]);
@@ -139,6 +120,7 @@ export function MapeosRuntTab() {
       void load();
     } catch (err) {
       setErrorBaja(mensajeErrorClasesTarifario(err));
+      if (esClaseInactiva(err)) catalogo.recargar();
     } finally {
       setBusyBaja(false);
     }
@@ -217,7 +199,7 @@ export function MapeosRuntTab() {
         <CreateButton label="Nuevo mapeo RUNT" onClick={abrirAlta} />
       </div>
 
-      {catalogoError && status !== "loading" && <InlineAlert tone="error">{catalogoError}</InlineAlert>}
+      {status !== "loading" && <CatalogoErrorAlert catalogo={catalogo} />}
 
       {status === "loading" ? (
         <CarLoaderModal label="Cargando mapeos RUNT…" />
@@ -250,9 +232,9 @@ export function MapeosRuntTab() {
           tipo="runt"
           clave={form === "create" ? undefined : form.runtClassNormalized}
           claseId={form === "create" ? undefined : form.vehicleTariffClassId}
+          claseCodigo={form === "create" ? undefined : form.vehicleTariffClassCode}
           activaInicial={form === "create" ? true : form.isActive}
-          clases={clases}
-          catalogoError={catalogoError}
+          catalogo={catalogo}
           onClose={() => setForm(null)}
           onSaved={() => {
             setForm(null);
