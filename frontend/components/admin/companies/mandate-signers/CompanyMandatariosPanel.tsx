@@ -383,6 +383,11 @@ export function CompanyMandatariosPanel({
   // HU #15270 — organismos con mandatario propio del organismo: ahí no se configura otro.
   const ocupados = new Map(delOrganismo.map((o) => [o.transitOfficeId, o.transitOfficeName]));
   const todosOcupados = !sinOrganismos && offices.every((o) => ocupados.has(o.transitOfficeId));
+  const firmaFlitEn = new Set(
+    flit.datos?.identityApproved
+      ? flit.datos.offices.filter((o) => o.signer.isFlit).map((o) => o.transitOfficeId)
+      : [],
+  );
   // Con asignación de FLIT la lista no está vacía aunque la compañía no tenga mandatarios.
   const estadoLista: UiStatus = status === "empty" && flit.datos ? "ready" : status;
   // La consulta de FLIT es informativa: no frena el alta ni tapa la lista propia mientras llega.
@@ -496,7 +501,7 @@ export function CompanyMandatariosPanel({
               aria-label="Avisos de mandatarios del organismo"
             >
               {[...ocupados].map(([id, nombre]) => (
-                <li key={id}>{avisoPrevaleceOrganismo(nombre)}</li>
+                <li key={id}>{avisoPrevaleceOrganismo(nombre, firmaFlitEn.has(id))}</li>
               ))}
             </ul>
           )}
