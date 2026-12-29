@@ -57,3 +57,7 @@ export function mensajeErrorReenvioFlit(error: unknown): string {
   }
   return "No se pudo reenviar la validación. Intenta de nuevo.";
 }
+
+/** HU #15263 — qué pasa con los contratos ya generados al cambiar quién representa a una compañía. */
+export const AVISO_ACTUALIZA_MANDATOS =
+  "Los contratos de mandato de los trámites sin entregar al organismo se actualizan solos con el mandatario que corresponda. Puede tardar unos minutos. Los ya entregados no cambian.";
