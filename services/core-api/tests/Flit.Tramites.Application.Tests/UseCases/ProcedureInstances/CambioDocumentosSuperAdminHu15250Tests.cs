@@ -91,7 +91,8 @@ public sealed class CambioDocumentosSuperAdminHu15250Tests
         string tipo, Guid? attachmentId = null, byte[]? bytes = null, string mime = "application/pdf")
     {
         var content = bytes ?? Pdf;
-        return new AdminCargarDocumentoHandler(_repo, _storage, Tipos(), new AttachmentValidator(_catalog)).HandleAsync(
+        return new AdminCargarDocumentoHandler(
+            _repo, _storage, Tipos(), new RegistroCambioDocumentoFalso(_repo), new AttachmentValidator(_catalog)).HandleAsync(
             _id,
             _tenant,
             new AdminCargarDocumentoInput(
@@ -273,7 +274,7 @@ public sealed class CambioDocumentosSuperAdminHu15250Tests
     }
 
     private Task<string?> RetirarAsync(Guid attachmentId, string? motivo) =>
-        new DeleteAttachmentHandler(_repo, _storage).HandleAsync(
+        new DeleteAttachmentHandler(_repo, _storage, registro: new RegistroCambioDocumentoFalso(_repo)).HandleAsync(
             _id, _tenant, attachmentId, _userId, new RetiroSuperAdmin(motivo), _ct);
 
     [Theory]

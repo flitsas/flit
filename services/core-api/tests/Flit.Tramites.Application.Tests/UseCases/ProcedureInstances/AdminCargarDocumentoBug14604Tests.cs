@@ -111,7 +111,7 @@ public sealed class AdminCargarDocumentoBug14604Tests
         };
 
     private AdminCargarDocumentoHandler Handler() =>
-        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog), new AttachmentValidator(_catalog), _improntas);
+        new(_repo, _storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(_repo, _matrix, _catalog), _repo, _catalog), new RegistroCambioDocumentoFalso(_repo), new AttachmentValidator(_catalog), _improntas);
 
     private static AdminCargarDocumentoInput Input(
         string tipo = "soat", string? observacion = "El usuario aportó el SOAT correcto", string mime = "application/pdf") =>

@@ -23,7 +23,9 @@ public sealed record AdminCargarDocumentoInput(
     /// HU #15250 — adjunto que se reemplaza. Sin él salen todos los vigentes del tipo; con él solo ese (tipos con varios
     /// adjuntos, p. ej. «Otros documentos»).
     /// </summary>
-    Guid? AttachmentId = null);
+    Guid? AttachmentId = null,
+    /// <summary>HU #15253 — IP confiable de la petición (la resuelve el endpoint).</summary>
+    string? ClientIp = null);
 
 /// <summary>Resultado de la carga: el adjunto nuevo y los que quedaron como versión anterior.</summary>
 public sealed record AdminCargarDocumentoResult(
@@ -104,18 +106,22 @@ public sealed class AdminDocumentoTiposHandler(
 /// (4) el contenido debe corresponder al formato declarado; el hash lo calcula el almacenamiento en el servidor;
 /// (5) trazabilidad: evento propio <c>documento_cargado_admin</c> en la bitácora, con el estado del trámite al cargar.</para>
 ///
+/// <para>HU #15253 — la línea de auditoría va en la misma transacción: si no se puede escribir, el documento no cambia.
+/// Cuando algo sale del trámite, los consolidados ya armados salen con él al almacén reservado, porque lo contienen
+/// (incluidos el cargado a mano y el maestro radicado); la próxima entrega reconstruye el expediente.</para>
+///
 /// <para>Guardado: un solo <c>SaveChanges</c>. EF envía los borrados y actualizaciones de adjuntos antes que las altas,
 /// requisito del trigger «gana quien carga primero» (DDL 131) al reemplazar un documento de FLITO; lo fija la prueba
 /// contra PostgreSQL real.</para>
 ///
 /// <para>El consolidado no se regenera aquí: al guardar el adjunto, <c>ConsolidadoVigenciaTracker</c> baja las marcas de
-/// vigencia (en cualquier estado) y la próxima entrega lo reconstruye. Un consolidado cargado a mano
-/// (<c>Source="user"</c>) prevalece, como siempre.</para>
+/// vigencia (en cualquier estado) y la próxima entrega lo reconstruye.</para>
 /// </summary>
 public sealed class AdminCargarDocumentoHandler(
     IProcedureInstanceRepository repo,
     IAttachmentStorage storage,
     AdminDocumentoTiposHandler tiposHabilitados,
+    IRegistroCambioDocumento registro,
     AttachmentValidator? validator = null,
     IVehicleSignatureImprintRepository? imprintAudit = null)
 {
@@ -231,24 +237,25 @@ public sealed class AdminCargarDocumentoHandler(
 
         // HU #15249 — copiar al almacén reservado y retirar del trámite: entra en el mismo SaveChanges que el adjunto
         // nuevo y el evento. El binario NO se borra: la versión apunta a la misma ruta.
+        IReadOnlyList<ProcedureInstanceAttachment> movidos = [];
+        IReadOnlyList<Guid> consolidados = [];
         if (previos.Count > 0)
         {
             var deRevocatoria = await repo
                 .ListAttachmentIdsReferencedByRevocationAsync(id, tenantId, ct)
                 .ConfigureAwait(false);
-            var movidos = previos.Where(p => !deRevocatoria.Contains(p.Id)).ToList();
+            movidos = previos.Where(p => !deRevocatoria.Contains(p.Id)).ToList();
             foreach (var soporte in previos.Except(movidos))
                 soporte.IsHistorico = true;
 
-            // La impronta firmada del que sale no puede quedar activa sin adjunto: mismo soft-delete que la subida del
-            // gestor (el snapshot firmado se conserva; aquí no se borra ningún binario).
-            UploadAttachmentHandler.SoftDeleteImprintAudits(movidos, imprintAudit);
             foreach (var prev in movidos)
             {
                 repo.Add(ProcedureInstanceAttachmentVersion.From(prev, attachment.Id, observacion, now, userId));
                 instance.Attachments.Remove(prev);
                 repo.RemoveAttachment(prev);
             }
+
+            consolidados = AttachmentRetiro.ArchivarConsolidados(instance, repo, observacion, now, userId);
         }
 
         var previousIds = previos.Select(p => p.Id).ToList();
@@ -269,14 +276,35 @@ public sealed class AdminCargarDocumentoHandler(
                 previousFilenames = reemplazados.Select(r => r.Filename).ToList(),
                 estado = instance.Status,
                 observacion,
+                actorRol = AttachmentDocumentEventBuilder.RolSuperAdmin,
             }),
             CreatedAt = now,
             CreatedBy = userId,
         }, ct).ConfigureAwait(false);
 
+        await registro.AnotarAsync(new CambioDocumentoAuditado(
+            tenantId,
+            id,
+            instance.ReferenceNumber,
+            tipo,
+            reemplazados.Count > 0 || previos.Count > 0 ? CambioDocumentoAuditado.Reemplazo : CambioDocumentoAuditado.Alta,
+            userId,
+            observacion,
+            now,
+            input.ClientIp,
+            attachment.Id,
+            filename,
+            previousIds,
+            reemplazados.Select(r => r.Filename).ToList(),
+            consolidados), ct).ConfigureAwait(false);
+
         try
         {
-            await repo.SaveChangesAsync(ct).ConfigureAwait(false);
+            // La impronta firmada del que sale no puede quedar activa sin adjunto: mismo soft-delete que la subida del
+            // gestor (el snapshot firmado se conserva; aquí no se borra ningún binario). Escribe de inmediato: por eso
+            // va dentro de la transacción del guardado.
+            await registro.GuardarAtomicoAsync(
+                () => UploadAttachmentHandler.SoftDeleteImprintAudits(movidos, imprintAudit), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (repo.IsConcurrentWriteConflict(ex))
         {

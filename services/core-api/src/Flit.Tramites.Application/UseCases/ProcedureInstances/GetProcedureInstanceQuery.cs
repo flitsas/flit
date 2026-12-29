@@ -101,7 +101,9 @@ public sealed record ProcedureInstanceEventDto(
     // identidad_solicitada (Épica #14777) — quién (usuario FLIT) pidió la validación de identidad de un actor del trámite: su rol y su
     // compañía. El nombre va en `CreatedByName`. Reutiliza `PartyRole`. Los trámites históricos no tienen este evento.
     string? RequestedByRole = null,
-    string? RequestedByCompany = null);
+    string? RequestedByCompany = null,
+    // documento_cargado_admin (HU #15253) — «Super Admin» si el cambio se hizo con ese rol; null en eventos anteriores.
+    string? CreatedByRol = null);
 
 /// <summary>
 /// HU #12575 (Feature #12565, AC1) — sub-estado ACTIVO de revocatoria sobre un trámite
@@ -629,7 +631,8 @@ public sealed class GetProcedureInstanceHandler(
                     DocumentoTipo: Str(payload, "tipo"),
                     DocumentoFilename: Str(payload, "filename"),
                     EstadoAlMomento: Str(payload, "estado"),
-                    Observacion: Str(payload, "observacion"));
+                    Observacion: Str(payload, "observacion"),
+                    CreatedByRol: Str(payload, "actorRol"));
             }
 
             // observacion_fur_actualizada (HU #14949) — payload: { observacion, observacion_anterior, estado,

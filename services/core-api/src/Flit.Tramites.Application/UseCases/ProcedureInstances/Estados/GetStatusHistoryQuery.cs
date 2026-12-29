@@ -39,7 +39,9 @@ public sealed record StatusHistoryModificationDto(
     // Solo lo llenan las filas «Estado»; los dato_modificado y actos administrativos lo dejan en null.
     string? Motivo = null,
     // Bug #14820 — aditivo: correo de quien hizo el paso de estado (solo filas «Estado»).
-    string? ChangedByEmail = null);
+    string? ChangedByEmail = null,
+    // HU #15253 — aditivo: «Super Admin» en los cambios de documento hechos con ese rol; null en el resto.
+    string? ChangedByRol = null);
 
 /// <summary>
 /// Página del historial: más reciente primero.
@@ -170,7 +172,8 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                     StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
                     m.Documento,
                     Motivo: m.Motivo,
-                    ChangedByEmail: m.ChangedByEmail))
+                    ChangedByEmail: m.ChangedByEmail,
+                    ChangedByRol: m.ActorRol))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
 
@@ -318,7 +321,8 @@ public static class StatusHistoryModificacionLectura
         Guid? CreatedBy,
         bool EsActoAdministrativo,
         DocumentoActualizadoLectura? Documento = null,
-        string? Motivo = null);
+        string? Motivo = null,
+        string? ActorRol = null);
 
     /// <summary>
     /// Arma una fila de Modificaciones. Un <c>dato_modificado</c> con payload roto se omite.
@@ -340,17 +344,22 @@ public static class StatusHistoryModificacionLectura
             if (!TryReadDatoModificado(payload, out var etiqueta, out var campo, out var anterior, out var nuevo))
                 return false;
             string? motivo = null;
+            string? rol = null;
             if (campo == CampoDocumento)
             {
                 if (ocultacion is not null)
                     (anterior, nuevo) = (ocultacion.Texto(anterior), ocultacion.Texto(nuevo));
                 using var documentoPayload = OpenObject(payload);
-                if (documentoPayload is not null
-                    && EsFraseCortaSegura(ReadString(documentoPayload.RootElement, "motivo"), out var frase))
-                    motivo = frase;
+                if (documentoPayload is not null)
+                {
+                    if (EsFraseCortaSegura(ReadString(documentoPayload.RootElement, "motivo"), out var frase))
+                        motivo = frase;
+                    rol = LeerRol(documentoPayload.RootElement);
+                }
             }
 
-            fila = new Fila(id, tipo, etiqueta, campo, anterior, nuevo, createdAt, createdBy, false, Motivo: motivo);
+            fila = new Fila(
+                id, tipo, etiqueta, campo, anterior, nuevo, createdAt, createdBy, false, Motivo: motivo, ActorRol: rol);
             return true;
         }
 
@@ -383,6 +392,7 @@ public static class StatusHistoryModificacionLectura
         var nuevoActo = map.Etiqueta;
         var anteriorActo = "";
         DocumentoActualizadoLectura? documento = null;
+        string? actorRol = null;
         var adminDoc = OpenObject(payload);
         if (adminDoc is not null)
         {
@@ -397,12 +407,14 @@ public static class StatusHistoryModificacionLectura
                 {
                     nuevoActo = DetalleDocumentoCargadoAdmin(root, nuevoActo, ocultacion);
                     documento = Filtrar(DocumentoActualizado(root), ocultacion);
+                    actorRol = LeerRol(root);
                 }
             }
         }
 
         fila = new Fila(
-            id, tipo, map.Etiqueta, map.Campo, anteriorActo, nuevoActo, createdAt, createdBy, true, documento);
+            id, tipo, map.Etiqueta, map.Campo, anteriorActo, nuevoActo, createdAt, createdBy, true, documento,
+            ActorRol: actorRol);
         return true;
     }
 
@@ -482,6 +494,10 @@ public static class StatusHistoryModificacionLectura
             return null;
         return companiaResuelta;
     }
+
+    /// <summary>HU #15253 — el rol con el que se hizo el cambio, si el evento lo guardó.</summary>
+    private static string? LeerRol(JsonElement root) =>
+        EsFraseCortaSegura(ReadString(root, "actorRol"), out var rol) ? rol : null;
 
     private static bool TryReadDatoModificado(
         string? payload,

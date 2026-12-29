@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Flit.Tramites.Application.UseCases.ProcedureInstances.Estados;
 using Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking;
+using Flit.Infrastructure.Auditing;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Infrastructure.Persistence.Repositories;
 using Flit.Infrastructure.Persistence.Sql;
@@ -205,7 +206,8 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
         await using (var ctx = NewContext())
         {
             var handler = new DeleteAttachmentHandler(
-                new ProcedureInstanceRepository(ctx), storage, new VehicleSignatureImprintRepository(ctx));
+                new ProcedureInstanceRepository(ctx), storage, new VehicleSignatureImprintRepository(ctx),
+                registro: new RegistroCambioDocumento(ctx));
             (await handler.HandleAsync(
                 Tramite, Compania, adjunto, Admin, new RetiroSuperAdmin("Era de otro vehículo"), Ct)).Should().BeNull();
         }
@@ -356,7 +358,9 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
               """);
         await using (var ctx = NewContext())
         {
-            (await new DeleteAttachmentHandler(new ProcedureInstanceRepository(ctx), Substitute.For<IAttachmentStorage>())
+            (await new DeleteAttachmentHandler(
+                    new ProcedureInstanceRepository(ctx), Substitute.For<IAttachmentStorage>(),
+                    registro: new RegistroCambioDocumento(ctx))
                 .HandleAsync(Tramite, Compania, adjunto, Admin, new RetiroSuperAdmin("No correspondía"), Ct))
                 .Should().BeNull();
         }
@@ -500,7 +504,7 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
             });
         var handler = new AdminCargarDocumentoHandler(
             repo, storage, new AdminDocumentoTiposHandler(new GetChecklistHandler(repo, matriz), repo, new DocumentTypeCatalog(ctx)),
-            imprintAudit: new VehicleSignatureImprintRepository(ctx));
+            new RegistroCambioDocumento(ctx), imprintAudit: new VehicleSignatureImprintRepository(ctx));
 
         return await handler.HandleAsync(
             Tramite,
