@@ -312,6 +312,9 @@ public sealed class OtDocumentoActualizado
     public string Filename { get; init; } = string.Empty;
     public Guid? AnteriorAttachmentId { get; init; }
     public string? AnteriorFilename { get; init; }
+    /// <summary>HU #15252 — solo Super Admin: <see cref="AttachmentId"/> se abre por los endpoints de versiones.</summary>
+    public bool EsVersion { get; init; }
+    public bool AnteriorEsVersion { get; init; }
 }
 
 /// <summary>Actor visible para el OT en el detalle del trámite de cliente.</summary>

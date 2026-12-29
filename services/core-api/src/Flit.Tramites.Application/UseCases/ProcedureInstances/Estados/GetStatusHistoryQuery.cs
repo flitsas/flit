@@ -169,6 +169,7 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                     StatusHistoryModificacionLectura.NombreActor(m.Campo, m.ChangedByUserId, m.ChangedByName),
                     StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
                     m.Documento,
+                    Motivo: m.Motivo,
                     ChangedByEmail: m.ChangedByEmail))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
@@ -254,6 +255,7 @@ public static class StatusHistoryModificacionLectura
     public const string ActorIdentidad = "Sistema · Validación de identidad";
 
     private const string TipoDatoModificado = "dato_modificado";
+    private const string CampoDocumento = "documento";
     private const int MaxFrase = 2000;
 
     private static readonly string[] FraseKeys =
@@ -315,7 +317,8 @@ public static class StatusHistoryModificacionLectura
         DateTimeOffset ChangedAt,
         Guid? CreatedBy,
         bool EsActoAdministrativo,
-        DocumentoActualizadoLectura? Documento = null);
+        DocumentoActualizadoLectura? Documento = null,
+        string? Motivo = null);
 
     /// <summary>
     /// Arma una fila de Modificaciones. Un <c>dato_modificado</c> con payload roto se omite.
@@ -328,14 +331,26 @@ public static class StatusHistoryModificacionLectura
         DateTimeOffset createdAt,
         Guid? createdBy,
         string? payload,
-        out Fila fila)
+        out Fila fila,
+        OcultacionDocumentos? ocultacion = null)
     {
         fila = default;
         if (tipo == TipoDatoModificado)
         {
             if (!TryReadDatoModificado(payload, out var etiqueta, out var campo, out var anterior, out var nuevo))
                 return false;
-            fila = new Fila(id, tipo, etiqueta, campo, anterior, nuevo, createdAt, createdBy, false);
+            string? motivo = null;
+            if (campo == CampoDocumento)
+            {
+                if (ocultacion is not null)
+                    (anterior, nuevo) = (ocultacion.Texto(anterior), ocultacion.Texto(nuevo));
+                using var documentoPayload = OpenObject(payload);
+                if (documentoPayload is not null
+                    && EsFraseCortaSegura(ReadString(documentoPayload.RootElement, "motivo"), out var frase))
+                    motivo = frase;
+            }
+
+            fila = new Fila(id, tipo, etiqueta, campo, anterior, nuevo, createdAt, createdBy, false, Motivo: motivo);
             return true;
         }
 
@@ -380,8 +395,8 @@ public static class StatusHistoryModificacionLectura
                     anteriorActo = previo;
                 if (tipo == TipoDocumentoCargadoAdmin)
                 {
-                    nuevoActo = DetalleDocumentoCargadoAdmin(root, nuevoActo);
-                    documento = DocumentoActualizado(root);
+                    nuevoActo = DetalleDocumentoCargadoAdmin(root, nuevoActo, ocultacion);
+                    documento = Filtrar(DocumentoActualizado(root), ocultacion);
                 }
             }
         }
@@ -548,6 +563,29 @@ public static class StatusHistoryModificacionLectura
         return new DocumentoActualizadoLectura(tipoDoc, attachmentId, archivo, anteriorId, anteriorNombre);
     }
 
+    /// <summary>
+    /// HU #15252 — sin rol Super Admin no sale el id ni el nombre del anterior; si el propio documento cargado ya es una
+    /// versión anterior, no hay bloque. Con rol, cada id dice si se abre por los endpoints de versiones.
+    /// </summary>
+    private static DocumentoActualizadoLectura? Filtrar(
+        DocumentoActualizadoLectura? documento, OcultacionDocumentos? ocultacion)
+    {
+        if (documento is null || ocultacion is null)
+            return documento;
+        if (!ocultacion.PuedeVer)
+        {
+            return ocultacion.Oculta(documento.AttachmentId)
+                ? null
+                : documento with { AnteriorAttachmentId = null, AnteriorFilename = null };
+        }
+
+        return documento with
+        {
+            EsVersion = ocultacion.EsVersion(documento.AttachmentId),
+            AnteriorEsVersion = documento.AnteriorAttachmentId is { } anterior && ocultacion.EsVersion(anterior),
+        };
+    }
+
     private static Guid? PrimerGuid(JsonElement root, string propiedad)
     {
         if (!root.TryGetProperty(propiedad, out var arr) || arr.ValueKind != JsonValueKind.Array)
@@ -564,13 +602,17 @@ public static class StatusHistoryModificacionLectura
     /// Bug #14604 — la línea de Modificaciones debe decir QUÉ se cargó y EN QUÉ ESTADO estaba el trámite, no solo
     /// la observación: «archivo.pdf · Reemplaza a: anterior.pdf · Estado del trámite: Entregado · Observación: …».
     /// </summary>
-    private static string DetalleDocumentoCargadoAdmin(JsonElement root, string observacion)
+    private static string DetalleDocumentoCargadoAdmin(
+        JsonElement root, string observacion, OcultacionDocumentos? ocultacion)
     {
         var partes = new List<string>(4);
         var archivo = ReadString(root, "filename");
-        if (EsFraseCortaSegura(archivo, out var archivoSeguro))
+        // HU #15252 — el que hoy es versión anterior (cambios sucesivos) tampoco se nombra.
+        if (EsFraseCortaSegura(archivo, out var archivoSeguro)
+            && (ocultacion is null || ocultacion.Nombre(archivoSeguro) is not null))
             partes.Add(archivoSeguro);
-        if (root.TryGetProperty("previousFilenames", out var previos) && previos.ValueKind == JsonValueKind.Array)
+        if (ocultacion?.PuedeVer != false
+            && root.TryGetProperty("previousFilenames", out var previos) && previos.ValueKind == JsonValueKind.Array)
         {
             var anteriores = previos.EnumerateArray()
                 .Where(p => p.ValueKind == JsonValueKind.String)

@@ -768,7 +768,8 @@ public sealed class RegisterIntegrationAttachmentHandler(IProcedureInstanceRepos
 /// <summary>Lista los adjuntos de una instancia.</summary>
 public sealed class ListAttachmentsHandler(
     IProcedureInstanceRepository repo,
-    IVehicleSignatureImprintRepository? imprintAudit = null)
+    IVehicleSignatureImprintRepository? imprintAudit = null,
+    IAccesoVersionesAnteriores? acceso = null)
 {
     public async Task<(AttachmentsResponse? Result, string? Error)> HandleAsync(
         Guid id,
@@ -785,7 +786,13 @@ public sealed class ListAttachmentsHandler(
                 .ListSignedAttachmentIdsForInstanceAsync(id, ct)
                 .ConfigureAwait(false);
 
+        // HU #15252 — las versiones anteriores que siguen en la tabla solo las ve el Super Admin.
+        var ocultacion = acceso?.Permitido != true && instance.Attachments.Any(a => a.IsHistorico)
+            ? await OcultacionDocumentos.CargarAsync(repo, id, tenantId, puedeVer: false, ct).ConfigureAwait(false)
+            : null;
+
         var dtos = instance.Attachments
+            .Where(a => ocultacion?.Oculta(a.Id) != true)
             .OrderBy(a => a.UploadedAt)
             // HU #14736 — documentos generados por FLIT: nombre calculado con la placa actual (no se toca la base).
             .Select(a => UploadAttachmentHandler.ToDto(a, signedIds.Contains(a.Id))
@@ -806,7 +813,8 @@ public sealed record AttachmentDownload(Stream Content, string Mimetype, string 
 /// </summary>
 public sealed class DownloadAttachmentHandler(
     IProcedureInstanceRepository repo,
-    IAttachmentStorage storage)
+    IAttachmentStorage storage,
+    IAccesoVersionesAnteriores? acceso = null)
 {
     public async Task<(AttachmentDownload? Result, string? Error)> HandleAsync(
         Guid id,
@@ -820,6 +828,10 @@ public sealed class DownloadAttachmentHandler(
 
         var attachment = instance.Attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment is null)
+            return (null, "not_found");
+        if (attachment.IsHistorico && acceso?.Permitido != true
+            && (await OcultacionDocumentos.CargarAsync(repo, id, tenantId, puedeVer: false, ct).ConfigureAwait(false))
+                .Oculta(attachment.Id))
             return (null, "not_found");
 
         var stream = await storage.OpenReadAsync(attachment.StoragePath, ct);
@@ -902,6 +914,11 @@ public sealed class DeleteAttachmentHandler(
         // HU #13265 — lo cargado por FLITO solo lo corrige FLITO reenviando.
         if (ExternalAttachmentRules.IsFromProvider(attachment.Provider))
             return AdjuntoProtegido;
+        // HU #15252 — una versión anterior reservada no existe para quien no es Super Admin.
+        if (attachment.IsHistorico && porSuperAdmin is null
+            && (await OcultacionDocumentos.CargarAsync(repo, id, tenantId, puedeVer: false, ct).ConfigureAwait(false))
+                .Oculta(attachment.Id))
+            return "not_found";
         // HU #15251 — lo del Super Admin solo lo retira un Super Admin, con motivo y hacia el almacén de versiones.
         if (attachment.IsSuperAdminUpload && porSuperAdmin is null)
             return AdjuntoProtegido;
@@ -943,7 +960,8 @@ public sealed class DeleteAttachmentHandler(
 
         // HU #14174 — bitácora de retiro: una fila dato_modificado por baja del documento.
         var retiroEvt = AttachmentDocumentEventBuilder.BuildRetiroEvent(
-            tenantId, id, tipoRetiro, filenameRetiro, actorUserId, DateTimeOffset.UtcNow);
+            tenantId, id, tipoRetiro, filenameRetiro, actorUserId, DateTimeOffset.UtcNow,
+            porSuperAdmin is null ? null : motivo);
         if (retiroEvt is not null)
             await repo.AddEventAsync(retiroEvt, ct);
 
@@ -1183,11 +1201,12 @@ internal static class AttachmentDocumentEventBuilder
         string tipo,
         string filename,
         Guid? actorUserId,
-        DateTimeOffset atUtc)
+        DateTimeOffset atUtc,
+        string? motivo = null)
     {
         var anteriorText = $"Cargado · {tipo} · {filename}";
         var nuevoText = $"Retirado · {tipo} · {filename}";
-        return Build(tenantId, instanceId, anteriorText, nuevoText, actorUserId, atUtc);
+        return Build(tenantId, instanceId, anteriorText, nuevoText, actorUserId, atUtc, motivo);
     }
 
     private static ProcedureInstanceEvent? Build(
@@ -1196,7 +1215,8 @@ internal static class AttachmentDocumentEventBuilder
         string anterior,
         string nuevo,
         Guid? actorUserId,
-        DateTimeOffset atUtc)
+        DateTimeOffset atUtc,
+        string? motivo = null)
     {
         var ant = Normalize(anterior);
         var nvo = Normalize(nuevo);
@@ -1205,9 +1225,11 @@ internal static class AttachmentDocumentEventBuilder
         if (string.Equals(ant, nvo, StringComparison.Ordinal))
             return null;
 
-        var payload = JsonSerializer.Serialize(
-            new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo },
-            _jsonOpts);
+        // HU #15252 — el retiro del Super Admin lleva su motivo: el historial lo muestra sin nombrar el archivo.
+        var payload = motivo is null
+            ? JsonSerializer.Serialize(new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo }, _jsonOpts)
+            : JsonSerializer.Serialize(
+                new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo, motivo }, _jsonOpts);
 
         return new ProcedureInstanceEvent
         {

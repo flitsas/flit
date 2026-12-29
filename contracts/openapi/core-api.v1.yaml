@@ -13977,6 +13977,92 @@ paths:
         "409": { description: "`documento_modificado_simultaneamente`: el documento cambió mientras se guardaba; no se aplica nada." }
         "422": { description: "`tipo_no_habilitado`: el tipo no está habilitado para el tipo de este trámite." }
 
+  /api/v1/admin/tramites/{id}/documentos/versiones:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: Versiones anteriores de los documentos (solo Super Admin)
+      operationId: adminTramiteDocumentoVersiones
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252 (ADR-0105). Más reciente primero. Incluye las del registro reservado y las reemplazadas que siguen como históricas en el trámite (soporte de revocatoria o anteriores a la migración).
+      responses:
+        "200":
+          description: Versiones (puede ser vacía).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionesAnterioresResponse" }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
+
+  /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/preview-url:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: URL de vista de una versión anterior (solo Super Admin)
+      operationId: adminTramiteDocumentoVersionPreviewUrl
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252. URL firmada de corta vida, con vista en línea.
+      responses:
+        "200":
+          description: URL firmada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expiresAt: { type: string, format: date-time }
+                  filename: { type: string }
+        "503": { description: "`storage_unavailable`." }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
+
+  /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/download:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: Descargar una versión anterior (solo Super Admin)
+      operationId: adminTramiteDocumentoVersionDownload
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252. Binario con Content-Disposition attachment y el nombre original.
+      responses:
+        "200":
+          description: Archivo.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
+
   # ── Admin · Trámites · Cambiar estado sin restricción de flujo (Feature #12155, HU #12159) ─────
 
   /api/v1/admin/tramites/{id}/mandato/regenerar:
@@ -21971,7 +22057,8 @@ components:
           type: boolean
           description: >
             true = adjunto que ya no es el vigente del tipo pero se muestra y se descarga (revocatoria). Desde la HU
-            #15249 las versiones que reemplaza la carga administrativa no aparecen en los adjuntos.
+            #15249 las versiones que reemplaza la carga administrativa no aparecen en los adjuntos. HU #15252: las que siguen como
+            históricas solo se listan y descargan con el rol SuperAdmin; para los demás responden 404.
         ocrStatus:
           type: string
           nullable: true
@@ -21982,6 +22069,29 @@ components:
           nullable: true
           enum: [vin_mismatch, tipo_invalido, no_confirmado, ilegible, excede_tamano, analisis_fallido]
           description: Código cerrado del motivo, solo con ocrStatus rejected/skipped. Informativo; no es compuerta (ADR-0085).
+    VersionesAnterioresResponse:
+      type: object
+      required: [versiones]
+      properties:
+        versiones:
+          type: array
+          items: { $ref: "#/components/schemas/VersionAnteriorDto" }
+    VersionAnteriorDto:
+      type: object
+      required: [versionId, tipo, nombre, filename, mimetype, sizeBytes, replacedAt, motivo, uploadedAt]
+      properties:
+        versionId: { type: string, format: uuid, description: "El id que tenía el adjunto." }
+        tipo: { type: string, example: soat }
+        nombre: { type: string, example: SOAT, description: "Nombre del tipo de documento." }
+        filename: { type: string }
+        mimetype: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        replacedAt: { type: string, format: date-time }
+        replacedByUserId: { type: string, format: uuid, nullable: true }
+        replacedByName: { type: string, nullable: true }
+        motivo: { type: string }
+        replacementAttachmentId: { type: string, format: uuid, nullable: true, description: "Null si fue un retiro sin reemplazo." }
+        uploadedAt: { type: string, format: date-time }
     AdminDocumentoTipoDto:
       type: object
       required: [tipo, nombre]

@@ -306,6 +306,7 @@ public static class DependencyInjection
         services.AddScoped<LimpiarConsolidadoHandler>();
         services.AddScoped<CargarConsolidadoExternoHandler>();
         services.AddScoped<AdminDocumentoTiposHandler>(); // Bug #14604 — tipos de documento que el admin puede cargar
+        services.AddScoped<AdminDocumentoVersionesHandler>(); // HU #15252 — versiones anteriores, solo Super Admin
         services.AddScoped<AdminCargarDocumentoHandler>(); // Bug #14604 — carga administrativa de documentos en cualquier estado
         // HU #14547 — «Regenerar mandato y consolidado» (solo SuperAdmin).
         services.AddScoped<RegenerarMandatoYConsolidadoHandler>();

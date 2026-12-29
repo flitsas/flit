@@ -103,8 +103,95 @@ internal static class AdminDocumentoEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        MapVersiones(group);
+
         return app;
     }
+
+    /// <summary>
+    /// HU #15252 — versiones anteriores, solo rol Super Admin. No usan la policy de rol porque el criterio es responder
+    /// 404 (no 403) a cualquier otro: para ellos el recurso no existe.
+    /// </summary>
+    private static void MapVersiones(RouteGroupBuilder group)
+    {
+        // GET /api/v1/admin/tramites/{id}/documentos/versiones
+        group.MapGet("/{id:guid}/documentos/versiones", async (
+            Guid id,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
+            AdminDocumentoVersionesHandler handler,
+            CancellationToken ct) =>
+        {
+            if (!CompanyTenantAccess.IsSuperAdmin(http.User) || tenantId is null || tenantId == Guid.Empty)
+                return VersionNoEncontrada();
+
+            var (result, error) = await handler.ListarAsync(id, tenantId.Value, ct);
+            return error is null ? Results.Ok(result) : VersionNoEncontrada();
+        })
+        .RequireAuthorization()
+        .WithName("AdminTramiteDocumentoVersiones")
+        .WithSummary("Versiones anteriores de los documentos del trámite (solo Super Admin; 404 para los demás)")
+        .Produces<VersionesAnterioresResponse>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
+
+        // GET /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/preview-url
+        group.MapGet("/{id:guid}/documentos/versiones/{versionId:guid}/preview-url", async (
+            Guid id,
+            Guid versionId,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
+            AdminDocumentoVersionesHandler handler,
+            CancellationToken ct) =>
+        {
+            if (!CompanyTenantAccess.IsSuperAdmin(http.User) || tenantId is null || tenantId == Guid.Empty)
+                return VersionNoEncontrada();
+
+            var (result, error) = await handler.PreviewUrlAsync(id, tenantId.Value, versionId, ct);
+            return error switch
+            {
+                null => Results.Ok(new { url = result!.Url, expiresAt = result.ExpiresAt, filename = result.Filename }),
+                "storage_unavailable" => Problem(503, "Service Unavailable", error,
+                    "No se pudo obtener la URL de previsualización."),
+                _ => VersionNoEncontrada(),
+            };
+        })
+        .RequireAuthorization()
+        .WithName("AdminTramiteDocumentoVersionPreviewUrl")
+        .WithSummary("URL de vista de una versión anterior (solo Super Admin; 404 para los demás)")
+        .Produces(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status503ServiceUnavailable);
+
+        // GET /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/download
+        group.MapGet("/{id:guid}/documentos/versiones/{versionId:guid}/download", async (
+            Guid id,
+            Guid versionId,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
+            AdminDocumentoVersionesHandler handler,
+            CancellationToken ct) =>
+        {
+            if (!CompanyTenantAccess.IsSuperAdmin(http.User) || tenantId is null || tenantId == Guid.Empty)
+                return VersionNoEncontrada();
+
+            var (result, error) = await handler.DescargarAsync(id, tenantId.Value, versionId, ct);
+            return error is null
+                ? Results.File(result!.Content, result.Mimetype, result.Filename)
+                : VersionNoEncontrada();
+        })
+        .RequireAuthorization()
+        .WithName("AdminTramiteDocumentoVersionDownload")
+        .WithSummary("Descarga de una versión anterior (solo Super Admin; 404 para los demás)")
+        .Produces(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>Misma respuesta para «no eres Super Admin» y «no existe».</summary>
+    private static IResult VersionNoEncontrada() =>
+        Problem(404, "Not Found", "not_found", "No se encontró el documento.");
 
     /// <summary>ProblemDetails con <c>detail</c> en español y el código estable en <c>error</c>.</summary>
     private static IResult Problem(int status, string title, string? codigo, string detail) =>
