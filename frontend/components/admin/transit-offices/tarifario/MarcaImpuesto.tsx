@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { Interruptor } from "@flit/ui/Interruptor";
 import { useToast } from "@/components/admin/Toast";
 import type { UiStatus } from "@/components/admin/UiStateBoundary";
 import { HINT_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
 import { InlineAlert } from "@/components/atom/InlineAlert";
-import { guardarMarcaImpuesto, mensajeErrorTarifario } from "@/lib/api/admin-ot-tarifario";
+import { codigoError, guardarMarcaImpuesto, mensajeErrorTarifario } from "@/lib/api/admin-ot-tarifario";
+
+const TEXTO_CONFLICTO =
+  "Otra persona cambió este tarifario al mismo tiempo. Revisa el valor actual e inténtalo de nuevo.";
 
 /** Marca «cobra impuesto o semaforización» del organismo en el año; se guarda al pulsar (HU #15296 §5). */
 export function MarcaImpuesto({
@@ -15,7 +18,9 @@ export function MarcaImpuesto({
   anio,
   status,
   cobra,
-  onReintentar,
+  ocupado,
+  onRecargar,
+  onGuardando,
   onGuardada,
 }: {
   transitOfficeId: string;
@@ -23,7 +28,11 @@ export function MarcaImpuesto({
   /** Estado del GET de filas, que trae la marca. `cobra` solo vale con «ready». */
   status: Exclude<UiStatus, "empty">;
   cobra: boolean;
-  onReintentar: () => void;
+  /** Se está leyendo el archivo: la marca no se puede cambiar. */
+  ocupado: boolean;
+  /** Repite el GET de filas. */
+  onRecargar: () => void;
+  onGuardando: (guardando: boolean) => void;
   onGuardada: (cobra: boolean) => void;
 }) {
   const id = useId();
@@ -31,27 +40,38 @@ export function MarcaImpuesto({
   /** Valor pedido mientras se guarda. */
   const [pedido, setPedido] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [terminadas, setTerminadas] = useState(0);
+  const devolverFocoRef = useRef(false);
   const guardando = pedido !== null;
   const valor = pedido ?? cobra;
 
-  // Al deshabilitarse mientras guarda, el interruptor pierde el foco: se lo devuelve si nadie más lo tomó.
+  // El interruptor pierde el foco al deshabilitarse mientras guarda, y desaparece si hay que releer: cuando vuelve a
+  // estar disponible lo recupera, salvo que otro control lo haya tomado.
   useEffect(() => {
-    if (terminadas > 0 && document.activeElement === document.body) document.getElementById(`${id}-marca`)?.focus();
-  }, [terminadas, id]);
+    if (!devolverFocoRef.current || guardando || status !== "ready") return;
+    devolverFocoRef.current = false;
+    if (document.activeElement === document.body) document.getElementById(`${id}-marca`)?.focus();
+  }, [guardando, status, id]);
 
   async function guardar(siguiente: boolean) {
     setPedido(siguiente);
     setError(null);
+    onGuardando(true);
     try {
       const ajustes = await guardarMarcaImpuesto(transitOfficeId, anio, siguiente);
       onGuardada(ajustes.chargesTaxOrSemaforizacion);
       show("Marca de impuesto actualizada.");
     } catch (err) {
-      setError(mensajeErrorTarifario(err, "No se pudo guardar la marca de impuesto. Inténtalo de nuevo."));
+      const conflicto = codigoError(err) === "conflicto_concurrencia";
+      setError(
+        conflicto
+          ? TEXTO_CONFLICTO
+          : mensajeErrorTarifario(err, "No se pudo guardar la marca de impuesto. Inténtalo de nuevo."),
+      );
+      if (conflicto) onRecargar();
     } finally {
+      devolverFocoRef.current = true;
       setPedido(null);
-      setTerminadas((n) => n + 1);
+      onGuardando(false);
     }
   }
 
@@ -68,39 +88,38 @@ export function MarcaImpuesto({
       {status === "error" && (
         <div className="flex flex-col items-start gap-3">
           <InlineAlert tone="error">No se pudo cargar la marca de impuesto.</InlineAlert>
-          <Button size="sm" variant="secondary" onClick={onReintentar}>
+          <Button size="sm" variant="secondary" onClick={onRecargar}>
             Reintentar
           </Button>
         </div>
       )}
       {status === "ready" && (
-        <>
-          <div className="flex items-start justify-between gap-4 rounded-2xl border p-4">
-            <div className="min-w-0">
-              <label htmlFor={`${id}-marca`} className="block text-sm font-semibold">
-                {`Este organismo cobra impuesto o semaforización en ${anio}`}
-              </label>
-              <p id={`${id}-descripcion`} className={HINT_CLS}>
-                La cotización lo mostrará como aviso. No se suma al total.
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <Interruptor
-                id={`${id}-marca`}
-                checked={valor}
-                onChange={(v) => void guardar(v)}
-                disabled={guardando}
-                aria-busy={guardando}
-                aria-describedby={`${id}-descripcion`}
-              />
-              <span aria-live="polite" className="text-xs font-medium">
-                {guardando ? "Guardando…" : valor ? "Sí cobra" : "No cobra"}
-              </span>
-            </div>
+        <div className="flex items-start justify-between gap-4 rounded-2xl border p-4">
+          <div className="min-w-0">
+            <label htmlFor={`${id}-marca`} className="block text-sm font-semibold">
+              {`Este organismo cobra impuesto o semaforización en ${anio}`}
+            </label>
+            <p id={`${id}-descripcion`} className={HINT_CLS}>
+              La cotización lo mostrará como aviso. No se suma al total.
+            </p>
           </div>
-          {error && <InlineAlert tone="error">{error}</InlineAlert>}
-        </>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Interruptor
+              id={`${id}-marca`}
+              checked={valor}
+              onChange={(v) => void guardar(v)}
+              disabled={guardando || ocupado}
+              aria-busy={guardando}
+              aria-describedby={`${id}-descripcion`}
+            />
+            <span aria-live="polite" className="text-xs font-medium">
+              {guardando ? "Guardando…" : valor ? "Sí cobra" : "No cobra"}
+            </span>
+          </div>
+        </div>
       )}
+      {/* Fuera del bloque anterior: el aviso de un conflicto sigue visible mientras se releen las filas. */}
+      {error && status !== "error" && <InlineAlert tone="error">{error}</InlineAlert>}
     </section>
   );
 }

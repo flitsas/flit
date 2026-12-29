@@ -13,6 +13,7 @@ import {
   type OtTariffRow,
 } from "@/lib/api/admin-ot-tarifario";
 import { CampoPesos } from "./CampoPesos";
+import { interpretarPesos } from "./interpretar-pesos";
 import {
   COLUMNAS_TARIFARIO,
   esCotizable,
@@ -50,18 +51,24 @@ const valoresDe = (fila: OtTariffRow): Valores => ({ totalCop: fila.totalCop ===
 
 /** Comprueba el formulario antes de llamar al servidor. */
 function validar(valores: Valores, fila: OtTariffRow): Errores | null {
-  if (!valores.totalCop) return { totalCop: TOTAL_VACIO };
-  if (Number(valores.totalCop) === fila.totalCop) return { totalCop: "No hay cambios por guardar." };
+  const total = interpretarPesos(valores.totalCop ?? "");
+  if (total.tipo === "vacio") return { totalCop: TOTAL_VACIO };
+  if (total.tipo === "error") return { totalCop: total.mensaje };
+  if (total.valor === fila.totalCop) return { totalCop: "No hay cambios por guardar." };
   return null;
 }
 
-function enviar(modo: ModoFila, transitOfficeId: string, anio: number, fila: OtTariffRow, valores: Valores) {
+/** Solo se llama con valores ya validados. */
+async function enviar(modo: ModoFila, transitOfficeId: string, anio: number, fila: OtTariffRow, valores: Valores) {
   switch (modo) {
-    case "total":
+    case "total": {
+      const total = interpretarPesos(valores.totalCop ?? "");
+      if (total.tipo !== "valido") throw new Error("TOTAL sin validar");
       return corregirTotalTarifario(transitOfficeId, anio, fila.id, {
-        totalCop: Number(valores.totalCop),
+        totalCop: total.valor,
         rowVersion: fila.rowVersion,
       });
+    }
   }
 }
 
@@ -140,27 +147,24 @@ export function FilaTarifarioFormModal({
       title={TITULO[modo]}
       description={nombreFila(fila)}
       footer={
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={guardando}>
-            Cancelar
-          </Button>
-          {obsoleta ? (
-            <Button onClick={onRecargar}>Cerrar y recargar</Button>
-          ) : (
-            <Button type="submit" form={`${id}-form`} cargando={guardando}>
-              Guardar
+        <div className="flex flex-col gap-3">
+          {errores.general && <InlineAlert tone="error">{errores.general}</InlineAlert>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={onClose} disabled={guardando}>
+              Cancelar
             </Button>
-          )}
+            {obsoleta ? (
+              <Button onClick={onRecargar}>Cerrar y recargar</Button>
+            ) : (
+              <Button type="submit" form={`${id}-form`} cargando={guardando}>
+                Guardar
+              </Button>
+            )}
+          </div>
         </div>
       }
     >
       <form id={`${id}-form`} onSubmit={(e) => void guardar(e)} noValidate className="flex flex-col gap-6">
-        {errores.general && <InlineAlert tone="error">{errores.general}</InlineAlert>}
-        {!esCotizable(fila) && !seUsaAlCotizar(fila) && (
-          <InlineAlert tone="info" vivo={false}>
-            Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.
-          </InlineAlert>
-        )}
         <Seccion titulo="Identificación">
           <Lectura columnas={IDENTIFICACION} fila={fila} />
         </Seccion>
@@ -168,12 +172,21 @@ export function FilaTarifarioFormModal({
           <Lectura columnas={CONCEPTOS} fila={fila} />
         </Seccion>
         <Seccion titulo="Total y control">
+          {!esCotizable(fila) && !seUsaAlCotizar(fila) && (
+            <InlineAlert tone="info" vivo={false}>
+              Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.
+            </InlineAlert>
+          )}
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             <CampoPesos
               id={`${id}-total`}
               etiqueta="TOTAL (pesos)"
               valor={valores.totalCop ?? ""}
-              onChange={(totalCop) => setValores((v) => ({ ...v, totalCop }))}
+              onChange={(totalCop) => {
+                setValores((v) => ({ ...v, totalCop }));
+                setErrores((e) => ({ ...e, totalCop: undefined }));
+              }}
+              onError={(totalCop) => setErrores((e) => ({ ...e, totalCop }))}
               ayuda="Pesos enteros, sin centavos. Con 0 la tarifa queda No disponible."
               error={errores.totalCop}
               obligatorio

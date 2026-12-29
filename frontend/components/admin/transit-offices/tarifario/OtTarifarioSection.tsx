@@ -80,7 +80,9 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
   const selectorRef = useRef<HTMLSelectElement>(null);
   const { status, datos: lista, recargar, reemplazar } = useCarga(listarAniosTarifario);
   const [elegido, setElegido] = useState<number | null>(null);
+  /** Se está leyendo el archivo. */
   const [ocupado, setOcupado] = useState(false);
+  const [guardandoMarca, setGuardandoMarca] = useState(false);
   const [creando, setCreando] = useState(false);
   const [creados, setCreados] = useState(0);
 
@@ -98,7 +100,7 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
 
   const anios = lista ? deMayorAMenor(lista) : [];
   const anio = lista ? (elegido ?? anioInicial(search.get("year"), lista)) : null;
-  const nuevoAnio = <CreateButton label="Nuevo año" onClick={() => setCreando(true)} disabled={ocupado} />;
+  const nuevoAnio = <CreateButton label="Nuevo año" onClick={() => setCreando(true)} disabled={ocupado || guardandoMarca} />;
 
   return (
     <div className="flex flex-col gap-6">
@@ -125,7 +127,7 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
                   ref={selectorRef}
                   value={anio}
                   onChange={(e) => elegirAnio(Number(e.target.value))}
-                  disabled={ocupado}
+                  disabled={ocupado || guardandoMarca}
                   className={`${INPUT_CLS} disabled:cursor-not-allowed disabled:opacity-60`}
                 >
                   {anios.map((a) => (
@@ -144,6 +146,8 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
               anio={anio}
               ocupado={ocupado}
               onOcupado={setOcupado}
+              guardandoMarca={guardandoMarca}
+              onGuardandoMarca={setGuardandoMarca}
             />
           </>
         )}
@@ -178,11 +182,16 @@ function TarifarioDelAnio({
   anio,
   ocupado,
   onOcupado,
+  guardandoMarca,
+  onGuardandoMarca,
 }: {
   transitOfficeId: string;
   anio: number;
   ocupado: boolean;
   onOcupado: (ocupado: boolean) => void;
+  /** Se está guardando la marca de impuesto; no cuenta como lectura del archivo. */
+  guardandoMarca: boolean;
+  onGuardandoMarca: (guardando: boolean) => void;
 }) {
   const { show } = useToast();
   const filas = useCarga(
@@ -301,8 +310,14 @@ function TarifarioDelAnio({
         anio={anio}
         status={filas.status}
         cobra={filas.datos?.chargesTaxOrSemaforizacion ?? false}
-        onReintentar={filas.recargar}
-        onGuardada={(chargesTaxOrSemaforizacion) => filas.actualizar((d) => ({ ...d, chargesTaxOrSemaforizacion }))}
+        ocupado={ocupado}
+        onRecargar={filas.recargar}
+        onGuardando={onGuardandoMarca}
+        onGuardada={(chargesTaxOrSemaforizacion) => {
+          filas.actualizar((d) => ({ ...d, chargesTaxOrSemaforizacion }));
+          // El servidor marca en el historial las vistas previas que este cambio deja atrás.
+          historial.recargar();
+        }}
       />
       <CargaTarifarioCard
         abierta={abierta}
@@ -320,6 +335,7 @@ function TarifarioDelAnio({
             <VistaPreviaTarifario
               lote={preview}
               bloqueo={motivoBloqueo}
+              ocupado={guardandoMarca}
               tituloRef={previewRef}
               onDescartar={() => {
                 setPreview(null);
@@ -337,14 +353,16 @@ function TarifarioDelAnio({
         anio={anio}
         status={filas.status}
         filas={items}
+        ocupado={ocupado || guardandoMarca}
         onReintentar={filas.recargar}
         onSubirExcel={() => {
           setAbiertaElegida(true);
           setFoco({ destino: "zona" });
         }}
-        onFilaGuardada={(guardada) =>
-          filas.actualizar((d) => ({ ...d, items: d.items.map((f) => (f.id === guardada.id ? guardada : f)) }))
-        }
+        onFilaGuardada={(guardada) => {
+          filas.actualizar((d) => ({ ...d, items: d.items.map((f) => (f.id === guardada.id ? guardada : f)) }));
+          historial.recargar();
+        }}
         onRecargar={() => {
           filas.recargar();
           enfocarFilas();

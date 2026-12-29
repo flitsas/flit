@@ -41,6 +41,7 @@ export function OtTarifarioFilas({
   anio,
   status,
   filas,
+  ocupado,
   onReintentar,
   onSubirExcel,
   onFilaGuardada,
@@ -52,6 +53,8 @@ export function OtTarifarioFilas({
   anio: number;
   status: Exclude<UiStatus, "empty">;
   filas: OtTariffRow[];
+  /** Hay una lectura o un guardado en curso: no se puede abrir la edición. */
+  ocupado: boolean;
   onReintentar: () => void;
   onSubirExcel: () => void;
   onFilaGuardada: (guardada: OtTariffRow) => void;
@@ -94,7 +97,8 @@ export function OtTarifarioFilas({
     ...COLUMNAS_TARIFARIO.map((c) => ({
       key: c.id,
       header: (
-        <EncabezadoFiltrable filtros={filtros} columnaId={c.id}>
+        // La tarjeta oculta la cabecera a la vista: sin esto quedarían 21 paradas de Tab invisibles.
+        <EncabezadoFiltrable className="max-lg:hidden" filtros={filtros} columnaId={c.id}>
           {c.encabezado}
         </EncabezadoFiltrable>
       ),
@@ -115,6 +119,7 @@ export function OtTarifarioFilas({
               label: `Editar ${nombreFila(f)}`,
               tone: "primary",
               onClick: () => setEditando(f),
+              disabled: ocupado,
             },
           ]}
         />
@@ -165,7 +170,12 @@ export function OtTarifarioFilas({
           getRowKey={(f) => f.id}
           minWidth={3100}
           ariaLabel={`Filas del tarifario ${anio}`}
-          emptyContent={<TablaFiltrosVacio onLimpiar={limpiarFiltros} />}
+          emptyContent={
+            // La celda mide lo que la tabla: el aviso se queda en la parte visible al desplazarla.
+            <div className="lg:sticky lg:left-0 lg:w-fit">
+              <TablaFiltrosVacio onLimpiar={limpiarFiltros} />
+            </div>
+          }
           pagination={{
             page: pg.page,
             pageSize: pg.pageSize,
