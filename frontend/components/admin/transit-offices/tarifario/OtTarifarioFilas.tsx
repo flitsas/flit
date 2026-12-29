@@ -41,7 +41,7 @@ export function OtTarifarioFilas({
           id={idTitulo}
           ref={tituloRef}
           tabIndex={-1}
-          className="text-lg font-semibold text-[color:var(--di-heading)] outline-none"
+          className="text-lg font-semibold text-[color:var(--di-heading)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
         >
           Filas del tarifario
         </h2>

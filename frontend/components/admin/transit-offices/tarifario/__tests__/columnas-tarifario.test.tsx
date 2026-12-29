@@ -25,6 +25,21 @@ describe("A-15 — las 21 columnas de la plantilla, en orden", () => {
     ]);
   });
 
+  it("CR-3: cada columna pinta su propio campo", () => {
+    const f = fila({
+      templateProcedureCode: "COD-A", procedureName: "Nombre B", variant: "Variante C", vehicleClassCode: "CLASE-D",
+      documentName: "Documento E", flitTypeRaw: "TIPO-F", organismRightsCop: 101, ministryRightsCop: 102,
+      runtRightsCop: 103, cuplCop: 104, licenseOrPlateCop: 105, plateSpeciesCop: 106, plateIssueCop: 107,
+      provisionalPermitCop: 108, taxiStickersCop: 109, operationCardCop: 110, totalCop: 111, conceptsSumCop: 112,
+      controlStatus: "REVISAR", sourcePage: "Página T", observation: "Observación U",
+    });
+    expect(COLUMNAS_TARIFARIO.map((c) => celda(c.letra, f))).toEqual([
+      "COD-A", "Nombre B", "Variante CNo se cotiza", "CLASE-D", "Documento E", "TIPO-F",
+      "$ 101", "$ 102", "$ 103", "$ 104", "$ 105", "$ 106", "$ 107", "$ 108", "$ 109", "$ 110", "$ 111", "$ 112",
+      "REVISAR", "Página T", "Observación U",
+    ]);
+  });
+
   it("G a R van a la derecha y el resto a la izquierda", () => {
     expect(COLUMNAS_TARIFARIO.filter((c) => c.alineacion === "right").map((c) => c.letra).join("")).toBe("GHIJKLMNOPQR");
   });

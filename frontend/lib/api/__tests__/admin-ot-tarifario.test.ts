@@ -117,11 +117,11 @@ describe("A-8 — cada código tiene su texto, también con 422", () => {
 });
 
 describe("sesión", () => {
-  it("401 actor_requerido no cierra la sesión del navegador y pide volver a iniciar sesión", async () => {
+  it("401 actor_requerido no cierra la sesión del navegador y tiene su propio texto", async () => {
     const vencida = vi.spyOn(sesion, "emitSessionExpired").mockImplementation(() => undefined);
     responder(401, { error: "actor_requerido" });
     const err = await capturar(confirmarTarifario("ot-1", 2026, "l1"));
-    expect(mensajeErrorTarifario(err, "x")).toBe("Tu sesión expiró. Vuelve a iniciar sesión.");
+    expect(mensajeErrorTarifario(err, "x")).toBe("No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo.");
     expect(vencida).not.toHaveBeenCalled();
     expect(localStorage.getItem("flit:jwt")).toBe("token-de-prueba");
   });

@@ -56,7 +56,7 @@ export function VistaPreviaTarifario({
         id={idTitulo}
         ref={tituloRef}
         tabIndex={-1}
-        className="text-base font-semibold text-[color:var(--di-heading)] outline-none"
+        className="text-base font-semibold text-[color:var(--di-heading)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
       >
         Vista previa
       </h3>
@@ -96,6 +96,9 @@ export function VistaPreviaTarifario({
               <li key={t.value}>{`${t.value} · ${contar(t.rowCount, "fila", "filas")}`}</li>
             ))}
           </ul>
+          {lote.unrecognizedTypesTruncated && (
+            <p className="mt-1">Se muestran los primeros 50 valores. Puede haber más.</p>
+          )}
         </InlineAlert>
       )}
       {motivo && <InlineAlert tone="warning">{motivo}</InlineAlert>}

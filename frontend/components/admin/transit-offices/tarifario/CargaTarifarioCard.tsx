@@ -125,7 +125,13 @@ export function CargaTarifarioCard({
         {error && (
           <div className="flex flex-col gap-3">
             {/* Recibe el foco al terminar la lectura; por eso el aviso no es además región viva. */}
-            <div ref={errorRef} role="group" aria-labelledby={idError} tabIndex={-1} className="outline-none">
+            <div
+              ref={errorRef}
+              role="group"
+              aria-labelledby={idError}
+              tabIndex={-1}
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
+            >
               <InlineAlert id={idError} tone="error" vivo={false}>
                 {error.mensaje}
               </InlineAlert>

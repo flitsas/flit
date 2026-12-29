@@ -154,7 +154,11 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
             setCreados((n) => n + 1);
             show(`Año ${nuevo.year} creado.`);
           }}
-          onDuplicado={() => void listarAniosTarifario().then(reemplazar, () => undefined)}
+          onDuplicado={() => {
+            // Fija el año visible: con la lista nueva, el año por defecto podría ser otro y se perdería la carga en curso.
+            setElegido(anio);
+            void listarAniosTarifario().then(reemplazar, () => undefined);
+          }}
         />
       )}
     </div>
@@ -184,6 +188,7 @@ function TarifarioDelAnio({
   const [archivo, setArchivo] = useState<File | null>(null);
   const [error, setError] = useState<ErrorArchivo | null>(null);
   const [preview, setPreview] = useState<OtTariffImport | null>(null);
+  /** Motivo que dio el servidor al rechazar la confirmación. */
   const [bloqueo, setBloqueo] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
   /** `null`: abierta solo si el año no tiene filas. */
@@ -210,6 +215,11 @@ function TarifarioDelAnio({
 
   const items = filas.datos?.items ?? [];
   const lotes = historial.datos?.items ?? [];
+  const desactualizada =
+    preview !== null &&
+    [preview, ...lotes.filter((l) => l.id === preview.id)].some((l) => estaDesactualizado(l, lotes));
+  /** Único motivo de bloqueo de la vista previa y del modal de confirmar. */
+  const motivoBloqueo = bloqueo ?? (desactualizada ? TEXTO_PREVIEW_DESACTUALIZADA : null);
   const abierta = abiertaElegida ?? (preview !== null || (filas.status === "ready" && items.length === 0));
 
   function limpiar(siguiente: File | null = null) {
@@ -271,12 +281,9 @@ function TarifarioDelAnio({
   function cerrarConfirmacion() {
     setConfirmando(false);
     // Con el lote bloqueado ya no existe el botón que abrió el modal.
-    if (bloqueo) setFoco({ destino: "preview" });
+    if (motivoBloqueo) setFoco({ destino: "preview" });
   }
 
-  const desactualizada =
-    preview !== null &&
-    [preview, ...lotes.filter((l) => l.id === preview.id)].some((l) => estaDesactualizado(l, lotes));
   const pasoActual = confirmando ? 3 : preview ? 2 : archivo ? 1 : 0;
 
   return (
@@ -296,7 +303,7 @@ function TarifarioDelAnio({
           preview && (
             <VistaPreviaTarifario
               lote={preview}
-              bloqueo={bloqueo ?? (desactualizada ? TEXTO_PREVIEW_DESACTUALIZADA : null)}
+              bloqueo={motivoBloqueo}
               tituloRef={previewRef}
               onDescartar={() => {
                 setPreview(null);
@@ -333,6 +340,7 @@ function TarifarioDelAnio({
           transitOfficeId={transitOfficeId}
           anio={anio}
           lote={preview}
+          bloqueo={motivoBloqueo}
           onClose={cerrarConfirmacion}
           onConfirmado={alConfirmar}
           onBloqueado={alBloquear}

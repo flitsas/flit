@@ -134,6 +134,24 @@ describe("§5 — año tarifario", () => {
     expect(boton("Nuevo año")).toHaveFocus();
   });
 
+  it("CR-1, CR-4: con anio_duplicado se refrescan los años sin cambiar el visible ni perder el archivo", async () => {
+    servidor.estado.anios.items = [{ id: "a2025", year: 2025, createdAt: "" }];
+    montar();
+    expect(await selector()).toHaveValue("2025");
+    await screen.findByText(/Este año aún no tiene tarifario/);
+    await elegir(xlsx());
+    // Otra persona crea 2026, que es además el año en curso.
+    servidor.estado.anios.items = [2025, 2026].map((year) => ({ id: `a${year}`, year, createdAt: "" }));
+    servidor.fijas.set(`POST ${RUTA_ANIOS}`, () => json(409, { error: "anio_duplicado" }));
+    await user.click(boton("Nuevo año"));
+    await user.click(boton("Crear año"));
+    expect(await screen.findByRole("option", { name: "2026", hidden: true })).toBeInTheDocument();
+    expect(servidor.contar("GET", RUTA_ANIOS)).toBe(2);
+    expect(await selector()).toHaveValue("2025");
+    expect(screen.getByText("tarifas.xlsx")).toBeInTheDocument();
+    expect(screen.getByText("Ese año ya existe. Elígelo en la lista.")).toBeInTheDocument();
+  });
+
   it("A-4: otro fallo al crear da su texto", async () => {
     servidor.fijas.set(`POST ${RUTA_ANIOS}`, () => json(500));
     montar();
@@ -272,7 +290,7 @@ describe("§6 — carga del Excel", () => {
   it.each([
     ["archivo_sin_filas", 422, "El archivo no trae filas de tarifas."],
     ["limite_filas", 422, "El archivo supera las 2.000 filas."],
-    ["actor_requerido", 401, "Tu sesión expiró. Vuelve a iniciar sesión."],
+    ["actor_requerido", 401, "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo."],
     ["otro_codigo", 500, "No se pudo completar la carga. Inténtalo de nuevo."],
   ])("A-8, A-9: %s sin details no pinta tabla; quitar el archivo borra el error", async (error, status, texto) => {
     servidor.fijas.set(PREVIEW, () => json(status, { error }));
@@ -337,6 +355,17 @@ describe("§6.5 — vista previa", () => {
     expect(within(region).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["TRASPASO_X · 2 filas", "OTRO · 1 fila"]);
   });
 
+  it("con unrecognizedTypesTruncated avisa que puede haber más valores; sin él, no", async () => {
+    const aviso = "Se muestran los primeros 50 valores. Puede haber más.";
+    const tipos = { unrecognizedTypes: [{ value: "TRASPASO_X", rowCount: 2 }] };
+    const region = await hastaPreview(lote({ ...tipos, unrecognizedTypesTruncated: true }));
+    expect(within(region).getByText(aviso)).toBeInTheDocument();
+    servidor.fijas.set(PREVIEW, () => json(200, lote({ ...tipos, unrecognizedTypesTruncated: false })));
+    await user.click(boton("Previsualizar carga"));
+    expect(await screen.findByRole("region", { name: "Vista previa" })).toHaveTextContent("TRASPASO_X");
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument();
+  });
+
   it("A-13: con rowCount 0 no existe Confirmar carga", async () => {
     const region = await hastaPreview(lote({ rowCount: 0 }));
     expect(region).toHaveTextContent("El archivo no trae filas de tarifas. No se puede confirmar.");
@@ -349,6 +378,7 @@ describe("§6.5 — vista previa", () => {
     await user.click(boton("Descartar vista previa"));
     expect(screen.queryByRole("region", { name: "Vista previa" })).not.toBeInTheDocument();
     expect(servidor.llamadas).toHaveLength(antes);
+    expect(boton(/Elegir archivo/)).toHaveFocus();
   });
 });
 
@@ -392,11 +422,15 @@ describe("§6.6 — confirmar", () => {
   });
 
   it.each([
-    ["lote_obsoleto", OBSOLETO],
-    ["conflicto_concurrencia", "Otra persona cambió este tarifario al mismo tiempo. Vuelve a previsualizar el archivo."],
-  ])("%s queda dentro del modal, sin Confirmar carga, y bloquea la vista previa", async (error, texto) => {
+    ["lote_obsoleto", 409, OBSOLETO],
+    ["conflicto_concurrencia", 409, "Otra persona cambió este tarifario al mismo tiempo. Vuelve a previsualizar el archivo."],
+    ["importacion_no_pendiente", 422, "Esta vista previa ya no se puede confirmar."],
+    ["importacion_no_encontrada", 404, "No se encontró esa carga."],
+  ])("%s queda dentro del modal, sin Confirmar carga, bloquea la vista previa y recarga los datos", async (error, status, texto) => {
     await hastaPreview();
-    servidor.fijas.set(CONFIRMAR, () => json(409, { error }));
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(2));
+    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1);
+    servidor.fijas.set(CONFIRMAR, () => json(status, { error }));
     await user.click(boton("Confirmar carga"));
     const modal = screen.getByRole("dialog");
     await user.click(within(modal).getByRole("button", { name: "Confirmar carga" }));
@@ -406,6 +440,41 @@ describe("§6.6 — confirmar", () => {
     await user.click(within(modal).getByRole("button", { name: "Cancelar" }));
     expect(screen.getByRole("region", { name: "Vista previa" })).toHaveTextContent(texto);
     expect(screen.queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Vista previa" })).toHaveFocus();
+    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(2);
+    expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(3);
+  });
+
+  it("CR-2: si la vista previa queda desactualizada con el modal abierto, el modal lo dice y ya no confirma", async () => {
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(PREVIEW, () => {
+      servidor.fijas.set(`GET ${rutaTarifas(2026, "/imports")}`, () => new Promise<Response>((r) => (soltar = r)));
+      return json(200, lote());
+    });
+    montar();
+    await filasListas();
+    await user.click(plegable());
+    await previsualizar();
+    await user.click(await screen.findByRole("button", { name: "Confirmar carga" }));
+    const modal = screen.getByRole("dialog");
+    expect(within(modal).getByRole("button", { name: "Confirmar carga" })).toBeInTheDocument();
+    soltar(json(200, { items: [lote({ id: "otra", status: "confirmed", confirmedAt: "2026-12-29T18:00:00Z" })] }));
+    expect(await within(modal).findByText(OBSOLETO)).toBeInTheDocument();
+    expect(within(modal).queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+    expect(modal.contains(document.activeElement)).toBe(true);
+    await user.click(within(modal).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Vista previa" })).toHaveFocus();
+  });
+
+  it("CR-4: doble clic en Confirmar carga envía una sola confirmación", async () => {
+    await hastaPreview();
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(CONFIRMAR, () => new Promise<Response>((r) => (soltar = r)));
+    await user.click(boton("Confirmar carga"));
+    await user.dblClick(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar carga" }));
+    expect(servidor.contar("POST", rutaTarifas(2026, "/imports/l1/confirm"))).toBe(1);
+    soltar(json(200, lote({ status: "confirmed" })));
+    expect(await screen.findByText("Tarifario cargado.")).toBeInTheDocument();
   });
 
   it("un 500 al confirmar se puede reintentar", async () => {
@@ -481,6 +550,33 @@ describe("§8 — historial", () => {
     await user.click(boton("Confirmar carga"));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar carga" }));
     expect(await screen.findByText("Tarifario cargado.")).toBeInTheDocument();
+  });
+
+  it("CR-4: con dos lotes sin confirmar, Retomar confirma el elegido", async () => {
+    servidor.estado.lotes[2026] = [lote(), lote({ id: "l2", importId: "l2", sourceFilename: "segundo.xlsx" })];
+    servidor.fijas.set(`POST ${rutaTarifas(2026, "/imports/l2/confirm")}`, () => json(200, lote({ id: "l2", status: "confirmed" })));
+    montar();
+    await user.click(await screen.findByRole("button", { name: /Retomar carga de segundo\.xlsx/ }));
+    expect(screen.getByRole("region", { name: "Vista previa" })).toHaveTextContent("segundo.xlsx");
+    await user.click(boton("Confirmar carga"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar carga" }));
+    expect(await screen.findByText("Tarifario cargado.")).toBeInTheDocument();
+    expect(servidor.llamadas.filter((l) => l.metodo === "POST").map((l) => l.ruta)).toEqual([rutaTarifas(2026, "/imports/l2/confirm")]);
+  });
+
+  it("CR-4: Retomar queda deshabilitado mientras se lee un archivo", async () => {
+    servidor.estado.lotes[2026] = [lote()];
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(PREVIEW, () => new Promise<Response>((r) => (soltar = r)));
+    montar();
+    expect(await screen.findByRole("button", { name: /Retomar carga/ })).toBeEnabled();
+    await filasListas();
+    await user.click(plegable());
+    await previsualizar();
+    expect(boton(/Retomar carga/)).toBeDisabled();
+    soltar(json(200, lote()));
+    await screen.findByRole("region", { name: "Vista previa" });
+    expect(await screen.findByRole("button", { name: /Retomar carga/ })).toBeEnabled();
   });
 
   it("A-17: un lote anterior a una confirmación, o con isStale, sale Desactualizada y sin Retomar", async () => {

@@ -24,6 +24,7 @@ export function ConfirmarCargaTarifarioModal({
   transitOfficeId,
   anio,
   lote,
+  bloqueo,
   onClose,
   onConfirmado,
   onBloqueado,
@@ -31,19 +32,22 @@ export function ConfirmarCargaTarifarioModal({
   transitOfficeId: string;
   anio: number;
   lote: OtTariffImport;
+  /** Motivo por el que el lote ya no se puede confirmar; el mismo de la vista previa. */
+  bloqueo: string | null;
   onClose: () => void;
   onConfirmado: () => void;
   onBloqueado: (motivo: string) => void;
 }) {
   const idError = useId();
   const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; definitivo: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const aviso = bloqueo ?? error;
   const errorRef = useRef<HTMLDivElement>(null);
 
-  // El botón que tenía el foco pudo desaparecer con el error: el foco se queda dentro del diálogo.
+  // El botón que tenía el foco pudo desaparecer con el aviso: el foco se queda dentro del diálogo.
   useEffect(() => {
-    if (error) errorRef.current?.focus();
-  }, [error]);
+    if (aviso) errorRef.current?.focus();
+  }, [aviso]);
 
   async function confirmar() {
     setEnviando(true);
@@ -53,10 +57,9 @@ export function ConfirmarCargaTarifarioModal({
       onConfirmado();
     } catch (err) {
       const mensaje = mensajeErrorTarifario(err, "No se pudo confirmar la carga. Inténtalo de nuevo.");
-      const definitivo = DEFINITIVOS.has(codigoError(err) ?? "");
-      setError({ mensaje, definitivo });
       setEnviando(false);
-      if (definitivo) onBloqueado(mensaje);
+      if (DEFINITIVOS.has(codigoError(err) ?? "")) onBloqueado(mensaje);
+      else setError(mensaje);
     }
   }
 
@@ -73,7 +76,7 @@ export function ConfirmarCargaTarifarioModal({
           <Button variant="secondary" onClick={onClose} disabled={enviando}>
             Cancelar
           </Button>
-          {!error?.definitivo && (
+          {!bloqueo && (
             <Button cargando={enviando} onClick={() => void confirmar()}>
               Confirmar carga
             </Button>
@@ -92,10 +95,16 @@ export function ConfirmarCargaTarifarioModal({
             {`El archivo reemplaza todo el tarifario vigente de ${anio}, también los valores corregidos a mano.`}
           </InlineAlert>
         )}
-        {error && (
-          <div ref={errorRef} role="group" aria-labelledby={idError} tabIndex={-1} className="outline-none">
+        {aviso && (
+          <div
+            ref={errorRef}
+            role="group"
+            aria-labelledby={idError}
+            tabIndex={-1}
+            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
+          >
             <InlineAlert id={idError} tone="error" vivo={false}>
-              {error.mensaje}
+              {aviso}
             </InlineAlert>
           </div>
         )}
