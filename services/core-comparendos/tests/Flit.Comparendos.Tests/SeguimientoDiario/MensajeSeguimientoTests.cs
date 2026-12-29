@@ -151,7 +151,7 @@ public sealed class MensajeSeguimientoTests
     {
         var ahora = En(29, "08:00");
         Linea(Datos(ahora, Bien(4), enRevision: 38), ahora, "En revisión").Should().Be("En revisión: 38 comparendos que dejaron de aparecer al mismo tiempo. Siguen activos hasta que se confirme.");
-        MensajeSeguimiento.Armar(Datos(ahora, Bien(4)), ahora).Should().NotContain("En revisión").And.EndWith("ninguno vence hoy ni en los próximos 2 días hábiles.");
+        MensajeSeguimiento.Armar(Datos(ahora, Bien(4)), ahora).Should().NotContain("En revisión").And.EndWith("ninguno vence hoy ni en los próximos dos días hábiles.");
         Linea(Datos(ahora, Bien(4), descuentos: [Desc("AAA001", "Cali", new(2026, 12, 30)), Desc("AAA002", "Cali", new(2026, 12, 30), 25)]), ahora, "Descuentos")
             .Should().Be("Descuentos por vencer: el 50 % de AAA001 (Cali) y el 25 % de AAA002 (Cali) vencen mañana.");
     }
