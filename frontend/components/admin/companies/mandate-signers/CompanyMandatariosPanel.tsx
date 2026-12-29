@@ -385,7 +385,8 @@ export function CompanyMandatariosPanel({
   const todosOcupados = !sinOrganismos && offices.every((o) => ocupados.has(o.transitOfficeId));
   // Con asignación de FLIT la lista no está vacía aunque la compañía no tenga mandatarios.
   const estadoLista: UiStatus = status === "empty" && flit.datos ? "ready" : status;
-  const cargada = !flit.cargando && (status === "ready" || status === "empty");
+  // La consulta de FLIT es informativa: no frena el alta ni tapa la lista propia mientras llega.
+  const cargada = status === "ready" || status === "empty";
   // Al editar se conservan los organismos que el mandatario ya tenía; solo se bloquea agregar.
   const elegibles = offices.filter(
     (o) => !ocupados.has(o.transitOfficeId) || editing?.transitOfficeIds?.includes(o.transitOfficeId),
@@ -458,7 +459,7 @@ export function CompanyMandatariosPanel({
         />
       ) : null}
 
-      {status === "loading" || flit.cargando ? (
+      {status === "loading" || (status === "empty" && flit.cargando) ? (
         <CarLoaderModal label="Cargando mandatarios…" />
       ) : (
         <UiStateBoundary
