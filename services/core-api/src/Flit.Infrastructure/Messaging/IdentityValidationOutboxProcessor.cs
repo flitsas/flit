@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Flit.Admin.Domain.Companies.MandateSigners;
 using Flit.Tramites.Application.Identity;
 using Flit.Tramites.Application.Identity.Events;
 using Flit.Tramites.Domain.Entities;
 using Flit.Infrastructure.Persistence;
+using Flit.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -101,11 +103,12 @@ internal sealed class IdentityValidationOutboxProcessor(
         var deferred = scope.ServiceProvider.GetRequiredService<DeferredSignatureBatchConsumer>();
         var signatureCapture = scope.ServiceProvider.GetRequiredService<IIdentitySignatureCapture>();
         var letters = scope.ServiceProvider.GetRequiredService<IIdentityLetterService>();
+        var mandatos = scope.ServiceProvider.GetService<IFlitMandatoRefresh>();
 
         // El DbContext usa EnableRetryOnFailure → la transacción manual debe ir dentro de la execution
         // strategy (reintenta el bloque completo ante fallos transitorios de BD).
         var strategy = db.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () => await ProcessOneAsync(db, consumer, deferred, signatureCapture, letters, ct));
+        return await strategy.ExecuteAsync(async () => await ProcessOneAsync(db, consumer, deferred, signatureCapture, letters, mandatos, ct));
     }
 
     private async Task<bool> ProcessOneAsync(
@@ -114,6 +117,7 @@ internal sealed class IdentityValidationOutboxProcessor(
         DeferredSignatureBatchConsumer deferred,
         IIdentitySignatureCapture signatureCapture,
         IIdentityLetterService letters,
+        IFlitMandatoRefresh? mandatos,
         CancellationToken ct)
     {
         db.ChangeTracker.Clear(); // estado limpio en cada (re)intento de la strategy
@@ -161,6 +165,9 @@ internal sealed class IdentityValidationOutboxProcessor(
                 // HU #11196 — y el lote de los trámites que quedaron marcados esperando a esta persona.
                 var lote = await deferred.HandleAsync(evt, ct);
                 OutboxProcessorLog.Dispatched(logger, row.ValidationId, lote.Marcados, lote.Firmados);
+
+                if (mandatos is not null)
+                    await RefreshFlitMandatesAsync(db, mandatos, evt, ct);
 
                 if (letterError is not null)
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(letterError).Throw();
@@ -211,6 +218,30 @@ internal sealed class IdentityValidationOutboxProcessor(
 
         return true;
     }
+
+    /// <summary>
+    /// HU #15264 — una compañía puede quedar asociada ANTES de que el Mandatario de FLIT valide su identidad: al
+    /// aprobarse, se vuelven a emitir los mandatos sin entregar de sus compañías, ya con su firma.
+    /// </summary>
+    internal static async Task RefreshFlitMandatesAsync(
+        FlitDbContext db, IFlitMandatoRefresh mandatos, IdentityValidationCompleted evt, CancellationToken ct)
+    {
+        if (evt.Estado != BiometricEstados.Aprobado || evt.Parte != MandatarioParte)
+            return;
+
+        // Solo el Mandatario de FLIT tiene asignaciones: para cualquier otro mandatario la lista sale vacía.
+        var companies = await CrossTenantRead.ExecuteAsync(
+            db,
+            () => (from v in db.ProcedureInstanceBiometricValidations.AsNoTracking()
+                   join a in db.FlitMandataryAssignments.AsNoTracking() on v.MandateSignerId equals (Guid?)a.MandateSignerId
+                   where v.Id == evt.ValidationId && a.IsActive
+                   select a.CompanyTenantId).ToListAsync(ct),
+            ct);
+        if (companies.Count > 0)
+            mandatos.Request(companies, actorId: null);
+    }
+
+    private const string MandatarioParte = "mandatario";
 
     /// <summary>Deja el evento pendiente para más tarde; al agotar los intentos queda en dead-letter.</summary>
     private void Reprogramar(IdentityValidationOutbox row)

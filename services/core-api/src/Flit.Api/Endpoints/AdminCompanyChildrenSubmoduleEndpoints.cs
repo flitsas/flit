@@ -127,7 +127,8 @@ internal static class AdminCompanyChildrenSubmoduleEndpoints
         var result = await handler
             .HandleAsync(childTenantId, MandateSignerActors.ForCompany(user), ct)
             .ConfigureAwait(false);
-        return Results.Ok(new { data = result });
+        var organismSigners = await handler.ListOrganismSignersAsync(childTenantId, ct).ConfigureAwait(false);
+        return Results.Ok(new { data = result, organismSigners });
     }
 
     private static async Task<IResult> CreateMandateSignerAsync(

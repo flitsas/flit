@@ -6,6 +6,12 @@ namespace Flit.Tramites.Domain.Integration;
 /// </summary>
 public enum MandateSignerLevel
 {
+    /// <summary>
+    /// HU #15264 (ADR-0106) — Mandatario de FLIT asignado a la compañía, con validación vigente. Está por encima de
+    /// todo lo demás.
+    /// </summary>
+    MandatarioFlit,
+
     /// <summary>Elección del OT al aprobar, o el firmante ya guardado en el trámite, siempre que sea válido.</summary>
     Explicita,
 
@@ -75,7 +81,8 @@ public sealed record MandateSignerPrelacion(
 /// Resuelve el mandatario que firma el mandato (ADR-0066, enmienda parcial de ADR-0036). Función PURA y única:
 /// la pantalla, el PDF, la aprobación y el gate de radicación la usan, así que el firmante es el mismo en los
 /// cuatro sitios. Niveles: Explícita → OT para la compañía → propio de la compañía → asociado de otra compañía
-/// (HU #13180) → default del OT → Ninguno.
+/// (HU #13180) → default del OT → Ninguno. El mandatario del organismo asignado o asociado a la compañía va en el
+/// nivel «OT para la compañía» y prevalece sobre el propio (HU #15269, ADR-0080).
 /// </summary>
 public static class MandateSignerDefaultResolver
 {
@@ -98,9 +105,21 @@ public static class MandateSignerDefaultResolver
         Guid? eleccionOt,
         Guid? guardado,
         Guid? designadoRegla = null,
-        MandateSignerCandidate? asignadoPorOt = null)
+        MandateSignerCandidate? asignadoPorOt = null,
+        MandateSignerCandidate? mandatarioFlit = null)
     {
         ArgumentNullException.ThrowIfNull(candidatos);
+
+        // HU #15264 (ADR-0106) — nivel 0 FLIT: es el único válido. Si no puede firmar se ignora por completo (ni
+        // siquiera cuenta como descarte) y la prelación sigue como antes de la asignación.
+        if (mandatarioFlit is not null && FlitPuedeFirmar(mandatarioFlit))
+        {
+            return eleccionOt is { } otro && otro != Guid.Empty && otro != mandatarioFlit.Id
+                ? new MandateSignerPrelacion(
+                    MandateSignerLevel.Ninguno, null, [mandatarioFlit], [], null, EleccionInvalida: true)
+                : new MandateSignerPrelacion(
+                    MandateSignerLevel.MandatarioFlit, mandatarioFlit, [mandatarioFlit], []);
+        }
 
         var descartados = new List<MandateSignerDiscard>();
         var validosPorNivel = new Dictionary<MandateSignerLevel, List<MandateSignerCandidate>>
@@ -194,6 +213,13 @@ public static class MandateSignerDefaultResolver
                 continue;
             }
 
+            // HU #15269 (ADR-0080) — el mandatario del organismo prevalece sobre los vínculos con compañía
+            // propietaria, también los que quedaron con origen organismo o super_admin.
+            if (nivel == MandateSignerLevel.OtParaCompania && grupo.Any(c => c.DelOrganismo))
+            {
+                grupo = [.. grupo.Where(c => c.DelOrganismo)];
+            }
+
             if (grupo.Count == 1)
             {
                 return new MandateSignerPrelacion(nivel, grupo[0], validos, descartados);
@@ -237,6 +263,13 @@ public static class MandateSignerDefaultResolver
         MandateSignerOrigins.Asociado => MandateSignerLevel.AsociadoDeOtraCompania,
         _ => MandateSignerLevel.OtParaCompania,
     };
+
+    /// <summary>HU #15264 — el Mandatario de FLIT solo firma con su validación de identidad aprobada y vigente.</summary>
+    public static bool FlitPuedeFirmar(MandateSignerCandidate c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        return c.IdentityVigente && MotivoDescarte(c) is null;
+    }
 
     /// <summary>
     /// Motivo por el que un candidato NO cuenta, o <c>null</c> si cuenta. Persona jurídica y Formato en blanco

@@ -83,7 +83,14 @@ public sealed record MandateSignerCandidate(
     /// Bug #14661 — la rúbrica de <see cref="RubricaIdentidadPath"/> viene de una validación MANUAL: un PNG de fondo blanco
     /// opaco que se prepara (fondo transparente) antes de estamparlo en el mandato, igual que la firma manual de las partes.
     /// </summary>
-    bool RubricaIdentidadManual = false)
+    bool RubricaIdentidadManual = false,
+    /// <summary>
+    /// HU #15269 (ADR-0080) — mandatario del organismo (sin compañía propietaria) asociado a la compañía del
+    /// trámite. En su nivel prevalece sobre los vínculos con compañía propietaria.
+    /// </summary>
+    bool DelOrganismo = false,
+    /// <summary>HU #15264 — la ficha es de un Mandatario de FLIT.</summary>
+    bool EsFlit = false)
 {
     /// <summary>
     /// Tenants donde buscar su firma del baúl, en orden: primero el de la compañía del trámite (comportamiento
@@ -149,6 +156,15 @@ public interface IMandateSignerDirectory
     Task<MandateSignerCandidate?> GetByIdAsync(
         Guid mandateSignerId, bool incluirEliminados, CancellationToken cancellationToken = default) =>
         GetByIdAsync(mandateSignerId, cancellationToken);
+
+    /// <summary>
+    /// HU #15264 — el Mandatario de FLIT asignado hoy a la compañía (solo a ella: las hijas no heredan), o <c>null</c>
+    /// si no tiene asignación o la ficha está inactiva. No dice si puede firmar: eso lo decide
+    /// <see cref="MandateSignerDefaultResolver.FlitPuedeFirmar"/>.
+    /// </summary>
+    Task<MandateSignerCandidate?> GetFlitAssignedAsync(
+        Guid companyTenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MandateSignerCandidate?>(null);
 }
 
 /// <summary>Directorio seguro que NUNCA resuelve mandatarios (para dominio/tests que no lo ejercitan).</summary>

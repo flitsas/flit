@@ -14,7 +14,9 @@ internal sealed class MandateSignerConfiguration : IEntityTypeConfiguration<Mand
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasDefaultValueSql("uuidv7()");
 
-        builder.Property(x => x.TransitOfficeId).IsRequired();
+        // HU #15258 — nulo solo para el Mandatario de FLIT; el CHECK y el índice único por documento viven en el DDL 227.
+        builder.Property(x => x.TransitOfficeId);
+        builder.Property(x => x.IsFlit).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.FullName).HasMaxLength(200).IsRequired();
         builder.Property(x => x.DocumentType).HasMaxLength(10).IsRequired().HasDefaultValue("CC");
         // Nulo solo para formato_blanco (HU #13128 AC8); el CHECK vive en el DDL 122.
