@@ -39,6 +39,12 @@ import {
 
 type Operacion = "assign" | "remove";
 
+function mostrarLista(event: { currentTarget: HTMLElement }) {
+  const campo = event.currentTarget;
+  // La lista aún no está pintada cuando llega el foco.
+  requestAnimationFrame(() => campo.querySelector('[role="listbox"]')?.scrollIntoView?.({ block: "nearest" }));
+}
+
 export function FlitMandatarioCompanias({ signer }: { signer: FlitMandateSigner }) {
   const [asociadas, setAsociadas] = useState<FlitAssignedCompany[]>([]);
   const [companias, setCompanias] = useState<CompanyListItem[]>([]);
@@ -145,18 +151,24 @@ export function FlitMandatarioCompanias({ signer }: { signer: FlitMandateSigner 
       ) : (
         <div className="space-y-2">
           {signer.isActive && (
-            <SearchableSelect
-              label="Asociar compañía"
-              placeholder="Buscar por nombre o NIT…"
-              options={opciones}
-              value={seleccion}
-              onChange={(companyId) => {
-                setSeleccion(companyId);
-                if (companyId) void consultar(companyId, "assign");
-                else setFalloVista(null);
-              }}
-              disabled={consultando}
-            />
+            // La ficha tiene su propio desplazamiento y recortaba la lista flotante: aquí va en el
+            // flujo de la ficha y se desplaza hasta quedar a la vista al abrirse.
+            <div onFocus={mostrarLista} onClick={mostrarLista}>
+              <SearchableSelect
+                // La lupa y la flecha se centran en el contenedor: con la lista en el flujo se anclan a la caja (h-10).
+                className="[&_.relative>div]:top-5 [&_.relative>svg]:top-5 [&_[role=listbox]]:static [&_[role=listbox]]:max-h-48"
+                label="Asociar compañía"
+                placeholder="Buscar por nombre o NIT…"
+                options={opciones}
+                value={seleccion}
+                onChange={(companyId) => {
+                  setSeleccion(companyId);
+                  if (companyId) void consultar(companyId, "assign");
+                  else setFalloVista(null);
+                }}
+                disabled={consultando}
+              />
+            </div>
           )}
           {consultando && <CarLoaderModal label="Consultando…" />}
           {falloVista && (
