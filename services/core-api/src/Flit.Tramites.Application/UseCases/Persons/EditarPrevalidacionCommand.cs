@@ -29,17 +29,21 @@ public sealed record EditarPrevalidacionRequest(
 /// Resultado de editar la prevalidación. <see cref="Resent"/> indica si el cambio de correo disparó el
 /// reenvío automático (D8); <see cref="CaptureUrl"/> solo viene poblado cuando <see cref="Resent"/> es
 /// <c>true</c> y el envío no quedó encolado (proveedor transitorio).
+/// <para>Bug #15314 — <see cref="EnlaceManualEnviado"/> solo viene en la validación manual cuando cambió el correo (se emitió un
+/// enlace nuevo): <c>true</c> si el correo salió, <c>false</c> si no.</para>
 /// </summary>
 public sealed record EditarPrevalidacionResult(
     BiometricValidationDto Validation,
     string? CaptureUrl,
-    bool Resent);
+    bool Resent,
+    bool? EnlaceManualEnviado = null);
 
 /// <summary>Resultado de reenviar manualmente una prevalidación standalone — HU #10943 (CF-03, D8).</summary>
 public sealed record ReenviarPrevalidacionResult(
     BiometricValidationDto Validation,
     string CaptureUrl,
-    bool Queued = false);
+    bool Queued = false,
+    bool? EnlaceManualEnviado = null);
 
 // ── Servicio compartido de reenvío (mismo registro, mismo token nuevo — D8) ─────
 
@@ -300,6 +304,10 @@ internal sealed class PrevalidacionResendService(
 /// NUNCA editable (D7); estado <c>aprobado</c> (vigente o vencida) bloquea la edición (D9). Un cambio de
 /// correo (titular o RL, comparación case-insensitive/trim) dispara el reenvío automático en la MISMA
 /// transacción (D8); editar solo el nombre NO reenvía.
+/// <para>Bug #15314 — la validación del flujo manual también se edita: nombre siempre; correo solo si espera captura
+/// (<c>manual_activo</c>, o <c>rechazado</c> con motivo: enlace nuevo al correo corregido, sin pasar por el proveedor ni cambiar
+/// el estado). En los demás estados manuales un cambio de correo responde
+/// <c>identidad_manual</c>.</para>
 /// </summary>
 public sealed class EditarPrevalidacionHandler(
     IProcedureInstanceRepository repo,
@@ -308,15 +316,26 @@ public sealed class EditarPrevalidacionHandler(
     IWebhookSecretProtector secretProtector,
     IIdentityValidationEventPublisher events,
     IIdentityValidationAuditLog audit,
-    IIdentityRoundsPolicy? rounds = null)
+    IIdentityRoundsPolicy? rounds = null,
+    IManualCaptureLinkNotifier? manualNotifier = null,
+    IManualCaptureTokenProtector? manualTokenProtector = null)
 {
     private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
+    public Task<(EditarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
+        Guid tenantId,
+        Guid validationId,
+        EditarPrevalidacionRequest input,
+        CancellationToken ct = default) =>
+        HandleAsync(tenantId, validationId, input, null, ct);
+
+    /// <summary>Con el usuario de la sesión, que queda como autor del cambio en la bitácora.</summary>
     public async Task<(EditarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
         Guid tenantId,
         Guid validationId,
         EditarPrevalidacionRequest input,
-        CancellationToken ct = default)
+        Guid? requestedByUserId,
+        CancellationToken ct)
     {
         var validation = await repo.GetBiometricByIdWithPersonAsync(validationId, tenantId, ct);
         if (validation is null)
@@ -368,9 +387,31 @@ public sealed class EditarPrevalidacionHandler(
         var emailAfter = subjectAfter.Email.Trim();
         var emailChanged = !string.Equals(emailBefore, emailAfter, StringComparison.OrdinalIgnoreCase);
 
-        string? captureUrl = null;
+        // Bug #15314 — en manual el correo vigente es el de la FILA (a donde salió el enlace), no el de la persona: se compara
+        // contra él y, si el request no trae correo, se conserva.
+        var esManual = string.Equals(validation.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase);
+        var nombreAnterior = validation.Name;
+        var correoAnterior = validation.Email;
+        var traeCorreo = !string.IsNullOrWhiteSpace(input.Email) || !string.IsNullOrWhiteSpace(input.LegalRepEmail);
+        if (esManual)
+        {
+            emailBefore = validation.Email.Trim();
+            emailAfter = traeCorreo ? subjectAfter.Email.Trim() : emailBefore;
+            emailChanged = !string.Equals(emailBefore, emailAfter, StringComparison.OrdinalIgnoreCase);
+        }
 
-        if (emailChanged)
+        string? captureUrl = null;
+        string? tokenManual = null;
+
+        if (emailChanged && esManual)
+        {
+            if (!ManualContactCorrection.AdmiteCorreoNuevo(validation)
+                || manualNotifier is null || manualTokenProtector is null)
+                return (null, PrevalidacionResendService.IdentidadManualError, null);
+
+            tokenManual = ManualContactCorrection.RotarEnlace(validation, manualTokenProtector, now);
+        }
+        else if (emailChanged)
         {
             // D10: el cambio de correo consume cupo igual que un reenvío manual — el guard corre ANTES
             // de aplicar nada (ni a `person` ni a `validation`), así que un bloqueo no deja cambios a medias.
@@ -388,7 +429,8 @@ public sealed class EditarPrevalidacionHandler(
                 TenantId: tenantId,
                 ValidationId: validation.Id,
                 Message: $"Cambio de correo en prevalidación: {MaskEmail(emailBefore)} -> {MaskEmail(emailAfter)}.",
-                Detail: $"correo_anterior={MaskEmail(emailBefore)}; correo_nuevo={MaskEmail(emailAfter)}"), ct);
+                Detail: $"correo_anterior={MaskEmail(emailBefore)}; correo_nuevo={MaskEmail(emailAfter)}"
+                    + AdminReenviarValidacionIdentidadHandler.UsuarioDetail(requestedByUserId)), ct);
         }
 
         // Guards superados (o sin cambio de correo): ahora sí se aplican los cambios reales.
@@ -399,7 +441,7 @@ public sealed class EditarPrevalidacionHandler(
         person.UpdatedAt = now;
 
         validation.Name = subjectAfter.Nombre;
-        validation.Email = subjectAfter.Email;
+        validation.Email = esManual ? emailAfter : subjectAfter.Email;
         validation.UpdatedAt = now;
 
         // HU #11266 (D12) — el reenvío reutiliza la MISMA fila, pero puede colisionar con OTRA fila en
@@ -416,8 +458,22 @@ public sealed class EditarPrevalidacionHandler(
             return (null, "validacion_en_curso", null);
         }
 
+        // Bug #15314 — la traza y el enlace nuevo salen DESPUÉS de persistir.
+        bool? enlaceEnviado = null;
+        if (esManual && (emailChanged || !string.Equals(nombreAnterior, validation.Name, StringComparison.Ordinal)))
+        {
+            await audit.LogAsync(ManualContactCorrection.CambioDeContacto(
+                validation, nombreAnterior, correoAnterior, requestedByUserId), ct);
+        }
+
+        if (tokenManual is not null)
+        {
+            enlaceEnviado = await ManualContactCorrection.AuditarYEnviarAsync(
+                manualNotifier!, audit, validation, tokenManual, requestedByUserId, ct);
+        }
+
         var dto = IniciarBiometriaHandler.ToDto(validation, now);
-        return (new EditarPrevalidacionResult(dto, captureUrl, emailChanged), null, null);
+        return (new EditarPrevalidacionResult(dto, captureUrl, emailChanged, enlaceEnviado), null, null);
     }
 
     /// <summary>D7 — ¿el request intenta cambiar el tipo/número de documento (titular o RL)?</summary>
@@ -458,6 +514,8 @@ public sealed class EditarPrevalidacionHandler(
 /// Reenvía manualmente la validación de identidad de una prevalidación standalone, sin editar ningún
 /// dato — HU #10943 (CF-03, D8/D9/D10/D12). Mismos guards de editabilidad/estado que
 /// <see cref="EditarPrevalidacionHandler"/>; el correo destino es el del sujeto VIGENTE (sin cambios).
+/// <para>Bug #15314 — sobre una validación manual que espera captura (<c>manual_activo</c>, o <c>rechazado</c> con motivo) emite un enlace de captura nuevo y lo envía al correo
+/// de la fila, sin pasar por el proveedor.</para>
 /// </summary>
 public sealed class ReenviarPrevalidacionHandler(
     IProcedureInstanceRepository repo,
@@ -466,7 +524,9 @@ public sealed class ReenviarPrevalidacionHandler(
     IWebhookSecretProtector secretProtector,
     IIdentityValidationEventPublisher events,
     IIdentityValidationAuditLog audit,
-    IIdentityRoundsPolicy? rounds = null)
+    IIdentityRoundsPolicy? rounds = null,
+    IManualCaptureLinkNotifier? manualNotifier = null,
+    IManualCaptureTokenProtector? manualTokenProtector = null)
 {
     private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
@@ -494,6 +554,18 @@ public sealed class ReenviarPrevalidacionHandler(
             return (null, "identidad_aprobada", null);
 
         var now = DateTimeOffset.UtcNow;
+
+        if (ManualContactCorrection.AdmiteCorreoNuevo(validation)
+            && manualNotifier is not null && manualTokenProtector is not null)
+        {
+            var token = ManualContactCorrection.RotarEnlace(validation, manualTokenProtector, now);
+            await repo.SaveChangesAsync(ct);
+            var enviado = await ManualContactCorrection.AuditarYEnviarAsync(
+                manualNotifier, audit, validation, token, requestedByUserId, ct);
+            return (new ReenviarPrevalidacionResult(
+                IniciarBiometriaHandler.ToDto(validation, now), string.Empty, false, enviado), null, null);
+        }
+
         var subject = IniciarPrevalidacionHandler.ResolveSubject(validation.Person);
 
         var (error, queued, cooldownMinutos, captureUrl) =

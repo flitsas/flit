@@ -9492,6 +9492,11 @@ paths:
         (titular o RL) NUNCA es editable (D7). Un cambio de correo (case-insensitive/trim) dispara el
         reenvío automático en la misma transacción, con nuevo enlace y TTL de 24 h (D8); editar solo el
         nombre no reenvía. El cambio de correo consume cupo de reenvíos igual que el reenvío manual (D10).
+        Bug #15314: también edita la validación del flujo manual sin trámite. En `manual_activo`, o `rechazado` con
+        `rejectionReasonCode`, un cambio de correo emite un enlace de captura nuevo (el anterior deja de valer) sin
+        cambiar el estado y responde `enlaceManualEnviado`; en los demás
+        estados manuales el cambio de correo responde 409 `identidad_manual`. El teléfono no se guarda en la
+        prevalidación.
       security:
         - bearerAuth: []
       parameters:
@@ -9524,6 +9529,7 @@ paths:
           description: Prevalidación no encontrada.
         "409":
           description: >
+            identidad_manual (cambio de correo en una validación manual que no espera captura),
             identidad_aprobada (la identidad ya está aprobada, vigente o vencida) o
             referenciada_por_tramite (defensa en profundidad, D11).
         "422":
@@ -9545,6 +9551,8 @@ paths:
         TTL de 24 h, intentos y sondeos de reconciliación reiniciados a 0 (D8). Solo aplica a prevalidaciones
         STANDALONE; bloqueado si el estado es `aprobado` (D9) o si se agotó el tope de 3 reenvíos / no ha
         pasado el cooldown de 5 minutos (D10).
+        Bug #15314: sobre una validación manual en `manual_activo`, o `rechazado` con motivo, emite un enlace de captura nuevo y lo envía al
+        correo de la validación (`captureUrl` vacío, `enlaceManualEnviado` informa si el correo salió).
       security:
         - bearerAuth: []
       parameters:
@@ -26460,6 +26468,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ActorDto"
+        enlacesManuales:
+          type: array
+          nullable: true
+          description: >
+            Bug #15314. Solo en `PUT .../actors` cuando se corrigió el correo de una parte con validación manual abierta
+            (`manual_activo`, o `rechazado` con motivo): se emitió un enlace nuevo y el anterior dejó de valer. `null` en los demás casos.
+          items:
+            type: object
+            required: [rol, ordinal, validationId, enviado]
+            properties:
+              rol: { type: string, description: comprador, vendedor o locatario }
+              ordinal: { type: integer }
+              validationId: { type: string, format: uuid }
+              enviado: { type: boolean, description: false si el correo con el enlace nuevo no salió }
     ActorContactLookupResponse:
       type: object
       description: >
@@ -27241,6 +27263,11 @@ components:
           description: >
             true si el cambio de correo disparó el reenvío automático (D8); false si solo cambió
             el nombre (o ningún dato de contacto).
+        enlaceManualEnviado:
+          type: boolean
+          nullable: true
+          description: >
+            Bug #15314. Solo en validación manual cuando se emitió un enlace nuevo: true si el correo salió. Null en los demás casos.
 
     ActivarIdentidadManualResult:
       type: object
@@ -27452,6 +27479,11 @@ components:
             true = el proveedor Kyverum falló de forma transitoria y la validación quedó encolada
             para reintento automático (estado pendiente_envio, HTTP 202). El reenvío YA consumió
             cupo del tope (D10) aunque el envío no se completó.
+        enlaceManualEnviado:
+          type: boolean
+          nullable: true
+          description: >
+            Bug #15314. Solo en validación manual (captureUrl viene vacío): true si el correo con el enlace nuevo salió. Null en los demás casos.
 
     KyverumWebhookPayload:
       type: object
