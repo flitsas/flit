@@ -20,6 +20,9 @@ export interface TimelineTrackNode {
     extra?: string;
     /** Observación del paso (p. ej. el motivo de una anulación). Se muestra en fila propia, aparte de «Detalle». */
     observacion?: string;
+    /** HU #15256 — rótulos propios del cambio de documento («Ejecutado por», «Motivo»). */
+    gestorLabel?: string;
+    observacionLabel?: string;
   };
   /**
    * Bug #14604 — «documento actualizado por el administrador»: qué documento cambió y los archivos nuevo
@@ -162,7 +165,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento,
                 ) : null}
               </div>
               <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                <CampoValorInline campo="Gestor" valor={n.info.gestor} />
+                <CampoValorInline campo={n.info.gestorLabel ?? 'Gestor'} valor={n.info.gestor} />
                 <CampoValorInline campo="Correo" valor={n.info.correo} />
                 <CampoValorInline campo="Empresa" valor={n.info.empresa} />
                 <CampoValorInline campo="Rol" valor={n.info.rol} />
@@ -171,7 +174,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento,
                   <CampoValorInline campo="Detalle" valor={n.info.extra} className="sm:col-span-2" />
                 ) : null}
                 {n.info.observacion ? (
-                  <CampoValorInline campo="Observación" valor={n.info.observacion} className="sm:col-span-2" />
+                  <CampoValorInline campo={n.info.observacionLabel ?? 'Observación'} valor={n.info.observacion} className="sm:col-span-2" />
                 ) : null}
               </dl>
               {n.documento ? (

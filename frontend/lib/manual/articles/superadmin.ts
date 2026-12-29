@@ -515,6 +515,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "3. Auditoría",
         paragraphs: [
           "Rastro global de operaciones administrativas y de seguridad: usuarios, roles, permisos y autenticación, además del módulo Trámites (creación, aceptación de términos, accesos de red) y el módulo Mandatarios (baja, reactivación, eliminación, retiro del default y reasignación de trámites). Filtra por módulo, actor, entidad y fecha. Es de solo lectura y no se puede alterar (append-only).",
+          "Cambio de documento: al filtrar el módulo «Trámites», cada documento que un Super Admin carga, reemplaza o retira aparece como «Cambio de documento», con la fecha y hora, su nombre marcado como Super Admin, el radicado y el documento afectados y el motivo. El retiro dice además «Documento retirado» y la carga de uno que faltaba, «Documento adjuntado». No se puede editar ni borrar.",
           "Auditoría de permisos individuales: en Usuarios, la pestaña «Auditoría de permisos» lista cada cambio de permisos por usuario con su fecha y hora (DD/MM/AAAA HH:mm), el administrador que lo hizo, el usuario afectado, la compañía, el permiso, la acción (otorgó, denegó, volvió al rol) y el valor antes y después; los intentos rechazados quedan registrados con su motivo. Filtra por usuario, compañía y administrador; si ningún registro coincide, la tabla te lo avisa. La lista se pagina con «Filas por página».",
         ],
       },
@@ -1198,7 +1199,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           {
             kind: "diagram",
             id: "flujo-actualizar-documento-admin",
-            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
+            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, el historial y la línea de tiempo registran «Cambio de documento» y el consolidado anterior se retira hasta que se arme de nuevo",
             caption: "Actualizar un documento sin cambiar el estado del trámite.",
           },
         ],
@@ -1228,16 +1229,17 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "trazabilidad",
         title: "4. Trazabilidad en la línea de tiempo",
         paragraphs: [
-          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y el motivo que escribiste.",
+          "Cada cambio queda como «Cambio de documento · nombre del documento» en «Estado del trámite» (el panel que se abre desde el estado, en el listado) y en «Línea de Tiempo del Trámite», con «Ejecutado por», el motivo y la fecha y hora. En la línea de tiempo, además, «Rol» dice «Super Admin». También queda en Auditoría, módulo «Trámites».",
           "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
-          "La compañía y el organismo de tránsito ven la tarjeta en su línea de tiempo con el archivo nuevo y el motivo, sin el archivo anterior.",
+          "La compañía y el organismo de tránsito ven la línea con el motivo, sin acceso al archivo anterior.",
         ],
       },
       {
         id: "consolidado",
         title: "5. El consolidado",
         paragraphs: [
-          "No tienes que hacer nada: al abrir «Ver consolidado» después de la actualización, el consolidado se vuelve a generar con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "Después de cambiar un documento, el consolidado y el consolidado maestro que contenían el anterior se retiran del trámite, incluido el cargado a mano. Quedan en «Documentos anteriores» con su nombre («Consolidado» o «Consolidado maestro»), visibles solo para el Super Admin. Al abrir «Ver consolidado» se arma de nuevo con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "El consolidado maestro de un trámite ya radicado no se vuelve a armar: verás «El trámite aún no tiene consolidado generado. Si se cambió un documento, el anterior se retiró del trámite.»",
           "En un trámite en estado final verás el aviso «Documento final»: es su expediente definitivo y solo se vuelve a generar si un administrador actualiza un documento.",
           "Los trámites migrados de FLIT 1 en estado final conservan su consolidado original.",
         ],
