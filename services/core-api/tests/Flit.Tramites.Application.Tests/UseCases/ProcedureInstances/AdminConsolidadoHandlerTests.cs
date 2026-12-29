@@ -123,11 +123,11 @@ public sealed class AdminConsolidadoHandlerTests
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
         var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId, descartarManual: true, CancellationToken.None);
 
         error.Should().BeNull();
         result.Should().NotBeNull();
-        result!.Regenerado.Should().BeTrue("AC1: Limpiar SIEMPRE regenera, sin importar el Source vigente");
+        result!.Regenerado.Should().BeTrue("AC1: confirmado el descarte, Limpiar regenera sin importar el Source vigente");
         instance.Attachments.Should().ContainSingle(a => a.Tipo == "consolidado")
             .Which.Source.Should().Be("system");
         instance.Attachments.Should().NotContain(a => a.Filename == "consolidado_user.pdf");
@@ -148,7 +148,7 @@ public sealed class AdminConsolidadoHandlerTests
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
         var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, descartarManual: false, CancellationToken.None);
 
         error.Should().BeNull();
         result!.Regenerado.Should().BeTrue();
@@ -167,7 +167,7 @@ public sealed class AdminConsolidadoHandlerTests
         var generar = new GenerarConsolidadoHandler(_repo, _merger, _storage);
         var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId: null, descartarManual: false, CancellationToken.None);
 
         error.Should().Be("migrado_solo_lectura");
         result.Should().BeNull();
@@ -192,7 +192,7 @@ public sealed class AdminConsolidadoHandlerTests
         var handler = new LimpiarConsolidadoHandler(_repo, generar, new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage));
         var antes = DateTimeOffset.UtcNow;
 
-        var (result, error) = await handler.HandleAsync(id, tenantId, userId, CancellationToken.None);
+        var (result, error) = await handler.HandleAsync(id, tenantId, userId, descartarManual: true, CancellationToken.None);
 
         error.Should().BeNull();
         await _repo.Received(1).AddEventAsync(

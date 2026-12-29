@@ -129,6 +129,37 @@ public sealed class ConsolidadoManualOtTests
         (await VerComoOt(force: true)).Should().Be(PdfManual);
     }
 
+    [Theory]
+    [InlineData("consolidado_maestro", false)]
+    [InlineData("consolidado_maestro", true)]
+    [InlineData("consolidado", false)]
+    [InlineData("consolidado", true)]
+    public async Task Cargar_MientrasOtroRegeneraElFur_NoPisaElPdfRecienCargado(string generador, bool force)
+    {
+        Adjuntar("consolidado");
+        Adjuntar("consolidado_maestro");
+        _instance.ExpedienteActualizadoEn = DateTimeOffset.UtcNow; // FUR anterior al último cambio
+        var hotDocs = Substitute.For<IExpedienteHotDocumentsRegenerator>();
+        hotDocs.RegenerateHotDocumentsAsync(_instance.Id, _instance.TenantId, Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await Cargar();
+                return (string?)null;
+            });
+
+        var (result, error) = generador == "consolidado"
+            ? await new GenerarConsolidadoHandler(_repo, _merger, _storage, hotDocsRegenerator: hotDocs)
+                .HandleAsync(_instance.Id, _instance.TenantId, userId: null, force, Ct)
+            : await new GenerarConsolidadoMaestroHandler(_repo, _merger, _storage, maestroRadicado: _radicado, hotDocsRegenerator: hotDocs)
+                .HandleAsync(_instance.Id, _instance.TenantId, matrizPrecedencia: null, force: force, ct: Ct);
+
+        error.Should().BeNull();
+        await hotDocs.Received(1).RegenerateHotDocumentsAsync(_instance.Id, _instance.TenantId, Arg.Any<CancellationToken>());
+        result!.Regenerado.Should().BeFalse();
+        foreach (var tipo in new[] { "consolidado", "consolidado_maestro" })
+            Contenido(_instance.Attachments.Single(a => a.Tipo == tipo)).Should().Be(PdfManual, tipo);
+    }
+
     [Fact]
     public async Task Cargar_LuegoSeAsignaPlaca_ElOtLoRecibeConLaPlacaActual()
     {
@@ -193,8 +224,12 @@ public sealed class ConsolidadoManualOtTests
         _radicado.AttachmentsProtegidosAsync(_instance.TenantId, _instance.Id, Arg.Any<CancellationToken>())
             .Returns(new HashSet<Guid> { enCurso.Id });
 
-        await Cargar();
+        _radicado.HayRadicacionEnCursoAsync(_instance.TenantId, _instance.Id, Arg.Any<CancellationToken>()).Returns(true);
 
+        var cargado = await Cargar();
+
+        cargado.Avisos.Should().ContainSingle().Which.Codigo.Should().Be("maestro_radicacion_en_curso",
+            "si ese envío se completa, el OT pasa a ver el expediente radicado");
         _instance.Attachments.Should().Contain(enCurso, "Quipux puede estar recibiéndolo");
         _storage.Files.Should().ContainKey(enCurso.StoragePath);
         (await VerComoOt(force: false)).Should().Be(PdfManual);
@@ -253,6 +288,49 @@ public sealed class ConsolidadoManualOtTests
         _instance.Attachments.Single(a => a.Tipo == "consolidado").Source.Should().Be("system");
         _instance.Attachments.Single(a => a.Tipo == "consolidado_maestro").Source.Should().Be("system");
         (await VerComoOt(force: false)).Should().Be("%PDF-fur%PDF-soat%PDF-factura", "se rearma con el orden de la matriz del OT");
+    }
+
+    [Fact]
+    public async Task Limpiar_SinConfirmarQueSeDescarta_NoTocaElPdfCargado()
+    {
+        await Cargar();
+        var antes = _instance.Attachments.ToList();
+        _repo.ClearReceivedCalls();
+
+        var (result, error) = await Limpiar(descartarManual: false);
+
+        error.Should().Be("consolidado_manual_sin_confirmar");
+        result.Should().BeNull();
+        _instance.Attachments.Should().Equal(antes);
+        (await VerComoOt(force: true)).Should().Be(PdfManual);
+        await _repo.DidNotReceive().AddEventAsync(Arg.Any<ProcedureInstanceEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Limpiar_SiCarganOtroPdfAntesDeRearmarElDelOt_NoLoDescarta()
+    {
+        await Cargar();
+        _repo.AddEventAsync(Arg.Is<ProcedureInstanceEvent>(e => e.Tipo == "consolidado_limpiado_admin"), Arg.Any<CancellationToken>())
+            .Returns(async _ => { await Cargar(); });
+
+        var (result, error) = await Limpiar();
+
+        error.Should().BeNull();
+        result!.Avisos.Should().BeEmpty();
+        (await VerComoOt(force: true)).Should().Be(PdfManual);
+    }
+
+    [Fact]
+    public async Task Limpiar_ConUnaRadicacionEnCurso_Avisa()
+    {
+        await Cargar();
+        _radicado.HayRadicacionEnCursoAsync(_instance.TenantId, _instance.Id, Arg.Any<CancellationToken>()).Returns(true);
+
+        var (result, error) = await Limpiar();
+
+        error.Should().BeNull();
+        result!.Avisos.Should().ContainSingle().Which.Codigo.Should().Be("maestro_radicacion_en_curso");
+        _instance.Attachments.Single(a => a.Tipo == "consolidado_maestro").Source.Should().Be("system");
     }
 
     [Fact]
@@ -327,13 +405,14 @@ public sealed class ConsolidadoManualOtTests
     }
 
     private Task<(LimpiarConsolidadoResult? Result, string? Error)> Limpiar(
-        FakeMerger? mergerDelOt = null, MemStorage? storageDelOt = null) =>
+        FakeMerger? mergerDelOt = null, MemStorage? storageDelOt = null, bool descartarManual = true) =>
         new LimpiarConsolidadoHandler(
                 _repo,
                 new GenerarConsolidadoHandler(_repo, _merger, _storage),
                 new GenerarConsolidadoMaestroHandler(_repo, mergerDelOt ?? _merger, storageDelOt ?? _storage, maestroRadicado: _radicado),
-                _precedencia)
-            .HandleAsync(_instance.Id, _instance.TenantId, Guid.NewGuid(), Ct);
+                _precedencia,
+                maestroRadicado: _radicado)
+            .HandleAsync(_instance.Id, _instance.TenantId, Guid.NewGuid(), descartarManual, Ct);
 
     private async Task<ConsolidadoCargadoDto> Cargar()
     {
