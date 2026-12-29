@@ -63,7 +63,7 @@ export const nombreFila = (fila: OtTariffRow): string =>
  */
 function RotuloMovil({ children }: { children: string }) {
   return (
-    <span className="mr-auto min-w-0 text-left text-xs font-medium text-[color:var(--di-text-tertiary)] lg:hidden">
+    <span className="mr-auto max-w-[55%] shrink-0 text-left text-xs font-medium text-[color:var(--di-text-tertiary)] lg:hidden">
       {children}
     </span>
   );

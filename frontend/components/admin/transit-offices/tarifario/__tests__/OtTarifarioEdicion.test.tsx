@@ -276,6 +276,66 @@ describe("§5 — marca de impuesto", () => {
     await waitFor(() => expect(within(region).queryByRole("alert")).not.toBeInTheDocument());
   });
 
+  it("CR-1: un 409 lo explica, vuelve a leer las filas y el aviso sigue visible con el valor actual", async () => {
+    servidor.fijas.set(PUT, () => {
+      servidor.estado.cobra[2026] = true;
+      return json(409, { error: "conflicto_concurrencia" });
+    });
+    montar();
+    await user.click(await interruptor());
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026))).toBe(2));
+    await waitFor(async () => expect(await interruptor()).toBeChecked());
+    expect(within(await bloque("Impuesto o semaforización")).getByRole("alert")).toHaveTextContent(
+      "Otra persona cambió este tarifario al mismo tiempo. Revisa el valor actual e inténtalo de nuevo.",
+    );
+    expect(await interruptor()).toBeEnabled();
+  });
+
+  it("CR-1: tras el 409 el foco vuelve al interruptor cuando reaparece", async () => {
+    servidor.fijas.set(PUT, () => json(409, { error: "conflicto_concurrencia" }));
+    montar();
+    await user.click(await interruptor());
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026))).toBe(2));
+    await waitFor(async () => expect(await interruptor()).toHaveFocus());
+  });
+
+  it("CR-2: mientras se guarda no se cambia de año, no se crea otro, no se confirma una carga ni se edita una fila", async () => {
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(PUT, () => new Promise<Response>((r) => (soltar = r)));
+    servidor.estado.lotes[2026] = [lote()];
+    montar();
+    await tabla();
+    await user.click(await screen.findByRole("button", { name: /^Retomar carga/ }));
+    const controles = () => [
+      screen.getByLabelText("Año tarifario"), boton("Nuevo año"), boton("Confirmar carga"), screen.getByLabelText(LAPIZ),
+    ];
+    controles().forEach((c) => expect(c).toBeEnabled());
+    await user.click(await interruptor());
+    controles().forEach((c) => expect(c).toBeDisabled());
+    // No es la lectura del archivo: la zona de carga no se da por ocupada.
+    expect(screen.queryByText("Leyendo el archivo…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Elegir archivo/ })).toBeEnabled();
+    soltar(json(200, { chargesTaxOrSemaforizacion: true }));
+    await screen.findByText("Marca de impuesto actualizada.");
+    await waitFor(() => controles().forEach((c) => expect(c).toBeEnabled()));
+  });
+
+  it("CR-3: mientras se lee el archivo, el lápiz y el interruptor están deshabilitados", async () => {
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(`POST ${rutaTarifas(2026, "/imports/preview")}`, () => new Promise<Response>((r) => (soltar = r)));
+    montar();
+    await tabla();
+    await user.click(boton("Cargar tarifario desde Excel"));
+    await user.upload(screen.getByLabelText("Archivo Excel del tarifario"), new File(["x"], "elegido.xlsx"));
+    await user.click(boton("Previsualizar carga"));
+    expect(screen.getByLabelText(LAPIZ)).toBeDisabled();
+    expect(await interruptor()).toBeDisabled();
+    expect(await interruptor()).not.toHaveAttribute("aria-busy", "true");
+    soltar(json(200, lote()));
+    await waitFor(async () => expect(await interruptor()).toBeEnabled());
+    expect(screen.getByLabelText(LAPIZ)).toBeEnabled();
+  });
+
   it("A-8: cargando o con el GET fallido no hay interruptor; Reintentar repite el GET de filas", async () => {
     let soltar: (r: Response) => void = () => undefined;
     servidor.fijas.set(GET_FILAS, () => new Promise<Response>((r) => (soltar = r)));
@@ -329,7 +389,7 @@ describe("§6 — modal Editar TOTAL", () => {
     expect(modal.querySelectorAll("input, select, textarea, [role=switch], [role=combobox]")).toHaveLength(1);
     expect(campoTotal()).toHaveFocus();
     expect(campoTotal()).toBeRequired();
-    expect(campoTotal()).toHaveValue("155.000");
+    expect(campoTotal()).toHaveValue("155000");
     expect(campoTotal()).toHaveAttribute("inputmode", "numeric");
     expect(campoTotal()).toHaveAccessibleDescription("Pesos enteros, sin centavos. Con 0 la tarifa queda No disponible.");
     const total = within(modal).getByRole("region", { name: "Total y control" });
@@ -339,18 +399,73 @@ describe("§6 — modal Editar TOTAL", () => {
     expect(within(modal).getByRole("region", { name: "Conceptos" })).toHaveTextContent("NO APLICA");
   });
 
-  it.each([[null, ""], [0, "0"], [279000, "279.000"]])("TOTAL %s abre el campo con «%s»", async (totalCop, valor) => {
+  it.each([[null, ""], [0, "0"], [279000, "279000"]])("TOTAL %s abre el campo con «%s»", async (totalCop, valor) => {
     servidor.estado.filas[2026] = [fila({ totalCop })];
     montar();
     await abrirModal();
     expect(campoTotal()).toHaveValue(valor);
   });
 
-  it("el campo agrupa miles, descarta letras y admite 12 dígitos como máximo", async () => {
+  it("U-1: con el foco se ve lo escrito; al salir agrupa miles, y al volver se puede editar", async () => {
     montar();
     await abrirModal();
-    await escribirTotal("a1234567890123");
-    expect(campoTotal()).toHaveValue("123.456.789.012");
+    await escribirTotal("$ 1234567,00");
+    expect(campoTotal()).toHaveValue("$ 1234567,00");
+    await user.tab();
+    expect(campoTotal()).toHaveValue("1.234.567");
+    await user.click(campoTotal());
+    expect(campoTotal()).toHaveValue("1234567");
+  });
+
+  it.each([
+    ["279000,50", "Tiene centavos. Escribe pesos enteros."],
+    ["-5", "No se reconoce el valor. Escribe solo pesos enteros, por ejemplo 279.000."],
+    ["1234567890123", "El valor máximo es 999.999.999.999."],
+  ])("U-1: «%s» conserva el texto, se explica al salir y con Enter, y no se envía", async (texto, mensaje) => {
+    montar();
+    await abrirModal();
+    await escribirTotal(texto);
+    // Enter sin salir del campo también valida.
+    await user.keyboard("{Enter}");
+    expect(campoTotal()).toHaveAccessibleDescription(new RegExp(mensaje.replace(/\./g, "\\.")));
+    expect(campoTotal()).toBeInvalid();
+    expect(campoTotal()).toHaveValue(texto);
+    // Al corregir, el error se va; al salir con el mismo texto malo, vuelve.
+    await user.type(campoTotal(), "x");
+    expect(campoTotal()).toBeValid();
+    await user.keyboard("{Backspace}");
+    await user.tab();
+    expect(campoTotal()).toBeInvalid();
+    expect(campoTotal()).toHaveValue(texto);
+    expect(cuerpos("PATCH")).toHaveLength(0);
+  });
+
+  it("U-1: «Sin cambios» compara el valor, no el texto, y Enter envía el importe interpretado", async () => {
+    montar();
+    await abrirModal();
+    await escribirTotal("155.000,00");
+    await user.keyboard("{Enter}");
+    expect(campoTotal()).toHaveAccessibleDescription(/No hay cambios por guardar\./);
+    await escribirTotal("279.000,00");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(cuerpos("PATCH")).toEqual([{ totalCop: 279000, rowVersion: 1 }]));
+  });
+
+  it("U-1: pegar varias celdas se rechaza sin tocar el campo; una celda con su salto final se admite", async () => {
+    montar();
+    await abrirModal();
+    for (const pegado of ["279.000\n155.000", "279.000\t155.000", "279.000\r\n155.000"]) {
+      await user.clear(campoTotal());
+      await user.type(campoTotal(), "7");
+      await user.paste(pegado);
+      expect(campoTotal()).toHaveValue("7");
+      expect(campoTotal()).toHaveAccessibleDescription(/No se reconoce el valor\./);
+    }
+    await user.clear(campoTotal());
+    await user.paste("279.000\r\n");
+    expect(campoTotal()).toBeValid();
+    await guardar();
+    await waitFor(() => expect(cuerpos("PATCH")).toEqual([{ totalCop: 279000, rowVersion: 1 }]));
   });
 
   it("A-10, A-13: de 0 a un valor envía solo totalCop y rowVersion, pinta la respuesta y conserva filtros y página", async () => {
@@ -384,7 +499,7 @@ describe("§6 — modal Editar TOTAL", () => {
     await guardar();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await abrirModal();
-    expect(campoTotal()).toHaveValue("200.000");
+    expect(campoTotal()).toHaveValue("200000");
     await escribirTotal("210000");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -450,7 +565,11 @@ describe("§6 — modal Editar TOTAL", () => {
     const modal = await abrirModal();
     await escribirTotal("279000");
     await guardar();
-    expect(await within(modal).findByRole("alert")).toHaveTextContent(texto);
+    const aviso = await within(modal).findByRole("alert");
+    expect(aviso).toHaveTextContent(texto);
+    // U-2: va en el pie, junto a los botones, y no en el cuerpo, que se desplaza.
+    expect(aviso.closest("form")).toBeNull();
+    expect(aviso.parentElement).toContainElement(boton("Guardar"));
     expect(campoTotal()).toHaveValue("279.000");
     servidor.fijas.clear();
     await guardar();
@@ -503,7 +622,9 @@ describe("§6 — modal Editar TOTAL", () => {
     servidor.estado.filas[2026] = [fila({ ...over, totalCop: 0 })];
     montar();
     const modal = await abrirModal(nombre);
-    expect(modal).toHaveTextContent("Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.");
+    expect(within(modal).getByRole("region", { name: "Total y control" })).toHaveTextContent(
+      "Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.",
+    );
     await escribirTotal("5000");
     await guardar();
     expect(await screen.findByText("TOTAL actualizado.")).toBeInTheDocument();
@@ -574,18 +695,48 @@ describe("la carga en curso no se pierde", () => {
     expect(boton("Previsualizar carga")).toBeEnabled();
   });
 
-  it("y también la vista previa abierta", async () => {
-    servidor.estado.lotes[2026] = [lote()];
-    montar();
-    await tabla();
-    await user.click(await screen.findByRole("button", { name: /^Retomar carga/ }));
-    await user.click(screen.getByRole("switch"));
-    await screen.findByText("Marca de impuesto actualizada.");
-    await abrirModal();
-    await escribirTotal("279000");
-    await guardar();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("region", { name: "Vista previa" })).toBeInTheDocument();
-    expect(boton("Confirmar carga")).toBeEnabled();
+  describe("CR-4: guardar relee el historial y la vista previa se bloquea solo si el servidor dice que quedó atrás", () => {
+    const VIEJA = "El tarifario cambió después de esta vista previa. Vuelve a previsualizar el archivo.";
+    const LOTES = rutaTarifas(2026, "/imports");
+    const corregir = async () => {
+      await abrirModal();
+      await escribirTotal("279000");
+      await guardar();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    const marcar = async () => {
+      await user.click(screen.getByRole("switch"));
+      await screen.findByText("Marca de impuesto actualizada.");
+    };
+
+    it.each([
+      ["una fila", corregir, true], ["una fila", corregir, undefined],
+      ["la marca", marcar, true], ["la marca", marcar, undefined],
+    ])("al guardar %s (caso %#)", async (_, cambiar, isStale) => {
+      servidor.fijas.set(`POST ${rutaTarifas(2026, "/imports/preview")}`, () => {
+        servidor.estado.lotes[2026] = [lote()];
+        return json(200, lote());
+      });
+      montar();
+      await tabla();
+      await user.click(boton("Cargar tarifario desde Excel"));
+      await user.upload(screen.getByLabelText("Archivo Excel del tarifario"), new File(["x"], "elegido.xlsx"));
+      await user.click(boton("Previsualizar carga"));
+      expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+      const lecturas = servidor.contar("GET", LOTES);
+      servidor.estado.lotes[2026] = [lote({ isStale })];
+      await cambiar();
+      await waitFor(() => expect(servidor.contar("GET", LOTES)).toBe(lecturas + 1));
+      const vista = screen.getByRole("region", { name: "Vista previa" });
+      if (isStale) {
+        expect(await within(vista).findByText(VIEJA)).toBeInTheDocument();
+        expect(within(vista).queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+      } else {
+        await screen.findByRole("table", { name: "Historial de cargas 2026" });
+        expect(within(vista).queryByText(VIEJA)).not.toBeInTheDocument();
+        expect(within(vista).getByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+      }
+      expect(screen.getByText("elegido.xlsx")).toBeInTheDocument();
+    });
   });
 });

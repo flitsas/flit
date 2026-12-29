@@ -36,6 +36,7 @@ function metricas(lote: OtTariffImport): Metrica[] {
 export function VistaPreviaTarifario({
   lote,
   bloqueo,
+  ocupado,
   tituloRef,
   onDescartar,
   onConfirmar,
@@ -43,6 +44,8 @@ export function VistaPreviaTarifario({
   lote: OtTariffImport;
   /** Motivo por el que ya no se puede confirmar. */
   bloqueo: ReactNode | null;
+  /** Hay un guardado en curso: hay que esperar para confirmar. */
+  ocupado: boolean;
   tituloRef: RefObject<HTMLHeadingElement | null>;
   onDescartar: () => void;
   onConfirmar: () => void;
@@ -107,7 +110,7 @@ export function VistaPreviaTarifario({
           Descartar vista previa
         </Button>
         {!motivo && (
-          <Button size="sm" onClick={onConfirmar}>
+          <Button size="sm" onClick={onConfirmar} disabled={ocupado}>
             Confirmar carga
           </Button>
         )}
