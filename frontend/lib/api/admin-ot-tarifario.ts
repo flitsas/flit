@@ -93,6 +93,9 @@ export interface OtTariffRow {
   observation: string | null;
   rowVersion: number;
   flitTypeRecognized?: boolean;
+  isQuotable?: boolean;
+  origin?: "import" | "import_edited" | "manual";
+  updatedAt?: string;
 }
 
 export interface FilasTarifario {
@@ -100,6 +103,14 @@ export interface FilasTarifario {
   year: number;
   chargesTaxOrSemaforizacion: boolean;
   items: OtTariffRow[];
+}
+
+/** Ajustes del organismo en un año. */
+export interface AjustesTarifario {
+  id: string;
+  transitOfficeId: string;
+  year: number;
+  chargesTaxOrSemaforizacion: boolean;
 }
 
 /** Celda rechazada del Excel. El servidor manda como máximo {@link MAX_DETALLES}. */
@@ -133,7 +144,7 @@ async function leerCuerpo(response: Response): Promise<CuerpoError | null> {
 
 /** Petición con sesión que conserva el cuerpo del error (código y `details`) en `ApiError.body`. */
 async function solicitar<T>(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT" | "PATCH",
   path: string,
   init: { json?: unknown; form?: FormData; signal?: AbortSignal } = {},
 ): Promise<T> {
@@ -206,6 +217,23 @@ export function confirmarTarifario(transitOfficeId: string, year: number, import
     "POST",
     `${base(transitOfficeId, year)}/imports/${encodeURIComponent(importId)}/confirm`,
   );
+}
+
+/** Corrige el TOTAL de una fila (HU #15296). La respuesta trae el `rowVersion` para la siguiente corrección. */
+export function corregirTotalTarifario(
+  transitOfficeId: string,
+  year: number,
+  rowId: string,
+  cambio: { totalCop: number; rowVersion: number },
+): Promise<OtTariffRow> {
+  return solicitar<OtTariffRow>("PATCH", `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`, { json: cambio });
+}
+
+/** Guarda si el organismo cobra impuesto o semaforización en el año (HU #15296). */
+export function guardarMarcaImpuesto(transitOfficeId: string, year: number, cobra: boolean): Promise<AjustesTarifario> {
+  return solicitar<AjustesTarifario>("PUT", `${base(transitOfficeId, year)}/settings`, {
+    json: { chargesTaxOrSemaforizacion: cobra },
+  });
 }
 
 const TEXTOS_ERROR = new Map<string, string>([

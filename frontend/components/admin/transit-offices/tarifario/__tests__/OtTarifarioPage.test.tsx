@@ -44,6 +44,9 @@ describe("página del tarifario", () => {
     render(<OtTarifarioPage />);
     expect(screen.getByText("No tienes permiso para administrar el tarifario de este organismo.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // HU #15296 A-17: tampoco la pestaña ni la marca de impuesto.
+    expect(screen.queryByRole("tab", { name: "Tarifario" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(servidor.fetch).not.toHaveBeenCalled();
   });
 });

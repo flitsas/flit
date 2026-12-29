@@ -5,22 +5,26 @@ import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { formatCOP, groupThousands } from "@/lib/format/currency";
 
 /**
- * Las 21 columnas de la plantilla del tarifario (HU #15295 §7.1). Única definición: de aquí salen la tabla y el nombre
- * de la columna en el detalle de celdas con error.
+ * Las 21 columnas de la plantilla del tarifario (HU #15295 §7.1). Única definición: de aquí salen la tabla, sus filtros,
+ * las secciones del modal de la fila y el nombre de la columna en el detalle de celdas con error.
  */
 export interface ColumnaTarifario {
   id: keyof OtTariffRow;
   letra: string;
   encabezado: string;
-  /** Lo mismo que pinta la celda, sin distintivos. */
+  /** Lo mismo que pinta la celda, sin distintivos. También es el valor por el que se filtra. */
   texto: (fila: OtTariffRow) => string;
+  /** Contenido de la celda; salvo en la primera columna, precedido de su {@link RotuloMovil}. */
   celda: (fila: OtTariffRow) => ReactNode;
   alineacion: CellAlign;
+  /** Cómo se filtra la columna; las opciones de «seleccion» salen de las filas del año. */
+  filtro: "texto" | "seleccion";
 }
 
 const VACIO = "—";
 const SIN_TIPO_ACTIVO = "SIN TIPO ACTIVO";
 const VARIANTE = "VARIANTE";
+const FILA_BASE = "Fila base";
 
 const TONO_CONTROL = new Map<string, StatusTone>([
   ["OK", "success"],
@@ -42,6 +46,29 @@ export function tipoNoReconocido(fila: OtTariffRow): boolean {
   return fila.procedureTypeId === null && fila.flitTypeRaw !== SIN_TIPO_ACTIVO && fila.flitTypeRaw !== VARIANTE;
 }
 
+/** La fila puede usarse al cotizar por su tipo y variante, tenga o no TOTAL. */
+export const seUsaAlCotizar = (fila: OtTariffRow): boolean => fila.variant === "" && fila.procedureTypeId !== null;
+
+/** Única regla de «se puede cotizar»: manda el servidor y, si no lo dice, fila base con tipo activo y TOTAL mayor que 0. */
+export const esCotizable = (fila: OtTariffRow): boolean =>
+  fila.isQuotable ?? (seUsaAlCotizar(fila) && (fila.totalCop ?? 0) > 0);
+
+/** `TRASPASO · Fila base · CARRO`: cómo se nombra una fila en su acción y en su modal. */
+export const nombreFila = (fila: OtTariffRow): string =>
+  [fila.templateProcedureCode, fila.variant || FILA_BASE, fila.vehicleClassCode].join(" · ");
+
+/**
+ * Nombre de la columna dentro de la tarjeta (menos de 1024 px). `DataTable` solo rotula las celdas cuando el encabezado es
+ * texto, y con filtro es un botón.
+ */
+function RotuloMovil({ children }: { children: string }) {
+  return (
+    <span className="mr-auto min-w-0 text-left text-xs font-medium text-[color:var(--di-text-tertiary)] lg:hidden">
+      {children}
+    </span>
+  );
+}
+
 function conDistintivo(texto: string, etiqueta: string, tono: StatusTone): ReactNode {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
@@ -56,12 +83,31 @@ function columna(
   encabezado: string,
   id: keyof OtTariffRow,
   texto: (fila: OtTariffRow) => string,
-  opciones: { celda?: (fila: OtTariffRow) => ReactNode; alineacion?: CellAlign } = {},
+  opciones: { celda?: (fila: OtTariffRow) => ReactNode; alineacion?: CellAlign; filtro?: "seleccion" } = {},
 ): ColumnaTarifario {
-  return { id, letra, encabezado, texto, celda: opciones.celda ?? texto, alineacion: opciones.alineacion ?? "left" };
+  const contenido = opciones.celda ?? texto;
+  // La primera celda es el título de la tarjeta.
+  const celda =
+    letra === "A"
+      ? contenido
+      : (fila: OtTariffRow) => (
+          <>
+            <RotuloMovil>{encabezado}</RotuloMovil>
+            {contenido(fila)}
+          </>
+        );
+  return {
+    id,
+    letra,
+    encabezado,
+    texto,
+    celda,
+    alineacion: opciones.alineacion ?? "left",
+    filtro: opciones.filtro ?? "texto",
+  };
 }
 
-type CampoTexto = "templateProcedureCode" | "procedureName" | "vehicleClassCode" | "documentName" | "sourcePage" | "observation";
+type CampoTexto = "templateProcedureCode" | "procedureName" | "documentName" | "sourcePage" | "observation";
 const deTexto = (letra: string, encabezado: string, id: CampoTexto) =>
   columna(letra, encabezado, id, (f) => f[id] || VACIO);
 
@@ -73,12 +119,14 @@ const deConcepto = (letra: string, encabezado: string, id: CampoDinero) => deDin
 export const COLUMNAS_TARIFARIO: readonly ColumnaTarifario[] = [
   deTexto("A", "CÓDIGO TRÁMITE", "templateProcedureCode"),
   deTexto("B", "TRÁMITE", "procedureName"),
-  columna("C", "VARIANTE", "variant", (f) => f.variant || "Fila base", {
-    celda: (f) => (f.variant ? conDistintivo(f.variant, "No se cotiza", "info") : "Fila base"),
+  columna("C", "VARIANTE", "variant", (f) => f.variant || FILA_BASE, {
+    filtro: "seleccion",
+    celda: (f) => (f.variant ? conDistintivo(f.variant, "No se cotiza", "info") : FILA_BASE),
   }),
-  deTexto("D", "CLASE", "vehicleClassCode"),
+  columna("D", "CLASE", "vehicleClassCode", (f) => f.vehicleClassCode || VACIO, { filtro: "seleccion" }),
   deTexto("E", "NOMBRE EN EL DOCUMENTO", "documentName"),
   columna("F", "TIPO EN FLIT", "flitTypeRaw", (f) => f.flitTypeRaw, {
+    filtro: "seleccion",
     celda: (f) => {
       if (f.flitTypeRaw === SIN_TIPO_ACTIVO) return <StatusBadge label={SIN_TIPO_ACTIVO} tone="warning" />;
       return tipoNoReconocido(f) ? conDistintivo(f.flitTypeRaw, "No reconocido", "warning") : f.flitTypeRaw;
@@ -97,6 +145,7 @@ export const COLUMNAS_TARIFARIO: readonly ColumnaTarifario[] = [
   deDinero("Q", "TOTAL", "totalCop", VACIO),
   deDinero("R", "SUMA DE CONCEPTOS", "conceptsSumCop", VACIO),
   columna("S", "CONTROL", "controlStatus", (f) => f.controlStatus, {
+    filtro: "seleccion",
     celda: (f) => <StatusBadge label={f.controlStatus} tone={TONO_CONTROL.get(f.controlStatus) ?? "neutral"} />,
   }),
   deTexto("T", "PÁGINA", "sourcePage"),

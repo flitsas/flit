@@ -81,6 +81,7 @@ export function crearServidor() {
     anios: { timeZone: "America/Bogota", currentYear: 2026, items: [2025, 2026].map((year) => ({ id: `a${year}`, year, createdAt: "2026-01-01T00:00:00Z" })) },
     filas: { 2026: [fila()] } as Record<number, OtTariffRow[]>,
     lotes: {} as Record<number, OtTariffImport[]>,
+    cobra: {} as Record<number, boolean>,
   };
   /** Respuesta fija por «MÉTODO ruta»; gana sobre el comportamiento normal. */
   const fijas = new Map<string, () => Response | Promise<Response>>();
@@ -97,7 +98,25 @@ export function crearServidor() {
       const anio = Number(m[1]);
       return m[2]
         ? json(200, { items: estado.lotes[anio] ?? [] })
-        : json(200, { transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion: false, items: estado.filas[anio] ?? [] });
+        : json(200, { transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion: estado.cobra[anio] ?? false, items: estado.filas[anio] ?? [] });
+    }
+    const marca = /\/tariffs\/(\d+)\/settings$/.exec(url.pathname);
+    if (metodo === "PUT" && marca) {
+      const anio = Number(marca[1]);
+      const { chargesTaxOrSemaforizacion } = JSON.parse(String(init.body)) as { chargesTaxOrSemaforizacion: boolean };
+      estado.cobra[anio] = chargesTaxOrSemaforizacion;
+      return json(200, { id: "s1", transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion });
+    }
+    const correccion = /\/tariffs\/(\d+)\/rows\/([^/]+)$/.exec(url.pathname);
+    if (metodo === "PATCH" && correccion) {
+      const filas = estado.filas[Number(correccion[1])] ?? [];
+      const i = filas.findIndex((f) => f.id === correccion[2]);
+      const { totalCop, rowVersion } = JSON.parse(String(init.body)) as { totalCop: number; rowVersion: number };
+      if (i < 0) return json(404, { error: "fila_no_encontrada" });
+      if (filas[i].rowVersion !== rowVersion) return json(409, { error: "conflicto_concurrencia" });
+      const controlStatus = totalCop === 0 ? "TOTAL EN CERO" : "SIN DESGLOSE";
+      filas[i] = { ...filas[i], totalCop, controlStatus, rowVersion: rowVersion + 1 };
+      return json(200, filas[i]);
     }
     return json(404, { error: "sin_simular" });
   });

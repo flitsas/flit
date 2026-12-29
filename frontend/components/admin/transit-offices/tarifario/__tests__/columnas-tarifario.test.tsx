@@ -2,13 +2,15 @@
 // Uso de ejemplo: COLUMNAS_TARIFARIO.find((c) => c.letra === "Q")?.texto(fila)
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { COLUMNAS_TARIFARIO, recuentoFilas, tipoNoReconocido } from "../columnas-tarifario";
+import { COLUMNAS_TARIFARIO, esCotizable, recuentoFilas, seUsaAlCotizar, tipoNoReconocido } from "../columnas-tarifario";
 import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { fila } from "./servidor-tarifario";
 
 const col = (letra: string) => COLUMNAS_TARIFARIO.find((c) => c.letra === letra)!;
 const celda = (letra: string, f: OtTariffRow) => {
   const { container, unmount } = render(<div>{col(letra).celda(f)}</div>);
+  // El rótulo de la tarjeta móvil se prueba aparte (HU #15296 A-21).
+  container.querySelector(".lg\\:hidden")?.remove();
   const texto = (container.textContent ?? "").replace(/\s+/g, " ").trim();
   unmount();
   return texto;
@@ -89,6 +91,41 @@ describe("variante, tipo FLIT y CONTROL", () => {
     render(<>{col("S").celda(fila({ controlStatus }))}</>);
     expect(screen.getByRole("status")).toHaveTextContent(controlStatus);
     expect(screen.getByRole("status")).toHaveAttribute("data-tono", tono);
+  });
+});
+
+describe("HU #15296 — filtros, rótulo móvil y regla de cotización", () => {
+  it("A-1: cuatro columnas filtran por selección y las otras 17 por texto", () => {
+    expect(COLUMNAS_TARIFARIO.filter((c) => c.filtro === "seleccion").map((c) => c.encabezado)).toEqual([
+      "VARIANTE", "CLASE", "TIPO EN FLIT", "CONTROL",
+    ]);
+    expect(COLUMNAS_TARIFARIO.filter((c) => c.filtro === "texto")).toHaveLength(17);
+  });
+
+  it("A-21: cada celda, salvo la del título, lleva el nombre de su columna solo por debajo de 1024 px", () => {
+    for (const c of COLUMNAS_TARIFARIO) {
+      const { container, unmount } = render(<div>{c.celda(fila())}</div>);
+      expect(container.querySelector(".lg\\:hidden")?.textContent, c.letra).toBe(c.letra === "A" ? undefined : c.encabezado);
+      unmount();
+    }
+  });
+
+  it.each([
+    ["fila base con tipo y TOTAL", {}, true],
+    ["TOTAL en cero", { totalCop: 0 }, false],
+    ["sin TOTAL", { totalCop: null }, false],
+    ["variante", { variant: "Bloque 2" }, false],
+    ["sin tipo activo", { procedureTypeId: null }, false],
+    ["isQuotable false manda", { isQuotable: false }, false],
+    ["isQuotable true manda", { isQuotable: true, procedureTypeId: null }, true],
+  ])("A-18: esCotizable — %s", (_, over, esperado) => {
+    expect(esCotizable(fila(over))).toBe(esperado);
+  });
+
+  it("A-14: el uso al cotizar por tipo y variante no depende del TOTAL", () => {
+    expect(seUsaAlCotizar(fila({ totalCop: 0 }))).toBe(true);
+    expect(seUsaAlCotizar(fila({ variant: "X" }))).toBe(false);
+    expect(seUsaAlCotizar(fila({ procedureTypeId: null }))).toBe(false);
   });
 });
 

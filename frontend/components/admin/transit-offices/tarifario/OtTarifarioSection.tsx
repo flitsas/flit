@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/admin-ot-tarifario";
 import { CargaTarifarioCard, type ErrorArchivo } from "./CargaTarifarioCard";
 import { ConfirmarCargaTarifarioModal } from "./ConfirmarCargaTarifarioModal";
+import { MarcaImpuesto } from "./MarcaImpuesto";
 import { NuevoAnioModal } from "./NuevoAnioModal";
 import { OtTarifarioFilas } from "./OtTarifarioFilas";
 import { estaDesactualizado, OtTarifarioHistorial } from "./OtTarifarioHistorial";
@@ -53,8 +54,13 @@ function useCarga<T>(pedir: (signal: AbortSignal) => Promise<T>) {
     setIntento((n) => n + 1);
   }, []);
   const reemplazar = useCallback((datos: T) => setEstado({ status: "ready", datos }), []);
+  /** Cambia una parte de lo leído sin tocar el estado de la lectura. */
+  const actualizar = useCallback(
+    (cambiar: (datos: T) => T) => setEstado((e) => (e.datos === null ? e : { ...e, datos: cambiar(e.datos) })),
+    [],
+  );
 
-  return { ...estado, recargar, reemplazar };
+  return { ...estado, recargar, reemplazar, actualizar };
 }
 
 const deMayorAMenor = (lista: AniosTarifario) => lista.items.map((a) => a.year).sort((a, b) => b - a);
@@ -65,7 +71,7 @@ function anioInicial(pedido: string | null, lista: AniosTarifario): number | nul
   return anios.find((a) => String(a) === pedido) ?? anios.find((a) => a === lista.currentYear) ?? anios[0] ?? null;
 }
 
-/** Pestaña Tarifario del organismo: año, carga del Excel, filas vigentes e historial (HU #15295). */
+/** Pestaña Tarifario del organismo: año, marca de impuesto, carga del Excel, filas vigentes e historial (HU #15295, #15296). */
 export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: string }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -222,6 +228,8 @@ function TarifarioDelAnio({
   const motivoBloqueo = bloqueo ?? (desactualizada ? TEXTO_PREVIEW_DESACTUALIZADA : null);
   const abierta = abiertaElegida ?? (preview !== null || (filas.status === "ready" && items.length === 0));
 
+  const enfocarFilas = () => setFoco({ destino: "filas" });
+
   function limpiar(siguiente: File | null = null) {
     setArchivo(siguiente);
     setError(null);
@@ -269,7 +277,7 @@ function TarifarioDelAnio({
     show("Tarifario cargado.");
     filas.recargar();
     historial.recargar();
-    setFoco({ destino: "filas" });
+    enfocarFilas();
   }
 
   function alBloquear(motivo: string) {
@@ -288,6 +296,14 @@ function TarifarioDelAnio({
 
   return (
     <>
+      <MarcaImpuesto
+        transitOfficeId={transitOfficeId}
+        anio={anio}
+        status={filas.status}
+        cobra={filas.datos?.chargesTaxOrSemaforizacion ?? false}
+        onReintentar={filas.recargar}
+        onGuardada={(chargesTaxOrSemaforizacion) => filas.actualizar((d) => ({ ...d, chargesTaxOrSemaforizacion }))}
+      />
       <CargaTarifarioCard
         abierta={abierta}
         onAlternar={setAbiertaElegida}
@@ -317,6 +333,7 @@ function TarifarioDelAnio({
         }
       />
       <OtTarifarioFilas
+        transitOfficeId={transitOfficeId}
         anio={anio}
         status={filas.status}
         filas={items}
@@ -325,6 +342,14 @@ function TarifarioDelAnio({
           setAbiertaElegida(true);
           setFoco({ destino: "zona" });
         }}
+        onFilaGuardada={(guardada) =>
+          filas.actualizar((d) => ({ ...d, items: d.items.map((f) => (f.id === guardada.id ? guardada : f)) }))
+        }
+        onRecargar={() => {
+          filas.recargar();
+          enfocarFilas();
+        }}
+        onEnfocarTitulo={enfocarFilas}
         tituloRef={filasRef}
       />
       <OtTarifarioHistorial
