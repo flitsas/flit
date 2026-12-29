@@ -345,8 +345,21 @@ public sealed class SeguimientoApiTests(ApiConFuente api) : IClassFixture<ApiCon
         var siguiente = await SeguimientoAsync(empresa, En(29, "18:00"), "&desde=2026-12-29T08:00");
         Rondas(siguiente).Select(r => r.Estado).Should().Equal(["Bien", "ConFallas"]);
         Linea(siguiente, "Consultas").Should().Contain("Bello falló hoy a las 7:50 a. m. y ya se recuperó.");
-        // Y el que termina antes de esa hora ya no la repite.
+        // Si termina justo a la hora del corte, sale con su resultado en ese y no se repite en el siguiente.
+        Rondas(await SeguimientoAsync(empresa, En(29, "08:06"), "&desde=2026-12-29T00:00")).Select(r => r.Estado).Should().Equal(["Pendiente", "ConFallas"]);
         Rondas(await SeguimientoAsync(empresa, En(29, "18:00"), "&desde=2026-12-29T08:06")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeUnDiaPasado_LaQueCruzoLaMedianoche_SeguiaCorriendoAlCierre()
+    {
+        Omitir(api);
+        var empresa = await EmpresaAsync();
+        await CicloAsync(empresa, CanalIngesta.MunicipalNit, En(27, "23:50"), fin: En(28, "00:10"));
+        var s = await SeguimientoAsync(empresa, En(29, "08:00"), "&desde=2026-12-27T00:00&hasta=2026-12-27");
+        Rondas(s).Should().Contain(r => r.Estado == "EnCurso" && r.Detalle == "Seguía corriendo al cierre del día.");
+        Linea(s, "Consultas").Should().Contain("a de municipios por NIT del domingo 27 a las 11:50 p. m. seguía corriendo al cierre.");
+        Rondas(await SeguimientoAsync(empresa, En(29, "08:00"), "&desde=2026-12-28T00:00")).Should().Contain(r => r.Estado == "Bien");
     }
 
     [Fact]

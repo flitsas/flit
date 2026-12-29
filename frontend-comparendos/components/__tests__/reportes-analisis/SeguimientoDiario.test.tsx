@@ -246,6 +246,7 @@ describe("Textos del seguimiento", () => {
     expect(consultas({ noCorrieron: 1 })).toBe("Una no corrió");
     expect(consultas({ corrieron: 0, pendientes: 1, enCurso: 1 })).toBe("Una sigue corriendo");
     expect(consultas({ enCurso: 2 })).toBe("2 siguen corriendo");
+    expect(consultas({ corrieron: 1, conSimit: false, municipios: 0 })).toBe("Sin NIT ni placas para consultar");
     expect(consultas({ corrieron: 0, pendientes: 2 })).toBe("Todavía no corren");
     expect(consultas({ corrieron: 0, pendientes: 0 })).toBe("No hubo consultas");
   });

@@ -117,14 +117,14 @@ public static class MensajeSeguimiento
     {
         var filas = d.Rondas.Where(r => r.Estado == EstadoRonda.EnCurso).OrderBy(r => r.Cuando).ToList();
         var verbo = d.Periodo.HastaAhora ? "sigue" : "seguía";
-        return $"{Unir(Recortar(filas.Select(f => $"la de {Fuente(f)} de {Cuando(f.Cuando, hoy)}").ToList()))} {(filas.Count > 1 ? $"{verbo}n" : verbo)} corriendo{(d.Periodo.HastaAhora ? string.Empty : " al cierre")}.";
+        return $"{Unir(Recortar(filas.Select(f => $"la de {Fuente(f)} {DeCuando(f.Cuando, hoy)}").ToList()))} {(filas.Count > 1 ? $"{verbo}n" : verbo)} corriendo{(d.Periodo.HastaAhora ? string.Empty : " al cierre")}.";
     }
 
     private static string NoCorrieron(DatosSeguimiento d, DateOnly hoy)
     {
         var filas = d.Rondas.Where(r => r.Estado == EstadoRonda.NoCorrio).OrderBy(r => r.Cuando).ToList();
         return filas.Count == 1
-            ? Punto($"no corrió la de {Fuente(filas[0])} de {Cuando(filas[0].Cuando, hoy)}")
+            ? Punto($"no corrió la de {Fuente(filas[0])} {DeCuando(filas[0].Cuando, hoy)}")
             : $"no corrieron {filas.Count} programadas: {Unir(Recortar(filas.Select(f => $"{Fuente(f)} ({Cuando(f.Cuando, hoy)})").ToList()))}.";
     }
 
