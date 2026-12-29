@@ -788,6 +788,13 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await InsistirAsync(cliente, id)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await PorLeerAsync()).Should().Be((false, false, 0, 0));
 
+        // La insistencia no sale y la descartan: vuelve a faltar. Si pagan lo que quedaba, ya no hay por qué leerlo.
+        await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(i => i.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(i => i.Estado, EstadoCartaDp.EnvioFallido), Ct));
+        (await DescartarAsync(cliente, id, (await InsistenciaAsync(id)).Id)).IsSuccessStatusCode.Should().BeTrue();
+        (await PorLeerAsync()).Should().Be((true, false, 1, 1));
+        await PagarAsync(ids[1]);
+        (await PorLeerAsync()).Should().Be((false, false, 0, 0));
+
         async Task<(bool PorLeer, bool PorConfirmar, int Tarjeta, int Filtro)> PorLeerAsync()
         {
             var fila = await FilaAsync(cliente, id);

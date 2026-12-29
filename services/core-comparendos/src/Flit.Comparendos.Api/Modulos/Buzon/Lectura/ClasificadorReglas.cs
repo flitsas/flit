@@ -37,13 +37,31 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
     ];
 
     /// <summary>
-    /// Cómo cuenta un organismo lo que decidió, aunque el renglón se corte en medio. Va por palabras completas y con lo que decide: «se
-    /// archivará si no completa la solicitud», «no se accede al enlace» y «se exonera de responsabilidad» no son una decisión.
+    /// Cómo cuenta un organismo lo que decidió. Los acuses y los avisos legales usan las mismas palabras («si no completa la solicitud, se
+    /// archiva»), así que nunca bastan para darla por contestada: solo para que un correo con cara de acuse lo lea una persona.
     /// </summary>
-    [GeneratedRegex(@"\bse\s+(archivan?|archivo|archivaron|niegan?|nego|negaron|revocan?|revoco|revocaron|(ordena|ordeno|dispone|dispuso)\s+(el|su)\s+archivo|(accede|accedio)\s+a\s+(lo|la|las|su|sus)\s+(solicitad[oa]s?|solicitud(es)?|pedido|peticion(es)?|pretension(es)?)|(exoneran?|exonero)\s+(del\s+pago|de\s+la\s+(multa|sancion))|(declara|declaro)\s+(probada\s+)?la\s+(caducidad|prescripcion))\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(se\s+(archivan?|archivo|archivaron|niegan?|nego|negaron|revocan?|revoco|revocaron|decreta|decreto|(ordena|ordeno|dispone|dispuso)\s+(el|su)\s+archivo|(accede|accedio)\s+a\s+(lo|la|las|su|sus)\s+(solicitad[oa]s?|solicitud(es)?|pedido|peticion(es)?|pretension(es)?)|(exoneran?|exonero)\s+(del\s+pago|de\s+la\s+(multa|sancion))|(declara|declaro)\s+(probada\s+)?la\s+(caducidad|prescripcion))|(fue|fueron|queda|quedan|quedo|quedaron)\s+(archivad|revocad|exonerad|negad)[oa]s?|(no\s+es|no\s+resulta)\s+procedente|improcedente)\b", RegexOptions.CultureInvariant)]
     private static partial Regex Decision();
 
-    private static bool EsRespuestaFondo(string texto) => Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)) || Decision().IsMatch(texto);
+    /// <summary>Lo dice el correo con que FLIT insiste («venció sin respuesta de fondo»): citado en un acuse, no es una respuesta.</summary>
+    [GeneratedRegex(@"\bsin[\s>]+respuesta\s+de\s+fondo\b", RegexOptions.CultureInvariant)]
+    private static partial Regex SinRespuesta();
+
+    private static bool Contiene(string texto, string[] senales) => senales.Any(s => texto.Contains(s, StringComparison.Ordinal));
+
+    private static ClasificacionCorreo PorContenido(string texto)
+    {
+        texto = SinRespuesta().Replace(texto, " ");
+        return Contiene(texto, Fondo) ? ClasificacionCorreo.RespuestaFondo
+            : Contiene(texto, Estudio) ? ClasificacionCorreo.EnEstudio
+            : Contiene(texto, Radicacion) && !Decision().IsMatch(texto) ? ClasificacionCorreo.AcuseRadicacion
+            : ClasificacionCorreo.Otro;
+    }
+
+    /// <summary>Habla de la radicación, aunque también parezca decidir: el radicado que cita es el que dio el organismo.</summary>
+    internal static bool HablaDeRadicacion(string? asunto, string? cuerpo) => Contiene(Texto(asunto, cuerpo), Radicacion);
+
+    private static string Texto(string? asunto, string? cuerpo) => Normalizar(asunto) + "\n" + Normalizar(cuerpo is { Length: > MaximoCuerpo } c ? c[..MaximoCuerpo] : cuerpo);
 
     private static readonly string[] Estudio =
     [
@@ -78,8 +96,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         ArgumentNullException.ThrowIfNull(mensaje);
         var remitente = (mensaje.Remitente ?? string.Empty).Trim().ToLowerInvariant();
         var asunto = Normalizar(mensaje.Asunto);
-        var cuerpo = Normalizar(mensaje.Cuerpo is { Length: > MaximoCuerpo } c ? c[..MaximoCuerpo] : mensaje.Cuerpo);
-        var texto = asunto + "\n" + cuerpo;
+        var texto = Texto(mensaje.Asunto, mensaje.Cuerpo);
 
         // QA/DEV (SoloRemitentes): lo que no viene de un probador es ruido, sin mirar nada más; lo del probador no pasa por
         // los filtros de ruido (su dirección es de flitsas.com) y se clasifica por el contenido.
@@ -87,10 +104,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         {
             if (!_opciones.EsRemitentePermitido(mensaje.Remitente))
                 return ClasificacionCorreo.Ruido;
-            return EsRespuestaFondo(texto) ? ClasificacionCorreo.RespuestaFondo
-                : Estudio.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.EnEstudio
-                : Radicacion.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.AcuseRadicacion
-                : ClasificacionCorreo.Otro;
+            return PorContenido(texto);
         }
 
         // Primero el tráfico de V1 (también sus rebotes y acuses de lectura): no se guarda ni pasa a la IA.
@@ -106,13 +120,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
             return ClasificacionCorreo.AcuseEntrega;
         if (!remitente.EndsWith(".gov.co", StringComparison.Ordinal) && !SenalesDp.Any(s => texto.Contains(s, StringComparison.Ordinal)))
             return ClasificacionCorreo.Ruido;
-        if (EsRespuestaFondo(texto))
-            return ClasificacionCorreo.RespuestaFondo;
-        if (Estudio.Any(s => texto.Contains(s, StringComparison.Ordinal)))
-            return ClasificacionCorreo.EnEstudio;
-        if (Radicacion.Any(s => texto.Contains(s, StringComparison.Ordinal)))
-            return ClasificacionCorreo.AcuseRadicacion;
-        return ClasificacionCorreo.Otro;
+        return PorContenido(texto);
     }
 
     /// <summary>JULES: una expresión configurada que se pase del tiempo no tumba la lectura; ese correo no cuenta como ruido por ella.</summary>

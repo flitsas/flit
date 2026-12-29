@@ -19,7 +19,7 @@
 
   /* En oscuro, las barras de desplazamiento del sistema salen blancas. Se hereda: vale para la página y para lo que se desplaza dentro. */
   .dark {
-    scrollbar-color: var(--kit-linea) transparent;
+    scrollbar-color: color-mix(in srgb, var(--kit-gris) 60%, transparent) transparent;
   }
 }
 

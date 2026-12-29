@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -231,6 +232,11 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         var correo = Api.Enviados.Single(c => c.Asunto.Contains(carta.Radicado));
         correo.DestinatarioEmail.Should().Be("nuevo@movilidad.test");
         WebUtility.HtmlDecode(correo.Html).Should().Contain("Señores Secretaría de Movilidad de Prueba:", "no el nombre abreviado del catálogo");
+        // El PDF nombra al organismo con otra variable: las dos dicen lo mismo.
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var comparendo = await Api.EnDbAsync(db => db.Comparendos.AsNoTracking().SingleAsync(c => c.Id == ids[0], Ct));
+        var valores = await scope.ServiceProvider.GetRequiredService<ServicioDp>().ValoresAsync(comparendo, new(), Ct);
+        new[] { valores["ot.nombre"], valores["comparendo.secretaria"] }.Should().AllBe("Secretaría de Movilidad de Prueba");
         await NombreOficialAsync(null);
     }
 

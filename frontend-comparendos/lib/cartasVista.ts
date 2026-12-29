@@ -302,7 +302,7 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   if (carta.porConfirmar)
     avisos.push({ id: "porRegistrar", tono: "warning", titulo: "Llegó una respuesta y falta registrarla", texto: "El organismo contestó por correo. Revisa qué dijo de cada comparendo." });
   else if (carta.correoPorLeer)
-    avisos.push({ id: "porLeer", tono: "warning", titulo: "Llegó un correo del organismo y falta leerlo", texto: "FLIT no reconoció si contesta la petición. Está más abajo, en «Respuesta del organismo por correo»: léelo y, si contesta, registra la respuesta." });
+    avisos.push({ id: "porLeer", tono: "warning", titulo: "Llegó un correo del organismo y falta leerlo", texto: "FLIT no reconoció si contesta la petición. Está más abajo, en «Respuesta del organismo por correo»: léelo y, si contesta, registra la respuesta. El aviso se quita al registrarla o al insistir." });
   const deInsistencia = avisoDeInsistencia(d);
   avisos.push(...deInsistencia);
   // Con una insistencia a medias lo que sigue es terminarla: el plazo vencido ya está en su tarjeta.

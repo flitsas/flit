@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
@@ -445,7 +446,8 @@ public sealed partial class AsociadorRespuesta(
 
             var corroboran = candidatosPorPista.Count(kv => kv.Key.Metodo != metodo && kv.Value.Contains(elegido));
             var confianza = Math.Min(0.99m, ConfianzaBase(metodo) + (0.05m * corroboran));
-            var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion || lecturas.Exists(l => l.Lectura!.Tipo == TipoRespuestaLeida.AcuseRadicacion);
+            var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion
+                || (correo.Clasificacion == ClasificacionCorreo.Otro && ClasificadorReglas.HablaDeRadicacion(correo.Asunto, correo.Cuerpo)) || lecturas.Exists(l => l.Lectura!.Tipo == TipoRespuestaLeida.AcuseRadicacion);
             return Fin(DecisionAsociacion.Asociar, null, [elegido]) with
             {
                 DerechoPeticionId = elegido, Metodo = metodo, Confianza = confianza,

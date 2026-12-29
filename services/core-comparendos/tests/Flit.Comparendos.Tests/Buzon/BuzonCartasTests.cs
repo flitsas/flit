@@ -234,13 +234,15 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- radicado del organismo e insistencia ----------------
 
-    [Fact]
-    public async Task ElAcuse_GuardaElRadicadoEnLaCartaYEnCadaComparendo_YDesasociarLoQuita()
+    [Theory]
+    [InlineData(ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData(ClasificacionCorreo.Otro)] // Un acuse que parece decidir: lo lee una persona, pero su radicado no se pierde.
+    public async Task ElAcuse_GuardaElRadicadoEnLaCartaYEnCadaComparendo_YDesasociarLoQuita(ClasificacionCorreo clasificacion)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var e = await EnviadaAsync("ACUSE", 2);
+        var e = await EnviadaAsync($"ACUSE{(int)clasificacion}", 2);
         var numero = $"2026{RandomNumberGenerator.GetInt32(1000000, 9999999)}";
-        var (id, archivo) = await CorreoAsync($"Radicación exitosa No. {numero}", $"Recibimos {e.Radicado}.", clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        var (id, archivo) = await CorreoAsync($"Radicación exitosa No. {numero}", $"Recibimos {e.Radicado}.", clasificacion: clasificacion);
 
         (await AsociarAsync(id)).CartaId.Should().Be(e.Id);
         var (carta, dps, _) = await LeerAsync(e.Id);

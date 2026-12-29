@@ -186,20 +186,24 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     /// El buzón le asoció una respuesta que nadie ha registrado (<see cref="SiguientePasoServicio.SinRegistrar"/>), para un comparendo que
     /// todavía la espera o para la carta en general.
     /// </summary>
-    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.SinRegistrar(db));
+    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.SinRegistrar(db), Pendientes());
 
-    /// <summary>El buzón le asoció un correo que FLIT no reconoció y nadie ha leído (<see cref="SiguientePasoServicio.PorLeer"/>).</summary>
-    private IQueryable<CartaDp> PorLeer(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.PorLeer(db));
+    /// <summary>
+    /// El buzón le asoció un correo que FLIT no reconoció y nadie ha leído (<see cref="SiguientePasoServicio.PorLeer"/>). Solo mientras haya
+    /// un comparendo por el que valga la pena leerlo: por los pagados ya no se insiste, y el aviso no se quitaría nunca.
+    /// </summary>
+    private IQueryable<CartaDp> PorLeer(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.PorLeer(db), ConPlazo(db));
 
     /// <summary>Lo que cuenta y filtra la tarjeta «Respuesta por revisar»: por registrar o por leer.</summary>
     private IQueryable<CartaDp> PorRevisar(IQueryable<CartaDp> q)
     {
-        var (porConfirmar, porLeer) = (PorConfirmar(db.CartasDp), PorLeer(db.CartasDp));
+        // Desde las ya filtradas: con las de todas las empresas, cada una pagaría lo que tardan las demás.
+        var (porConfirmar, porLeer) = (PorConfirmar(q), PorLeer(q));
         return q.Where(c => porConfirmar.Any(x => x.Id == c.Id) || porLeer.Any(x => x.Id == c.Id));
     }
 
-    private IQueryable<CartaDp> ConCorreo(IQueryable<CartaDp> q, IQueryable<CorreoEntrante> correos) => q.Where(c => c.Estado == EstadoCartaDp.Enviada
-        && correos.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && (m.DerechoPeticionId == null || m.DerechoPeticionId == d.Id))));
+    private static IQueryable<CartaDp> ConCorreo(IQueryable<CartaDp> q, IQueryable<CorreoEntrante> correos, IQueryable<DerechoPeticion> esperan) => q.Where(c => c.Estado == EstadoCartaDp.Enviada
+        && correos.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && esperan.Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && (m.DerechoPeticionId == null || m.DerechoPeticionId == d.Id))));
 
     /// <summary>Lo mismo para una sola: mientras sea cierto, no se insiste.</summary>
     internal Task<bool> PorConfirmarAsync(Guid tenantId, Guid cartaId, CancellationToken ct) => PorConfirmar(db.CartasDp.AsNoTracking().Where(c => c.Id == cartaId && c.TenantId == tenantId)).AnyAsync(ct);

@@ -60,11 +60,11 @@ public sealed partial class ServicioDp
     }
 
     /// <summary>Los datos de las plantillas, con el organismo por su nombre oficial, como en las cartas. El del catálogo viene abreviado de la fuente.</summary>
-    private async Task<Dictionary<string, string?>> ValoresAsync(Comparendo c, ExtrasContexto extras, CancellationToken ct)
+    internal async Task<Dictionary<string, string?>> ValoresAsync(Comparendo c, ExtrasContexto extras, CancellationToken ct)
     {
         var valores = await contexto.DeAsync(c, extras, ct).ConfigureAwait(false);
         if (c.OrganismoTransitoId is { } id && await db.OrganismosCanalDp.AsNoTracking().Where(o => o.OrganismoTransitoId == id).Select(o => o.NombreOficial).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { Length: > 0 } oficial)
-            valores["ot.nombre"] = oficial;
+            valores["ot.nombre"] = valores["comparendo.secretaria"] = oficial;
         return valores;
     }
 
