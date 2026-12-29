@@ -97,6 +97,9 @@ public static class ImprontaManualStampApplier
     {
         if (repo is null || auditRepo is null)
             return;
+        // HU #15251 — el archivo del Super Admin no se reescribe: el sello solo va en la copia que se compone.
+        if (previous.IsSuperAdminUpload)
+            return;
 
         // Idempotencia por trámite + hash (Bug #12594): solo filas activas del MISMO trámite
         // bloquean el re-registro (parcial uq (procedure_instance_id, document_hash) WHERE

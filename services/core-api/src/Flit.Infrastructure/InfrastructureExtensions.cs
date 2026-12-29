@@ -107,6 +107,9 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.ISoatRuntValidationPolicy,
             OtRules.SoatRuntValidationPolicy>();
         services.AddScoped<IProcedureInstanceRepository, ProcedureInstanceRepository>();
+        // HU #15253 — auditoría del cambio de documento, en la misma transacción.
+        services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.IRegistroCambioDocumento,
+            Auditing.RegistroCambioDocumento>();
         // Bug #15020 — bloqueo de fila de la validación (activar flujo manual vs. recuperar aprobación de Kyverum).
         services.AddScoped<Flit.Tramites.Application.Identity.IBiometricRowLock, Flit.Infrastructure.Persistence.BiometricRowLock>();
         // HU #13296 — lectura cross-tenant de validaciones manuales (solo Super Admin; el endpoint lo exige).

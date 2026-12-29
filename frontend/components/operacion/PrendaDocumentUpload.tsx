@@ -43,7 +43,7 @@ export function PrendaDocumentUpload({
   onChanged,
   refreshKey,
 }: Props) {
-  const { state, upload, remove, refresh } = useProcedureDocuments(instanceId);
+  const { state, upload, remove, refresh, dialogoMotivo } = useProcedureDocuments(instanceId);
 
   // El montaje ya carga por su cuenta (useProcedureDocuments): solo se relee cuando la clave CAMBIA.
   const lastRefreshKeyRef = useRef(refreshKey);
@@ -138,6 +138,7 @@ export function PrendaDocumentUpload({
           {error}
         </p>
       )}
+      {dialogoMotivo}
       <DocumentPreviewModal
         open={!!previewAttachment}
         onClose={closePreview}

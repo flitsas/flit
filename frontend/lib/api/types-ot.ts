@@ -296,6 +296,8 @@ export interface OtClientProcedureModificacion {
   motivo?: string | null;
   /** Bug #14820 — correo de quien hizo el paso de estado. */
   actorEmail?: string | null;
+  /** HU #15256 — «Super Admin» en los cambios de documento hechos con ese rol. */
+  actorRol?: string | null;
 }
 
 export interface OtClientProcedurePagedResult {

@@ -865,7 +865,7 @@ export function TramiteDetalleModal({
                       }
                       // Bug #14604 — abre el archivo nuevo o el anterior de un documento actualizado.
                       onVerDocumento={(a) =>
-                        void preview.open({ id: a.id, tipo: a.tipo, filename: a.filename, mimetype: mimetypeDe(a.filename) })
+                        void preview.open({ ...a, mimetype: mimetypeDe(a.filename) })
                       }
                       emptyMessage="Sin eventos registrados todavía."
                       // Épica #14781 — sin descarga en consulta (red de la cabeza) ni antes de que la 1.ª página cargue. Si falla «Ver más»

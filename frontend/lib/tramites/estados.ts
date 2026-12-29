@@ -44,6 +44,24 @@ export const ESTADOS_FINALES: readonly EstadoTramite[] = ['aprobado', 'anulado',
  */
 export const ESTADOS_RUTA_PLACA: readonly EstadoTramite[] = ['preasignacion', 'asignado'] as const;
 
+/**
+ * HU #15254 — estados en los que el trámite ya se radicó y está en manos del organismo de tránsito.
+ * Espejo de `TramiteEstado.RecibidosPorOrganismo` (backend, HU #11945): `anulado` queda fuera.
+ */
+export const ESTADOS_RECIBIDOS_POR_ORGANISMO: readonly EstadoTramite[] = [
+  'preasignacion',
+  'asignado',
+  'entregado',
+  'aprobado',
+  'rechazado',
+  'subsanacion',
+  'revocado',
+] as const;
+
+export function estaEnManosDelOrganismo(value: string | null | undefined): boolean {
+  return !!value && (ESTADOS_RECIBIDOS_POR_ORGANISMO as readonly string[]).includes(value);
+}
+
 export const ESTADO_LABELS: Record<EstadoTramite, string> = {
   borrador: 'Borrador',
   anulado: 'Anulado',

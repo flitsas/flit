@@ -26,7 +26,14 @@ import { detectarFalloRegeneracion } from '@/lib/tramites/fallo-regeneracion-con
 import { mensajeErrorConsolidadoAmigable } from '@/lib/tramites/errores-consolidado';
 import { nombreConsolidadoRespaldo } from '@/lib/tramites/consolidado-entrega-ot';
 import { findConsolidadoDescargable } from './ExpedienteVisor';
-import { soloHistoricos, soloVigentes } from '@/lib/documents/vigencia';
+import { soloVigentes } from '@/lib/documents/vigencia';
+import { repartirAnteriores } from '@/lib/documents/versiones';
+import {
+  AvisoDocumentosAnteriores,
+  DocumentosAnteriores,
+  DocumentosAnterioresSinFila,
+  useDocumentosAnteriores,
+} from '@/components/shared/DocumentosAnteriores';
 
 /**
  * HU #11054 / HU #11055 — consulta de los documentos de un trámite DESDE EL LISTADO, sin entrar al
@@ -48,6 +55,8 @@ export interface PreviewTarget {
   tipo: string;
   filename: string;
   mimetype: string;
+  /** HU #15255 — versión anterior: se ve y se descarga por los endpoints de versiones. */
+  esVersion?: boolean;
 }
 
 /**
@@ -151,11 +160,10 @@ export function useAttachmentPreview(
           setUrl(URL.createObjectURL(type ? new Blob([blob], { type }) : blob));
           return;
         }
-        const res = await tramitesClient.fetchAttachmentPreviewUrl(
-          instanceId,
-          attachment.id,
-          tenantId,
-        );
+        const res: { url: string; filename?: string | null; visorUrl?: string | null } =
+          attachment.esVersion
+            ? await tramitesClient.fetchDocumentoVersionPreviewUrl(instanceId, attachment.id, tenantId)
+            : await tramitesClient.fetchAttachmentPreviewUrl(instanceId, attachment.id, tenantId);
         if (!res?.url) {
           setError('El servidor no devolvió una URL de previsualización.');
           return;
@@ -194,6 +202,10 @@ export function useAttachmentPreview(
           setError(COPY_DOCUMENTOS_FUERA_DE_ALCANCE);
           return;
         }
+        if (attachment.esVersion) {
+          setError('No se pudo abrir el documento anterior. Puedes descargarlo.');
+          return;
+        }
         setError(
           e instanceof Error && e.message
             ? `No se pudo abrir el documento (${e.message}). Puedes descargarlo.`
@@ -219,7 +231,14 @@ export function useAttachmentPreview(
       try {
         const { blob, filename } = consultaMode
           ? await tramitesClient.downloadNetworkAttachment(instanceId, target.id, target.filename)
-          : await tramitesClient.downloadAttachment(
+          : target.esVersion
+            ? await tramitesClient.downloadDocumentoVersion(
+                instanceId,
+                target.id,
+                tenantId,
+                target.filename,
+              )
+            : await tramitesClient.downloadAttachment(
               instanceId,
               target.id,
               tenantId,
@@ -249,7 +268,9 @@ export function useAttachmentPreview(
           setError(COPY_DOCUMENTOS_FUERA_DE_ALCANCE);
           return;
         }
-        setError(e instanceof Error ? e.message : 'No se pudo descargar el documento.');
+        setError(
+          !target.esVersion && e instanceof Error ? e.message : 'No se pudo descargar el documento.',
+        );
       }
     },
     [instanceId, doc, tenantId, consultaMode, respaldoRadicado, respaldoPlaca],
@@ -503,6 +524,19 @@ export function TramiteDocumentosModal({
     };
   }, [open, instanceId, tenantId]);
 
+  // HU #15255 — solo Super Admin: los anteriores van dentro de la fila de su documento vigente.
+  const historial = useDocumentosAnteriores({
+    instanceId,
+    tenantId,
+    adjuntos: docs,
+    activo: open,
+  });
+  const vigentes = soloVigentes(docs);
+  const reparto = repartirAnteriores(
+    historial.anteriores,
+    vigentes.map((d) => ({ key: d.id, tipo: d.tipo, ids: [d.id] })),
+  );
+
   return (
     <>
       <Modal
@@ -537,28 +571,31 @@ export function TramiteDocumentosModal({
           </p>
         )}
 
+        {!loading && !error && (
+          <>
+            <AvisoDocumentosAnteriores estado={historial} className="mb-2" />
+            {reparto.sinFila.length > 0 ? (
+              <div className="mb-2">
+                <DocumentosAnterioresSinFila
+                  anteriores={reparto.sinFila}
+                  onVer={(a) => void preview.open(a)}
+                  onDescargar={(a) => void preview.download(a)}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+
         {!loading && !error && docs.length > 0 && (
           <>
             <ul className="space-y-2" aria-label="Documentos del trámite">
-              {/* Bug #14604 — los vigentes primero; las versiones anteriores al final, rotuladas. */}
-              {[
-                ...soloVigentes(docs).map((d) => ({ d, anterior: false })),
-                ...soloHistoricos(docs).map((d) => ({ d, anterior: true })),
-              ].map(({ d, anterior }) => (
-                <li
-                  key={d.id}
-                  className="flex items-center gap-3 rounded-xl border p-3"
-                  style={{ borderColor: BORDER }}
-                >
+              {vigentes.map((d) => (
+                <li key={d.id} className="rounded-xl border p-3" style={{ borderColor: BORDER }}>
+                  <div className="flex items-center gap-3">
                   <Icono nombre="documento" className="h-4 w-4 shrink-0" style={{ color: BLUE }} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-foreground">
                       {documentLabel(d.tipo)}
-                      {anterior ? (
-                        <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          Versión anterior
-                        </span>
-                      ) : null}
                     </p>
                     <p className="truncate text-xs opacity-60">
                       {d.filename} · {formatFechaHora(d.uploadedAt)}
@@ -592,6 +629,17 @@ export function TramiteDocumentosModal({
                   >
                     <Icono nombre="nube-bajar" className="h-4 w-4" />
                   </button>
+                  </div>
+                  {reparto.porFila[d.id] ? (
+                    <div className="mt-2">
+                      <DocumentosAnteriores
+                        anteriores={reparto.porFila[d.id]}
+                        nombre={documentLabel(d.tipo)}
+                        onVer={(a) => void preview.open(a)}
+                        onDescargar={(a) => void preview.download(a)}
+                      />
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

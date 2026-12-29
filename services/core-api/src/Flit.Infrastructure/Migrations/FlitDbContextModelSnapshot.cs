@@ -11594,6 +11594,12 @@ namespace Flit.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_historico");
 
+                    b.Property<bool>("IsSuperAdminUpload")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_super_admin_upload");
+
                     b.Property<string>("MandateFormatCode")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")

@@ -76,6 +76,26 @@ public sealed partial class AuditoriasPdfTests
         new(Guid.NewGuid(), null, "COMPANY", modulo, "users", operacion, resultado, "AUTH_LOCKED_OUT", actorId ?? Operador, "user", Usuario, ip,
             T0.AddMinutes(minuto), actor, correoActor, "Carlos Usuario", null, antes, despues);
 
+    // HU #15253 — la línea del cambio de documento imprime trámite, documento y motivo; los ids no salen.
+    [Fact]
+    public void CambioDeDocumento_ImprimeTramiteDocumentoYMotivo_SinIdentificadores()
+    {
+        var linea = Evento(
+            modulo: "tramites",
+            antes: """{"archivo":"soat_previo.pdf","attachmentIds":["11111111-1111-1111-1111-111111111111"]}""",
+            despues: """{"tramite":"FT3-0000001","documento":"soat","archivo":"soat.pdf","motivo":"Era de otro vehículo"}""")
+            with { EntityName = "tramite_documento" };
+
+        var t = AuditoriaUsuarioPdfMapper.Tarjeta(linea);
+
+        // La tarjeta imprime «antes → después»; trámite, documento y motivo solo tienen «después».
+        t.Campos.Single(c => c.Etiqueta == "Motivo").Valor.Should().EndWith("Era de otro vehículo");
+        t.Campos.Select(c => c.Etiqueta).Should().Contain("Trámite").And.Contain("Documento").And.Contain("Archivo");
+        t.Campos.Should().NotContain(c => c.Valor.Contains("11111111-1111"));
+        AuditoriaUsuarioPdfMapper.Tarjeta(linea with { EntityName = "users" })
+            .Campos.Should().NotContain(c => c.Etiqueta == "Motivo");
+    }
+
     [Fact]
     public void Usuario_Exito_TituloEnPasado_ConPorSobreModuloEIpEnmascarada()
     {

@@ -274,6 +274,10 @@ public sealed class SubirDocumentoPortalHandler(
         if (AttachmentRules.BloqueadoPorFlito(instance.Attachments, tipo))
             return (null, ExternalAttachmentRules.BlockedCode);
 
+        // HU #15251 — el portal solo agrega: sobre un documento del Super Admin quedarían dos.
+        if (AttachmentRules.BloqueadoPorSuperAdmin(instance.Attachments, tipo))
+            return (null, AttachmentRules.ProtegidoSuperAdmin);
+
         var stored = await storage.SaveAsync(instance.Id, tipo, input.Filename ?? "file", input.Content, ct);
 
         var attachment = new ProcedureInstanceAttachment

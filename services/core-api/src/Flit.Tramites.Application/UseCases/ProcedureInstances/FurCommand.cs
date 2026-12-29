@@ -208,6 +208,17 @@ public sealed class GenerarFurHandler(
 
         // HU #14547 — el mandato personalizado de la compañía no nombra mandatario: se conserva (o se aplica) ANTES de
         // armar nada, sin capturar rúbricas ni tocar el firmante del trámite.
+        // HU #15251 — el mandato que puso el Super Admin manda (también sobre el personalizado de la compañía): no se
+        // emite otro a su lado ni se recalcula el firmante.
+        if (soloMandato && instance.AdjuntosEfectivos().FirstOrDefault(a =>
+                a.IsSuperAdminUpload && string.Equals(a.Tipo, "mandato", StringComparison.OrdinalIgnoreCase))
+            is { } delSuperAdminVigente)
+        {
+            var firmante = instance.MandateSignerId;
+            return (null, new MandatoRegenerado(delSuperAdminVigente.Id, firmante, firmante, SinFirmar: false,
+                PersonalizadoConservado: false, SuperAdminConservado: true), null);
+        }
+
         if (soloMandato && await TryMandatoPersonalizadoAsync(instance, tenantId, userId, ct).ConfigureAwait(false) is { } personal)
             return (null, personal.Mandato, personal.Error);
 
@@ -538,6 +549,8 @@ public sealed class GenerarFurHandler(
         }
 
         var certificadosPendientes = sinCertificado
+            // HU #15251 — si el certificado lo puso el Super Admin, no falta nada.
+            .Where(t => !instance.Attachments.TieneDocumentoDeSuperAdmin(t))
             .Select(t => new CertificadoPendiente(t, conservados.Contains(t)))
             .ToList();
         if (certificadosPendientes.Count > 0)
@@ -572,6 +585,7 @@ public sealed class GenerarFurHandler(
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var prev in instance.Attachments
                      .Where(a => a.Tipo.StartsWith("certificado_rues", StringComparison.OrdinalIgnoreCase)
+                                 && !a.IsSuperAdminUpload
                                  && !tiposRues.Contains(a.Tipo))
                      .ToList())
         {
@@ -597,7 +611,8 @@ public sealed class GenerarFurHandler(
             // aplicaba y la generación falló, se conserva el previo (borrarlo por un fallo transitorio
             // perdería un certificado válido).
             foreach (var prev in instance.Attachments
-                         .Where(a => string.Equals(a.Tipo, "certificado_rnmc", StringComparison.OrdinalIgnoreCase))
+                         .Where(a => !a.IsSuperAdminUpload
+                             && string.Equals(a.Tipo, "certificado_rnmc", StringComparison.OrdinalIgnoreCase))
                          .ToList())
             {
                 storage.Delete(prev.StoragePath);
@@ -652,7 +667,8 @@ public sealed class GenerarFurHandler(
                 // el certificado anterior se quedaba adjunto y el consolidado seguía arrastrando una
                 // vigencia que ya nadie estaba afirmando.
                 foreach (var prev in instance.Attachments
-                             .Where(a => string.Equals(a.Tipo, "certificado_soat_rtm", StringComparison.OrdinalIgnoreCase))
+                             .Where(a => !a.IsSuperAdminUpload
+                                 && string.Equals(a.Tipo, "certificado_soat_rtm", StringComparison.OrdinalIgnoreCase))
                              .ToList())
                 {
                     storage.Delete(prev.StoragePath);
@@ -695,6 +711,7 @@ public sealed class GenerarFurHandler(
             foreach (var prev in instance.Attachments
                          .Where(a => (string.Equals(a.Tipo, "escritura", StringComparison.OrdinalIgnoreCase)
                                       || string.Equals(a.Tipo, "escritura_comprador", StringComparison.OrdinalIgnoreCase))
+                                     && !a.IsSuperAdminUpload
                                      && !tiposEscritura.Contains(a.Tipo))
                          .ToList())
             {
@@ -703,6 +720,17 @@ public sealed class GenerarFurHandler(
                 repo.RemoveAttachment(prev);
             }
         }
+
+        // HU #15251 — lo que puso el Super Admin no se vuelve a emitir: ni se pisa ni queda duplicado. Se informa en el
+        // resultado para que quien pidió la generación siga viendo el documento vigente.
+        foreach (var delSuperAdmin in instance.AdjuntosEfectivos()
+                     .Where(a => a.IsSuperAdminUpload
+                         && generated.Any(d => string.Equals(d.Tipo, a.Tipo, StringComparison.OrdinalIgnoreCase))))
+        {
+            docs.Add(new FurDocumentDto(delSuperAdmin.Id, delSuperAdmin.Tipo, delSuperAdmin.Filename, delSuperAdmin.Sha256));
+        }
+        var conservadosDelSuperAdmin = docs.Select(d => d.AttachmentId).ToHashSet();
+        generated.RemoveAll(d => instance.Attachments.TieneDocumentoDeSuperAdmin(d.Tipo));
 
         // HU #11316 (Feature #11309, ADR-0042) — ÚNICO punto de sustitución por documento personalizado
         // de compañía (DT-1b). `generated` ya está COMPLETA: la aplicabilidad de cada documento la
@@ -848,7 +876,9 @@ public sealed class GenerarFurHandler(
             Tipo = "fur_generado",
             Payload = JsonSerializer.Serialize(new
             {
-                documentos = docs.Select(d => new { d.Tipo, d.Filename, d.Sha256 }),
+                documentos = docs
+                    .Where(d => !conservadosDelSuperAdmin.Contains(d.AttachmentId))
+                    .Select(d => new { d.Tipo, d.Filename, d.Sha256 }),
                 generado_at = now,
             }),
             CreatedAt = now,

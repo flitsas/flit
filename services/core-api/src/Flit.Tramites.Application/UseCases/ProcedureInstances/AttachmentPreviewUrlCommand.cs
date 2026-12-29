@@ -25,7 +25,8 @@ public sealed record AttachmentPreviewUrlResult(
 public sealed class GetAttachmentPreviewUrlHandler(
     IProcedureInstanceRepository repo,
     IAttachmentStorage storage,
-    IVisorDocumentoLinkFactory? visorLinks = null)
+    IVisorDocumentoLinkFactory? visorLinks = null,
+    IAccesoVersionesAnteriores? acceso = null)
 {
     public async Task<(AttachmentPreviewUrlResult? Result, string? Error)> HandleAsync(
         Guid instanceId,
@@ -39,6 +40,11 @@ public sealed class GetAttachmentPreviewUrlHandler(
 
         var attachment = instance.Attachments.FirstOrDefault(a => a.Id == attachmentId);
         if (attachment is null)
+            return (null, "not_found");
+        // HU #15252 — versión anterior reservada: para quien no es Super Admin no existe.
+        if (attachment.IsHistorico && acceso?.Permitido != true
+            && (await OcultacionDocumentos.CargarAsync(repo, instanceId, tenantId, puedeVer: false, ct).ConfigureAwait(false))
+                .Oculta(attachment.Id))
             return (null, "not_found");
 
         var result = await storage.GetPresignedViewUrlAsync(attachment.StoragePath, ct);

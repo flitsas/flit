@@ -77,8 +77,8 @@ public sealed class AdminTramitesTenantScopeTests : IClassFixture<AdminTramitesT
         { "POST", $"/api/v1/admin/tramites/{ProcedureId}/validaciones-identidad/reenviar", RepoMethod.GetByIdAsync },
         { "POST", $"/api/v1/admin/tramites/{ProcedureId}/consolidado/limpiar", RepoMethod.GetByIdWithChecklistGraphAsync },
         { "POST", $"/api/v1/admin/tramites/{ProcedureId}/consolidado/cargar", RepoMethod.GetByIdWithAttachmentsAsync },
-        // Bug #14604 — carga administrativa de documentos: lee el trámite con adjuntos antes de nada más.
-        { "POST", $"/api/v1/admin/tramites/{ProcedureId}/documentos", RepoMethod.GetByIdWithAttachmentsAsync },
+        // HU #15250 — carga administrativa de documentos: solo SuperAdmin, a otro rol no se le consulta el repositorio.
+        { "POST", $"/api/v1/admin/tramites/{ProcedureId}/documentos", RepoMethod.NingunoSoloSuperAdmin },
         // HU #14547 — solo SuperAdmin: un caller que no lo es recibe 403 por rol y el repositorio ni se consulta.
         { "POST", $"/api/v1/admin/tramites/{ProcedureId}/mandato/regenerar", RepoMethod.NingunoSoloSuperAdmin },
     };

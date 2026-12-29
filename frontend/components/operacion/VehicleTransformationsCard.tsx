@@ -16,6 +16,7 @@ import { CatalogSearchSelect } from './CatalogSearchSelect';
 import { VehicleColorSearchSelect } from './VehicleColorSearchSelect';
 import { VehicleBodyworkSearchSelect } from './VehicleBodyworkSearchSelect';
 import { WizardCardHeader, WizardFieldToggle } from './wizard-atoms';
+import { esMotivoRequerido, useMotivoDocumento } from './use-motivo-documento';
 import { DocumentCatalogCaption } from '@/components/shared/DocumentCatalogCaption';
 import { catalogDocumentTitle } from '@/lib/tramites/document-labels';
 // Misma regla de «hay transformación» que aplica el detalle del OT al revisarla (HU #11931).
@@ -153,6 +154,7 @@ export function VehicleTransformationsCard({
   const [uploadingKey, setUploadingKey] = useState<SubtramiteKey | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const { exigeMotivo, pedirMotivo, dialogoMotivo } = useMotivoDocumento();
 
   const byKey = (key: string) =>
     fieldValues.find((f) => f.fieldKey === key)?.valueText?.trim() ?? '';
@@ -319,15 +321,56 @@ export function VehicleTransformationsCard({
     onDocumentsChanged?.();
   };
 
+  // HU #15271 — el Super Admin cambia o borra el soporte dando un motivo.
+  const nombreSoporte = (key: SubtramiteKey) =>
+    `Soporte — ${subtramites.find((s) => s.key === key)?.optionLabel ?? key}`;
+
+  const reemplazarConMotivo = (key: SubtramiteKey, file: File) => {
+    const anterior = attachmentFor(key);
+    return pedirMotivo({
+      accion: 'reemplazar',
+      documento: nombreSoporte(key),
+      ejecutar: async (motivo) => {
+        await tramitesClient.adminCargarDocumento(instanceId!, {
+          file,
+          tipo: DOC_TIPO_BY_KEY[key],
+          observacion: motivo,
+          ...(anterior ? { attachmentId: anterior.id } : {}),
+        });
+        await refreshAttachments();
+      },
+    });
+  };
+
+  const borrarConMotivo = (attachmentId: string) => {
+    const anterior = attachments.find((a) => a.id === attachmentId);
+    const key = (Object.keys(DOC_TIPO_BY_KEY) as SubtramiteKey[]).find(
+      (k) => DOC_TIPO_BY_KEY[k].toLowerCase() === anterior?.tipo.toLowerCase(),
+    );
+    return pedirMotivo({
+      accion: 'borrar',
+      documento: key ? nombreSoporte(key) : 'Documento',
+      ejecutar: async (motivo) => {
+        await tramitesClient.deleteAttachment(instanceId!, attachmentId, undefined, motivo);
+        await refreshAttachments();
+      },
+    });
+  };
+
   const handleUpload = async (key: SubtramiteKey, file: File) => {
     if (!instanceId || readOnly) return;
     setUploadError(null);
+    if (exigeMotivo && attachmentFor(key)) {
+      await reemplazarConMotivo(key, file);
+      return;
+    }
     setUploadingKey(key);
     try {
       await tramitesClient.uploadAttachment(instanceId, DOC_TIPO_BY_KEY[key], file);
       await refreshAttachments();
-    } catch {
-      setUploadError('No se pudo adjuntar el archivo. Reintenta.');
+    } catch (err) {
+      if (esMotivoRequerido(err)) await reemplazarConMotivo(key, file);
+      else setUploadError('No se pudo adjuntar el archivo. Reintenta.');
     } finally {
       setUploadingKey(null);
     }
@@ -336,12 +379,17 @@ export function VehicleTransformationsCard({
   const handleRemoveAttachment = async (attachmentId: string) => {
     if (!instanceId || readOnly) return;
     setUploadError(null);
+    if (exigeMotivo) {
+      await borrarConMotivo(attachmentId);
+      return;
+    }
     setDeletingId(attachmentId);
     try {
       await tramitesClient.deleteAttachment(instanceId, attachmentId);
       await refreshAttachments();
-    } catch {
-      setUploadError('No se pudo eliminar el archivo. Reintenta.');
+    } catch (err) {
+      if (esMotivoRequerido(err)) await borrarConMotivo(attachmentId);
+      else setUploadError('No se pudo eliminar el archivo. Reintenta.');
     } finally {
       setDeletingId(null);
     }
@@ -405,6 +453,8 @@ export function VehicleTransformationsCard({
       {soloSubtramite && cardsVisibles.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:max-w-sm">{cardsVisibles.map(renderCard)}</div>
       )}
+
+      {dialogoMotivo}
 
       {uploadError && (
         <p className="text-xs font-medium" style={{ color: 'var(--destructive)' }} role="alert">

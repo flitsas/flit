@@ -233,6 +233,7 @@ public sealed class AdjuntarLicenciaOtArchivoHandler(
     internal static string MotivoDe(string? error) => error switch
     {
         "estado_invalido" => CargaDocumentosMotivos.EstadoInvalido,
+        AttachmentRules.ProtegidoSuperAdmin => CargaDocumentosMotivos.YaCargado,
         "not_found" => CargaDocumentosMotivos.TramiteNoDisponible,
         "invalid_mime" or "file_too_large" or "missing_file" => CargaDocumentosMotivos.ArchivoCorrupto,
         _ => CargaDocumentosMotivos.ErrorTecnico,

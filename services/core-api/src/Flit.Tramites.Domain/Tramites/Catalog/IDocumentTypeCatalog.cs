@@ -31,4 +31,8 @@ public interface IDocumentTypeCatalog
     /// gates de radicación los omiten; el consolidado sigue incluyéndolos.
     /// </summary>
     Task<IReadOnlySet<string>> ListSystemGeneratedCodesAsync(CancellationToken ct = default);
+
+    /// <summary>HU #15250 — nombre legible por código de tipo documental (incluye los inactivos).</summary>
+    Task<IReadOnlyDictionary<string, string>> ListNamesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 }

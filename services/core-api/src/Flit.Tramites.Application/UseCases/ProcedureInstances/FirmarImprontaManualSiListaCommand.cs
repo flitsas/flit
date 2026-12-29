@@ -98,7 +98,8 @@ public sealed class FirmarImprontaManualSiListaHandler(
 
             var attachment = instance.AdjuntosEfectivos().FirstOrDefault(a =>
                 string.Equals(a.Tipo, "impronta", StringComparison.OrdinalIgnoreCase)
-                && !AttachmentProviders.IsKyverum(a.Provider));
+                && !AttachmentProviders.IsKyverum(a.Provider)
+                && !a.IsSuperAdminUpload);
             if (attachment is null)
                 return new FirmaImprontaAutomaticaResultado(FirmaImprontaAutomaticaEstado.SinImprontaManual);
 

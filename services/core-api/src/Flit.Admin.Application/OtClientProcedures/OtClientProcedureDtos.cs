@@ -222,6 +222,8 @@ public sealed class OtClientProcedureModificacionResponse
     public string? Motivo { get; init; }
     /// <summary>Bug #14820 — correo de quien hizo el paso de estado; null en el resto.</summary>
     public string? ActorEmail { get; init; }
+    /// <summary>HU #15253 — «Super Admin» en los cambios de documento hechos con ese rol.</summary>
+    public string? ActorRol { get; init; }
 }
 
 public sealed class RejectOtClientProcedureRequest
@@ -320,6 +322,7 @@ internal static class OtClientProcedureMapper
                 Documento = m.Documento,
                 Motivo = m.Motivo,
                 ActorEmail = m.ActorEmail,
+                ActorRol = m.ActorRol,
             }).ToList(),
             Placa = procedure.Placa,
             Vin = procedure.Vin,

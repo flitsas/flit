@@ -79,6 +79,7 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
     public const string AvisoMandatoSinFirmar = "mandato_sin_firmar";
     public const string AvisoMandatoPersonalizadoConservado = "mandato_personalizado_conservado";
     public const string AvisoMandatoPersonalizadoAplicado = "mandato_personalizado_aplicado";
+    public const string AvisoMandatoSuperAdminConservado = "mandato_super_admin_conservado";
 
     public async Task<(RegenerarMandatoYConsolidadoResult? Result, string? Error)> HandleAsync(
         Guid id, Guid tenantId, Guid? userId, CancellationToken ct = default)
@@ -107,6 +108,9 @@ public sealed partial class RegenerarMandatoYConsolidadoHandler(
         if (mandato.PersonalizadoConservado)
             avisos.Add(new(AvisoMandatoPersonalizadoConservado,
                 "La compañía tiene un mandato personalizado: se conservó y no se regeneró."));
+        if (mandato.SuperAdminConservado)
+            avisos.Add(new(AvisoMandatoSuperAdminConservado,
+                "El mandato lo cargó un Super Admin: se conservó y no se regeneró."));
         if (mandato.PersonalizadoAplicado)
             avisos.Add(new(AvisoMandatoPersonalizadoAplicado, "Se aplicó el mandato personalizado de la compañía."));
         if (mandato.SinFirmar)

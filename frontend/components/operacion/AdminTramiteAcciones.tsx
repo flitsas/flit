@@ -906,9 +906,10 @@ export function useAdminTramiteAcciones({
       onSelect: () => setAnularOpen(true),
     });
   }
-  // Bug #14604 — habilitada en TODOS los estados (entregado, aprobado, anulado, revocado...): la
-  // observación obligatoria deja la trazabilidad; no hace falta pasar el trámite a borrador.
-  if (puede(ADMIN_TRAMITE_PERMISSIONS.cargarDocumento)) {
+  // Bug #14604 — habilitada en TODOS los estados (entregado, aprobado, anulado, revocado...): el motivo
+  // obligatorio deja la trazabilidad; no hace falta pasar el trámite a borrador.
+  // HU #15254 — rol SuperAdmin estricto: ningún slug la habilita, y el modo consulta la oculta.
+  if (!consultaMode && isSuperAdmin) {
     items.push({
       key: 'admin-cargar-documento',
       label: 'Actualizar documento',

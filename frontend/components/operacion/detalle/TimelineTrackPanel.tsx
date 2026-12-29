@@ -3,6 +3,7 @@
 import { CampoValorInline } from './primitivos';
 import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
 import { DETALLE_CARD, DETALLE_NAVY } from './detalle-visual';
+import { usePermissions } from '@/hooks/usePermissions';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 const CARD = `${DETALLE_CARD} flex h-full flex-col p-5`;
@@ -19,6 +20,9 @@ export interface TimelineTrackNode {
     extra?: string;
     /** Observación del paso (p. ej. el motivo de una anulación). Se muestra en fila propia, aparte de «Detalle». */
     observacion?: string;
+    /** HU #15256 — rótulos propios del cambio de documento («Ejecutado por», «Motivo»). */
+    gestorLabel?: string;
+    observacionLabel?: string;
   };
   /**
    * Bug #14604 — «documento actualizado por el administrador»: qué documento cambió y los archivos nuevo
@@ -42,12 +46,15 @@ export interface TimelineArchivo {
   id: string;
   filename: string;
   tipo: string;
+  /** HU #15255 — versión anterior: se abre por los endpoints de versiones. */
+  esVersion?: boolean;
 }
 
 export interface TimelineDocumento {
   /** Nombre legible del tipo, p. ej. «Improntas». */
   tipoLabel: string;
-  nuevo: TimelineArchivo;
+  /** Ausente si ese archivo ya no es el vigente y quien mira no es Super Admin. */
+  nuevo?: TimelineArchivo;
   anterior?: TimelineArchivo;
 }
 
@@ -159,7 +166,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento,
                 ) : null}
               </div>
               <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                <CampoValorInline campo="Gestor" valor={n.info.gestor} />
+                <CampoValorInline campo={n.info.gestorLabel ?? 'Gestor'} valor={n.info.gestor} />
                 <CampoValorInline campo="Correo" valor={n.info.correo} />
                 <CampoValorInline campo="Empresa" valor={n.info.empresa} />
                 <CampoValorInline campo="Rol" valor={n.info.rol} />
@@ -168,7 +175,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento,
                   <CampoValorInline campo="Detalle" valor={n.info.extra} className="sm:col-span-2" />
                 ) : null}
                 {n.info.observacion ? (
-                  <CampoValorInline campo="Observación" valor={n.info.observacion} className="sm:col-span-2" />
+                  <CampoValorInline campo={n.info.observacionLabel ?? 'Observación'} valor={n.info.observacion} className="sm:col-span-2" />
                 ) : null}
               </dl>
               {n.documento ? (
@@ -193,6 +200,8 @@ function DocumentoActualizadoBloque({
   documento: TimelineDocumento;
   onVer?: (archivo: TimelineArchivo) => void;
 }) {
+  // HU #15255 — solo el Super Admin sabe de la versión anterior; para el resto la fila no existe.
+  const { isSuperAdmin } = usePermissions();
   const fila = (rotulo: string, archivo: TimelineArchivo | undefined, vacio: string) => (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <span className="min-w-[7.5rem] opacity-70">{rotulo}</span>
@@ -225,8 +234,8 @@ function DocumentoActualizadoBloque({
           {documento.tipoLabel}
         </span>
       </div>
-      {fila('Archivo nuevo', documento.nuevo, '—')}
-      {fila('Archivo anterior', documento.anterior, 'No había un archivo anterior')}
+      {fila('Archivo nuevo', documento.nuevo, 'Ya no es el vigente')}
+      {isSuperAdmin ? fila('Archivo anterior', documento.anterior, 'No había un archivo anterior') : null}
     </div>
   );
 }
