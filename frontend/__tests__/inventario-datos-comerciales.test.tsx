@@ -252,6 +252,19 @@ describe('CommercialForm — inventario: valor de venta en Requisitos', () => {
     expect(screen.queryByLabelText('Método de pago')).toBeNull();
   });
 
+  // HU #15296 AC2 (A-16): lo que cobra el organismo sale del tarifario; el gestor no lo escribe ni lo ve aquí.
+  it('no tiene ningún campo para el valor que cobra el organismo, aunque el borrador traiga derechos', async () => {
+    mocks.getCommercial.mockResolvedValue({ ...VACIO, valorVenta: 10_000_000, derechos: 120000 });
+    await renderForm();
+    await screen.findByDisplayValue('10.000.000');
+
+    const form = screen.getByRole('form', { name: 'Datos comerciales del trámite' });
+    const editables = form.querySelectorAll('input, select, textarea, [contenteditable], [role="combobox"], [role="spinbutton"]');
+    expect([...editables].map((e) => e.id)).toEqual(['comercial-valor']);
+    expect(form).not.toHaveTextContent(/tarifa|derechos|organismo|total/i);
+    expect(form).not.toHaveTextContent('120.000');
+  });
+
   it('marca como obligatorio solo el valor de venta', async () => {
     await renderForm();
 

@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sesion from "@/lib/auth/session";
 import {
   confirmarTarifario,
+  corregirTotalTarifario,
   crearAnioTarifario,
   detallesError,
+  guardarMarcaImpuesto,
   listarAniosTarifario,
   listarCargasTarifario,
   listarFilasTarifario,
@@ -62,6 +64,18 @@ describe("rutas del contrato", () => {
     await confirmarTarifario("ot-1", 2026, "l1");
     expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/imports/l1/confirm");
     expect(ultima().init.body).toBeUndefined();
+  });
+
+  it("HU #15296: corregir el TOTAL es PATCH solo con totalCop y rowVersion; la marca es PUT", async () => {
+    responder(200, {});
+    await corregirTotalTarifario("ot-1", 2026, "f/1", { totalCop: 279000, rowVersion: 3 });
+    expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/rows/f%2F1");
+    expect(ultima().init.method).toBe("PATCH");
+    expect(ultima().init.body).toBe('{"totalCop":279000,"rowVersion":3}');
+    await guardarMarcaImpuesto("ot-1", 2026, true);
+    expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/settings");
+    expect(ultima().init.method).toBe("PUT");
+    expect(ultima().init.body).toBe('{"chargesTaxOrSemaforizacion":true}');
   });
 });
 

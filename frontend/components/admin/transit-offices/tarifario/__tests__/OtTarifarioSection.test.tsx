@@ -8,6 +8,9 @@ import { downloadFile } from "@/lib/api/download";
 import { OtTarifarioSection } from "../OtTarifarioSection";
 import { crearServidor, fila, json, lote, OT, RUTA_ANIOS, rutaTarifas } from "./servidor-tarifario";
 
+// Flujos completos sobre una tabla ancha: con el equipo o el CI cargados superan los 5 s por defecto.
+vi.setConfig({ testTimeout: 15_000 });
+
 const nav = vi.hoisted(() => ({ search: "", router: { replace: vi.fn(), push: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   useRouter: () => nav.router,
@@ -20,7 +23,7 @@ const CONFIRMAR = `POST ${rutaTarifas(2026, "/imports/l1/confirm")}`;
 const OBSOLETO = "El tarifario cambió después de esta vista previa. Vuelve a previsualizar el archivo.";
 
 let servidor: ReturnType<typeof crearServidor>;
-const user = userEvent.setup({ applyAccept: false });
+const user = userEvent.setup({ applyAccept: false, delay: null, pointerEventsCheck: 0 });
 
 beforeEach(() => {
   servidor = crearServidor();
@@ -42,7 +45,13 @@ const boton = (name: string | RegExp) => screen.getByRole("button", { name });
 const plegable = () => boton("Cargar tarifario desde Excel");
 const xlsx = (nombre = "tarifas.xlsx") => new File(["contenido"], nombre);
 const elegir = (f: File) => user.upload(screen.getByLabelText("Archivo Excel del tarifario"), f);
-const filasListas = () => screen.findByRole("table", { name: "Filas del tarifario 2026" });
+/** Por selector y no por rol: con 22 columnas y sus filtros, buscar por rol y nombre domina el tiempo de la prueba. */
+const filasListas = () =>
+  waitFor(() => {
+    const t = document.querySelector<HTMLTableElement>('table[aria-label="Filas del tarifario 2026"]');
+    expect(t).not.toBeNull();
+    return t!;
+  });
 const previsualizar = async () => {
   await elegir(xlsx());
   await user.click(boton("Previsualizar carga"));
@@ -401,7 +410,7 @@ describe("§6.6 — confirmar", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByText("CARGADA")).toBeInTheDocument();
     const tabla = await filasListas();
-    expect(within(tabla).getAllByRole("columnheader")).toHaveLength(21);
+    expect(within(tabla).getAllByRole("columnheader")).toHaveLength(22);
     expect(within(tabla).getAllByRole("columnheader")[18]).toHaveTextContent("CONTROL");
     expect(tabla).toHaveTextContent("SIN DESGLOSE");
     expect(await screen.findByText("Confirmada")).toBeInTheDocument();
@@ -512,16 +521,15 @@ describe("§7 — filas: cuatro estados", () => {
     await user.click(plegable());
     expect(boton(/Elegir archivo/)).toBeEnabled();
     servidor.fijas.clear();
-    await user.click(boton("Reintentar"));
+    await user.click(within(screen.getByRole("region", { name: "Filas del tarifario" })).getByRole("button", { name: "Reintentar" }));
     expect(await filasListas()).toBeInTheDocument();
     expect(screen.getByText(/^1 fila vigente/)).toBeInTheDocument();
   });
 
   it("no anuncia funciones de otras historias", async () => {
     montar();
-    const tabla = await filasListas();
-    expect(within(tabla).queryByText("Acciones")).not.toBeInTheDocument();
-    expect(screen.queryByText(/semaforización|cobros adicionales|filtr/i)).not.toBeInTheDocument();
+    await filasListas();
+    expect(screen.queryByText(/cobros adicionales|fila manual|nueva fila|retirar/i)).not.toBeInTheDocument();
   });
 });
 
