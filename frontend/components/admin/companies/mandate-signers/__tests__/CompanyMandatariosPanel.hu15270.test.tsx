@@ -98,13 +98,22 @@ describe("HU #15270 — mandatario del organismo", () => {
     expect(boton()).toHaveAccessibleDescription(/No puedes crear otro mandatario/);
   });
 
-  it("AC2: aunque quede otro organismo libre, «Nuevo mandatario» queda deshabilitado", async () => {
+  it("AC2: con otro organismo libre sigue activo y el ocupado no se puede elegir", async () => {
+    const user = userEvent.setup();
     fetchOffices.mockResolvedValue([ALBA, SOL]);
     respuesta([], [ANA]);
     renderPanel();
     await screen.findByText("Ana Alba");
-    expect(boton()).toBeDisabled();
-    expect(boton()).toHaveAccessibleDescription(/Tránsito del Alba ya tiene uno/);
+    expect(boton()).toBeEnabled();
+    await user.click(boton());
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByRole("checkbox", { name: "Tránsito del Sol" })).toBeInTheDocument();
+    expect(
+      within(dialogo).queryByRole("checkbox", { name: "Tránsito del Alba" }),
+    ).not.toBeInTheDocument();
+    expect(within(dialogo).getByTestId("mandatario-organismos-ocupados")).toHaveTextContent(
+      "Tránsito del Alba",
+    );
   });
 
   it("AC3: sin mandatario del organismo no hay aviso y el alta está disponible", async () => {
