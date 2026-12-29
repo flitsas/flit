@@ -110,6 +110,9 @@ public sealed class MensajeSeguimientoTests
 
         Linea(Datos(ahora, Bien(3) with { NoCorrieron = 1 }, rondas: [No("Municipios por NIT", "07:10")]), ahora, "Consultas")
             .Should().Be("Consultas: el SIMIT y los 8 municipios respondieron bien. No corrió la de municipios por NIT de hoy a las 7:10 a. m.");
+        // El lunes, la que faltó el domingo: «del domingo», no «de el domingo».
+        Linea(Datos(ahora, Bien(3) with { NoCorrieron = 1 }, rondas: [new(En(27, "07:10"), "Municipios por NIT", EstadoRonda.NoCorrio, false, "", null, null)]), ahora, "Consultas")
+            .Should().EndWith("No corrió la de municipios por NIT del domingo 27 a las 7:10 a. m.");
         Linea(Datos(ahora, ninguna with { NoCorrieron = 2 }, rondas: [No("SIMIT por NIT", "07:00"), No("Municipios por NIT", "07:10")]), ahora, "Consultas")
             .Should().Be("Consultas: no corrieron 2 programadas: SIMIT por NIT (hoy a las 7:00 a. m.) y municipios por NIT (hoy a las 7:10 a. m.).");
         Linea(Datos(ahora, ninguna with { Pendientes = 1, Proxima = En(29, "09:00") }), ahora, "Consultas").Should().Be("Consultas: todavía no ha corrido ninguna; la próxima es hoy a las 9:00 a. m.");

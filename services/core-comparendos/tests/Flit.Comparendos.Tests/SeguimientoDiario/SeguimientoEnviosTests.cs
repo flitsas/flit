@@ -174,7 +174,9 @@ public sealed class SeguimientoEnviosTests(ApiConProductos api) : IClassFixture<
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == empresa && a.EntidadId == id.ToString(), Ct))).Should().Be(0);
         (await api.EnDbAsync(db => db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == null && a.EntidadId == id.ToString(), Ct))).Should().BeGreaterThan(0, "FLIT sí sabe quién lo programó");
         // Tampoco el rastro de lo que FLIT hizo desde su pantalla: quién, cuándo y con qué ruta. FLIT lo conserva.
-        (await cliente.GetStringAsync($"{Base}/auditoria?tamano=200", Ct)).Should().NotContain("seguimiento");
+        // Lo que FLIT lee de los datos de la empresa fuera de esas pantallas sí lo sigue viendo la empresa.
+        (await Super.GetAsync($"{gerencial}?empresa={empresa}", Ct)).EnsureSuccessStatusCode();
+        (await cliente.GetStringAsync($"{Base}/auditoria?tamano=200", Ct)).Should().NotContain("seguimiento").And.Contain("lectura_superadmin").And.Contain("/reportes/informes-programados");
         (await Super.GetStringAsync($"{Base}/admin/auditoria?empresa={empresa}&tamano=200", Ct)).Should().Contain("/admin/reportes/seguimiento/envios");
         (await FilaAsync(id)).Activa.Should().BeTrue();
     }

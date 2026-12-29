@@ -31,6 +31,10 @@ internal static partial class TextoSeguimiento
         return $"{(dia == hoy ? "hoy" : dia == hoy.AddDays(-1) ? "ayer" : ElDia(dia, hoy))} {ALas(instante)}";
     }
 
+    /// <summary>«de hoy a las 7:10 a. m.», «del domingo 27 a las 7:10 a. m.».</summary>
+    public static string DeCuando(DateTimeOffset instante, DateOnly hoy) =>
+        Cuando(instante, hoy) is var c && c.StartsWith("el ", StringComparison.Ordinal) ? $"del {c[3..]}" : $"de {c}";
+
     /// <summary>«a las 7:10 a. m.», «a la 1:00 p. m.».</summary>
     public static string ALas(DateTimeOffset instante)
     {
