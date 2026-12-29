@@ -97,7 +97,8 @@ public sealed class ConsolidadoMaestroHandlerTests
                 SizeBytes = content.Length,
                 Sha256 = $"sha-{tipo}",
                 StoragePath = path,
-                Source = "user",
+                // Los consolidados los arma FLIT; "user" es solo el PDF cargado a mano (Bug #15315).
+                Source = tipo.StartsWith("consolidado", StringComparison.Ordinal) ? "system" : "user",
                 UploadedAt = DateTimeOffset.UtcNow,
             });
         }
