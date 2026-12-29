@@ -11,6 +11,8 @@ namespace Flit.Comparendos.Api.Plataforma;
 /// </summary>
 public sealed partial class LecturasSuperAdmin(RequestDelegate siguiente, ILogger<LecturasSuperAdmin> logger)
 {
+    public const string Entidad = "lectura_superadmin";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task InvokeAsync(HttpContext contexto, UsuarioActual usuario, IServiceScopeFactory scopes, Reloj reloj)
@@ -32,7 +34,7 @@ public sealed partial class LecturasSuperAdmin(RequestDelegate siguiente, ILogge
                 {
                     Id = Guid.CreateVersion7(),
                     TenantId = empresa,
-                    Entidad = "lectura_superadmin",
+                    Entidad = Entidad,
                     EntidadId = contexto.Request.Path.Value is { Length: > 100 } p ? p[..100] : contexto.Request.Path.Value ?? string.Empty,
                     Accion = "LEER",
                     Cambios = JsonSerializer.Serialize(new[] { new { campo = "ruta", anterior = (string?)null, nuevo = ruta } }, Json),

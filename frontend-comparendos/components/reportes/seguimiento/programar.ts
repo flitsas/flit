@@ -4,7 +4,7 @@ import { borrarEnvioSeguimiento, enviarAhoraSeguimiento, guardarEnvioSeguimiento
 /** El diálogo de «Programar informe», para el mensaje del día: de lunes a viernes a las 8:00 a. m., sin mensual ni PDF. */
 export const PROGRAMAR_SEGUIMIENTO: VarianteProgramar = {
   titulo: "Programar por correo",
-  descripcion: "El mensaje del día llega por correo a la hora que elijas.",
+  descripcion: "El mensaje del día llega por correo a la hora que elijas. Es interno de FLIT: no lo envíes a la empresa.",
   nombre: "el seguimiento",
   sinEmpresa: "Elige una empresa para programar el seguimiento",
   etiquetaLista: "Seguimientos programados",

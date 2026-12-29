@@ -60,6 +60,8 @@ export interface Seguimiento {
     hayProgramadas: boolean;
     proxima: string | null;
     fallas: Falla[];
+    /** Las que seguían corriendo al final del periodo. */
+    enCurso: number;
   };
   rondas: Ronda[];
   activosAlInicio: number;

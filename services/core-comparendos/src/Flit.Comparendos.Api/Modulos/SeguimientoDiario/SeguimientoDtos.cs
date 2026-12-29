@@ -33,6 +33,7 @@ public sealed record FallaSeguimiento(string Fuente, bool EsMunicipio, bool EsSi
 /// <param name="Proxima">La próxima consulta programada de hoy, si queda alguna.</param>
 /// <param name="CorrioHoy">Ya corrió alguna del último día del periodo.</param>
 /// <param name="HayProgramadas">La empresa tiene consultas programadas.</param>
+/// <param name="EnCurso">Las que seguían corriendo al final del periodo. Su resultado sale en el siguiente.</param>
 public sealed record ConsultasSeguimiento(
     int Corrieron,
     int SinFallas,
@@ -43,7 +44,8 @@ public sealed record ConsultasSeguimiento(
     bool CorrioHoy,
     bool HayProgramadas,
     DateTimeOffset? Proxima,
-    IReadOnlyList<FallaSeguimiento> Fallas);
+    IReadOnlyList<FallaSeguimiento> Fallas,
+    int EnCurso = 0);
 
 public sealed record EmpresaSeguimiento(Guid Id, string Nombre);
 

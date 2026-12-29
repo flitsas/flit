@@ -25,11 +25,12 @@ export function aCampoFechaHora(instante: string): string {
   return new Date(new Date(instante).getTime() - 5 * 3_600_000).toISOString().slice(0, 16);
 }
 
-export function pieConsultas({ corrieron, noCorrieron, pendientes, fallas }: Seguimiento["consultas"]): string {
+export function pieConsultas({ corrieron, noCorrieron, pendientes, fallas, enCurso }: Seguimiento["consultas"]): string {
   const vigentes = [...new Set(fallas.filter((f) => f.vigente).map((f) => f.fuente))];
   if (vigentes.length === 1) return `Falla ${vigentes[0]}`;
   if (vigentes.length > 1) return vigentes.length === 2 ? `Fallan ${par(vigentes[0]!, vigentes[1]!)}` : `Fallan ${vigentes.length} fuentes`;
   if (noCorrieron > 0) return noCorrieron === 1 ? "Una no corrió" : `${noCorrieron} no corrieron`;
+  if (enCurso > 0) return enCurso === 1 ? "Una sigue corriendo" : `${enCurso} siguen corriendo`;
   if (corrieron === 0) return pendientes > 0 ? "Todavía no corren" : "No hubo consultas";
   const recuperadas = [...new Set(fallas.map((f) => f.fuente))];
   return recuperadas.length === 0 ? "Todas respondieron" : recuperadas.length === 1 ? `${mayuscula(recuperadas[0]!)} ya se recuperó` : "Las que fallaron ya se recuperaron";

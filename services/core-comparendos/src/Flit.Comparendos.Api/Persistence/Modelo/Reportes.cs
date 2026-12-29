@@ -86,7 +86,7 @@ public sealed class InformeProgramado
     /// <summary><see cref="Gerencial"/> (lo programa la empresa) o <see cref="Seguimiento"/> (solo el SuperAdmin de FLIT).</summary>
     public string Tipo { get; set; } = Gerencial;
 
-    /// <summary>Solo seguimiento: hasta dónde llegó el último envío programado que salió. El siguiente empieza ahí.</summary>
+    /// <summary>Solo seguimiento: hasta dónde llegó el último envío programado que quedó en la cola de salida. El siguiente empieza ahí.</summary>
     public DateTimeOffset? CubiertoHasta { get; set; }
 
     public Guid CreadoPor { get; set; }

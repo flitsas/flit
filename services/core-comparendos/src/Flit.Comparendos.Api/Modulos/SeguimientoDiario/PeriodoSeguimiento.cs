@@ -40,6 +40,8 @@ public sealed record PeriodoSeguimiento(DateTimeOffset Desde, DateTimeOffset Has
         var hoy = ColombiaTime.DayOf(ahora);
         if (hasta > hoy)
             throw Invalido("La fecha final no puede ser posterior a hoy.");
+        if (hasta is { Year: < 2000 })
+            throw Invalido("La fecha final no es válida.");
         var hastaAhora = hasta is null || hasta == hoy;
         var dia = hasta ?? hoy;
         var fin = hastaAhora ? ahora : En(dia.AddDays(1), TimeOnly.MinValue);
@@ -47,7 +49,7 @@ public sealed record PeriodoSeguimiento(DateTimeOffset Desde, DateTimeOffset Has
         var inicio = porDefecto;
         if (!string.IsNullOrWhiteSpace(desde))
         {
-            if (!DateTime.TryParseExact(desde.Trim(), ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            if (!DateTime.TryParseExact(desde.Trim(), ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var local) || local.Year is < 2000 or > 2100)
                 throw Invalido("La fecha inicial va con su hora: aaaa-mm-ddThh:mm.");
             inicio = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), ColombiaTime.Offset).ToUniversalTime();
         }

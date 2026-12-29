@@ -25,8 +25,11 @@ public static class MensajeSeguimiento
         }
 
         lineas.Add($"Descuentos por vencer: {Descuentos(d, hoy)}");
-        return $"{Encabezado(d, ahora, hoy)}\n\n{string.Join('\n', lineas.Select(l => $"- {l}"))}";
+        return $"{UnRenglon(Encabezado(d, ahora, hoy))}\n\n{string.Join('\n', lineas.Select(l => $"- {UnRenglon(l)}"))}";
     }
+
+    /// <summary>Los nombres vienen de las fuentes o los escribe un usuario: un salto de línea en uno de ellos no puede partir ni agregar renglones.</summary>
+    private static string UnRenglon(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>El mismo mensaje para un correo: el saludo y la lista.</summary>
     public static string Html(string mensaje)
@@ -34,7 +37,7 @@ public static class MensajeSeguimiento
         ArgumentNullException.ThrowIfNull(mensaje);
         var lineas = mensaje.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
-        return $"<p>{E(lineas[0])}</p><ul style=\"margin:0 0 16px;padding-left:20px;line-height:1.6\">{string.Concat(lineas.Skip(1).Select(l => $"<li style=\"margin-bottom:6px\">{E(l[2..])}</li>"))}</ul>";
+        return $"<p>{E(lineas[0])}</p><ul style=\"margin:0 0 16px;padding-left:20px;line-height:1.6\">{string.Concat(lineas.Skip(1).Select(l => $"<li style=\"margin-bottom:6px\">{E(l.StartsWith("- ", StringComparison.Ordinal) ? l[2..] : l)}</li>"))}</ul>";
     }
 
     private static string Encabezado(DatosSeguimiento d, DateTimeOffset ahora, DateOnly hoy)
@@ -60,12 +63,14 @@ public static class MensajeSeguimiento
             frases.AddRange(Fallas(c.Fallas.Where(f => f.Vigente), hoy, vigentes: true));
             frases.AddRange(Fallas(c.Fallas.Where(f => !f.Vigente), hoy, vigentes: false));
             if (frases.Count == 0)
-                frases.Add("respondieron bien.");
+                frases.Add(c is { ConSimit: false, Municipios: 0 } ? "no había NIT ni placas para consultar." : "respondieron bien.");
         }
 
         if (c.NoCorrieron > 0)
             frases.Add(NoCorrieron(d, hoy));
-        if (c.Proxima is { } proxima && !c.CorrioHoy && c.NoCorrieron == 0)
+        if (c.EnCurso > 0)
+            frases.Add(EnCurso(d, hoy));
+        if (c.Proxima is { } proxima && !c.CorrioHoy && c.NoCorrieron == 0 && c.EnCurso == 0)
             frases.Add(c.Corrieron > 0 ? Punto($"las de hoy todavía no corren; la próxima es {ALas(proxima)}") : Punto($"todavía no ha corrido ninguna; la próxima es hoy {ALas(proxima)}"));
         if (frases.Count == 0)
             frases.Add(c.HayProgramadas ? "no hubo ninguna en este periodo." : "la empresa no tiene consultas programadas.");
@@ -105,9 +110,18 @@ public static class MensajeSeguimiento
         }
     }
 
+    private static string Fuente(RondaSeguimiento r) => r.Fuente.Replace("Municipios", "municipios", StringComparison.Ordinal);
+
+    /// <summary>«la de municipios por NIT de hoy a las 7:50 a. m. sigue corriendo.»: el resultado sale en el seguimiento siguiente.</summary>
+    private static string EnCurso(DatosSeguimiento d, DateOnly hoy)
+    {
+        var filas = d.Rondas.Where(r => r.Estado == EstadoRonda.EnCurso).OrderBy(r => r.Cuando).ToList();
+        var verbo = d.Periodo.HastaAhora ? "sigue" : "seguía";
+        return $"{Unir(Recortar(filas.Select(f => $"la de {Fuente(f)} de {Cuando(f.Cuando, hoy)}").ToList()))} {(filas.Count > 1 ? $"{verbo}n" : verbo)} corriendo{(d.Periodo.HastaAhora ? string.Empty : " al cierre")}.";
+    }
+
     private static string NoCorrieron(DatosSeguimiento d, DateOnly hoy)
     {
-        static string Fuente(RondaSeguimiento r) => r.Fuente.Replace("Municipios", "municipios", StringComparison.Ordinal);
         var filas = d.Rondas.Where(r => r.Estado == EstadoRonda.NoCorrio).OrderBy(r => r.Cuando).ToList();
         return filas.Count == 1
             ? Punto($"no corrió la de {Fuente(filas[0])} de {Cuando(filas[0].Cuando, hoy)}")

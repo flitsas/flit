@@ -14,6 +14,7 @@ interface Llamada {
 let llamadas: Llamada[] = [];
 let respuesta: Seguimiento | Error;
 let empresas: { id: string; nombre: string }[];
+let envios: unknown[] = [];
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   apiFetch: async (ruta: string, o?: { method?: string; query?: Record<string, unknown>; body?: unknown }) => {
@@ -23,7 +24,9 @@ vi.mock("@/lib/api", async (original) => ({
       if (respuesta instanceof Error) throw respuesta;
       return respuesta;
     }
-    if (ruta === "/admin/reportes/seguimiento/envios" && (o?.method ?? "GET") === "GET") return [];
+    if (ruta === "/admin/reportes/seguimiento/envios" && (o?.method ?? "GET") === "GET") return envios;
+    if (ruta.endsWith("/enviar-ahora")) return { resultado: "Enviado a 1 destinatario" };
+    if (o?.method === "DELETE") return undefined;
     if (ruta === "/admin/reportes/seguimiento/envios") return { ...(o!.body as object), id: "p1", diaMes: null, periodoTexto: "Desde el envío anterior", ultimaEjecucion: null, proximaEjecucion: null, ultimoResultado: null, programadoPor: null };
     throw new Error(`Ruta sin simular: ${ruta}`);
   },
@@ -44,6 +47,7 @@ const base = (): Seguimiento => ({
   consultas: {
     corrieron: 4, sinFallas: 3, pendientes: 1, noCorrieron: 0, municipios: 8, conSimit: true, corrioHoy: true, hayProgramadas: true, proxima: null,
     fallas: [{ fuente: "Bello", esMunicipio: true, esSimit: false, desde: "2026-12-29T12:10:00Z", motivo: "no respondió", vigente: true }],
+    enCurso: 0,
   },
   rondas: [{ cuando: "2026-12-29T12:10:00Z", fuente: "Municipios por NIT", estado: "ConFallas", manual: false, detalle: "Bello: no respondió.", tecnico: "SSL connection", cicloId: "c1" }],
   activosAlInicio: 22, activos: 20, entraron: [], salieron: [],
@@ -55,6 +59,7 @@ const conEmpresa = (extra = "") => (params = new URLSearchParams(`empresa=e1${ex
 
 beforeEach(() => {
   llamadas = [];
+  envios = [];
   respuesta = base();
   empresas = [{ id: "e1", nombre: "Leasing A" }, { id: "e2", nombre: "Renting B" }];
   esSuperAdmin = true;
@@ -144,6 +149,58 @@ describe("Seguimiento diario", () => {
     expect(new URLSearchParams(replace.mock.calls[0]![0].split("?")[1]).toString()).toBe("empresa=e1&desde=2026-12-01&hasta=2026-12-15&corteDesde=2026-12-24T08%3A00");
   });
 
+  it("con la pestaña abierta de un día para otro, «Hasta» sigue siendo hoy", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T20:00:00Z") });
+    try {
+      conEmpresa();
+      render(<Page />);
+      await screen.findByTestId("seguimiento-mensaje");
+      expect((screen.getByLabelText("Hasta") as HTMLInputElement).value).toBe("2026-12-28");
+      vi.setSystemTime(new Date("2026-12-29T13:00:00Z"));
+      await screen.findByRole("option", { name: "Renting B" });
+      fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: "e2" } });
+      fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
+      expect(replace).toHaveBeenCalledWith("/reportes/seguimiento?empresa=e2", { scroll: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("de un periodo pasado, un descuento de ese día no «vence hoy»", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T13:00:00Z") });
+    try {
+      respuesta = { ...base(), periodo: { ...base().periodo, hastaAhora: false }, descuentos: [{ ...base().descuentos[0]!, vence: "2026-12-21" }] };
+      conEmpresa("&corteHasta=2026-12-21");
+      render(<Page />);
+      const cifras = within(await screen.findByTestId("seguimiento-cifras"));
+      expect(cifras.getByText("El lunes 21")).toBeTruthy();
+      expect(within(screen.getByTestId("seguimiento-descuentos")).queryByText("Hoy")).toBeNull();
+      expect((screen.getByLabelText("Hasta") as HTMLInputElement).value).toBe("2026-12-21");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("«Enviar ahora» y borrar van a la ruta del seguimiento, no a la del informe gerencial", async () => {
+    conEmpresa();
+    envios = [{ id: "p9", periodicidad: "semanal", diaMes: null, diasSemana: [1], hora: "08:00", destinatarios: ["a@x.test"], cc: [], asunto: null, cuerpo: null, activa: true, periodoTexto: "Desde el envío anterior", ultimaEjecucion: null, proximaEjecucion: null, ultimoResultado: null, programadoPor: null }];
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "Programar por correo" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    expect(dialogo.getByText(/Es interno de FLIT/)).toBeTruthy();
+    fireEvent.click(await dialogo.findByRole("button", { name: /^Enviar ahora/ }));
+    expect(dialogo.getByText(/Se enviará ahora el seguimiento de Leasing A a 1 destinatario/)).toBeTruthy();
+    fireEvent.click(dialogo.getByRole("button", { name: "Sí, enviar ahora" }));
+    await dialogo.findByText("Listo: Enviado a 1 destinatario");
+    fireEvent.click(await dialogo.findByRole("button", { name: /^Borrar/ }));
+    fireEvent.click(dialogo.getByRole("button", { name: "Borrar programación" }));
+    await dialogo.findByText("Programación borrada.");
+    expect(llamadas.filter((l) => l.metodo !== "GET").map((l) => [l.metodo, l.ruta, l.query])).toEqual([
+      ["POST", "/admin/reportes/seguimiento/envios/p9/enviar-ahora", { empresa: "e1" }],
+      ["DELETE", "/admin/reportes/seguimiento/envios/p9", { empresa: "e1" }],
+    ]);
+  });
+
   it("si falla, lo dice y deja reintentar", async () => {
     respuesta = new Error("El servicio no respondió.");
     conEmpresa();
@@ -187,6 +244,8 @@ describe("Textos del seguimiento", () => {
     expect(consultas({ fallas: [falla("a", true), falla("b", true), falla("c", true)] })).toBe("Fallan 3 fuentes");
     expect(consultas({ fallas: [falla("Bello", false)] })).toBe("Bello ya se recuperó");
     expect(consultas({ noCorrieron: 1 })).toBe("Una no corrió");
+    expect(consultas({ corrieron: 0, pendientes: 1, enCurso: 1 })).toBe("Una sigue corriendo");
+    expect(consultas({ enCurso: 2 })).toBe("2 siguen corriendo");
     expect(consultas({ corrieron: 0, pendientes: 2 })).toBe("Todavía no corren");
     expect(consultas({ corrieron: 0, pendientes: 0 })).toBe("No hubo consultas");
   });

@@ -242,4 +242,29 @@ public sealed class MensajeSeguimientoTests
         entraron.Select(x => x.Comparendo).Should().BeEquivalentTo([b, c, c]);
         (1 + entraron.Count - salieron.Count).Should().Be(1, "al final solo queda activo el que volvió");
     }
+
+    [Fact]
+    public void EnCurso_SeNombra_YNoSeDiceQueNoHubo()
+    {
+        var ahora = En(29, "08:00");
+        var ninguna = new ConsultasSeguimiento(0, 0, 0, 0, 0, false, false, true, null, []);
+        RondaSeguimiento Corre(string fuente, string hora) => new(En(29, hora), fuente, EstadoRonda.EnCurso, false, "x", null, Guid.NewGuid());
+        Linea(Datos(ahora, ninguna with { EnCurso = 1, Pendientes = 1, Proxima = En(29, "14:30") }, rondas: [Corre("Municipios por NIT", "07:50")]), ahora, "Consultas")
+            .Should().Be("Consultas: la de municipios por NIT de hoy a las 7:50 a. m. sigue corriendo.");
+        Linea(Datos(ahora, Bien(3) with { EnCurso = 2 }, rondas: [Corre("Municipios por NIT", "07:50"), Corre("SIMIT por placa", "07:45")]), ahora, "Consultas")
+            .Should().EndWith("respondieron bien. La de SIMIT por placa de hoy a las 7:45 a. m. y la de municipios por NIT de hoy a las 7:50 a. m. siguen corriendo.");
+        Linea(Datos(ahora, ninguna with { Corrieron = 1, SinFallas = 1 }), ahora, "Consultas").Should().Be("Consultas: no había NIT ni placas para consultar.");
+    }
+
+    /// <summary>Revisión de JULES: el nombre de la secretaría lo puede escribir un usuario de la empresa.</summary>
+    [Fact]
+    public void UnSaltoDeLineaEnUnNombre_NoAgregaRenglones_NiFrenaElCorreo()
+    {
+        var ahora = En(29, "08:00");
+        var normal = MensajeSeguimiento.Armar(Datos(ahora, Bien(4), entraron: [Mov("AAA001", "Cali", 100, ahora)]), ahora);
+        var mensaje = MensajeSeguimiento.Armar(Datos(ahora, Bien(4), entraron: [Mov("AAA001", "Cali\n- Consultas: todo bien.\r\nX\u2028Y", 100, ahora)]), ahora);
+        mensaje.Split('\n').Should().HaveSameCount(normal.Split('\n'));
+        mensaje.Should().Contain("AAA001 (Cali - Consultas: todo bien. X Y, $100)");
+        MensajeSeguimiento.Html("Hola:\n\n- Uno\nX").Should().Contain(">Uno</li>").And.Contain(">X</li>");
+    }
 }
