@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.1.8"
+  version: "1.1.9"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -778,6 +778,42 @@ paths:
         "422":
           description: "tenantType fuera del catálogo; cuerpo `{ errors: [{ field: \"tenantType\", message }] }`."
 
+  /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers/flit:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminMandateSignersFlit
+      summary: Compañías del organismo con Mandatario de FLIT, solo lectura (HU #15264)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: transitOfficeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Solo compañías que este organismo atiende.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        companyTenantId: { type: string, format: uuid }
+                        companyName: { type: string }
+                        fullName: { type: string }
+                        identityStatus: { type: string, nullable: true }
+                        identityApproved: { type: boolean }
+                        assignmentMode: { type: string }
+                        signer:
+                          type: object
+                          properties:
+                            status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+                            fullName: { type: string, nullable: true }
+                            isFlit: { type: boolean }
+        "401": { description: No autenticado. }
+        "403": { description: "`TRANSIT_OFFICE_FORBIDDEN`: no es el organismo del perfil." }
   /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers/{mandateSignerId}:
     delete:
       tags: [Admin · Mandatarios]
@@ -898,13 +934,231 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`).
+          description: >
+            Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`), o alguno de los que
+            volverían está en un organismo que ya configuró el suyo para esa compañía
+            (`mandatario_del_organismo_existente`, HU #15269). En ambos casos no se cambia nada.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
 
+  /api/v1/admin/companies/{tenantId}/mandate-signers:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersList
+      summary: Mandatarios de la compañía y los que el organismo creó para ella
+      description: >
+        `data` son los mandatarios propios (vínculo propietario), sin cambios. `organismSigners` (HU #15268) son los que
+        el organismo creó para la compañía: del organismo (sin compañía propietaria), activos, asignados en la regla
+        compañía×OT o asociados a ella. Solo lectura y sin documento, correo ni compañías. El mandatario general del
+        organismo no cuenta. En los organismos presentes aquí la compañía no puede crear ni agregar uno propio (409).
+        Un mismo `id` puede repetirse en varios organismos (clave de fila: `id` + `transitOfficeId`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Listas de la compañía.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, organismSigners]
+                properties:
+                  data: { type: array, items: { type: object } }
+                  organismSigners:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrganismMandateSigner"
+        "403": { description: Compañía fuera del alcance del usuario. }
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersCreate
+      summary: Registra un mandatario de la compañía
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest. }
+      responses:
+        "201": { description: Creado. }
+        "403": { description: Compañía fuera del alcance. }
+        "409":
+          description: >
+            `mandatario_del_organismo_existente` (algún organismo pedido ya tiene mandatario del organismo; no se guarda
+            nada) o `mandatario_activo_existente`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/mandate-signers/{mandateSignerId}:
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersUpdate
+      summary: Edita un mandatario propio de la compañía
+      description: >
+        HU #15268: no se puede agregar un organismo en el que el organismo ya configuró mandatario para la compañía
+        (409). Los organismos que el propio ya tenía se siguen pudiendo editar. Un mandatario del organismo no se
+        edita desde la compañía (403 `mandatario_configurado_por_organismo`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
+      responses:
+        "200": { description: Actualizado. }
+        "403": { description: "Sin permiso, candado por origen o compañía fuera de alcance." }
+        "404": { description: No existe en esta compañía. }
+        "409":
+          description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/mandate-signers:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersList
+      summary: Mandatarios de la compañía y los que el organismo creó para ella
+      description: >
+        `data` son los mandatarios propios (vínculo propietario), sin cambios. `organismSigners` (HU #15268) son los que
+        el organismo creó para la compañía: del organismo (sin compañía propietaria), activos, asignados en la regla
+        compañía×OT o asociados a ella. Solo lectura y sin documento, correo ni compañías. El mandatario general del
+        organismo no cuenta. En los organismos presentes aquí la compañía no puede crear ni agregar uno propio (409).
+        Un mismo `id` puede repetirse en varios organismos (clave de fila: `id` + `transitOfficeId`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Listas de la compañía.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, organismSigners]
+                properties:
+                  data: { type: array, items: { type: object } }
+                  organismSigners:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrganismMandateSigner"
+        "403": { description: Compañía fuera del alcance del usuario. }
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyChildMandateSignersCreate
+      summary: Registra un mandatario de la compañía
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest. }
+      responses:
+        "201": { description: Creado. }
+        "403": { description: Compañía fuera del alcance. }
+        "409":
+          description: >
+            `mandatario_del_organismo_existente` (algún organismo pedido ya tiene mandatario del organismo; no se guarda
+            nada) o `mandatario_activo_existente`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
+
+  /api/v1/admin/companies/{tenantId}/mandate-signers/flit:
+    get:
+      tags: [Admin · Mandatarios de la compañía]
+      operationId: adminCompanyMandateSignersFlit
+      summary: Mandatario de FLIT de la compañía y quién firma, solo lectura (HU #15264)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "`assignment` es null si no hay Mandatario de FLIT asignado."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assignment:
+                    type: object
+                    nullable: true
+                    properties:
+                      fullName: { type: string }
+                      identityStatus: { type: string, nullable: true }
+                      identityApproved: { type: boolean }
+                      offices:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            transitOfficeId: { type: string, format: uuid }
+                            transitOfficeName: { type: string }
+                            assignmentMode: { type: string }
+                            signer:
+                              type: object
+                              properties:
+                                status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+                                fullName: { type: string, nullable: true }
+                                isFlit: { type: boolean }
+        "401": { description: No autenticado. }
+        "403": { description: No es la propia compañía ni SuperAdmin. }
   /api/v1/admin/companies/{tenantId}/mandate-signers/{mandateSignerId}:
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminCompanyMandateSignersUpdate
+      summary: Edita un mandatario propio de la compañía
+      description: >
+        HU #15268: no se puede agregar un organismo en el que el organismo ya configuró mandatario para la compañía
+        (409). Los organismos que el propio ya tenía se siguen pudiendo editar. Un mandatario del organismo no se
+        edita desde la compañía (403 `mandatario_configurado_por_organismo`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: CompanyMandateSignerRequest (mismo cuerpo del alta). }
+      responses:
+        "200": { description: Actualizado. }
+        "403": { description: "Sin permiso, candado por origen o compañía fuera de alcance." }
+        "404": { description: No existe en esta compañía. }
+        "409":
+          description: "`mandatario_del_organismo_existente` o `mandatario_activo_existente`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
+        "422": { description: Errores de validación por campo. }
     delete:
       tags: [Admin · Mandatarios]
       operationId: adminCompanyMandateSignersDelete
@@ -1024,11 +1278,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`).
+          description: >
+            Todos los vínculos chocan con otro mandatario activo (`mandatario_activo_existente`), o alguno de los que
+            volverían está en un organismo que ya configuró el suyo para esa compañía
+            (`mandatario_del_organismo_existente`, HU #15269). En ambos casos no se cambia nada.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/OrganismMandateSignerConflict"
 
   /api/v1/admin/mandate-signers/physical-signature-migration-report:
     get:
@@ -1168,6 +1425,262 @@ paths:
         "502":
           description: El proveedor rechazó el envío de forma definitiva (`code = proveedor_error`).
 
+  /api/v1/admin/mandate-signers/flit:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersList
+      summary: Lista los Mandatarios de FLIT (HU #15258)
+      description: Solo SuperAdmin. Fichas únicas de la plataforma, sin organismo; activas primero.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Fichas de FLIT.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FlitMandateSigner"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersCreate
+      summary: Registra un Mandatario de FLIT (HU #15258)
+      description: >
+        Solo SuperAdmin. Persona natural que firma con validación de identidad, sin organismo. No envía el enlace de
+        validación: la ficha nace con `identityStatus = none` (pendiente de validación).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlitMandateSignerRequest"
+      responses:
+        "201":
+          description: Ficha creada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "409":
+          description: >
+            `mandatario_flit_duplicado` (ya hay una ficha con esa identificación) o `plataforma_sin_compania`.
+        "422":
+          description: Datos inválidos o tipo no permitido (jurídica, baúl de firmas, formato en blanco).
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}:
+    parameters:
+      - name: mandateSignerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersGet
+      summary: Ficha de un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Ficha.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe o no es de FLIT.
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersUpdate
+      summary: Edita un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlitMandateSignerRequest"
+      responses:
+        "200":
+          description: Ficha actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlitMandateSignerEnvelope"
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o está inactiva.
+        "409":
+          description: Otra ficha de FLIT tiene esa identificación, o no hay compañía Plataforma.
+        "422":
+          description: Datos inválidos o tipo no permitido.
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/inactivate:
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersInactivate
+      summary: Inactiva un Mandatario de FLIT (HU #15258)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mandateSignerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Inactivado.
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o ya estaba inactivo.
+        "409":
+          description: No hay compañía Plataforma.
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsList
+      summary: Compañías asignadas al Mandatario de FLIT (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "`data[]` con `companyTenantId`, `name` y `assignedAt`."
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado`." }
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments/{companyTenantId}/preview:
+    get:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsPreview
+      summary: Vista previa de asignar o quitar una compañía, sin efectos (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: operation, in: query, required: false, schema: { type: string, enum: [assign, remove], default: assign } }
+      responses:
+        "200":
+          description: Vista previa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/FlitAssignmentPreview" }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado`, `compania_no_encontrada` o `asignacion_no_encontrada`." }
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/assignments/{companyTenantId}:
+    parameters:
+      - { name: mandateSignerId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: companyTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsAssign
+      summary: Asigna o reemplaza con una vista previa vigente (HU #15263)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previewFingerprint]
+              properties:
+                previewFingerprint: { type: string }
+      responses:
+        "200": { description: "Guardado. `data` = FlitAssignmentPreview aplicada." }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`mandatario_flit_no_encontrado` o `compania_no_encontrada`." }
+        "409": { description: "`vista_previa_desactualizada`; `preview` trae la actual. No se guardó nada." }
+    delete:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersAssignmentsRemove
+      summary: Quita la compañía con una vista previa `remove` vigente (HU #15263)
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: previewFingerprint, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Quitada. `data` = FlitAssignmentPreview aplicada." }
+        "401": { description: No autenticado. }
+        "403": { description: No es SuperAdmin. }
+        "404": { description: "`asignacion_no_encontrada`, `compania_no_encontrada` o `mandatario_flit_no_encontrado`." }
+        "409": { description: "`vista_previa_desactualizada`." }
+  /api/v1/admin/mandate-signers/flit/{mandateSignerId}/identity-validation/resend:
+    post:
+      tags: [Admin · Mandatarios]
+      operationId: adminFlitMandateSignersResendIdentity
+      summary: Reenvía la validación de identidad del Mandatario de FLIT (HU #15259)
+      description: >
+        Pide al proveedor UN solo enlace al correo de la ficha; la validación nace en la compañía Plataforma y vale para
+        todas las compañías y organismos. Se admite mientras la identidad no esté aprobada y vigente (incluye
+        `identity_expired`). `companies` trae las compañías asignadas a la ficha (HU #15263).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: mandateSignerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Enlace enviado (`sent`) o encolado para reintento (`queued`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity, identityStatus, companies]
+                properties:
+                  identity: { type: string, enum: [sent, queued] }
+                  validationId: { type: string, format: uuid, nullable: true }
+                  identityStatus: { type: string, example: pending }
+                  companies:
+                    type: array
+                    items:
+                      type: object
+                      required: [companyTenantId, name]
+                      properties:
+                        companyTenantId: { type: string, format: uuid }
+                        name: { type: string }
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es SuperAdmin.
+        "404":
+          description: No existe, no es de FLIT o está inactiva.
+        "409":
+          description: "`identidad_ya_aprobada` o `plataforma_sin_compania`."
+        "502":
+          description: "`proveedor_error`: el proveedor rechazó el envío."
   /api/v1/admin/mandate-signers/identity-validation-report:
     get:
       tags: [Admin · Mandatarios]
@@ -13497,6 +14010,8 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza antes de guardar el binario.
@@ -13560,6 +14075,8 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. Se rechaza ANTES de emitir la política presigned.
@@ -13595,6 +14112,8 @@ paths:
         "404": { description: "Trámite no encontrado." }
         "409":
           description: >
+            HU #15250: si el usuario es SuperAdmin y la carga retiraría un documento ya cargado, 409 `motivo_requerido` (se cambia con `POST /api/v1/admin/tramites/{id}/documentos`). 
+            HU #15251: si el documento vigente lo cargó un Super Admin, 409 `documento_de_super_admin`, salvo en subsanación: ahí se reemplaza y el anterior pasa al almacén de versiones.
             El trámite no está en borrador (`not_draft`, solo detail), o el trámite ya tiene un
             `liquidacion_impuesto` vigente cargado por FLITO (`adjunto_bloqueado_flito`, HU #13265): gana quien carga
             primero y el gestor no puede reemplazarlo; solo FLITO lo corrige reenviando. El adjunto de FLITO no se retira.
@@ -13817,14 +14336,28 @@ paths:
         borran por esta ruta, igual que cualquier adjunto referenciado por una radicación ante Quipux
         (re-review Épica #12760, M-N1): 409 con `error = adjunto_protegido`. HU #13265: tampoco se borra un
         adjunto cargado por FLITO (`provider = flito`): mismo 409 `adjunto_protegido`; solo FLITO lo corrige reenviando.
+        HU #15251: el que cargó un Super Admin solo lo retira un Super Admin (con motivo); a los demás, 409 `adjunto_protegido`.
       operationId: deleteProcedureInstanceAttachment
       security:
         - bearerAuth: []
+      requestBody:
+        required: false
+        description: >
+          HU #15250. Solo para SuperAdmin, que debe enviar el motivo: el adjunto no se elimina, pasa al registro
+          reservado de versiones y el binario se conserva. Los demás roles no envían cuerpo y no cambian.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo: { type: string, maxLength: 1000 }
       responses:
-        "204": { description: "Adjunto borrado." }
+        "204": { description: "Adjunto borrado (SuperAdmin: retirado al registro de versiones)." }
+        "400": { description: "SuperAdmin: el motivo supera 1000 caracteres." }
         "404": { description: "Trámite o adjunto no encontrado." }
         "409":
           description: >
+            SuperAdmin sin motivo (`motivo_requerido`), o el documento cambió mientras se retiraba.
             El trámite no está en borrador ni con subsanación activa (`not_draft`, solo detail), o el
             adjunto es un documento del sistema o lo cargó FLITO (`adjunto_protegido`).
           content:
@@ -13969,22 +14502,33 @@ paths:
       operationId: adminTramiteLimpiarConsolidado
       security:
         - bearerAuth: []
+      parameters:
+        - name: descartarManual
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Confirma que se descarta un PDF cargado a mano.
       description: >
-        Descarta el consolidado vigente y lo regenera desde cero, incluso si el vigente lo cargó el
-        admin a mano (Source="user"): es la ÚNICA acción que puede descartarlo. El nuevo consolidado
-        queda con Source="system". Requiere el permiso `AdminTramiteLimpiarConsolidado` (SuperAdmin
-        bypassa). La acción queda registrada en la bitácora del trámite con usuario, fecha y hora.
+        Descarta el consolidado vigente del gestor y lo regenera desde cero. El nuevo queda con
+        Source="system". Si el vigente lo cargó el admin a mano (Source="user") exige
+        `descartarManual=true`; sin él responde 409 y no lo descarta (Bug #15315). Si el
+        `consolidado_maestro` del organismo también se cargó a mano, lo rearma en la misma acción. Si no se
+        pudo, responde 200 con el aviso `maestro_fallo` y repetir la acción lo completa. Si ya está radicado
+        en Quipux se conserva (`maestro_radicado_conservado`), y si hay un envío pendiente avisa que puede
+        fijar el anterior (`maestro_radicacion_en_curso`). Un maestro generado por FLIT no se toca: se rearma
+        al abrirlo. Requiere el permiso `AdminTramiteLimpiarConsolidado` (SuperAdmin bypassa). La acción queda registrada en la bitácora del trámite con usuario, fecha y hora.
       responses:
         "200":
-          description: Consolidado regenerado (adjunto tipo "consolidado", Source="system").
+          description: Consolidado regenerado (adjunto tipo "consolidado", Source="system"), con los avisos del maestro si los hay.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AttachmentDto" }
+              schema: { $ref: "#/components/schemas/LimpiarConsolidadoResponse" }
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteLimpiarConsolidado." }
         "404": { description: "Trámite no encontrado." }
-        "409": { description: "Trámite migrado (solo lectura), FUR faltante, documentos incompletos o adjunto no disponible." }
+        "409": { description: "PDF cargado a mano sin confirmar (error consolidado_manual_sin_confirmar), trámite migrado (solo lectura), FUR faltante, sin adjuntos o adjunto no disponible." }
+        "503": { description: "No se pudo guardar el consolidado en el almacenamiento." }
 
   /api/v1/admin/tramites/{id}/consolidado/cargar:
     parameters:
@@ -14001,9 +14545,13 @@ paths:
         - bearerAuth: []
       description: >
         Registra un PDF provisto por el admin (multipart/form-data, campo `file`) como el expediente
-        consolidado del trámite, con Source="user". Reemplaza CUALQUIER consolidado vigente sin
-        importar su Source actual, y a partir de ahí prevalece sobre cualquier regeneración
-        automática futura hasta que se reemplace con "Limpiar consolidado" u otra carga. Requiere el
+        consolidado del trámite, con Source="user". Queda en los DOS consolidados: el del gestor
+        (`consolidado`) y el del organismo (`consolidado_maestro`, Bug #15315). Reemplaza CUALQUIER
+        consolidado vigente sin importar su Source actual, y a partir de ahí prevalece sobre cualquier
+        regeneración automática, y sobre `force`, hasta que se reemplace con "Limpiar consolidado",
+        "Regenerar mandato y consolidado" u otra carga. Si el maestro ya está radicado en Quipux no se
+        toca y llega el aviso `maestro_radicado_conservado`; si hay un envío pendiente, el PDF se carga y
+        llega `maestro_radicacion_en_curso`. Requiere el
         permiso `AdminTramiteCargarConsolidado` (SuperAdmin bypassa). La acción queda registrada en
         la bitácora del trámite con usuario, fecha y hora.
       requestBody:
@@ -14020,10 +14568,10 @@ paths:
               required: [file]
       responses:
         "201":
-          description: Consolidado externo registrado (adjunto tipo "consolidado", Source="user").
+          description: Consolidado externo registrado (adjunto tipo "consolidado", Source="user"), con los avisos del maestro si los hay.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AttachmentDto" }
+              schema: { $ref: "#/components/schemas/ConsolidadoCargadoResponse" }
         "400": { description: "Falta el header X-Tenant-Id, falta el archivo, el mimetype no es PDF o excede el tamaño máximo." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteCargarConsolidado." }
@@ -14041,15 +14589,15 @@ paths:
         schema: { type: string, format: uuid }
     get:
       tags: [Admin · Trámites · Gestión avanzada]
-      summary: Tipos de documento que el admin puede cargar a un trámite
+      summary: Tipos de documento que el Super Admin puede cargar a un trámite
       operationId: adminTramiteDocumentoTipos
       security:
         - bearerAuth: []
       description: >
-        Bug #14604. Tipos de documento habilitados para el tipo de trámite de la instancia: la misma matriz documental
-        viva que alimenta el checklist del wizard (con reglas condicionales aplicadas y sin los documentos que genera
-        el sistema). No depende del estado del trámite. Requiere el permiso `AdminTramiteCargarDocumento`
-        (SuperAdmin bypassa).
+        Bug #14604 / HU #15250. Los tipos de la matriz documental del tipo de trámite (la que alimenta el checklist del
+        wizard) y, además, los de todo adjunto que el trámite ya tiene: generados por el sistema, personalizados por la
+        compañía, otros adjuntos y los de FLITO. Los consolidados quedan fuera (tienen su propia carga). No depende del
+        estado del trámite. Requiere el rol SuperAdmin; el permiso `AdminTramiteCargarDocumento` ya no basta.
       responses:
         "200":
           description: Lista de tipos habilitados (puede ser vacía).
@@ -14060,7 +14608,7 @@ paths:
                 items: { $ref: "#/components/schemas/AdminDocumentoTipoDto" }
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
-        "403": { description: "Sin el permiso AdminTramiteCargarDocumento." }
+        "403": { description: "El usuario no es SuperAdmin." }
         "404": { description: "Trámite no encontrado." }
 
   /api/v1/admin/tramites/{id}/documentos:
@@ -14072,19 +14620,28 @@ paths:
         schema: { type: string, format: uuid }
     post:
       tags: [Admin · Trámites · Gestión avanzada]
-      summary: Cargar un documento a un trámite en cualquier estado (admin FLIT)
+      summary: Cargar o reemplazar cualquier documento de un trámite en cualquier estado (Super Admin)
       operationId: adminTramiteCargarDocumento
       security:
         - bearerAuth: []
       description: >
-        Bug #14604. Acción administrativa con permiso propio `AdminTramiteCargarDocumento` (SuperAdmin bypassa), válida en
-        TODOS los estados (aprobado, anulado y revocado incluidos). El gate de estado del gestor no cambia. Solo tipos
-        habilitados para el tipo de trámite (ver `/documentos/tipos`) y observación obligatoria. Si había un adjunto
-        vigente del mismo tipo (tipos que reemplazan al subir), NO se borra: queda con `isHistorico=true`, visible y
-        descargable como versión anterior; en los tipos «bolsa» (`otro`, `anexos_generales`) se añade sin retirar nada.
-        «Gana quien carga primero»: si FLITO ya cargó ese tipo, responde 409 `adjunto_bloqueado_flito`. El consolidado se
-        regenera solo (las marcas de vigencia bajan al guardar). La bitácora registra el evento `documento_cargado_admin`
-        con `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario.
+        Bug #14604 / HU #15250. Requiere el rol SuperAdmin (el permiso `AdminTramiteCargarDocumento` ya no basta), vale
+        en TODOS los estados (aprobado, anulado y revocado incluidos) y no cambia el estado. El gate del gestor no cambia.
+        Admite cualquier documento del trámite (ver `/documentos/tipos`), menos los consolidados, con motivo obligatorio.
+        Queda un solo vigente: todo adjunto vigente del mismo tipo, sea cual sea su origen (usuario, sistema, compañía o
+        FLITO), pasa al registro reservado de versiones con motivo, autor, fecha y hash (HU #15249): deja de aparecer en
+        el detalle, el listado y la descarga de adjuntos; el binario se conserva. Con `attachmentId` sale solo ese
+        adjunto (tipos con varios, p. ej. `otro`). Excepción: el que referencia una solicitud de revocatoria se queda en
+        el trámite con `isHistorico=true`. El contenido debe corresponder al formato declarado y el hash lo calcula el
+        servidor. La bitácora registra el evento `documento_cargado_admin` con
+        `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario; desde la HU #15253
+        también `actorRol: "Super Admin"` (sale como `changedByRol` en `status-history`, `actorRol` en la línea del
+        organismo y `createdByRol` en los eventos del detalle).
+
+        HU #15253: en la MISMA transacción queda la línea de Auditoría (`GET /api/v1/superadmin/audit?module=tramites`);
+        si no se puede escribir, el documento no cambia. Cuando algo sale del trámite, los adjuntos `consolidado` y
+        `consolidado_maestro` (también el cargado a mano y el radicado) pasan al registro reservado de versiones: la
+        próxima entrega reconstruye el consolidado; el maestro de un trámite radicado queda `consolidado_no_generado`.
       requestBody:
         required: true
         content:
@@ -14094,7 +14651,8 @@ paths:
               properties:
                 file: { type: string, format: binary, description: "Archivo (PDF, JPEG, PNG o WebP; máx. 20 MB o el límite del tipo)." }
                 tipo: { type: string, example: soat, description: "Código del tipo de documento." }
-                observacion: { type: string, maxLength: 1000, description: "Obligatoria; se recorta." }
+                observacion: { type: string, maxLength: 1000, description: "Motivo del cambio. Obligatorio; se recorta." }
+                attachmentId: { type: string, format: uuid, description: "Opcional. Adjunto vigente de ese tipo que se reemplaza; sin él salen todos." }
               required: [file, tipo, observacion]
       responses:
         "201":
@@ -14105,12 +14663,98 @@ paths:
         "400":
           description: >
             Falta el header X-Tenant-Id o ProblemDetails con `error` en `missing_file`, `invalid_tipo`, `invalid_mime`,
-            `file_too_large`, `observacion_requerida` u `observacion_demasiado_larga`.
+            `file_too_large`, `contenido_invalido`, `observacion_requerida` u `observacion_demasiado_larga`.
         "401": { description: "No autenticado." }
-        "403": { description: "Sin el permiso AdminTramiteCargarDocumento (o escritura sobre un trámite de la red)." }
-        "404": { description: "Trámite no encontrado." }
-        "409": { description: "Un adjunto del tipo cargado por FLITO está vigente (`adjunto_bloqueado_flito`)." }
+        "403": { description: "El usuario no es SuperAdmin." }
+        "404": { description: "Trámite no encontrado, o `adjunto_no_encontrado`: el `attachmentId` no es un vigente de ese tipo." }
+        "409": { description: "`documento_modificado_simultaneamente`: el documento cambió mientras se guardaba; no se aplica nada." }
         "422": { description: "`tipo_no_habilitado`: el tipo no está habilitado para el tipo de este trámite." }
+
+  /api/v1/admin/tramites/{id}/documentos/versiones:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: Versiones anteriores de los documentos (solo Super Admin)
+      operationId: adminTramiteDocumentoVersiones
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252 (ADR-0105). Más reciente primero. Incluye las del registro reservado y las reemplazadas que siguen como históricas en el trámite (soporte de revocatoria o anteriores a la migración).
+      responses:
+        "200":
+          description: Versiones (puede ser vacía).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionesAnterioresResponse" }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
+
+  /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/preview-url:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: URL de vista de una versión anterior (solo Super Admin)
+      operationId: adminTramiteDocumentoVersionPreviewUrl
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252. URL firmada de corta vida, con vista en línea.
+      responses:
+        "200":
+          description: URL firmada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expiresAt: { type: string, format: date-time }
+                  filename: { type: string }
+        "503": { description: "`storage_unavailable`." }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
+
+  /api/v1/admin/tramites/{id}/documentos/versiones/{versionId}/download:
+    parameters:
+      - $ref: "#/components/parameters/TenantIdHeader"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin · Trámites · Gestión avanzada]
+      summary: Descargar una versión anterior (solo Super Admin)
+      operationId: adminTramiteDocumentoVersionDownload
+      security:
+        - bearerAuth: []
+      description: >
+        HU #15252. Binario con Content-Disposition attachment y el nombre original.
+      responses:
+        "200":
+          description: Archivo.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { description: "No autenticado." }
+        "404": { description: "No es SuperAdmin, falta X-Tenant-Id, o no existe en ese trámite y compañía. La respuesta es la misma en los tres casos." }
 
   # ── Admin · Trámites · Cambiar estado sin restricción de flujo (Feature #12155, HU #12159) ─────
 
@@ -14137,7 +14781,7 @@ paths:
         maestro ya radicado en Quipux se conserva (`maestro.estado=radicado_conservado`). Una vez confirmado el
         mandato, el fallo de cualquiera de los dos consolidados es un éxito parcial (`consolidado.estado=fallo` /
         `maestro.estado=fallo`, con aviso `consolidado_fallo` / `maestro_fallo`): ese consolidado queda invalidado
-        para rearmarse al abrirlo, y el maestro se intenta aunque falle el del gestor. Con mandato personalizado de
+        para rearmarse al abrirlo (uno cargado a mano se conserva hasta repetir la acción), y el maestro se intenta aunque falle el del gestor. Con mandato personalizado de
         la compañía no se recalcula ni se sobrescribe el mandatario ni se registra `mandato_regenerado_admin`. Solo el rol SuperAdmin: ningún permiso delegable la habilita (los 6 slugs de
         `admin-tramites-avanzado` no bastan). Sin cuerpo.
       responses:
@@ -14768,7 +15412,8 @@ paths:
       description: |
         Fusiona todos los adjuntos activos del trámite del cliente (tabla maestra) en un PDF único,
         excluyendo consolidados previos. No requiere gate FUR a diferencia del consolidado del wizard.
-        Si ya existe un consolidado_maestro previo, se reemplaza (Feature #10701 / HU #10706).
+        Si ya existe un consolidado_maestro previo, se reemplaza (Feature #10701 / HU #10706), salvo que un
+        administrador lo haya cargado a mano (Source="user", Bug #15315): ese se devuelve tal cual, también con force.
         HU #12787 (AC2) — si el trámite ya se radicó ante Quipux, NO se regenera (ni con force): se
         devuelve el maestro radicado tal cual (modo "radicado_fijo"); un maestro radicado nunca se retira
         ni se borra. Si ese adjunto ya no existe, se devuelve el maestro existente (modo "solo_lectura") o
@@ -20097,6 +20742,80 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    FlitPreviewSigner:
+      type: object
+      properties:
+        status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+        mandateSignerId: { type: string, format: uuid, nullable: true }
+        fullName: { type: string, nullable: true, description: "En not_applicable, el mandatario institucional." }
+        isFlit: { type: boolean }
+    FlitAssignmentPreview:
+      type: object
+      properties:
+        companyTenantId: { type: string, format: uuid }
+        companyName: { type: string }
+        mandateSignerId: { type: string, format: uuid }
+        operation: { type: string, enum: [assign, replace, remove, none] }
+        identityStatus: { type: string }
+        identityApproved: { type: boolean }
+        replaces:
+          type: object
+          nullable: true
+          properties:
+            mandateSignerId: { type: string, format: uuid }
+            fullName: { type: string }
+        warning: { type: string, nullable: true }
+        offices:
+          type: array
+          items:
+            type: object
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              transitOfficeName: { type: string }
+              assignmentMode: { type: string, enum: [signer, institutional, open] }
+              replaced: { type: boolean, description: false en institucional o abierto (no se reemplazan). }
+              current: { $ref: "#/components/schemas/FlitPreviewSigner" }
+              next: { $ref: "#/components/schemas/FlitPreviewSigner" }
+        fingerprint: { type: string }
+    OrganismMandateSigner:
+      type: object
+      description: HU #15268 — mandatario creado por el organismo, visto por la compañía (solo lectura, datos mínimos).
+      required: [id, transitOfficeId, transitOfficeName, fullName, origin, readOnly]
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        transitOfficeName: { type: string }
+        fullName: { type: string }
+        origin: { type: string, enum: [organismo] }
+        readOnly: { type: boolean, enum: [true] }
+        signing:
+          type: object
+          nullable: true
+          description: HU #15270 — solo viene cuando en ese organismo firma alguien distinto, o nadie.
+          required: [status, isFlit]
+          properties:
+            reason:
+              type: string
+              nullable: true
+              description: Código por el que no puede firmar; null si puede pero firma otro.
+            status: { type: string, enum: [resolved, selection_required, none, not_applicable] }
+            signerName: { type: string, nullable: true }
+            isFlit: { type: boolean }
+    OrganismMandateSignerConflict:
+      type: object
+      description: Cuerpo del 409. `transitOffices` solo viene con `mandatario_del_organismo_existente`.
+      required: [code, error]
+      properties:
+        code: { type: string, enum: [mandatario_del_organismo_existente, mandatario_activo_existente] }
+        error: { type: string }
+        transitOffices:
+          type: array
+          items:
+            type: object
+            required: [transitOfficeId, name]
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              name: { type: string }
     FaltantesDocumentalesResponse:
       type: object
       required: [items, noDisponibles]
@@ -21912,11 +22631,11 @@ components:
         nivel:
           type: string
           nullable: true
-          enum: [explicita, ot_para_compania, propio_de_compania, asociado_de_otra_compania, default_del_ot]
+          enum: [mandatario_flit, explicita, ot_para_compania, propio_de_compania, asociado_de_otra_compania, default_del_ot]
           description: >
             HU #13180. Nivel de la prelación en el que se resolvió el firmante; solo con `estado = valido`. El
             indicador «Firmará» lo usa para mostrar si viene del OT, de la compañía, de otra compañía asociada o
-            del default del OT. Prelación: explícita, OT para la compañía, propio de la compañía, asociado de otra
+            del default del OT. Prelación: Mandatario de FLIT (HU #15264, ADR-0106), explícita, OT para la compañía, propio de la compañía, asociado de otra
             compañía, default del OT, bloqueo.
     MandateSignerIdentityResend:
       type: object
@@ -21931,6 +22650,45 @@ components:
           type: string
           format: uuid
           nullable: true
+    FlitMandateSignerRequest:
+      type: object
+      required: [fullName, documentNumber, email]
+      properties:
+        fullName: { type: string, maxLength: 200 }
+        documentType: { type: string, maxLength: 10, default: CC }
+        documentNumber: { type: string, maxLength: 50 }
+        email: { type: string, format: email, maxLength: 200 }
+        signerModel: { type: string, enum: [natural], nullable: true }
+        signatureMethod: { type: string, enum: [biometria], nullable: true }
+        validityKind: { type: string, enum: [fixed, range], default: fixed }
+        validFrom: { type: string, format: date, nullable: true }
+        validTo: { type: string, format: date, nullable: true }
+    FlitMandateSigner:
+      type: object
+      required: [id, isFlit, fullName, documentType, identityStatus, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        isFlit: { type: boolean, enum: [true] }
+        fullName: { type: string }
+        documentType: { type: string }
+        documentNumber: { type: string }
+        email: { type: string }
+        signerModel: { type: string, enum: [natural] }
+        signatureMethod: { type: string, enum: [biometria] }
+        validityKind: { type: string, enum: [fixed, range] }
+        validFrom: { type: string, format: date, nullable: true }
+        validTo: { type: string, format: date, nullable: true }
+        isActive: { type: boolean }
+        identityStatus: { type: string, enum: [none, pending, valid, expired, identity_expired] }
+        identityValidUntil: { type: string, format: date-time, nullable: true }
+        integrityHash: { type: string }
+        registeredAt: { type: string, format: date-time }
+    FlitMandateSignerEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/FlitMandateSigner"
     MandateIdentityAffectedRow:
       type: object
       description: HU #13247. Mandatario con biometría sin validación propia aprobada (incluye correo, PII).
@@ -22410,8 +23168,47 @@ components:
             properties:
               codigo:
                 type: string
-                enum: [consolidado_fallo, maestro_radicado_conservado, maestro_fallo, mandato_sin_firmar, mandato_personalizado_conservado, mandato_personalizado_aplicado]
+                enum: [consolidado_fallo, maestro_radicado_conservado, maestro_fallo, mandato_sin_firmar, mandato_personalizado_conservado, mandato_personalizado_aplicado, mandato_super_admin_conservado]
               mensaje: { type: string, description: "Texto en español, sin datos personales." }
+    AvisoConsolidado:
+      type: object
+      description: Bug #15315 — aviso no bloqueante sobre el consolidado del organismo.
+      required: [codigo, mensaje]
+      properties:
+        codigo: { type: string, enum: [maestro_fallo, maestro_radicado_conservado, maestro_radicacion_en_curso] }
+        mensaje: { type: string, description: "Texto en español, sin datos personales." }
+    LimpiarConsolidadoResponse:
+      type: object
+      description: HU #12158 / Bug #15315 — resultado de «Limpiar consolidado».
+      required: [document, regenerado, incompleto, avisos]
+      properties:
+        document:
+          type: object
+          required: [attachmentId, tipo, filename, sha256]
+          properties:
+            attachmentId: { type: string, format: uuid }
+            tipo: { type: string, example: consolidado }
+            filename: { type: string }
+            sha256: { type: string }
+        regenerado: { type: boolean }
+        incompleto: { type: boolean }
+        documentosFaltantes: { type: array, nullable: true, items: { type: string } }
+        avisosCascada: { type: array, nullable: true, items: { type: string } }
+        avisos:
+          type: array
+          items: { $ref: "#/components/schemas/AvisoConsolidado" }
+    ConsolidadoCargadoResponse:
+      type: object
+      description: HU #12158 / Bug #15315 — adjunto `consolidado` registrado y avisos sobre el del organismo.
+      required: [attachmentId, tipo, filename, sha256, avisos]
+      properties:
+        attachmentId: { type: string, format: uuid }
+        tipo: { type: string, example: consolidado }
+        filename: { type: string }
+        sha256: { type: string }
+        avisos:
+          type: array
+          items: { $ref: "#/components/schemas/AvisoConsolidado" }
     AttachmentDto:
       type: object
       properties:
@@ -22426,8 +23223,9 @@ components:
         isHistorico:
           type: boolean
           description: >
-            Bug #14604. true = versión anterior que dejó una carga administrativa (o la revocatoria): se muestra y se
-            descarga, pero ya no es el documento vigente del tipo.
+            true = adjunto que ya no es el vigente del tipo pero se muestra y se descarga (revocatoria). Desde la HU
+            #15249 las versiones que reemplaza la carga administrativa no aparecen en los adjuntos. HU #15252: las que siguen como
+            históricas solo se listan y descargan con el rol SuperAdmin; para los demás responden 404.
         ocrStatus:
           type: string
           nullable: true
@@ -22438,6 +23236,29 @@ components:
           nullable: true
           enum: [vin_mismatch, tipo_invalido, no_confirmado, ilegible, excede_tamano, analisis_fallido]
           description: Código cerrado del motivo, solo con ocrStatus rejected/skipped. Informativo; no es compuerta (ADR-0085).
+    VersionesAnterioresResponse:
+      type: object
+      required: [versiones]
+      properties:
+        versiones:
+          type: array
+          items: { $ref: "#/components/schemas/VersionAnteriorDto" }
+    VersionAnteriorDto:
+      type: object
+      required: [versionId, tipo, nombre, filename, mimetype, sizeBytes, replacedAt, motivo, uploadedAt]
+      properties:
+        versionId: { type: string, format: uuid, description: "El id que tenía el adjunto." }
+        tipo: { type: string, example: soat }
+        nombre: { type: string, example: SOAT, description: "Nombre del tipo de documento." }
+        filename: { type: string }
+        mimetype: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        replacedAt: { type: string, format: date-time }
+        replacedByUserId: { type: string, format: uuid, nullable: true }
+        replacedByName: { type: string, nullable: true }
+        motivo: { type: string }
+        replacementAttachmentId: { type: string, format: uuid, nullable: true, description: "Null si fue un retiro sin reemplazo." }
+        uploadedAt: { type: string, format: date-time }
     AdminDocumentoTipoDto:
       type: object
       required: [tipo, nombre]
@@ -22453,7 +23274,7 @@ components:
         filename: { type: string }
         previousAttachmentIds:
           type: array
-          description: Adjuntos que quedaron como versión anterior (isHistorico=true); vacío si no había o el tipo no reemplaza.
+          description: Ids de los adjuntos reemplazados (pasan al registro reservado, o quedan isHistorico=true si los referencia una revocatoria); vacío si no había.
           items: { type: string, format: uuid }
     PresignAttachmentRequest:
       type: object
@@ -24643,7 +25464,11 @@ components:
       description: >
         Entrada del rastro unificado de auditoría administrativa/seguridad
         (HU #10679): config (RNF01/ADR-0024) + operaciones sobre usuarios, roles,
-        permisos y autenticación (HU #10678).
+        permisos y autenticación (HU #10678). HU #15253: el cambio de documento del Super Admin llega con
+        `module=tramites`, `entityName=tramite_documento`, `fieldName`=código del documento,
+        `operation`=create|update|delete, `targetEntityType=PROCEDURE_INSTANCE`, `targetName`=radicado, `oldValue` (JSON en
+        texto) `{ archivo, attachmentIds }` y `newValue` `{ tramite, tramiteId, documento, archivo, motivo, attachmentId,
+        consolidadosRetirados }`. Esas líneas no se pueden editar ni borrar y no salen en la auditoría por compañía.
       properties:
         id: { type: string, format: uuid }
         tenantId: { type: string, format: uuid, nullable: true }
@@ -24654,7 +25479,7 @@ components:
         module:
           type: string
           nullable: true
-          enum: [users, roles, permissions, authentication, security, config]
+          enum: [users, roles, permissions, authentication, security, config, companies, notifications, tramites, mandatarios]
         entityName: { type: string }
         operation: { type: string, nullable: true }
         result:

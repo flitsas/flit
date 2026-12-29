@@ -116,6 +116,7 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/offices/{officeId}/mandatos/formatos"] = Mandatos,
         ["GET /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers"] = Mandatos,
         ["GET /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers/companies"] = Mandatos,
+        ["GET /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers/flit"] = Mandatos,
         ["GET /api/v1/admin/transit-offices/{transitOfficeId}/mandate-signers/{mandateSignerId}/signature-image"] = Mandatos,
         // ot.mandatarios.manage (11)
         ["GET /api/v1/admin/transit-offices/{transitOfficeId}/signature-vault"] = Mandatarios,

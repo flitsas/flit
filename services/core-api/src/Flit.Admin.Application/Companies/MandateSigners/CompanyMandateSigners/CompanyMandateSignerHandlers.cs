@@ -63,12 +63,15 @@ public sealed class CreateCompanyMandateSignerHandler
     private readonly IMandateSignerReader _reader;
     private readonly CreateMandateSignerHandler _inner;
     private readonly ISignatureVaultReader? _vaultReader;
+    private readonly IOrganismMandateSignerReader? _organismReader;
 
     public CreateCompanyMandateSignerHandler(
         IMandateSignerReader reader,
         CreateMandateSignerHandler inner,
-        ISignatureVaultReader? vaultReader = null)
+        ISignatureVaultReader? vaultReader = null,
+        IOrganismMandateSignerReader? organismReader = null)
     {
+        _organismReader = organismReader;
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _vaultReader = vaultReader;
@@ -97,6 +100,10 @@ public sealed class CreateCompanyMandateSignerHandler
         {
             return CreateMandateSignerResult.Invalid([error]);
         }
+
+        // HU #15268 (AC3) — donde el organismo ya configuró el suyo no se crea otro (409, nada se guarda).
+        await EnsureNoOrganismSignerAsync(_organismReader, companyTenantId, offices, cancellationToken)
+            .ConfigureAwait(false);
 
         // HU #13129 — modelo, forma de firma y vigencia (422 por campo).
         var (profile, profileErrors) = MandateSignerModelRules.Evaluate(ToProfileInput(request));
@@ -156,6 +163,33 @@ public sealed class CreateCompanyMandateSignerHandler
                 CompanyVisibility = OtCompanyVisibility.WholeNetwork,
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// HU #15268 — lanza <see cref="OrganismMandateSignerExistsException"/> si alguno de los organismos en los que la
+    /// compañía quiere poner un mandatario propio ya tiene uno creado por el organismo para ella.
+    /// </summary>
+    internal static async Task EnsureNoOrganismSignerAsync(
+        IOrganismMandateSignerReader? organismReader,
+        Guid companyTenantId,
+        IReadOnlyCollection<Guid> newOfficeIds,
+        CancellationToken cancellationToken)
+    {
+        if (organismReader is null || newOfficeIds.Count == 0)
+        {
+            return;
+        }
+
+        var blocked = (await organismReader
+                .ListForCompanyAsync(companyTenantId, cancellationToken).ConfigureAwait(false))
+            .Where(s => newOfficeIds.Contains(s.TransitOfficeId))
+            .Select(s => (s.TransitOfficeId, s.TransitOfficeName))
+            .Distinct()
+            .ToList();
+        if (blocked.Count > 0)
+        {
+            throw new OrganismMandateSignerExistsException(blocked);
+        }
     }
 
     internal static MandateSignerProfileInput ToProfileInput(CompanyMandateSignerRequest request) =>
@@ -261,12 +295,15 @@ public sealed class UpdateCompanyMandateSignerHandler
     private readonly IMandateSignerReader _reader;
     private readonly UpdateMandateSignerHandler _inner;
     private readonly ISignatureVaultReader? _vaultReader;
+    private readonly IOrganismMandateSignerReader? _organismReader;
 
     public UpdateCompanyMandateSignerHandler(
         IMandateSignerReader reader,
         UpdateMandateSignerHandler inner,
-        ISignatureVaultReader? vaultReader = null)
+        ISignatureVaultReader? vaultReader = null,
+        IOrganismMandateSignerReader? organismReader = null)
     {
+        _organismReader = organismReader;
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _vaultReader = vaultReader;
@@ -307,6 +344,11 @@ public sealed class UpdateCompanyMandateSignerHandler
         {
             return UpdateMandateSignerResult.Invalid([error]);
         }
+
+        // HU #15268 (AC3) — solo los organismos NUEVOS: el propio que ya estaba se sigue pudiendo editar.
+        var actuales = signer.TransitOfficeIds.Count > 0 ? signer.TransitOfficeIds : [signer.TransitOfficeId];
+        await CreateCompanyMandateSignerHandler.EnsureNoOrganismSignerAsync(
+            _organismReader, companyTenantId, [.. offices.Except(actuales)], cancellationToken).ConfigureAwait(false);
 
         // El organismo bajo el que se edita es el primario que el mandatario conservará. Se mantiene el
         // suyo mientras siga en la lista; solo si el gestor lo retira pasa a serlo el primero de los que

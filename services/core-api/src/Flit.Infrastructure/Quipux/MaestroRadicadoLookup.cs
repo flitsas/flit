@@ -45,6 +45,9 @@ internal sealed class MaestroRadicadoLookup(FlitDbContext db) : IMaestroRadicado
         return ids.ToHashSet();
     }
 
+    public Task<bool> HayRadicacionEnCursoAsync(Guid tenantId, Guid instanceId, CancellationToken ct = default) =>
+        DelTramite(tenantId, instanceId).AnyAsync(q => q.Status == QuipuxSubmissionEstado.Pendiente, ct);
+
     private IQueryable<QuipuxSubmission> DelTramite(Guid tenantId, Guid instanceId) =>
         db.QuipuxSubmissions
             .AsNoTracking()

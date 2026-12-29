@@ -18,6 +18,11 @@ internal static class MandateSignerPrelacionLoader
     /// <param name="tenantId">Tenant de la gestora: contra él se resuelve el baúl del mandatario.</param>
     /// <param name="eleccionOt">Elección explícita del OT (al aprobar).</param>
     /// <param name="guardado">Firmante ya guardado en el trámite (se ignora si no es válido).</param>
+    /// <param name="editable">
+    /// El trámite está en borrador o subsanación: aplica la asignación vigente del Mandatario de FLIT. Fuera de ahí FLIT
+    /// solo cuenta si ya es el firmante del trámite (HU #15264, ADR-0106).
+    /// </param>
+    /// <param name="firmanteDelTramite">Firmante del trámite cuando no se pasa como <paramref name="guardado"/>.</param>
     public static async Task<(MandateSignerPrelacion Prelacion, IReadOnlyList<MandateSignerCandidate> Todos)> ResolveAsync(
         IMandateSignerDirectory directory,
         ISignatureVaultPolicy? vaultPolicy,
@@ -27,9 +32,45 @@ internal static class MandateSignerPrelacionLoader
         MandateOtConfig? config,
         Guid? eleccionOt,
         Guid? guardado,
-        CancellationToken ct)
+        bool editable,
+        CancellationToken ct,
+        Guid? firmanteDelTramite = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
+
+        MandateSignerCandidate? flit = null;
+        if (editable)
+        {
+            flit = await directory.GetFlitAssignedAsync(tenantId, ct).ConfigureAwait(false);
+        }
+        else if ((firmanteDelTramite ?? guardado) is { } actualId && actualId != Guid.Empty)
+        {
+            var actual = await directory.GetByIdAsync(actualId, ct).ConfigureAwait(false);
+            flit = actual is { EsFlit: true } ? actual : null;
+        }
+
+        return await ResolveConFlitAsync(
+            directory, vaultPolicy, transitOfficeId, tenantId, nitMandante, config, eleccionOt, guardado, flit, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Igual que <see cref="ResolveAsync"/> pero con el Mandatario de FLIT ya decidido (vista previa).</summary>
+    public static async Task<(MandateSignerPrelacion Prelacion, IReadOnlyList<MandateSignerCandidate> Todos)> ResolveConFlitAsync(
+        IMandateSignerDirectory directory,
+        ISignatureVaultPolicy? vaultPolicy,
+        Guid transitOfficeId,
+        Guid tenantId,
+        string? nitMandante,
+        MandateOtConfig? config,
+        Guid? eleccionOt,
+        Guid? guardado,
+        MandateSignerCandidate? flit,
+        CancellationToken ct)
+    {
+        if (flit is not null)
+        {
+            flit = (await EnriquecerBaulAsync([flit], vaultPolicy, tenantId, ct).ConfigureAwait(false))[0];
+        }
 
         var candidatos = await directory
             .GetCandidatesAsync(transitOfficeId, tenantId, nitMandante, ct)
@@ -71,10 +112,10 @@ internal static class MandateSignerPrelacionLoader
         }
 
         var prelacion = MandateSignerDefaultResolver.Resolve(
-            candidatos, defaultDelOt, eleccionOt, guardado, config?.DefaultMandateSignerId, asignadoPorOt);
+            candidatos, defaultDelOt, eleccionOt, guardado, config?.DefaultMandateSignerId, asignadoPorOt, flit);
 
         List<MandateSignerCandidate> todos = [.. candidatos];
-        foreach (var extra in new[] { asignadoPorOt, defaultDelOt })
+        foreach (var extra in new[] { flit, asignadoPorOt, defaultDelOt })
         {
             if (extra is not null && todos.All(c => c.Id != extra.Id))
                 todos.Add(extra);

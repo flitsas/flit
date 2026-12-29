@@ -1,3 +1,4 @@
+using Flit.Tramites.Domain.Tramites.Estados;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Documents;
 using Flit.Tramites.Domain.Integration;
@@ -93,7 +94,8 @@ public sealed class MandatoApprovalHandler(
             .ResolveAsync(
                 directory, vaultPolicy, transitOfficeId, instance.TenantId,
                 MandateSignerSelectionResolver.ResolveNitMandante(instance), mandateConfig,
-                explicitSignerId, instance.MandateSignerId, ct)
+                explicitSignerId, instance.MandateSignerId,
+                TramiteEstado.PermiteEdicionDatos(instance.Status, instance.SubsanacionActiva), ct)
             .ConfigureAwait(false);
 
         var resolution = MandateSignerPrelacionLoader.Decidir(prelacion, approvingUserId);

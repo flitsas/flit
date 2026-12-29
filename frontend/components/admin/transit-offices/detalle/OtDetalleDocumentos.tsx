@@ -40,11 +40,23 @@ import { OT_BLUE, OT_GREEN } from "./ot-detalle-visual";
 
 import { formatFechaHora } from "@/lib/format/date";
 import { COPY } from "@/lib/copy/copy-catalog";
-import { soloHistoricos, soloVigentes } from "@/lib/documents/vigencia";
+import { soloVigentes } from "@/lib/documents/vigencia";
+import { repartirAnteriores, type DocumentoAnterior } from "@/lib/documents/versiones";
+import {
+  AvisoDocumentosAnteriores,
+  DocumentosAnteriores,
+  DocumentosAnterioresSinFila,
+  useDocumentosAnteriores,
+} from "@/components/shared/DocumentosAnteriores";
+import { tramitesClient } from "@/lib/api/tramites-client";
+import { guardarBlob } from "@/lib/guardar-blob";
+import { documentLabel } from "@/lib/tramites/document-labels";
 export interface OtDetalleDocumentosProps {
 
   /** ID del trámite de cliente OT. */
   procedureId: string;
+  /** HU #15255 — compañía del trámite: las versiones anteriores la exigen en `X-Tenant-Id`. */
+  clientTenantId?: string;
   scope?: OtApiScope;
   /** Si es true el OT no puede reconstruir el consolidado (solo ver documentos). */
   readOnly?: boolean;
@@ -132,6 +144,7 @@ function AccionDoc({
  */
 export function OtDetalleDocumentos({
   procedureId,
+  clientTenantId,
   scope,
   readOnly = false,
   quipuxRadicadoEn = null,
@@ -147,7 +160,7 @@ export function OtDetalleDocumentos({
   const [consolidadoActing, setConsolidadoActing] = useState(false);
   const [revisados, setRevisados] = useState<Set<string>>(new Set());
 
-  const [previewItem, setPreviewItem] = useState<OtProcedureAttachment | null>(null);
+  const [previewItem, setPreviewItem] = useState<(OtProcedureAttachment & { esVersion?: boolean }) | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   /** Bug #14912 — URL propia del API para el PDF del consolidado (preview-url `visorUrl`). */
   const [previewVisorUrl, setPreviewVisorUrl] = useState<string | null>(null);
@@ -211,8 +224,33 @@ export function OtDetalleDocumentos({
     return () => c.abort();
   }, [load]);
 
+  // HU #15255 — solo Super Admin (la sección no existe para el organismo).
+  const historial = useDocumentosAnteriores({
+    instanceId: clientTenantId ? procedureId : null,
+    tenantId: clientTenantId,
+    adjuntos: attachments,
+  });
+  const vigentes = soloVigentes(attachments);
+  const reparto = repartirAnteriores(
+    historial.anteriores,
+    vigentes.map((a) => ({ key: a.id, tipo: a.tipo, ids: [a.id] })),
+  );
+  const comoAdjunto = (d: DocumentoAnterior) => ({
+    id: d.id,
+    tipo: d.tipo,
+    filename: d.filename,
+    mimetype: d.mimetype,
+    sizeBytes: 0,
+    sha256: "",
+    source: "user",
+    uploadedAt: d.uploadedAt,
+    esVersion: d.esVersion,
+  });
+  const verAnterior = (d: DocumentoAnterior) => void handlePreview(comoAdjunto(d));
+  const descargarAnterior = (d: DocumentoAnterior) => void handleDownload(comoAdjunto(d));
+
   const handlePreview = async (
-    item: OtProcedureAttachment,
+    item: OtProcedureAttachment & { esVersion?: boolean },
     definitivo = false,
     radicadoEn: string | null = null,
   ) => {
@@ -228,7 +266,9 @@ export function OtDetalleDocumentos({
     setPreviewError(null);
     setPreviewLoading(true);
     try {
-      const result = await fetchOtAttachmentPreviewUrl(procedureId, item.id, scope);
+      const result: { url: string; filename?: string | null; visorUrl?: string | null } = item.esVersion
+        ? await tramitesClient.fetchDocumentoVersionPreviewUrl(procedureId, item.id, clientTenantId)
+        : await fetchOtAttachmentPreviewUrl(procedureId, item.id, scope);
       // Bug #14912 — nombre del servidor para consolidado/maestro (p. ej. el maestro radicado, que
       // se abre por id sin pasar por la entrega).
       const nombreServidor = result.filename;
@@ -270,9 +310,19 @@ export function OtDetalleDocumentos({
     setPreviewRadicadoEn(null);
   };
 
-  const handleDownload = async (item: OtProcedureAttachment) => {
+  const handleDownload = async (item: OtProcedureAttachment & { esVersion?: boolean }) => {
     setRevisados((prev) => new Set(prev).add(item.id));
     try {
+      if (item.esVersion) {
+        const { blob, filename } = await tramitesClient.downloadDocumentoVersion(
+          procedureId,
+          item.id,
+          clientTenantId,
+          item.filename,
+        );
+        guardarBlob(blob, filename);
+        return;
+      }
       await downloadFile(
         `/api/v1/admin/ot/client-procedures/${procedureId}/documents/${item.id}/download`,
         {
@@ -479,15 +529,16 @@ export function OtDetalleDocumentos({
             {attachments.length === 0 ? (
               <OtVacio mensaje="Este trámite no tiene documentos adjuntos." />
             ) : null}
-            <ul className="grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              ...soloVigentes(attachments).map((att) => ({ att, anterior: false })),
-              ...soloHistoricos(attachments).map((att) => ({ att, anterior: true })),
-            ].map(({ att, anterior }) => (
-              <li
-                key={att.id}
-                className="flex items-center gap-2 rounded-xl border border-border px-3 py-2"
-              >
+            <AvisoDocumentosAnteriores estado={historial} />
+            <DocumentosAnterioresSinFila
+              anteriores={reparto.sinFila}
+              onVer={verAnterior}
+              onDescargar={descargarAnterior}
+            />
+            <ul className="grid list-none grid-cols-1 items-start gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {vigentes.map((att) => (
+              <li key={att.id} className="flex flex-col gap-2 rounded-xl border border-border px-3 py-2">
+                <div className="flex items-center gap-2">
                 {revisados.has(att.id) ? (
                   <span
                     className="grid h-5 w-5 shrink-0 place-items-center rounded-full"
@@ -509,7 +560,7 @@ export function OtDetalleDocumentos({
                     {att.filename}
                   </span>
                   <span className="block truncate text-[10px] opacity-60">
-                    {[anterior ? "Versión anterior" : null, att.tipo, formatSize(att.sizeBytes), att.uploadedAt && formatDate(att.uploadedAt)]
+                    {[att.tipo, formatSize(att.sizeBytes), att.uploadedAt && formatDate(att.uploadedAt)]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -526,6 +577,13 @@ export function OtDetalleDocumentos({
                     onClick={() => void handleDownload(att)}
                   />
                 </span>
+                </div>
+                <DocumentosAnteriores
+                  anteriores={reparto.porFila[att.id]}
+                  nombre={documentLabel(att.tipo)}
+                  onVer={verAnterior}
+                  onDescargar={descargarAnterior}
+                />
               </li>
             ))}
 

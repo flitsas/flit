@@ -221,6 +221,19 @@ public sealed class CargaDocumentosConfirmacionTests
         e.Temporales.Lecturas.Should().ContainSingle(l => l.Dek != null && l.Dek.SequenceEqual(new byte[] { 1 }), "descifra con la DEK del lote");
     }
 
+    [Theory]
+    [InlineData("SuperAdmin", true)]
+    [InlineData("AdminCompany", false)]
+    public async Task HU15251_la_primera_carga_masiva_del_SuperAdmin_queda_protegida(string rol, bool protegida)
+    {
+        var e = Armar();
+        e.Lote.RequestedRoleCode = rol;
+
+        (await e.Adjuntar(Archivo(e))).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Tramite.Attachments.Should().ContainSingle().Which.IsSuperAdminUpload.Should().Be(protegida);
+    }
+
     [Fact]
     public async Task AC_el_veredicto_OCR_del_analisis_queda_en_el_adjunto()
     {

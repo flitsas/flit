@@ -55,7 +55,7 @@ public static class MandateSignerActors
             MandateSignerAccess.Allowed => null,
             MandateSignerAccess.NotFound =>
                 Results.NotFound(new { error = $"No existe el mandatario {mandateSignerId} en esta compañía." }),
-            MandateSignerAccess.LockedByOtOrigin => Results.Json(
+            MandateSignerAccess.LockedByOtOrigin or MandateSignerAccess.OrganismReadOnly => Results.Json(
                 new { code = MandateSignerOriginRules.LockedErrorCode, error = MandateSignerOriginRules.LockedMessage },
                 statusCode: StatusCodes.Status403Forbidden),
             _ => Results.Json(
@@ -82,6 +82,12 @@ public static class MandateSignerActors
             .CheckCompanyWriteAsync(ForCompany(user), companyTenantId, mandateSignerId, cancellationToken)
             .ConfigureAwait(false);
 
-        return access is MandateSignerAccess.LockedByOtOrigin ? null : ToResult(access, mandateSignerId);
+        return access switch
+        {
+            MandateSignerAccess.LockedByOtOrigin => null,
+            // HU #15268 — no es de la compañía: consultar sigue respondiendo 404, como antes.
+            MandateSignerAccess.OrganismReadOnly => ToResult(MandateSignerAccess.NotFound, mandateSignerId),
+            _ => ToResult(access, mandateSignerId),
+        };
     }
 }

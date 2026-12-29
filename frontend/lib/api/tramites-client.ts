@@ -75,6 +75,7 @@ import type {
   PreflightSnapshot,
   PresignAttachmentResponse,
   ProcedureActor,
+  DocumentoVersionAnterior,
   ProcedureAttachment,
   ProcedureConfiguration,
   ProcedureInstanceDetail,
@@ -371,6 +372,11 @@ export class TramitesApiError extends Error {
     super(message);
     this.name = 'TramitesApiError';
   }
+}
+
+/** Bug #15315 — 409 de «Limpiar consolidado»: hay un PDF cargado a mano y falta confirmar que se descarta. */
+export function esConsolidadoManualSinConfirmar(err: unknown): boolean {
+  return err instanceof TramitesApiError && err.problem?.error === 'consolidado_manual_sin_confirmar';
 }
 
 /**
@@ -1899,17 +1905,50 @@ export const tramitesClient = {
       { headers: tenantHeader(tenantId) },
     ),
 
-  // DELETE adjunto -> 204.
+  // HU #15255 — versiones anteriores, solo Super Admin (otro rol: 404). Más reciente primero.
+  getDocumentoVersiones: async (
+    instanceId: string,
+    tenantId?: string,
+  ): Promise<DocumentoVersionAnterior[]> => {
+    const res = await request<{ versiones: DocumentoVersionAnterior[] }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones`,
+      { headers: tenantHeader(tenantId) },
+    );
+    return res?.versiones ?? [];
+  },
+
+  fetchDocumentoVersionPreviewUrl: (instanceId: string, versionId: string, tenantId?: string) =>
+    request<{ url: string; expiresAt: string; filename?: string | null }>(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/preview-url`,
+      { headers: tenantHeader(tenantId) },
+    ),
+
+  downloadDocumentoVersion: (
+    instanceId: string,
+    versionId: string,
+    tenantId?: string,
+    fallbackFilename?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadBinary(
+      `/api/v1/admin/tramites/${instanceId}/documentos/versiones/${versionId}/download`,
+      tenantHeader(tenantId),
+      fallbackFilename || versionId,
+    ),
+
+  // DELETE adjunto -> 204. HU #15250: el Super Admin envía el motivo en el cuerpo (sin él, 409
+  // `motivo_requerido`); los demás roles no mandan cuerpo.
   deleteAttachment: (
     instanceId: string,
     attachmentId: string,
     tenantId?: string,
+    motivo?: string,
   ) =>
     request<void>(
       `/api/v1/tramites/instances/${instanceId}/attachments/${attachmentId}`,
       {
         method: 'DELETE',
         headers: tenantHeader(tenantId),
+        ...(motivo ? { body: JSON.stringify({ motivo }) } : {}),
       },
     ),
 
@@ -2995,10 +3034,15 @@ export const tramitesClient = {
   // lib/tramites/admin-tramite-permissions.ts + hooks/usePermissions) — si una llamada se cuela sin
   // el slug, el backend sigue respondiendo 403.
 
-  /** HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera. */
-  adminLimpiarConsolidado: (instanceId: string, tenantId?: string) =>
-    request<ProcedureAttachment>(
-      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar`,
+  /**
+   * HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera.
+   * Bug #15315 — si el del organismo también se cargó a mano, lo rearma; `avisos` dice si no se pudo.
+   * Descartar un PDF cargado a mano exige `descartarManual`; sin él responde 409 (ver
+   * `esConsolidadoManualSinConfirmar`) y no lo descarta.
+   */
+  adminLimpiarConsolidado: (instanceId: string, tenantId?: string, descartarManual = false) =>
+    request<AdminLimpiarConsolidadoResult>(
+      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar${descartarManual ? '?descartarManual=true' : ''}`,
       { method: 'POST', headers: tenantHeader(tenantId) },
     ),
 
@@ -3014,7 +3058,8 @@ export const tramitesClient = {
     ),
 
   /**
-   * HU #12158 — registra un PDF externo como el consolidado del trámite (Source="user"). Multipart
+   * HU #12158 — registra un PDF externo como el consolidado del trámite (Source="user"), para el gestor
+   * y para el organismo (Bug #15315); `avisos` llega si el del organismo ya se radicó. Multipart
    * (campo `file`): NO usa `request()` (fija Content-Type: application/json) — mismo patrón que
    * `analyzeDocument`/`analyzeBatch` de este archivo.
    */
@@ -3022,7 +3067,7 @@ export const tramitesClient = {
     instanceId: string,
     file: File,
     tenantId?: string,
-  ): Promise<ProcedureAttachment> => {
+  ): Promise<AdminCargarConsolidadoResult> => {
     const form = new FormData();
     form.append('file', file);
     const res = await fetch(
@@ -3033,7 +3078,7 @@ export const tramitesClient = {
       const body = await res.text().catch(() => '');
       throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
     }
-    return (await res.json()) as ProcedureAttachment;
+    return (await res.json()) as AdminCargarConsolidadoResult;
   },
 
   /** Bug #14604 — tipos de documento que el admin puede cargar en el trámite. */
@@ -3054,13 +3099,14 @@ export const tramitesClient = {
    */
   adminCargarDocumento: async (
     instanceId: string,
-    input: { file: File; tipo: string; observacion: string },
+    input: { file: File; tipo: string; observacion: string; attachmentId?: string },
     tenantId?: string,
   ): Promise<AdminCargarDocumentoResult> => {
     const form = new FormData();
     form.append('file', input.file);
     form.append('tipo', input.tipo);
     form.append('observacion', input.observacion);
+    if (input.attachmentId) form.append('attachmentId', input.attachmentId);
     const res = await fetch(apiUrl(`/api/v1/admin/tramites/${instanceId}/documentos`), {
       method: 'POST',
       headers: tenantHeader(tenantId),
@@ -3174,6 +3220,22 @@ export interface RegenerarMandatoAviso {
     | 'consolidado_fallo'
     | (string & {});
   mensaje: string;
+}
+
+/** Bug #15315 — respuesta 200 de `POST /api/v1/admin/tramites/{id}/consolidado/limpiar`. */
+export type AdminLimpiarConsolidadoResult = GenerarConsolidadoResult & {
+  /** `maestro_fallo` | `maestro_radicado_conservado`; vacío = gestor y organismo ven el de FLIT. */
+  avisos?: RegenerarMandatoAviso[];
+};
+
+/** Bug #15315 — respuesta 201 de `POST /api/v1/admin/tramites/{id}/consolidado/cargar`. */
+export interface AdminCargarConsolidadoResult {
+  attachmentId: string;
+  tipo: string;
+  filename: string;
+  sha256: string;
+  /** `maestro_radicado_conservado`; vacío = el organismo ve el mismo PDF. */
+  avisos?: RegenerarMandatoAviso[];
 }
 
 /** HU #14547 — respuesta 200 de `POST /api/v1/admin/tramites/{id}/mandato/regenerar`. */

@@ -49,7 +49,8 @@ public sealed record MandatoRegenerado(
     Guid? FirmanteNuevoId,
     bool SinFirmar,
     bool PersonalizadoConservado,
-    bool PersonalizadoAplicado = false)
+    bool PersonalizadoAplicado = false,
+    bool SuperAdminConservado = false)
 {
     /// <summary>Sin generador de mandato en la composición: no hay nada que emitir.</summary>
     public const string NoDisponible = "mandato_no_disponible";
@@ -254,7 +255,8 @@ internal sealed class MandatoEmisor(
                         .ResolveAsync(
                             mandateDirectory, vaultPolicy, officeId, data.TenantIdParaFirmas,
                             MandateSignerSelectionResolver.ResolveNitMandante(instance), config,
-                            eleccionOt: null, guardado: null, ct)
+                            eleccionOt: null, guardado: null, editable: recalcular, ct,
+                            firmanteDelTramite: instance.MandateSignerId)
                         .ConfigureAwait(false);
                     // Un nivel ambiguo no sugiere a nadie (el OT elige al aprobar); quien firma a mano
                     // sigue saliendo en el PDF (P4).

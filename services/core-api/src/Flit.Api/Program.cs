@@ -130,6 +130,9 @@ builder.Services.AddScoped<IAuthorizationHandler, MarcaBlancaHeadCompanyAuthoriz
 // HU #12417 (Feature #12368, ADR-0060 D2) — DomainContext por petición (DomainContextMiddleware
 // más abajo puebla HttpContext.Items; este accessor lo expone a Application sin acoplarla a HTTP).
 builder.Services.AddHttpContextAccessor();
+// HU #15252 — quién puede ver las versiones anteriores de un documento (solo Super Admin).
+builder.Services.AddScoped<Flit.Tramites.Application.UseCases.ProcedureInstances.IAccesoVersionesAnteriores,
+    Flit.Api.Authorization.HttpAccesoVersionesAnteriores>();
 builder.Services.AddScoped<Flit.Modules.Security.Application.Auth.IDomainContextAccessor,
     Flit.Api.Authorization.HttpDomainContextAccessor>();
 

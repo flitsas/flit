@@ -921,6 +921,58 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.FlitMandataryAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid?>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<Guid>("CompanyTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_tenant_id");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("MandateSignerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mandate_signer_id");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<Guid?>("RemovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("removed_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_flit_mandatary_assignments");
+
+                    b.HasIndex("CompanyTenantId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_flit_mandatary_assignments_company")
+                        .HasFilter("is_active");
+
+                    b.HasIndex("MandateSignerId")
+                        .HasDatabaseName("ix_flit_mandatary_assignments_signer");
+
+                    b.ToTable("flit_mandatary_assignments", "admin");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.ImprontaGenerationEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1263,6 +1315,12 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
 
+                    b.Property<bool>("IsFlit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_flit");
+
                     b.Property<string>("IntegrityHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1296,7 +1354,7 @@ namespace Flit.Infrastructure.Migrations
                         .HasDefaultValue("natural")
                         .HasColumnName("signer_model");
 
-                    b.Property<Guid>("TransitOfficeId")
+                    b.Property<Guid?>("TransitOfficeId")
                         .HasColumnType("uuid")
                         .HasColumnName("transit_office_id");
 
@@ -11535,6 +11593,12 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_historico");
+
+                    b.Property<bool>("IsSuperAdminUpload")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_super_admin_upload");
 
                     b.Property<string>("MandateFormatCode")
                         .HasMaxLength(30)

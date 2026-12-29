@@ -123,8 +123,6 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/admin/tramites/{id}/validaciones-identidad/reenviar"),
         ("POST", "/api/v1/admin/tramites/{id}/consolidado/limpiar"),
         ("POST", "/api/v1/admin/tramites/{id}/consolidado/cargar"),
-        // Bug #14604 — carga administrativa de documentos en cualquier estado.
-        ("POST", "/api/v1/admin/tramites/{id}/documentos"),
     ];
 
     /// <summary>
@@ -134,6 +132,8 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
     private static readonly (string Method, string Route)[] RutasSoloSuperAdmin =
     [
         ("POST", "/api/v1/admin/tramites/{id}/mandato/regenerar"),
+        // Bug #14604 / HU #15250 — cambio de documentos en cualquier estado.
+        ("POST", "/api/v1/admin/tramites/{id}/documentos"),
         // Forzar matrícula (Épica #14898): el endpoint responde 403 FORZAR_MATRICULA_SOLO_SUPERADMIN a quien no es SuperAdmin.
         ("POST", "/api/v1/tramites/instances/{id}/forzar-matricula"),
     ];

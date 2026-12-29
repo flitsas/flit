@@ -64,6 +64,7 @@ describe('HU #13183 AC2 — no expone datos ajenos', () => {
 describe('HU #13183 AC3 — otros niveles sin cambio', () => {
   it.each([
     'explicita',
+    'mandatario_flit',
     'ot_para_compania',
     'propio_de_compania',
     'default_del_ot',

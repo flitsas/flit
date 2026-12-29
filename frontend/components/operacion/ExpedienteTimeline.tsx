@@ -5,6 +5,11 @@ import { tramitesClient } from '@/lib/api/tramites-client';
 import type { StatusHistory, StatusHistoryModification } from '@/lib/api/types/procedure-runtime';
 import { formatFechaHora } from '@/lib/format/date';
 import { estadoLabel } from '@/lib/tramites/estados';
+import {
+  esCambioDeDocumento,
+  tipoDeCambioDocumento,
+  tituloCambioDocumento,
+} from '@/lib/tramites/document-labels';
 import { SeccionCargando, SeccionError, SeccionVacia } from './detalle/primitivos';
 import { WizardAccordion } from './WizardAccordion';
 
@@ -209,16 +214,18 @@ export function ModificacionesBitacora({
       {rows.length > 0 ? (
         <>
           <ol aria-label="Modificaciones del expediente" className="space-y-3">
-            {rows.map((m) => (
+            {rows.map((m) => {
+              const cambioDoc = esCambioDeDocumento(m);
+              return (
               <li key={m.id} className="text-xs">
                 <p className="font-semibold">{formatFechaHora(m.changedAt)}</p>
                 <p className="mt-0.5">
-                  <span className="opacity-70">Responsable: </span>
+                  <span className="opacity-70">{cambioDoc ? 'Ejecutado por: ' : 'Responsable: '}</span>
                   <span>{responsableDe(m)}</span>
                 </p>
                 <p className="mt-0.5">
                   <span className="opacity-70">Dato: </span>
-                  <span>{m.etiqueta}</span>
+                  <span>{cambioDoc ? tituloCambioDocumento(tipoDeCambioDocumento(m)) : m.etiqueta}</span>
                 </p>
                 <p className="mt-0.5">
                   <span className="opacity-70">Valor anterior: </span>
@@ -226,10 +233,17 @@ export function ModificacionesBitacora({
                 </p>
                 <p className="mt-0.5">
                   <span className="opacity-70">Valor nuevo: </span>
-                  <span>{valorDe(m.campo, m.nuevo, false)}</span>
+                  <span>{valorDe(m.campo, m.nuevo, false).replace(' · Observación: ', ' · Motivo: ')}</span>
                 </p>
+                {cambioDoc && m.motivo?.trim() ? (
+                  <p className="mt-0.5">
+                    <span className="opacity-70">Motivo: </span>
+                    <span>{m.motivo.trim()}</span>
+                  </p>
+                ) : null}
               </li>
-            ))}
+              );
+            })}
           </ol>
           {error ? (
             <div className="mt-3">

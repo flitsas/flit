@@ -10,8 +10,8 @@ namespace Flit.Tramites.Application.UseCases.ConsolidadoLotes;
 /// No renombra el binario ni reescribe la base: se calcula al entregar. Función pura, aditiva y sin acceso a
 /// datos: no amplía ni relaja ninguna autorización.
 /// <para><b>Qué se renombra</b> (<see cref="EsGeneradoPorFlit(ProcedureInstanceAttachment)"/>): PDF de
-/// <c>Source = "system"</c>, salvo <see cref="TiposQueNoSeRenombran"/>; y los adjuntos <c>rues</c>/<c>impronta</c>
-/// generados por FLIT aunque su Source sea <c>user</c> (ver heurística). Lo subido por un usuario/OT/ICT/compañía,
+/// <c>Source = "system"</c>, salvo <see cref="TiposQueNoSeRenombran"/>; y los adjuntos <c>rues</c>/<c>impronta</c>/
+/// <c>consolidado_maestro</c> con nombre generado por FLIT aunque su Source sea <c>user</c> (ver heurística). Lo subido por un usuario/OT/ICT/compañía,
 /// los no-PDF y la descarga masiva (<see cref="ConsolidadoLoteNombres"/>) conservan su nombre.</para>
 /// <para><b>Versiones históricas</b>: solo se calcula el nombre del adjunto vigente de su tipo
 /// (<see cref="EsVigenteDeSuTipo"/>); un <c>IsHistorico</c> o un duplicado más antiguo del mismo tipo conserva su
@@ -34,13 +34,14 @@ public static class NombreDocumentoEntrega
 
     /// <summary>
     /// Tipos que FLIT genera pero que pasan por <c>UploadAttachmentHandler</c> y por eso quedan con
-    /// <c>Source = "user"</c> (certificado RUES de persona jurídica e impronta del proveedor).
+    /// <c>Source = "user"</c> (certificado RUES de persona jurídica e impronta del proveedor). Bug #15315 —
+    /// <c>consolidado_maestro</c>: el PDF que el admin carga a mano se guarda para el OT con el nombre estándar de FLIT.
     /// </summary>
-    private static readonly string[] TiposGeneradosComoUser = ["rues", "impronta"];
+    private static readonly string[] TiposGeneradosComoUser = ["rues", "impronta", "consolidado_maestro"];
 
     /// <summary>¿Es un documento generado por FLIT cuyo nombre se calcula al entregar? (sin considerar vigencia).</summary>
     /// <remarks>
-    /// Heurística para <c>rues</c>/<c>impronta</c>: <c>Source = "user"</c> pero <c>Tipo</c> igual y <c>Filename</c> que
+    /// Heurística para <see cref="TiposGeneradosComoUser"/>: <c>Source = "user"</c> pero <c>Tipo</c> igual y <c>Filename</c> que
     /// empieza por <c>{tipo}_</c> y es PDF (el patrón de nombre del generador: <c>rues_{ref}.pdf</c> /
     /// <c>rues_{ref}_{placa}.pdf</c>). Límite: un usuario que suba a mano un PDF de esos tipos y lo nombre
     /// <c>rues_algo.pdf</c> será renombrado; con cualquier otro nombre se conserva. El modelo no tiene hoy una marca

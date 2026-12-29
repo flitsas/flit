@@ -164,7 +164,17 @@ public static class AdminInfrastructureExtensions
         // ADR-0023 — mandatarios (firmantes de mandato) por OT: lectura cross-tenant +
         // escritura con auditoría atómica (RF22–RF28).
         services.AddScoped<IMandateSignerReader, DbMandateSignerReader>();
+        // HU #15268 — mandatario del organismo visto por la compañía (solo lectura).
+        services.AddScoped<IOrganismMandateSignerReader, Persistence.Repositories.DbOrganismMandateSignerReader>();
         services.AddScoped<IMandateSignerRepository, MandateSignerRepository>();
+        services.AddScoped<IFlitMandateSignerStore, FlitMandateSignerStore>(); // HU #15258
+        // HU #15263 — compañías asignadas al Mandatario de FLIT y su vista previa.
+        services.AddScoped<IFlitMandatarioAssignmentStore, FlitMandatarioAssignmentStore>();
+        services.AddScoped<IFlitMandatarioSigningReader, OtRules.FlitMandatarioSigningReader>();
+        services.AddSingleton<Messaging.FlitMandatoRefreshQueue>();
+        services.AddSingleton<IFlitMandatoRefresh>(sp => sp.GetRequiredService<Messaging.FlitMandatoRefreshQueue>());
+        services.AddHostedService<Messaging.FlitMandatoRefreshProcessor>();
+        services.AddScoped<IOrganismMandateSignerSigningReader, OtRules.OrganismMandateSignerSigningReader>();
         // HU #13135 — impacto de dar de baja a un mandatario (solo lectura).
         services.AddScoped<IMandateSignerImpactReader, DbMandateSignerImpactReader>();
         // HU #13137 — reasignación de trámites radicados sin aprobar al dar de baja un mandatario (prelación ADR-0066).

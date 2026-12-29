@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Flit.Admin.Application.Companies.MandateSigners.CreateMandateSigner;
 using Flit.Admin.Application.Companies.MandateSigners.DeleteMandateSigner;
+using Flit.Admin.Application.Companies.MandateSigners.FlitSigners;
 using Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerImpact;
 using Flit.Admin.Application.Companies.MandateSigners.GetMandateSignerSignatureImage;
 using Flit.Admin.Application.Companies.MandateSigners.IdentityValidation;
@@ -42,6 +43,15 @@ public static class AdminMandateSignersEndpoints
             .WithName("AdminMandateSignersList")
             .WithSummary("Lista los mandatarios activos de un organismo de tránsito")
             .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
+        // HU #15264 — en qué compañías atendidas firma el Mandatario de FLIT, solo lectura. El alcance es el del
+        // grupo: el organismo del perfil del usuario (SuperAdmin libre).
+        group.MapGet("/flit", ListFlitMandatariosAsync)
+            .WithName("AdminMandateSignersFlit")
+            .WithSummary("Compañías del organismo con Mandatario de FLIT y quién firma")
+            .Produces<FlitMandatarioOfficeView>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
@@ -388,6 +398,12 @@ public static class AdminMandateSignersEndpoints
             toInactivate = rows.Count(r => r.Action == Flit.Admin.Domain.Companies.MandateSigners.MandateLinkCollapseActions.Inactivar),
         });
     }
+
+    private static async Task<IResult> ListFlitMandatariosAsync(
+        Guid transitOfficeId,
+        [FromServices] GetFlitMandatarioViewHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await handler.ForTransitOfficeAsync(transitOfficeId, cancellationToken).ConfigureAwait(false));
 
     private static async Task<IResult> ListAsync(
         Guid transitOfficeId,

@@ -188,6 +188,14 @@ internal sealed class AdminAuditLogRepository : IAdminAuditLogRepository
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // HU #15253 — un cambio de documento se refiere a un trámite: se muestra su radicado.
+        var radicados = await _context.ProcedureInstances
+            .AsNoTracking()
+            .Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.ReferenceNumber })
+            .ToDictionaryAsync(p => p.Id, p => p.ReferenceNumber, cancellationToken)
+            .ConfigureAwait(false);
+
         var userById = users.ToDictionary(u => u.Id);
         var roleNameById = roles.ToDictionary(r => r.Id, r => r.Name);
 
@@ -211,6 +219,10 @@ internal sealed class AdminAuditLogRepository : IAdminAuditLogRepository
                 else if (roleNameById.TryGetValue(targetId, out var roleName))
                 {
                     targetName = roleName;
+                }
+                else if (radicados.TryGetValue(targetId, out var radicado))
+                {
+                    targetName = radicado;
                 }
             }
 

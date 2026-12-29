@@ -80,5 +80,11 @@ public sealed class ProcedureInstanceAttachment
     /// </summary>
     public string? OcrReason { get; set; }
 
+    /// <summary>
+    /// HU #15251 — lo puso o reemplazó un Super Admin con «Actualizar documento» (motivo obligatorio). Ningún proceso
+    /// posterior lo pisa, duplica ni borra; si una ruta legítima debe retirarlo, pasa al almacén de versiones.
+    /// </summary>
+    public bool IsSuperAdminUpload { get; set; }
+
     public ProcedureInstance? ProcedureInstance { get; set; }
 }

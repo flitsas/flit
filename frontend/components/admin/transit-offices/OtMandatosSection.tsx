@@ -4,6 +4,7 @@ import { MandatarioValidacionEtiqueta } from "@/components/admin/companies/manda
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
+import { OtMandatarioFlitCard } from "@/components/admin/transit-offices/OtMandatarioFlitCard";
 import { MandatarioGeneralCard } from "@/components/admin/transit-offices/MandatarioGeneralCard";
 import { SectionTabs } from "@/components/atom/SectionTabs";
 import { CompanyMandatarioForm } from "@/components/admin/companies/mandate-signers/CompanyMandatarioForm";
@@ -459,6 +460,7 @@ export function OtMandatosSection({
           </button>
         </div>
       ) : null}
+      <OtMandatarioFlitCard transitOfficeId={transitOfficeId} />
       <MandatarioGeneralCard
         nombre={office.defaultMandateSignerName}
         tipoDocumento={office.defaultMandateSignerDocumentType}

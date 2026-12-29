@@ -5,6 +5,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 
+/// <summary>Un consolidado que se sustituye: el binario ya subido, su fila nueva y las filas anteriores retiradas.</summary>
+public sealed record SustitucionConsolidado(
+    StoredFile Nuevo,
+    ProcedureInstanceAttachment Adjunto,
+    IReadOnlyList<ProcedureInstanceAttachment> Previos);
+
 /// <summary>
 /// HU #12797 (Épica #12760) — sustitución del PDF consolidado en tres tiempos, compartida por
 /// <see cref="GenerarConsolidadoHandler"/>, <see cref="GenerarConsolidadoMaestroHandler"/> y
@@ -92,7 +98,7 @@ public static partial class ConsolidadoReemplazoSeguro
     ///   advertencia con la ruta para su limpieza.</item>
     /// </list>
     /// </summary>
-    public static async Task ConfirmarAsync(
+    public static Task ConfirmarAsync(
         ProcedureInstance instance,
         IProcedureInstanceRepository repo,
         IAttachmentStorage storage,
@@ -103,12 +109,48 @@ public static partial class ConsolidadoReemplazoSeguro
         ILogger? logger,
         CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(instance);
-        ArgumentNullException.ThrowIfNull(repo);
-        ArgumentNullException.ThrowIfNull(storage);
         ArgumentNullException.ThrowIfNull(nuevo);
         ArgumentNullException.ThrowIfNull(nuevoAdjunto);
         ArgumentNullException.ThrowIfNull(previos);
+
+        return ConfirmarAsync(
+            instance, repo, storage, [new SustitucionConsolidado(nuevo, nuevoAdjunto, previos)], revertirEnMemoria, logger, ct);
+    }
+
+    /// <summary>
+    /// Bug #15315 — igual que la sobrecarga de un documento, para VARIAS sustituciones que viajan en el mismo
+    /// <c>SaveChanges</c> (la carga manual reemplaza el consolidado del gestor y el maestro del OT): se confirman o se
+    /// compensan todas juntas.
+    /// </summary>
+    public static async Task ConfirmarAsync(
+        ProcedureInstance instance,
+        IProcedureInstanceRepository repo,
+        IAttachmentStorage storage,
+        IReadOnlyList<SustitucionConsolidado> sustituciones,
+        Action? revertirEnMemoria,
+        ILogger? logger,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(repo);
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(sustituciones);
+
+        var rutasNuevas = sustituciones.Select(s => s.Nuevo.StoragePath).ToHashSet(StringComparer.Ordinal);
+        var rutasPrevias = sustituciones.SelectMany(s => s.Previos).Select(p => p.StoragePath).ToHashSet(StringComparer.Ordinal);
+
+        void BorrarNuevos(string motivo)
+        {
+            // Misma clave que un previo ⇒ ese binario es el que la fila anterior sigue referenciando.
+            foreach (var ruta in rutasNuevas.Where(r => !rutasPrevias.Contains(r)))
+                BorrarSinFallar(storage, ruta, logger, motivo);
+        }
+
+        void BorrarPrevios()
+        {
+            foreach (var ruta in rutasPrevias.Where(r => !rutasNuevas.Contains(r)))
+                BorrarSinFallar(storage, ruta, logger, "retiro_consolidado_anterior");
+        }
 
         try
         {
@@ -116,37 +158,27 @@ public static partial class ConsolidadoReemplazoSeguro
         }
         catch (Exception)
         {
-            // Misma clave que un previo ⇒ ese binario es el que la fila anterior sigue referenciando.
-            if (!previos.Any(p => string.Equals(p.StoragePath, nuevo.StoragePath, StringComparison.Ordinal)))
-                BorrarSinFallar(storage, nuevo.StoragePath, logger, "compensacion_guardado_fallido");
-            instance.Attachments.Remove(nuevoAdjunto);
-            foreach (var prev in previos)
+            BorrarNuevos("compensacion_guardado_fallido");
+            foreach (var sustitucion in sustituciones)
             {
-                if (!instance.Attachments.Contains(prev))
-                    instance.Attachments.Add(prev);
+                instance.Attachments.Remove(sustitucion.Adjunto);
+                foreach (var prev in sustitucion.Previos)
+                {
+                    if (!instance.Attachments.Contains(prev))
+                        instance.Attachments.Add(prev);
+                }
             }
             revertirEnMemoria?.Invoke();
             throw;
         }
 
-        var rutasPrevias = previos
-            .Select(p => p.StoragePath)
-            .Where(r => !string.Equals(r, nuevo.StoragePath, StringComparison.Ordinal))
-            .ToList();
-
-        void BorrarPrevios()
-        {
-            foreach (var ruta in rutasPrevias)
-                BorrarSinFallar(storage, ruta, logger, "retiro_consolidado_anterior");
-        }
-
         // HU #12797 (F2) — con transacción ambiente el guardado de arriba no confirmó nada: los borrados
         // esperan al commit real. Si esa transacción se revierte, la BD sigue apuntando a los anteriores
         // y el que sobra es el binario nuevo.
-        var nuevoEsPrevio = previos.Any(p => string.Equals(p.StoragePath, nuevo.StoragePath, StringComparison.Ordinal));
+        var hayNuevosPropios = rutasNuevas.Any(r => !rutasPrevias.Contains(r));
         var diferido = repo.TryDeferUntilTransactionEnds(
             BorrarPrevios,
-            nuevoEsPrevio ? null : () => BorrarSinFallar(storage, nuevo.StoragePath, logger, "compensacion_transaccion_revertida"));
+            hayNuevosPropios ? () => BorrarNuevos("compensacion_transaccion_revertida") : null);
         if (!diferido)
             BorrarPrevios();
     }

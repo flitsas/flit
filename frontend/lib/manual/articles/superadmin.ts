@@ -294,7 +294,13 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "mandatos",
         title: "2. Mandatos",
         paragraphs: [
-          "La pantalla se organiza en tres pestañas: «Formatos de contrato», «Configuración por organismo» y «Simulador». En las tablas, cada fila agrupa sus opciones en un único botón «Acciones». Plantillas de Contrato Privado de Mandato por organismo. «Configurar mandato» fija la redacción que aplica el OT (plantilla, mandatario institucional / unión temporal, NIT, ciudad de cámara, sigla). «Configurar mandatario» define por compañía el tipo de mandato y el mandatario por defecto. El tipo dice quién ocupa el bloque del mandatario en el contrato: Mandatario de la compañía (firma el mandatario que la compañía registró, sea persona natural o jurídica; es el tipo por defecto), Institucional (organismo) (el organismo o su unión temporal actúa como mandatario) o Abierto (sin mandatario) (nombre, documento y firma quedan en blanco para llenarse a mano). La columna «Tipo de mandato» tiene una ayuda con esta explicación. En la tabla de organismos, la columna «Tipos por compañía» muestra Mandatario de la compañía (el tipo de un organismo nuevo y de toda compañía sin regla propia) y, si las hay, cuántas compañías están en Institucional o Abierto. En «Configurar mandatario», la tabla de compañías muestra la columna «Tipo de mandato» (Persona natural, Persona jurídica o Mandato abierto); una compañía sin regla propia aparece como Persona natural con la marca «Default». En Plataforma puedes cambiar el tipo de una compañía con el lápiz de su fila: Persona jurídica pide el nombre de la entidad (con NIT, ciudad de cámara y sigla opcionales), y Mandato abierto pide confirmación porque la compañía dejará de exigir firma de mandatario en ese organismo. En la sección «Formatos de contrato» una tabla lista cada formato con su nombre, tipo de mandato, versión vigente y fecha de la última edición (con paginación y «Filas por página»); no se pueden crear ni eliminar formatos. El lápiz de cada fila abre el editor: cambia el nombre y el tipo de mandato (el tipo es el valor por defecto del formato; la regla por compañía y organismo sigue mandando) y edita el texto de la plantilla con los botones de variables permitidas (por ejemplo {{placa}} o {{mandante_nombre}}). «Vista previa» abre un PDF de muestra del borrador sin publicarlo; si el texto usa una variable que no existe, se muestra la lista de variables inválidas y no se guarda. «Publicar» pide confirmación: el cambio aplica a los trámites nuevos, los contratos ya emitidos no cambian y requiere validación del PO y de jurídico. El historial muestra número, autor y fecha de cada versión y deja ver el texto de una anterior, sin restaurarla. Si un formato tiene la plantilla editada, su menú «Acciones» ofrece «Restablecer formato»: tras confirmar, el formato vuelve al texto original de FLIT para los mandatos que se generen desde ahora (la versión vigente pasa a «De fábrica»); el nombre, el tipo y el historial de versiones se conservan y los mandatos ya generados no cambian. La Automática no lo ofrece porque usa la plantilla de cada organismo. Si otra persona editó el mismo formato verás un aviso, la fila se recarga y tu texto se conserva. Esta sección solo la ve el Super Admin; el Admin OT y el Admin de Compañía no tienen la entrada de menú y la URL directa muestra acceso denegado. Si otra persona modificó la regla mientras editabas, verás un aviso, la fila se recarga con el tipo actual y no pierdes lo escrito. «Volver al default» devuelve la compañía a Persona natural (Default). La lista de redacciones del selector (y las tarjetas «Formatos de contrato») sale del catálogo del sistema y muestra el nombre vigente de cada formato; si la lista no carga verás un aviso con «Reintentar» y no se ofrecen opciones, y si un organismo guarda un formato que ya no existe se muestra su código sin romper la pantalla. Al cambiar la redacción en el selector, los campos de la entidad (nombre, NIT, ciudad de cámara y sigla) aparecen o se ocultan al instante, según la redacción elegida; el nombre es obligatorio cuando se muestran. El tipo por defecto de un organismo nuevo es Persona natural. En «Configuración por organismo», «Restablecer default» abre una confirmación que lista lo que se perderá (la redacción elegida, el mandatario general del OT y la plantilla propia, solo los que existan) y aclara que las reglas por compañía no se eliminan. Incluye simulador del contrato.",
+          "La pantalla se organiza en cuatro pestañas: «Formatos de contrato», «Configuración por organismo», «Simulador» y «Mandatario de FLIT». En las tablas, cada fila agrupa sus opciones en un único botón «Acciones». Plantillas de Contrato Privado de Mandato por organismo. «Configurar mandato» fija la redacción que aplica el OT (plantilla, mandatario institucional / unión temporal, NIT, ciudad de cámara, sigla). «Configurar mandatario» define por compañía el tipo de mandato y el mandatario por defecto. El tipo dice quién ocupa el bloque del mandatario en el contrato: Mandatario de la compañía (firma el mandatario que la compañía registró, sea persona natural o jurídica; es el tipo por defecto), Institucional (organismo) (el organismo o su unión temporal actúa como mandatario) o Abierto (sin mandatario) (nombre, documento y firma quedan en blanco para llenarse a mano). La columna «Tipo de mandato» tiene una ayuda con esta explicación. En la tabla de organismos, la columna «Tipos por compañía» muestra Mandatario de la compañía (el tipo de un organismo nuevo y de toda compañía sin regla propia) y, si las hay, cuántas compañías están en Institucional o Abierto. En «Configurar mandatario», la tabla de compañías muestra la columna «Tipo de mandato» (Persona natural, Persona jurídica o Mandato abierto); una compañía sin regla propia aparece como Persona natural con la marca «Default». En Plataforma puedes cambiar el tipo de una compañía con el lápiz de su fila: Persona jurídica pide el nombre de la entidad (con NIT, ciudad de cámara y sigla opcionales), y Mandato abierto pide confirmación porque la compañía dejará de exigir firma de mandatario en ese organismo. En la sección «Formatos de contrato» una tabla lista cada formato con su nombre, tipo de mandato, versión vigente y fecha de la última edición (con paginación y «Filas por página»); no se pueden crear ni eliminar formatos. El lápiz de cada fila abre el editor: cambia el nombre y el tipo de mandato (el tipo es el valor por defecto del formato; la regla por compañía y organismo sigue mandando) y edita el texto de la plantilla con los botones de variables permitidas (por ejemplo {{placa}} o {{mandante_nombre}}). «Vista previa» abre un PDF de muestra del borrador sin publicarlo; si el texto usa una variable que no existe, se muestra la lista de variables inválidas y no se guarda. «Publicar» pide confirmación: el cambio aplica a los trámites nuevos, los contratos ya emitidos no cambian y requiere validación del PO y de jurídico. El historial muestra número, autor y fecha de cada versión y deja ver el texto de una anterior, sin restaurarla. Si un formato tiene la plantilla editada, su menú «Acciones» ofrece «Restablecer formato»: tras confirmar, el formato vuelve al texto original de FLIT para los mandatos que se generen desde ahora (la versión vigente pasa a «De fábrica»); el nombre, el tipo y el historial de versiones se conservan y los mandatos ya generados no cambian. La Automática no lo ofrece porque usa la plantilla de cada organismo. Si otra persona editó el mismo formato verás un aviso, la fila se recarga y tu texto se conserva. Esta sección solo la ve el Super Admin; el Admin OT y el Admin de Compañía no tienen la entrada de menú y la URL directa muestra acceso denegado. Si otra persona modificó la regla mientras editabas, verás un aviso, la fila se recarga con el tipo actual y no pierdes lo escrito. «Volver al default» devuelve la compañía a Persona natural (Default). La lista de redacciones del selector (y las tarjetas «Formatos de contrato») sale del catálogo del sistema y muestra el nombre vigente de cada formato; si la lista no carga verás un aviso con «Reintentar» y no se ofrecen opciones, y si un organismo guarda un formato que ya no existe se muestra su código sin romper la pantalla. Al cambiar la redacción en el selector, los campos de la entidad (nombre, NIT, ciudad de cámara y sigla) aparecen o se ocultan al instante, según la redacción elegida; el nombre es obligatorio cuando se muestran. El tipo por defecto de un organismo nuevo es Persona natural. En «Configuración por organismo», «Restablecer default» abre una confirmación que lista lo que se perderá (la redacción elegida, el mandatario general del OT y la plantilla propia, solo los que existan) y aclara que las reglas por compañía no se eliminan. Incluye simulador del contrato.",
+          "Mandatario de FLIT: en la pestaña «Mandatario de FLIT» (solo Super Admin) registras a la persona de FLIT que acude como mandatario de las compañías. Es una persona natural que firma con validación de identidad; su ficha no tiene organismo. «Crear Mandatario de FLIT» pide nombre completo, tipo y número de documento, correo y vigencia (fija o por rango de fechas). No puede haber dos fichas con la misma identificación. Al guardar se abre la ficha y todavía no se envía el enlace. Cada fila tiene «Acciones»: «Ver ficha», «Editar» y «Desactivar» (con confirmación).",
+          "Validación de identidad del Mandatario de FLIT: «Pendiente de validación» significa que no hay firma válida hasta que la persona valide su identidad; «En curso», que se envió el enlace y falta que lo complete; «Aprobada», que ya la validó y vale para las compañías asociadas. «Reenviar validación», dentro de la ficha, envía un único enlace al correo registrado; el aviso dice a qué correo se envió y para qué compañías vale. No hay reenvío por compañía y el botón desaparece cuando está Aprobada. Si el envío falla, el estado no cambia y se muestra el motivo.",
+          "Compañías del Mandatario de FLIT: en la ficha, sección «Compañías asociadas», busca la compañía en «Asociar compañía». Antes de guardar se abre la tabla «Compañía y organismo | Firma hoy | Firmará»; los organismos con mandato institucional o abierto salen marcados «No se reemplaza». Nada cambia hasta pulsar «Confirmar». La asignación vale para todos los organismos de la compañía, incluidos los que se agreguen después, y no para sus compañías hijas.",
+          "Reemplazo y retiro: si la compañía ya tiene otro Mandatario de FLIT, el mensaje nombra a quien sale y a quien queda. «Quitar» muestra la misma tabla y quién vuelve a firmar; la configuración anterior no se borra. Si la configuración cambió mientras revisabas, verás «La vista previa cambió», la tabla actualizada y no se guarda nada hasta que confirmes de nuevo.",
+          "Activar, desactivar y contratos ya generados: en «Acciones» puedes «Desactivar» al Mandatario de FLIT y luego «Activar»lo de nuevo; conserva sus compañías y no repite la validación si sigue vigente. Al asociar o quitar una compañía, activar o desactivar, los contratos de mandato de los trámites sin entregar al organismo (borrador, preparado, preasignación y asignado) se vuelven a generar solos, en unos minutos, con quien corresponda. Los entregados, rechazados, aprobados, anulados y revocados no cambian. Tampoco se pueden actualizar los de un organismo que la compañía ya no tiene habilitado.",
+          "Avisos de validación: con la identidad «Aprobada» no se envía otro enlace; con «En curso» la compañía queda asociada sin enviar otra validación. Mientras no esté aprobada sigue firmando el anterior.",
         ],
       },
       {
@@ -515,6 +521,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "3. Auditoría",
         paragraphs: [
           "Rastro global de operaciones administrativas y de seguridad: usuarios, roles, permisos y autenticación, además del módulo Trámites (creación, aceptación de términos, accesos de red) y el módulo Mandatarios (baja, reactivación, eliminación, retiro del default y reasignación de trámites). Filtra por módulo, actor, entidad y fecha. Es de solo lectura y no se puede alterar (append-only).",
+          "Cambio de documento: al filtrar el módulo «Trámites», cada documento que un Super Admin carga, reemplaza o retira aparece como «Cambio de documento», con la fecha y hora, su nombre marcado como Super Admin, el radicado y el documento afectados y el motivo. El retiro dice además «Documento retirado» y la carga de uno que faltaba, «Documento adjuntado». No se puede editar ni borrar.",
           "Auditoría de permisos individuales: en Usuarios, la pestaña «Auditoría de permisos» lista cada cambio de permisos por usuario con su fecha y hora (DD/MM/AAAA HH:mm), el administrador que lo hizo, el usuario afectado, la compañía, el permiso, la acción (otorgó, denegó, volvió al rol) y el valor antes y después; los intentos rechazados quedan registrados con su motivo. Filtra por usuario, compañía y administrador; si ningún registro coincide, la tabla te lo avisa. La lista se pagina con «Filas por página».",
         ],
       },
@@ -1151,7 +1158,11 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "documento aprobado",
       "version anterior",
       "historico",
+      "motivo",
       "observacion",
+      "reemplazar archivo",
+      "borrar documento",
+      "asistente",
       "linea de tiempo",
       "trazabilidad",
       "consolidado",
@@ -1166,7 +1177,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "1. Qué es y quién lo puede hacer",
         paragraphs: [
           "«Actualizar documento» permite cargar o reemplazar un documento de un trámite en cualquier estado: Borrador, Preparado, Asignado, Entregado, Aprobado, Anulado o Revocado. Ya no hace falta pasar el trámite a Borrador, subir el archivo y volver a moverlo.",
-          "Solo lo tiene el Super Admin de FLIT. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
+          "Solo la ve el rol Super Admin de FLIT: ningún permiso suelto la habilita para otro rol. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
         ],
       },
       {
@@ -1175,12 +1186,16 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Paso 1. En Trámites, busca el trámite y abre «Acciones» en su fila.",
           "Paso 2. Elige «Actualizar documento». La ventana muestra el radicado y el estado actual del trámite.",
-          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás «El documento actual quedará como versión anterior».",
+          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás el aviso de que el documento actual quedará como versión anterior.",
           "Paso 4. Elige el archivo (PDF, JPG, PNG o WEBP, hasta 20 MB).",
-          "Paso 5. Escribe la observación: por qué actualizas el documento. Es obligatoria (hasta 1.000 caracteres) y el botón no se activa sin ella.",
-          "Paso 6. Pulsa «Actualizar documento». Verás «Documento actualizado.» y el trámite sigue en el mismo estado.",
+          "Paso 5. Escribe el motivo: por qué cambias el documento. Es obligatorio (hasta 1.000 caracteres) y el botón no se activa sin él.",
+          "Paso 6. Pulsa «Reemplazar archivo» (si ese documento ya estaba cargado) o «Adjuntar archivo» (si faltaba). Mientras sube dice «Subiendo…». Al terminar verás «Documento actualizado.» y el trámite sigue en el mismo estado. Con «Cancelar» no se guarda nada.",
         ],
         callouts: [
+          {
+            variant: "warning",
+            text: "En FLIT el organismo de tránsito ve el archivo nuevo; lo que ya haya recibido por fuera o haya descargado no se actualiza ni se le reenvía. En Rechazado la ventana avisa que el organismo ya recibió el documento anterior: al volver a radicar, verifica que vaya el nuevo.",
+          },
           {
             variant: "info",
             text: "Si otro proceso ya cargó ese mismo documento al mismo tiempo, el sistema te lo avisa y no reemplaza nada: vuelve a abrir el trámite y revisa antes de intentarlo de nuevo.",
@@ -1190,16 +1205,29 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           {
             kind: "diagram",
             id: "flujo-actualizar-documento-admin",
-            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y la observación obligatoria; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
+            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y el motivo obligatorio; el trámite no cambia de estado, el archivo anterior queda como versión anterior, el historial y la línea de tiempo registran «Cambio de documento» y el consolidado anterior se retira hasta que se arme de nuevo",
             caption: "Actualizar un documento sin cambiar el estado del trámite.",
           },
+        ],
+      },
+      {
+        id: "asistente",
+        title: "Desde el asistente del trámite",
+        paragraphs: [
+          "En Borrador o Subsanación no necesitas salir del asistente. Al reemplazar un documento ya cargado, o al pulsar «Borrar» (o «Eliminar» en las casillas que admiten varios archivos), se abre una ventana que pide el «Motivo» (obligatorio, hasta 1.000 caracteres). Confirma con «Reemplazar archivo» o «Borrar documento».",
+          "Aplica a los documentos del asistente, incluidos el certificado de blindaje, el de Cámara de Comercio, el soporte de prenda, la escritura del representante legal y los soportes de cambio de color, combustible o carrocería. En la «Carga Masiva» se pide un solo motivo para todos los documentos que se van a reemplazar.",
+          "En los dos casos la versión anterior se conserva y solo la ve el Super Admin. Con el motivo vacío no se puede confirmar, y con «Cancelar» no se sube ni se borra nada. Cargar un documento que faltaba no pide motivo.",
+          "Si una parte deja de ser persona jurídica, la ventana también aparece para retirar su certificado de Cámara de Comercio; si cancelas, el certificado se conserva en el trámite.",
+          "Los demás roles reemplazan y borran como siempre, sin esta ventana.",
         ],
       },
       {
         id: "anterior",
         title: "3. Qué pasa con el archivo anterior",
         paragraphs: [
-          "El archivo anterior no se borra: queda como «Versión anterior» y se puede ver y descargar en «Ver documentos», en el detalle del trámite y en la vista del organismo de tránsito.",
+          "El archivo anterior no se borra: queda guardado como documento anterior y solo lo ve el rol Super Admin. La compañía y el organismo de tránsito ven únicamente el vigente.",
+          "Para compararlo, abre «Ver documentos», los documentos del detalle del trámite o la vista del organismo de tránsito. Dentro de la fila del documento pulsa «Documentos anteriores»: salen del más reciente al más antiguo, cada uno con la fecha y hora (DD/MM/YYYY HH:mm), quién lo reemplazó, el motivo, «Ver» y «Descargar».",
+          "Si un documento se retiró sin reemplazo dice «Retirado» y, cuando no queda una fila de ese tipo, aparece aparte con su nombre. Si no hay ninguno verás «Este trámite no tiene documentos anteriores.»; si la consulta falla, pulsa «Reintentar».",
           "El documento que cuenta para el trámite (el que va al consolidado y el que ve el organismo como vigente) es siempre el nuevo.",
         ],
       },
@@ -1207,16 +1235,17 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "trazabilidad",
         title: "4. Trazabilidad en la línea de tiempo",
         paragraphs: [
-          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y la observación.",
+          "Cada cambio queda como «Cambio de documento · nombre del documento» en «Estado del trámite» (el panel que se abre desde el estado, en el listado) y en «Línea de Tiempo del Trámite», con «Ejecutado por», el motivo y la fecha y hora. En la línea de tiempo, además, «Rol» dice «Super Admin». También queda en Auditoría, módulo «Trámites».",
           "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
-          "La misma tarjeta la ven la compañía y el organismo de tránsito en su línea de tiempo.",
+          "La compañía y el organismo de tránsito ven la línea con el motivo, sin acceso al archivo anterior.",
         ],
       },
       {
         id: "consolidado",
         title: "5. El consolidado",
         paragraphs: [
-          "No tienes que hacer nada: al abrir «Ver consolidado» después de la actualización, el consolidado se vuelve a generar con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "Después de cambiar un documento, el consolidado y el consolidado maestro que contenían el anterior se retiran del trámite, incluido el cargado a mano. Quedan en «Documentos anteriores» con su nombre («Consolidado» o «Consolidado maestro»), visibles solo para el Super Admin. Al abrir «Ver consolidado» se arma de nuevo con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "El consolidado maestro de un trámite ya radicado no se vuelve a armar: verás «El trámite aún no tiene consolidado generado. Si se cambió un documento, el anterior se retiró del trámite.»",
           "En un trámite en estado final verás el aviso «Documento final»: es su expediente definitivo y solo se vuelve a generar si un administrador actualiza un documento.",
           "Los trámites migrados de FLIT 1 en estado final conservan su consolidado original.",
         ],

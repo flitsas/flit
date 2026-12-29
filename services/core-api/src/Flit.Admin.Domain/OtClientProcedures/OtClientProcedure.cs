@@ -302,16 +302,22 @@ public sealed class OtClientProcedureModificacion
     public string? Motivo { get; init; }
     /// <summary>Bug #14820 — correo de quien hizo el paso de estado; solo las filas «Estado».</summary>
     public string? ActorEmail { get; init; }
+    /// <summary>HU #15253 — «Super Admin» en los cambios de documento hechos con ese rol.</summary>
+    public string? ActorRol { get; init; }
 }
 
 /// <summary>Bug #14604 — documento que el administrador actualizó, para abrir el nuevo y el anterior desde la línea de tiempo.</summary>
 public sealed class OtDocumentoActualizado
 {
     public string Tipo { get; init; } = string.Empty;
-    public Guid AttachmentId { get; init; }
+    /// <summary>HU #15252 — null sin rol Super Admin cuando ese archivo ya no es el vigente.</summary>
+    public Guid? AttachmentId { get; init; }
     public string Filename { get; init; } = string.Empty;
     public Guid? AnteriorAttachmentId { get; init; }
     public string? AnteriorFilename { get; init; }
+    /// <summary>HU #15252 — solo Super Admin: <see cref="AttachmentId"/> se abre por los endpoints de versiones.</summary>
+    public bool EsVersion { get; init; }
+    public bool AnteriorEsVersion { get; init; }
 }
 
 /// <summary>Actor visible para el OT en el detalle del trámite de cliente.</summary>

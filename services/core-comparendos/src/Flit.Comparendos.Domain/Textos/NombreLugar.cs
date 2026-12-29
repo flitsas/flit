@@ -2,7 +2,8 @@ namespace Flit.Comparendos.Domain.Textos;
 
 /// <summary>
 /// El nombre de un municipio u organismo para leerlo en un mensaje. Las fuentes lo escriben en mayúsculas y casi siempre sin tilde
-/// («MEDELLIN», «CHIA», «LA DORADA»): aquí queda «Medellín», «Chía», «La Dorada». Un texto que ya trae minúsculas se deja como está.
+/// («MEDELLIN», «CHIA», «LA DORADA»): aquí queda «Medellín», «Chía», «La Dorada». A un texto que ya trae minúsculas solo se le ponen
+/// las tildes que le falten («Medellin»).
 /// </summary>
 public static class NombreLugar
 {
@@ -23,14 +24,17 @@ public static class NombreLugar
         if (string.IsNullOrWhiteSpace(texto))
             return string.Empty;
         var limpio = string.Join(' ', texto.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        if (limpio.Any(char.IsLower))
-            return limpio;
-
+        var conMinusculas = limpio.Any(char.IsLower);
         var palabras = limpio.Split(' ');
         for (var i = 0; i < palabras.Length; i++)
-            palabras[i] = Palabra(palabras[i], primera: i == 0);
+            palabras[i] = conMinusculas ? SoloTilde(palabras[i]) : Palabra(palabras[i], primera: i == 0);
         return string.Join(' ', palabras);
     }
+
+    private static string SoloTilde(string palabra) =>
+        !ConTilde.TryGetValue(TextoNormalizado.De(palabra), out var correcta) ? palabra
+        : char.IsLower(palabra[0]) ? char.ToLowerInvariant(correcta[0]) + correcta[1..]
+        : correcta;
 
     private static string Palabra(string palabra, bool primera)
     {

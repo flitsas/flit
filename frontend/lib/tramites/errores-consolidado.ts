@@ -20,7 +20,9 @@ export const ERRORES_CONSOLIDADO: Readonly<Record<string, string>> = {
   fur_requerido: 'El trámite aún no tiene el FUR generado: genéralo antes de consolidar el expediente.',
   documentos_incompletos: 'Faltan documentos obligatorios del trámite.',
   modalidad_no_soportada: 'Este tipo de trámite no admite expediente consolidado.',
-  consolidado_no_generado: 'El trámite aún no tiene consolidado generado.',
+  // HU #15256 — tras un cambio de documento el consolidado anterior se retira del trámite.
+  consolidado_no_generado:
+    'El trámite aún no tiene consolidado generado. Si se cambió un documento, el anterior se retiró del trámite.',
   generacion_bloqueada_estado_final:
     'El trámite ya está aprobado o anulado: su documentación es definitiva y no se regenera.',
   // Defecto del cliente (un GET nunca debe forzar): al usuario solo le sirve reintentar.
