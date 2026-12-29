@@ -48,7 +48,7 @@ import {
 } from "@/lib/api/flit-mandatario-lectura";
 import { describirFirmaFlit } from "@/lib/plataforma/mandatario-flit-lectura";
 import { useConsultaLectura } from "@/lib/plataforma/useConsultaLectura";
-import { avisoPrevaleceOrganismo } from "@/lib/plataforma/mandatario-organismo";
+import { avisoPrevaleceOrganismo, explicarFirmaOrganismo } from "@/lib/plataforma/mandatario-organismo";
 import { getToken } from "@/lib/api/client";
 import { decodeJwtPayload } from "@/lib/auth/jwt";
 import { formatDocumentWithType } from "@/lib/display/document-number";
@@ -388,6 +388,7 @@ export function CompanyMandatariosPanel({
       ? flit.datos.offices.filter((o) => o.signer.isFlit).map((o) => o.transitOfficeId)
       : [],
   );
+  const firmaOtroEn = new Set(delOrganismo.filter((o) => o.signing).map((o) => o.transitOfficeId));
   // Con asignación de FLIT la lista no está vacía aunque la compañía no tenga mandatarios.
   const estadoLista: UiStatus = status === "empty" && flit.datos ? "ready" : status;
   // La consulta de FLIT es informativa: no frena el alta ni tapa la lista propia mientras llega.
@@ -501,7 +502,7 @@ export function CompanyMandatariosPanel({
               aria-label="Avisos de mandatarios del organismo"
             >
               {[...ocupados].map(([id, nombre]) => (
-                <li key={id}>{avisoPrevaleceOrganismo(nombre, firmaFlitEn.has(id))}</li>
+                <li key={id}>{avisoPrevaleceOrganismo(nombre, firmaFlitEn.has(id), firmaOtroEn.has(id))}</li>
               ))}
             </ul>
           )}
@@ -802,6 +803,9 @@ function FilaDelOrganismo({ signer }: { signer: OrganismMandateSigner }) {
       ))}
       <td data-label="Organismos" className={celda} style={borde}>
         {signer.transitOfficeName}
+        {signer.signing ? (
+          <span className="mt-0.5 block text-xs text-muted-foreground">{explicarFirmaOrganismo(signer.signing)}</span>
+        ) : null}
       </td>
       <td data-label="Acciones" className={`rounded-r-xl border-r text-right ${celda}`} style={borde}>
         <span className="text-muted-foreground">Solo lectura</span>
