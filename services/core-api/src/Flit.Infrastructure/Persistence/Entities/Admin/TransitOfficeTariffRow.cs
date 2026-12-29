@@ -55,7 +55,18 @@ public sealed class TransitOfficeTariffRow
 
     public string? Observation { get; set; }
 
+    /// <summary><c>import</c>, <c>manual</c> o <c>import_edited</c> (HU #15316).</summary>
+    public string Origin { get; set; } = "import";
+
     public bool IsCurrent { get; set; }
+
+    /// <summary>Momento en que dejó de ser vigente; distingue una fila retirada de una de preview.</summary>
+    public DateTimeOffset? RetiredAt { get; set; }
+
+    public Guid? RetiredBy { get; set; }
+
+    /// <summary>Lote que la retiró o reemplazó; null si el retiro fue manual.</summary>
+    public Guid? RetiredByImportId { get; set; }
 
     public long RowVersion { get; set; }
 

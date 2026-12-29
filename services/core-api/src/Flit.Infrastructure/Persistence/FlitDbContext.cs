@@ -226,6 +226,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     /// <summary>HU #15293 — filas de plantilla de 21 columnas (<c>admin.transit_office_tariff_rows</c>).</summary>
     public DbSet<TransitOfficeTariffRow> TransitOfficeTariffRows => Set<TransitOfficeTariffRow>();
 
+    /// <summary>HU #15316 — cobros adicionales por organismo × año (<c>admin.transit_office_additional_charges</c>).</summary>
+    public DbSet<TransitOfficeAdditionalCharge> TransitOfficeAdditionalCharges => Set<TransitOfficeAdditionalCharge>();
+
     /// <summary>
     /// Catálogo global de causales de rechazo (SuperAdmin). Sustituye al motivo escrito a mano
     /// como dato agregable del reporte de motivos.

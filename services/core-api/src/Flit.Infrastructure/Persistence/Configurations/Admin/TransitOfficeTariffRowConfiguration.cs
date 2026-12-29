@@ -44,7 +44,11 @@ internal sealed class TransitOfficeTariffRowConfiguration : IEntityTypeConfigura
         builder.Property(x => x.ControlStatus).HasColumnName("control_status").HasMaxLength(30).IsRequired();
         builder.Property(x => x.SourcePage).HasColumnName("source_page").HasMaxLength(40);
         builder.Property(x => x.Observation).HasColumnName("observation").HasMaxLength(500);
+        builder.Property(x => x.Origin).HasColumnName("origin").HasMaxLength(20).IsRequired().HasDefaultValue("import");
         builder.Property(x => x.IsCurrent).HasColumnName("is_current").IsRequired().HasDefaultValue(true);
+        builder.Property(x => x.RetiredAt).HasColumnName("retired_at");
+        builder.Property(x => x.RetiredBy).HasColumnName("retired_by");
+        builder.Property(x => x.RetiredByImportId).HasColumnName("retired_by_import_id");
         builder.Property(x => x.RowVersion).HasColumnName("row_version").HasDefaultValue(0L).IsConcurrencyToken();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired().HasDefaultValueSql("now()");
         builder.Property(x => x.CreatedBy).HasColumnName("created_by");
@@ -61,10 +65,16 @@ internal sealed class TransitOfficeTariffRowConfiguration : IEntityTypeConfigura
             .IsUnique()
             .HasFilter("is_current")
             .HasDatabaseName("uq_transit_office_tariff_rows_grain_current");
+        builder.HasIndex(x => new { x.TariffYear, x.TransitOfficeId, x.ProcedureTypeId, x.VehicleTariffClassId })
+            .IsUnique()
+            .HasFilter("is_current AND variant = '' AND procedure_type_id IS NOT NULL")
+            .HasDatabaseName("uq_transit_office_tariff_rows_type_class_current");
         builder.HasIndex(x => x.TariffYear).HasDatabaseName("ix_transit_office_tariff_rows_year");
         builder.HasIndex(x => new { x.TransitOfficeId, x.TariffYear })
             .HasDatabaseName("ix_transit_office_tariff_rows_office_year");
         builder.HasIndex(x => x.ImportId).HasDatabaseName("ix_transit_office_tariff_rows_import");
+        builder.HasIndex(x => x.RetiredByImportId)
+            .HasDatabaseName("ix_transit_office_tariff_rows_retired_by_import");
         builder.HasIndex(x => x.VehicleTariffClassId).HasDatabaseName("ix_transit_office_tariff_rows_class");
         builder.HasIndex(x => x.ProcedureTypeId).HasDatabaseName("ix_transit_office_tariff_rows_procedure_type");
         builder.HasIndex(x => x.TemplateProcedureCode).HasDatabaseName("ix_transit_office_tariff_rows_template_code");
@@ -84,6 +94,11 @@ internal sealed class TransitOfficeTariffRowConfiguration : IEntityTypeConfigura
             .HasForeignKey(x => x.ImportId)
             .OnDelete(DeleteBehavior.SetNull)
             .HasConstraintName("fk_transit_office_tariff_rows_imports");
+        builder.HasOne<TransitOfficeTariffImport>()
+            .WithMany()
+            .HasForeignKey(x => x.RetiredByImportId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .HasConstraintName("fk_transit_office_tariff_rows_retired_by_import");
         builder.HasOne<VehicleTariffClass>()
             .WithMany()
             .HasForeignKey(x => x.VehicleTariffClassId)

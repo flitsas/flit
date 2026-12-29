@@ -25,6 +25,33 @@ public sealed class TransitOfficeTariffImport
 
     public int RetiredCount { get; set; }
 
+    /// <summary><c>single_sheet</c> o <c>workbook</c> (HU #15316).</summary>
+    public string SourceFormat { get; set; } = "single_sheet";
+
+    public int SinTipoActivoCount { get; set; }
+
+    public int VarianteCount { get; set; }
+
+    public int ControlNoOkCount { get; set; }
+
+    public int TipoNoReconocidoCount { get; set; }
+
+    public int ManualUpdatedCount { get; set; }
+
+    public int ManualRetiredCount { get; set; }
+
+    /// <summary>Null si el archivo no trae la hoja de cobros adicionales.</summary>
+    public int? AdditionalChargeCount { get; set; }
+
+    /// <summary><c>SI</c>, <c>NO</c>, <c>POR_CONFIRMAR</c> o null si el formato no trae la marca.</summary>
+    public string? FileTaxFlag { get; set; }
+
+    /// <summary>SHA-256 del estado vigente al crear el preview; null en lotes anteriores al DDL 230.</summary>
+    public string? BaseFingerprint { get; set; }
+
+    /// <summary>Avisos del preview en JSON (<c>jsonb</c>).</summary>
+    public string PreviewNotices { get; set; } = "{}";
+
     public DateTimeOffset? ConfirmedAt { get; set; }
 
     public Guid? ConfirmedBy { get; set; }
