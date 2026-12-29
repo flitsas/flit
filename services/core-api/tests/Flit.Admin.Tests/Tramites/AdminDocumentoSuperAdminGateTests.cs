@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using Flit.Api.Authorization;
+using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -54,9 +55,52 @@ public sealed class AdminDocumentoSuperAdminGateTests : IClassFixture<AdminDocum
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string role, string method, string ruta)
+    private static readonly Guid Version = Guid.Parse("a0000000-0004-4000-8000-000000015252");
+
+    private const string Versiones = "documentos/versiones";
+
+    // HU #15252 AC2 — para cualquier otro rol las versiones no existen: 404 y no se consulta nada.
+    [Theory]
+    [InlineData("gestor")]
+    [InlineData("AdminCompany")]
+    [InlineData("ot_admin")]
+    [InlineData("AdminRed")]
+    public async Task HU15252_OtroRol_PidiendoUnaVersionPorSuId_Recibe404(string role)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/admin/tramites/{Tramite}/{ruta}");
+        foreach (var ruta in new[]
+                 {
+                     Versiones, $"{Versiones}/{Version}/preview-url", $"{Versiones}/{Version}/download",
+                 })
+        {
+            var response = await SendAsync(role, "GET", ruta);
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, ruta);
+        }
+
+        _factory.Instances.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HU15252_SuperAdmin_ListaLasVersiones_YUnIdInexistenteEs404()
+    {
+        var trámite = Guid.CreateVersion7();
+        _factory.Instances.GetByIdWithAttachmentsAsync(trámite, Tenant, Arg.Any<CancellationToken>())
+            .Returns(new ProcedureInstance { Id = trámite, TenantId = Tenant });
+        _factory.Instances.GetVersionesAnterioresAsync(trámite, Tenant, Arg.Any<CancellationToken>())
+            .Returns(new VersionesAnterioresDelTramite([], []));
+
+        var lista = await SendAsync("SuperAdmin", "GET", Versiones, trámite);
+        var inexistente = await SendAsync("SuperAdmin", "GET", $"{Versiones}/{Version}/download", trámite);
+
+        lista.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await lista.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("\"versiones\":[]");
+        inexistente.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(string role, string method, string ruta, Guid? tramite = null)
+    {
+        using var request = new HttpRequestMessage(
+            new HttpMethod(method), $"/api/v1/admin/tramites/{tramite ?? Tramite}/{ruta}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(role));
         request.Headers.Add("X-Tenant-Id", Tenant.ToString());
         if (method == "POST")

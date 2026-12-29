@@ -772,6 +772,12 @@ public interface IProcedureInstanceRepository
     void RemoveAttachment(ProcedureInstanceAttachment attachment);
 
     /// <summary>
+    /// HU #15252 — versiones anteriores del trámite (almacén reservado y las que siguen como históricas en la tabla de
+    /// adjuntos) y los nombres de los documentos que no lo son.
+    /// </summary>
+    Task<VersionesAnterioresDelTramite> GetVersionesAnterioresAsync(Guid id, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
     /// HU #15249 — adjuntos del trámite que una solicitud de revocatoria referencia como soporte o decisión (FK
     /// <c>ON DELETE RESTRICT</c>, DDL 115): no pueden salir de la tabla de adjuntos.
     /// </summary>
@@ -1152,7 +1158,9 @@ public sealed record ProcedureInstanceModificacionEntry(
     // adjuntos nuevo y anterior, para abrirlos desde la línea de tiempo.
     DocumentoActualizadoLectura? Documento = null,
     // Bug #14820 — correo de quien hizo el cambio de dato; null para actores de sistema.
-    string? ChangedByEmail = null);
+    string? ChangedByEmail = null,
+    // HU #15252 — motivo del retiro de un documento por el Super Admin.
+    string? Motivo = null);
 
 /// <summary>
 /// Bug #14604 — documento que el administrador actualizó: tipo, adjunto nuevo y el que estaba antes (si
@@ -1163,7 +1171,15 @@ public sealed record DocumentoActualizadoLectura(
     Guid AttachmentId,
     string Filename,
     Guid? AnteriorAttachmentId,
-    string? AnteriorFilename);
+    string? AnteriorFilename,
+    // HU #15252 — solo para el Super Admin: el id es de una versión anterior y se abre por los endpoints de versiones.
+    bool EsVersion = false,
+    bool AnteriorEsVersion = false);
+
+/// <summary>HU #15252 — ver <see cref="IProcedureInstanceRepository.GetVersionesAnterioresAsync"/>.</summary>
+public sealed record VersionesAnterioresDelTramite(
+    IReadOnlyList<ProcedureInstanceAttachmentVersion> Versiones,
+    IReadOnlyList<string> NombresVigentes);
 
 /// <summary>
 /// Proyección de lectura de una fila de <c>procedure_instance_status_history</c> con el nombre

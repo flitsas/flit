@@ -44,6 +44,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     private readonly Flit.Tramites.Application.Documents.IFurTemplateResolver? _furTemplateResolver;
     private readonly IOtUserClientScopeResolver? _clientScope;
     private readonly ITramiteFirmaEvaluator _firma;
+    private readonly IAccesoVersionesAnteriores? _accesoVersiones;
 
     /// <summary>
     /// Alcance de compañías cliente del usuario en curso para la operación actual (<c>null</c> = todas). Lo fija
@@ -65,8 +66,11 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         IEffectiveTransitOfficeListResolver? effectiveOffices = null,
         Flit.Tramites.Application.Documents.IFurTemplateResolver? furTemplateResolver = null,
         IOtUserClientScopeResolver? clientScope = null,
-        ITramiteFirmaEvaluator? firma = null)
+        ITramiteFirmaEvaluator? firma = null,
+        // HU #15252 — sin él el detalle del organismo no nombra ninguna versión anterior.
+        IAccesoVersionesAnteriores? accesoVersiones = null)
     {
+        _accesoVersiones = accesoVersiones;
         _firma = firma ?? new TramiteFirmaEvaluator(new ProcedureInstanceRepository(context));
         // Alcance de compañías cliente por usuario OT. Null en tests que construyen el repo a mano: todas.
         _clientScope = clientScope;
@@ -1920,11 +1924,18 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
 
         // Payload roto de dato_modificado se omite. Un acto conocido se proyecta con su etiqueta.
         // No se loguea el payload (puede traer PII).
+        // HU #15252 — el organismo ve el cambio y su motivo, nunca la versión anterior (el Super Admin sí).
+        var ocultacion = new OcultacionDocumentos(
+            _accesoVersiones?.Permitido == true,
+            await ProcedureInstanceRepository
+                .LeerVersionesAnterioresAsync(_context, procedureInstanceId, tenantId: null, ct)
+                .ConfigureAwait(false));
+
         var projected = new List<StatusHistoryModificacionLectura.Fila>(raw.Count);
         foreach (var row in raw)
         {
             if (StatusHistoryModificacionLectura.TryProject(
-                    row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila))
+                    row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila, ocultacion))
                 projected.Add(fila);
         }
 
@@ -1990,6 +2001,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ActorNombre = StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                 ActorCompania = StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
                 ActorEmail = p.CreatedBy is { } uid3 && emails.TryGetValue(uid3, out var em) ? em : null,
+                Motivo = p.Motivo,
                 Documento = p.Documento is { } d
                     ? new OtDocumentoActualizado
                     {
@@ -1998,6 +2010,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                         Filename = d.Filename,
                         AnteriorAttachmentId = d.AnteriorAttachmentId,
                         AnteriorFilename = d.AnteriorFilename,
+                        EsVersion = d.EsVersion,
+                        AnteriorEsVersion = d.AnteriorEsVersion,
                     }
                     : null,
             };

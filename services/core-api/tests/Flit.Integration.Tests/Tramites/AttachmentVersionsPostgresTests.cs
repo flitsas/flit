@@ -1,4 +1,8 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Flit.Tramites.Application.UseCases.ProcedureInstances.Estados;
+using Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Infrastructure.Persistence.Repositories;
 using Flit.Infrastructure.Persistence.Sql;
@@ -267,9 +271,192 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
         (await IdsAsync(Adjuntos)).Should().BeEquivalentTo([cargadoPorAdmin, delGestor]);
     }
 
+    // ── HU #15252: las versiones anteriores, solo para el Super Admin ────────────────────────────────
+
+    private static readonly IAccesoVersionesAnteriores SuperAdmin = new Acceso(true);
+    private static readonly IAccesoVersionesAnteriores OtroRol = new Acceso(false);
+
+    [PostgresFact]
+    public async Task HU15252_AC1_ElSuperAdminVeLasDosVersiones_ConMotivoAutorYFecha_YPuedeAbrirlas()
+    {
+        var (primera, segunda, _) = await DosCambiosAsync();
+        var storage = Substitute.For<IAttachmentStorage>();
+        storage.GetPresignedViewUrlAsync($"ruta/{primera:N}", Arg.Any<CancellationToken>())
+            .Returns(("https://s3/primera", DateTimeOffset.UtcNow.AddMinutes(5)));
+        storage.OpenReadAsync($"ruta/{primera:N}", Arg.Any<CancellationToken>())
+            .Returns(new MemoryStream([1, 2, 3]));
+        await using var ctx = NewContext();
+        var handler = new AdminDocumentoVersionesHandler(
+            new ProcedureInstanceRepository(ctx), storage, new DocumentTypeCatalog(ctx));
+
+        var (lista, error) = await handler.ListarAsync(Tramite, Compania, Ct);
+
+        error.Should().BeNull();
+        lista!.Versiones.Select(v => v.VersionId).Should().Equal(segunda, primera);
+        lista.Versiones.Select(v => v.Motivo).Should().Equal("Segundo cambio", "Primer cambio");
+        lista.Versiones.Should().OnlyContain(v => v.ReplacedByUserId == Admin
+            && v.ReplacedByName == "Administrador sintético 15249"
+            && v.ReplacedAt > DateTimeOffset.UtcNow.AddMinutes(-5)
+            && v.Tipo == "soat" && v.Nombre.Length > 0);
+        lista.Versiones.Select(v => v.Filename).Should().Equal("intermedio.pdf", "soat.pdf");
+        (await handler.PreviewUrlAsync(Tramite, Compania, primera, Ct)).Result!.Url.Should().Be("https://s3/primera");
+        (await handler.DescargarAsync(Tramite, Compania, primera, Ct)).Result!.Filename.Should().Be("soat.pdf");
+        // Aislamiento: ni otro tenant, ni otro trámite, ni un id que no es versión.
+        (await handler.PreviewUrlAsync(Tramite, Guid.CreateVersion7(), primera, Ct)).Error.Should().Be("not_found");
+        (await handler.DescargarAsync(Guid.CreateVersion7(), Compania, primera, Ct)).Error.Should().Be("not_found");
+        (await handler.PreviewUrlAsync(Tramite, Compania, Guid.CreateVersion7(), Ct)).Error.Should().Be("not_found");
+    }
+
+    [PostgresFact]
+    public async Task HU15252_AC3_HistorialDetalleYPdf_DeOtroRol_MuestranElCambioYElMotivo_SinElAnterior()
+    {
+        var (primera, segunda, vigente) = await DosCambiosAsync();
+        string[] prohibido = ["soat.pdf", "intermedio.pdf", primera.ToString(), segunda.ToString()];
+
+        var (historial, detalle, pdf) = await LeerAsync(OtroRol);
+
+        foreach (var texto in new[] { historial, detalle, pdf })
+            texto.Should().NotContainAny(prohibido);
+        historial.Should().Contain("Primer cambio").And.Contain("Segundo cambio")
+            .And.Contain("final.pdf").And.Contain(vigente.ToString());
+        pdf.Should().Contain("Primer cambio").And.Contain("Segundo cambio");
+        detalle.Should().Contain("Segundo cambio");
+    }
+
+    [PostgresFact]
+    public async Task HU15252_ElSuperAdmin_SigueViendoElAnterior_YSabeQueSeAbreComoVersion()
+    {
+        var (primera, segunda, vigente) = await DosCambiosAsync();
+        await using var ctx = NewContext();
+
+        var (historial, _) = await new GetStatusHistoryHandler(new ProcedureInstanceRepository(ctx, acceso: SuperAdmin))
+            .HandleAsync(Tramite, Compania, 1, 50, Ct);
+
+        var documentos = historial!.Modificaciones!.Where(m => m.Documento is not null).Select(m => m.Documento!).ToList();
+        documentos.Should().HaveCount(2);
+        documentos.Single(d => d.AttachmentId == vigente).Should().BeEquivalentTo(
+            new { AnteriorAttachmentId = segunda, AnteriorEsVersion = true, EsVersion = false });
+        documentos.Single(d => d.AttachmentId == segunda).Should().BeEquivalentTo(
+            new { AnteriorAttachmentId = primera, AnteriorEsVersion = true, EsVersion = true });
+        historial.Modificaciones!.Select(m => m.Nuevo).Should().Contain(n => n.Contains("Reemplaza a: soat.pdf"));
+    }
+
+    [PostgresFact]
+    public async Task HU15252_RetiroDelSuperAdmin_OtroRolVeElRetiroConMotivo_SinNombreDeArchivo()
+    {
+        await SembrarAsync();
+        var adjunto = await AdjuntoAsync("soat", historico: false);
+        // Fila de bitácora que dejó la carga original del gestor.
+        await EjecutarAsync(
+            $$"""
+              INSERT INTO tramites.procedure_instance_events (tenant_id, procedure_instance_id, tipo, payload, created_at)
+              VALUES ('{{Compania}}', '{{Tramite}}', 'dato_modificado',
+                      '{"etiqueta":"Documento","campo":"documento","anterior":"","nuevo":"Cargado · soat · soat.pdf"}',
+                      now() - interval '1 hour')
+              """);
+        await using (var ctx = NewContext())
+        {
+            (await new DeleteAttachmentHandler(new ProcedureInstanceRepository(ctx), Substitute.For<IAttachmentStorage>())
+                .HandleAsync(Tramite, Compania, adjunto, Admin, new RetiroSuperAdmin("No correspondía"), Ct))
+                .Should().BeNull();
+        }
+
+        await using var lectura = NewContext();
+        var (historial, _) = await new GetStatusHistoryHandler(new ProcedureInstanceRepository(lectura))
+            .HandleAsync(Tramite, Compania, 1, 50, Ct);
+
+        JsonSerializer.Serialize(historial).Should().NotContain("soat.pdf");
+        historial!.Modificaciones!.Select(m => (m.Nuevo, m.Motivo)).Should().Equal(
+            ("Retirado · soat", "No correspondía"), ("Cargado · soat", null));
+    }
+
+    [PostgresFact]
+    public async Task HU15252_ElAnteriorQueSigueEnLaTabla_SoloElSuperAdminLoVe_YElDeRevocatoriaSinCambioSigueVisible()
+    {
+        await SembrarAsync();
+        var soporte = await AdjuntoAsync("soat", historico: false);
+        await RevocatoriaAsync(soporte);
+        // Histórico por revocatoria: no lo nombra ningún «Actualizar documento».
+        var porRevocatoria = await AdjuntoAsync("fur", historico: true);
+        var (cambio, _) = await ReemplazarAsync("soat");
+        var storage = Substitute.For<IAttachmentStorage>();
+        storage.GetPresignedViewUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(("https://s3/x", DateTimeOffset.UtcNow.AddMinutes(5)));
+        storage.OpenReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => new MemoryStream([1]));
+
+        foreach (var (acceso, ve) in new[] { (OtroRol, false), (SuperAdmin, true) })
+        {
+            await using var ctx = NewContext();
+            var repo = new ProcedureInstanceRepository(ctx, acceso: acceso);
+            var (lista, _) = await new ListAttachmentsHandler(repo, acceso: acceso).HandleAsync(Tramite, Compania, Ct);
+            Guid[] esperados = ve ? [soporte, porRevocatoria, cambio!.AttachmentId] : [porRevocatoria, cambio!.AttachmentId];
+            lista!.Attachments.Select(a => a.Id).Should().BeEquivalentTo(esperados);
+            var error = ve ? null : "not_found";
+            (await new DownloadAttachmentHandler(repo, storage, acceso).HandleAsync(Tramite, Compania, soporte, Ct))
+                .Error.Should().Be(error);
+            (await new GetAttachmentPreviewUrlHandler(repo, storage, acceso: acceso)
+                .HandleAsync(Tramite, Compania, soporte, Ct)).Error.Should().Be(error);
+        }
+
+        await using var lectura = NewContext();
+        var (versiones, _) = await new AdminDocumentoVersionesHandler(new ProcedureInstanceRepository(lectura), storage)
+            .ListarAsync(Tramite, Compania, Ct);
+        var version = versiones!.Versiones.Should().ContainSingle().Subject;
+        version.VersionId.Should().Be(soporte);
+        version.Motivo.Should().Be("Era de otro vehículo");
+        version.ReplacedByUserId.Should().Be(Admin);
+    }
+
+    [PostgresFact]
+    public async Task HU15252_Flito_NoRecibeLaFacturaReemplazada()
+    {
+        await SembrarAsync();
+        var anterior = await AdjuntoAsync("factura", historico: false);
+        await EjecutarAsync(
+            $"""
+             INSERT INTO tramites.procedure_instance_status_history (tenant_id, procedure_instance_id, to_status, changed_at)
+             VALUES ('{Compania}', '{Tramite}', 'entregado', now())
+             """);
+        var (cambio, _) = await ReemplazarAsync("factura");
+
+        await using var ctx = NewContext();
+        var sync = new ProcedureSyncReadRepository(ctx);
+
+        (await sync.FindInvoiceAsync(Tramite, anterior, Ct)).Should().BeNull();
+        (await sync.FindInvoiceAsync(Tramite, cambio!.AttachmentId, Ct))!.FileName.Should().Be("nuevo.pdf");
+    }
+
+    /// <summary>soat.pdf → intermedio.pdf → final.pdf, con dos cambios del Super Admin.</summary>
+    private async Task<(Guid Primera, Guid Segunda, Guid Vigente)> DosCambiosAsync()
+    {
+        await SembrarAsync();
+        var primera = await AdjuntoAsync("soat", historico: false);
+        var (uno, _) = await ReemplazarAsync("soat", nombre: "intermedio.pdf", motivo: "Primer cambio");
+        var (dos, _) = await ReemplazarAsync("soat", nombre: "final.pdf", motivo: "Segundo cambio");
+        return (primera, uno!.AttachmentId, dos!.AttachmentId);
+    }
+
+    private async Task<(string Historial, string Detalle, string Pdf)> LeerAsync(IAccesoVersionesAnteriores acceso)
+    {
+        var opciones = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        await using var ctx = NewContext();
+        var repo = new ProcedureInstanceRepository(ctx, acceso: acceso);
+        var historial = new GetStatusHistoryHandler(repo);
+        var (pagina, _) = await historial.HandleAsync(Tramite, Compania, 1, 50, Ct);
+        var (detalle, _) = await new GetProcedureInstanceHandler(repo, acceso: acceso).HandleAsync(Tramite, Compania, Ct);
+        var (pdf, _) = await new GetTrackingPdfContentHandler(repo, historial).HandleAsync(Tramite, Compania, Ct);
+        return (
+            JsonSerializer.Serialize(pagina, opciones),
+            JsonSerializer.Serialize(detalle!.Events, opciones),
+            JsonSerializer.Serialize(pdf, opciones));
+    }
+
+    private sealed record Acceso(bool Permitido) : IAccesoVersionesAnteriores;
+
     // ── Soporte ──────────────────────────────────────────────────────────────────────────────────
 
-    private async Task<(AdminCargarDocumentoResult? Result, string? Error)> ReemplazarAsync(string tipo, Func<Task>? alSubir = null)
+    private async Task<(AdminCargarDocumentoResult? Result, string? Error)> ReemplazarAsync(
+        string tipo, Func<Task>? alSubir = null, string nombre = "nuevo.pdf", string motivo = "Era de otro vehículo")
     {
         await using var ctx = NewContext();
         var repo = new ProcedureInstanceRepository(ctx);
@@ -292,7 +479,7 @@ public sealed class AttachmentVersionsPostgresTests(PostgresDatabaseFixture fixt
             Tramite,
             Compania,
             new AdminCargarDocumentoInput(
-                tipo, "Era de otro vehículo", "nuevo.pdf", "application/pdf", 3,
+                tipo, motivo, nombre, "application/pdf", 3,
                 new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.7"))),
             Admin,
             Ct);

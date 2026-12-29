@@ -25,7 +25,9 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 
 internal sealed partial class ProcedureInstanceRepository(
     FlitDbContext db,
-    ILogger<ProcedureInstanceRepository>? logger = null) : IProcedureInstanceRepository
+    ILogger<ProcedureInstanceRepository>? logger = null,
+    // HU #15252 — sin él no se nombra ninguna versión anterior en la bitácora.
+    IAccesoVersionesAnteriores? acceso = null) : IProcedureInstanceRepository
 {
     // Bug #13194 — opcional (132 construcciones en tests sin logger); en DI lo resuelve el contenedor.
     private readonly ILogger _logger = logger ?? NullLogger<ProcedureInstanceRepository>.Instance;
@@ -2886,11 +2888,15 @@ internal sealed partial class ProcedureInstanceRepository(
             .Select(e => new { e.Id, e.Tipo, e.CreatedAt, e.CreatedBy, e.Payload })
             .ToListAsync(ct);
 
+        // HU #15252 — solo el Super Admin ve el id y el nombre de una versión anterior.
+        var ocultacion = new OcultacionDocumentos(
+            acceso?.Permitido == true, await LeerVersionesAnterioresAsync(db, id, tenantId, ct).ConfigureAwait(false));
+
         var projected = new List<StatusHistoryModificacionLectura.Fila>(raw.Count);
         foreach (var row in raw)
         {
             if (StatusHistoryModificacionLectura.TryProject(
-                    row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila))
+                    row.Tipo, row.Id, row.CreatedAt, row.CreatedBy, row.Payload, out var fila, ocultacion))
                 projected.Add(fila);
         }
 
@@ -2943,11 +2949,51 @@ internal sealed partial class ProcedureInstanceRepository(
                     StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                     StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
                     p.Documento,
+                    Motivo: p.Motivo,
                     ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null);
             })
             .ToList();
 
         return (items, total);
+    }
+
+    public Task<VersionesAnterioresDelTramite> GetVersionesAnterioresAsync(
+        Guid id, Guid tenantId, CancellationToken ct = default) =>
+        LeerVersionesAnterioresAsync(db, id, tenantId, ct);
+
+    /// <summary>
+    /// HU #15252 — compartida con el detalle del organismo (<c>OtClientProcedureRepository</c>), que ya acotó el trámite
+    /// por su concesión y no filtra por tenant.
+    /// </summary>
+    internal static async Task<VersionesAnterioresDelTramite> LeerVersionesAnterioresAsync(
+        FlitDbContext db, Guid id, Guid? tenantId, CancellationToken ct)
+    {
+        var enAlmacen = await db.ProcedureInstanceAttachmentVersions.AsNoTracking()
+            .Where(v => v.ProcedureInstanceId == id && (tenantId == null || v.TenantId == tenantId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var adjuntos = await db.ProcedureInstanceAttachments.AsNoTracking()
+            .Where(a => a.ProcedureInstanceId == id && (tenantId == null || a.TenantId == tenantId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        IReadOnlyList<ProcedureInstanceAttachmentVersion> historicos = [];
+        if (adjuntos.Any(a => a.IsHistorico))
+        {
+            var eventos = await db.ProcedureInstanceEvents.AsNoTracking()
+                .Where(e => e.ProcedureInstanceId == id && (tenantId == null || e.TenantId == tenantId)
+                    && e.Tipo == AdminCargarDocumentoHandler.EventoTipo)
+                .Select(e => new { e.Payload, e.CreatedAt, e.CreatedBy })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            historicos = VersionesDeHistoricos.Derivar(
+                adjuntos, enAlmacen, eventos.Select(e => ((string?)e.Payload, e.CreatedAt, e.CreatedBy)));
+        }
+
+        var reservados = historicos.Select(v => v.Id).ToHashSet();
+        return new VersionesAnterioresDelTramite(
+            [.. enAlmacen, .. historicos],
+            adjuntos.Where(a => !reservados.Contains(a.Id)).Select(a => a.Filename).ToList());
     }
 
     public async Task<IReadOnlyList<ProcedureStateChangeEmailDispatch>?> ListEmailDispatchesAsync(

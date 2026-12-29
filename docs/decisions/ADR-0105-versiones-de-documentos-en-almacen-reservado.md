@@ -55,3 +55,12 @@ convivir con los borrados y regeneraciones de esa tabla.
 - Las rutas que sí deben retirarlo (cambio de la persona de un actor: certificado de identidad, RUES y escritura; cambio
   de decisión de prenda: su soporte) lo mueven al almacén, sin id de reemplazo y sin borrar el binario.
 - La revocatoria no cambia: queda histórico, visible, como los demás.
+
+## Ampliación HU #15252 (quién ve el anterior)
+- Versiones: `GET /api/v1/admin/tramites/{id}/documentos/versiones` (`/{versionId}/preview-url`, `/{versionId}/download`),
+  solo rol SuperAdmin; cualquier otro recibe 404 (no 403).
+- Cuentan como versión las del almacén y los históricos que un `documento_cargado_admin` nombra como reemplazados y aún
+  tienen reemplazo o vigente de su tipo. Los históricos por revocatoria no cambian.
+- Filtrado en servidor para los demás roles: adjuntos (listado, vista, descarga, borrado, red, organismo), historial,
+  detalle y PDF de seguimiento. Sin contexto HTTP se oculta. El retiro del Super Admin guarda su motivo en la bitácora.
+- El historial marca `documento.esVersion` y `documento.anteriorEsVersion` para que el Super Admin abra la versión.
