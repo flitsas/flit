@@ -53,7 +53,8 @@ export interface TimelineArchivo {
 export interface TimelineDocumento {
   /** Nombre legible del tipo, p. ej. «Improntas». */
   tipoLabel: string;
-  nuevo: TimelineArchivo;
+  /** Ausente si ese archivo ya no es el vigente y quien mira no es Super Admin. */
+  nuevo?: TimelineArchivo;
   anterior?: TimelineArchivo;
 }
 
@@ -233,7 +234,7 @@ function DocumentoActualizadoBloque({
           {documento.tipoLabel}
         </span>
       </div>
-      {fila('Archivo nuevo', documento.nuevo, '—')}
+      {fila('Archivo nuevo', documento.nuevo, 'Ya no es el vigente')}
       {isSuperAdmin ? fila('Archivo anterior', documento.anterior, 'No había un archivo anterior') : null}
     </div>
   );

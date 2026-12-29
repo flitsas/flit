@@ -40,6 +40,19 @@ describe('Línea de tiempo — documento actualizado por el administrador', () =
     expect(screen.queryByText('No había un archivo anterior')).not.toBeInTheDocument();
   });
 
+  // HU #15252 — el nombre del documento se dice siempre, aunque su archivo ya no sea el vigente.
+  it('otro rol ve qué documento cambió aunque el archivo ya se haya reemplazado', () => {
+    permisos.isSuperAdmin = false;
+    const nodes = mapModificacionesToTimelineNodes([
+      fila({ tipo: 'aduana', attachmentId: null, filename: '' }),
+    ]);
+    render(<TimelineTrackPanel title="Línea de tiempo" nodes={nodes} onVerDocumento={vi.fn()} />);
+
+    expect(screen.getByText('Documento')).toBeInTheDocument();
+    expect(screen.getByText('Ya no es el vigente')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Ver archivo/ })).not.toBeInTheDocument();
+  });
+
   // HU #15255 — los ids que son versiones se abren por los endpoints de versiones.
   it('pasa a «Ver» que el archivo es una versión anterior', async () => {
     const onVer = vi.fn();

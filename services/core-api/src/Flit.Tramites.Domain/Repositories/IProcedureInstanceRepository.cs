@@ -1170,7 +1170,8 @@ public sealed record ProcedureInstanceModificacionEntry(
 /// </summary>
 public sealed record DocumentoActualizadoLectura(
     string Tipo,
-    Guid AttachmentId,
+    // HU #15252 — null sin rol Super Admin cuando ese archivo ya no es el vigente: queda el tipo, sin archivo.
+    Guid? AttachmentId,
     string Filename,
     Guid? AnteriorAttachmentId,
     string? AnteriorFilename,
