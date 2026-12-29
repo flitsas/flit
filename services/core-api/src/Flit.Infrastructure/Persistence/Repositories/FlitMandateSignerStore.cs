@@ -128,24 +128,34 @@ internal sealed class FlitMandateSignerStore(FlitDbContext context) : IFlitManda
 
     public Task<bool> InactivateAsync(
         Guid id, Guid platformTenantId, Guid? changedBy, CancellationToken cancellationToken = default) =>
+        SetActiveAsync(id, platformTenantId, false, changedBy, cancellationToken);
+
+    public Task<bool> ReactivateAsync(
+        Guid id, Guid platformTenantId, Guid? changedBy, CancellationToken cancellationToken = default) =>
+        SetActiveAsync(id, platformTenantId, true, changedBy, cancellationToken);
+
+    private Task<bool> SetActiveAsync(
+        Guid id, Guid platformTenantId, bool active, Guid? changedBy, CancellationToken cancellationToken) =>
         WriteAsync(
             platformTenantId,
             async () =>
             {
-                var signer = await FindActiveAsync(id, cancellationToken).ConfigureAwait(false);
+                var signer = await context.MandateSigners.FirstOrDefaultAsync(
+                    s => s.Id == id && s.IsFlit && s.IsActive != active && s.DeletedAt == null,
+                    cancellationToken).ConfigureAwait(false);
                 if (signer is null)
                 {
                     return false;
                 }
 
                 var now = DateTimeOffset.UtcNow;
-                signer.IsActive = false;
+                signer.IsActive = active;
                 signer.UpdatedAt = now;
                 signer.UpdatedBy = changedBy;
                 AddAudit(
                     platformTenantId, "is_active",
-                    JsonSerializer.Serialize(new { mandateSignerId = id, isActive = true }),
-                    JsonSerializer.Serialize(new { mandateSignerId = id, isActive = false }),
+                    JsonSerializer.Serialize(new { mandateSignerId = id, isActive = !active }),
+                    JsonSerializer.Serialize(new { mandateSignerId = id, isActive = active }),
                     changedBy, now);
                 await SaveAsync(cancellationToken).ConfigureAwait(false);
                 return true;

@@ -38,6 +38,9 @@ public static class AdminFlitMandateSignersEndpoints
         group.MapPost("/{mandateSignerId:guid}/inactivate", InactivateAsync)
             .WithName("AdminFlitMandateSignersInactivate")
             .WithSummary("Inactiva un Mandatario de FLIT");
+        group.MapPost("/{mandateSignerId:guid}/reactivate", ReactivateAsync)
+            .WithName("AdminFlitMandateSignersReactivate")
+            .WithSummary("Vuelve a activar un Mandatario de FLIT inactivo");
         group.MapPost("/{mandateSignerId:guid}/identity-validation/resend", ResendIdentityAsync)
             .WithName("AdminFlitMandateSignersResendIdentity")
             .WithSummary("Reenvía la validación de identidad del Mandatario de FLIT (un solo enlace)");
@@ -103,6 +106,18 @@ public static class AdminFlitMandateSignersEndpoints
     {
         var result = await handler
             .InactivateAsync(mandateSignerId, MandateEndpointHelpers.ResolveUserId(httpContext.User), cancellationToken)
+            .ConfigureAwait(false);
+        return result.Outcome == FlitMandateSignerOutcome.Ok ? Results.NoContent() : ToResult(result);
+    }
+
+    private static async Task<IResult> ReactivateAsync(
+        Guid mandateSignerId,
+        HttpContext httpContext,
+        [FromServices] FlitMandateSignerHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler
+            .ReactivateAsync(mandateSignerId, MandateEndpointHelpers.ResolveUserId(httpContext.User), cancellationToken)
             .ConfigureAwait(false);
         return result.Outcome == FlitMandateSignerOutcome.Ok ? Results.NoContent() : ToResult(result);
     }

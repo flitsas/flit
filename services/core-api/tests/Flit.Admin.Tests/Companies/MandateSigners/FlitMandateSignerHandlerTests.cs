@@ -1,4 +1,5 @@
-using Flit.Admin.Application.Companies.MandateSigners.FlitSigners;
+﻿using Flit.Admin.Application.Companies.MandateSigners.FlitSigners;
+using Flit.Admin.Domain.Companies.MandateSigners;
 using Flit.Admin.Domain.Companies.TransitOffices;
 using Flit.Admin.Domain.Identity;
 using Flit.Infrastructure.OtRules;
@@ -27,6 +28,7 @@ public sealed class FlitMandateSignerHandlerTests : IDisposable
 
     private readonly List<ProcedureInstanceBiometricValidation> _validations = [];
     private readonly IdentityVigenciaPorDocumentoResolver _identity;
+    private readonly IFlitMandatoRefresh _refresh = Substitute.For<IFlitMandatoRefresh>();
 
     public FlitMandateSignerHandlerTests()
     {
@@ -43,7 +45,8 @@ public sealed class FlitMandateSignerHandlerTests : IDisposable
     private FlitMandateSignerHandler Handler() =>
         new(
             new DbMandateSignerReader(_context, identityResolver: _identity),
-            new FlitMandateSignerStore(_context));
+            new FlitMandateSignerStore(_context),
+            _refresh);
 
     private async Task SeedPlatformAsync()
     {
@@ -53,6 +56,33 @@ public sealed class FlitMandateSignerHandlerTests : IDisposable
             TenantType = "FLIT", IsActive = true, CreatedAt = DateTimeOffset.UtcNow,
         });
         await _context.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Activar_devuelve_la_ficha_inactiva_a_activa_y_pide_actualizar_los_mandatos()
+    {
+        await SeedPlatformAsync();
+        var id = (await Handler().CreateAsync(Ana(), Actor, Ct)).Signer!.Id;
+        await Handler().InactivateAsync(id, Actor, Ct);
+        _refresh.ClearReceivedCalls();
+
+        var result = await Handler().ReactivateAsync(id, Actor, Ct);
+
+        result.Outcome.Should().Be(FlitMandateSignerOutcome.Ok);
+        (await _context.MandateSigners.AsNoTracking().SingleAsync(Ct)).IsActive.Should().BeTrue();
+        _refresh.Received(1).Request(Arg.Any<IReadOnlyCollection<Guid>>(), Actor);
+    }
+
+    [Fact]
+    public async Task Activar_una_ficha_que_ya_esta_activa_no_hace_nada()
+    {
+        await SeedPlatformAsync();
+        var id = (await Handler().CreateAsync(Ana(), Actor, Ct)).Signer!.Id;
+
+        var result = await Handler().ReactivateAsync(id, Actor, Ct);
+
+        result.Outcome.Should().Be(FlitMandateSignerOutcome.NotFound);
+        _refresh.DidNotReceive().Request(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<Guid?>());
     }
 
     [Fact]

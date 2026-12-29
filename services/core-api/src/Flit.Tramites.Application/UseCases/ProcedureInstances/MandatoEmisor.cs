@@ -254,7 +254,7 @@ internal sealed class MandatoEmisor(
                         .ResolveAsync(
                             mandateDirectory, vaultPolicy, officeId, data.TenantIdParaFirmas,
                             MandateSignerSelectionResolver.ResolveNitMandante(instance), config,
-                            eleccionOt: null, guardado: null, enBorrador, ct,
+                            eleccionOt: null, guardado: null, editable: recalcular, ct,
                             firmanteDelTramite: instance.MandateSignerId)
                         .ConfigureAwait(false);
                     // Un nivel ambiguo no sugiere a nadie (el OT elige al aprobar); quien firma a mano
