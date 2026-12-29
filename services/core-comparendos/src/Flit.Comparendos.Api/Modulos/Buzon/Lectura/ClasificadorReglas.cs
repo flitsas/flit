@@ -36,6 +36,15 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         "respuesta a su peticion", "respuesta de fondo", "se resolvio", "se resuelve", "decision de fondo", "acto administrativo",
     ];
 
+    /// <summary>
+    /// Cómo cuenta un organismo lo que decidió, aunque el renglón se corte en medio. Va por palabras completas y con lo que decide: «se
+    /// archivará si no completa la solicitud», «no se accede al enlace» y «se exonera de responsabilidad» no son una decisión.
+    /// </summary>
+    [GeneratedRegex(@"\bse\s+(archivan?|archivo|archivaron|niegan?|nego|negaron|revocan?|revoco|revocaron|(ordena|ordeno|dispone|dispuso)\s+(el|su)\s+archivo|(accede|accedio)\s+a\s+(lo|la|las|su|sus)\s+(solicitad[oa]s?|solicitud(es)?|pedido|peticion(es)?|pretension(es)?)|(exoneran?|exonero)\s+(del\s+pago|de\s+la\s+(multa|sancion))|(declara|declaro)\s+(probada\s+)?la\s+(caducidad|prescripcion))\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Decision();
+
+    private static bool EsRespuestaFondo(string texto) => Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)) || Decision().IsMatch(texto);
+
     private static readonly string[] Estudio =
     [
         "fue actualizada", "cambio de tipo de solicitud", "en estudio", "en tramite", "se encuentra en proceso", "ampliacion del termino",
@@ -78,7 +87,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         {
             if (!_opciones.EsRemitentePermitido(mensaje.Remitente))
                 return ClasificacionCorreo.Ruido;
-            return Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.RespuestaFondo
+            return EsRespuestaFondo(texto) ? ClasificacionCorreo.RespuestaFondo
                 : Estudio.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.EnEstudio
                 : Radicacion.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.AcuseRadicacion
                 : ClasificacionCorreo.Otro;
@@ -97,7 +106,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
             return ClasificacionCorreo.AcuseEntrega;
         if (!remitente.EndsWith(".gov.co", StringComparison.Ordinal) && !SenalesDp.Any(s => texto.Contains(s, StringComparison.Ordinal)))
             return ClasificacionCorreo.Ruido;
-        if (Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)))
+        if (EsRespuestaFondo(texto))
             return ClasificacionCorreo.RespuestaFondo;
         if (Estudio.Any(s => texto.Contains(s, StringComparison.Ordinal)))
             return ClasificacionCorreo.EnEstudio;

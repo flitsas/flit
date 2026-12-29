@@ -193,7 +193,7 @@ export default function Tipologias() {
                 </div>
               ),
             },
-            { key: "plazo", header: "Plazo OT", align: "right", render: (t) => `${t.plazoRespuestaOtDiasHabiles} días` },
+            { key: "plazo", header: "Plazo OT", align: "right", render: (t) => (t.plazoRespuestaOtDiasHabiles === 1 ? "1 día" : `${t.plazoRespuestaOtDiasHabiles} días`) },
             { key: "adjuntos", header: "Adjuntos", render: (t) => t.adjuntosRequeridos.length || "—" },
             { key: "empresas", header: "Empresas", align: "right", render: (t) => t.empresasHabilitadas ?? 0 },
             { key: "activo", header: "Estado", render: (t) => <StatusBadge label={t.activo ? "Activa" : esRetirada(t) ? "Retirada" : "Inactiva"} tone={activeTone(t.activo)} /> },

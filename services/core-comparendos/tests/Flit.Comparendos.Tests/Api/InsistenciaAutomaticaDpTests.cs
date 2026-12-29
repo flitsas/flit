@@ -648,7 +648,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
         // Hay cupo para dos: salen dos de las que fallaron, y la que falta y la nueva esperan.
         await ConfigurarAsync(empresa, new { topeDiario = 2 });
         await CorrerElAsync(Siguiente, empresa);
-        (await ResumenAsync(empresa)).Should().Contain("carta(s): Quedó para la siguiente corrida: se llegó al tope de hoy");
+        (await ResumenAsync(empresa)).Should().Contain("</b> carta: Quedó para la siguiente corrida: se llegó al tope de hoy");
         await CorrerAsync(empresa);
         (await InsistenciasAsync(empresa)).Select(i => i.Estado).Should().BeEquivalentTo([EstadoCartaDp.Enviada, EstadoCartaDp.Enviada, EstadoCartaDp.EnvioFallido]);
 

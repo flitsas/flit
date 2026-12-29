@@ -189,6 +189,24 @@ public sealed class BuzonLecturaUnitTests
         Clasificador.Clasificar(rebote).Should().Be(ClasificacionCorreo.Ruido);
     }
 
+    [Theory]
+    [InlineData("Sobre el comparendo 123: se archiva.", true)]
+    [InlineData("El comparendo 123 se\narchivó por caducidad.", true)]
+    [InlineData("La solicitud del comparendo 123 se niega.", true)]
+    [InlineData("No se accede a lo solicitado frente al comparendo 123.", true)]
+    [InlineData("Se declara probada la prescripción del comparendo 123.", true)]
+    [InlineData("Se ordena el archivo del comparendo 123.", true)]
+    [InlineData("Su solicitud sobre el comparendo 123 se archivará si no la completa en diez días.", false)]
+    [InlineData("Al portal de comparendos se accede con su usuario.", false)]
+    [InlineData("Consulte su comparendo. La entidad se exonera de cualquier responsabilidad por virus.", false)]
+    [InlineData("Solicitamos que se archive el comparendo 123 y se revoque la sanción.", false)]
+    public void Reconoce_la_decision_del_organismo_sin_confundirla_con_lo_que_se_le_pidio(string cuerpo, bool decide)
+    {
+        var esperado = decide ? ClasificacionCorreo.RespuestaFondo : ClasificacionCorreo.Otro;
+        Clasificador.Clasificar(Mensaje("pqr@movilidad.test", "Comparendo 123", cuerpo)).Should().Be(esperado);
+        new ClasificadorReglas(new OpcionesBuzon { SoloRemitentes = ["pqr@movilidad.test"] }).Clasificar(Mensaje("pqr@movilidad.test", "Comparendo 123", cuerpo)).Should().Be(esperado, "DEV y QA leen igual");
+    }
+
     [Fact]
     public void Una_respuesta_de_fondo_gana_a_las_palabras_de_radicacion()
     {

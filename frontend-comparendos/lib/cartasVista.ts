@@ -95,7 +95,7 @@ export type TarjetaCartas = "porRadicar" | "envioFallido" | "porConfirmar" | "ve
 export const TARJETAS_CARTAS: readonly { id: TarjetaCartas; texto: string; filtro: Partial<EstadoListaCartas> }[] = [
   { id: "porRadicar", texto: "Por radicar", filtro: { estado: "PorRadicar" } },
   { id: "envioFallido", texto: "Envío fallido", filtro: { estado: "EnvioFallido" } },
-  { id: "porConfirmar", texto: "Respuesta por registrar", filtro: { porConfirmar: true } },
+  { id: "porConfirmar", texto: "Respuesta por revisar", filtro: { porConfirmar: true } },
   { id: "vencidas", texto: "Plazo vencido", filtro: { vencidas: true } },
   { id: "enCurso", texto: "En curso", filtro: { estado: ESTADOS_EN_CURSO } },
 ];
@@ -220,7 +220,7 @@ export function situacionRenglon(r: Pick<RenglonCarta, "estado" | "sentido">): E
 }
 
 export interface AvisoCarta {
-  id: "preparando" | "fallida" | "porRadicar" | "porRegistrar" | "insistenciaEnCurso" | "insistenciaFallida" | "insistenciaPorRadicar" | "insistenciaContestada" | "vencida" | "descartada";
+  id: "preparando" | "fallida" | "porRadicar" | "porRegistrar" | "porLeer" | "insistenciaEnCurso" | "insistenciaFallida" | "insistenciaPorRadicar" | "insistenciaContestada" | "vencida" | "descartada";
   tono: "info" | "warning" | "error";
   titulo: string;
   texto: string;
@@ -301,6 +301,8 @@ export function avisosDeCarta(d: CartaDetalle): AvisoCarta[] {
   const avisos: AvisoCarta[] = [];
   if (carta.porConfirmar)
     avisos.push({ id: "porRegistrar", tono: "warning", titulo: "Llegó una respuesta y falta registrarla", texto: "El organismo contestó por correo. Revisa qué dijo de cada comparendo." });
+  else if (carta.correoPorLeer)
+    avisos.push({ id: "porLeer", tono: "warning", titulo: "Llegó un correo del organismo y falta leerlo", texto: "FLIT no reconoció si contesta la petición. Está más abajo, en «Respuesta del organismo por correo»: léelo y, si contesta, registra la respuesta." });
   const deInsistencia = avisoDeInsistencia(d);
   avisos.push(...deInsistencia);
   // Con una insistencia a medias lo que sigue es terminarla: el plazo vencido ya está en su tarjeta.

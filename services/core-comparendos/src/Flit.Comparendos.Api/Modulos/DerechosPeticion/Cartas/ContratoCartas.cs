@@ -79,6 +79,8 @@ public sealed record EnvioCartasDto(IReadOnlyList<CartaCreadaDto> Cartas, IReadO
 /// <param name="PlazoVencido">Pasó el plazo legal y queda al menos un comparendo de los que cuentan en <paramref name="LimiteVigente"/>.</param>
 /// <param name="Insistencias">Sin contar las descartadas.</param>
 /// <param name="PuedeInsistir">Vencida o con respuestas sin fondo, y sin una insistencia en camino.</param>
+/// <param name="PorConfirmar">Llegó un correo con la respuesta y nadie la ha registrado: mientras sea cierto, no se insiste.</param>
+/// <param name="CorreoPorLeer">Llegó un correo que FLIT no reconoció como respuesta y nadie lo ha leído. Solo avisa.</param>
 public sealed record CartaFilaDto(
     Guid Id,
     Guid TenantId,
@@ -105,10 +107,11 @@ public sealed record CartaFilaDto(
     int Insistencias,
     bool PuedeInsistir,
     bool EnvioAutomatico,
-    bool PorConfirmar);
+    bool PorConfirmar,
+    bool CorreoPorLeer);
 
 /// <summary>Para Inicio: lo que pide atención hoy.</summary>
-/// <param name="PorConfirmar">Llegó un correo con la respuesta y nadie la ha registrado.</param>
+/// <param name="PorConfirmar">Llegó un correo del organismo con una respuesta sin registrar, o que FLIT no reconoció y falta leer.</param>
 public sealed record ResumenCartasDto(int PorRadicar, int EnvioFallido, int Vencidas, int PorInsistir, int EnCurso, int PorConfirmar);
 
 // ── Ficha de la carta ────────────────────────────────────────────────────

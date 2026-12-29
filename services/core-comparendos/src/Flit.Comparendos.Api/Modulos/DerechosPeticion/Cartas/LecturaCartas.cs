@@ -15,7 +15,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 /// <param name="Empresa">Vacío solo para el SuperAdmin: todas.</param>
 /// <param name="Buscar">Radicado de la carta, número de comparendo o placa.</param>
 /// <param name="Vencidas">Pasó el plazo y queda al menos un comparendo sin respuesta de fondo.</param>
-/// <param name="PorConfirmar">Llegó un correo con la respuesta y nadie la ha registrado.</param>
+/// <param name="PorConfirmar">Llegó un correo del organismo con una respuesta sin registrar, o que FLIT no reconoció y falta leer.</param>
 public sealed record FiltrosCartas(Guid? Empresa, string? Buscar, IReadOnlyList<string>? Estado, Guid? Organismo, string? Propietario, DateOnly? Desde, DateOnly? Hasta, bool? Vencidas, bool? PorConfirmar = null);
 
 /// <summary>DP 2.0: la lista de cartas, su ficha y las cuentas de Inicio. Solo lee.</summary>
@@ -41,10 +41,10 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var porEstado = await q.GroupBy(c => c.Estado).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct).ConfigureAwait(false);
         var vencidas = await Vencidas(q).CountAsync(ct).ConfigureAwait(false);
         var porInsistir = await PorInsistir(q).CountAsync(ct).ConfigureAwait(false);
-        var porConfirmar = await PorConfirmar(q).CountAsync(ct).ConfigureAwait(false);
+        var porRevisar = await PorRevisar(q).CountAsync(ct).ConfigureAwait(false);
         return new ResumenCartasDto(
             porEstado.GetValueOrDefault(EstadoCartaDp.PorRadicar), porEstado.GetValueOrDefault(EstadoCartaDp.EnvioFallido), vencidas, porInsistir,
-            porEstado.GetValueOrDefault(EstadoCartaDp.EnPreparacion) + porEstado.GetValueOrDefault(EstadoCartaDp.Enviando), porConfirmar);
+            porEstado.GetValueOrDefault(EstadoCartaDp.EnPreparacion) + porEstado.GetValueOrDefault(EstadoCartaDp.Enviando), porRevisar);
     }
 
     public async Task<CartaDetalleDto> DetalleAsync(CartaDp carta, CancellationToken ct)
@@ -186,12 +186,20 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
     /// El buzón le asoció una respuesta que nadie ha registrado (<see cref="SiguientePasoServicio.SinRegistrar"/>), para un comparendo que
     /// todavía la espera o para la carta en general.
     /// </summary>
-    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q)
+    private IQueryable<CartaDp> PorConfirmar(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.SinRegistrar(db));
+
+    /// <summary>El buzón le asoció un correo que FLIT no reconoció y nadie ha leído (<see cref="SiguientePasoServicio.PorLeer"/>).</summary>
+    private IQueryable<CartaDp> PorLeer(IQueryable<CartaDp> q) => ConCorreo(q, SiguientePasoServicio.PorLeer(db));
+
+    /// <summary>Lo que cuenta y filtra la tarjeta «Respuesta por revisar»: por registrar o por leer.</summary>
+    private IQueryable<CartaDp> PorRevisar(IQueryable<CartaDp> q)
     {
-        var sinRegistrar = SiguientePasoServicio.SinRegistrar(db);
-        return q.Where(c => c.Estado == EstadoCartaDp.Enviada
-            && sinRegistrar.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && (m.DerechoPeticionId == null || m.DerechoPeticionId == d.Id))));
+        var (porConfirmar, porLeer) = (PorConfirmar(db.CartasDp), PorLeer(db.CartasDp));
+        return q.Where(c => porConfirmar.Any(x => x.Id == c.Id) || porLeer.Any(x => x.Id == c.Id));
     }
+
+    private IQueryable<CartaDp> ConCorreo(IQueryable<CartaDp> q, IQueryable<CorreoEntrante> correos) => q.Where(c => c.Estado == EstadoCartaDp.Enviada
+        && correos.Any(m => m.CartaId == c.Id && m.TenantId == c.TenantId && Pendientes().Any(d => d.TenantId == c.TenantId && d.CartaId == c.Id && (m.DerechoPeticionId == null || m.DerechoPeticionId == d.Id))));
 
     /// <summary>Lo mismo para una sola: mientras sea cierto, no se insiste.</summary>
     internal Task<bool> PorConfirmarAsync(Guid tenantId, Guid cartaId, CancellationToken ct) => PorConfirmar(db.CartasDp.AsNoTracking().Where(c => c.Id == cartaId && c.TenantId == tenantId)).AnyAsync(ct);
@@ -216,7 +224,7 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         if (f.Vencidas == true)
             q = Vencidas(q);
         if (f.PorConfirmar == true)
-            q = PorConfirmar(q);
+            q = PorRevisar(q);
         if (!string.IsNullOrWhiteSpace(f.Buscar))
         {
             var texto = $"%{f.Buscar.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
@@ -254,13 +262,14 @@ public sealed class LecturaCartas(ComparendosDb db, CanalesDp canales, ITextosDp
         var vencidas = (await Vencidas(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         var porInsistir = (await PorInsistir(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         var porConfirmar = (await PorConfirmar(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var porLeer = (await PorLeer(deEstas).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
         return [.. cartas.Select(c =>
         {
             var n = cuentas.GetValueOrDefault(c.Id) ?? new Cuenta(c.Id, 0, 0, 0, 0, 0, 0);
             return new CartaFilaDto(
                 c.Id, c.TenantId, empresas.GetValueOrDefault(c.TenantId), c.Radicado, c.PropietarioDocumento, c.PropietarioNombre, c.OrganismoTransitoId, organismos.GetValueOrDefault(c.OrganismoTransitoId) ?? string.Empty,
                 c.Canal.ToString(), c.Estado.ToString(), c.Total, c.ValorTotal, n.SinValor, c.CreadoEn, c.FechaRadicacion, c.FechaLimiteRespuestaOt, limites.GetValueOrDefault(c.Id), vencidas.Contains(c.Id), n.Respondidos, n.Favorables, n.Desfavorables, n.SinFondo,
-                insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id));
+                insistencias.GetValueOrDefault(c.Id), porInsistir.Contains(c.Id), c.EnvioAutomatico, porConfirmar.Contains(c.Id), porLeer.Contains(c.Id));
         })];
     }
 }
