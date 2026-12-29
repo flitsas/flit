@@ -872,7 +872,7 @@ public sealed class DownloadAttachmentHandler(
 }
 
 /// <summary>HU #15250 — retiro pedido por un Super Admin, con el motivo escrito (obligatorio).</summary>
-public sealed record RetiroSuperAdmin(string? Motivo);
+public sealed record RetiroSuperAdmin(string? Motivo, string? ClientIp = null);
 
 /// <summary>
 /// Borra un adjunto (FS + fila). Solo en <c>draft</c> o con subsanación activa.
@@ -886,7 +886,8 @@ public sealed class DeleteAttachmentHandler(
     IProcedureInstanceRepository repo,
     IAttachmentStorage storage,
     IVehicleSignatureImprintRepository? imprintAudit = null,
-    IMaestroRadicadoLookup? maestroRadicado = null)
+    IMaestroRadicadoLookup? maestroRadicado = null,
+    IRegistroCambioDocumento? registro = null)
 {
     /// <summary>Código de error: el adjunto lo genera el sistema (o lo referencia Quipux) y no se borra.</summary>
     public const string AdjuntoProtegido = "adjunto_protegido";
@@ -955,8 +956,13 @@ public sealed class DeleteAttachmentHandler(
         var filenameRetiro = attachment.Filename;
 
         var tipo = attachment.Tipo;
+        var now = DateTimeOffset.UtcNow;
         if (porSuperAdmin is not null)
         {
+            // HU #15253 — sin dónde auditar, el Super Admin no retira nada.
+            if (registro is null)
+                throw new InvalidOperationException("No hay registro de auditoría para el retiro del Super Admin.");
+
             // El soporte de una revocatoria no puede salir de los adjuntos (FK RESTRICT, DDL 115).
             var deRevocatoria = await repo
                 .ListAttachmentIdsReferencedByRevocationAsync(id, tenantId, ct)
@@ -965,19 +971,23 @@ public sealed class DeleteAttachmentHandler(
                 return AdjuntoProtegido;
 
             repo.Add(ProcedureInstanceAttachmentVersion.From(
-                attachment, replacementAttachmentId: null, motivo!, DateTimeOffset.UtcNow, actorUserId));
+                attachment, replacementAttachmentId: null, motivo!, now, actorUserId));
         }
 
-        // Para el Super Admin el binario se conserva: la versión apunta a la misma ruta.
-        AttachmentRetiro.Retirar(
+        // Para el Super Admin el binario se conserva: la versión apunta a la misma ruta. Sus escrituras inmediatas
+        // (impronta) van dentro de la transacción del guardado, por eso se difiere.
+        void Retirar() => AttachmentRetiro.Retirar(
             instance, [attachment], repo, porSuperAdmin is null ? storage : null, imprintAudit);
+        if (porSuperAdmin is null)
+            Retirar();
 
         // HU #12776 — la fecha de expedición que el OCR leyó del certificado de Cámara de Comercio se
         // va con el certificado. Si se quedara, el siguiente certificado cuyo OCR no lea la fecha
         // heredaría la del borrado y la alerta de vigencia hablaría de un documento que ya no existe.
         // Se marca ANTES del SaveChanges para que adjunto y fecha se borren en la misma transacción.
         if (CamaraComercioAttachmentTipo.RoleOf(tipo) is { } rol
-            && !instance.Attachments.Any(a => string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase)))
+            && !instance.Attachments.Any(a => a.Id != attachmentId
+                && string.Equals(a.Tipo, tipo, StringComparison.OrdinalIgnoreCase)))
         {
             await repo.RemoveOcrFieldValueAsync(id, tenantId, CamaraComercioFieldKeys.Expedicion(rol), ct);
         }
@@ -991,7 +1001,19 @@ public sealed class DeleteAttachmentHandler(
 
         try
         {
-            await repo.SaveChangesAsync(ct);
+            if (porSuperAdmin is null)
+            {
+                await repo.SaveChangesAsync(ct);
+            }
+            else
+            {
+                var consolidados = AttachmentRetiro.ArchivarConsolidados(instance, repo, motivo!, now, actorUserId);
+                await registro!.AnotarAsync(new CambioDocumentoAuditado(
+                    tenantId, id, instance.ReferenceNumber, tipoRetiro, CambioDocumentoAuditado.Retiro, actorUserId,
+                    motivo!, now, porSuperAdmin.ClientIp, AttachmentId: null, Archivo: null,
+                    [attachmentId], [filenameRetiro], consolidados), ct);
+                await registro.GuardarAtomicoAsync(Retirar, ct);
+            }
         }
         catch (Exception ex) when (porSuperAdmin is not null && repo.IsConcurrentWriteConflict(ex))
         {
@@ -1067,6 +1089,29 @@ internal static class AttachmentRetiro
             repo.Add(ProcedureInstanceAttachmentVersion.From(
                 anterior, nuevoId, AttachmentRules.MotivoReemplazoEnSubsanacion, now, userId));
         }
+    }
+
+    /// <summary>
+    /// HU #15253 — los consolidados ya armados contienen lo que el Super Admin acaba de cambiar: pasan al almacén
+    /// reservado (sin borrar el binario) para que ninguna vía los entregue a otro rol. No llama a <c>SaveChanges</c>.
+    /// </summary>
+    public static IReadOnlyList<Guid> ArchivarConsolidados(
+        ProcedureInstance instance,
+        IProcedureInstanceRepository repo,
+        string motivo,
+        DateTimeOffset now,
+        Guid? userId)
+    {
+        var consolidados = instance.Attachments.Where(a => EsDelSistema(a.Tipo)).ToList();
+        foreach (var consolidado in consolidados)
+        {
+            repo.Add(ProcedureInstanceAttachmentVersion.From(
+                consolidado, replacementAttachmentId: null, motivo, now, userId));
+            instance.Attachments.Remove(consolidado);
+            repo.RemoveAttachment(consolidado);
+        }
+
+        return consolidados.Select(c => c.Id).ToList();
     }
 
     /// <summary>
@@ -1212,6 +1257,9 @@ internal static class AttachmentDocumentEventBuilder
 {
     private static readonly JsonSerializerOptions _jsonOpts = new(JsonSerializerDefaults.Web);
 
+    /// <summary>HU #15253 — rol que la línea de tiempo muestra cuando el cambio lo hizo un Super Admin.</summary>
+    internal const string RolSuperAdmin = "Super Admin";
+
     /// <summary>
     /// Evento para una subida (multipart) o registro (presign→register): Cargado si no había
     /// adjunto anterior del mismo tipo, Reemplazado si lo había.
@@ -1271,7 +1319,8 @@ internal static class AttachmentDocumentEventBuilder
         var payload = motivo is null
             ? JsonSerializer.Serialize(new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo }, _jsonOpts)
             : JsonSerializer.Serialize(
-                new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo, motivo }, _jsonOpts);
+                new { etiqueta = "Documento", campo = "documento", anterior = ant, nuevo = nvo, motivo, actorRol = RolSuperAdmin },
+                _jsonOpts);
 
         return new ProcedureInstanceEvent
         {

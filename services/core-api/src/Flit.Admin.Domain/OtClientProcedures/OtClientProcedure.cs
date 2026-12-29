@@ -302,6 +302,8 @@ public sealed class OtClientProcedureModificacion
     public string? Motivo { get; init; }
     /// <summary>Bug #14820 — correo de quien hizo el paso de estado; solo las filas «Estado».</summary>
     public string? ActorEmail { get; init; }
+    /// <summary>HU #15253 — «Super Admin» en los cambios de documento hechos con ese rol.</summary>
+    public string? ActorRol { get; init; }
 }
 
 /// <summary>Bug #14604 — documento que el administrador actualizó, para abrir el nuevo y el anterior desde la línea de tiempo.</summary>

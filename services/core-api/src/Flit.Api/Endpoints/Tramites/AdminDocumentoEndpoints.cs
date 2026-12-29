@@ -66,7 +66,8 @@ internal static class AdminDocumentoEndpoints
 
             await using var stream = file.OpenReadStream();
             var input = new AdminCargarDocumentoInput(
-                tipo ?? string.Empty, observacion, file.FileName, file.ContentType, file.Length, stream, attachmentId);
+                tipo ?? string.Empty, observacion, file.FileName, file.ContentType, file.Length, stream, attachmentId,
+                TrustedClientIp.Resolve(http));
 
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, input, ResolveUserId(http.User), ct);
             return error switch

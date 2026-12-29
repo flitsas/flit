@@ -1,5 +1,6 @@
 using Flit.Admin.Domain.Common;
 using Flit.Admin.Domain.Companies.TransitOffices;
+using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Infrastructure.Persistence.Repositories;
@@ -26,9 +27,10 @@ internal sealed class TenantAuditLogRepository : ITenantAuditLogRepository
         CancellationToken cancellationToken = default)
     {
         // El aislamiento por tenant va SIEMPRE primero; los filtros solo restringen más.
+        // HU #15253 — los cambios de documento del Super Admin son reservados: solo salen en la auditoría global.
         var baseQuery = _context.TenantConfigAuditLogs
             .AsNoTracking()
-            .Where(a => a.TenantId == tenantId);
+            .Where(a => a.TenantId == tenantId && a.EntityName != CambioDocumentoAuditado.EntityName);
 
         if (filter is not null)
         {

@@ -226,7 +226,7 @@ internal static class AttachmentEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
             var userId = ResolveUserId(http.User);
-            var porSuperAdmin = CompanyTenantAccess.IsSuperAdmin(http.User) ? new RetiroSuperAdmin(body?.Motivo) : null;
+            var porSuperAdmin = CompanyTenantAccess.IsSuperAdmin(http.User) ? new RetiroSuperAdmin(body?.Motivo, TrustedClientIp.Resolve(http)) : null;
             var error = await handler.HandleAsync(id, tenantId.Value, attachmentId, userId, porSuperAdmin, ct);
             return error switch
             {

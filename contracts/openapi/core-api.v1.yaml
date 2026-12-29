@@ -13948,7 +13948,14 @@ paths:
         adjunto (tipos con varios, p. ej. `otro`). Excepción: el que referencia una solicitud de revocatoria se queda en
         el trámite con `isHistorico=true`. El contenido debe corresponder al formato declarado y el hash lo calcula el
         servidor. La bitácora registra el evento `documento_cargado_admin` con
-        `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario.
+        `{ tipo, filename, attachmentId, previousAttachmentIds, estado, observacion }` y el usuario; desde la HU #15253
+        también `actorRol: "Super Admin"` (sale como `changedByRol` en `status-history`, `actorRol` en la línea del
+        organismo y `createdByRol` en los eventos del detalle).
+
+        HU #15253: en la MISMA transacción queda la línea de Auditoría (`GET /api/v1/superadmin/audit?module=tramites`);
+        si no se puede escribir, el documento no cambia. Cuando algo sale del trámite, los adjuntos `consolidado` y
+        `consolidado_maestro` (también el cargado a mano y el radicado) pasan al registro reservado de versiones: la
+        próxima entrega reconstruye el consolidado; el maestro de un trámite radicado queda `consolidado_no_generado`.
       requestBody:
         required: true
         content:
@@ -24297,7 +24304,11 @@ components:
       description: >
         Entrada del rastro unificado de auditoría administrativa/seguridad
         (HU #10679): config (RNF01/ADR-0024) + operaciones sobre usuarios, roles,
-        permisos y autenticación (HU #10678).
+        permisos y autenticación (HU #10678). HU #15253: el cambio de documento del Super Admin llega con
+        `module=tramites`, `entityName=tramite_documento`, `fieldName`=código del documento,
+        `operation`=create|update|delete, `targetEntityType=PROCEDURE_INSTANCE`, `targetName`=radicado, `oldValue` (JSON en
+        texto) `{ archivo, attachmentIds }` y `newValue` `{ tramite, tramiteId, documento, archivo, motivo, attachmentId,
+        consolidadosRetirados }`. Esas líneas no se pueden editar ni borrar y no salen en la auditoría por compañía.
       properties:
         id: { type: string, format: uuid }
         tenantId: { type: string, format: uuid, nullable: true }
@@ -24308,7 +24319,7 @@ components:
         module:
           type: string
           nullable: true
-          enum: [users, roles, permissions, authentication, security, config]
+          enum: [users, roles, permissions, authentication, security, config, companies, notifications, tramites, mandatarios]
         entityName: { type: string }
         operation: { type: string, nullable: true }
         result:

@@ -1,6 +1,7 @@
 
 using System.Text.Json;
 using Flit.Admin.Application.Auditing.GetAdminAuditLog;
+using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Admin.Application.Companies.TransitOffices.GetTenantAuditLog;
 using Flit.Modules.Security.Domain.PermissionOverrides;
 
@@ -99,6 +100,14 @@ internal static class AuditoriaUsuarioPdfMapper
         ["rolAsignado"] = "Rol asignado",
     };
 
+    private static readonly Dictionary<string, string> CampoEtiquetaDocumento = new(StringComparer.Ordinal)
+    {
+        ["tramite"] = "Trámite",
+        ["documento"] = "Documento",
+        ["archivo"] = "Archivo",
+        ["motivo"] = "Motivo",
+    };
+
     public static string NombreArchivo(Guid userId) => $"auditoria-usuario-{userId}";
 
     /// <summary>Filtros activos de la consulta, en la ficha (con su etiqueta; un valor sin etiqueta conocida no se imprime).</summary>
@@ -157,7 +166,9 @@ internal static class AuditoriaUsuarioPdfMapper
         // En un inicio o cierre de sesión el actor ES el afectado (CredentialVerifier): «Sobre» repetiría el mismo nombre.
         if (e.TargetEntityId is null || e.TargetEntityId != e.ChangedBy)
             TrackingDocumentoTexto.Campo(campos, "Sobre", e.TargetName);
-        foreach (var (etiqueta, cambio) in Cambios(e.OldValue, e.NewValue))
+        // HU #15253 — las claves del cambio de documento solo se imprimen en sus propias líneas.
+        var etiquetas = e.EntityName == CambioDocumentoAuditado.EntityName ? CampoEtiquetaDocumento : CampoEtiqueta;
+        foreach (var (etiqueta, cambio) in Cambios(e.OldValue, e.NewValue, etiquetas))
             TrackingDocumentoTexto.Campo(campos, etiqueta, cambio);
         TrackingDocumentoTexto.Campo(campos, "Módulo", TrackingDocumentoTexto.DeListaBlanca(ModuloEtiqueta, e.Module));
         TrackingDocumentoTexto.Campo(campos, "IP", TrackingPdfPrivacidad.Ip(e.ClientIp));
@@ -173,8 +184,10 @@ internal static class AuditoriaUsuarioPdfMapper
     /// «Campo: antes → después» solo con las claves de la lista blanca; los campos iguales no se muestran (como en pantalla). Si
     /// cambió alguna clave fuera de la lista, una sola línea «Otros datos actualizados», sin valores.
     /// </summary>
-    internal static IReadOnlyList<(string Etiqueta, string Cambio)> Cambios(string? antes, string? despues)
+    internal static IReadOnlyList<(string Etiqueta, string Cambio)> Cambios(
+        string? antes, string? despues, IReadOnlyDictionary<string, string>? etiquetas = null)
     {
+        etiquetas ??= CampoEtiqueta;
         var a = Objeto(antes);
         var d = Objeto(despues);
         if (a is null && d is null)
@@ -191,7 +204,7 @@ internal static class AuditoriaUsuarioPdfMapper
                 continue;
             var va = Valor(clave, xa);
             var vd = Valor(clave, xd);
-            if (CampoEtiqueta.TryGetValue(clave, out var etiqueta))
+            if (etiquetas.TryGetValue(clave, out var etiqueta))
                 // Dos correos distintos con el mismo prefijo se enmascaran igual («ca***@x.com → ca***@x.com»): parecería que no
                 // cambió nada, así que se dice en palabras sin revelar el correo (GIA).
                 lista.Add((etiqueta, va == vd ? $"{etiqueta} actualizado" : $"{va} → {vd}"));

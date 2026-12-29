@@ -2002,6 +2002,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ActorCompania = StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
                 ActorEmail = p.CreatedBy is { } uid3 && emails.TryGetValue(uid3, out var em) ? em : null,
                 Motivo = p.Motivo,
+                ActorRol = p.ActorRol,
                 Documento = p.Documento is { } d
                     ? new OtDocumentoActualizado
                     {

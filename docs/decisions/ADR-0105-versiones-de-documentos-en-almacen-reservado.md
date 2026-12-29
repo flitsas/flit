@@ -71,3 +71,15 @@ convivir con los borrados y regeneraciones de esa tabla.
   automáticos, portal, lotes de integración, licencia de tránsito y borrado del gestor no cambian.
 - Lo que un Super Admin adjunta por primera vez (asistente o carga masiva) también queda marcado y protegido. Lo cargado
   así antes de esta versión no se puede identificar y el DDL 227 no lo marca.
+
+## Ampliación HU #15253 (auditoría y consolidados)
+- La línea de Auditoría (`admin.tenant_config_audit_logs`, `module=tramites`, `entity_name=tramite_documento`) se escribe
+  con el mismo contexto y en la misma transacción que el documento; no se usa `IAdminAuditWriter`, que traga errores. Un
+  trigger rechaza `UPDATE` y `DELETE` de esas líneas (DDL 228) y la auditoría por compañía las excluye. La IP sale de
+  `X-Forwarded-For` contada desde la derecha (misma regla que el visor).
+- Los consolidados ya armados contienen el documento anterior y varias vías sirven el PDF guardado sin mirar la vigencia
+  (descarga del organismo, adjunto por id, lectura estricta en estado final, cargado a mano, radicado). Por eso, cuando un
+  cambio del Super Admin retira algo, los consolidados pasan también al registro reservado. Consecuencias: el consolidado
+  cargado a mano deja de prevalecer, el maestro radicado ante Quipux deja de poder verse desde el trámite (queda como
+  versión) y un trámite migrado en estado final se queda sin consolidado (no se puede regenerar). Pendiente de PO.
+- No alcanza a lo ya entregado (descargas, ZIP de lotes, envíos a Quipux) ni a los cambios hechos antes de esta versión.

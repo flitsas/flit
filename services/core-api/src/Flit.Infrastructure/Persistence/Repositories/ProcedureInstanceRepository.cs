@@ -2950,7 +2950,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
                     p.Documento,
                     Motivo: p.Motivo,
-                    ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null);
+                    ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null,
+                    ActorRol: p.ActorRol);
             })
             .ToList();
 
