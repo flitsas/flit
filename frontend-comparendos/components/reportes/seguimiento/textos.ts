@@ -51,8 +51,8 @@ export function pieMovimientos(filas: Movimiento[]): string {
   return total > 0 ? `Suman ${formatoPesos(total)}` : "Sin valor registrado";
 }
 
-export function pieDescuentos(filas: DescuentoPorVencer[], hoy: string): string {
-  if (filas.length === 0) return "Ninguno por ahora";
+export function pieDescuentos(filas: DescuentoPorVencer[], hoy: string, hastaAhora: boolean): string {
+  if (filas.length === 0) return hastaAhora ? "Ninguno por ahora" : "Ninguno en esos días";
   const deHoy = filas.filter((f) => f.vence === hoy).length;
   if (deHoy > 0) return deHoy === 1 ? "Uno vence hoy" : `${deHoy} vencen hoy`;
   const primero = filas.reduce((a, b) => (b.vence < a.vence ? b : a)).vence;
