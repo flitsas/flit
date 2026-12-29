@@ -30,7 +30,7 @@ public sealed record LimpiarConsolidadoResult(
 /// dos. Un maestro del sistema no se toca aquí: ya quedó invalidado y se rearma al abrirlo. Si el maestro falla, el
 /// del gestor ya está hecho: se informa con un aviso y repetir la acción lo completa.</para>
 /// <para>Bug #15315 — descartar un PDF manual exige <c>descartarManual</c>: la pantalla puede tener el listado viejo y
-/// no saber que otra persona lo cargó. Sin él responde <see cref="ManualSinConfirmar"/> y no cambia nada.</para>
+/// no saber que otra persona lo cargó. Sin él responde <see cref="ManualSinConfirmar"/> y no lo descarta.</para>
 /// </summary>
 public sealed partial class LimpiarConsolidadoHandler(
     IProcedureInstanceRepository repo,
