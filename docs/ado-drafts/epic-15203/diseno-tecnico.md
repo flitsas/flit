@@ -5,7 +5,7 @@
 **Autor**: architecture-agent  
 **Épica**: #15203  
 **Features**: #15280 F1 · #15281 F2 · #15282 F3 · #15283 F4a · #15284 F4b · #15285 F5 · #15286 F6 · #15287 F7  
-**ADRs**: `docs/decisions/ADR-0104-tarifario-compania-catalogo-canonico-tablas-anuales.md` (Propuesto, enmendado por carga de plantilla) · `docs/decisions/ADR-0105-cotizacion-compania-snapshot-fuera-de-field-values.md` (Propuesto)  
+**ADRs**: `docs/decisions/ADR-0107-tarifario-compania-catalogo-canonico-tablas-anuales.md` (Propuesto, enmendado por carga de plantilla) · `docs/decisions/ADR-0108-cotizacion-compania-snapshot-fuera-de-field-values.md` (Propuesto)  
 **Análisis de plantillas**: `docs/ado-drafts/epic-15203/analisis-plantillas-tarifario.md`  
 **Publicación ADO Wiki**: no (pedido explícito de esta fase)
 
@@ -99,7 +99,7 @@ Catálogo canónico, tarifarios anuales, `CotizadorCompania` puro, persistencia 
 **Pros:**
 - Cubre los 8 Features con un solo modelo de datos.
 - Independiente de PN.
-- Snapshot legible fuera de borrador (ADR-0041 / ADR-0105).
+- Snapshot legible fuera de borrador (ADR-0041 / ADR-0108).
 - Recotizar y conciliar respetan ADR-0022.
 - Reutiliza consultas, avalúo, resolver de OT y policies Super Admin.
 
@@ -128,7 +128,7 @@ Catálogo canónico, tarifarios anuales, `CotizadorCompania` puro, persistencia 
 
 ### Recomendación
 
-**Opción 2.** Es la única que cumple a la vez: modelo independiente de PN, clase canónica, año America/Bogota, snapshot legible, recotizar solo en borrador, conciliar solo en aprobado y no tocar FUR ni `valor_venta`. Queda documentada en ADR-0104 y ADR-0105, ambos **Propuesto**.
+**Opción 2.** Es la única que cumple a la vez: modelo independiente de PN, clase canónica, año America/Bogota, snapshot legible, recotizar solo en borrador, conciliar solo en aprobado y no tocar FUR ni `valor_venta`. Queda documentada en ADR-0107 y ADR-0108, ambos **Propuesto**.
 
 ---
 
@@ -142,7 +142,7 @@ Super Admin                    Gestor compañía                 Super Admin
            \                       |  F4a motor + F4b persistencia
             \                      v
              +-------- CotizadorCompania (puro) --------+
-             |  lee tarifas ADR-0104                    |
+             |  lee tarifas ADR-0107                    |
              |  lee insumos: RUNT, SIMIT, Fasecolda,    |
              |  commercial.valor_venta, actores         |
              +------------------------------------------+
@@ -931,7 +931,7 @@ Lista para implementación posterior. Esta fase **no** crea estos archivos de c�
 ### 8.1 Database / persistencia
 
 **Crear**
-- `services/core-api/src/Flit.Infrastructure/Persistence/Sql/Ddl/226-Epica15203-cotizacion-compania.sql` (número tentativo; database-agent toma el siguiente libre)
+- `services/core-api/src/Flit.Infrastructure/Persistence/Sql/Ddl/229-Epica15203-cotizacion-compania.sql` (número tentativo; database-agent toma el siguiente libre)
 - Migración EF correspondiente (database-agent; architecture-agent no la escribe)
 - `services/core-api/src/Flit.Tramites.Domain/Entities/ProcedureInstanceQuote.cs`
 - `services/core-api/src/Flit.Tramites.Domain/Entities/ProcedureInstanceQuoteLine.cs`
@@ -993,8 +993,8 @@ Lista para implementación posterior. Esta fase **no** crea estos archivos de c�
 
 - `docs/ado-drafts/epic-15203/diseno-tecnico.md` (este archivo)
 - `docs/ado-drafts/epic-15203/analisis-plantillas-tarifario.md`
-- `docs/decisions/ADR-0104-tarifario-compania-catalogo-canonico-tablas-anuales.md`
-- `docs/decisions/ADR-0105-cotizacion-compania-snapshot-fuera-de-field-values.md`
+- `docs/decisions/ADR-0107-tarifario-compania-catalogo-canonico-tablas-anuales.md`
+- `docs/decisions/ADR-0108-cotizacion-compania-snapshot-fuera-de-field-values.md`
 
 ---
 
@@ -1091,4 +1091,4 @@ Consumido el dictamen, sin reinterpretar:
 - No liquida impuesto/semaforización.
 - No vende SOAT como producto.
 
-**Pendiente:** ADR-0104 y ADR-0105 siguen en **Propuesto** (aceptación exclusiva del Líder Técnico). Las reglas de plantilla quedaron cerradas por el humano el 29 dic 2026.
+**Pendiente:** ADR-0107 y ADR-0108 siguen en **Propuesto** (aceptación exclusiva del Líder Técnico). Las reglas de plantilla quedaron cerradas por el humano el 29 dic 2026.

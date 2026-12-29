@@ -5,7 +5,7 @@
 **Proyecto:** 2.0 · FLIT - EVOLUTION  
 **Sistemas externos:** ninguno  
 **Estado:** borrador local. **No se creó, actualizó ni activó nada en Azure DevOps.**  
-**Fuentes:** `.cursor/state/features-15280-15287.json` · `docs/ado-drafts/epic-15203/diseno-tecnico.md` · `docs/ado-drafts/epic-15203/analisis-plantillas-tarifario.md` · ADR-0104 (Propuesto) · ADR-0105 (Propuesto) · DDL `226-Epica15203-cotizacion-compania.sql` + migración `20261229120000_Epica15203_CotizacionCompania`
+**Fuentes:** `.cursor/state/features-15280-15287.json` · `docs/ado-drafts/epic-15203/diseno-tecnico.md` · `docs/ado-drafts/epic-15203/analisis-plantillas-tarifario.md` · ADR-0107 (Propuesto) · ADR-0108 (Propuesto) · DDL `229-Epica15203-cotizacion-compania.sql` + migración `20261229120000_Epica15203_CotizacionCompania`
 
 Este documento no implementa código, no crea HUs en ADO, no activa Features y no acepta ADRs. El schema de la épica **ya está materializado** (Fase 2b). Ninguna HU rediseña tablas. Donde hace falta persistencia, la HU cablea EF Core y repositorios sobre ese DDL.
 
@@ -86,7 +86,7 @@ Diseño técnico aprobado y ADRs Propuesto existen para la épica; no son criter
 | 5 | Iteración | PASS (excepción) | `FLIT - EVOLUTION` raíz |
 | 6–10 | Area, DOR, AssignedTo, placeholders, PII | PASS | Igual que §1.1 |
 
-**Veredicto DoR #15281: OK**. La carga por plantilla de 21 columnas no está en el título ADO; sí está en el diseño aprobado, ADR-0104 y el encargo. No es hueco de DoR: el Feature pide cargar el tarifario; el diseño fija el medio.
+**Veredicto DoR #15281: OK**. La carga por plantilla de 21 columnas no está en el título ADO; sí está en el diseño aprobado, ADR-0107 y el encargo. No es hueco de DoR: el Feature pide cargar el tarifario; el diseño fija el medio.
 
 ### 1.3 Feature #15282 — F3 Servicio FLIT + tabla SOAT
 

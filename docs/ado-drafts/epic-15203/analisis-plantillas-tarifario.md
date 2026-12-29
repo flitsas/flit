@@ -3,7 +3,7 @@
 **Fecha**: 2026-12-29  
 **Fuente**: `docs/cotizacion-tramite/tarifas-por-ot/Tarifas_{Barbosa,Envigado,Funza,Guarne,La_Dorada,Medellin,Piedecuesta,Sabaneta}_2025.xlsx`  
 **Lectura**: openpyxl, valores calculados (`data_only=True`). 8 archivos, 688 filas de datos.  
-**Uso**: el humano aprobó el diseño de la épica con el cambio de que el tarifario se cargue desde estas plantillas. Este análisis alimenta ADR-0104 y el delta de `diseno-tecnico.md`.  
+**Uso**: el humano aprobó el diseño de la épica con el cambio de que el tarifario se cargue desde estas plantillas. Este análisis alimenta ADR-0107 y el delta de `diseno-tecnico.md`.  
 **Cierre humano 29 dic 2026**: variantes = solo fila base; `SIN TIPO ACTIVO` se ve en Super Admin y no se cotiza hasta existir el tipo FLIT; `TOTAL EN CERO` → No disponible, editable por Super Admin; reimportar retira filas ausentes y conserva historial de lote; «Bloque N del PDF» son artefactos, se cargan y no se cotizan.
 
 ---
