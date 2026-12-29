@@ -32,25 +32,16 @@ public sealed class VehicleTariffClassResolver(IVehicleTariffCatalogRepository c
         if (request.TransitOfficeId is not { } officeId || officeId == Guid.Empty)
             return Available(runtCanonical);
 
-        var officeMaps = await catalog.ListOfficeMapsAsync(officeId, cancellationToken).ConfigureAwait(false);
-        var activeOfficeMaps = officeMaps.Where(m => m.IsActive).ToList();
+        // D-7: el mapa del organismo solo traduce etiquetas. Sin denominación que traducir vale la
+        // canónica RUNT; si el organismo no tiene tarifa para ella, lo dice el lookup.
         var otNormalized = VehicleTariffClassText.Normalize(request.OtClass);
-
-        if (otNormalized.Length > 0)
-            return await ApplyOfficeDenominationAsync(
-                    runtCanonical,
-                    activeOfficeMaps,
-                    otNormalized,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-        if (activeOfficeMaps.Count == 0)
+        if (otNormalized.Length == 0)
             return Available(runtCanonical);
 
-        var sameCanonical = activeOfficeMaps.FirstOrDefault(m => m.VehicleTariffClassId == runtCanonical.Id);
-        return sameCanonical is null
-            ? VehicleTariffClassResolution.Unavailable()
-            : Available(runtCanonical);
+        var officeMaps = await catalog.ListOfficeMapsAsync(officeId, cancellationToken).ConfigureAwait(false);
+        var activeOfficeMaps = officeMaps.Where(m => m.IsActive).ToList();
+        return await ApplyOfficeDenominationAsync(runtCanonical, activeOfficeMaps, otNormalized, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<VehicleTariffClassResolution> ApplyOfficeDenominationAsync(

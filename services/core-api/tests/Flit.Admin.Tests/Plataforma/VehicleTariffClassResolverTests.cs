@@ -103,6 +103,32 @@ public sealed class VehicleTariffClassResolverTests
         result.VehicleTariffClassId.Should().BeNull();
     }
 
+    // ── D-7: el mapa del organismo solo traduce etiquetas ───────────────────────────────────────
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task D7_SinDenominacionDelOt_DevuelveLaCanonicaRunt_AunqueElOtSoloMapeeOtraClase(string? otClass)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var catalog = CatalogWithChain(
+            runtClass: "AUTOMOVIL",
+            runtCanonicalId: CarroId,
+            runtCanonicalCode: "CARRO",
+            otClass: "MOTOCICLETA LIVIANA",
+            otCanonicalId: MotoId,
+            otCanonicalCode: "MOTO");
+
+        var result = await new VehicleTariffClassResolver(catalog).ResolveAsync(
+            new VehicleTariffClassResolveRequest(RuntClass: "AUTOMOVIL", TransitOfficeId: OfficeId, OtClass: otClass),
+            ct);
+
+        result.HasUsableCanonicalClass.Should().BeTrue("D-7: la existencia de tarifa la decide el lookup, no el mapa");
+        result.VehicleTariffClassId.Should().Be(CarroId);
+        result.CanonicalClassCode.Should().Be("CARRO");
+        result.OrganismRubroUnavailable.Should().BeFalse();
+    }
+
     private static void AssertUnavailableWithoutInventedClass(
         VehicleTariffClassResolution result,
         string[] forbiddenCodes)
