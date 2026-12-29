@@ -2965,7 +2965,7 @@ export const tramitesClient = {
    * HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera.
    * Bug #15315 — si el del organismo también se cargó a mano, lo rearma; `avisos` dice si no se pudo.
    * Descartar un PDF cargado a mano exige `descartarManual`; sin él responde 409 (ver
-   * `esConsolidadoManualSinConfirmar`) y no cambia nada.
+   * `esConsolidadoManualSinConfirmar`) y no lo descarta.
    */
   adminLimpiarConsolidado: (instanceId: string, tenantId?: string, descartarManual = false) =>
     request<AdminLimpiarConsolidadoResult>(
