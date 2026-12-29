@@ -163,7 +163,7 @@ public static class MensajeSeguimiento
     private static string Descuentos(DatosSeguimiento d, DateOnly hoy)
     {
         if (d.Descuentos.Count == 0)
-            return d.Periodo.HastaAhora ? "ninguno vence hoy ni en los próximos 2 días hábiles." : "ninguno en ese día ni en los 2 días hábiles siguientes.";
+            return d.Periodo.HastaAhora ? "ninguno vence hoy ni en los próximos dos días hábiles." : "ninguno en ese día ni en los dos días hábiles siguientes.";
 
         // Una placa con varios comparendos se nombra una vez, con cuántos son y en qué organismos.
         var placas = d.Descuentos.GroupBy(x => (x.Vence, x.Porcentaje, Quien: Quien(x.Placa, x.Numero)))
