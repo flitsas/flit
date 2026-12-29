@@ -42,6 +42,8 @@ export interface CreateButtonProps {
   disabled?: boolean;
   /** Clases extra opcionales (posicionamiento, ancho, etc.). */
   className?: string;
+  /** Nombre accesible si debe diferir del texto visible (p. ej. incluir el organismo). */
+  ariaLabel?: string;
 }
 
 export function CreateButton({
@@ -52,12 +54,14 @@ export function CreateButton({
   type = "button",
   disabled = false,
   className = "",
+  ariaLabel,
 }: CreateButtonProps) {
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
+      aria-label={ariaLabel}
       className={buttonClass({ size: "sm", className: `${SIZE_CLASS[size]} ${className}` })}
     >
       {Icon && <Icon className={ICON_SIZE[size]} aria-hidden="true" />}

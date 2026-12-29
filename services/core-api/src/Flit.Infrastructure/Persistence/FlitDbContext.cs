@@ -202,6 +202,30 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     /// <summary>Catálogo global de tipos de servicio del vehículo (sección 18 del FUR, ADR-0019).</summary>
     public DbSet<VehicleServiceType> VehicleServiceTypes => Set<VehicleServiceType>();
 
+    /// <summary>HU #15289 — clases canónicas de tarifario de compañía (<c>catalogs.vehicle_tariff_classes</c>).</summary>
+    public DbSet<VehicleTariffClass> VehicleTariffClasses => Set<VehicleTariffClass>();
+
+    /// <summary>HU #15289 — mapa clase RUNT → canónico (<c>catalogs.runt_vehicle_class_maps</c>).</summary>
+    public DbSet<RuntVehicleClassMap> RuntVehicleClassMaps => Set<RuntVehicleClassMap>();
+
+    /// <summary>HU #15289 — mapa etiqueta OT → canónico (<c>catalogs.transit_office_vehicle_class_maps</c>).</summary>
+    public DbSet<TransitOfficeVehicleClassMap> TransitOfficeVehicleClassMaps => Set<TransitOfficeVehicleClassMap>();
+
+    /// <summary>HU #15292 — cabecera de año tarifario de compañía (<c>admin.company_tariff_years</c>).</summary>
+    public DbSet<CompanyTariffYear> CompanyTariffYears => Set<CompanyTariffYear>();
+
+    /// <summary>HU #15292 — flag impuesto/semaforización por organismo × año (<c>admin.transit_office_year_settings</c>).</summary>
+    public DbSet<TransitOfficeYearSettings> TransitOfficeYearSettings => Set<TransitOfficeYearSettings>();
+
+    /// <summary>HU #15293 — códigos de trámite de plantilla OT (<c>catalogs.ot_tariff_procedure_codes</c>).</summary>
+    public DbSet<OtTariffProcedureCode> OtTariffProcedureCodes => Set<OtTariffProcedureCode>();
+
+    /// <summary>HU #15293 — lotes de importación de plantilla OT (<c>admin.transit_office_tariff_imports</c>).</summary>
+    public DbSet<TransitOfficeTariffImport> TransitOfficeTariffImports => Set<TransitOfficeTariffImport>();
+
+    /// <summary>HU #15293 — filas de plantilla de 21 columnas (<c>admin.transit_office_tariff_rows</c>).</summary>
+    public DbSet<TransitOfficeTariffRow> TransitOfficeTariffRows => Set<TransitOfficeTariffRow>();
+
     /// <summary>
     /// Catálogo global de causales de rechazo (SuperAdmin). Sustituye al motivo escrito a mano
     /// como dato agregable del reporte de motivos.

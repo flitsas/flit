@@ -543,6 +543,36 @@ public static class DependencyInjection
         services.AddScoped<Plataforma.CargaDocumentosOcr.GetCargaDocumentosOcrHandler>();
         services.AddScoped<Plataforma.CargaDocumentosOcr.SaveCargaDocumentosOcrHandler>();
 
+        // HU #15289 (Épica #15203) — catálogo canónico de clases de tarifario y mapeos RUNT/OT.
+        services.AddScoped<Plataforma.VehicleTariff.ListVehicleTariffClassesHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.CreateVehicleTariffClassHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.UpdateVehicleTariffClassHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.ListRuntVehicleClassMapsHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.UpsertRuntVehicleClassMapsHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.ListTransitOfficeVehicleClassMapsHandler>();
+        services.AddScoped<Plataforma.VehicleTariff.UpsertTransitOfficeVehicleClassMapsHandler>();
+
+        // HU #15290 (Épica #15203) — cadena RUNT → canónico → mapa OT para el tarifario.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.VehicleTariff.IVehicleTariffClassResolver,
+            Plataforma.VehicleTariff.VehicleTariffClassResolver>();
+
+        // HU #15292 (Épica #15203) — crear año tarifario vacío y marcar impuesto/semaforización.
+        services.AddScoped<Plataforma.CompanyTariff.ListCompanyTariffYearsHandler>();
+        services.AddScoped<Plataforma.CompanyTariff.CreateCompanyTariffYearHandler>();
+        services.AddScoped<Plataforma.CompanyTariff.UpsertTransitOfficeYearSettingsHandler>();
+
+        // HU #15293 (Épica #15203) — preview y confirmación de plantilla de 21 columnas.
+        services.AddScoped<Plataforma.OtTariff.DownloadOtTariffTemplateHandler>();
+        services.AddScoped<Plataforma.OtTariff.PreviewOtTariffImportHandler>();
+        services.AddScoped<Plataforma.OtTariff.ConfirmOtTariffImportHandler>();
+        services.AddScoped<Plataforma.OtTariff.ListOtTariffImportsHandler>();
+
+        // HU #15294 (Épica #15203) — consultar filas, corregir TOTAL y lookup cotizable.
+        services.AddScoped<Plataforma.OtTariff.ListOtTariffRowsHandler>();
+        services.AddScoped<Plataforma.OtTariff.PatchOtTariffRowTotalHandler>();
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffQuoteLookup,
+            Plataforma.OtTariff.OtTariffQuoteLookup>();
+
         return services;
     }
 }

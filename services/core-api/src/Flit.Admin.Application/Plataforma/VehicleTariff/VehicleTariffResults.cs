@@ -1,0 +1,55 @@
+using Flit.Admin.Domain.Plataforma.VehicleTariff;
+
+namespace Flit.Admin.Application.Plataforma.VehicleTariff;
+
+public sealed record VehicleTariffClassResponse(Guid Id, string Code, string Name, bool IsActive);
+
+public sealed record RuntVehicleClassMapResponse(
+    Guid Id,
+    string RuntClassNormalized,
+    Guid VehicleTariffClassId,
+    string VehicleTariffClassCode,
+    bool IsActive);
+
+public sealed record TransitOfficeVehicleClassMapResponse(
+    Guid Id,
+    Guid TransitOfficeId,
+    string OtClassNormalized,
+    Guid VehicleTariffClassId,
+    string VehicleTariffClassCode,
+    bool IsActive);
+
+public sealed record CreateVehicleTariffClassRequest(string? Code, string? Name);
+
+public sealed record UpdateVehicleTariffClassRequest(string? Name, bool? IsActive);
+
+public sealed record RuntVehicleClassMapRequest(string? RuntClass, Guid? VehicleTariffClassId, bool? IsActive);
+
+public sealed record TransitOfficeVehicleClassMapRequest(string? OtClass, Guid? VehicleTariffClassId, bool? IsActive);
+
+public static class VehicleTariffErrors
+{
+    public const string CodigoObligatorio = "codigo_obligatorio";
+    public const string NombreObligatorio = "nombre_obligatorio";
+    public const string CodigoInvalido = "codigo_invalido";
+    public const string CodigoDuplicado = "codigo_duplicado";
+    public const string MapaDuplicado = "mapa_duplicado";
+    public const string ClaseNoEncontrada = "clase_no_encontrada";
+    public const string MapaVacio = "mapa_vacio";
+    public const string ClaseRuntObligatoria = "clase_runt_obligatoria";
+    public const string ClaseOtObligatoria = "clase_ot_obligatoria";
+    public const string ClaseTarifarioObligatoria = "clase_tarifario_obligatoria";
+    public const string OrganismoNoEncontrado = "organismo_no_encontrado";
+}
+
+internal static class VehicleTariffMapper
+{
+    public static VehicleTariffClassResponse ToResponse(VehicleTariffClassItem item) =>
+        new(item.Id, item.Code, item.Name, item.IsActive);
+
+    public static RuntVehicleClassMapResponse ToResponse(RuntVehicleClassMapItem item) =>
+        new(item.Id, item.RuntClassNormalized, item.VehicleTariffClassId, item.VehicleTariffClassCode, item.IsActive);
+
+    public static TransitOfficeVehicleClassMapResponse ToResponse(TransitOfficeVehicleClassMapItem item) =>
+        new(item.Id, item.TransitOfficeId, item.OtClassNormalized, item.VehicleTariffClassId, item.VehicleTariffClassCode, item.IsActive);
+}

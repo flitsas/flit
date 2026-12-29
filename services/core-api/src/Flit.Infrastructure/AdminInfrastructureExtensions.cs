@@ -318,23 +318,43 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Application.Banners.Ports.IBannerImageStorage,
             Flit.Infrastructure.Storage.BannerImageStorage>();
 
+        // HU #15289 (Épica #15203) — catálogo canónico de clases de tarifario y mapas RUNT/OT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.VehicleTariff.IVehicleTariffCatalogRepository,
+            Flit.Infrastructure.Persistence.Repositories.VehicleTariffCatalogRepository>();
+
+        // HU #15292 (Épica #15203) — cabecera de año tarifario y flag impuesto/semaforización.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.CompanyTariff.ICompanyTariffYearRepository,
+            Flit.Infrastructure.Persistence.Repositories.CompanyTariffYearRepository>();
+
+        // HU #15293 (Épica #15203) — importación de plantilla de 21 columnas del tarifario OT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffImportRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtTariffImportRepository>();
+        services.AddSingleton<Flit.Admin.Application.Plataforma.OtTariff.IOtTariffXlsxParser,
+            Flit.Infrastructure.Documents.OtTariffs.OtTariffXlsxParser>();
+        services.AddSingleton<Flit.Admin.Application.Plataforma.OtTariff.IOtTariffXlsxTemplate,
+            Flit.Infrastructure.Documents.OtTariffs.OtTariffXlsxTemplate>();
+
+        // HU #15294 (Épica #15203) — filas vigentes, PATCH de TOTAL y lookup cotizable.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffRowRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtTariffRowRepository>();
+
         // HU #14071 (Feature J, Épica #14021) — tarifas del portal de Persona Natural (admin.persona_natural_tariffs).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalTarifaRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalTarifaRepository>();
-            // HU #14393 (Feature #14392) — banderas de medios y switches de cobro del portal (DDL 182).
-            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCobroRepository,
-                Flit.Infrastructure.PersonaNatural.PersonaNaturalCobroRepository>();
-            // Ventana de anulación de la caja por organismo y su historial (DDL 200).
-            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCajaAnulacionRepository,
-                Flit.Infrastructure.PersonaNatural.PersonaNaturalCajaAnulacionRepository>();
+        // HU #14393 (Feature #14392) — banderas de medios y switches de cobro del portal (DDL 182).
+        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCobroRepository,
+            Flit.Infrastructure.PersonaNatural.PersonaNaturalCobroRepository>();
+        // Ventana de anulación de la caja por organismo y su historial (DDL 200).
+        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCajaAnulacionRepository,
+            Flit.Infrastructure.PersonaNatural.PersonaNaturalCajaAnulacionRepository>();
         // HU #14072 — configuración del portal (lista blanca de tipos, parámetros y organismos).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalConfigRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalConfigRepository>();
-            // HU #14397 / #14398 (Feature #14396, Épica #14297) — reporte de los trámites del portal por alcance y su Excel.
-            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IReportePortalReadRepository,
-                Flit.Infrastructure.PersonaNatural.ReportePortalReadRepository>();
-            services.AddScoped<Flit.Admin.Application.Plataforma.PersonaNatural.IReportePortalExcelExporter,
-                Flit.Infrastructure.Documents.ReportePortalExcelExporter>();
+        // HU #14397 / #14398 (Feature #14396, Épica #14297) — reporte de los trámites del portal por alcance y su Excel.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IReportePortalReadRepository,
+            Flit.Infrastructure.PersonaNatural.ReportePortalReadRepository>();
+        services.AddScoped<Flit.Admin.Application.Plataforma.PersonaNatural.IReportePortalExcelExporter,
+            Flit.Infrastructure.Documents.ReportePortalExcelExporter>();
         // Feature #14374 (Épica #14297) — marca del portal por organismo (DDL 180), sin tablas de marca blanca.
         services.AddScoped<Flit.Admin.Domain.Companies.TransitOffices.PortalMarca.IPortalMarcaRepository,
             Flit.Infrastructure.PortalMarca.PortalMarcaRepository>();
