@@ -127,6 +127,20 @@ public sealed class CotizacionInsumosResolverTests
     }
 
     [Fact]
+    public async Task HU15310_EnUnTramite_OrganismoDelCatalogoSinHabilitar_SigueSinIdentificar()
+    {
+        _d.EnCatalogoSinHabilitar.Add("ITAGUI");
+        _d.AlConsultarVehiculo = _ => Task.FromResult(Vehiculo(("transit_office_name", "ITAGUI")));
+
+        var insumos = await _d.InsumosAsync(Traspaso());
+
+        insumos.EsSimulacion.Should().BeFalse();
+        insumos.Organismo.Id.Should().BeNull();
+        insumos.Organismo.NoHabilitado.Should().BeFalse("solo se distingue al simular");
+        CotizadorCompaniaCalculator.Calcular(insumos).Rubros[0].Motivo.Should().Be("organismo_no_identificado");
+    }
+
+    [Fact]
     public async Task Organismo_ElegidoPeroNoHabilitado_QuedaSinIdentificar()
     {
         var insumos = await _d.InsumosAsync(Matricula() with { CriterioOrganismo = new(true, Guid.NewGuid()) });
