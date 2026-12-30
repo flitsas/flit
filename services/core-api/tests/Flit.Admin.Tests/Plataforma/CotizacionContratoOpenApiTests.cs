@@ -88,6 +88,35 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("MontosAnualesError").Should().Contain("itemIndex:").And.Contain("required: [error]");
     }
 
+    [Fact]
+    public void HU15298_TramosYTarifasSoat_DeclaranCodigosYTopes()
+    {
+        var alta = Path(Plataforma + "/soat-displacement-bands");
+        alta.Should().Contain("\"409\": { description: tramo_duplicado. }").And.Contain("actor_requerido");
+        foreach (var codigo in new[] { "codigo_invalido", "nombre_obligatorio", "nombre_invalido", "rango_invalido", "tramo_traslapado" })
+            alta.Should().Contain(codigo);
+        var edicion = Path(Plataforma + "/soat-displacement-bands/{id}");
+        foreach (var codigo in new[]
+                 {
+                     "tramo_no_encontrado", "conflicto_concurrencia", "nombre_obligatorio", "nombre_invalido", "rango_invalido",
+                     "estado_obligatorio", "tramo_traslapado", "tramo_con_tarifas", "actor_requerido",
+                 })
+            edicion.Should().Contain(codigo);
+        var tarifas = Path(Plataforma + "/soat-renewal-tariffs/{year}");
+        foreach (var codigo in new[]
+                 {
+                     "anio_no_encontrado", "anio_invalido", "conflicto_concurrencia", "sin_cambios", "limite_elementos",
+                     "clase_no_encontrada", "clase_inactiva", "tramo_no_encontrado", "tramo_inactivo", "celda_duplicada",
+                     "monto_invalido", "actor_requerido",
+                 })
+            tarifas.Should().Contain(codigo);
+        Schema("UpdateSoatTariffsRequest").Should().Contain("maxItems: 500").And.Contain("minimum: 1, maximum: 999999999999");
+        Schema("CreateSoatBandRequest").Should().Contain("required: [code, name, minCc, maxCc]");
+        Schema("UpdateSoatBandRequest").Should().Contain("required: [name, minCc, maxCc, isActive, rowVersion]");
+        Schema("SoatBand").Should().Contain("hasTariffs:");
+        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
