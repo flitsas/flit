@@ -1,6 +1,6 @@
 // Servidor simulado del tarifario del organismo (HU #15295): responde a `fetch` según el contrato de core-api.
 import { vi } from "vitest";
-import type { OtAdditionalCharge, OtTariffImport, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import type { DatosFila, OpcionesTarifario, OtAdditionalCharge, OtTariffImport, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 
 export const OT = "ot-1";
 export const RUTA_ANIOS = "/api/v1/admin/plataforma/company-tariff-years";
@@ -92,6 +92,59 @@ const CLASES = [
   { id: "k3", code: "VIEJA", name: "Clase vieja", isActive: false },
 ];
 
+export const RUTA_OPCIONES = "/api/v1/admin/plataforma/ot-tariff-options";
+/** Catálogos del formulario de filas (HU #15319). */
+export const OPCIONES: OpcionesTarifario = {
+  procedureCodes: [
+    { code: "TRASPASO", name: "Traspaso" },
+    { code: "MATRICULA", name: "Matrícula inicial" },
+  ],
+  vehicleClasses: [
+    { id: "c1", code: "CARRO", name: "Automóvil" },
+    { id: "c2", code: "MOTO", name: "Motocicleta" },
+  ],
+  flitTypes: [
+    { code: "TRASPASO_STANDARD", name: "Traspaso estándar" },
+    { code: "MATRICULA_INICIAL", name: "Matrícula" },
+    { code: "SIN TIPO ACTIVO", name: "SIN TIPO ACTIVO" },
+    { code: "VARIANTE", name: "VARIANTE" },
+  ],
+};
+
+const CONCEPTOS = [
+  "organismRightsCop", "ministryRightsCop", "runtRightsCop", "cuplCop", "licenseOrPlateCop",
+  "plateSpeciesCop", "plateIssueCop", "provisionalPermitCop", "taxiStickersCop", "operationCardCop",
+] as const;
+
+/** Lo que calcula el servidor al guardar una fila (contrato §2.2 y §3.4). */
+function calcularFila(datos: DatosFila, resto: Pick<OtTariffRow, "id" | "year" | "rowVersion" | "origin">): OtTariffRow {
+  const conceptos = CONCEPTOS.map((c) => datos[c]).filter((v) => v !== null);
+  const suma = conceptos.reduce((a, b) => a + b, 0);
+  const { totalCop } = datos;
+  const variant = datos.variant ?? "";
+  const flitTypeRaw = variant ? "VARIANTE" : datos.flitTypeRaw;
+  const procedureTypeId = flitTypeRaw === "SIN TIPO ACTIVO" || flitTypeRaw === "VARIANTE" ? null : "p1";
+  const controlStatus =
+    totalCop === null ? "FALTA TOTAL"
+    : totalCop === 0 ? "TOTAL EN CERO"
+    : conceptos.length === 0 ? "SIN DESGLOSE"
+    : Math.abs(suma - totalCop) <= 2 ? "OK" : "REVISAR";
+  return fila({
+    ...datos,
+    ...resto,
+    variant,
+    flitTypeRaw,
+    procedureTypeId,
+    procedureName: datos.procedureName ?? OPCIONES.procedureCodes.find((c) => c.code === datos.templateProcedureCode)?.name ?? null,
+    vehicleClassCode: OPCIONES.vehicleClasses.find((c) => c.id === datos.vehicleTariffClassId)?.code ?? "?",
+    conceptsSumCop: suma,
+    controlStatus,
+    flitTypeRecognized: true,
+    isQuotable: procedureTypeId !== null && (totalCop ?? 0) > 0,
+    updatedAt: "2026-12-29T16:00:00Z",
+  });
+}
+
 export const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? "" : JSON.stringify(body), {
     status,
@@ -113,6 +166,8 @@ export function crearServidor() {
     cobra: {} as Record<number, boolean>,
     cobros: {} as Record<number, OtAdditionalCharge[]>,
     clases: CLASES,
+    /** `null`: el servidor de hoy, sin las rutas de #15317. */
+    opciones: null as OpcionesTarifario | null,
   };
   /** Respuesta fija por «MÉTODO ruta»; gana sobre el comportamiento normal. */
   const fijas = new Map<string, () => Response | Promise<Response>>();
@@ -186,6 +241,44 @@ export function crearServidor() {
       filas[i] = { ...filas[i], totalCop, controlStatus, rowVersion: rowVersion + 1 };
       return json(200, filas[i]);
     }
+    if (estado.opciones) {
+      if (metodo === "GET" && url.pathname === RUTA_OPCIONES) return json(200, estado.opciones);
+      const deFila = /\/tariffs\/(\d+)\/rows(?:\/([^/]+))?$/.exec(url.pathname);
+      if (deFila) {
+        const year = Number(deFila[1]);
+        const filas = (estado.filas[year] ??= []);
+        const enviada = init.body ? (JSON.parse(String(init.body)) as DatosFila & { rowVersion: number }) : null;
+        const i = filas.findIndex((f) => f.id === deFila[2]);
+        if (metodo !== "POST") {
+          const version = metodo === "DELETE" ? Number(url.searchParams.get("rowVersion")) : enviada?.rowVersion;
+          if (i < 0) return json(404, { error: "fila_no_encontrada" });
+          if (filas[i].rowVersion !== version) return json(409, { error: "conflicto_concurrencia" });
+        }
+        if (metodo === "DELETE") {
+          filas.splice(i, 1);
+          return new Response(null, { status: 204 });
+        }
+        if (enviada) {
+          const guardada = calcularFila(
+            enviada,
+            metodo === "POST"
+              ? { id: `n${filas.length + 100}`, year, rowVersion: 1, origin: "manual" }
+              : { id: filas[i].id, year, rowVersion: enviada.rowVersion + 1, origin: filas[i].origin === "manual" ? "manual" : "import_edited" },
+          );
+          const repetida = filas.some(
+            (f) =>
+              f.id !== guardada.id && f.templateProcedureCode === guardada.templateProcedureCode &&
+              f.variant === guardada.variant && f.vehicleTariffClassId === guardada.vehicleTariffClassId,
+          );
+          if (repetida) return json(409, { error: "grano_duplicado" });
+          if (metodo === "POST") filas.push(guardada);
+          else filas[i] = guardada;
+          return json(metodo === "POST" ? 201 : 200, guardada);
+        }
+      }
+    }
+    // Sin cuerpo, como una ruta que el servidor no publica.
+    if (url.pathname === RUTA_OPCIONES) return json(404);
     return json(404, { error: "sin_simular" });
   });
 

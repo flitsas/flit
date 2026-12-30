@@ -696,7 +696,8 @@ describe("la carga en curso no se pierde", () => {
     expect(boton("Previsualizar carga")).toBeEnabled();
   });
 
-  describe("CR-4: guardar relee el historial y la vista previa se bloquea solo si el servidor dice que quedó atrás", () => {
+  // HU #15319 (A.6): una fila guardada la bloquea al momento; la marca, cuando el servidor lo dice.
+  describe("CR-4: guardar relee el historial y la vista previa que quedó atrás se bloquea", () => {
     const VIEJA = "El tarifario cambió después de esta vista previa. Vuelve a previsualizar el archivo.";
     const LOTES = rutaTarifas(2026, "/imports");
     const corregir = async () => {
@@ -711,9 +712,9 @@ describe("la carga en curso no se pierde", () => {
     };
 
     it.each([
-      ["una fila", corregir, true], ["una fila", corregir, undefined],
-      ["la marca", marcar, true], ["la marca", marcar, undefined],
-    ])("al guardar %s (caso %#)", async (_, cambiar, isStale) => {
+      ["una fila", corregir, true, true], ["una fila", corregir, undefined, true],
+      ["la marca", marcar, true, true], ["la marca", marcar, undefined, false],
+    ])("al guardar %s (caso %#)", async (_, cambiar, isStale, bloquea) => {
       servidor.fijas.set(`POST ${rutaTarifas(2026, "/imports/preview")}`, () => {
         servidor.estado.lotes[2026] = [lote()];
         return json(200, lote());
@@ -729,7 +730,7 @@ describe("la carga en curso no se pierde", () => {
       await cambiar();
       await waitFor(() => expect(servidor.contar("GET", LOTES)).toBe(lecturas + 1));
       const vista = screen.getByRole("region", { name: "Vista previa" });
-      if (isStale) {
+      if (bloquea) {
         expect(await within(vista).findByText(VIEJA)).toBeInTheDocument();
         expect(within(vista).queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
       } else {

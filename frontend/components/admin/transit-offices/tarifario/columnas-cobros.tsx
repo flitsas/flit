@@ -1,18 +1,14 @@
 import type { ReactNode } from "react";
 import type { CellAlign } from "@/components/atom/DataTable";
 import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
-import {
-  codigoError,
-  esSinPermiso,
-  mensajeErrorTarifario,
-  type AplicaCobro,
-  type CobroDelArchivo,
-  type OtAdditionalCharge,
-  type TipoValorCobro,
+import type {
+  AplicaCobro,
+  CobroDelArchivo,
+  OtAdditionalCharge,
+  TipoValorCobro,
 } from "@/lib/api/admin-ot-tarifario";
 import { formatCOP } from "@/lib/format/currency";
-import { formatFechaHora } from "@/lib/format/date";
-import { ORIGEN } from "./columnas-tarifario";
+import { CeldaOrigen, ORIGEN } from "./columnas-tarifario";
 import { textoPorcentaje } from "./interpretar-porcentaje";
 
 export const TODAS_LAS_CLASES = "Todas";
@@ -84,37 +80,6 @@ export const COLUMNAS_COBRO_VIGENTE: readonly ColumnaCobro<OtAdditionalCharge>[]
     encabezado: "Origen",
     filtro: "seleccion",
     texto: (c) => ORIGEN[c.origin].label,
-    celda: (c) => (
-      <span className="inline-flex flex-col items-start gap-1">
-        <StatusBadge {...ORIGEN[c.origin]} />
-        {c.origin !== "import" && c.updatedAt && (
-          <span className="text-xs text-[color:var(--di-text-tertiary)]">{`Último cambio: ${formatFechaHora(c.updatedAt)}`}</span>
-        )}
-      </span>
-    ),
+    celda: (c) => <CeldaOrigen origin={c.origin} updatedAt={c.updatedAt} />,
   },
 ];
-
-/** El cobro en memoria ya no es el del servidor: reintentar no sirve, hay que recargar. */
-const COBRO_OBSOLETO = new Map([
-  ["conflicto_concurrencia", "Otra persona cambió este cobro. Recarga para ver los datos actuales."],
-  ["cobro_no_encontrado", "Este cobro ya no está vigente."],
-]);
-
-export interface ErrorCobro {
-  mensaje: string;
-  /** Solo queda recargar. */
-  obsoleto: boolean;
-  /** El servidor negó el permiso: al cerrar el modal, la pestaña queda sin acceso. */
-  sinPermiso: boolean;
-}
-
-/** Error al guardar o retirar un cobro que ya existe. */
-export function errorCobro(err: unknown, generico: string): ErrorCobro {
-  const obsoleto = COBRO_OBSOLETO.get(codigoError(err) ?? "");
-  return {
-    mensaje: obsoleto ?? mensajeErrorTarifario(err, generico),
-    obsoleto: obsoleto !== undefined,
-    sinPermiso: esSinPermiso(err),
-  };
-}
