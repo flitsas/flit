@@ -138,7 +138,12 @@ internal sealed class ProcedureInstanceQuoteRepository(FlitDbContext context) : 
             .Where(c => c.Id == vigente.VehicleTariffClassId)
             .Select(c => new CotizacionMatrizClase(c.Id, c.Code, c.Name))
             .SingleOrDefaultAsync(ct).ConfigureAwait(false);
-        return new CotizacionDelTramite(estado, vigente, organismo, clase);
+
+        var conciliacion = await context.ProcedureInstanceQuoteReconciliations
+            .AsNoTracking()
+            .SingleOrDefaultAsync(c => c.ProcedureInstanceId == procedureInstanceId && c.TenantId == tenantId && c.IsCurrent, ct)
+            .ConfigureAwait(false);
+        return new CotizacionDelTramite(estado, vigente, organismo, clase, conciliacion);
     }
 
     private static bool EsConflicto(Exception ex) =>

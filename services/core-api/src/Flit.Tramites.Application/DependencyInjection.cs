@@ -162,6 +162,9 @@ public static class DependencyInjection
         services.AddScoped<UseCases.Cotizacion.GetCotizacionTramiteHandler>();
         services.AddSingleton<UseCases.Cotizacion.ICotizacionLimitador>(sp => new UseCases.Cotizacion.CotizacionLimitador(
             sp.GetRequiredService<UseCases.Cotizacion.CotizacionOpciones>().Limites, sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        // HU #15312 — conciliación con la factura del organismo (Super Admin).
+        services.AddScoped<UseCases.Cotizacion.ListarConciliacionesHandler>();
+        services.AddScoped<UseCases.Cotizacion.ConciliarCotizacionHandler>();
         services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 
