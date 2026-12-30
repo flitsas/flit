@@ -8,7 +8,7 @@ import type { ConciliacionVigente, ResultadoCotizacion, RubroCotizacion } from "
 import { formatCOP } from "@/lib/format/currency";
 import { formatFechaHora } from "@/lib/format/date";
 import { CobrosInformados } from "./CobrosInformados";
-import { nombreRubro, textoMotivo } from "./cotizacion-textos";
+import { conSigno, nombreRubro, textoMotivo } from "./cotizacion-textos";
 import { DetalleComparendos, type RotuloComprador } from "./DetalleComparendos";
 import { MatrizTarifas } from "./MatrizTarifas";
 import { Bloque, Desplegable, ParValor, SECUNDARIO_CLS, SinValor, TEXTO_LARGO_CLS, type NivelTitulo } from "./piezas";
@@ -44,10 +44,6 @@ function ValorRubro({ rubro }: { rubro: RubroCotizacion }) {
   if (falta(rubro)) return <NoDisponible />;
   return <span className="font-normal text-[color:var(--di-text-tertiary)]">No aplica</span>;
 }
-
-/** `+` si la factura cobró más que lo cotizado; `−` si cobró menos. */
-const conSigno = (valor: number): string =>
-  `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${formatCOP(Math.abs(valor))}`;
 
 function DesgloseOrganismo({ desglose, clave }: { desglose: ResultadoCotizacion["organismBreakdown"]; clave: string }) {
   if (desglose.length <= 1) return null;

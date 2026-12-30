@@ -48,6 +48,7 @@ Detalle · sección Cotización · contenedor `flex flex-col gap-4`
 | `blockedReason` desconocido | `No se puede registrar la factura en este momento.` Sin campo |
 
 - En un estado distinto de aprobado se hace el GET y la tarjeta aparece solo si hay `items`. Mientras carga **no** se muestra esqueleto, para no enseñar una tarjeta que luego desaparece. Si el GET falla, sí aparece con su error.
+- Si el usuario pulsó `Reintentar` y no hay historial, la tarjeta permanece con `Solo se puede registrar la factura de un trámite aprobado.` hasta salir de la sección.
 - El campo depende de `canReconcile`, que decide el servidor, no solo del estado en pantalla.
 
 ---
@@ -90,6 +91,8 @@ Detalle · sección Cotización · contenedor `flex flex-col gap-4`
 | Cero | `El valor debe ser mayor que cero.` |
 | Formato, centavos o máximo | Los textos de `interpretarPesos`, sin ejemplo numérico |
 
+Cada envío con error lo anuncia de nuevo, aunque el texto no cambie.
+
 El importe se interpreta completo con `interpretarPesos`; nunca se filtran caracteres. El valor escrito no se precarga con el cotizado.
 
 **Si ya hay una conciliación vigente**, `Registrar factura` abre una confirmación **dentro de la tarjeta**:
@@ -122,7 +125,8 @@ Título `Historial de conciliaciones ({n})`, el más reciente primero. Con más 
 | `Estado` | `Vigente` (`isCurrent`) o `Anterior`; además `De otra cotización` si `isComparable` es falso |
 
 - La diferencia del historial compara cada factura con **su** cotización, por eso se muestra aunque no sea comparable con la actual.
-- Desde 1024 px, `DataTable`; por debajo, sus tarjetas, con `Estado` y `Factura` primero.
+- Desde 1024 px, `DataTable`; por debajo, sus tarjetas, con `Estado` y `Factura` primero. En tarjetas, el orden cambia solo a la vista; el DOM conserva el de la tabla.
+- El estado de cada fila no es una región viva.
 - Sin conciliaciones no hay sección de historial.
 
 ---
@@ -150,7 +154,7 @@ Título `Historial de conciliaciones ({n})`, el más reciente primero. Con más 
 | 422 `organismo_no_disponible` | `No se puede conciliar: la cotización no tiene el valor del organismo.` | GET; se retira el campo |
 | Otro | `No pudimos registrar la factura. Inténtalo de nuevo.` | Lo escrito se conserva |
 
-- El aviso va junto al botón y se desplaza a la vista. Un solo `role="alert"`.
+- El aviso va junto al botón y se desplaza a la vista. Un solo anuncio: `role="alert"`, o el foco en el aviso sin ese rol.
 - Una respuesta de otro trámite o de otra empresa se descarta.
 - No hay espera larga: no consulta a terceros. Si pasa de 10 s se agrega `Sigue en proceso.`
 
@@ -164,7 +168,8 @@ Título `Historial de conciliaciones ({n})`, el más reciente primero. Con más 
 | **768 px** | Tres datos en una fila; campo de hasta 320 px con el botón al lado; historial en tarjetas |
 | **1440 px** | Igual, con historial en tabla |
 
-- Tarjeta con `h4`; comparación, registro e historial con `h5`.
+- Tarjeta con `h4`; `h5` para `Comparación vigente`, `Registro de factura` e `Historial de conciliaciones ({n})`.
+- El foco se ve también en la confirmación y en el aviso.
 - La diferencia se entiende sin color: signo y frase. `Vigente` lleva texto.
 - El foco nunca cae en `body`. Si el campo desaparece, pasa al aviso o al título de la tarjeta.
 - Sin desplazamiento horizontal del modal.
@@ -173,7 +178,7 @@ Título `Historial de conciliaciones ({n})`, el más reciente primero. Con más 
 
 **Crear (en `frontend/`):** `components/operacion/detalle/TramiteDetalleConciliacion.tsx`, `conciliacion-textos.ts` en la misma carpeta y `lib/api/tramites-conciliacion.ts`.
 **Modificar:** `components/operacion/TramiteDetalleModal.tsx` (montaje y señal de recarga) y `detalle/TramiteDetalleCotizacion.tsx` (acepta esa señal).
-**Reutilizar:** `TarjetaDetalle`, `ListaCampos`, `SeccionCargando`, `SeccionError`, `CampoPesos`, `interpretarPesos`, `InlineAlert`, `Button`, `DataTable`, `StatusBadge`.
+**Reutilizar:** `TarjetaDetalle`, `ListaDefinicion`, `SeccionCargando`, `SeccionError`, `CampoPesos`, `interpretarPesos`, `InlineAlert`, `Button`, `DataTable`, `etiquetaKit`.
 **No usar:** `Modal` para confirmar, `withRetry` en el POST, `note`.
 
 ---

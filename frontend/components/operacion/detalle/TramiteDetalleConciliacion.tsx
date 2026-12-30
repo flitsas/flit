@@ -1,25 +1,36 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { Button } from '@flit/ui/Button';
 import { DataTable, type DataTableColumn } from '@flit/ui/DataTable';
 import { Icono } from '@flit/ui/Icono';
 import { InlineAlert } from '@flit/ui/InlineAlert';
 import { ListaDefinicion, type ItemDefinicion } from '@flit/ui/ListaDefinicion';
-import { StatusBadge } from '@flit/ui/StatusBadge';
-import { SIN_MOVER_FOCO } from '@/components/admin/montos-anuales/foco';
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from '@flit/ui/StatusBadge';
+import { FOCO_VISIBLE_CLS, SIN_MOVER_FOCO } from '@/components/admin/montos-anuales/foco';
 import { CampoPesos } from '@/components/admin/transit-offices/tarifario/CampoPesos';
 import { ACCION_CLS, BLOQUEADO_CLS, desplazarAlAviso } from '@/components/cotizacion/CotizacionTramite';
 import { Bloque, SECUNDARIO_CLS } from '@/components/cotizacion/piezas';
+import { conSigno } from '@/components/cotizacion/cotizacion-textos';
 import { claveCotizacion } from '@/components/cotizacion/useCotizacionTramite';
 import { empresaDeLaPeticion } from '@/lib/api/empresa-activa';
 import type { ReconciliationHistoryDto, ReconciliationItemDto } from '@/lib/api/tramites-conciliacion';
 import { formatCOP } from '@/lib/format/currency';
 import { formatFechaHora } from '@/lib/format/date';
-import { conSigno, errorDeFormato, fraseDiferencia, leerFactura, SOLO_APROBADO, textoBloqueo } from './conciliacion-textos';
+import { errorDeFormato, fraseDiferencia, leerFactura, SOLO_APROBADO, textoBloqueo } from './conciliacion-textos';
 import { SeccionCargando, SeccionError, TarjetaDetalle } from './primitivos';
 import { useConciliacion, vigenteDe, type Foco } from './useConciliacion';
 
+const TITULO = 'Conciliación con el organismo';
 const VISIBLES = 5;
 /** El servidor no entrega más. */
 const MAXIMO = 100;
@@ -122,7 +133,7 @@ function Confirmacion({
 
   return (
     <div ref={raiz} role="group" aria-labelledby={id} className="flex flex-col gap-2">
-      <p id={id} ref={pregunta} tabIndex={-1} className="focus:outline-none">
+      <p id={id} ref={pregunta} tabIndex={-1} className={`rounded-[4px] ${FOCO_VISIBLE_CLS}`}>
         {`¿Registrar ${formatCOP(factura)} como la nueva factura? La conciliación anterior quedará en el historial.`}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -149,7 +160,7 @@ function Formulario({
   onRegistrar,
 }: {
   texto: string;
-  error: { mensaje: string; anunciar: boolean } | null;
+  error: { mensaje: string; anunciar: boolean; n: number } | null;
   hayVigente: boolean;
   ocupado: boolean;
   bloqueado: boolean;
@@ -190,20 +201,30 @@ function Formulario({
   return (
     <form noValidate onSubmit={enviar} className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
-        <div className="w-full md:max-w-[320px]">
+        <div className="relative w-full md:max-w-[320px]">
           <CampoPesos
             id={id}
             etiqueta="Valor de la factura del organismo"
             ayuda="Pesos enteros, sin centavos."
             valor={texto}
             onChange={onEscribir}
-            onError={(mensaje) => onError(errorDeFormato(mensaje), true)}
+            onError={(mensaje) => {
+              const corto = errorDeFormato(mensaje);
+              // Salir del campo con el error que ya se ve no lo repite.
+              if (corto !== error?.mensaje) onError(corto, true);
+            }}
             error={error?.mensaje}
-            anunciarError={error?.anunciar}
+            anunciarError={false}
             obligatorio
             soloLectura={ocupado || bloqueado || porConfirmar !== null}
             campoRef={campoRef}
           />
+          {/* Nodo nuevo en cada envío: el mismo error se vuelve a anunciar. */}
+          {error?.anunciar && (
+            <p key={error.n} role="alert" className="sr-only">
+              {error.mensaje}
+            </p>
+          )}
         </div>
         {porConfirmar === null && (
           // En la misma línea del campo, debajo de la altura de su etiqueta.
@@ -282,7 +303,11 @@ const COLUMNAS: DataTableColumn<ReconciliationItemDto>[] = [
     cellClassName: TITULO_MOVIL_CLS,
     render: (c) => (
       <span className="inline-flex flex-col gap-1 max-lg:items-end">
-        <StatusBadge tone={c.isCurrent ? 'info' : 'neutral'} label={c.isCurrent ? 'Vigente' : 'Anterior'} />
+        {/* No es StatusBadge: su role="status" haría de cada fila una región viva. */}
+        <span {...etiquetaKit(c.isCurrent ? 'info' : 'neutral')}>
+          <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
+          {c.isCurrent ? 'Vigente' : 'Anterior'}
+        </span>
         {!c.isComparable && <span className={SECUNDARIO_CLS}>De otra cotización</span>}
       </span>
     ),
@@ -340,7 +365,8 @@ function Conciliacion({ instanceId, tenantId, estado, readOnly, onCambio }: Tram
   useEffect(() => {
     if (aviso && zonaAviso.current) desplazarAlAviso(zonaAviso.current);
   }, [aviso]);
-  useEffect(() => {
+  // Antes de pintar: el foco no pasa por `body`.
+  useLayoutEffect(() => {
     if (!foco) return;
     const destino = { titulo, aviso: zonaAviso, campo }[foco.destino].current;
     (destino ?? raiz.current)?.focus();
@@ -356,10 +382,12 @@ function Conciliacion({ instanceId, tenantId, estado, readOnly, onCambio }: Tram
   const motivo = historial ? motivoSinCampo(historial, aprobado) : null;
 
   return (
-    <TarjetaDetalle titulo="Conciliación con el organismo" className="h-auto!">
+    <TarjetaDetalle titulo={TITULO} className="h-auto!">
       <div
         ref={raiz}
         tabIndex={-1}
+        role="group"
+        aria-label={TITULO}
         className="flex min-w-0 flex-col gap-4 text-sm text-[color:var(--di-text-primary)] focus:outline-none"
       >
         {errorLectura && (
@@ -375,8 +403,8 @@ function Conciliacion({ instanceId, tenantId, estado, readOnly, onCambio }: Tram
           />
         )}
         {!historial && !errorLectura && <SeccionCargando etiqueta="Cargando la conciliación" />}
-        {/* El aviso ya explica por qué se quitó el campo. */}
-        {motivo && !aviso && <p>{motivo}</p>}
+        {/* Si el error quitó el campo, su aviso ya dice por qué. */}
+        {motivo && !(aviso && vista.retirado) && <p>{motivo}</p>}
         {historial && (vigente || !motivo) && (
           <Comparacion vigente={vigente} cotizadoCop={historial.quote?.organismAmountCop ?? null} tituloRef={titulo} />
         )}
@@ -395,7 +423,7 @@ function Conciliacion({ instanceId, tenantId, estado, readOnly, onCambio }: Tram
                 onRegistrar={registrar}
               />
             )}
-            <div ref={zonaAviso} tabIndex={-1} className="focus:outline-none empty:hidden">
+            <div ref={zonaAviso} tabIndex={-1} className={`rounded-[9px] empty:hidden ${FOCO_VISIBLE_CLS}`}>
               {aviso && (
                 <InlineAlert key={aviso.n} tone="error" vivo={aviso.anunciar}>
                   <p>{aviso.mensaje}</p>

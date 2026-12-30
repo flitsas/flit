@@ -1,6 +1,12 @@
 // HU #15307 — textos de la cotización (spec-ui-f5-cotizacion §3.2 y §6). Nunca se muestra el código ni el cuerpo del
 // servidor: lo que no se reconoce cae en un texto genérico.
 
+import { formatCOP } from "@/lib/format/currency";
+
+/** `+` si la factura cobró más que lo cotizado; `−` si cobró menos. */
+export const conSigno = (valor: number): string =>
+  `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${formatCOP(Math.abs(valor))}`;
+
 const RUBROS = new Map([
   ["organism", "Organismo de tránsito"],
   ["retention", "Retención en la fuente (1 %)"],
