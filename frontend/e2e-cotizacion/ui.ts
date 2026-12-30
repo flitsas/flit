@@ -1,0 +1,81 @@
+import { expect, type Locator, type Page, type Request, type TestInfo } from "playwright/test";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { CARPETA_CAPTURAS } from "./entorno";
+
+export async function capturar(page: Page, info: TestInfo, paso: string) {
+  const dir = join(CARPETA_CAPTURAS, info.titlePath[0].replace(/\W+/g, "-"), info.title.replace(/[^\w.-]+/g, "_").slice(0, 80));
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${paso.replace(/[^\w.-]+/g, "_")}.png`) });
+}
+
+export async function sinDesborde(page: Page) {
+  const r = await page.evaluate(() => ({ ancho: document.documentElement.scrollWidth, ventana: window.innerWidth }));
+  expect.soft(r.ancho, `la página desborda a ${r.ventana}px`).toBeLessThanOrEqual(r.ventana + 1);
+}
+
+/** Pega con el portapapeles real del navegador, como al copiar de Excel. */
+export async function pegar(page: Page, campo: Locator, texto: string) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await campo.click();
+  await campo.press("ControlOrMeta+a");
+  await page.evaluate((t) => navigator.clipboard.writeText(t), texto);
+  await page.keyboard.press("ControlOrMeta+v");
+}
+
+/** Reemplaza el valor a mano: `fill` escribe mientras el campo de pesos cambia de formato al enfocarse y el resultado depende del tiempo. */
+export async function escribir(campo: Locator, texto: string) {
+  await campo.click();
+  await campo.press("ControlOrMeta+a");
+  await campo.pressSequentially(texto);
+}
+
+/** Ejecuta una acción y devuelve la petición que envía y su respuesta. */
+export async function conPeticion(page: Page, metodo: string, ruta: RegExp, accion: () => Promise<unknown>) {
+  const espera = page.waitForResponse((r) => r.request().method() === metodo && ruta.test(r.url()));
+  await accion();
+  const r = await espera;
+  const texto = await r.text().catch(() => "");
+  const enviado = (() => {
+    try {
+      return r.request().postDataJSON();
+    } catch {
+      return null;
+    }
+  })();
+  return { status: r.status(), enviado, recibido: texto ? JSON.parse(texto) : null };
+}
+
+/** Cuenta las escrituras que salen mientras dura la acción. */
+export async function escrituras(page: Page, accion: () => Promise<unknown>) {
+  const vistas: string[] = [];
+  const anotar = (r: Request) => ["POST", "PUT", "PATCH", "DELETE"].includes(r.method()) && r.url().includes("/api/v1/admin/") && vistas.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  page.on("request", anotar);
+  await accion();
+  await page.waitForTimeout(500);
+  page.off("request", anotar);
+  return vistas;
+}
+
+const PNPM = resolve(__dirname, "../../node_modules/.pnpm");
+let fuenteAxe: string | undefined;
+
+/** Violaciones de axe (WCAG 2.1 AA) del contenido propio de la pantalla: `regla: objetivo`. */
+export async function axe(page: Page, alcance = "main") {
+  fuenteAxe ??= readFileSync(join(PNPM, readdirSync(PNPM).find((d) => d.startsWith("axe-core@"))!, "node_modules/axe-core/axe.min.js"), "utf8");
+  await page.waitForTimeout(400); // transiciones de entrada: a media opacidad el contraste da falsos positivos
+  await page.evaluate(fuenteAxe);
+  return page.evaluate(async (sel) => {
+    const motor = (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary?: string }[] }[] }> } }).axe;
+    const r = await motor.run(document.querySelector(sel) ?? document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+    return r.violations.flatMap((v) => v.nodes.slice(0, 3).map((n) => `${v.id}: ${n.target.join(" ")} :: ${(n.failureSummary ?? "").replace(/\s+/g, " ").slice(0, 220)}`));
+  }, alcance);
+}
+
+/** Elige una opción de un SearchableSelect. */
+export async function elegir(campo: Locator, texto: string | RegExp) {
+  await campo.click();
+  if (typeof texto === "string") await campo.fill(texto);
+  const lista = campo.page().getByRole("option", { name: texto });
+  await lista.first().click();
+}
