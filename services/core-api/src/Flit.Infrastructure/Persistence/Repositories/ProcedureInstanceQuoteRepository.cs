@@ -42,9 +42,6 @@ internal sealed class ProcedureInstanceQuoteRepository(FlitDbContext context) : 
             // Puede ser un reintento de la transacción: nada del intento anterior sirve.
             context.ChangeTracker.Clear();
             await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", ct).ConfigureAwait(false);
-            if (await context.ProcedureInstanceQuotes.AnyAsync(q => q.Id == nueva.Id && q.TenantId == nueva.TenantId, ct).ConfigureAwait(false))
-                return CotizacionGuardado.Guardada;
-
             return await ValidarBloqueadoAsync(nueva, vigenteEsperada, conservaLosDatos, ct).ConfigureAwait(false) is { } rechazo
                 ? rechazo
                 : await ReemplazarAsync(nueva, vigenteEsperada, ct).ConfigureAwait(false);
@@ -56,7 +53,7 @@ internal sealed class ProcedureInstanceQuoteRepository(FlitDbContext context) : 
         }
     }
 
-    /// <summary>Bloquea el trámite, para que ni su estado ni otra cotización cambien hasta confirmar. Null si se puede guardar.</summary>
+    /// <summary>Bloquea el trámite, para que ni su estado ni otra cotización cambien hasta confirmar. Null si falta guardarla.</summary>
     private async Task<CotizacionGuardado?> ValidarBloqueadoAsync(
         ProcedureInstanceQuote nueva, Guid? vigenteEsperada, Func<ProcedureInstance, bool> conservaLosDatos, CancellationToken ct)
     {
@@ -68,6 +65,10 @@ internal sealed class ProcedureInstanceQuoteRepository(FlitDbContext context) : 
             """).ToListAsync(ct).ConfigureAwait(false);
         if (estados is not [var estado])
             return CotizacionGuardado.TramiteNoEncontrado;
+
+        // Un intento anterior pudo confirmar mientras este esperaba el bloqueo: por eso se mira aquí y antes que el estado.
+        if (await context.ProcedureInstanceQuotes.AnyAsync(q => q.Id == nueva.Id && q.TenantId == nueva.TenantId, ct).ConfigureAwait(false))
+            return CotizacionGuardado.Guardada;
         if (estado != TramiteEstado.Borrador)
             return CotizacionGuardado.FueraDeBorrador;
         if (await IdVigenteAsync(nueva.ProcedureInstanceId, nueva.TenantId, ct).ConfigureAwait(false) != vigenteEsperada)
