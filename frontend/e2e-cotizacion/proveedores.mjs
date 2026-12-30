@@ -87,9 +87,11 @@ function responder(metodo, pedido) {
   const p = leer(pedido);
   const placa = texto(p[metodo === "ConsultarVehiculo" ? 2 : 3], 1);
   const documento = metodo === "ConsultarMultas" ? texto(p[2], 2) : "";
-  const v = datos.vehiculos?.[placa];
+  // La matrícula nueva se consulta por VIN.
+  const vin = metodo === "ConsultarVehiculo" ? texto(p[3], 1) : "";
+  const v = datos.vehiculos?.[placa || vin];
   appendFileSync(join(SALIDA, "llamadas.jsonl"), `${JSON.stringify({ metodo, placa, documento, t: Date.now() })}\n`);
-  if (metodo === "ConsultarVehiculo") return [vehiculo(v && { ...v, placa }), v?.demoraRuntMs];
+  if (metodo === "ConsultarVehiculo") return [vehiculo(v && { ...v, placa: placa || undefined }), v?.demoraRuntMs];
   if (metodo === "ConsultarAvaluos") return [avaluos(v), v?.demoraAvaluoMs];
   if (metodo === "ConsultarMultas") return [multas(documento ? datos.personas?.[documento] : v?.multas), v?.demoraMultasMs];
   return null;
