@@ -520,7 +520,14 @@ describe("HU #15296 — corregir el TOTAL dentro de «Editar fila»", () => {
   it("si la fila guardada deja de cumplir el filtro, desaparece, el aviso lo dice y el foco pasa al título", async () => {
     servidor.estado.filas[2026] = [
       importada({ totalCop: 0, controlStatus: "TOTAL EN CERO" }),
-      importada({ id: "f2", templateProcedureCode: "OTRA", totalCop: 0, controlStatus: "TOTAL EN CERO" }),
+      importada({
+        id: "f2",
+        templateProcedureCode: "OTRA",
+        flitTypeRaw: "SIN TIPO ACTIVO",
+        procedureTypeId: null,
+        totalCop: 0,
+        controlStatus: "TOTAL EN CERO",
+      }),
     ];
     montar();
     await tabla();
@@ -668,6 +675,34 @@ describe("AC4 — datos inválidos y fallos", () => {
     await pulsar("Guardar");
     await sinDialogo();
     expect(cuerpos("PUT").at(-1)).toMatchObject({ totalCop: 1000, rowVersion: 7 });
+  });
+
+  it("otra fila base con el mismo tipo y la misma clase: el servidor la rechaza y no se guarda", async () => {
+    montar();
+    await nueva();
+    await elegir("CÓDIGO TRÁMITE", "MATRICULA · Matrícula inicial");
+    await elegir("CLASE", "CARRO · Automóvil");
+    await elegir("TIPO EN FLIT", "TRASPASO_STANDARD · Traspaso estándar");
+    await pulsar("Crear fila");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent(
+      "Ya hay otra fila base con ese tipo en FLIT y esa clase. Solo una puede dar el precio.",
+    );
+    expect(servidor.estado.filas[2026]).toHaveLength(1);
+  });
+
+  it("un tipo que ya no está activo se rechaza, salvo que la fila ya lo tuviera", async () => {
+    const viejo = { code: "TIPO_VIEJO", name: "Tipo viejo" };
+    servidor.fijas.set(`GET ${RUTA_OPCIONES}`, () => json(200, { ...OPCIONES, flitTypes: [...OPCIONES.flitTypes, viejo] }));
+    montar();
+    await editar();
+    await elegir("TIPO EN FLIT", "TIPO_VIEJO · Tipo viejo");
+    await pulsar("Guardar");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent("Ese tipo en FLIT no es válido para esta fila.");
+    expect(servidor.estado.filas[2026][0].rowVersion).toBe(1);
+    servidor.estado.filas[2026] = [importada({ flitTypeRaw: "TIPO_VIEJO" })];
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(servidor.estado.filas[2026][0]).toMatchObject({ flitTypeRaw: "TIPO_VIEJO", rowVersion: 2 });
   });
 
   it("un doble clic envía una sola fila y el modal no se cierra mientras guarda", async () => {
