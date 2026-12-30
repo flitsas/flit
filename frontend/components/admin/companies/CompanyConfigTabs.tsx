@@ -29,6 +29,7 @@ type TabId =
   | "mandatarios"
   | "usuarios"
   | "integraciones"
+  | "servicio-flit"
   | "comparendos"
   | "hijos"
   | "marca"
@@ -76,6 +77,8 @@ const TABS: TabDef[] = [
   // HU #14068 (Épica #14021) — integraciones externas de la compañía (Persona Natural); solo SuperAdmin: la ficha
   // inyecta el slot solo para él, y sin slot la pestaña no aparece.
   { id: "integraciones", label: "Integraciones externas", icon: iconoComo("integraciones"), isConfig: false },
+  // HU #15299 (Épica #15203) — lo que FLIT cobra a la compañía por tipo de trámite y año; solo SuperAdmin, por slot.
+  { id: "servicio-flit", label: "Servicio FLIT", icon: iconoComo("pesos"), isConfig: false },
   // HU #14768 (Feature #14766) — NITs monitoreados y frecuencia de consulta de Comparendos; solo SuperAdmin y con el
   // producto encendido: la ficha inyecta el slot solo entonces, y sin slot la pestaña no aparece.
   { id: "comparendos", label: "Comparendos", icon: iconoComo("consulta"), isConfig: false },
@@ -107,6 +110,11 @@ export interface CompanyConfigTabsProps {
   usuariosSlot?: ReactNode;
   /** HU #14068 — integraciones externas de la compañía (solo SuperAdmin). Sin slot, la pestaña no aparece. */
   integracionesSlot?: ReactNode;
+  /**
+   * HU #15299 — valores del servicio FLIT (solo SuperAdmin). Sin slot, la pestaña no aparece. Se monta en la primera visita
+   * y después se oculta sin desmontarse, para conservar lo que no se ha guardado.
+   */
+  servicioFlitSlot?: ReactNode;
   /** HU #14768 — NITs y frecuencia de consulta de Comparendos (SuperAdmin con el producto encendido). Sin slot, no aparece. */
   comparendosSlot?: ReactNode;
   /** HU #14768 — avisa los productos de la compañía cada vez que la pestaña Productos los lee o los cambia. */
@@ -150,6 +158,7 @@ export function CompanyConfigTabs({
   mandatariosSlot,
   usuariosSlot,
   integracionesSlot,
+  servicioFlitSlot,
   comparendosSlot,
   onProductsChange,
   onTabChange,
@@ -170,11 +179,12 @@ export function CompanyConfigTabs({
           ? REPRESENTATIVE_TABS.includes(t.id) || (t.id === "usuarios" && Boolean(usuariosSlot))
           : (t.id !== "usuarios" || Boolean(usuariosSlot)) &&
             (t.id !== "integraciones" || Boolean(integracionesSlot)) &&
+            (t.id !== "servicio-flit" || Boolean(servicioFlitSlot)) &&
             (t.id !== "comparendos" || Boolean(comparendosSlot)) &&
             (t.id !== "hijos" || Boolean(childrenSlot)) &&
             (t.id !== "marca" || Boolean(brandingSlot)),
       ),
-    [restrictedToRepresentatives, usuariosSlot, integracionesSlot, comparendosSlot, childrenSlot, brandingSlot],
+    [restrictedToRepresentatives, usuariosSlot, integracionesSlot, servicioFlitSlot, comparendosSlot, childrenSlot, brandingSlot],
   );
   const [form, setForm] = useState<SettingsForm>(() => formFromSettings(settings));
   // Línea base (última configuración guardada) para detectar cambios; se actualiza al guardar.
@@ -240,6 +250,8 @@ export function CompanyConfigTabs({
   // Si la pestaña activa deja de existir (p. ej. Usuarios sin slot inyectado), recae en la primera.
   const currentTab = visibleTabs.find((t) => t.id === tab) ?? visibleTabs[0];
   const activeTabId = currentTab.id;
+  const [servicioFlitVisitado, setServicioFlitVisitado] = useState(false);
+  if (activeTabId === "servicio-flit" && !servicioFlitVisitado) setServicioFlitVisitado(true);
   useEffect(() => {
     onTabChange?.(activeTabId);
   }, [activeTabId, onTabChange]);
@@ -398,6 +410,9 @@ export function CompanyConfigTabs({
         {activeTabId === "mandatarios" && mandatariosSlot}
         {activeTabId === "usuarios" && usuariosSlot}
         {activeTabId === "integraciones" && integracionesSlot}
+        {servicioFlitVisitado && servicioFlitSlot && (
+          <div hidden={activeTabId !== "servicio-flit"}>{servicioFlitSlot}</div>
+        )}
         {activeTabId === "comparendos" && comparendosSlot}
         {activeTabId === "hijos" && childrenSlot}
         {activeTabId === "marca" && brandingSlot}
