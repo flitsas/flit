@@ -342,6 +342,10 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Domain.Plataforma.FlitService.ICompanyFlitServiceTariffRepository,
             Flit.Infrastructure.Persistence.Repositories.CompanyFlitServiceTariffRepository>();
 
+        // HU #15298 (Épica #15203) — tramos de cilindraje y primas SOAT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.Soat.ISoatTariffRepository,
+            Flit.Infrastructure.Persistence.Repositories.SoatTariffRepository>();
+
         // HU #14071 (Feature J, Épica #14021) — tarifas del portal de Persona Natural (admin.persona_natural_tariffs).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalTarifaRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalTarifaRepository>();
