@@ -14,12 +14,12 @@ const mocks = vi.hoisted(() => ({
   getNetworkIdentityAudit: vi.fn(),
   syncKyverumValidation: vi.fn(),
   isSuperAdmin: vi.fn(),
-  isAdminCompany: () => false,
 }));
 
 vi.mock('@/lib/api/tramites-client', () => ({ tramitesClient: mocks }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin(),
 }));

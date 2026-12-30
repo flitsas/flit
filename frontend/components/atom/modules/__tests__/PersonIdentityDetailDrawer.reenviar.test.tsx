@@ -14,13 +14,13 @@ const mocks = vi.hoisted(() => ({
   getNetworkBiometricAuditByValidation: vi.fn(),
   getNetworkIdentityAudit: vi.fn(),
   isSuperAdmin: vi.fn(),
-  isAdminCompany: () => false,
   getPrevalidacionDetail: vi.fn(),
 }));
 
 vi.mock('@/lib/api/tramites-client', () => ({ tramitesClient: mocks }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin(),
 }));
@@ -88,7 +88,7 @@ describe('Bug #15224: identidad vencida por un administrador', () => {
 
     expect(await screen.findByText('Identidad vencida por un administrador')).toBeInTheDocument();
     expect(screen.queryByText('La identidad está validada')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^enviar enlace nuevo$/i }));
+    await user.click(screen.getByRole('button', { name: /^reenviar validación$/i }));
     expect(onReenviar).toHaveBeenCalled();
   });
 });
@@ -114,7 +114,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, onReenviar });
 
-    await user.click(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i }));
+    await user.click(await screen.findByRole('button', { name: /^reenviar validación$/i }));
 
     expect(onReenviar).toHaveBeenCalledTimes(1);
     expect(onReenviar.mock.calls[0][0]).toMatchObject({ id: 'v-1', status: 'en_proceso' });
@@ -125,7 +125,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion({ status: 'enviado' })));
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
-    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeInTheDocument();
     expect(screen.queryByText(/hacer validación manual/i)).not.toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
-    const reenviar = await screen.findByRole('button', { name: /^enviar enlace nuevo$/i });
+    const reenviar = await screen.findByRole('button', { name: /^reenviar validación$/i });
     const activar = screen.getByRole('button', { name: /hacer validación manual/i });
     expect(reenviar.closest('[data-testid="identity-manual-flow"]')).toBe(
       activar.closest('[data-testid="identity-manual-flow"]'),
@@ -150,7 +150,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
 
     await screen.findByText('Tracking de la validación');
-    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
   });
 
   it('validación de trámite en proceso sin el permiso administrativo: no se ofrece; con permiso, sí', async () => {
@@ -159,7 +159,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     );
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
     await screen.findByText('Tracking de la validación');
-    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
   });
 
   it('validación de trámite en proceso con el permiso administrativo: se ofrece', async () => {
@@ -167,14 +167,14 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
       respuesta(validacion({ procedureInstanceId: 'inst-1', referenceNumber: 'T-1' })),
     );
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
-    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeInTheDocument();
   });
 
   it('con el tope/espera alcanzado se ve deshabilitado y explica el motivo', async () => {
     mocks.listPersonBiometricValidations.mockResolvedValue(respuesta(validacion()));
     montar({ canAdminReenviar: false, motivoBloqueo: () => 'Disponible en 3 min.', onReenviar: vi.fn() });
 
-    expect(await screen.findByRole('button', { name: /^enviar enlace nuevo$/i })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^reenviar validación$/i })).toBeDisabled();
     expect(screen.getByText('Disponible en 3 min.')).toBeInTheDocument();
   });
 
@@ -188,7 +188,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     montar({ canAdminReenviar: false, onReenviar: vi.fn() });
 
     await screen.findByText('Tracking de la validación');
-    expect(screen.getAllByRole('button', { name: /^enviar enlace nuevo$/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^reenviar validación$/i })).toHaveLength(1);
   });
 
   it('flujo manual: no ofrece Reenviar (tiene su propio «Regenerar enlace»)', async () => {
@@ -196,7 +196,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     montar({ canAdminReenviar: true, onReenviar: vi.fn() });
 
     await screen.findByText('Tracking de la validación');
-    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
   });
 
   it('sin la prop reenvio (p. ej. quien solo consulta) no hay botón', async () => {
@@ -204,7 +204,7 @@ describe('Detalle de Identidad: botón «Reenviar»', () => {
     montar(undefined);
 
     await screen.findByText('Tracking de la validación');
-    expect(screen.queryByRole('button', { name: /^enviar enlace nuevo$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
   });
 });
 

@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   setActiveTramitesTenant: vi.fn(),
   listCompanies: vi.fn(),
   isSuperAdmin: vi.fn(),
-  isAdminCompany: () => false,
   hasPermission: vi.fn(),
   // HU #12164 — reenvío administrativo de validación de identidad (mismo mecanismo del Dashboard).
   listBiometricExpediente: vi.fn(),
@@ -102,6 +101,7 @@ vi.mock('@/lib/api/superadmin-client', () => ({
 vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin(),
   // HU #12164 — permiso `AdminTramiteReenviarValidacion` leído del JWT (mismo helper que
@@ -1486,7 +1486,7 @@ describe('Validaciones — paginación', () => {
     it('en proceso: SÍ ofrece Reenviar (invalida el enlace anterior y genera uno nuevo)', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'en_proceso' });
 
-      expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /^reenviar validación$/i })).toBeInTheDocument();
       // Bug #14674: el enlace nunca se ofrece en la UI.
       expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });
@@ -1494,7 +1494,7 @@ describe('Validaciones — paginación', () => {
     it('aprobada: NO ofrece Reenviar, ofrece crear una prevalidación nueva', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'aprobado', captureUrl: null });
 
-      expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
       expect(screen.getByRole('menuitem', { name: /nueva prevalidación/i })).toBeInTheDocument();
     });
 
@@ -1503,14 +1503,14 @@ describe('Validaciones — paginación', () => {
       async (status) => {
         await abrirAcciones({ ...STANDALONE, status, captureUrl: null });
 
-        expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: /^reenviar validación$/i })).toBeInTheDocument();
       },
     );
 
     it('expirada standalone: Reenviar habilitado (es el caso para el que existe)', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'expirado', expired: true, captureUrl: null });
 
-      const reenviar = screen.getByRole('menuitem', { name: /^reenviar$/i });
+      const reenviar = screen.getByRole('menuitem', { name: /^reenviar validación$/i });
       expect(reenviar).toBeInTheDocument();
       expect(reenviar).not.toBeDisabled();
     });
@@ -1524,7 +1524,7 @@ describe('Validaciones — paginación', () => {
       // prohíbe en validaciones de trámite): lanza una validación nueva para la parte.
       // Bug #15314 — «Editar» solo informa que los datos se corrigen desde el trámite.
       expect(screen.getByRole('menuitem', { name: /^editar$/i })).toBeInTheDocument();
-      await user.click(screen.getByRole('menuitem', { name: /^reenviar$/i }));
+      await user.click(screen.getByRole('menuitem', { name: /^reenviar validación$/i }));
       await user.click(screen.getByRole('button', { name: /confirmar reenvío/i }));
 
       await waitFor(() =>
@@ -1536,7 +1536,7 @@ describe('Validaciones — paginación', () => {
     it('vencida de un trámite: mismo rótulo "Reenviar", sin vocabulario aparte', async () => {
       await abrirAcciones({ ...ROW_EN_PROCESO, status: 'expirado', expired: true, captureUrl: null });
 
-      expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /^reenviar validación$/i })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: /reiniciar|reintentar/i })).not.toBeInTheDocument();
     });
 
@@ -1548,7 +1548,7 @@ describe('Validaciones — paginación', () => {
       );
       await abrirAcciones({ ...ROW_EN_PROCESO, status: 'rechazado', captureUrl: null });
 
-      await user.click(screen.getByRole('menuitem', { name: /^reenviar$/i }));
+      await user.click(screen.getByRole('menuitem', { name: /^reenviar validación$/i }));
       await user.click(screen.getByRole('button', { name: /confirmar reenvío/i }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(/abre una subsanación/i);
@@ -1612,7 +1612,7 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
     mocks.hasPermission.mockReturnValue(false);
     await abrirAccionesFila(ROW_PENDIENTE_TRAMITE);
 
-    expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^reenviar validación$/i })).not.toBeInTheDocument();
   });
 
   it('AC1: con el permiso, ofrece "Reenviar" (igual que el Dashboard) y llama al endpoint administrativo', async () => {
@@ -1634,7 +1634,7 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
     });
 
     const user = await abrirAccionesFila(ROW_PENDIENTE_TRAMITE);
-    await user.click(screen.getByRole('menuitem', { name: /^reenviar$/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^reenviar validación$/i }));
 
     const dialog = await screen.findByRole('dialog', { name: /reenviar validación de identidad/i });
     // La fila ya identificó la validación vía `initialValidationId`: llega marcada.
@@ -1674,7 +1674,7 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
 
     await abrirAccionesFila(ROW_EN_PROCESO);
 
-    expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^reenviar validación$/i })).toBeInTheDocument();
   });
 
   it('AC2: el correo es opcional, pero si se escribe debe tener formato válido para habilitar "Reenviar"', async () => {
@@ -1682,7 +1682,7 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
     mocks.adminListValidacionesReenviables.mockResolvedValue(REENVIABLES_UNA_PERSONA);
 
     const user = await abrirAccionesFila(ROW_PENDIENTE_TRAMITE);
-    await user.click(screen.getByRole('menuitem', { name: /^reenviar$/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^reenviar validación$/i }));
 
     const dialog = await screen.findByRole('dialog', { name: /reenviar validación de identidad/i });
     const correoInput = await within(dialog).findByLabelText(/nuevo correo/i);

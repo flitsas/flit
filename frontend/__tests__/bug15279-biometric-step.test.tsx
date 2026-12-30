@@ -57,7 +57,7 @@ describe('Bug #15279 — BiometricStep con identidad vencida', () => {
     expect(screen.queryByText(/Firma OK/)).not.toBeInTheDocument();
     expect(mocks.iniciarBiometric).not.toHaveBeenCalled();
 
-    await user.dblClick(screen.getByRole('button', { name: 'Enviar validación nueva' }));
+    await user.dblClick(screen.getByRole('button', { name: 'Reenviar validación' }));
     expect(screen.queryByRole('button', { name: 'Confirmar y enviar' })).not.toBeInTheDocument();
 
     await waitFor(() =>
@@ -71,7 +71,7 @@ describe('Bug #15279 — BiometricStep con identidad vencida', () => {
     render(<BiometricStep instanceId="inst-1" modalidad="matricula_inicial" />);
 
     expect(await screen.findByText(/Firma OK/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Enviar validación nueva' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reenviar validación' })).not.toBeInTheDocument();
   });
 });
 
@@ -85,10 +85,10 @@ describe('Bug #15279 — envío directo que falla', () => {
     mocks.iniciarBiometric.mockRejectedValueOnce(new Error('El proveedor no respondió.'));
     render(<BiometricStep instanceId="inst-1" modalidad="matricula_inicial" />);
 
-    const boton = await screen.findByRole('button', { name: 'Enviar validación nueva' });
+    const boton = await screen.findByRole('button', { name: 'Reenviar validación' });
     await user.click(boton);
     expect(await screen.findByText('El proveedor no respondió.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Enviar validación nueva' }));
+    await user.click(screen.getByRole('button', { name: 'Reenviar validación' }));
     expect(mocks.iniciarBiometric).toHaveBeenCalledTimes(2);
   });
 });
