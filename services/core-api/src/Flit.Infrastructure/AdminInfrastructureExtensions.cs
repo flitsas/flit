@@ -486,6 +486,7 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<ICotizacionTarifas, Flit.Infrastructure.Cotizacion.CotizacionTarifas>();
         var opcionesCotizacion = services.AddOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>()
             .Validate(o => o.Tiempos.Validos, "Cotizacion:Tiempos: cada tiempo debe ser mayor que 0 y menor que un minuto.")
+            .Validate(o => o.Limites.Validos, "Cotizacion:Limites: cada tope debe ser mayor que 0.")
             .ValidateOnStart();
         if (configuration is not null)
             opcionesCotizacion.Bind(configuration.GetSection(Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones.SectionName));
