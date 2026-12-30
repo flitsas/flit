@@ -285,7 +285,7 @@ Sin `Confirmar carga`:
 
 `h2` `Filas del tarifario`. Una sola llamada al GET base alimenta esta tabla y, en #15296, la marca de impuesto.
 
-Ayuda: `Tarifario vigente de {año}. Se cotiza con el TOTAL de la fila base. Desplaza la tabla en horizontal para ver todas las columnas.`
+Ayuda: `Tarifario vigente de {año}. Se cotiza con el TOTAL de la fila base. Desplaza la tabla en horizontal para ver todas las columnas.` La última frase solo aparece desde 1024 px; por debajo son tarjetas.
 
 Recuento: `{n} filas vigentes · {a} SIN TIPO ACTIVO · {b} con variante · {c} sin TOTAL (cero o vacío)`.
 

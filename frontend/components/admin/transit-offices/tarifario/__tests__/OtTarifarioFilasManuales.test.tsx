@@ -136,6 +136,8 @@ describe("A.2 — columna Origen", () => {
     ]);
     expect((await tabla()).tBodies[0].rows[0].cells[ORIGEN].querySelector(".lg\\:hidden")).toHaveTextContent("Origen");
     expect(screen.getByText(/Origen y Acciones no forman parte de la plantilla\.$/)).toBeInTheDocument();
+    // O1: por debajo de 1024 px son tarjetas y no hay nada que desplazar.
+    expect(screen.getByText("Desplaza la tabla en horizontal para ver todas las columnas.")).toHaveClass("max-lg:hidden");
     await filtrarOpcion("Origen", "Manual");
     expect((await tabla()).tBodies[0].rows).toHaveLength(1);
     expect((await celdas())[0]).toBe("B");

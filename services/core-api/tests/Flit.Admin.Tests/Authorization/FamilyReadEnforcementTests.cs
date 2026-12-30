@@ -80,6 +80,8 @@ public sealed class FamilyReadEnforcementTests : IClassFixture<FamilyReadEnforce
         "GET /api/v1/tramites/instances/{id}/participants",
         "GET /api/v1/tramites/instances/{id}/wizard",
         "GET /api/v1/tramites/instances/{id}/prenda",
+        "GET /api/v1/tramites/instances/{id}/quote",
+        "POST /api/v1/tramites/instances/{id}/quote",
         "POST /api/v1/tramites/instances/{id}/transition",
         "POST /api/v1/tramites/instances/{id}/submit",
         "POST /api/v1/tramites/instances/{id}/finalize-draft",

@@ -203,6 +203,34 @@ public sealed class CotizacionSnapshotTests
         dto.AdditionalCharges.Should().ContainSingle();
     }
 
+    // 200 cobros con sus textos al máximo de la tabla: con 3 bytes por carácter basta quitar los textos; con 4, no.
+    [Theory]
+    [InlineData("漢", 200)]
+    [InlineData("😀", 1)]
+    public async Task Enmienda13_CobrosConTextosAlMaximo_SeRecortanHastaCaber(string caracter, int cobrosMinimos)
+    {
+        var concepto = string.Concat(Enumerable.Repeat(caracter, 120));
+        var tramites = string.Concat(Enumerable.Repeat(caracter, 300));
+        var (g, dto) = await CotizarAsync(ajustar: i =>
+        {
+            var completo = ConOrganismoCompleto(i);
+            return completo with
+            {
+                Organismo = completo.Organismo with
+                {
+                    CobrosAdicionales = [.. Enumerable.Range(0, 200).Select(_ => new CotizacionCobroAdicional(concepto, "SI", tramites, null, "FIJO", 1, null))],
+                },
+            };
+        });
+
+        var detalle = g.Lines.Single(l => l.Concept == "organism").Detail;
+        (System.Text.Encoding.UTF8.GetByteCount(detalle) + detalle.Count(c => c is ',' or ':')).Should().BeLessThanOrEqualTo(262_144);
+        dto.Matrix.Should().BeNull();
+        dto.AdditionalCharges.Should().HaveCountGreaterThanOrEqualTo(cobrosMinimos).And.OnlyContain(c => c.ProceduresText == null && c.Concept == concepto);
+        dto.OrganismBreakdown.Should().HaveCount(2);
+        dto.Lines[0].AmountCop.Should().Be(350_000);
+    }
+
     [Theory]
     [InlineData("borrador", true)]
     [InlineData("preparado", false)]

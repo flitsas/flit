@@ -158,7 +158,10 @@ public static class CotizacionSnapshot
         _ => "{}",
     };
 
-    /// <summary>La matriz solo informa: si no cabe, la cotización se guarda sin ella.</summary>
+    /// <summary>
+    /// La matriz y los cobros solo informan. Si no caben, se quitan en este orden: matriz, textos de los cobros y cobros
+    /// desde el final (enmienda 13).
+    /// </summary>
     private static string DetalleDelOrganismo(CotizacionCalculada calculada)
     {
         var detalle = new DetalleOrganismo
@@ -168,8 +171,21 @@ public static class CotizacionSnapshot
             AdditionalCharges = [.. calculada.CobrosAdicionales.Select(c =>
                 new QuoteAdditionalChargeDto(c.Concepto, c.Aplica, c.TextoTramites, c.TipoValor, c.ValorCop, c.Tasa))],
         };
-        var json = JsonSerializer.Serialize(detalle, Json);
-        return Cabe(json) ? json : JsonSerializer.Serialize(detalle with { Matrix = null }, Json);
+        if (SiCabe(detalle) is { } completo)
+            return completo;
+
+        detalle = detalle with { Matrix = null };
+        if (SiCabe(detalle) is { } sinMatriz)
+            return sinMatriz;
+
+        detalle = detalle with { AdditionalCharges = [.. detalle.AdditionalCharges.Select(c => c with { ProceduresText = null })] };
+        string? json;
+        while ((json = SiCabe(detalle)) is null && detalle.AdditionalCharges.Count > 0)
+            detalle = detalle with { AdditionalCharges = [.. detalle.AdditionalCharges.Take(detalle.AdditionalCharges.Count / 2)] };
+        return json ?? "{}";
+
+        static string? SiCabe(DetalleOrganismo detalle) =>
+            JsonSerializer.Serialize(detalle, Json) is var texto && Cabe(texto) ? texto : null;
     }
 
     /// <summary>PostgreSQL mide el jsonb como texto, con un espacio después de cada coma y cada dos puntos.</summary>

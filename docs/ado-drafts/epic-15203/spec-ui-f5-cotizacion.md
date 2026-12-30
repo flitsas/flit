@@ -296,7 +296,7 @@ Con `sin_comparendos` el valor se lee `No aplica`, como fija el contrato.
 | 400 | `No pudimos identificar la empresa del trámite. Cierra y vuelve a abrirlo.` | — |
 | 404 `tramite_no_encontrado` | `No encontramos este trámite.` | Se retira el botón |
 | 409 `cotizacion_solo_borrador` | `El trámite ya no está en borrador. No se puede cotizar.` | GET y se retira el botón |
-| 409 `conflicto_concurrencia` | `La cotización cambió mientras tanto. Te mostramos la vigente.` | GET automático. Si falla: `La cotización cambió, pero no pudimos cargarla.` y `Reintentar` |
+| 409 `conflicto_concurrencia` | `Algo cambió en el trámite o en su cotización mientras tanto. Revisa los datos antes de cotizar de nuevo.` | GET automático. Si falla: `La cotización cambió, pero no pudimos cargarla.` y `Reintentar` |
 | 409 `cotizacion_en_curso` | `Ya hay una cotización en curso para este trámite. Espera un momento.` | `Actualizar`, que hace GET |
 | 422 `vehiculo_no_consultable` | `No hay placa o VIN para consultar el vehículo.` | — |
 | 422 `vehiculo_no_encontrado` | `El vehículo no aparece en el RUNT. No se puede cotizar.` | — |
