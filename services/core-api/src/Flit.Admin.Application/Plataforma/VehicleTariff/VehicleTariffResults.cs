@@ -41,6 +41,7 @@ public static class VehicleTariffErrors
     public const string MapaDuplicado = "mapa_duplicado";
     public const string ClaseNoEncontrada = "clase_no_encontrada";
     public const string MapaVacio = "mapa_vacio";
+    public const string LimiteMapeos = "limite_mapeos";
     public const string ClaseRuntObligatoria = "clase_runt_obligatoria";
     public const string ClaseOtObligatoria = "clase_ot_obligatoria";
     public const string ClaseTarifarioObligatoria = "clase_tarifario_obligatoria";
