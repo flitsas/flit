@@ -1,3 +1,5 @@
+using Flit.Tramites.Domain.Enums;
+
 namespace Flit.Tramites.Domain.Tramites.Cotizacion;
 
 /// <summary>Conceptos de <c>procedure_instance_quote_lines.concept</c> (CHECK del DDL 229).</summary>
@@ -55,6 +57,11 @@ public static class CotizacionMotivos
     public const string ComparendosConsultaFallida = "comparendos_consulta_fallida";
     public const string ComparendoSinValor = "comparendo_sin_valor";
     public const string SinComparendos = "sin_comparendos";
+
+    // Solo en una simulación (HU #15310).
+    public const string OrganismoNoHabilitado = "organismo_no_habilitado";
+    public const string VendedorNoInformado = "vendedor_no_informado";
+    public const string DocumentoNoInformado = "documento_no_informado";
 }
 
 /// <summary>Valores de <c>finesSources[].kind</c> y de <c>procedure_instance_quote_fines.source_kind</c>.</summary>
@@ -67,6 +74,9 @@ public static class CotizacionFuentesComparendos
     public const string Respondio = "answered";
     public const string Fallo = "failed";
     public const string NoAplica = "not_applicable";
+
+    /// <summary>Solo en una simulación: no se indicó el documento de la persona.</summary>
+    public const string NoConsultado = "not_requested";
 }
 
 /// <summary>
@@ -89,4 +99,15 @@ public static class CotizacionTextos
 
     public const string AvisoConsultaDePrueba = "Consulta de prueba.";
     public const string AvisoTarifaPorRevisar = "Esta tarifa está marcada para revisar.";
+
+    /// <summary>De quién faltan los comparendos en una simulación. Fuera de Traspaso nadie compra: es el propietario.</summary>
+    /// <returns>Null si no falta nadie.</returns>
+    internal static string? AvisoSinDocumento(IReadOnlyList<ComparendosRol> roles, ProcedureFamily familia) => roles switch
+    {
+        [] => null,
+        [_, _, ..] => "No incluye los comparendos del comprador ni del vendedor: no se indicaron sus documentos.",
+        [ComparendosRol.Vendedor] => "No incluye los comparendos del vendedor: no se indicó su documento.",
+        _ when familia == ProcedureFamily.Traspaso => "No incluye los comparendos del comprador: no se indicó su documento.",
+        _ => "No incluye los comparendos del propietario: no se indicó su documento.",
+    };
 }
