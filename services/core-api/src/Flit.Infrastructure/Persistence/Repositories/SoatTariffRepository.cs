@@ -32,7 +32,7 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
                 b.MaxCc,
                 b.IsActive,
                 b.RowVersion,
-                b.UpdatedAt,
+                b.UpdatedAt ?? b.CreatedAt,
                 context.SoatRenewalTariffs.Any(t => t.SoatDisplacementBandId == b.Id)))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -56,17 +56,23 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
             CreatedBy = actorId,
         };
         var retry = false;
-        await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             context.ChangeTracker.Clear();
             // Si el corte llegó después de confirmar, el tramo ya existe con este id: no es un duplicado.
-            if (retry && await context.SoatDisplacementBands.AnyAsync(b => b.Id == entity.Id, cancellationToken).ConfigureAwait(false))
-                return;
-            retry = true;
-            context.SoatDisplacementBands.Add(entity);
-            await SaveBandAsync(cancellationToken).ConfigureAwait(false);
+            if (!retry || !await context.SoatDisplacementBands.AnyAsync(b => b.Id == entity.Id, cancellationToken).ConfigureAwait(false))
+            {
+                retry = true;
+                context.SoatDisplacementBands.Add(entity);
+                await SaveBandAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            // Se relee: la base guarda microsegundos y la fecha en memoria no sería la misma que devuelve la consulta.
+            return ToItem(
+                await context.SoatDisplacementBands.AsNoTracking()
+                    .SingleAsync(b => b.Id == entity.Id, cancellationToken).ConfigureAwait(false),
+                hasTariffs: false);
         }).ConfigureAwait(false);
-        return ToItem(entity, hasTariffs: false);
     }
 
     public async Task<SoatBandItem> UpdateBandAsync(
@@ -126,7 +132,7 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
             .Where(t => t.TariffYear == year)
             .OrderBy(t => t.VehicleTariffClassId).ThenBy(t => t.SoatDisplacementBandId)
             .Select(t => new SoatTariffItem(
-                t.VehicleTariffClassId, t.SoatDisplacementBandId, t.AmountCop, t.RowVersion, t.UpdatedAt))
+                t.VehicleTariffClassId, t.SoatDisplacementBandId, t.AmountCop, t.RowVersion, t.UpdatedAt ?? t.CreatedAt))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -165,7 +171,7 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
         CancellationToken cancellationToken = default)
     {
         if (displacementCc is not { } cc)
-            return new SoatTariffLookup(SoatTariffLookupStatus.SinCilindraje, null);
+            return new SoatTariffLookup(SoatTariffLookupStatus.SinCilindraje, null, null);
 
         // El EXCLUDE del DDL 231 garantiza que hay como mucho un tramo activo por cilindraje.
         var band = await context.SoatDisplacementBands.AsNoTracking()
@@ -174,17 +180,18 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
         if (band is null)
-            return new SoatTariffLookup(SoatTariffLookupStatus.SinTramo, null);
+            return new SoatTariffLookup(SoatTariffLookupStatus.SinTramo, null, null);
 
-        var amount = await context.SoatRenewalTariffs.AsNoTracking()
+        var tariff = await context.SoatRenewalTariffs.AsNoTracking()
             .Where(t => t.TariffYear == year
                 && t.VehicleTariffClassId == vehicleTariffClassId
                 && t.SoatDisplacementBandId == band)
-            .Select(t => (long?)t.AmountCop)
+            .Select(t => new { t.Id, t.AmountCop })
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-        return new SoatTariffLookup(
-            amount is null ? SoatTariffLookupStatus.SinTarifa : SoatTariffLookupStatus.Disponible, amount);
+        return tariff is null
+            ? new SoatTariffLookup(SoatTariffLookupStatus.SinTarifa, null, null)
+            : new SoatTariffLookup(SoatTariffLookupStatus.Disponible, tariff.AmountCop, tariff.Id);
     }
 
     /// <summary>
@@ -295,5 +302,5 @@ internal sealed class SoatTariffRepository(FlitDbContext context) : ISoatTariffR
     }
 
     private static SoatBandItem ToItem(SoatDisplacementBand b, bool hasTariffs) =>
-        new(b.Id, b.Code, b.Name, b.MinCc, b.MaxCc, b.IsActive, b.RowVersion, b.UpdatedAt, hasTariffs);
+        new(b.Id, b.Code, b.Name, b.MinCc, b.MaxCc, b.IsActive, b.RowVersion, b.UpdatedAt ?? b.CreatedAt, hasTariffs);
 }
