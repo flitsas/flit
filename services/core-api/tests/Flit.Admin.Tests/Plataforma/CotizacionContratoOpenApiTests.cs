@@ -69,6 +69,24 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("PatchOtTariffRowTotalRequest").Should().Contain("maximum: 999999999999");
     }
 
+    [Fact]
+    public void HU15297_ServicioFlit_DeclaraCodigosYTopes()
+    {
+        var ruta = Path("/api/v1/admin/companies/{tenantId}/flit-service-tariffs/{year}");
+        ruta.Should().Contain("\"404\": { description: compania_no_encontrada | anio_no_encontrado. }")
+            .And.Contain("anio_invalido | compania_no_aplica").And.Contain("actor_requerido")
+            .And.Contain("conflicto_concurrencia").And.Contain("#/components/schemas/MontosAnualesError");
+        foreach (var codigo in new[]
+                 {
+                     "sin_cambios", "limite_elementos", "tipo_no_encontrado", "tipo_inactivo", "tipo_duplicado", "monto_invalido",
+                 })
+            ruta.Should().Contain(codigo);
+        Schema("UpdateFlitServiceTariffsRequest").Should().Contain("maxItems: 200")
+            .And.Contain("minimum: 0, maximum: 999999999999").And.Contain("required: [procedureTypeId, amountCop]");
+        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:");
+        Schema("MontosAnualesError").Should().Contain("itemIndex:").And.Contain("required: [error]");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
