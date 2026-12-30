@@ -1099,7 +1099,7 @@ internal static class BiometricaEndpoints
         Guid signerId,
         CancellationToken ct)
     {
-        var envio = await mandatarios.HandleAsync(signerId, null, tenantId, ct);
+        var envio = await mandatarios.HandleEnCompaniaAsync(signerId, tenantId, ct);
         var conflicto = envio.Outcome switch
         {
             ResendMandateSignerIdentityOutcome.IdentidadYaAprobada =>
