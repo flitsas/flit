@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { CreateButton } from "@/components/atom/CreateButton";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
-import { InlineAlert } from "@/components/atom/InlineAlert";
 import { RowActions, type RowAction } from "@/components/atom/RowActions";
 import { SearchableSelect } from "@/components/atom/SearchableSelect";
 import { StatusBadge } from "@/components/atom/StatusBadge";
@@ -17,27 +16,29 @@ import { fetchTransitOffices } from "@/lib/api/admin-companies";
 import type { TransitOffice } from "@/lib/api/types";
 import {
   listTransitOfficeVehicleClassMaps,
-  listVehicleTariffClasses,
+  esClaseInactiva,
   mensajeErrorClasesTarifario,
   upsertTransitOfficeVehicleClassMaps,
   type TransitOfficeVehicleClassMap,
-  type VehicleTariffClass,
 } from "@/lib/api/admin-plataforma-clases-tarifario";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
+import { CATALOGO_ERROR, CatalogoErrorAlert } from "./CatalogoErrorAlert";
 import { ConfirmarEstadoModal } from "./ConfirmarEstadoModal";
 import { MapeoFormModal } from "./MapeoFormModal";
 import { esAborto, etiquetaCanonico, etiquetaEstado } from "./clases-tarifario-ui";
+import type { CatalogoClases } from "./useClasesCanonicas";
 
-export function MapeosOrganismoTab() {
+export function MapeosOrganismoTab({ catalogo }: { catalogo: CatalogoClases }) {
+  const { clases } = catalogo;
   const { show } = useToast();
   const [organismos, setOrganismos] = useState<TransitOffice[]>([]);
   const [orgStatus, setOrgStatus] = useState<UiStatus>("loading");
   const [organismoId, setOrganismoId] = useState("");
+  const organismoVigente = useRef("");
+  const cargaMapas = useRef<AbortController | null>(null);
   const [mapas, setMapas] = useState<TransitOfficeVehicleClassMap[]>([]);
-  const [clases, setClases] = useState<VehicleTariffClass[]>([]);
   const [status, setStatus] = useState<UiStatus>("empty");
-  const [catalogoError, setCatalogoError] = useState<string | null>(null);
   const [form, setForm] = useState<"create" | TransitOfficeVehicleClassMap | null>(null);
   const [baja, setBaja] = useState<{ mapa: TransitOfficeVehicleClassMap; modo: "desactivar" | "reactivar" } | null>(
     null,
@@ -95,46 +96,26 @@ export function MapeosOrganismoTab() {
     return () => controller.abort();
   }, [loadOrganismos]);
 
-  useEffect(() => {
+  // Una sola carga de mapeos viva, y siempre la del organismo elegido (CR-1): quien termina tarde —guardar, desactivar o
+  // Reintentar de otro organismo— ni pinta sus filas ni corta la carga vigente.
+  const loadMapas = useCallback(async (id: string) => {
+    if (id !== organismoVigente.current) return;
+    cargaMapas.current?.abort();
     const controller = new AbortController();
-    listVehicleTariffClasses(controller.signal)
-      .then((list) => {
-        if (!controller.signal.aborted) {
-          setClases(list);
-          setCatalogoError(null);
-        }
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted && !esAborto(err)) {
-          setCatalogoError("No se pudieron cargar las clases canónicas para el formulario.");
-        }
-      });
-    return () => controller.abort();
+    cargaMapas.current = controller;
+    setStatus("loading");
+    try {
+      const list = await listTransitOfficeVehicleClassMaps(id, controller.signal);
+      if (controller.signal.aborted) return;
+      setMapas(list);
+      setStatus(list.length === 0 ? "empty" : "ready");
+    } catch (err) {
+      if (controller.signal.aborted || esAborto(err)) return;
+      setStatus("error");
+    }
   }, []);
 
-  const loadMapas = useCallback(
-    async (id: string, signal?: AbortSignal) => {
-      setStatus("loading");
-      try {
-        const list = await listTransitOfficeVehicleClassMaps(id, signal);
-        if (signal?.aborted) return;
-        setMapas(list);
-        setStatus(list.length === 0 ? "empty" : "ready");
-      } catch (err) {
-        if (signal?.aborted || esAborto(err)) return;
-        setStatus("error");
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!organismoId) return;
-    const controller = new AbortController();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga al elegir organismo
-    void loadMapas(organismoId, controller.signal);
-    return () => controller.abort();
-  }, [organismoId, loadMapas]);
+  useEffect(() => () => cargaMapas.current?.abort(), []);
 
   const visibles = useMemo(
     () =>
@@ -149,17 +130,21 @@ export function MapeosOrganismoTab() {
   );
 
   function cambiarOrganismo(id: string) {
+    organismoVigente.current = id;
     setOrganismoId(id);
     setMapas([]);
-    setStatus(id ? "loading" : "empty");
+    // Un modal abierto es de una fila del organismo anterior.
+    setForm(null);
+    setBaja(null);
     filtros.limpiar();
     setPage(1);
+    if (id) void loadMapas(id);
   }
 
   function abrirAlta() {
     if (!organismo) return;
-    if (catalogoError) {
-      show(catalogoError, "error");
+    if (catalogo.fallo) {
+      show(CATALOGO_ERROR, "error");
       return;
     }
     setForm("create");
@@ -173,7 +158,6 @@ export function MapeosOrganismoTab() {
       await upsertTransitOfficeVehicleClassMaps(organismoId, [
         {
           otClass: baja.mapa.otClassNormalized,
-          vehicleTariffClassId: baja.mapa.vehicleTariffClassId,
           isActive: baja.modo === "reactivar",
         },
       ]);
@@ -182,6 +166,7 @@ export function MapeosOrganismoTab() {
       void loadMapas(organismoId);
     } catch (err) {
       setErrorBaja(mensajeErrorClasesTarifario(err));
+      if (esClaseInactiva(err)) catalogo.recargar();
     } finally {
       setBusyBaja(false);
     }
@@ -316,17 +301,17 @@ export function MapeosOrganismoTab() {
         </>
       )}
 
-      {catalogoError && organismoId && status !== "loading" && <InlineAlert tone="error">{catalogoError}</InlineAlert>}
+      {organismoId && status !== "loading" && <CatalogoErrorAlert catalogo={catalogo} />}
 
       {form && organismoId && (
         <MapeoFormModal
           tipo="ot"
           clave={form === "create" ? undefined : form.otClassNormalized}
           claseId={form === "create" ? undefined : form.vehicleTariffClassId}
+          claseCodigo={form === "create" ? undefined : form.vehicleTariffClassCode}
           activaInicial={form === "create" ? true : form.isActive}
-          clases={clases}
+          catalogo={catalogo}
           organismoId={organismoId}
-          catalogoError={catalogoError}
           onClose={() => setForm(null)}
           onSaved={() => {
             setForm(null);
