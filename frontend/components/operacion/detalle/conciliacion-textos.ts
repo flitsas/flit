@@ -5,14 +5,9 @@ import {
   type Pesos,
 } from "@/components/admin/transit-offices/tarifario/interpretar-pesos";
 import { errorDeSesion, leerError } from "@/components/cotizacion/cotizacion-textos";
-import { formatCOP } from "@/lib/format/currency";
 
 export const SIN_RESPUESTA = "No recibimos la respuesta. La factura no se registró.";
 export const SIN_COMPROBAR = "No pudimos comprobar si la factura se registró.";
-
-/** `+` si la factura cobró más que lo cotizado; `−` si cobró menos. */
-export const conSigno = (valor: number): string =>
-  `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${formatCOP(Math.abs(valor))}`;
 
 export function fraseDiferencia(valor: number): string {
   if (valor > 0) return "La factura cobró más que lo cotizado.";

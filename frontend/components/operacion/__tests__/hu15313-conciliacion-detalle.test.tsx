@@ -171,6 +171,18 @@ const comparacion = () => screen.findByRole("heading", { level: 5, name: "Compar
 const filas = () => within(within(tarjeta()).getByRole("table")).getAllByRole("row").slice(1);
 const focoFuera = () => expect(document.body).not.toHaveFocus();
 
+const OTRO = "/api/v1/tramites/instances/inst-2";
+const crearOtro = () => {
+  servidor.estado.tramites.set("inst-2", "aprobado");
+  servidor.fijas.set(`GET ${OTRO}`, () => json(200, { id: "inst-2", status: "aprobado", procedureTypeId: "t1", fieldValues: [], statusHistory: [], actors: [] }));
+  servidor.fijas.set(`GET ${OTRO}/attachments`, () => json(200, []));
+  servidor.fijas.set(`GET ${OTRO}/quote/reconciliations`, () => json(200, { ...conItems(), procedureInstanceId: "inst-2" }));
+};
+const verOtro = async (rerender: (e: ReturnType<typeof elemento>) => void) => {
+  rerender(elemento({ instanceId: "inst-2", item: fila({ id: "inst-2" }) }));
+  await ir(/Cotización/);
+};
+
 describe("Quién la ve (A-1, A-5, A-20)", () => {
   it("sin ser Super Admin no hay tarjeta ni llamadas, y ve la vigente junto al rubro sin autor (A-1, A-20)", async () => {
     entrarCon("traspasos.read");
@@ -266,7 +278,8 @@ describe("Qué se ve en cada caso (A-2 a A-4)", () => {
     leeBien();
     await userEvent.click(within(tarjeta()).getByRole("button", { name: /Reintentar/ }));
     expect(await screen.findByText(SOLO_APROBADO)).toBeInTheDocument();
-    focoFuera();
+    // Lo que recibe el foco tiene nombre (M-4).
+    expect(screen.getByRole("group", { name: NOMBRE })).toHaveFocus();
   });
 
   it("si el estado cambia, vuelve a leer sin quedarse con lo anterior", async () => {
@@ -346,6 +359,14 @@ describe("Comparación e historial (A-13 a A-15)", () => {
     expect(texto(filas()[1])).toMatch(/−\$ 5Sin datoAnterior$/);
   });
 
+  it("el estado de cada fila no es una región viva (M-2)", async () => {
+    historial = conItems(item({ id: "r2" }), item({ id: "r1", isCurrent: false }));
+    await abrir();
+    await comparacion();
+    expect(filas()).toHaveLength(2);
+    expect(within(within(tarjeta()).getByRole("table")).queryAllByRole("status")).toHaveLength(0);
+  });
+
   it("muestra 5 y el resto con su botón; con 100 lo advierte", async () => {
     historial = conItems(...Array.from({ length: 100 }, (_, i) => item({ id: `r${i}`, isCurrent: i === 0 })));
     await abrir();
@@ -379,10 +400,37 @@ describe("Registrar (A-6 a A-11)", () => {
     const c = await campo();
     if (valor) await userEvent.type(c, valor);
     await userEvent.click(await boton("Registrar factura"));
-    expect(within(tarjeta()).getAllByText(mensaje)).toHaveLength(1);
+    // Se ve una vez; solo se anuncia aparte si el foco ya estaba en el campo. Si llega a él, la descripción ya se lee.
+    const [alertas, visibles] = [true, false].map((alerta) =>
+      within(tarjeta()).getAllByText(mensaje).filter((e) => (e.getAttribute("role") === "alert") === alerta),
+    );
+    expect([visibles.length, alertas.length]).toEqual([1, valor ? 1 : 0]);
     expect(c).toHaveAccessibleDescription(expect.stringContaining(mensaje));
     expect(c).toHaveFocus();
     expect(c).toHaveValue(valor);
+    expect(posts()).toBe(0);
+  });
+
+  it("cada envío con el mismo error lo vuelve a anunciar, y salir del campo no (B-1)", async () => {
+    await abrir();
+    await userEvent.type(await campo(), "0{Enter}");
+    const primera = within(tarjeta()).getByRole("alert");
+    expect(primera).toHaveTextContent("El valor debe ser mayor que cero.");
+    await userEvent.keyboard("{Enter}");
+    const segunda = within(tarjeta()).getByRole("alert");
+    expect(segunda).toHaveTextContent("El valor debe ser mayor que cero.");
+    expect(segunda).not.toBe(primera);
+    // Con un error de formato, al salir del campo se vuelve a validar: ya se anunció.
+    await escribir("12a");
+    await userEvent.keyboard("{Enter}");
+    const formato = within(tarjeta()).getByRole("alert");
+    await userEvent.tab();
+    expect(within(tarjeta()).getByRole("alert")).toBe(formato);
+    // Desde el botón, el foco va al campo y su descripción ya lo lee.
+    expect(await boton("Registrar factura")).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(await campo()).toHaveFocus();
+    expect(within(tarjeta()).queryByRole("alert")).toBeNull();
     expect(posts()).toBe(0);
   });
 
@@ -470,6 +518,20 @@ describe("Registrar (A-6 a A-11)", () => {
     expect(ocupado).toHaveFocus();
     expect(await campo()).toHaveAttribute("readonly");
     await act(async () => undefined);
+    expect(posts()).toBe(1);
+    await responder(json(500));
+  });
+
+  it("sin vigente, dos clics en el mismo instante hacen un POST (A-10)", async () => {
+    const { responder } = enEspera(POST);
+    await abrir();
+    await escribir("300000");
+    const registro = await boton("Registrar factura");
+    act(() => {
+      registro.click();
+      registro.click();
+    });
+    await boton("Registrando…");
     expect(posts()).toBe(1);
     await responder(json(500));
   });
@@ -592,7 +654,7 @@ describe("Errores al registrar (A-16, A-17, A-22)", () => {
     falla(POST, 422, "monto_invalido");
     await enviar("300000");
     const mensaje = "Revisa el valor. Debe estar entre 1 y 999.999.999.999 pesos.";
-    await screen.findByText(mensaje);
+    expect(await within(tarjeta()).findByRole("alert")).toHaveTextContent(mensaje);
     const c = await campo();
     expect(c).toHaveAccessibleDescription(expect.stringContaining(mensaje));
     expect(c).toHaveFocus();
@@ -659,6 +721,18 @@ describe("Respuesta perdida (A-18)", () => {
     expect(posts()).toBe(1);
   });
 
+  it("si al comprobar ya no se puede registrar, dice las dos cosas (CR-2)", async () => {
+    await abrir();
+    servidor.fijas.set(POST, () => {
+      historial = bloqueado("conciliacion_solo_aprobado");
+      return json(504);
+    });
+    await enviar("300000");
+    expect(await screen.findByText(NO_REGISTRADA)).toBeInTheDocument();
+    expect(texto()).toContain(SOLO_APROBADO);
+    sinCampo();
+  });
+
   it("si quedó la factura enviada es un éxito", async () => {
     await abrir();
     servidor.fijas.set(POST, () => {
@@ -715,23 +789,45 @@ describe("Respuesta perdida (A-18)", () => {
 
 describe("Respuestas tardías y registro en curso (A-19)", () => {
   it("lo de un trámite no se pinta en otro", async () => {
-    const OTRO = "/api/v1/tramites/instances/inst-2";
-    servidor.estado.tramites.set("inst-2", "aprobado");
-    servidor.fijas.set(`GET ${OTRO}`, () => json(200, { id: "inst-2", status: "aprobado", procedureTypeId: "t1", fieldValues: [], statusHistory: [], actors: [] }));
-    servidor.fijas.set(`GET ${OTRO}/attachments`, () => json(200, []));
-    servidor.fijas.set(`GET ${OTRO}/quote/reconciliations`, () => json(200, { ...conItems(), procedureInstanceId: "inst-2" }));
+    crearOtro();
     const lectura = enEspera(GET);
     const { rerender } = await abrir();
     await waitFor(() => expect(gets()).toBe(1));
-    rerender(elemento({ instanceId: "inst-2", item: fila({ id: "inst-2" }) }));
-    await ir(/Cotización/);
+    await verOtro(rerender);
     await campo();
     await lectura.responder(json(200, conItems(item({ invoiceAmountCop: 999_111 }))));
     expect(texto()).toContain(SIN_FACTURA);
     expect(texto()).not.toContain("999.111");
   });
 
-  it("un registro que termina en otro trámite no se pinta ni relee nada allí", async () => {
+  it("lo de una empresa no se pinta en otra", async () => {
+    const lectura = enEspera(GET);
+    const { rerender } = await abrir();
+    await waitFor(() => expect(gets()).toBe(1));
+    leeBien();
+    rerender(elemento({ tenantId: "ten-8" }));
+    await campo();
+    await lectura.responder(json(200, conItems(item({ invoiceAmountCop: 999_111 }))));
+    expect(texto()).toContain(SIN_FACTURA);
+    expect(texto()).not.toContain("999.111");
+  });
+
+  it("un registro que termina con otro trámite a la vista no se pinta ni relee nada allí", async () => {
+    crearOtro();
+    const { rerender } = await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    await verOtro(rerender);
+    await campo();
+    const lecturas = () => servidor.contar("GET", `${OTRO}/quote`) + lecturasCotizacion();
+    const antes = lecturas();
+    await responder(json(201, conItems(item({ invoiceAmountCop: 300_000 }))));
+    expect(texto()).toContain(SIN_FACTURA);
+    expect(texto()).not.toContain("Factura registrada.");
+    expect(lecturas()).toBe(antes);
+  });
+
+  it("un registro que termina con otra empresa a la vista no se pinta ni relee nada allí", async () => {
     const { rerender } = await abrir();
     const { responder } = enEspera(POST);
     await enviar("300000");
@@ -755,6 +851,100 @@ describe("Respuestas tardías y registro en curso (A-19)", () => {
     expect(await campo()).toHaveValue("300.000");
     await responder(json(201, conItems(item({ invoiceAmountCop: 300_000 }))));
     expect(await screen.findByText("Factura registrada.")).toBeInTheDocument();
+    expect(posts()).toBe(1);
+  });
+});
+
+describe("Registro que falla sin la sección a la vista (CR-1)", () => {
+  const salir = () => ir(/Documentos/);
+  const volver = () => ir(/Cotización/);
+
+  it("al volver avisa una vez, con lo escrito y sin otro POST", async () => {
+    await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    await salir();
+    await responder(json(500));
+    await volver();
+    expect(await within(await esperarTarjeta()).findByRole("alert")).toHaveTextContent(GENERICO);
+    expect(await campo()).toHaveValue("300.000");
+    expect([gets(), posts()]).toEqual([2, 1]);
+    expect(await boton("Registrar factura")).not.toHaveAttribute("aria-disabled");
+    await salir();
+    await volver();
+    expect(await campo()).toHaveValue("");
+    expect(texto()).not.toContain(GENERICO);
+  });
+
+  it("si al volver no se puede leer, el aviso espera a la lectura", async () => {
+    await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    await salir();
+    await responder(json(500));
+    falla(GET, 500);
+    await volver();
+    await screen.findByText(ERROR_LECTURA);
+    leeBien();
+    await userEvent.click(within(tarjeta()).getByRole("button", { name: /Reintentar/ }));
+    expect(await screen.findByText(GENERICO)).toBeInTheDocument();
+    expect(await campo()).toHaveValue("300.000");
+  });
+
+  it("un conflicto cuya relectura falló también se explica al volver", async () => {
+    await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    await salir();
+    falla(GET, 500);
+    await responder(json(409, { error: "conflicto_concurrencia" }));
+    leeBien();
+    await volver();
+    expect(await screen.findByText(CONFLICTO)).toBeInTheDocument();
+    expect(await campo()).toHaveValue("300.000");
+  });
+
+  it("504 sin poder comprobar: al volver comprueba, y si no puede sigue bloqueado", async () => {
+    await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    await salir();
+    falla(GET, 500);
+    await responder(json(504));
+    await volver();
+    expect(await screen.findByText(SIN_COMPROBAR)).toBeInTheDocument();
+    expect(await boton("Registrar factura")).toHaveAttribute("aria-disabled", "true");
+    expect(await campo()).toHaveValue("300.000");
+    // La factura sí había quedado.
+    historial = conItems(item({ id: "r9", invoiceAmountCop: 300_000 }));
+    leeBien();
+    await userEvent.click(await boton("Comprobar de nuevo"));
+    expect(await screen.findByText("Factura registrada.")).toBeInTheDocument();
+    expect(await campo()).toHaveValue("");
+    expect(posts()).toBe(1);
+  });
+
+  it("solo vuelve en su trámite y su empresa, y no se guarda en el navegador", async () => {
+    crearOtro();
+    const { rerender } = await abrir();
+    const { responder } = enEspera(POST);
+    await enviar("300000");
+    rerender(elemento({ open: false }));
+    await responder(json(500));
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toMatch(/300.?000/);
+
+    rerender(elemento({ tenantId: "ten-8" }));
+    await volver();
+    expect(await campo()).toHaveValue("");
+    expect(texto()).not.toContain(GENERICO);
+    await verOtro(rerender);
+    expect(await campo()).toHaveValue("");
+    expect(texto()).not.toContain(GENERICO);
+
+    rerender(elemento());
+    await volver();
+    expect(await screen.findByText(GENERICO)).toBeInTheDocument();
+    expect(await campo()).toHaveValue("300.000");
     expect(posts()).toBe(1);
   });
 });
