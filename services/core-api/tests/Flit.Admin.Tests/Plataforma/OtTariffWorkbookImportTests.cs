@@ -6,6 +6,7 @@ using Flit.Admin.Domain.Plataforma.OtTariff;
 using Flit.Admin.Tests.Companies;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Libro = Flit.Admin.Tests.Plataforma.OtTariffXlsxBuilder;
@@ -161,6 +162,30 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
                 "SELECT total_cop FROM admin.transit_office_tariff_rows WHERE transit_office_id = @p0 AND is_current", Ct, ot.Id))
             .Should().Be(179_000);
         (await CotizarAsync(ot, "MATRICULA_NUEVA")).Should().Be(179_000, "los cobros no suman");
+    }
+
+    [Fact]
+    public async Task CobroDelArchivoConImporteOTasaEnCero_ConservaElCero_YNoCuentaComoSinValor()
+    {
+        await using var ot = await OrganismoAsync();
+        using var client = SuperAdmin();
+        var preview = await ot.PrevisualizarAsync(
+            client,
+            Libro.VariasHojas(
+                Organismo(ot, "SI"),
+                Libro.HojaTarifas(Libro.Fila()),
+                Libro.HojaCobros(
+                    Libro.Cobro("Importe", "SI", "", "TODAS", "FIJO", Libro.Numero("0")),
+                    Libro.Cobro("Tasa", "SI", "", "TODAS", "PORCENTAJE DEL AVALÚO", Libro.Numero("0")),
+                    Libro.Cobro("Vacío", "SI", "", "TODAS", "FIJO", null))),
+            Ct);
+        Avisos(preview)["COBRO_SIN_VALOR"].Should().Be(1, "solo el que viene vacío");
+
+        await ot.ConfirmarAsync(client, preview, Ct);
+        var cobros = (await ot.CobrosVigentesAsync(client, Ct)).ToDictionary(c => c.GetProperty("concept").GetString()!);
+        cobros["Importe"].GetProperty("amountCop").GetInt64().Should().Be(0);
+        cobros["Tasa"].GetProperty("rate").GetDecimal().Should().Be(0);
+        cobros["Vacío"].GetProperty("amountCop").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -676,7 +701,7 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
 
         var carrera = new AccionAntesDeGuardar(
             "transit_office_additional_charges",
-            Microsoft.EntityFrameworkCore.EntityState.Modified,
+            EntityState.Modified,
             AccionAntesDeGuardar.CambioAjeno(
                 $"UPDATE admin.transit_office_additional_charges SET observation = 'ajena' WHERE transit_office_id = '{ot.Id}' AND is_current"));
         await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
@@ -688,6 +713,40 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
         (await FilasAsync(client, ot)).Keys.Should().Equal("MATRICULA_INICIAL");
         (await ot.CobrosVigentesAsync(client, Ct)).Single().GetProperty("amountCop").GetInt64().Should().Be(1_000);
         (await ot.ContarAsync("transit_office_year_settings", "charges_tax_or_semaforizacion", Ct)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConflictoEnElSegundoGuardadoAlConfirmar_409_YDeshaceTambienElPrimero()
+    {
+        await using var ot = await OrganismoAsync();
+        using var client = SuperAdmin();
+        await ot.CargarAsync(client, VariasHojas(ot, "SI", [Libro.Fila()], CobroFijo("Papelería", "1000")), Ct);
+        var preview = await ot.PrevisualizarAsync(client, VariasHojas(ot, "NO", [Traspaso()], CobroFijo("Papelería", "2000")), Ct);
+        var importId = preview.GetProperty("importId").GetGuid();
+        var antes = await ot.VigenteAsync(Ct);
+
+        // El lote solo se modifica en el segundo guardado; para entonces lo vigente ya se retiró en la transacción.
+        var retiradas = 0;
+        var cambioAjeno = AccionAntesDeGuardar.CambioAjeno(
+            $"UPDATE admin.transit_office_tariff_imports SET source_filename = 'ajeno.xlsx' WHERE id = '{importId}'");
+        var carrera = new AccionAntesDeGuardar(
+            "transit_office_tariff_imports",
+            EntityState.Modified,
+            async context =>
+            {
+                retiradas = await context.Set<Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffRow>()
+                    .CountAsync(x => x.TransitOfficeId == ot.Id && x.RetiredByImportId == importId, Ct);
+                await cambioAjeno(context);
+            });
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
+        using var otro = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await otro.PostAsync($"{ot.Base}/imports/{importId}/confirm", null, Ct),
+            HttpStatusCode.Conflict, "conflicto_concurrencia", Ct);
+
+        retiradas.Should().Be(1, "el primer guardado ya se había hecho");
+        (await ot.VigenteAsync(Ct)).Should().Be(antes, "filas, cobros y marca quedan iguales");
+        (await ot.ContarAsync("transit_office_tariff_imports", $"id = '{importId}' AND status = 'preview'", Ct)).Should().Be(1);
     }
 
     // ── Soporte ─────────────────────────────────────────────────────────────────────────────────

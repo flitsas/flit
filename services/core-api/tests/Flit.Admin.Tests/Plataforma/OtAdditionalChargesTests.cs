@@ -125,6 +125,21 @@ public sealed class OtAdditionalChargesTests : IClassFixture<WebApplicationFacto
         sinValor.GetProperty("isNotice").GetBoolean().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task CobroQueAplicaConImporteOTasaEnCero_ConservaElCero()
+    {
+        await using var ot = await OrganismoAsync();
+        using var client = SuperAdmin();
+        await ot.CrearCobroAsync(client, Cobro(("concept", "Importe"), ("amountCop", 0)), Ct);
+        await ot.CrearCobroAsync(
+            client, Cobro(("concept", "Tasa"), ("valueType", "PORCENTAJE_AVALUO"), ("amountCop", null), ("rate", 0)), Ct);
+
+        var cobros = (await ot.CobrosVigentesAsync(client, Ct)).ToDictionary(c => c.GetProperty("concept").GetString()!);
+        cobros["Importe"].GetProperty("amountCop").GetInt64().Should().Be(0, "cero es un valor, no una ausencia");
+        cobros["Tasa"].GetProperty("rate").GetDecimal().Should().Be(0);
+        cobros.Values.Should().OnlyContain(c => c.GetProperty("isNotice").GetBoolean());
+    }
+
     public static TheoryData<string, string, object?> Invalidos => new()
     {
         { "concepto_obligatorio", "concept", "  " },

@@ -506,6 +506,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             using var history = JsonDocument.Parse(await client.GetStringAsync(ImportsPath(fixture.OfficeId), ct));
 
             ImportItems(history.RootElement).Should().HaveCount(3);
+            captura.Sql.Should().Contain(q => q.Contains("transit_office_tariff_imports", StringComparison.Ordinal));
             captura.Sql.Count(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal))
                 .Should().Be(1, "isStale compara la huella vigente; no crece con los lotes");
         }
