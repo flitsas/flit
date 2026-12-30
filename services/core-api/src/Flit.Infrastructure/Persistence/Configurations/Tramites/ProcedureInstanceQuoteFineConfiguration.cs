@@ -19,7 +19,7 @@ internal sealed class ProcedureInstanceQuoteFineConfiguration : IEntityTypeConfi
         builder.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(x => x.QuoteId).HasColumnName("quote_id").IsRequired();
         builder.Property(x => x.FineNumber).HasColumnName("fine_number").HasMaxLength(40);
-        builder.Property(x => x.AmountCop).HasColumnName("amount_cop").IsRequired();
+        builder.Property(x => x.AmountCop).HasColumnName("amount_cop");
         builder.Property(x => x.SourceKind).HasColumnName("source_kind").HasMaxLength(20).IsRequired();
         builder.Property(x => x.DocumentType).HasColumnName("document_type").HasMaxLength(10);
         builder.Property(x => x.DocumentNumber).HasColumnName("document_number").HasMaxLength(20);

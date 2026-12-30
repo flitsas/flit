@@ -22,7 +22,7 @@ public partial class Epica15203_SoatServicioYSnapshot : Migration
 
     /// <summary>
     /// PÉRDIDA DE DATOS: borra físicamente las primas SOAT ya retiradas (el UNIQUE del DDL 229 no distingue
-    /// vigentes) y quita el motivo y el desglose de los rubros. Las cotizaciones se conservan: para restaurar la
+    /// vigentes), los comparendos sin valor (el DDL 229 lo exige) y quita el motivo y el desglose de los rubros. Las cotizaciones se conservan: para restaurar la
     /// FK del año se crea la cabecera, sin tarifas, de los años cotizados que no la tengan.
     /// </summary>
     protected override void Down(MigrationBuilder migrationBuilder) =>
@@ -34,6 +34,10 @@ public partial class Epica15203_SoatServicioYSnapshot : Migration
             ALTER TABLE tramites.procedure_instance_quote_fines
                 DROP CONSTRAINT IF EXISTS ck_procedure_instance_quote_fines_max,
                 DROP CONSTRAINT IF EXISTS ck_procedure_instance_quote_fines_sin_documento;
+            -- PÉRDIDA DE DATOS: ponerlos en 0 diría que no costaban nada.
+            DELETE FROM tramites.procedure_instance_quote_fines WHERE amount_cop IS NULL;
+            ALTER TABLE tramites.procedure_instance_quote_fines
+                ALTER COLUMN amount_cop SET NOT NULL;
 
             DROP INDEX IF EXISTS tramites.uq_procedure_instance_quote_lines_concept;
             ALTER TABLE tramites.procedure_instance_quote_lines
@@ -82,6 +86,7 @@ public partial class Epica15203_SoatServicioYSnapshot : Migration
 
             COMMENT ON COLUMN tramites.procedure_instance_quotes.tariff_year IS NULL;
             COMMENT ON COLUMN tramites.procedure_instance_quotes.frozen_at IS NULL;
+            COMMENT ON COLUMN tramites.procedure_instance_quote_fines.amount_cop IS NULL;
             COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_type IS
                 'Tipo de documento del actor (CC, CE, NIT, PAS, TI, PPT). NULL si source_kind = vehicle.';
             COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_number IS
