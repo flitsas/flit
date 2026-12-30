@@ -21,7 +21,10 @@ import { buttonClass } from '@flit/ui/Button';
 /** Todos los trámites de la identidad (una persona puede estar en varios), sin repetir. */
 export function tramitesDeValidaciones(
   validaciones: ReadonlyArray<
-    Pick<BiometricValidation, 'procedureInstanceId' | 'referenceNumber' | 'modalidad' | 'linkedProcedures'>
+    Pick<
+      BiometricValidation,
+      'procedureInstanceId' | 'referenceNumber' | 'modalidad' | 'procedureStatus' | 'linkedProcedures'
+    >
   >,
 ): AssociatedProcedureItem[] {
   const porId = new Map<string, AssociatedProcedureItem>();
@@ -30,10 +33,19 @@ export function tramitesDeValidaciones(
       instanceId: v.procedureInstanceId,
       referenceNumber: v.referenceNumber,
       modalidad: v.modalidad,
+      status: v.procedureStatus,
       linkedProcedures: v.linkedProcedures,
     });
     for (const item of items) {
-      if (!porId.has(item.instanceId)) porId.set(item.instanceId, { ...item, primary: false });
+      const previo = porId.get(item.instanceId);
+      // AB#15144 — el mismo trámite puede llegar primero sin estado o sin tipo: se completa, no se descarta.
+      porId.set(item.instanceId, {
+        ...item,
+        ...previo,
+        status: previo?.status ?? item.status,
+        modalidad: previo?.modalidad || item.modalidad,
+        primary: false,
+      });
     }
   }
   return [...porId.values()];
@@ -79,7 +91,12 @@ export function DatosDesdeTramiteDialog({
   const delaFila: AssociatedProcedureItem[] = row.instanceId
     ? [{ instanceId: row.instanceId, referenceNumber: row.referenceNumber ?? 'Trámite sin número', modalidad: row.modalidad }]
     : [];
-  const tramites = [...delaFila, ...otros.filter((t) => t.instanceId !== row.instanceId)];
+  // El trámite de la fila toma de la consulta lo que la fila no trae (su estado).
+  const consultado = otros.find((t) => t.instanceId === row.instanceId);
+  const tramites = [
+    ...delaFila.map((t) => ({ ...t, status: consultado?.status, modalidad: t.modalidad || consultado?.modalidad })),
+    ...otros.filter((t) => t.instanceId !== row.instanceId),
+  ];
 
   return (
     <Modal open onClose={onClose} title="Los datos se corrigen desde el trámite" icono="alerta" size="sm">
@@ -108,6 +125,7 @@ export function DatosDesdeTramiteDialog({
             procedures={tramites}
             ariaLabel="Trámites donde se corrigen los datos"
             tenantId={row.tenantId}
+            currentId={row.instanceId}
           />
         ) : !cargando ? (
           <p className="opacity-70">No se encontró el trámite de esta validación.</p>

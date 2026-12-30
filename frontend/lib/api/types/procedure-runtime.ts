@@ -1842,6 +1842,8 @@ export interface BiometricValidation {
   referenceNumber?: string | null;
   modalidad?: string | null;
   linkedProcedures?: LinkedProcedureRef[] | null;
+  /** AB#15144 — estado del trámite propio de la validación (solo en el historial por persona). */
+  procedureStatus?: string | null;
   /** Fecha de registro (historial por persona: más reciente → más antigua). */
   createdAt?: string | null;
   /**
