@@ -1,10 +1,4 @@
-using Flit.Infrastructure.Persistence;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 
@@ -17,8 +11,7 @@ namespace Flit.Admin.Tests.Plataforma;
 /// </summary>
 public sealed class OtTariffEdicionYCobrosSchemaTests
 {
-    private const string Migracion229 = "20261229120000_Epica15203_CotizacionCompania";
-    private const string Migracion230 = "20261229130000_Epica15203_TarifarioOtEdicionYCobros";
+    private const string Migracion230 = BaseEfimera.Migracion230;
     private const long Maximo = 999_999_999_999;
 
     private static readonly string[] Importes =
@@ -35,7 +28,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Filas_OrigenPorDefectoImport_YSoloLosTresValores()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var fila = await b.FilaAsync("A1");
 
         (await b.EscalarAsync<string>($"SELECT origin FROM admin.transit_office_tariff_rows WHERE id = '{fila}'")).Should().Be("import");
@@ -49,7 +42,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Filas_UnaFilaVigenteNoPuedeTenerFechaDeRetiro()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var fila = await b.FilaAsync("A1");
 
         await b.RechazaAsync(
@@ -61,7 +54,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Filas_ElLoteQueLasRetiraTieneLlaveForanea_YBorrarloDejaNull()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var lote = await b.LoteAsync();
         var fila = await b.FilaAsync("A1", vigente: false);
 
@@ -77,7 +70,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Filas_ElControlAdmiteRevisar_YSigueRechazandoOtros()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var fila = await b.FilaAsync("A1");
 
         foreach (var control in new[] { "REVISAR", "SIN DESGLOSE", "TOTAL EN CERO", "FALTA TOTAL", "OK" })
@@ -90,7 +83,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task C5_ImportesDeLaFila_EntreCeroYElMaximo()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var fila = await b.FilaAsync("A1");
 
         foreach (var columna in Importes)
@@ -109,7 +102,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task H6_UnSoloPrecioBasePorTipoFlitYClase()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         await b.FilaAsync("A1", tipo: b.Tipo);
 
         await b.RechazaAsync(b.InsertFila("A2", tipo: b.Tipo), "uq_transit_office_tariff_rows_type_class_current");
@@ -125,7 +118,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Lotes_ValoresPorDefecto_YRestricciones()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         var lote = await b.LoteAsync();
         string Set(string cambio) => $"UPDATE admin.transit_office_tariff_imports SET {cambio} WHERE id = '{lote}'";
 
@@ -156,7 +149,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task H8_RellenaLosConteosDeLosLotesExistentes_YRepetirElScriptNoLosRecalcula()
     {
-        await using var b = await Base.CrearAsync(con230: false, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion229, Ct);
         var lote = await b.LoteAsync();
         var vacio = await b.LoteAsync();
         await b.FilaAsync("A1", tipoTexto: "SIN TIPO ACTIVO", lote: lote);
@@ -180,7 +173,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Cobros_ValoresYCombinacionesPermitidas()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
 
         await b.SqlAsync(b.InsertCobro("FIJO CERO", monto: "0"));
         await b.SqlAsync(b.InsertCobro("FIJO MAXIMO", monto: $"{Maximo}"));
@@ -207,7 +200,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Cobros_UnicosMientrasEstanVigentes_YTodasLasClasesCuentaComoUnaClase()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         const string unico = "uq_transit_office_additional_charges_current";
 
         await b.SqlAsync(b.InsertCobro("GRUA", tramites: "Todos"));
@@ -223,7 +216,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Cobros_LlavesForaneasConIndice_Disparadores_YSinTenant()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
 
         (await b.ListaAsync(
             """
@@ -260,7 +253,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task AplicarDosVeces_NoFalla_NiCambiaElEsquemaNiLosDatos()
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
         await b.FilaAsync("A1", tipo: b.Tipo, control: "REVISAR");
         await b.SqlAsync(b.InsertCobro("GRUA"));
         var antes = await b.EsquemaAsync();
@@ -275,7 +268,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [Fact]
     public async Task Down_DejaElEsquemaDel229_ConvierteRevisarEnOk_YPermiteVolverASubir()
     {
-        await using var b = await Base.CrearAsync(con230: false, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion229, Ct);
         var esquema229 = await b.EsquemaAsync();
         await b.AplicarAsync(Migracion230);
         var esquema230 = await b.EsquemaAsync();
@@ -296,7 +289,7 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
     [InlineData("duplicado", "mismo tipo FLIT y clase")]
     public async Task DatosPreviosQueNoCumplen_DetienenLaMigracionConMensajeClaro(string caso, string mensaje)
     {
-        await using var b = await Base.CrearAsync(con230: false, Ct);
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion229, Ct);
         var fila = await b.FilaAsync("A1", tipo: b.Tipo);
         if (caso == "importe")
             await b.SqlAsync($"UPDATE admin.transit_office_tariff_rows SET cupl_cop = {Maximo + 1} WHERE id = '{fila}'");
@@ -312,248 +305,14 @@ public sealed class OtTariffEdicionYCobrosSchemaTests
 
     // ── Modelo EF ───────────────────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task ElModeloEf_TieneLasMismasColumnasQueLaBase()
+    [Theory]
+    [InlineData("transit_office_tariff_rows")]
+    [InlineData("transit_office_tariff_imports")]
+    [InlineData("transit_office_additional_charges")]
+    public async Task ElModeloEf_YElSnapshot_CoincidenConLaBase(string tabla)
     {
-        await using var b = await Base.CrearAsync(con230: true, Ct);
-        await using var db = ContextoDeModelo();
-        var modelo = db.GetService<IDesignTimeModel>().Model;
-
-        foreach (var tabla in new[]
-                 {
-                     "transit_office_tariff_rows", "transit_office_tariff_imports", "transit_office_additional_charges",
-                 })
-        {
-            var entidad = modelo.GetEntityTypes().SingleOrDefault(e => e.GetSchema() == "admin" && e.GetTableName() == tabla);
-            entidad.Should().NotBeNull($"admin.{tabla} debe estar mapeada");
-            var id = StoreObjectIdentifier.Table(tabla, "admin");
-
-            entidad!.GetProperties()
-                .Select(p => $"{p.GetColumnName(id)} {Tipo(p.GetColumnType())} {(p.IsNullable ? "null" : "not null")}")
-                .Should().BeEquivalentTo(await b.ListaAsync(
-                    $"""
-                    SELECT attname || ' ' || format_type(atttypid, atttypmod) || CASE WHEN attnotnull THEN ' not null' ELSE ' null' END
-                    FROM pg_attribute WHERE attrelid = 'admin.{tabla}'::regclass AND attnum > 0 AND NOT attisdropped
-                    """));
-            entidad.FindProperty("RowVersion")!.IsConcurrencyToken.Should().BeTrue();
-        }
-    }
-
-    [Fact]
-    public void ElSnapshot_NoTieneDiferenciasSobreLasTablasDelTarifario()
-    {
-        using var db = ContextoDeModelo();
-        var snapshot = db.GetService<IMigrationsAssembly>().ModelSnapshot!.Model;
-
-        foreach (var entidad in db.GetService<IDesignTimeModel>().Model.GetEntityTypes()
-                     .Where(e => e.GetTableName() is "transit_office_tariff_rows" or "transit_office_tariff_imports"
-                         or "transit_office_additional_charges"))
-        {
-            var enSnapshot = snapshot.FindEntityType(entidad.Name);
-            enSnapshot.Should().NotBeNull($"{entidad.GetTableName()} debe estar en el snapshot");
-            enSnapshot!.GetProperties().Select(p => p.GetColumnName())
-                .Should().BeEquivalentTo(entidad.GetProperties().Select(p => p.GetColumnName()));
-            enSnapshot.GetIndexes().Select(i => i.GetDatabaseName())
-                .Should().BeEquivalentTo(entidad.GetIndexes().Select(i => i.GetDatabaseName()));
-        }
-
-        snapshot.GetEntityTypes().Should().Contain(e => e.GetTableName() == "transit_office_additional_charges");
-    }
-
-    private static string Tipo(string tipo) => tipo.Replace("varchar", "character varying", StringComparison.Ordinal);
-
-    private static FlitDbContext ContextoDeModelo() =>
-        new((DbContextOptions<FlitDbContext>)NpgsqlConventions.Apply(
-            new DbContextOptionsBuilder<FlitDbContext>(),
-            "Host=localhost;Database=flit_model_only;Username=none;Password=none").Options);
-
-    private static Migration CargarMigracion(string id)
-    {
-        var tipo = typeof(FlitDbContext).Assembly.GetTypes().SingleOrDefault(t =>
-            t.GetCustomAttributes(typeof(MigrationAttribute), false).Cast<MigrationAttribute>().Any(a => a.Id == id));
-        tipo.Should().NotBeNull($"la migración {id} debe existir y ser descubrible por EF");
-        return (Migration)Activator.CreateInstance(tipo!)!;
-    }
-
-    private static string Literal(Guid? id) => id is null ? "NULL" : $"'{id}'";
-
-    /// <summary>Base efímera <c>flit_ddl230_…</c>; se borra al terminar la prueba.</summary>
-    private sealed class Base : IAsyncDisposable
-    {
-        private const short Anio = 2097;
-        private readonly string _admin;
-        private readonly string _nombre;
-        private readonly NpgsqlConnection _conexion;
-
-        private Base(string admin, string nombre, NpgsqlConnection conexion) =>
-            (_admin, _nombre, _conexion) = (admin, nombre, conexion);
-
-        public Guid Organismo { get; } = Guid.NewGuid();
-        public Guid Tipo { get; } = Guid.NewGuid();
-        public Guid Clase { get; private set; }
-        public Guid OtraClase { get; private set; }
-
-        public static async Task<Base> CrearAsync(bool con230, CancellationToken ct)
-        {
-            var cs = Environment.GetEnvironmentVariable("ConnectionStrings__Core");
-            cs.Should().NotBeNullOrWhiteSpace("estas pruebas corren contra PostgreSQL (ConnectionStrings__Core)");
-            var admin = new NpgsqlConnectionStringBuilder(cs) { Database = "postgres", Pooling = false }.ConnectionString;
-            var nombre = "flit_ddl230_" + Guid.NewGuid().ToString("N")[..12];
-            await EjecutarAsync(admin, $"CREATE DATABASE {nombre}", ct);
-
-            var conexion = new NpgsqlConnection(
-                new NpgsqlConnectionStringBuilder(admin) { Database = nombre }.ConnectionString);
-            var b = new Base(admin, nombre, conexion);
-            try
-            {
-                await conexion.OpenAsync(ct);
-                await b.SqlAsync(ObjetosExternos);
-                await b.AplicarAsync(Migracion229);
-                await b.SembrarAsync();
-                if (con230)
-                    await b.AplicarAsync(Migracion230);
-                return b;
-            }
-            catch
-            {
-                await b.DisposeAsync();
-                throw;
-            }
-        }
-
-        /// <summary>Lo que el DDL 229 referencia y crean migraciones anteriores, reducido a lo que usa.</summary>
-        private const string ObjetosExternos =
-            """
-            CREATE SCHEMA admin; CREATE SCHEMA catalogs; CREATE SCHEMA tramites; CREATE SCHEMA identity;
-            CREATE FUNCTION public.uuidv7() RETURNS uuid LANGUAGE sql VOLATILE AS 'SELECT gen_random_uuid()';
-            CREATE FUNCTION public.trg_row_version() RETURNS trigger LANGUAGE plpgsql AS
-                'BEGIN NEW.row_version := OLD.row_version + 1; RETURN NEW; END';
-            CREATE FUNCTION public.trg_audit_log() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
-            CREATE TABLE identity.tenants (id uuid PRIMARY KEY);
-            CREATE TABLE catalogs.transit_offices (id uuid PRIMARY KEY);
-            CREATE TABLE tramites.procedure_types (id uuid PRIMARY KEY);
-            CREATE TABLE tramites.procedure_instances (id uuid PRIMARY KEY);
-            """;
-
-        private async Task SembrarAsync()
-        {
-            await SqlAsync(
-                $"""
-                INSERT INTO admin.company_tariff_years (year) VALUES ({Anio});
-                INSERT INTO catalogs.transit_offices (id) VALUES ('{Organismo}');
-                INSERT INTO tramites.procedure_types (id) VALUES ('{Tipo}');
-                INSERT INTO catalogs.ot_tariff_procedure_codes (code, name) VALUES ('A1', 'A1'), ('A2', 'A2'), ('A3', 'A3');
-                """);
-            Clase = await EscalarAsync<Guid>("SELECT id FROM catalogs.vehicle_tariff_classes WHERE code = 'CARRO'");
-            OtraClase = await EscalarAsync<Guid>("SELECT id FROM catalogs.vehicle_tariff_classes WHERE code = 'MOTO'");
-        }
-
-        public Task AplicarAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).UpOperations);
-
-        public Task RevertirAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).DownOperations);
-
-        private async Task EnTransaccionAsync(IReadOnlyList<MigrationOperation> operaciones)
-        {
-            operaciones.Should().AllBeOfType<SqlOperation>("todo el esquema va en SQL");
-            await using var tx = await _conexion.BeginTransactionAsync();
-            foreach (var operacion in operaciones.Cast<SqlOperation>())
-                await SqlAsync(operacion.Sql);
-            await tx.CommitAsync();
-        }
-
-        public async Task<Guid> LoteAsync() => await EscalarAsync<Guid>(
-            $"""
-            INSERT INTO admin.transit_office_tariff_imports
-                (tariff_year, transit_office_id, source_filename, source_title, source_office_code, status)
-            VALUES ({Anio}, '{Organismo}', 'a.xlsx', 'Tarifas', '1', 'confirmed') RETURNING id
-            """);
-
-        public string InsertFila(
-            string codigo, Guid? tipo = null, string tipoTexto = "TIPO", string variante = "", Guid? clase = null,
-            bool vigente = true, string control = "OK", Guid? lote = null) =>
-            $"""
-            INSERT INTO admin.transit_office_tariff_rows
-                (tariff_year, transit_office_id, import_id, template_procedure_code, variant, vehicle_tariff_class_id,
-                 flit_type_raw, procedure_type_id, total_cop, control_status, is_current)
-            VALUES ({Anio}, '{Organismo}', {Literal(lote)}, '{codigo}', '{variante}', '{clase ?? Clase}',
-                '{tipoTexto}', {Literal(tipo)}, 1000, '{control}', {vigente}) RETURNING id
-            """;
-
-        public Task<Guid> FilaAsync(
-            string codigo, Guid? tipo = null, string tipoTexto = "TIPO", string variante = "", Guid? clase = null,
-            bool vigente = true, string control = "OK", Guid? lote = null) =>
-            EscalarAsync<Guid>(InsertFila(codigo, tipo, tipoTexto, variante, clase, vigente, control, lote));
-
-        public string InsertCobro(
-            string concepto, string aplica = "SI", string tipoValor = "FIJO", string monto = "NULL", string tasa = "NULL",
-            string tramites = "", Guid? clase = null) =>
-            $"""
-            INSERT INTO admin.transit_office_additional_charges
-                (tariff_year, transit_office_id, concept, concept_normalized, applies, procedures_text,
-                 vehicle_tariff_class_id, value_type, amount_cop, rate)
-            VALUES ({Anio}, '{Organismo}', '{concepto}', '{concepto}', '{aplica}', '{tramites}',
-                {Literal(clase)}, '{tipoValor}', {monto}, {tasa})
-            """;
-
-        public async Task RechazaAsync(string sql, string restriccion)
-        {
-            var act = () => SqlAsync(sql);
-            (await act.Should().ThrowAsync<PostgresException>(sql)).Which.ConstraintName.Should().Be(restriccion, sql);
-        }
-
-        /// <summary>Columnas, restricciones, índices y disparadores de las tablas del tarifario.</summary>
-        public Task<List<string>> EsquemaAsync() => ListaAsync(
-            """
-            WITH t AS (SELECT c.oid, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                       WHERE n.nspname = 'admin' AND c.relkind = 'r')
-            SELECT x FROM (
-                SELECT t.relname || ' col ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull
-                    || ' ' || COALESCE(pg_get_expr(d.adbin, d.adrelid), '') AS x
-                FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
-                LEFT JOIN pg_attrdef d ON d.adrelid = t.oid AND d.adnum = a.attnum
-                UNION ALL
-                SELECT t.relname || ' con ' || c.conname || ' ' || pg_get_constraintdef(c.oid) FROM t JOIN pg_constraint c ON c.conrelid = t.oid
-                UNION ALL
-                SELECT t.relname || ' idx ' || pg_get_indexdef(i.indexrelid) FROM t JOIN pg_index i ON i.indrelid = t.oid
-                UNION ALL
-                SELECT t.relname || ' trg ' || pg_get_triggerdef(g.oid) FROM t JOIN pg_trigger g ON g.tgrelid = t.oid AND NOT g.tgisinternal
-            ) s ORDER BY x
-            """);
-
-        public async Task SqlAsync(string sql)
-        {
-            await using var cmd = new NpgsqlCommand(sql, _conexion);
-            await cmd.ExecuteNonQueryAsync();
-        }
-
-        public async Task<T> EscalarAsync<T>(string sql)
-        {
-            await using var cmd = new NpgsqlCommand(sql, _conexion);
-            return (T)(await cmd.ExecuteScalarAsync())!;
-        }
-
-        public async Task<List<string>> ListaAsync(string sql)
-        {
-            await using var cmd = new NpgsqlCommand(sql, _conexion);
-            await using var lector = await cmd.ExecuteReaderAsync();
-            var filas = new List<string>();
-            while (await lector.ReadAsync())
-                filas.Add(lector.GetString(0));
-            return filas;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _conexion.DisposeAsync();
-            await EjecutarAsync(_admin, $"DROP DATABASE IF EXISTS {_nombre} WITH (FORCE)", CancellationToken.None);
-        }
-
-        private static async Task EjecutarAsync(string cs, string sql, CancellationToken ct)
-        {
-            await using var conexion = new NpgsqlConnection(cs);
-            await conexion.OpenAsync(ct);
-            await using var cmd = new NpgsqlCommand(sql, conexion);
-            await cmd.ExecuteNonQueryAsync(ct);
-        }
+        await using var b = await BaseEfimera.CrearAsync(BaseEfimera.Migracion230, Ct);
+        await b.ModeloIgualALaBaseAsync("admin", tabla);
+        BaseEfimera.SnapshotAlDia("admin", tabla);
     }
 }
