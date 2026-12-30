@@ -11,7 +11,7 @@ import { EncabezadoFiltrable, TablaFiltrosVacio } from "@/components/atom/TablaF
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { HINT_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
-import { esNoEncontrado, listarOpcionesTarifario, type OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import { listarOpcionesTarifario, type OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { filtrarFilas, type AccesoresFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import {
@@ -23,10 +23,10 @@ import {
   nombreFila,
   recuentoFilas,
 } from "./columnas-tarifario";
-import { CorregirTotalModal } from "./CorregirTotalModal";
 import { FilaTarifarioFormModal } from "./FilaTarifarioFormModal";
 import { RetirarFilaModal } from "./RetirarFilaModal";
 import { useCarga } from "./useCarga";
+import { useDesfase } from "./useDesfase";
 
 const ACCESORES: AccesoresFiltro<OtTariffRow> = {
   columnas: Object.fromEntries([...COLUMNAS_TARIFARIO, COLUMNA_ORIGEN].map((c) => [c.id, c.texto])),
@@ -36,8 +36,7 @@ type Dialogo = { tipo: "crear" } | { tipo: "editar" | "retirar"; fila: OtTariffR
 
 /**
  * Tarifario vigente del año: las 21 columnas de la plantilla, en el orden del servidor, con filtro por columna, y
- * crear, editar y retirar filas (HU #15295 §7, HU #15296 §4, HU #15319). Con un servidor que aún no publica las rutas de
- * filas, solo se corrige el TOTAL.
+ * crear, editar y retirar filas (HU #15295 §7, HU #15296 §4, HU #15319).
  */
 export function OtTarifarioFilas({
   transitOfficeId,
@@ -63,8 +62,8 @@ export function OtTarifarioFilas({
   onSubirExcel: () => void;
   /** Una fila se guardó o se retiró en el servidor. Recibe cómo cambia la lista vigente. */
   onCambio: (cambiar: (filas: OtTariffRow[]) => OtTariffRow[]) => void;
-  /** Vuelve a leer las filas porque la que se usaba cambió en el servidor. */
-  onRecargar: () => void;
+  /** Vuelve a leer las filas porque cambiaron en el servidor. */
+  onRecargar: (cambioElTarifario: boolean) => void;
   onSinAcceso: () => void;
   /** Lleva el foco al título cuando desaparece el control que lo tenía. */
   onEnfocarTitulo: () => void;
@@ -75,10 +74,6 @@ export function OtTarifarioFilas({
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const opciones = useCarga(listarOpcionesTarifario, onSinAcceso);
   const conOrigen = filas.some((f) => f.origin !== undefined);
-  /** El servidor publica las rutas de filas; `null` mientras no se sabe. Un fallo distinto de 404 se reintenta en el modal. */
-  const conRutasDeFilas = esNoEncontrado(opciones.error)
-    ? false
-    : opciones.datos !== null || opciones.error !== null || conOrigen || null;
   const definiciones = useMemo(() => (conOrigen ? [...COLUMNAS_TARIFARIO, COLUMNA_ORIGEN] : COLUMNAS_TARIFARIO), [conOrigen]);
   const pg = usePaginacion("ot.tarifario.filas");
   const { setPage } = pg;
@@ -94,15 +89,16 @@ export function OtTarifarioFilas({
     onEnfocarTitulo();
   }
 
-  const cerrar = () => setDialogo(null);
-  const recargar = () => {
-    cerrar();
-    onRecargar();
+  const desfase = useDesfase(onRecargar);
+
+  const cerrar = () => {
+    setDialogo(null);
+    desfase.ponerAlDia();
   };
   const pasaFiltros = (fila: OtTariffRow) => filtrarFilas([fila], condiciones, "", ACCESORES).length > 0;
 
   function alGuardar(anterior: OtTariffRow | null, guardada: OtTariffRow, aviso: string) {
-    cerrar();
+    setDialogo(null);
     onCambio((vigentes) =>
       anterior ? vigentes.map((f) => (f.id === anterior.id ? guardada : f)) : [...vigentes, guardada],
     );
@@ -117,13 +113,15 @@ export function OtTarifarioFilas({
     if (!anterior && visible) setPage(Math.ceil((visibles.length + 1) / pg.pageSize));
     // El control que abrió el modal desaparece con el estado vacío, o si la fila sale del filtro.
     if (anterior ? !visible : filas.length === 0) onEnfocarTitulo();
+    desfase.ponerAlDia();
   }
 
   function alRetirar(retirada: OtTariffRow) {
-    cerrar();
+    setDialogo(null);
     onCambio((vigentes) => vigentes.filter((f) => f.id !== retirada.id));
     show("Fila retirada.");
     onEnfocarTitulo();
+    desfase.ponerAlDia();
   }
 
   const columnas: DataTableColumn<OtTariffRow>[] = [
@@ -138,7 +136,8 @@ export function OtTarifarioFilas({
       render: c.celda,
       align: c.alineacion,
       // En la tarjeta el rótulo ya va dentro de la celda: sin esto quedaría además el del kit, vacío.
-      cellClassName: "max-lg:before:hidden",
+      // Los importes no se parten.
+      cellClassName: `max-lg:before:hidden ${c.alineacion === "right" ? "" : "max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]"}`,
     })),
     {
       key: "acciones",
@@ -152,26 +151,22 @@ export function OtTarifarioFilas({
               label: `Editar ${nombreFila(f)}`,
               tone: "primary",
               onClick: () => setDialogo({ tipo: "editar", fila: f }),
-              disabled: ocupado || conRutasDeFilas === null,
+              disabled: ocupado,
             },
-            ...(conRutasDeFilas
-              ? [
-                  {
-                    icon: iconoComo("papelera"),
-                    label: `Retirar ${nombreFila(f)}`,
-                    tone: "danger" as const,
-                    onClick: () => setDialogo({ tipo: "retirar", fila: f }),
-                    disabled: ocupado,
-                  },
-                ]
-              : []),
+            {
+              icon: iconoComo("papelera"),
+              label: `Retirar ${nombreFila(f)}`,
+              tone: "danger",
+              onClick: () => setDialogo({ tipo: "retirar", fila: f }),
+              disabled: ocupado,
+            },
           ]}
         />
       ),
     },
   ];
 
-  const comunes = { transitOfficeId, anio, onClose: cerrar, onRecargar: recargar, onSinAcceso };
+  const comunes = { transitOfficeId, anio, onClose: cerrar, onError: desfase.anotar, onSinAcceso };
 
   return (
     <section aria-labelledby={idTitulo} className="flex min-w-0 flex-col gap-3">
@@ -184,7 +179,7 @@ export function OtTarifarioFilas({
         >
           Filas del tarifario
         </h2>
-        {conRutasDeFilas && status === "ready" && filas.length > 0 && (
+        {status === "ready" && filas.length > 0 && (
           <CreateButton label="Nueva fila" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado} />
         )}
         <p className={`${HINT_CLS} w-full`}>
@@ -199,11 +194,9 @@ export function OtTarifarioFilas({
             <Button size="sm" onClick={onSubirExcel}>
               Subir Excel
             </Button>
-            {conRutasDeFilas && (
-              <Button size="sm" variant="secondary" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado}>
-                Nueva fila
-              </Button>
-            )}
+            <Button size="sm" variant="secondary" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado}>
+              Nueva fila
+            </Button>
           </span>
         }
         errorMessage="No se pudieron cargar las filas del tarifario."
@@ -241,14 +234,7 @@ export function OtTarifarioFilas({
           }}
         />
       </UiStateBoundary>
-      {dialogo?.tipo === "editar" && !conRutasDeFilas && (
-        <CorregirTotalModal
-          {...comunes}
-          fila={dialogo.fila}
-          onGuardada={(guardada) => alGuardar(dialogo.fila, guardada, "TOTAL actualizado.")}
-        />
-      )}
-      {conRutasDeFilas && dialogo && dialogo.tipo !== "retirar" && (
+      {dialogo && dialogo.tipo !== "retirar" && (
         <FilaTarifarioFormModal
           {...comunes}
           fila={dialogo.tipo === "editar" ? dialogo.fila : null}
@@ -260,7 +246,7 @@ export function OtTarifarioFilas({
           }
         />
       )}
-      {conRutasDeFilas && dialogo?.tipo === "retirar" && (
+      {dialogo?.tipo === "retirar" && (
         <RetirarFilaModal {...comunes} fila={dialogo.fila} onRetirada={() => alRetirar(dialogo.fila)} />
       )}
     </section>

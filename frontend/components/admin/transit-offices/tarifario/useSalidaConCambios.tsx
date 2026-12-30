@@ -36,8 +36,10 @@ export function useSalidaConCambios({
   function seguir() {
     setSaliendo(false);
     const previo = previoRef.current;
-    const destino = previo && formRef.current?.contains(previo) ? previo : document.getElementById(idAlSeguir);
-    (destino as HTMLElement | null)?.focus();
+    const dentro = previo && formRef.current?.contains(previo);
+    const destino = dentro ? previo : document.getElementById(idAlSeguir);
+    // Si el foco no estaba en un campo, el formulario se queda donde se estaba leyendo.
+    (destino as HTMLElement | null)?.focus({ preventScroll: !dentro });
   }
 
   const pie = saliendo ? (

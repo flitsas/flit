@@ -337,17 +337,7 @@ export function confirmarTarifario(transitOfficeId: string, year: number, import
   );
 }
 
-/** Corrige el TOTAL de una fila (HU #15296). La respuesta trae el `rowVersion` para la siguiente corrección. */
-export function corregirTotalTarifario(
-  transitOfficeId: string,
-  year: number,
-  rowId: string,
-  cambio: { totalCop: number; rowVersion: number },
-): Promise<OtTariffRow> {
-  return solicitar<OtTariffRow>("PATCH", `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`, { json: cambio });
-}
-
-/** Catálogos del formulario de filas (HU #15319). Un servidor sin las rutas de filas responde 404. */
+/** Catálogos del formulario de filas (HU #15319). */
 export function listarOpcionesTarifario(signal?: AbortSignal): Promise<OpcionesTarifario> {
   return solicitar<OpcionesTarifario>("GET", "/api/v1/admin/plataforma/ot-tariff-options", { signal });
 }
@@ -458,8 +448,6 @@ export function codigoError(err: unknown): string | null {
 
 /** El servidor negó el permiso. */
 export const esSinPermiso = (err: unknown): boolean => err instanceof ApiError && err.status === 403;
-
-export const esNoEncontrado = (err: unknown): boolean => err instanceof ApiError && err.status === 404;
 
 /** Texto para la pantalla: por código; si no se conoce, por permiso o sesión; si no, `generico`. */
 export function mensajeErrorTarifario(err: unknown, generico: string): string {

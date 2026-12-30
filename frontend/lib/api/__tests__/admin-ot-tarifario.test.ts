@@ -6,7 +6,6 @@ import {
   actualizarCobroAdicional,
   actualizarFilaTarifario,
   confirmarTarifario,
-  corregirTotalTarifario,
   crearCobroAdicional,
   crearAnioTarifario,
   crearFilaTarifario,
@@ -75,12 +74,8 @@ describe("rutas del contrato", () => {
     expect(ultima().init.body).toBeUndefined();
   });
 
-  it("HU #15296: corregir el TOTAL es PATCH solo con totalCop y rowVersion; la marca es PUT", async () => {
+  it("HU #15296: la marca de impuesto es PUT", async () => {
     responder(200, {});
-    await corregirTotalTarifario("ot-1", 2026, "f/1", { totalCop: 279000, rowVersion: 3 });
-    expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/rows/f%2F1");
-    expect(ultima().init.method).toBe("PATCH");
-    expect(ultima().init.body).toBe('{"totalCop":279000,"rowVersion":3}');
     await guardarMarcaImpuesto("ot-1", 2026, true);
     expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/settings");
     expect(ultima().init.method).toBe("PUT");

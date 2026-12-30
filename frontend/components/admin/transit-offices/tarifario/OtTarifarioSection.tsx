@@ -413,9 +413,10 @@ function TarifarioDelAnio({
           filas.actualizar((d) => ({ ...d, items: cambiar(d.items) }));
           alCambiarTarifario();
         }}
-        onRecargar={() => {
+        onRecargar={(cambioElTarifario) => {
           filas.recargar();
           enfocarFilas();
+          if (cambioElTarifario) alCambiarTarifario();
         }}
         onSinAcceso={onSinAcceso}
         onEnfocarTitulo={enfocarFilas}

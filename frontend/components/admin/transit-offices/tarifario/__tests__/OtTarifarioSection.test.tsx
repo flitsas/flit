@@ -528,12 +528,6 @@ describe("§7 — filas: cuatro estados", () => {
     expect(await filasListas()).toBeInTheDocument();
     expect(screen.getByText(/^1 fila vigente/)).toBeInTheDocument();
   });
-
-  it("no anuncia funciones de otras historias", async () => {
-    montar();
-    await filasListas();
-    expect(screen.queryByText(/fila manual|nueva fila|retirar fila/i)).not.toBeInTheDocument();
-  });
 });
 
 describe("§8 — historial", () => {

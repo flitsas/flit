@@ -4,7 +4,10 @@ import { codigoError } from "@/lib/api/admin-ot-tarifario";
 /** Errores que revelan un cambio ajeno. `true`: también cambió el registro que se usaba, no solo la lista. */
 const CAMBIOS_AJENOS = new Map([
   ["conflicto_concurrencia", true],
+  ["fila_no_encontrada", true],
   ["cobro_no_encontrado", true],
+  ["grano_duplicado", false],
+  ["tipo_flit_duplicado", false],
   ["cobro_duplicado", false],
 ]);
 

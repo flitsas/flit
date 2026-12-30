@@ -15,6 +15,7 @@ import {
   type OpcionesTarifario,
   type OtTariffRow,
 } from "@/lib/api/admin-ot-tarifario";
+import { AvisosOpciones } from "./AvisosOpciones";
 import { CampoSelector, CampoTexto } from "./campos-formulario";
 import { CampoPesos } from "./CampoPesos";
 import { COLUMNAS_TARIFARIO, nombreFila, SIN_TIPO_ACTIVO, VARIANTE } from "./columnas-tarifario";
@@ -65,6 +66,14 @@ const CODIGO_NO_DISPONIBLE = "Ese código de trámite ya no está disponible. El
 const CLASE_VACIA = "Elige la clase.";
 const CLASE_NO_DISPONIBLE = "Esa clase ya no está disponible. Elige otra.";
 const TIPO_VACIO = "Elige el tipo en FLIT.";
+const SIN_CAMBIOS = "No hay cambios por guardar.";
+
+/** Por qué están vacías las listas; con las opciones leídas, por la búsqueda. */
+const LISTA_VACIA = {
+  loading: "Cargando opciones…",
+  error: "No se pudieron cargar las opciones.",
+  ready: undefined,
+};
 
 /** Errores del servidor que van junto a su campo. */
 const ERRORES_CAMPO = new Map<string, Errores>([
@@ -178,7 +187,7 @@ export function FilaTarifarioFormModal({
   opciones,
   onClose,
   onGuardada,
-  onRecargar,
+  onError,
   onSinAcceso,
 }: {
   transitOfficeId: string;
@@ -186,10 +195,11 @@ export function FilaTarifarioFormModal({
   /** `null` para crear. */
   fila: OtTariffRow | null;
   opciones: Pick<ReturnType<typeof useCarga<OpcionesTarifario>>, "status" | "datos" | "recargar">;
+  /** Quien lo abre vuelve a leer las filas si un error mostró que cambiaron. */
   onClose: () => void;
   onGuardada: (guardada: OtTariffRow) => void;
-  /** Cierra y vuelve a leer las filas. */
-  onRecargar: () => void;
+  /** El servidor rechazó el cambio. */
+  onError: (err: unknown) => void;
   /** Se cerró después de que el servidor negara el permiso. */
   onSinAcceso: () => void;
 }) {
@@ -222,7 +232,10 @@ export function FilaTarifarioFormModal({
     if (SELECTORES.includes(foco.campo)) {
       return document.getElementById(`${idCampo}-error`)?.scrollIntoView?.({ block: "center" });
     }
-    document.getElementById(idCampo)?.focus();
+    const control = document.getElementById(idCampo);
+    control?.focus();
+    // El error va debajo del campo: se dejan los dos a la vista.
+    control?.parentElement?.scrollIntoView?.({ block: "nearest" });
   }, [foco, id]);
 
   const catalogo = opciones.datos;
@@ -250,16 +263,29 @@ export function FilaTarifarioFormModal({
     inicial.flitTypeRaw,
     "No reconocido",
   );
+  const tipoNoReconocido =
+    catalogo !== null && valores.flitTypeRaw !== "" && !catalogo.flitTypes.some((o) => o.code === valores.flitTypeRaw);
   /** Por su variante o su tipo, la fila no se usa al cotizar, tenga o no TOTAL. */
-  const noCotiza =
-    conVariante ||
-    valores.flitTypeRaw === SIN_TIPO_ACTIVO ||
-    (catalogo !== null && valores.flitTypeRaw !== "" && !catalogo.flitTypes.some((o) => o.code === valores.flitTypeRaw));
+  const noCotiza = conVariante || valores.flitTypeRaw === SIN_TIPO_ACTIVO || tipoNoReconocido;
+  const ayudaTipo = conVariante
+    ? "Las filas con variante usan siempre VARIANTE."
+    : tipoNoReconocido
+      ? "FLIT no reconoce este tipo. La fila no se usa al cotizar."
+      : undefined;
 
   function cambiar(campo: Campo, valor: string) {
     setValores((v) => ({ ...v, [campo]: valor }));
     // Escribir una variante también resuelve el tipo.
     setErrores((e) => ({ ...e, [campo]: undefined, ...(campo === "variant" && { flitTypeRaw: undefined }) }));
+  }
+
+  /** TRÁMITE sigue al código mientras sea el nombre del catálogo; si se escribió a mano, se conserva. */
+  function cambiarCodigo(codigo: string) {
+    const nombre = (c: string) => catalogo?.procedureCodes.find((o) => o.code === c)?.name ?? "";
+    const anterior = nombre(valores.templateProcedureCode);
+    const eraDelCatalogo = anterior !== "" && valores.procedureName.trim() === anterior;
+    cambiar("templateProcedureCode", codigo);
+    if (eraDelCatalogo) cambiar("procedureName", nombre(codigo));
   }
 
   function mostrar(nuevos: Errores) {
@@ -275,7 +301,7 @@ export function FilaTarifarioFormModal({
     const { datos } = lectura;
     const inactivos = noDisponibles(datos, catalogo);
     if (inactivos) return mostrar(inactivos);
-    if (fila && !hayCambios(inicial, datos)) return mostrar({ general: "No hay cambios por guardar." });
+    if (fila && !hayCambios(inicial, datos)) return mostrar({ general: SIN_CAMBIOS });
     setErrores({});
     setGuardando(true);
     try {
@@ -286,6 +312,7 @@ export function FilaTarifarioFormModal({
       );
     } catch (err) {
       setGuardando(false);
+      onError(err);
       const codigo = codigoError(err) ?? "";
       const general = errorFila(err, "No se pudo guardar la fila. Inténtalo de nuevo.");
       setSinPermiso(general.sinPermiso);
@@ -304,6 +331,11 @@ export function FilaTarifarioFormModal({
     onChange: (valor: string) => cambiar(campo, valor),
     error: errores[campo],
   });
+  const selector = (campo: Campo) => ({
+    ...comunes(campo),
+    obligatorio: true,
+    sinResultados: LISTA_VACIA[opciones.status],
+  });
   const texto = (campo: keyof typeof MAXIMOS, ayuda?: string, multilinea = false) => (
     <CampoTexto {...comunes(campo)} ayuda={ayuda} soloLectura={guardando} multilinea={multilinea} />
   );
@@ -320,7 +352,7 @@ export function FilaTarifarioFormModal({
       busy={guardando}
       size="xl"
       title={fila ? "Editar fila" : "Nueva fila"}
-      description={fila ? nombreFila(fila) : undefined}
+      description={fila ? <span className="[overflow-wrap:anywhere]">{nombreFila(fila)}</span> : undefined}
       footer={
         <div className="flex flex-col gap-3">
           {errores.general && (
@@ -329,7 +361,7 @@ export function FilaTarifarioFormModal({
               tabIndex={-1}
               className="rounded-[9px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
             >
-              <InlineAlert tone="error">{errores.general}</InlineAlert>
+              <InlineAlert tone={errores.general === SIN_CAMBIOS ? "info" : "error"}>{errores.general}</InlineAlert>
             </div>
           )}
           <div className="flex flex-wrap justify-end gap-2">
@@ -339,7 +371,7 @@ export function FilaTarifarioFormModal({
                   Cancelar
                 </Button>
                 {obsoleta ? (
-                  <Button onClick={onRecargar}>Cerrar y recargar</Button>
+                  <Button onClick={onClose}>Cerrar y recargar</Button>
                 ) : (
                   <Button type="submit" form={`${id}-form`} cargando={guardando} disabled={!puedeGuardar}>
                     {fila ? "Guardar" : "Crear fila"}
@@ -360,51 +392,39 @@ export function FilaTarifarioFormModal({
       >
         <div className="flex flex-col gap-3">
           {/* Foco inicial: el primer campo es un selector y abriría su lista sobre el formulario. */}
-          <p id={idAyuda} tabIndex={-1} data-autofocus className={`${HINT_CLS} outline-none`}>
+          <p
+            id={idAyuda}
+            tabIndex={-1}
+            data-autofocus
+            className={`${HINT_CLS} rounded-[9px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]`}
+          >
             Los campos con * son obligatorios.
           </p>
-          {opciones.status === "loading" && (
-            <p role="status" className="text-sm">
-              Cargando opciones…
-            </p>
-          )}
-          {opciones.status === "error" && (
-            <InlineAlert
-              tone="error"
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    // El botón desaparece al pulsarlo.
-                    document.getElementById(idAyuda)?.focus();
-                    opciones.recargar();
-                  }}
-                >
-                  Reintentar
-                </Button>
-              }
-            >
-              No se pudieron cargar las opciones del formulario.
-            </InlineAlert>
-          )}
-          {sinCatalogo && (
-            <InlineAlert tone="warning">
-              No hay clases o trámites activos en el catálogo. Revisa Plataforma, Clases de tarifario.
-            </InlineAlert>
-          )}
+          <AvisosOpciones
+            status={opciones.status}
+            sinCatalogo={sinCatalogo}
+            onReintentar={() => {
+              // El botón desaparece al pulsarlo.
+              document.getElementById(idAyuda)?.focus();
+              opciones.recargar();
+            }}
+          />
         </div>
         <Seccion titulo="Identificación">
-          <CampoSelector {...comunes("templateProcedureCode")} opciones={codigos} obligatorio deshabilitado={guardando} />
+          <CampoSelector
+            {...selector("templateProcedureCode")}
+            onChange={cambiarCodigo}
+            opciones={codigos}
+            deshabilitado={guardando}
+          />
           {texto("procedureName", "Si lo dejas vacío se usa el nombre del catálogo.")}
-          <CampoSelector {...comunes("vehicleTariffClassId")} opciones={clases} obligatorio deshabilitado={guardando} />
+          <CampoSelector {...selector("vehicleTariffClassId")} opciones={clases} deshabilitado={guardando} />
           {texto("variant", "Vacía es la fila base. Las variantes no se cotizan.")}
           <CampoSelector
-            {...comunes("flitTypeRaw")}
+            {...selector("flitTypeRaw")}
             valor={conVariante ? VARIANTE : valores.flitTypeRaw}
             opciones={conVariante ? [{ value: VARIANTE, label: VARIANTE }] : tipos}
-            ayuda={conVariante ? "Las filas con variante usan siempre VARIANTE." : undefined}
-            obligatorio
+            ayuda={ayudaTipo}
             deshabilitado={guardando || conVariante}
           />
         </Seccion>

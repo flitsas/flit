@@ -92,7 +92,13 @@ export function CampoSelector({
   error,
   obligatorio = false,
   deshabilitado,
-}: CampoProps & { opciones: SearchableSelectOption[]; deshabilitado: boolean }) {
+  sinResultados,
+}: CampoProps & {
+  opciones: SearchableSelectOption[];
+  deshabilitado: boolean;
+  /** Texto de la lista vacía, si no se debe a la búsqueda. */
+  sinResultados?: string;
+}) {
   // SearchableSelect no admite estos atributos: sin ellos el campo no se anuncia como obligatorio ni lee su error.
   const describe = descripcion(id, error, ayuda);
   useEffect(() => {
@@ -118,6 +124,7 @@ export function CampoSelector({
           value={valor}
           onChange={onChange}
           disabled={deshabilitado}
+          noResultsLabel={sinResultados}
         />
       </div>
       <ErrorCampo id={`${id}-error`}>{error}</ErrorCampo>

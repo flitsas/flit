@@ -433,3 +433,22 @@ Prevalecen sobre lo anterior.
 14. **Retomar una carga que ya no existe.** Con `importacion_no_encontrada` no se ofrece `Reintentar`. Matiza el punto 5.
 15. **Retirar un cobro que no es aviso.** `El cobro «{concepto}» se quitará de la lista. El TOTAL del tarifario no cambia.`
 16. **Clases en el formulario.** Mientras cargan: `Cargando clases…`. Su error se desplaza a la vista, sin mover el foco al selector.
+
+## Tras el code review y la auditoría de #15319 (2026-12-29)
+
+17. **Sin modo de compatibilidad.** #15319 se despliega con #15317 o después. El lápiz abre siempre `Editar fila`; `Nueva fila` y `Retirar` se ofrecen siempre. El modal `Editar TOTAL` de #15296 se retira y el TOTAL se corrige en `Editar fila`. Un 404 o un 500 en las opciones es un error con `Reintentar`.
+18. **TRÁMITE al cambiar el código.** Si TRÁMITE es igual al nombre del catálogo del código anterior, pasa al nombre del código nuevo. Si se escribió otro texto, se conserva; vacío sigue vacío. Con un código anterior inactivo no se conoce su nombre de catálogo y el texto se conserva.
+19. **Leer de nuevo tras un cambio ajeno.** Después de `conflicto_concurrencia`, `fila_no_encontrada`, `grano_duplicado` o `tipo_flit_duplicado`, cerrar el modal por cualquier vía (`Cancelar`, la X, Escape, `Descartar cambios`, `Cerrar y recargar`) vuelve a leer las filas, y el foco va al `h2` de la tabla. También si después se consigue guardar. En los dos primeros, además, la vista previa abierta se bloquea y el historial se vuelve a leer. En los cobros, igual con `conflicto_concurrencia`, `cobro_no_encontrado` y `cobro_duplicado` (este último sin bloquear la vista previa).
+20. **Tipo no reconocido.** Bajo TIPO EN FLIT, sin variante: `FLIT no reconoce este tipo. La fila no se usa al cotizar.` En la lista, el valor guardado lleva `· No reconocido`; un código o una clase que ya no se ofrecen, `· Inactivo`.
+21. **Textos añadidos.**
+
+   | Dónde | Texto |
+   |---|---|
+   | Guardar sin cambios, aviso `info` | `No hay cambios por guardar.` |
+   | Lista vacía mientras cargan las opciones | `Cargando opciones…` |
+   | Lista vacía si las opciones fallan | `No se pudieron cargar las opciones.` |
+   | Conflicto al crear una fila | `El tarifario cambió mientras guardabas. Inténtalo de nuevo.` |
+   | Campo demasiado largo | `Usa hasta {n} caracteres.` |
+
+22. **Foco.** Al abrir va a `Los campos con * son obligatorios.`, con contorno visible, porque el primer campo es un selector y abriría su lista. Un campo con error se desplaza hasta ver también su mensaje. `Seguir editando` solo desplaza el formulario si el foco estaba en un campo.
+23. **Fila nueva.** Se muestra al final de la tabla hasta la siguiente lectura, que trae el orden del servidor.

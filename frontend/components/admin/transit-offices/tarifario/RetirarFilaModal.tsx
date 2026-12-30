@@ -15,16 +15,17 @@ export function RetirarFilaModal({
   fila,
   onClose,
   onRetirada,
-  onRecargar,
+  onError,
   onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
   fila: OtTariffRow;
+  /** Quien lo abre vuelve a leer las filas si un error mostró que cambiaron. */
   onClose: () => void;
   onRetirada: () => void;
-  /** Cierra y vuelve a leer las filas. */
-  onRecargar: () => void;
+  /** El servidor rechazó el cambio. */
+  onError: (err: unknown) => void;
   /** Se cerró después de que el servidor negara el permiso. */
   onSinAcceso: () => void;
 }) {
@@ -40,6 +41,7 @@ export function RetirarFilaModal({
       onRetirada();
     } catch (err) {
       setRetirando(false);
+      onError(err);
       setError(errorFila(err, "No se pudo retirar la fila. Inténtalo de nuevo."));
     }
   }
@@ -51,7 +53,7 @@ export function RetirarFilaModal({
       busy={retirando}
       size="md"
       title="Retirar fila"
-      description={nombreFila(fila)}
+      description={<span className="[overflow-wrap:anywhere]">{nombreFila(fila)}</span>}
       footer={
         <div className="flex flex-col gap-3">
           {error && <InlineAlert tone="error">{error.mensaje}</InlineAlert>}
@@ -60,7 +62,7 @@ export function RetirarFilaModal({
               Cancelar
             </Button>
             {error?.obsoleto ? (
-              <Button onClick={onRecargar}>Cerrar y recargar</Button>
+              <Button onClick={onClose}>Cerrar y recargar</Button>
             ) : (
               <Button variant="alerta" cargando={retirando} onClick={() => void retirar()}>
                 Retirar fila
