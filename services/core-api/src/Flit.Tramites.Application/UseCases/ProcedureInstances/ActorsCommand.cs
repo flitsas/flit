@@ -103,7 +103,16 @@ public sealed record ActorMandante(
 
 public sealed record PutActorsRequest(IReadOnlyList<ActorInput> Actors);
 
-public sealed record ActorsResponse(IReadOnlyList<ActorDto> Actors);
+/// <summary>
+/// Bug #15314 — enlace de validación manual reemitido porque se corrigió el correo de esa parte. <c>Enviado</c> = <c>false</c>
+/// avisa que el correo no salió (el enlace anterior ya no vale).
+/// </summary>
+public sealed record EnlaceManualActualizado(string Rol, int Ordinal, Guid ValidationId, bool Enviado);
+
+/// <remarks><see cref="EnlacesManuales"/> es aditivo y solo viene (no null) en el guardado que emitió algún enlace nuevo.</remarks>
+public sealed record ActorsResponse(
+    IReadOnlyList<ActorDto> Actors,
+    IReadOnlyList<EnlaceManualActualizado>? EnlacesManuales = null);
 
 /// <summary>
 /// Captura de actores end-to-end. El rol vive en <c>actor_type</c>; cada rol se mapea a
@@ -129,7 +138,10 @@ public sealed class PutActorsHandler(
     IniciarKyverumVerifyHandler kyverumHandler,
     IPersonDataConsentRepository consentRepo,
     ISignatureVaultPolicy? vaultPolicy = null,
-    ILogger<PutActorsHandler>? logger = null)
+    ILogger<PutActorsHandler>? logger = null,
+    IIdentityValidationAuditLog? identityAudit = null,
+    IManualCaptureLinkNotifier? manualNotifier = null,
+    IManualCaptureTokenProtector? manualTokenProtector = null)
 {
     // HU #11665 — traza del disparador de identidad. Default inerte para no obligar a los tests que no
     // la ejercitan a inyectarlo. NUNCA se loguea PII: ni correo, ni documento, ni nombre.
@@ -450,6 +462,10 @@ public sealed class PutActorsHandler(
         // resto (false o ausente) queda intacto — nunca degrada un `granted` previo por accidente.
         await UpsertConsentsAsync(tenantId, inputs, instance.Id, ct);
 
+        // Bug #15314 — la validación manual abierta guarda su propio correo: se corrige aquí, con o sin Kyverum.
+        var enlacesManuales = await CorregirContactoValidacionManualAsync(
+            tenantId, previousSubjectsByRolOrdinal, newActorsByRol, actorUserId, ct);
+
         // HU #10880 (AC1/AC2): reenvío de la validación de identidad cuando cambia el correo del sujeto.
         // Corre DESPUÉS del SaveChanges de los actores para que el correo nuevo ya esté persistido cuando
         // IniciarKyverumVerifyHandler recargue la instancia.
@@ -460,7 +476,103 @@ public sealed class PutActorsHandler(
         // río abajo la vea en vuelo y no duplique el envío.
         await EnviarValidacionAlRepresentanteDeLaParteJuridicaAsync(instance, tenantId, newActorsByRol, ct);
 
-        return (ToResponse(instance), null);
+        var response = ToResponse(instance);
+        return (enlacesManuales.Count == 0 ? response : response with { EnlacesManuales = enlacesManuales }, null);
+    }
+
+    /// <summary>
+    /// Bug #15314 — si el gestor corrige el correo o el nombre del sujeto de identidad de una parte (misma persona) y esa
+    /// persona tiene una validación manual esperando captura (<c>manual_activo</c>, o <c>rechazado</c> con motivo) en el tenant (la identidad se comparte entre trámites), la
+    /// validación toma el dato nuevo. Con correo nuevo se rota el enlace y se envía al correo corregido; solo el nombre no
+    /// reenvía. Los demás estados (en revisión, aprobada) no se tocan. El teléfono no se guarda en la validación.
+    /// </summary>
+    private async Task<IReadOnlyList<EnlaceManualActualizado>> CorregirContactoValidacionManualAsync(
+        Guid tenantId,
+        Dictionary<(ParteRol Rol, int Ordinal), IdentitySubject> previousSubjectsByRolOrdinal,
+        Dictionary<ParteRol, List<ProcedureInstanceActor>> newActorsByRol,
+        Guid? actorUserId,
+        CancellationToken ct)
+    {
+        var enlaces = new List<EnlaceManualActualizado>();
+        if (identityAudit is null || manualNotifier is null || manualTokenProtector is null)
+            return enlaces;
+
+        foreach (var (rol, actor) in newActorsByRol.SelectMany(kv => kv.Value.Select(a => (kv.Key, a))))
+        {
+            if (!previousSubjectsByRolOrdinal.TryGetValue((rol, actor.Ordinal), out var previous))
+                continue;
+
+            var subject = IdentitySubjectResolver.For(actor);
+            var tipo = subject.TipoDocumento?.Trim();
+            var documento = subject.NumeroDocumento?.Trim();
+            if (string.IsNullOrEmpty(tipo) || string.IsNullOrEmpty(documento)
+                || !string.Equals(previous.TipoDocumento?.Trim(), tipo, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(previous.NumeroDocumento?.Trim(), documento, StringComparison.OrdinalIgnoreCase))
+                continue; // cambió la persona del puesto: no es una corrección de sus datos.
+
+            var correo = NormalizeEmail(subject.Email);
+            var nombre = subject.Nombre?.Trim();
+            var cambioCorreo = correo is not null && correo != NormalizeEmail(previous.Email);
+            var cambioNombre = !string.IsNullOrEmpty(nombre)
+                && !string.Equals(nombre, previous.Nombre?.Trim(), StringComparison.Ordinal);
+            if (!cambioCorreo && !cambioNombre)
+                continue;
+
+            var manual = await repo.FindFlujoManualAbiertoAsync(tenantId, tipo, documento, null, null, ct);
+            if (manual is null || manual.PortalSolicitudRef is not null || !ManualContactCorrection.AdmiteCorreoNuevo(manual))
+                continue;
+
+            var correoDistinto = cambioCorreo && correo != NormalizeEmail(manual.Email);
+            var nombreDistinto = cambioNombre && !string.Equals(nombre, manual.Name, StringComparison.Ordinal);
+            if (!correoDistinto && !nombreDistinto)
+                continue;
+
+            var now = DateTimeOffset.UtcNow;
+            var nombreAnterior = manual.Name;
+            var correoAnterior = manual.Email;
+            if (nombreDistinto)
+                manual.Name = nombre!;
+            string? token = null;
+            if (correoDistinto)
+            {
+                manual.Email = subject.Email!.Trim();
+                token = ManualContactCorrection.RotarEnlace(manual, manualTokenProtector, now);
+            }
+
+            manual.UpdatedAt = now;
+            await SincronizarPersonaDeLaPrevalidacionAsync(tenantId, manual, now, ct);
+            await repo.SaveChangesAsync(ct);
+            await identityAudit.LogAsync(
+                ManualContactCorrection.CambioDeContacto(manual, nombreAnterior, correoAnterior, actorUserId), ct);
+
+            if (token is null)
+                continue;
+
+            var enviado = await ManualContactCorrection.AuditarYEnviarAsync(
+                manualNotifier, identityAudit, manual, token, actorUserId, ct);
+            enlaces.Add(new EnlaceManualActualizado(RolToCode(rol), actor.Ordinal, manual.Id, enviado));
+        }
+
+        return enlaces;
+    }
+
+    /// <summary>
+    /// Bug #15314 — si la validación manual es una prevalidación (sin trámite), la persona toma el mismo dato: el módulo de
+    /// Validaciones edita desde la persona y si quedara atrás devolvería el correo viejo.
+    /// </summary>
+    private async Task SincronizarPersonaDeLaPrevalidacionAsync(
+        Guid tenantId, ProcedureInstanceBiometricValidation manual, DateTimeOffset now, CancellationToken ct)
+    {
+        if (manual.ProcedureInstanceId is not null || manual.PersonId is null)
+            return;
+
+        var person = (await repo.GetBiometricByIdWithPersonAsync(manual.Id, tenantId, ct))?.Person;
+        if (person is null || person.PersonType != PersonTypes.Natural)
+            return;
+
+        person.FullName = manual.Name;
+        person.Email = manual.Email;
+        person.UpdatedAt = now;
     }
 
     /// <summary>

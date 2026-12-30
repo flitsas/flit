@@ -213,7 +213,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
 
         (await CartasAsync(empresa)).Should().BeEmpty();
         (await OmisionesAsync(empresa)).Should().BeEmpty("a cada comparendo no le falta nada");
-        (await ResumenAsync(empresa)).Should().Contain("Hay 3 comparendo(s) pendientes").And.Contain("no hay un texto aprobado");
+        (await ResumenAsync(empresa)).Should().Contain("Hay 3 comparendos pendientes").And.Contain("no hay un texto aprobado");
 
         await CorrerAsync(empresa);
         (await CartasAsync(empresa)).Should().ContainSingle("con el texto aprobado ya salen");
@@ -586,7 +586,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         omisiones.Keys.Should().BeEquivalentTo([ids[0], ids[1]]);
         omisiones[ids[0]].Datos.Should().Contain("SIN_NOMBRE_PROPIETARIO");
         omisiones[ids[1]].Datos.Should().Contain("PROPIETARIO_AJENO");
-        (await ResumenAsync(empresa)).Should().Contain("no pudo enviar 2 comparendo(s)").And.Contain("DUENO-1").And.Contain("DUENO-2").And.NotContain("DUENO-3");
+        (await ResumenAsync(empresa)).Should().Contain("no pudo enviar 2 comparendos:").And.Contain("DUENO-1").And.Contain("DUENO-2").And.NotContain("DUENO-3");
     }
 
     [Fact]
@@ -609,6 +609,26 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         Api.Reloj.Hoy(Hoy.AddDays(1));
         await CorrerAsync(empresa);
         (await CorreosAsync(empresa, TipoComunicacion.ResumenEnvioAutomaticoDp)).Should().Be(2, "un aviso por día mientras siga igual");
+    }
+
+    [Theory]
+    [InlineData(true, "como que admite derechos de petición por correo.")]
+    [InlineData(false, "como que admite derechos de petición por correo y carga su correo de radicación.")]
+    public async Task Al_organismo_sin_marcar_que_tampoco_tiene_correo_le_falta_todo_de_una_vez(bool conCorreo, string falta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var empresa = await EmpresaListaAsync(admiteOrganismo: false);
+        await AlertasAsync(empresa);
+        await ComparendosAsync(empresa, "LEFALTA", 1);
+        if (!conCorreo)
+        {
+            await Api.EnDbAsync(db => db.OrganismosTransito.ExecuteUpdateAsync(u => u.SetProperty(o => o.CorreosRadicacion, new List<string>()), Ct));
+            await CanalAsync(CanalRadicacionDp.Correo);
+        }
+
+        await CorrerAsync(empresa);
+
+        (await ResumenAsync(empresa)).Should().Contain("Hay 1 comparendo pendiente que").And.Contain("para que salga, marca el organismo").And.Contain(falta).And.NotContain("(s)");
     }
 
     [Theory]
@@ -760,7 +780,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         cartas.Should().HaveCount(EnvioAutomaticoDp.MaxErroresConsecutivos, "se corta al llegar al límite, no se intentan las 9").And.OnlyContain(c => c.Estado == EstadoCartaDp.EnvioFallido);
         (await CorreosAsync(empresa)).Should().Be(0);
         (await CorreosAsync(empresa, TipoComunicacion.ResumenEnvioAutomaticoDp)).Should().Be(1);
-        (await ResumenAsync(empresa)).Should().Contain("se detuvo por errores repetidos").And.Contain("5 carta(s) no salieron").And.Contain(cartas[0].Radicado).And.NotContain("servicio de archivos no responde");
+        (await ResumenAsync(empresa)).Should().Contain("se detuvo por errores repetidos").And.Contain("5 cartas no salieron. Revísalas").And.Contain(cartas[0].Radicado).And.NotContain("servicio de archivos no responde");
         (await UltimoResultadoAsync()).Should().Be(ResultadoCiclo.Fallido);
 
         // Si sigue caído, la siguiente prueba con esas cinco y con las cuatro que faltaban: tampoco salen.
@@ -853,7 +873,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         var cartas = await CartasAsync(empresa);
         cartas.Should().HaveCount(3);
         var fallida = cartas.Should().ContainSingle(c => c.Estado == EstadoCartaDp.EnvioFallido).Subject;
-        (await ResumenAsync(empresa)).Should().Contain("1 carta(s) no salieron").And.Contain(fallida.Radicado).And.NotContain("Falla de prueba", "al usuario no se le muestra el detalle técnico");
+        (await ResumenAsync(empresa)).Should().Contain("1 carta no salió. Revísala").And.Contain(fallida.Radicado).And.NotContain("Falla de prueba", "al usuario no se le muestra el detalle técnico");
 
         // Al día siguiente sale la que quedó, que cuenta en el tope de ese día; la nueva espera al otro.
         await Super.PutAsJsonAsync($"{Raiz}/admin/empresas/{empresa}/envio-automatico-dp", new { activo = true, topeDiario = 1 }, Ct);
@@ -994,7 +1014,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
         await CorrerAsync(empresa);
 
         var espera = (await CartasAsync(empresa)).Should().ContainSingle(c => c.Estado == EstadoCartaDp.EnvioFallido).Subject;
-        (await ResumenAsync(empresa)).Should().Contain("1 carta(s) no salieron").And.Contain(espera.Radicado).And.Contain("se llegó al tope de hoy");
+        (await ResumenAsync(empresa)).Should().Contain("1 carta no salió. Revísala").And.Contain(espera.Radicado).And.Contain("se llegó al tope de hoy");
     }
 
     [Fact]
@@ -1089,7 +1109,7 @@ public sealed class EnvioAutomaticoDpTests(ApiConCartas api) : PruebasDeCartas(a
             .Should().BeEquivalentTo(suyos, "una vez por cada comparendo de la carta colgada");
         (await LeerAsync(deDos.Id)).Carta.Estado.Should().Be(EstadoCartaDp.Enviando, "no se tocó el estado");
         (await CorreosAsync(empresa)).Should().Be(correos, "no se reenvía: pudo haber salido");
-        (await ResumenAsync(empresa)).Should().Contain("1 carta(s) llevan horas sin confirmación");
+        (await ResumenAsync(empresa)).Should().Contain("1 carta lleva horas sin confirmación");
     }
 
     // ───────────────────────── Muchos ─────────────────────────

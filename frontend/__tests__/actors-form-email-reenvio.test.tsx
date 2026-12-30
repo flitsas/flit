@@ -198,4 +198,98 @@ describe('ActorsForm — aviso de reenvío al editar el correo (HU #10886 AC1)',
     await waitFor(() => expect(mocks.saveActors).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('Bug #15314 — flujo manual con enlace abierto: avisa el enlace nuevo al correo nuevo', async () => {
+    mocks.getActors.mockResolvedValue([PERSISTED_COMPRADOR]);
+    mocks.getBiometricState.mockResolvedValue({
+      validations: [activeValidation({ status: 'manual_activo', provider: 'manual' })],
+      provider: 'kyverum',
+    });
+
+    render(<ActorsForm instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    await screen.findByDisplayValue('Juan Perez');
+    await changeEmail('juan@new.com');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Reenviar validación de identidad' });
+    expect(within(dialog).getByText(/enlace nuevo de validación de identidad manual/)).toBeInTheDocument();
+    expect(within(dialog).getByText('juan@new.com')).toBeInTheDocument();
+    expect(mocks.saveActors).not.toHaveBeenCalled();
+  });
+
+  it('Bug #15314 — manual rechazada que espera captura: también avisa el enlace nuevo', async () => {
+    mocks.getActors.mockResolvedValue([PERSISTED_COMPRADOR]);
+    mocks.getBiometricState.mockResolvedValue({
+      validations: [activeValidation({ status: 'rechazado', provider: 'manual', rejectionReasonCode: 'foto_borrosa' })],
+      provider: 'kyverum',
+    });
+
+    render(<ActorsForm instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    await screen.findByDisplayValue('Juan Perez');
+    await changeEmail('juan@new.com');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Reenviar validación de identidad' });
+    expect(within(dialog).getByText(/enlace nuevo de validación de identidad manual/)).toBeInTheDocument();
+  });
+
+  it('Bug #15314 — si el enlace manual nuevo no salió, lo avisa antes de avanzar', async () => {
+    mocks.getActors.mockResolvedValue([PERSISTED_COMPRADOR]);
+    mocks.getBiometricState.mockResolvedValue({
+      validations: [activeValidation({ status: 'manual_activo', provider: 'manual' })],
+      provider: 'kyverum',
+    });
+    mocks.saveActors.mockResolvedValue({
+      enlacesManuales: [{ rol: 'comprador', ordinal: 1, validationId: 'v1', enviado: false }],
+    });
+    const onSaved = vi.fn();
+
+    render(<ActorsForm instanceId={INSTANCE} modalidad="matricula_inicial" onSaved={onSaved} />);
+    await screen.findByDisplayValue('Juan Perez');
+    const user = await changeEmail('juan@new.com');
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Reenviar validación de identidad' })).getByRole('button', {
+        name: 'Continuar',
+      }),
+    );
+
+    const aviso = await screen.findByRole('dialog', { name: 'El enlace nuevo no se envió' });
+    expect(within(aviso).getByRole('alert')).toHaveTextContent('El enlace anterior ya no es válido');
+    expect(onSaved).not.toHaveBeenCalled();
+    await user.click(within(aviso).getByRole('button', { name: 'Entendido' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('Bug #15314 — varios propietarios: compara por rol+ordinal, sin aviso si nadie cambió', async () => {
+    const segundo = {
+      ...PERSISTED_COMPRADOR,
+      numeroDocumento: '456',
+      nombreCompleto: 'Maria Lopez',
+      email: 'maria@old.com',
+      ordinal: 2,
+      porcentaje: 50,
+    };
+    mocks.getActors.mockResolvedValue([{ ...PERSISTED_COMPRADOR, ordinal: 1, porcentaje: 50 }, segundo]);
+    mocks.getBiometricState.mockResolvedValue({
+      validations: [activeValidation(), activeValidation({ id: 'v2', documentNumber: '456', ordinal: 2 })],
+      provider: 'kyverum',
+    });
+
+    const user = userEvent.setup();
+    render(<ActorsForm instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    await screen.findByDisplayValue('Juan Perez');
+    await user.click(screen.getByRole('button', { name: /Guardar actores/ }));
+
+    await waitFor(() => expect(mocks.saveActors).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Bug #15314 — correo y teléfono llevan name/autocomplete propios del propietario', async () => {
+    mocks.getActors.mockResolvedValue([PERSISTED_COMPRADOR]);
+    render(<ActorsForm instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    await screen.findByDisplayValue('Juan Perez');
+
+    const email = screen.getByLabelText(/Correo electrónico/);
+    expect(email).toHaveAttribute('name', 'comprador-1-email');
+    expect(email).toHaveAttribute('autocomplete', 'section-comprador-1 email');
+    expect(screen.getByLabelText(/Teléfono/)).toHaveAttribute('autocomplete', 'section-comprador-1 tel');
+  });
 });

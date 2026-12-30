@@ -57,7 +57,8 @@ import {
   isScopeRejection,
 } from '@/lib/tramites/network-scope';
 import { PersonIdentityDetailDrawer } from './PersonIdentityDetailDrawer';
-import { MANUAL_ESTADO_META, enlaceDetalleManual } from '@/lib/identity/manual-flow';
+import { DatosDesdeTramiteDialog } from './DatosDesdeTramiteDialog';
+import { MANUAL_ESTADO_META, admiteEdicionDeDatos, enlaceDetalleManual } from '@/lib/identity/manual-flow';
 import { FranjaEstados, type FranjaItem } from '@/components/operacion/FranjaEstados';
 import { ESTADO_CHIP_STYLES, ESTADO_ICONO, estadoAcentoVar } from '@/lib/tramites/estados';
 import { puedeGestionarIdentidad } from '@/lib/identity/permisos-modulo';
@@ -290,9 +291,11 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  /** Rondas tras el reenvío y su máximo (las mismas de la columna Rondas). */
-  usados: number;
-  max: number;
+  /** Rondas tras el reenvío y su máximo (las mismas de la columna Rondas). Ausentes en el flujo manual. */
+  usados?: number;
+  max?: number;
+  /** Bug #15314 — `false` = enlace manual nuevo cuyo correo no salió. */
+  enlaceManualEnviado?: boolean | null;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
   notice?: string;
 }
@@ -503,6 +506,8 @@ function ValidacionesLista({
   const [pickingCompanyForNew, setPickingCompanyForNew] = useState(false);
   const [successResult, setSuccessResult] = useState<IniciarPrevalidacionResult | null>(null);
   const [editingRow, setEditingRow] = useState<TenantBiometricValidation | null>(null);
+  // Bug #15314 — «Editar» sobre una validación de trámite: solo informa dónde se corrige.
+  const [datosTramiteRow, setDatosTramiteRow] = useState<TenantBiometricValidation | null>(null);
   // Confirmación de envío. Dos modos con endpoints distintos:
   //   'resend' — prevalidación standalone: mismo registro, token nuevo (POST .../resend).
   //   'retry'  — validación de un trámite terminada mal: lanza una validación NUEVA para esa parte
@@ -955,6 +960,7 @@ function ValidacionesLista({
       email: info.email,
       queued: info.queued,
       ...intentos,
+      enlaceManualEnviado: info.enlaceManualEnviado,
       notice,
     });
     setLiveMessage(notice);
@@ -997,14 +1003,22 @@ function ValidacionesLista({
 
   const handleEditSaved = (row: TenantBiometricValidation, result: EditarPrevalidacionResult) => {
     setEditingRow(null);
-    closeTenantScope();
+    // Con el detalle abierto, la compañía de la persona sigue activa: se suelta al cerrar el detalle.
+    if (!personDetail) closeTenantScope();
     if (result.resent) {
-      bumpResendMeta(row.id);
+      // El flujo manual no tiene rondas ni reenvíos del proveedor: solo se informa el correo.
+      const manual = row.provider === 'manual';
+      if (!manual) bumpResendMeta(row.id);
       setResendResult({
         email: result.validation.email,
-        ...intentosTrasReenvio(row.id, row),
+        ...(manual ? {} : intentosTrasReenvio(row.id, row)),
+        enlaceManualEnviado: result.enlaceManualEnviado,
       });
-      setLiveMessage(`Datos actualizados. Validación reenviada a ${result.validation.email}.`);
+      setLiveMessage(
+        result.enlaceManualEnviado === false
+          ? `Datos actualizados, pero el correo con el enlace nuevo no salió a ${result.validation.email}.`
+          : `Datos actualizados. Validación reenviada a ${result.validation.email}.`,
+      );
     } else {
       setLiveMessage('Datos de la validación actualizados. No hubo cambio de correo, no se reenvió.');
     }
@@ -1024,10 +1038,13 @@ function ValidacionesLista({
     setResendResult({
       email: result.validation.email,
       queued: result.queued,
-      ...intentos,
+      ...(row.provider === 'manual' ? {} : intentos),
+      enlaceManualEnviado: result.enlaceManualEnviado,
     });
     setLiveMessage(
-      result.queued
+      result.enlaceManualEnviado === false
+        ? `El correo con el enlace nuevo no salió a ${result.validation.email}.`
+        : result.queued
         ? `La validación quedó encolada para reenviarse a ${result.validation.email}.`
         : `Validación reenviada a ${result.validation.email}.`,
     );
@@ -1114,6 +1131,7 @@ function ValidacionesLista({
     score: v.score,
     provider: v.provider,
     expired: v.expired,
+    rejectionReasonCode: v.rejectionReasonCode ?? null,
     createdAt: v.createdAt ?? '',
     validatedAt: v.validatedAt,
     validUntil: null,
@@ -1432,7 +1450,8 @@ function ValidacionesLista({
             }}
             onEdit={(row) => {
               openForTenant(row.tenantId);
-              setEditingRow(row);
+              if (row.instanceId) setDatosTramiteRow(row);
+              else setEditingRow(row);
             }}
             onResendClick={(row) => {
               setResendConfirmError(null);
@@ -1485,7 +1504,13 @@ function ValidacionesLista({
           }
           tenantId={personDetail.tenantId}
           recargaTick={recargaDetalle}
+          onEditar={(v) => {
+            openForTenant(personDetail.tenantId);
+            setEditingRow(filaDesdeDetalle(v));
+          }}
           onClose={() => {
+            // Escape con el formulario de edición encima no debe cerrar el detalle ni soltar la compañía.
+            if (editingRow) return;
             setPersonDetail(null);
             closeTenantScope();
           }}
@@ -1542,10 +1567,20 @@ function ValidacionesLista({
           row={editingRow}
           onClose={() => {
             setEditingRow(null);
-            closeTenantScope();
+            if (!personDetail) closeTenantScope();
           }}
           onSaved={(result) => handleEditSaved(editingRow, result)}
           onRateLimited={(info) => applyRateLimit(editingRow.id, info)}
+        />
+      )}
+
+      {datosTramiteRow && (
+        <DatosDesdeTramiteDialog
+          row={datosTramiteRow}
+          onClose={() => {
+            setDatosTramiteRow(null);
+            closeTenantScope();
+          }}
         />
       )}
 
@@ -1619,6 +1654,7 @@ function ValidacionesLista({
           queued={resendResult.queued}
           usados={resendResult.usados}
           max={resendResult.max}
+          enlaceManualEnviado={resendResult.enlaceManualEnviado}
           notice={resendResult.notice}
           onClose={() => setResendResult(null)}
         />
@@ -2642,6 +2678,16 @@ function ValidacionRow({
     },
   ];
 
+  // Bug #15314 — en una validación de trámite «Editar» no abre formulario: dice en qué trámite se corrige.
+  if (isTramite) {
+    actionItems.push({
+      key: 'editar',
+      label: 'Editar',
+      icon: iconoComo("lapiz"),
+      onSelect: () => onEdit(r),
+    });
+  }
+
   if (!isTramite && isApproved) {
     actionItems.push({
       key: 'nueva',
@@ -2649,7 +2695,7 @@ function ValidacionRow({
       icon: iconoComo("biometria"),
       onSelect: () => onNewFor(r),
     });
-  } else if (!isTramite) {
+  } else if (!isTramite && admiteEdicionDeDatos(r)) {
     actionItems.push({
       key: 'editar',
       label: 'Editar',

@@ -402,6 +402,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
     [Theory]
     [InlineData("contestada")]
     [InlineData("pagados")]
+    [InlineData("pagados y con un correo por leer")]
     [InlineData("inactivos")]
     [InlineData("ya insistió una persona")]
     [InlineData("una persona descartó la suya")]
@@ -414,7 +415,9 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
         var deUnaPersona = caso is "ya insistió una persona" or "una persona descartó la suya" ? 1 : 0;
         if (caso == "contestada")
             await ResponderAsync(x.Empresa, x.Carta, [(x.Ids[0], "Favorable"), (x.Ids[1], "Desfavorable")]);
-        if (caso == "pagados")
+        if (caso == "pagados y con un correo por leer")
+            await RecibidoAsync(x.Empresa, x.Carta, ClasificacionCorreo.Otro, null, conPdf: false);
+        if (caso.StartsWith("pagados", StringComparison.Ordinal))
             await Api.EnDbAsync(db => db.Comparendos.Where(c => x.Ids.Contains(c.Id)).ExecuteUpdateAsync(u => u.SetProperty(c => c.Pagado, true), Ct));
         if (caso == "inactivos")
         {
@@ -648,7 +651,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
         // Hay cupo para dos: salen dos de las que fallaron, y la que falta y la nueva esperan.
         await ConfigurarAsync(empresa, new { topeDiario = 2 });
         await CorrerElAsync(Siguiente, empresa);
-        (await ResumenAsync(empresa)).Should().Contain("carta(s): Quedó para la siguiente corrida: se llegó al tope de hoy");
+        (await ResumenAsync(empresa)).Should().Contain("</b> carta: Quedó para la siguiente corrida: se llegó al tope de hoy");
         await CorrerAsync(empresa);
         (await InsistenciasAsync(empresa)).Select(i => i.Estado).Should().BeEquivalentTo([EstadoCartaDp.Enviada, EstadoCartaDp.Enviada, EstadoCartaDp.EnvioFallido]);
 

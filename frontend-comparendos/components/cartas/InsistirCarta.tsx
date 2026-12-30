@@ -11,7 +11,7 @@ import { Datos } from "@/components/ui/Acordeon";
 import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { ApiError } from "@/lib/api";
-import { crearClaveDeSolicitud, textoComparendos } from "@/lib/armarCarta";
+import { crearClaveDeSolicitud, MAXIMO_SIN_DESPLAZAR, textoComparendos } from "@/lib/armarCarta";
 import { cartasDp, type CartaFila, type PreparacionInsistencia, type RenglonCarta } from "@/lib/cartasDp";
 import { situacionRenglon } from "@/lib/cartasVista";
 import { MEDIO_RADICACION } from "@/lib/etiquetas";
@@ -67,7 +67,7 @@ function Renglones({ renglones, quitados, onQuitados }: { renglones: RenglonCart
       </button>
       <div id={id} hidden={!abierta}>
         {abierta && (
-          <ul className="flex max-h-80 flex-col divide-y divide-border overflow-y-auto border-y border-border">
+          <ul className={`flex flex-col divide-y divide-border border-y border-border ${renglones.length > MAXIMO_SIN_DESPLAZAR ? "max-h-80 overflow-y-auto" : ""}`}>
             {renglones.map((r) => {
               const datos = (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">

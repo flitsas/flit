@@ -85,7 +85,11 @@ function columnas(ruta: (id: string) => string, conEmpresa: boolean): DataTableC
       render: (c) => (
         <span className={PILAS_CLS}>
           <Chip e={ESTADO_CARTA[c.estado] ?? { texto: c.estado, tono: "neutral" }} />
-          {c.porConfirmar && <Chip e={{ texto: "Respuesta por registrar", tono: "warning" }} />}
+          {c.porConfirmar ? (
+            <Chip e={{ texto: "Respuesta por registrar", tono: "warning" }} />
+          ) : (
+            c.correoPorLeer && <Chip e={{ texto: "Correo por leer", tono: "warning" }} />
+          )}
         </span>
       ),
     },

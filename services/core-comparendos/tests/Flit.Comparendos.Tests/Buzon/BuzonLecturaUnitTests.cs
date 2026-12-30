@@ -189,6 +189,43 @@ public sealed class BuzonLecturaUnitTests
         Clasificador.Clasificar(rebote).Should().Be(ClasificacionCorreo.Ruido);
     }
 
+    /// <summary>
+    /// Un acuse y una decisión pueden usar las mismas palabras. Si las hay, lo lee una persona: ni pasa por acuse (nadie lo vería) ni por
+    /// respuesta (impediría insistir).
+    /// </summary>
+    [Theory]
+    [InlineData("el comparendo 123 se\narchivó.", true)]
+    [InlineData("el comparendo 123 fue archivado por caducidad.", true)]
+    [InlineData("la solicitud sobre el comparendo 123 se niega.", true)]
+    [InlineData("no se accede a lo solicitado frente al comparendo 123.", true)]
+    [InlineData("no es procedente acceder a lo que pide.", true)]
+    [InlineData("se decreta la prescripción del comparendo 123.", true)]
+    [InlineData("se declara probada la caducidad del comparendo 123.", true)]
+    [InlineData("se ordena el archivo del comparendo 123.", true)]
+    [InlineData("si en un mes no aporta los documentos, se archiva la solicitud.", true)]
+    [InlineData("para conocer el estado se accede a su solicitud con ese número.", true)]
+    [InlineData("los datos personales se archivan según la Ley 1581.", true)]
+    [InlineData("si el conductor se niega a firmar el comparendo, lo firma un testigo.", true)]
+    [InlineData("se archivará si no la completa en diez días.", false)]
+    [InlineData("al portal se accede con su usuario.", false)]
+    [InlineData("la entidad se exonera de cualquier responsabilidad por virus.", false)]
+    [InlineData("usted solicita que se archive el comparendo 123 y se revoque la sanción.", false)]
+    public void Un_acuse_que_parece_decidir_lo_lee_una_persona(string cuerpo, bool dudoso)
+    {
+        var mensaje = Mensaje("pqr@movilidad.test", "Comparendo 123", $"Su petición quedó con el número de radicado 20261234: {cuerpo}");
+        var esperado = dudoso ? ClasificacionCorreo.Otro : ClasificacionCorreo.AcuseRadicacion;
+        Clasificador.Clasificar(mensaje).Should().Be(esperado);
+        new ClasificadorReglas(new OpcionesBuzon { SoloRemitentes = ["pqr@movilidad.test"] }).Clasificar(mensaje).Should().Be(esperado, "DEV y QA leen igual");
+    }
+
+    [Theory]
+    [InlineData("Hemos recibido su correo.\n> El término para resolverlo venció el 4 de enero sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData("Hemos recibido su correo.\n> El término venció sin respuesta\n> de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData("En relación con su insistencia, en la que afirma que la petición sigue sin respuesta de fondo, ya fue atendida con el oficio 2026-55. Número de radicado 123.", ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("Esta es la respuesta de fondo.\n> El término venció sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.RespuestaFondo)]
+    public void Nuestra_insistencia_citada_no_es_una_respuesta(string cuerpo, ClasificacionCorreo esperado) =>
+        Clasificador.Clasificar(Mensaje("pqr@movilidad.test", "RE: Insistencia", cuerpo)).Should().Be(esperado);
+
     [Fact]
     public void Una_respuesta_de_fondo_gana_a_las_palabras_de_radicacion()
     {

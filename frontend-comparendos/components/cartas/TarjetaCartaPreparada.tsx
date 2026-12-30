@@ -5,7 +5,7 @@ import { Icono } from "@flit/ui/Icono";
 import { Advertencias } from "@/components/cartas/Advertencias";
 import { ListaBloqueos } from "@/components/cartas/ListaBloqueos";
 import { Datos } from "@/components/ui/Acordeon";
-import { argumentosDe, sinValorDe, textoComparendos, textoValor } from "@/lib/armarCarta";
+import { argumentosDe, MAXIMO_SIN_DESPLAZAR, sinValorDe, textoComparendos, textoValor } from "@/lib/armarCarta";
 import type { CartaPreparada } from "@/lib/cartasDp";
 import type { Bloqueo } from "@/lib/dp";
 import { MEDIO_RADICACION } from "@/lib/etiquetas";
@@ -119,7 +119,7 @@ export function TarjetaCartaPreparada({ carta, elegible, incluida, onIncluir, bl
       </div>
       <div id={id} hidden={!abierta}>
         {abierta && (
-          <ul className="flex max-h-80 flex-col divide-y divide-border overflow-y-auto border-t border-border">
+          <ul className={`flex flex-col divide-y divide-border border-t border-border ${carta.total > MAXIMO_SIN_DESPLAZAR ? "max-h-80 overflow-y-auto" : ""}`}>
             {carta.comparendos.map((c) => (
               <li key={c.comparendoId} className="flex min-w-0 flex-col gap-1 py-2 pr-2 text-sm">
                 <p className="flex flex-wrap gap-x-3">

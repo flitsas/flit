@@ -33,6 +33,7 @@ import type {
   PersistOcrFieldsResult,
   EditarPrevalidacionRequest,
   EditarPrevalidacionResult,
+  GuardarActoresResult,
   ReenviarPrevalidacionResult,
   EnsureIdentityResult,
   FieldValueInput,
@@ -1434,7 +1435,7 @@ export const tramitesClient = {
     tenantId?: string,
   ) =>
     withRetry(() =>
-      request<void>(`/api/v1/tramites/instances/${instanceId}/actors`, {
+      request<GuardarActoresResult | undefined>(`/api/v1/tramites/instances/${instanceId}/actors`, {
         method: 'PUT',
         headers: tenantHeader(tenantId),
         body: JSON.stringify({ actors }),

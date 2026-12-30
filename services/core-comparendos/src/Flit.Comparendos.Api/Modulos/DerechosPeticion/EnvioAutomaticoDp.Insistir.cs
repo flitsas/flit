@@ -59,11 +59,12 @@ public sealed partial class EnvioAutomaticoDp
 
         var corte = await CorteAsync(ct).ConfigureAwait(false);
         // Las de antes de DP 2.0 no guardaron lo que decían: ahí decide una persona. Con cualquier insistencia, aunque se haya descartado,
-        // alguien ya se encargó.
+        // alguien ya se encargó. Y si ya no hay por quién insistir (los pagaron), tampoco se pide leer lo que llegó.
+        var conPlazo = LecturaCartas.ConPlazo(db);
         var vencidas = await db.CartasDp.AsNoTracking()
             .Where(c => c.TenantId == r.Tenant && c.Estado == EstadoCartaDp.Enviada && c.DatosDocumento != null && c.FechaLimiteRespuestaOt <= corte
                 && !db.CartaDpInsistencias.Any(i => i.CartaId == c.Id)
-                && db.DerechosPeticion.Any(d => d.TenantId == r.Tenant && d.CartaId == c.Id && d.Estado == EstadoDp.Enviado && (d.RespuestaSentido == null || d.RespuestaSentido == SentidoRespuestaOt.SinFondo)))
+                && conPlazo.Any(d => d.TenantId == r.Tenant && d.CartaId == c.Id))
             .OrderBy(c => c.FechaLimiteRespuestaOt).ThenBy(c => c.CreadoEn).ToListAsync(ct).ConfigureAwait(false);
         if (porReintentar.Count + vencidas.Count == 0)
             return;

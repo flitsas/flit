@@ -1,6 +1,7 @@
 using System.Globalization;
 using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Calendario;
+using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Configuracion;
 using Flit.Comparendos.Api.Modulos.TextosDp;
@@ -146,8 +147,7 @@ public sealed class PreparadorInsistencia(
             return PorRegistrar.Mensaje;
         if (await EstadosInsistencia.EnEstudioAsync(db, carta.TenantId, carta.Id, renglones.Select(r => r.Dp), ct).ConfigureAwait(false) is not null)
             return "El organismo escribió que está en estudio o que amplió el plazo: lee ese correo y decide si insistes.";
-        if (await PuedenResponder(db.CorreosEntrantes).AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id && c.Estado == EstadoCorreoEntrante.Asociado
-            && (c.Clasificacion == ClasificacionCorreo.Otro || c.Clasificacion == ClasificacionCorreo.SinClasificar || c.Clasificacion == ClasificacionCorreo.AcuseRadicacion), ct).ConfigureAwait(false))
+        if (await SiguientePasoServicio.SinReconocer(db).AnyAsync(c => c.TenantId == carta.TenantId && c.CartaId == carta.Id, ct).ConfigureAwait(false))
             return "Llegó un correo del organismo que FLIT no reconoció como respuesta: léelo y decide si insistes.";
         // Contestó la carta entera en un correo: con la respuesta de un comparendo registrada ya no queda «por registrar», pero puede hablar de los demás.
         if (renglones.Exists(r => LecturaCartas.EsperaRespuesta(r.Dp) && r.Dp.RespuestaSentido is null && LecturaCartas.SinPlazo(r.Comparendo, carta.FechaRadicacion) is null)
@@ -173,7 +173,7 @@ public sealed class PreparadorInsistencia(
     private async Task<bool> EscribioSinAsociarAsync(CartaDp carta, CancellationToken ct)
     {
         var desde = Desde(RadicadaEl(carta));
-        var remitentes = await PuedenResponder(db.CorreosEntrantes)
+        var remitentes = await SiguientePasoServicio.PuedenResponder(db, db.CorreosEntrantes)
             .Where(c => (c.Estado == EstadoCorreoEntrante.Pendiente || c.Estado == EstadoCorreoEntrante.SinAsociar) && c.RecibidoEn >= desde)
             .Select(c => c.Remitente).Distinct().ToListAsync(ct).ConfigureAwait(false);
         if (remitentes.Count == 0)
@@ -184,16 +184,6 @@ public sealed class PreparadorInsistencia(
         dominios.ExceptWith(AsociadorRespuesta.DominiosGenericos);
         return remitentes.Any(r => suyos.Contains(r.Trim()) || (AsociadorRespuesta.Dominio(r) is { } d && dominios.Contains(d)));
     }
-
-    /// <summary>
-    /// Los que pueden ser una respuesta. No lo son los avisos del servidor de correo ni los acuses de radicación; pero «se remite respuesta al
-    /// radicado…» también llega como acuse, así que con un PDF, o un enlace al PDF, solo cuenta como acuse si al leerlo lo era.
-    /// </summary>
-    private IQueryable<CorreoEntrante> PuedenResponder(IQueryable<CorreoEntrante> correos) => correos.AsNoTracking()
-        .Where(c => c.Clasificacion != ClasificacionCorreo.AcuseEntrega && (c.Clasificacion != ClasificacionCorreo.AcuseRadicacion
-            || (!EF.Functions.JsonContains(c.DatosExtraidos, "{\"lectura\":{\"tipo\":\"AcuseRadicacion\"}}")
-                && (db.CorreoEntranteAdjuntos.Any(a => a.CorreoId == c.Id)
-                    || (EF.Functions.JsonExists(c.DatosExtraidos, "hostDescarga") && !EF.Functions.JsonContains(c.DatosExtraidos, "{\"hostDescarga\":null}"))))));
 
     private static DateTimeOffset Desde(DateOnly dia) => new DateTimeOffset(dia.ToDateTime(TimeOnly.MinValue), ColombiaTime.Offset).ToUniversalTime();
 
@@ -209,7 +199,7 @@ public sealed class PreparadorInsistencia(
     {
         var desde = Desde(radicadaEl);
         var suyos = renglones.Select(r => r.Dp.Id.ToString()).ToArray();
-        return PuedenResponder(db.CorreosEntrantes.FromSql($"SELECT * FROM comparendos.correo_entrante WHERE datos_extraidos -> 'candidatos' ?| {suyos}"))
+        return SiguientePasoServicio.PuedenResponder(db, db.CorreosEntrantes.FromSql($"SELECT * FROM comparendos.correo_entrante WHERE datos_extraidos -> 'candidatos' ?| {suyos}"))
             .AnyAsync(c => c.Estado == EstadoCorreoEntrante.SinAsociar && c.RecibidoEn >= desde, ct);
     }
 

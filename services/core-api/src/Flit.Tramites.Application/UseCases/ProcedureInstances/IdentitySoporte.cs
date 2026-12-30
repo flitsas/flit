@@ -312,7 +312,9 @@ public static class IdentitySoporteMapper
         var despues = e.Detail is null ? null : CorreoNuevo.Match(e.Detail);
         return antes is { Success: true } && despues is { Success: true }
             ? $"Se cambió el correo de {antes.Groups[1].Value.Trim()} a {despues.Groups[1].Value.Trim()}."
-            : "Se cambió el correo.";
+            : e.Detail?.Contains("nombre_nuevo=", StringComparison.Ordinal) == true
+                ? "Se corrigió el nombre."
+                : "Se cambió el correo.";
     }
 
     private static bool Dice(IdentityValidationAuditEvent e, string fragmento) =>

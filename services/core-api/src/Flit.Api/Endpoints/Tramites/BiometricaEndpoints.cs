@@ -571,6 +571,7 @@ internal static class BiometricaEndpoints
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             [FromBody] EditarPrevalidacionRequest? body,
+            HttpContext http,
             EditarPrevalidacionHandler handler,
             CancellationToken ct) =>
         {
@@ -579,12 +580,16 @@ internal static class BiometricaEndpoints
             if (body is null)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta el cuerpo de la solicitud.");
 
-            var (result, error, _) = await handler.HandleAsync(tenantId.Value, id, body, ct);
+            var rawUser = http.User.FindFirst("sub")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            Guid? userId = Guid.TryParse(rawUser, out var parsedUser) ? parsedUser : null;
+
+            var (result, error, _) = await handler.HandleAsync(tenantId.Value, id, body, userId, ct);
             return error switch
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Prevalidación no encontrada."),
                 "no_editable" => Results.Problem(statusCode: 403, title: "Forbidden",
-                    detail: "Esta validación pertenece a un trámite; edítala desde el trámite."),
+                    detail: "Esta validación está asociada a un trámite: el nombre, el correo y el teléfono se corrigen desde el trámite."),
                 "identidad_aprobada" => Results.Problem(statusCode: 409, title: "Conflict",
                     detail: "La identidad ya está aprobada. Para revalidar, crea una prevalidación nueva."),
                 // D11 — RESERVADO, hoy inalcanzable: el reuso del CF-02 solo toma validaciones aprobadas
@@ -601,7 +606,7 @@ internal static class BiometricaEndpoints
                 IdentityRoundsErrors.LimiteRondasAlcanzado => Results.Problem(statusCode: 409, title: IdentityRoundsErrors.LimiteRondasAlcanzado,
                     detail: IdentityRoundsErrors.LimiteRondasAlcanzadoMensaje),
                 "identidad_manual" => Results.Problem(statusCode: 409, title: "identidad_manual",
-                    detail: "La validación está en el flujo manual: no se reenvía a Kyverum."),
+                    detail: "Hay una validación manual de esta persona que en su estado actual no admite cambiar el correo ni reenviar."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway",
                     detail: "El proveedor de validación de identidad rechazó la solicitud."),
                 "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable",
@@ -652,7 +657,7 @@ internal static class BiometricaEndpoints
                 IdentityRoundsErrors.LimiteRondasAlcanzado => Results.Problem(statusCode: 409, title: IdentityRoundsErrors.LimiteRondasAlcanzado,
                     detail: IdentityRoundsErrors.LimiteRondasAlcanzadoMensaje),
                 "identidad_manual" => Results.Problem(statusCode: 409, title: "identidad_manual",
-                    detail: "La validación está en el flujo manual: no se reenvía a Kyverum."),
+                    detail: "Hay una validación manual de esta persona que en su estado actual no admite cambiar el correo ni reenviar."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway",
                     detail: "El proveedor de validación de identidad rechazó la solicitud."),
                 "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable",

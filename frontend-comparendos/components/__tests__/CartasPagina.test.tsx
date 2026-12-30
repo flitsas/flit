@@ -56,6 +56,14 @@ describe("bandeja de cartas", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("un correo que no se reconoció se ve en su carta; si ya hay una respuesta por registrar, basta con esa", async () => {
+    responder = () => ({ items: [fila({ correoPorLeer: true }), fila({ id: "k2", radicado: "DP-20261223-0002", correoPorLeer: true, porConfirmar: true })], total: 2 });
+    await abrir();
+    expect(screen.getByRole("button", { name: "Respuesta por revisar: 1 carta" })).toBeInTheDocument();
+    expect(await screen.findAllByText("Correo por leer")).toHaveLength(1);
+    expect(screen.getAllByText("Respuesta por registrar")).toHaveLength(1);
+  });
+
   it("cada carta abre su ficha y recuerda la lista tal como estaba", async () => {
     qs = "estado=Enviada&pagina=2";
     responder = () => ({ items: [fila()], total: 21 });
