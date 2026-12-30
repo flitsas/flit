@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -18,8 +17,6 @@ namespace Flit.Infrastructure.Documents.OtTariffs;
 /// </summary>
 internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
 {
-    private const int MaxUncompressedBytes = 20 * 1024 * 1024;
-    private const int MaxZipEntries = 200;
     private const int MaxScannedRows = 10_000;
     private const int MaxCellsPerRow = 200;
     private const int MaxSharedStrings = 100_000;
@@ -55,12 +52,13 @@ internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
             return Invalid();
 
         buffer.Position = 0;
-        if (!IsPackageSizeSane(buffer))
-            return Invalid();
-
-        buffer.Position = 0;
         try
         {
+            // Antes de abrir el libro: un XML hostil tumba el proceso dentro de la librería (S-N1).
+            if (!OtTariffPackageGuard.IsSafe(buffer, cancellationToken))
+                return Invalid();
+
+            buffer.Position = 0;
             using var document = SpreadsheetDocument.Open(buffer, isEditable: false);
             return Read(document, cancellationToken);
         }
@@ -235,30 +233,6 @@ internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
     {
         Span<byte> head = stackalloc byte[4];
         return buffer.Length >= 4 && buffer.Read(head) == 4 && head.SequenceEqual(ZipSignature);
-    }
-
-    private static bool IsPackageSizeSane(MemoryStream buffer)
-    {
-        try
-        {
-            using var zip = new ZipArchive(buffer, ZipArchiveMode.Read, leaveOpen: true);
-            if (zip.Entries.Count > MaxZipEntries)
-                return false;
-
-            long total = 0;
-            foreach (var entry in zip.Entries)
-            {
-                total += entry.Length;
-                if (total > MaxUncompressedBytes)
-                    return false;
-            }
-
-            return true;
-        }
-        catch (InvalidDataException)
-        {
-            return false;
-        }
     }
 
     private static List<string> ReadSharedStrings(WorkbookPart workbookPart, CancellationToken cancellationToken)
