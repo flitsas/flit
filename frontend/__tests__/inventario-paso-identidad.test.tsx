@@ -364,7 +364,7 @@ describe('BiometricStep — inventario: resultados de la validación', () => {
     expect(
       within(comprador).getByText(/Los datos personales no coinciden con el documento\./),
     ).toBeInTheDocument();
-    expect(within(comprador).getByRole('button', { name: 'Reintentar validación' })).toBeInTheDocument();
+    expect(within(comprador).getByRole('button', { name: 'Reenviar validación' })).toBeInTheDocument();
   });
 
   it('expirada dice cuándo venció el enlace y deja reiniciar', async () => {
@@ -378,7 +378,7 @@ describe('BiometricStep — inventario: resultados de la validación', () => {
     const comprador = await screen.findByRole('group', { name: 'Biométrica Comprador' });
     expect(within(comprador).getByText('El enlace de validación expiró.')).toBeInTheDocument();
     expect(within(comprador).getByText(/^Venció el /)).toBeInTheDocument();
-    expect(within(comprador).getByRole('button', { name: 'Reiniciar validación' })).toBeInTheDocument();
+    expect(within(comprador).getByRole('button', { name: 'Reenviar validación' })).toBeInTheDocument();
   });
 
   it('con varias validaciones conserva el historial completo de la parte', async () => {

@@ -18,7 +18,6 @@ import { vigenciaDeIdentidad } from '@/lib/identity/vigencia';
 import { AnilloVigencia } from '@/components/atom/modules/AnilloVigencia';
 import {
   MANUAL_ESTADO_META,
-  admiteEdicionDeDatos,
   esperaCapturaManual,
   puedeActivarFlujoManual,
   tieneDetalleManual, esAprobadaVigente,
@@ -121,11 +120,6 @@ export interface PersonIdentityDetailDrawerProps {
    * En red o mandatario nunca consulta (solo consulta por contrato).
    */
   canManage?: boolean;
-  /**
-   * Bug #15314 — «Editar datos» de la sesión más reciente SIN trámite (quien monta el detalle abre el formulario).
-   * Ausente = sin botón. Las de trámite solo informan que se corrigen desde el trámite.
-   */
-  onEditar?: (v: BiometricValidation) => void;
   /** Cambia cuando quien abre el detalle reenvió o editó: el detalle se vuelve a pedir. */
   recargaTick?: number;
   /**
@@ -159,7 +153,6 @@ export function PersonIdentityDetailDrawer({
   reenvio,
   tenantId,
   recargaTick = 0,
-  onEditar,
 }: PersonIdentityDetailDrawerProps) {
   const esRed = Boolean(networkTenantId);
   const soloConsulta = esRed || mandatario;
@@ -450,17 +443,20 @@ export function PersonIdentityDetailDrawer({
                 reenviar={esLaUltima ? reenvioDeLaSesion(sesion, reenvio) : undefined}
                 onVerLaMasReciente={esLaUltima ? undefined : () => setSesionElegida(null)}
                 tramites={tramitesDeValidaciones(validationsDesc)}
-                onEditar={
-                  esLaUltima && onEditar && !sesion.procedureInstanceId && admiteEdicionDeDatos(sesion)
-                    ? () => onEditar(sesion)
-                    : undefined
-                }
               />
             </div>
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Bug #15279 — aprobada, ya vencida (por tiempo o por un administrador) y sin trámite. */
+export function identidadVencidaSinTramite(v: BiometricValidation): boolean {
+  if (v.status !== 'aprobado' || v.procedureInstanceId) return false;
+  return Boolean(
+    v.vencidaPorAdminAt || v.identidadVencida || (v.vigenciaHasta && Date.parse(v.vigenciaHasta) < Date.now()),
   );
 }
 
@@ -478,9 +474,9 @@ function reenvioDeLaSesion(
   if (v.puedeRevalidar && v.procedureInstanceId && reenvio.canAdminReenviar) {
     return { onClick: () => reenvio.onReenviar(v), disabledReason: null, etiqueta: 'Reenviar validación' };
   }
-  // Vencida por un administrador y sin trámite: no hay reenvío sobre una aprobada; se crea una validación nueva.
-  if (v.status === 'aprobado' && v.vencidaPorAdminAt && !v.procedureInstanceId) {
-    return { onClick: () => reenvio.onReenviar(v), disabledReason: null };
+  // Vencida y sin trámite: se reenvía (por dentro nace una validación nueva con los mismos datos).
+  if (identidadVencidaSinTramite(v)) {
+    return { onClick: () => reenvio.onReenviar(v), disabledReason: null, etiqueta: 'Reenviar validación' };
   }
   if (v.provider === 'manual') return undefined;
   const modo = modoReenvio(
@@ -512,7 +508,6 @@ function SesionDeIdentidad({
   reenviar,
   onVerLaMasReciente,
   tramites,
-  onEditar,
 }: {
   validation: BiometricValidation;
   pestana: PestanaId;
@@ -529,13 +524,12 @@ function SesionDeIdentidad({
   /** HU #13288 — recarga el detalle tras activar el flujo manual o regenerar el enlace. */
   onManualChanged: () => void;
   onVerEnManuales?: (validationId: string) => void;
-  /** «Enviar enlace nuevo» (solo la sesión más reciente lo recibe). */
+  /** «Reenviar validación» (solo la sesión más reciente lo recibe). */
   reenviar?: { onClick: () => void; disabledReason?: string | null; etiqueta?: string };
   /** Solo en una sesión anterior: lleva a la más reciente. */
   onVerLaMasReciente?: () => void;
   /** Bug #15314 — todos los trámites de la identidad (puede haber varios). */
   tramites: ReturnType<typeof tramitesDeValidaciones>;
-  onEditar?: () => void;
 }) {
   // Rechazada del flujo manual: el motivo que eligió el Super Admin (etiqueta homologada); Kyverum/mock, el texto de siempre.
   const motivoManual =
@@ -546,6 +540,7 @@ function SesionDeIdentidad({
     instanceId: v.procedureInstanceId,
     referenceNumber: v.referenceNumber,
     modalidad: v.modalidad,
+    status: v.procedureStatus,
     linkedProcedures: v.linkedProcedures,
   });
 
@@ -639,32 +634,14 @@ function SesionDeIdentidad({
         />
       )}
 
+      {/* Bug #15279 — sin aviso aparte: en el detalle quedan solo los trámites, en un desplegable. */}
       {!soloConsulta && v.procedureInstanceId ? (
-        <InlineAlert tone="info" title="Los datos se corrigen desde el trámite" vivo={false}>
-          Para cambiar nombre, correo o teléfono, edita los datos de la persona en el trámite. Si el trámite ya no se
-          puede editar, hay que devolverlo a subsanación.
-          <div className="mt-2 text-foreground">
-            <AssociatedProceduresList
-              procedures={tramites}
-              ariaLabel="Trámites donde se corrigen los datos"
-              tenantId={tenantId}
-            />
-          </div>
-        </InlineAlert>
-      ) : null}
-
-      {!soloConsulta && onEditar ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onEditar} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
-            Editar datos
-          </button>
-          {tramites.length > 0 ? (
-            <p className="min-w-0 flex-1 basis-56 text-muted-foreground">
-              Cambia solo esta validación sin trámite. En{' '}
-              {tramites.map((t) => t.referenceNumber).join(', ')} los datos se corrigen desde cada trámite.
-            </p>
-          ) : null}
-        </div>
+        <AssociatedProceduresList
+          procedures={tramites}
+          ariaLabel="Trámites donde se corrigen los datos"
+          tenantId={tenantId}
+          currentId={v.procedureInstanceId}
+        />
       ) : null}
 
       {/* HU #14303 — carta de la validación manual aprobada; con trámite por instancia, sin trámite por validación. */}

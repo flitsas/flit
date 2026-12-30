@@ -165,7 +165,7 @@ describe('PrevalidacionDetailDrawer (HU #11008)', () => {
     expect(screen.getByRole('button', { name: /ver tracking|tracking del proceso/i })).toBeInTheDocument();
   });
 
-  it('HU #11069 — muestra trámites asociados (enlace, id y tipo) en el detalle', async () => {
+  it('HU #11069 — muestra trámites asociados (enlace, id en el título y tipo) en el detalle', async () => {
     mocks.getPrevalidacionDetail.mockResolvedValueOnce(
       detail({
         procedureInstanceId: null,

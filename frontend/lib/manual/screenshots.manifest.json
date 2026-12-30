@@ -197,7 +197,7 @@
       "profile": "superadmin",
       "route": "/tramites",
       "origen": "captura-bug15279",
-      "captura": "Paso de identidad con «Enviar validación nueva»"
+      "captura": "Paso de identidad con «Reenviar validación»"
     },
     {
       "id": "identidad-vencida-historial",

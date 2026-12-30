@@ -161,7 +161,7 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
               data-testid="identity-reenviar"
             >
               <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-              {reenviar.etiqueta ?? 'Enviar enlace nuevo'}
+              {reenviar.etiqueta ?? 'Reenviar validación'}
             </button>
             {reenviar.disabledReason ? (
               <span

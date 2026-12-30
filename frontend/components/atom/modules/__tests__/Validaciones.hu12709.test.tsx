@@ -38,6 +38,7 @@ vi.mock('@/hooks/useNetworkScope', () => ({
 vi.mock('@/lib/api/superadmin-client', () => ({ superadminClient: { listCompanies: vi.fn() } }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({ tenant_id: 'c0000000-0000-4000-8000-000000000100' }),
   isSuperAdmin: () => false,
   hasPermission: () => false,
