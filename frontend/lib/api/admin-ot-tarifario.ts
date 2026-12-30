@@ -62,7 +62,7 @@ export interface OtAdditionalCharge extends CobroDelArchivo {
   year: number;
   vehicleTariffClassId: string | null;
   origin: OrigenRegistro;
-  updatedAt?: string;
+  updatedAt: string | null;
   rowVersion: number;
 }
 
@@ -169,7 +169,7 @@ export interface OtTariffRow {
   flitTypeRecognized?: boolean;
   isQuotable?: boolean;
   origin?: OrigenRegistro;
-  updatedAt?: string;
+  updatedAt: string | null;
 }
 
 /**
@@ -208,6 +208,8 @@ export interface OpcionesTarifario {
 
 export interface FilasTarifario {
   transitOfficeId: string;
+  transitOfficeName: string;
+  transitOfficeCode: string;
   year: number;
   chargesTaxOrSemaforizacion: boolean;
   items: OtTariffRow[];
@@ -436,6 +438,7 @@ const TEXTOS_ERROR = new Map<string, string>([
   ["lote_obsoleto", TEXTO_PREVIEW_DESACTUALIZADA],
   ["importacion_no_pendiente", "Esta vista previa ya no se puede confirmar."],
   ["importacion_no_encontrada", "No se encontró esa carga."],
+  ["importacion_reemplazada", "Otra carga posterior ya reemplazó a esta."],
   ["actor_requerido", "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo."],
 ]);
 

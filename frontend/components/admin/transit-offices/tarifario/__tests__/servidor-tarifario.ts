@@ -35,6 +35,7 @@ export function fila(over: Partial<OtTariffRow> = {}): OtTariffRow {
     sourcePage: "3",
     observation: null,
     rowVersion: 1,
+    updatedAt: null,
     ...over,
   };
 }
@@ -116,14 +117,28 @@ const CONCEPTOS = [
   "plateSpeciesCop", "plateIssueCop", "provisionalPermitCop", "taxiStickersCop", "operationCardCop",
 ] as const;
 
+const SIN_TIPO = ["SIN TIPO ACTIVO", "VARIANTE"];
+const esTipoActivo = (tipo: string) => !SIN_TIPO.includes(tipo) && OPCIONES.flitTypes.some((t) => t.code === tipo);
+
+/** Sin variante, el tipo debe estar activo, ser SIN TIPO ACTIVO o ser el que la fila ya tenía (contrato §2.2). */
+const tipoFlitInvalido = (datos: DatosFila, previa?: OtTariffRow) =>
+  !datos.variant &&
+  (datos.flitTypeRaw === "VARIANTE" ||
+    (datos.flitTypeRaw !== "SIN TIPO ACTIVO" && !esTipoActivo(datos.flitTypeRaw) && datos.flitTypeRaw !== previa?.flitTypeRaw));
+
 /** Lo que calcula el servidor al guardar una fila (contrato §2.2 y §3.4). */
-function calcularFila(datos: DatosFila, resto: Pick<OtTariffRow, "id" | "year" | "rowVersion" | "origin">): OtTariffRow {
+function calcularFila(
+  datos: DatosFila,
+  resto: Pick<OtTariffRow, "id" | "year" | "rowVersion" | "origin">,
+  previa?: OtTariffRow,
+): OtTariffRow {
   const conceptos = CONCEPTOS.map((c) => datos[c]).filter((v) => v !== null);
   const suma = conceptos.reduce((a, b) => a + b, 0);
   const { totalCop } = datos;
   const variant = datos.variant ?? "";
   const flitTypeRaw = variant ? "VARIANTE" : datos.flitTypeRaw;
-  const procedureTypeId = flitTypeRaw === "SIN TIPO ACTIVO" || flitTypeRaw === "VARIANTE" ? null : "p1";
+  const activo = esTipoActivo(flitTypeRaw);
+  const procedureTypeId = activo ? "p1" : previa?.flitTypeRaw === flitTypeRaw ? previa.procedureTypeId : null;
   const controlStatus =
     totalCop === null ? "FALTA TOTAL"
     : totalCop === 0 ? "TOTAL EN CERO"
@@ -139,7 +154,7 @@ function calcularFila(datos: DatosFila, resto: Pick<OtTariffRow, "id" | "year" |
     vehicleClassCode: OPCIONES.vehicleClasses.find((c) => c.id === datos.vehicleTariffClassId)?.code ?? "?",
     conceptsSumCop: suma,
     controlStatus,
-    flitTypeRecognized: true,
+    flitTypeRecognized: activo || SIN_TIPO.includes(flitTypeRaw),
     isQuotable: procedureTypeId !== null && (totalCop ?? 0) > 0,
     updatedAt: "2026-12-29T16:00:00Z",
   });
@@ -183,7 +198,7 @@ export function crearServidor() {
       const anio = Number(m[1]);
       return m[2]
         ? json(200, { items: estado.lotes[anio] ?? [] })
-        : json(200, { transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion: estado.cobra[anio] ?? false, items: estado.filas[anio] ?? [] });
+        : json(200, { transitOfficeId: OT, transitOfficeName: "Funza", transitOfficeCode: "25286", year: anio, chargesTaxOrSemaforizacion: estado.cobra[anio] ?? false, items: estado.filas[anio] ?? [] });
     }
     if (metodo === "GET" && url.pathname === RUTA_CLASES) return json(200, estado.clases);
     const detalle = /\/tariffs\/(\d+)\/imports\/([^/]+)$/.exec(url.pathname);
@@ -246,11 +261,14 @@ export function crearServidor() {
         return new Response(null, { status: 204 });
       }
       if (enviada) {
+        const previa = metodo === "POST" ? undefined : filas[i];
+        if (tipoFlitInvalido(enviada, previa)) return json(422, { error: "tipo_flit_invalido" });
         const guardada = calcularFila(
           enviada,
           metodo === "POST"
             ? { id: `n${filas.length + 100}`, year, rowVersion: 1, origin: "manual" }
             : { id: filas[i].id, year, rowVersion: enviada.rowVersion + 1, origin: filas[i].origin === "manual" ? "manual" : "import_edited" },
+          previa,
         );
         const repetida = filas.some(
           (f) =>
@@ -258,6 +276,13 @@ export function crearServidor() {
             f.variant === guardada.variant && f.vehicleTariffClassId === guardada.vehicleTariffClassId,
         );
         if (repetida) return json(409, { error: "grano_duplicado" });
+        // Solo compiten las filas base con un tipo del catálogo: de ellas sale el precio.
+        const mismoTipo = filas.some(
+          (f) =>
+            f.id !== guardada.id && !f.variant && !guardada.variant && guardada.procedureTypeId !== null &&
+            f.flitTypeRaw === guardada.flitTypeRaw && f.vehicleTariffClassId === guardada.vehicleTariffClassId,
+        );
+        if (mismoTipo) return json(409, { error: "tipo_flit_duplicado" });
         if (metodo === "POST") filas.push(guardada);
         else filas[i] = guardada;
         return json(metodo === "POST" ? 201 : 200, guardada);
