@@ -10975,6 +10975,82 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/QuoteLimitError" } } }
         "503": { description: runt_no_disponible | cotizacion_no_habilitada (apagada en este ambiente)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
 
+  /api/v1/tramites/instances/{id}/quote/reconciliations:
+    get:
+      operationId: tramiteQuoteReconciliationsGet
+      tags: [Tramites]
+      summary: Historial de conciliaciones con la factura del organismo — HU #15312
+      description: >
+        Solo Super Admin. Devuelve hasta 100, la vigente primero y luego la más reciente, en cualquier estado del
+        trámite. canReconcile dice si se puede registrar otra. No depende de que la cotización esté encendida.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del trámite. }
+        - { $ref: "#/components/parameters/TenantIdHeader" }
+      responses:
+        "200":
+          description: Historial; items vacío si nunca se concilió.
+          headers:
+            Cache-Control: { schema: { type: string }, description: Siempre no-store. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReconciliationHistory" }
+        "400": { description: tenant_requerido (falta X-Tenant-Id). Sin cuerpo garantizado si X-Tenant-Id no es un UUID., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "401": { description: Sin sesión (sin cuerpo) o SESSION_DOMAIN_MISMATCH (la sesión es de otro dominio)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "403":
+          description: >
+            No es Super Admin (error lleva un mensaje, no un código), o su usuario solo tiene el rol de caja del
+            organismo (code caja_sin_acceso). Se responde antes de buscar el trámite.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReconciliationForbidden" } } }
+        "404": { description: tramite_no_encontrado (no existe para la empresa de X-Tenant-Id)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+    post:
+      operationId: tramiteQuoteReconciliationCreate
+      tags: [Tramites]
+      summary: Registra la factura del organismo y la compara con el rubro cotizado — HU #15312
+      description: >
+        Solo Super Admin y solo con el trámite aprobado. Compara con el rubro organismo de la cotización vigente, no con
+        su total. La nueva pasa a ser la vigente y la anterior queda en el historial. El rubro, la diferencia, la fecha
+        y el autor los pone el servidor; cualquier otro campo del cuerpo se ignora. No cambia la cotización, los datos
+        comerciales, los documentos ni el estado del trámite. Si responde un error, no se guardó nada.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del trámite. }
+        - { $ref: "#/components/parameters/TenantIdHeader" }
+      requestBody:
+        required: false
+        description: Sin cuerpo responde 422 monto_invalido.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateReconciliationRequest" }
+      responses:
+        "201":
+          description: Factura registrada. Devuelve el historial con la nueva como vigente.
+          headers:
+            Cache-Control: { schema: { type: string }, description: Siempre no-store. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReconciliationHistory" }
+        "400": { description: "tenant_requerido (falta X-Tenant-Id). Sin cuerpo garantizado si X-Tenant-Id, quoteId o currentReconciliationId no son un UUID, o el JSON está mal formado.", content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "401": { description: "Sin sesión (sin cuerpo), SESSION_DOMAIN_MISMATCH (la sesión es de otro dominio) o actor_requerido (el token no identifica a la persona).", content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "403":
+          description: >
+            No es Super Admin (error lleva un mensaje, no un código), o su usuario solo tiene el rol de caja del
+            organismo (code caja_sin_acceso). Se responde antes de buscar el trámite.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReconciliationForbidden" } } }
+        "404": { description: tramite_no_encontrado (no existe para la empresa de X-Tenant-Id)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "409":
+          description: >
+            conciliacion_solo_aprobado | conflicto_concurrencia (quoteId o currentReconciliationId ya no son los vigentes, u
+            otra operación tiene el trámite).
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } }
+        "422":
+          description: >
+            monto_invalido (no es un entero de 1 a 999999999999) | cotizacion_ausente | organismo_no_disponible (la
+            cotización no tiene el valor del organismo).
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } }
+
   /api/v1/tramites/instances/{id}/identity/ensure:
     post:
       operationId: ensureProcedureInstanceIdentity
@@ -30544,6 +30620,49 @@ components:
         reconciledAt: { type: string, format: date-time }
         isComparable: { type: boolean, description: Corresponde a la cotización vigente. }
       required: [id, invoiceAmountCop, quotedOrganismAmountCop, differenceCop, reconciledAt, isComparable]
+    CreateReconciliationRequest:
+      type: object
+      properties:
+        quoteId: { type: string, format: uuid, nullable: true, description: Cotización vigente que ve el usuario. Si no es la vigente responde 409. }
+        currentReconciliationId: { type: string, format: uuid, nullable: true, description: Conciliación vigente que ve el usuario; null si no hay ninguna. }
+        invoiceAmountCop: { type: integer, format: int64, minimum: 1, maximum: 999999999999, description: Valor de la factura del organismo. }
+      required: [quoteId, invoiceAmountCop]
+    ReconciliationHistory:
+      type: object
+      properties:
+        procedureInstanceId: { type: string, format: uuid }
+        canReconcile: { type: boolean }
+        blockedReason: { type: string, nullable: true, enum: [conciliacion_solo_aprobado, cotizacion_ausente, organismo_no_disponible, null], description: Null si canReconcile es true. }
+        quote: { allOf: [{ $ref: "#/components/schemas/ReconciliationQuote" }], nullable: true, description: Cotización vigente; null si no hay. }
+        items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ReconciliationItem" } }
+      required: [procedureInstanceId, canReconcile, blockedReason, quote, items]
+    ReconciliationQuote:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        quotedAt: { type: string, format: date-time }
+        organismAmountCop: { type: integer, format: int64, nullable: true, description: Null si el rubro organismo no está calculado. }
+      required: [id, quotedAt, organismAmountCop]
+    ReconciliationItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        quoteId: { type: string, format: uuid }
+        invoiceAmountCop: { type: integer, format: int64 }
+        quotedOrganismAmountCop: { type: integer, format: int64, description: Rubro organismo de la cotización conciliada. }
+        differenceCop: { type: integer, format: int64, description: Factura menos rubro. Positiva si la factura cobró más. }
+        isCurrent: { type: boolean, description: La última registrada. }
+        isComparable: { type: boolean, description: Corresponde a la cotización vigente. }
+        reconciledAt: { type: string, format: date-time }
+        reconciledByName: { type: string, nullable: true, description: Null si no se encuentra el usuario. }
+      required: [id, quoteId, invoiceAmountCop, quotedOrganismAmountCop, differenceCop, isCurrent, isComparable, reconciledAt, reconciledByName]
+    ReconciliationForbidden:
+      type: object
+      description: Trae error, o code y message.
+      properties:
+        error: { type: string }
+        code: { type: string, enum: [caja_sin_acceso] }
+        message: { type: string }
     MontosAnualesError:
       type: object
       properties:
