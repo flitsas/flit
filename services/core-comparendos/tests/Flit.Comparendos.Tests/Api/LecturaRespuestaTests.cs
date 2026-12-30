@@ -62,11 +62,25 @@ public sealed class LecturaRespuestaTests
     }
 
     [Fact]
-    public void Esquema_MuchosComparendos_BastanLosPrimeros()
+    public void Esquema_UnaCartaEntera_CabeCompleta()
     {
-        var numeros = Enumerable.Range(0, 159).Select(i => $"25175000000057{i:D6}").ToList();
+        var numeros = Enumerable.Range(0, 250).Select(i => $"25175000000057{i:D6}").ToList();
 
-        EsquemaLecturaRespuesta.Validar(Lectura(numero: string.Join(", ", numeros)), out _)!.NumerosComparendo.Should().Equal(numeros.Take(EsquemaLecturaRespuesta.MaxCitados));
+        EsquemaLecturaRespuesta.Validar(Lectura(numero: string.Join(", ", numeros)), out _)!.NumerosComparendo.Should().Equal(numeros);
+    }
+
+    /// <summary>No se recorta: lo recortado podía ser lo que mostraba que el oficio también es de otra carta.</summary>
+    [Fact]
+    public void Esquema_MasDeUnaCarta_LoRevisaUnaPersona()
+    {
+        var numeros = Lectura(numero: string.Join(", ", Enumerable.Range(0, 251).Select(i => $"25175000000057{i:D6}")));
+        var placas = Lectura(placa: string.Join(", ", Enumerable.Range(0, 251).Select(i => $"ABC{i:D3}")));
+
+        foreach (var salida in new[] { numeros, placas })
+        {
+            EsquemaLecturaRespuesta.Validar(salida, out var motivo).Should().BeNull();
+            motivo.Should().Be("El documento cita más comparendos de los que caben en una carta.");
+        }
     }
 
     public static TheoryData<string, string> Invalidas() => new()
