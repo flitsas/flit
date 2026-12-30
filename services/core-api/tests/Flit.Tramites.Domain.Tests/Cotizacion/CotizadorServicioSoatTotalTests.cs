@@ -177,7 +177,7 @@ public sealed class CotizadorServicioSoatTotalTests
         var simulado = ConSoat(s => s with { EstadoCheck = estado }) with { VehiculoSimulado = true };
 
         DebeQuedar(simulado.Rubro(Soat), "unavailable", "consulta_simulada");
-        (simulado with { PermitirSimulado = true }).Rubro(Soat).Aviso.Should().Be("Consulta de prueba");
+        (simulado with { PermitirSimulado = true }).Rubro(Soat).Aviso.Should().Be("Consulta de prueba.");
     }
 
     [Theory]

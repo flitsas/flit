@@ -272,8 +272,8 @@ public sealed class CotizadorComparendosTests
             Comparendos = Multas(vehiculo with { Simulada = true }, CompradorOk, VendedorOk),
         }).Rubro("fines");
 
-        con(Vehiculo(C("1", 10_000m))).Should().Match<CotizacionRubro>(r => r.ValorCop == 10_000 && r.Aviso == "Consulta de prueba");
-        con(VehiculoOk).Should().Match<CotizacionRubro>(r => r.Motivo == "sin_comparendos" && r.Aviso == "Consulta de prueba");
+        con(Vehiculo(C("1", 10_000m))).Should().Match<CotizacionRubro>(r => r.ValorCop == 10_000 && r.Aviso == "Consulta de prueba.");
+        con(VehiculoOk).Should().Match<CotizacionRubro>(r => r.Motivo == "sin_comparendos" && r.Aviso == "Consulta de prueba.");
     }
 
     [Fact]
