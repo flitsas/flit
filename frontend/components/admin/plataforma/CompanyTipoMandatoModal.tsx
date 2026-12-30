@@ -271,6 +271,8 @@ export function CompanyTipoMandatoModal({
 
 export interface CompanyVolverDefaultModalProps {
   companyName: string;
+  /** Tipo de mandato del organismo: al que queda la compañía sin regla propia. */
+  officeAssignmentMode: string | null | undefined;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
@@ -280,6 +282,7 @@ export interface CompanyVolverDefaultModalProps {
 /** Confirmación de «Volver al default» de la regla de una compañía. */
 export function CompanyVolverDefaultModal({
   companyName,
+  officeAssignmentMode,
   busy,
   error,
   onConfirm,
@@ -298,8 +301,8 @@ export function CompanyVolverDefaultModal({
     >
       <div className="space-y-3 text-xs" data-testid="mandato-volver-default">
         <p>
-          <strong>{companyName}</strong> dejará de tener regla propia y volverá a Mandatario de la compañía
-          (Default) en este organismo.
+          <strong>{companyName}</strong> dejará de tener regla propia y volverá a{" "}
+          {tipoNegocioLabel(resolveTipoNegocio(officeAssignmentMode))} (Default) en este organismo.
         </p>
         {error ? (
           <p role="alert" className="text-[11px] text-destructive">

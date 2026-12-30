@@ -593,6 +593,28 @@ describe("MandatoOtConfigForm", () => {
       expect(await screen.findByText("Default")).toBeInTheDocument();
     });
 
+    it.each([
+      ["institutional", "Institucional (organismo)"],
+      ["signer", "Mandatario de la compañía"],
+      ["open", "Abierto (sin mandatario)"],
+    ])("Bug #15348: el aviso nombra el tipo del organismo (%s)", async (assignmentMode, etiqueta) => {
+      const user = userEvent.setup();
+      render(
+        <MandatoOtConfigForm
+          office={{ ...funza, assignmentMode }}
+          mode="mandatario"
+          editableCompanyType
+          onClose={() => undefined}
+          onSaved={() => undefined}
+        />,
+      );
+      await pulsarAccion(user, /volver al default de gestora uno/i);
+
+      expect(await screen.findByTestId("mandato-volver-default")).toHaveTextContent(
+        `volverá a ${etiqueta} (Default) en este organismo.`,
+      );
+    });
+
     it("no ofrece Volver al default sin regla propia ni el control fuera de Plataforma", async () => {
       const user = userEvent.setup();
       listCompanyOtMandateRules.mockResolvedValue([{ ...base, hasExplicitRule: false, rowVersion: null }]);
