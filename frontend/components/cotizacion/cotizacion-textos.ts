@@ -1,6 +1,12 @@
 // HU #15307 — textos de la cotización (spec-ui-f5-cotizacion §3.2 y §6). Nunca se muestra el código ni el cuerpo del
 // servidor: lo que no se reconoce cae en un texto genérico.
 
+import { formatCOP } from "@/lib/format/currency";
+
+/** `+` si la factura cobró más que lo cotizado; `−` si cobró menos. */
+export const conSigno = (valor: number): string =>
+  `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${formatCOP(Math.abs(valor))}`;
+
 const RUBROS = new Map([
   ["organism", "Organismo de tránsito"],
   ["retention", "Retención en la fuente (1 %)"],
@@ -79,7 +85,7 @@ const SIN_TRAMITE = "No encontramos este trámite.";
 const CONSERVAN_ANTERIOR = [422, 429, 503];
 
 /** Por forma y no por clase, como los demás detectores de `tramites-client`. */
-function leerError(err: unknown): { status: number; codigo: string; problema: Record<string, unknown> } {
+export function leerError(err: unknown): { status: number; codigo: string; problema: Record<string, unknown> } {
   const { status, problem } = (err ?? {}) as { status?: unknown; problem?: unknown };
   const problema = (problem && typeof problem === "object" ? problem : {}) as Record<string, unknown>;
   return {
@@ -89,8 +95,8 @@ function leerError(err: unknown): { status: number; codigo: string; problema: Re
   };
 }
 
-/** Sesión y empresa: el mismo texto al leer y al cotizar. */
-function errorDeSesion(status: number, codigo: string): string | null {
+/** Sesión y empresa: el mismo texto al leer, al cotizar y al conciliar. */
+export function errorDeSesion(status: number, codigo: string): string | null {
   if (codigo === "actor_requerido") {
     return "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo.";
   }

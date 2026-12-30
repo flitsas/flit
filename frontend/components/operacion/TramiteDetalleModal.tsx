@@ -22,6 +22,7 @@ import { TramiteDetalleActores } from './detalle/TramiteDetalleActores';
 import { TramiteDetalleVehiculo } from './detalle/TramiteDetalleVehiculo';
 import { TramiteDetalleComercial } from './detalle/TramiteDetalleComercial';
 import { TramiteDetalleCotizacion } from './detalle/TramiteDetalleCotizacion';
+import { TramiteDetalleConciliacion } from './detalle/TramiteDetalleConciliacion';
 import { TramiteDetalleIdentidad } from './detalle/TramiteDetalleIdentidad';
 import { RevocationRequestButton } from './RevocationRequestButton';
 import { DetalleResumen } from './detalle/DetalleResumen';
@@ -250,6 +251,10 @@ export function TramiteDetalleModal({
   const [lineaTotal, setLineaTotal] = useState(0);
   const [lineaPage, setLineaPage] = useState(1);
   const [lineaStatus, setLineaStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
+
+  /** HU #15313 — conciliar cambia lo que muestra la tarjeta de cotización: cada valor pide otra lectura. */
+  const [recargaCotizacion, setRecargaCotizacion] = useState(0);
+  const recargarCotizacion = useCallback(() => setRecargaCotizacion((n) => n + 1), []);
 
   const [seccion, setSeccion] = useState<SeccionId>('expediente');
   const [seccionDe, setSeccionDe] = useState<string | null>(instanceId);
@@ -1002,7 +1007,17 @@ export function TramiteDetalleModal({
                                 estado={estadoVigente ?? null}
                                 procedureTypeId={detail?.procedureTypeId}
                                 readOnly={readOnly}
+                                recarga={recargaCotizacion}
                               />
+                              {esSuperAdmin && !consultaMode ? (
+                                <TramiteDetalleConciliacion
+                                  instanceId={instanceId}
+                                  tenantId={tenantId}
+                                  estado={estadoVigente ?? null}
+                                  readOnly={readOnly}
+                                  onCambio={recargarCotizacion}
+                                />
+                              ) : null}
                             </div>
                           ) : null}
                           {seccion === 'comercial' ? (

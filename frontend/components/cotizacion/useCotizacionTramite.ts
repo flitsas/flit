@@ -52,6 +52,12 @@ const MS_ESPERA_LARGA = 25_000;
 /** Tope de `setTimeout`: por encima se dispararía de inmediato. */
 const MS_MAXIMO = 2_147_483_647;
 const REINTENTAR: BotonAviso = { texto: "Reintentar", accion: "leer" };
+const SIN_ACTUALIZAR: AvisoCotizacion = {
+  mensaje: "No pudimos actualizar la cotización.",
+  tono: "error",
+  boton: REINTENTAR,
+  sinCotizar: true,
+};
 
 /**
  * Cotizaciones en curso por empresa y trámite. Cada una paga consultas, así que salir de la pantalla no la aborta: al
@@ -62,7 +68,7 @@ const enCurso = new Map<string, Peticion>();
 export const claveCotizacion = (instanceId: string, tenantId?: string): string => `${tenantId ?? ""}|${instanceId}`;
 
 /** Sin estado HTTP no hubo respuesta; 502 y 504 los da la pasarela. En los tres casos el servidor pudo haber guardado. */
-const respuestaPerdida = (err: unknown): boolean => {
+export const respuestaPerdida = (err: unknown): boolean => {
   const { status } = (err ?? {}) as { status?: unknown };
   return typeof status !== "number" || status === 0 || status === 502 || status === 504;
 };
@@ -133,12 +139,15 @@ export function useCotizacionTramite({
   instanceId,
   tenantId,
   estado,
+  recarga,
   antesDeCambiar,
 }: {
   instanceId: string;
   tenantId?: string;
   /** Estado del trámite; `null` mientras no se conoce. */
   estado: string | null;
+  /** Cada valor distinto pide otra lectura, sin quitar lo que se ve. */
+  recarga?: number;
   antesDeCambiar: (pedidoPorUsuario: boolean) => void;
 }) {
   const clave = claveCotizacion(instanceId, tenantId);
@@ -157,12 +166,16 @@ export function useCotizacionTramite({
   const turno = useRef(0);
 
   const mostrar = useCallback(
-    (d: Desenlace, pedidoPorUsuario: boolean) => {
+    (d: Desenlace, pedidoPorUsuario: boolean, esRecarga = false) => {
       turno.current += 1;
       antesDeCambiar(pedidoPorUsuario);
       setVista((v) => ({
         cotizacion: d.cotizacion === undefined ? v.cotizacion : d.cotizacion,
-        aviso: d.aviso && { ...d.aviso, discreto: !pedidoPorUsuario },
+        // Si falla la recarga, la cotización sigue a la vista: el aviso no dice que no cargó.
+        aviso: d.aviso && {
+          ...(esRecarga && v.cotizacion !== undefined ? SIN_ACTUALIZAR : d.aviso),
+          discreto: !pedidoPorUsuario,
+        },
         retirado: v.retirado || Boolean(d.retirar),
         exito: Boolean(d.exito),
         leyendo: false,
@@ -173,11 +186,11 @@ export function useCotizacionTramite({
   );
 
   const mostrarLectura = useCallback(
-    async (lectura: Promise<Desenlace>, pedidoPorUsuario: boolean) => {
+    async (lectura: Promise<Desenlace>, pedidoPorUsuario: boolean, esRecarga = false) => {
       const mio = turno.current;
       const desenlace = await lectura;
       // Con una cotización en curso, manda su resultado.
-      if (mio === turno.current && !enCurso.has(clave)) mostrar(desenlace, pedidoPorUsuario);
+      if (mio === turno.current && !enCurso.has(clave)) mostrar(desenlace, pedidoPorUsuario, esRecarga);
     },
     [clave, mostrar],
   );
@@ -211,6 +224,17 @@ export function useCotizacionTramite({
     estadoLeido.current = estado;
     if (antes && estado && antes !== estado) void mostrarLectura(leer(instanceId, tenantId), false);
   }, [estado, instanceId, tenantId, mostrarLectura]);
+
+  const recargaLeida = useRef(recarga);
+  useEffect(() => {
+    if (recargaLeida.current === recarga) return;
+    recargaLeida.current = recarga;
+    // Una cotización en curso ya trae lo último.
+    if (enCurso.has(clave)) return;
+    // Lo que se estuviera leyendo es anterior al cambio.
+    turno.current += 1;
+    void mostrarLectura(leer(instanceId, tenantId), false, true);
+  }, [recarga, clave, instanceId, tenantId, mostrarLectura]);
 
   const inicio = vista.espera?.inicio;
   useEffect(() => {
