@@ -1521,7 +1521,8 @@ describe('Validaciones — paginación', () => {
 
       // Mismo rótulo que en las standalone, pero por dentro no es un reenvío por id (el backend lo
       // prohíbe en validaciones de trámite): lanza una validación nueva para la parte.
-      expect(screen.queryByRole('menuitem', { name: /^editar$/i })).not.toBeInTheDocument();
+      // Bug #15314 — «Editar» solo informa que los datos se corrigen desde el trámite.
+      expect(screen.getByRole('menuitem', { name: /^editar$/i })).toBeInTheDocument();
       await user.click(screen.getByRole('menuitem', { name: /^reenviar$/i }));
       await user.click(screen.getByRole('button', { name: /confirmar reenvío/i }));
 

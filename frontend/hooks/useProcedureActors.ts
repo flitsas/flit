@@ -58,9 +58,10 @@ export function useProcedureActors(
       if (!instanceId) return false;
       setState((s) => ({ ...s, saving: true, saved: false, error: null }));
       try {
-        await tramitesClient.saveActors(instanceId, actors, tenantId);
+        const res = await tramitesClient.saveActors(instanceId, actors, tenantId);
         setState((s) => ({ ...s, actors, saving: false, saved: true }));
-        return true;
+        // Bug #15314 — éxito = objeto (truthy) con los enlaces manuales que se hayan reemplazado.
+        return { enlacesManuales: res?.enlacesManuales ?? [] };
       } catch (err) {
         setState((s) => ({
           ...s,
