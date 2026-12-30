@@ -37,6 +37,7 @@ vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => false,
+  isAdminCompany: () => false,
   hasPermission: () => true,
 }));
 vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));

@@ -21,6 +21,7 @@ vi.mock('@/lib/api/client', () => ({ getToken: () => null }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => null,
   isSuperAdmin: () => false,
+  isAdminCompany: () => false,
 }));
 
 import { tramitesClient } from '@/lib/api/tramites-client';

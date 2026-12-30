@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   setActiveTramitesTenant: vi.fn(),
   listCompanies: vi.fn(),
   isSuperAdmin: vi.fn(),
+  isAdminCompany: () => false,
   hasPermission: vi.fn(),
   // HU #12164 — reenvío administrativo de validación de identidad (mismo mecanismo del Dashboard).
   listBiometricExpediente: vi.fn(),

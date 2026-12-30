@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getNetworkIdentityAudit: vi.fn(),
   syncKyverumValidation: vi.fn(),
   isSuperAdmin: vi.fn(),
+  isAdminCompany: () => false,
 }));
 
 vi.mock('@/lib/api/tramites-client', () => ({ tramitesClient: mocks }));

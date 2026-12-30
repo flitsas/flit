@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   reconcileBiometricValidation: vi.fn(),
   getPrevalidacionDetail: vi.fn(),
   isSuperAdmin: vi.fn(),
+  isAdminCompany: () => false,
 }));
 
 vi.mock("@/lib/api/tramites-client", () => ({ tramitesClient: mocks }));
