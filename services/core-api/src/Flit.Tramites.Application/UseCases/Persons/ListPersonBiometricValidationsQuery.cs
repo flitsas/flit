@@ -193,6 +193,7 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
                 ReferenceNumber = v.ProcedureInstance?.ReferenceNumber,
                 Modalidad = (v.ProcedureInstance != null && v.ProcedureInstance.ProcedureType != null ? v.ProcedureInstance.ProcedureType.Family : ""),
                 LinkedProcedures = linkedOthers,
+                ProcedureStatus = v.ProcedureInstance?.Status,
             },
             v.KyverumVerificationId,
             kyverumIdPrevio,
