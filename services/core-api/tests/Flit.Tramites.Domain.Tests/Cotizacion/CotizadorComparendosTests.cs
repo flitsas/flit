@@ -174,6 +174,22 @@ public sealed class CotizadorComparendosTests
         DebeQuedar(Calcular(VehiculoOk, CompradorOk), "unavailable", "comparendos_consulta_fallida");
     }
 
+    [Theory]
+    [InlineData(2, 1, "buyer")]
+    [InlineData(1, 2, "seller")]
+    public void FaltaLaConsultaDeUnaPersona_EsConsultaFallida(int compradores, int vendedores, string fuente)
+    {
+        var resultado = Calcular(Multas(VehiculoOk, CompradorOk, VendedorOk) with { Compradores = compradores, Vendedores = vendedores });
+
+        DebeQuedar(resultado, "unavailable", "comparendos_consulta_fallida");
+        resultado.FuentesComparendos.Should().ContainSingle(f => f.Estado == "failed").Which.Tipo.Should().Be(fuente);
+    }
+
+    [Fact]
+    public void VendedorDeComparendos_NoDependeDeQueSeaNatural() =>
+        CotizadorCompaniaCalculator.Calcular(Traspaso() with { VendedorNatural = true, Comparendos = Multas(VehiculoOk, CompradorOk) with { Vendedores = 0 } })
+            .FuentesComparendos[2].Motivo.Should().Be("sin_vendedor");
+
     [Fact]
     public void ConsultaFallida_ConservaLosEncontradosSinSumarlos()
     {
@@ -191,6 +207,8 @@ public sealed class CotizadorComparendosTests
         {
             Inhabilitados = false,
             TienePlaca = false,
+            Compradores = 1,
+            Vendedores = 1,
             Consultas = [Consulta(ComparendosRol.Comprador, "warn", C("1", 10_000m)), VendedorOk],
         });
 
@@ -207,6 +225,8 @@ public sealed class CotizadorComparendosTests
         {
             Inhabilitados = true,
             TienePlaca = false,
+            Compradores = 1,
+            Vendedores = 1,
             Consultas = [Vehiculo(C("1", 10_000m))],
         });
 
@@ -222,8 +242,9 @@ public sealed class CotizadorComparendosTests
     {
         var resultado = CotizadorCompaniaCalculator.Calcular(Traspaso() with
         {
-            TiposDocumentoVendedores = [],
-            Comparendos = Multas(Vehiculo(C("1", 10_000m)), CompradorOk, Consulta(ComparendosRol.Vendedor, "warn", C("2", 90_000m))),
+            Comparendos = Multas(Vehiculo(C("1", 10_000m)), CompradorOk, Consulta(ComparendosRol.Vendedor, "warn", C("2", 90_000m)))
+                with
+            { Vendedores = 0 },
         });
 
         DebeSumar(resultado, 10_000);

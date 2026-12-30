@@ -22,7 +22,7 @@ internal static class CotizacionInsumosDePrueba
         ClaseRunt = "AUTOMOVIL",
         ClaseCanonicaId = Clase,
         Organismo = new CotizacionOrganismo { Id = Organismo, AnioExiste = true, Fila = Fila(350_000) },
-        TiposDocumentoVendedores = ["CC"],
+        VendedorNatural = true,
         ValorVenta = 40_000_000m,
         Avaluos = Fasecolda(50_000_000),
         VehiculoSimulado = false,
@@ -44,7 +44,7 @@ internal static class CotizacionInsumosDePrueba
     };
 
     public static CotizacionComparendosInsumo Multas(params ComparendosConsulta[] consultas) =>
-        new() { Inhabilitados = false, TienePlaca = true, Consultas = consultas };
+        new() { Inhabilitados = false, TienePlaca = true, Compradores = 1, Vendedores = 1, Consultas = consultas };
 
     public static ComparendosConsulta Consulta(ComparendosRol rol, string? estado, params ComparendoReportado[] comparendos) =>
         new([rol], estado, Simulada: false, comparendos);

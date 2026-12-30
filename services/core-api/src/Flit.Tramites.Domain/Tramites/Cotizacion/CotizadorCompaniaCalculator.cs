@@ -35,6 +35,14 @@ public static class CotizadorCompaniaCalculator
         return redondeada <= MaximoCop ? (long)redondeada : throw new CotizacionFueraDeRangoException();
     }
 
+    /// <summary>Persona jurídica es solo quien tiene NIT; sin tipo de documento cuenta como natural.</summary>
+    public static bool EsPersonaJuridica(string? tipoDocumento) =>
+        ActorPersonTypes.IsJuridical(ActorPersonTypes.ResolveForDocument(tipoDocumento, declared: null));
+
+    /// <summary>Basta un vendedor natural; null si no hay vendedores.</summary>
+    public static bool? HayVendedorNatural(IEnumerable<string?> tiposDocumento) =>
+        tiposDocumento.Select(t => (bool?)!EsPersonaJuridica(t)).Max();
+
     /// <exception cref="CotizacionFueraDeRangoException">La venta, un rubro o el total supera <see cref="MaximoCop"/>.</exception>
     /// <exception cref="ArgumentException">Las tarifas son de un año distinto al de la cotización.</exception>
     public static CotizacionCalculada Calcular(CotizacionInsumos insumos)
@@ -103,9 +111,9 @@ public static class CotizadorCompaniaCalculator
 
         if (insumos.Familia != ProcedureFamily.Traspaso)
             return NoAplica(rubro, CotizacionMotivos.NoEsTraspaso);
-        if (insumos.TiposDocumentoVendedores.Count == 0)
+        if (insumos.VendedorNatural is null)
             return NoAplica(rubro, CotizacionMotivos.SinVendedor);
-        if (insumos.TiposDocumentoVendedores.All(EsPersonaJuridica))
+        if (insumos.VendedorNatural == false)
             return NoAplica(rubro, CotizacionMotivos.VendedorJuridico);
         if (avaluo is null)
             return NoDisponible(rubro, CotizacionMotivos.AvaluoNoDisponible);
@@ -186,9 +194,6 @@ public static class CotizadorCompaniaCalculator
 
     /// <summary>1 % al peso más cercano, con la mitad hacia arriba y sin decimales intermedios.</summary>
     private static long UnoPorCiento(long baseCop) => (baseCop + 50) / 100;
-
-    private static bool EsPersonaJuridica(string? tipoDocumento) =>
-        ActorPersonTypes.IsJuridical(ActorPersonTypes.ResolveForDocument(tipoDocumento, declared: null));
 
     private static long? AvaluoFasecolda(CotizacionInsumos insumos) =>
         insumos.Avaluos.FirstOrDefault(a =>

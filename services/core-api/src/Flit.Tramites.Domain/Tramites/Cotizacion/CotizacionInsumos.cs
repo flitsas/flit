@@ -28,8 +28,10 @@ public sealed record CotizacionInsumos
 
     public required CotizacionOrganismo Organismo { get; init; }
 
-    /// <summary>Tipo de documento de cada vendedor, uno por actor. Vacía = trámite sin vendedor.</summary>
-    public required IReadOnlyList<string?> TiposDocumentoVendedores { get; init; }
+    /// <summary>
+    /// Alguno de los vendedores es persona natural; null si no hay vendedor. Decide la retención, no los comparendos.
+    /// </summary>
+    public required bool? VendedorNatural { get; init; }
 
     /// <summary>Valor de venta tal como está en Datos comerciales; null si no se ha registrado.</summary>
     public required decimal? ValorVenta { get; init; }
@@ -143,6 +145,12 @@ public sealed record CotizacionComparendosInsumo
 
     /// <summary>Hay placa para consultar el vehículo.</summary>
     public required bool TienePlaca { get; init; }
+
+    /// <summary>Personas distintas que se debían consultar. Si falta la consulta de una, la fuente falla.</summary>
+    public required int Compradores { get; init; }
+
+    /// <summary>Como <see cref="Compradores"/>; 0 = la fuente no aplica.</summary>
+    public required int Vendedores { get; init; }
 
     /// <summary>
     /// Una por consulta hecha, también si falló. Una persona repetida en dos roles es una sola consulta con ambos:
