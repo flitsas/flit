@@ -153,6 +153,10 @@ public static class DependencyInjection
         services.AddScoped<PutCommercialHandler>();
         services.AddScoped<UseCases.Avaluos.GetSuggestedCommercialValueHandler>();
         services.AddScoped<RunPreflightHandler>();
+
+        // HU #15301 (Épica #15203) — insumos de la cotización de compañía.
+        services.AddScoped<UseCases.Cotizacion.CotizacionComparendos>();
+        services.AddScoped<UseCases.Cotizacion.CotizacionInsumosResolver>();
         services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 
