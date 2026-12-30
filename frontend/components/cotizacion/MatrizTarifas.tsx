@@ -60,12 +60,13 @@ function TablaTarifas({ matriz, usada }: { matriz: MatrizCotizacion; usada: Usad
 
   return (
     <div className="max-lg:hidden">
+      {/* `relative isolate`: sin él, los textos solo para lectores se escapan del recorte y ensanchan el modal. */}
       <div
         ref={caja}
         role="region"
         tabIndex={0}
         aria-label="Tarifas por trámite y clase; se puede desplazar"
-        className="max-h-[420px] overflow-auto rounded-[9px] border border-[color:var(--di-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
+        className="relative isolate max-h-[420px] overflow-auto rounded-[9px] border border-[color:var(--di-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]"
       >
         <table className="min-w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">Valor que cobra el organismo por trámite y clase de vehículo</caption>
@@ -76,7 +77,7 @@ function TablaTarifas({ matriz, usada }: { matriz: MatrizCotizacion; usada: Usad
               </th>
               {matriz.classes.map((clase) => (
                 <th key={clase.id} scope="col" className={cn(CABECERA_CLS, "z-10 text-right")}>
-                  <span className="inline-block min-w-[96px] max-w-[160px]">{clase.name}</span>
+                  <span className="inline-block min-w-[96px] max-w-[160px] [overflow-wrap:break-word]">{clase.name}</span>
                 </th>
               ))}
             </tr>
@@ -162,7 +163,16 @@ function TarifasPorClase({
           </option>
         ))}
       </select>
-      {propia && <div className={cn("rounded-[9px] px-3 py-2.5", USADA_CLS)}>{linea(propia)}</div>}
+      {propia && (
+        <div
+          className={cn(
+            "rounded-[9px] px-3 py-2.5",
+            esUsada(usada, propia, clase) ? USADA_CLS : "border border-[color:var(--di-border)]",
+          )}
+        >
+          {linea(propia)}
+        </div>
+      )}
       {!propia && lista}
       {propia && demas.length > 0 && (
         <Desplegable clave={clave} ver={`Ver los demás trámites (${demas.length})`} ocultar="Ocultar los demás trámites">
