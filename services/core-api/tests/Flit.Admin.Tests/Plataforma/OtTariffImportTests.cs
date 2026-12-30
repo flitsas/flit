@@ -487,7 +487,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
     }
 
     [Fact]
-    public async Task CR8_ElHistorial_LeeLosConteosDelLote_SinConsultarLasFilas()
+    public async Task CR8_ElHistorial_LeeLosConteosDelLote_YConsultaLasFilasUnaSolaVezParaLaHuella()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
@@ -506,7 +506,8 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             using var history = JsonDocument.Parse(await client.GetStringAsync(ImportsPath(fixture.OfficeId), ct));
 
             ImportItems(history.RootElement).Should().HaveCount(3);
-            captura.Sql.Should().NotContain(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal));
+            captura.Sql.Count(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal))
+                .Should().Be(1, "isStale compara la huella vigente; no crece con los lotes");
         }
         finally
         {

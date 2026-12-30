@@ -159,7 +159,9 @@ public static class AdminPlataformaOtTariffImportEndpoints
     {
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
-        if (error == OtTariffImportErrors.ConflictoConcurrencia)
+        if (error is OtTariffImportErrors.ConflictoConcurrencia
+            or OtTariffImportErrors.LoteObsoleto
+            or OtTariffImportErrors.ImportacionReemplazada)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
         if (error is not null)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status422UnprocessableEntity);

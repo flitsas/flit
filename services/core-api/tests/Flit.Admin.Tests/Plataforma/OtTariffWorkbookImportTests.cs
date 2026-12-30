@@ -619,6 +619,19 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
         var b = await ot.CrearCobroAsync(client, OrganismoDePrueba.Cobro(("concept", "B")), Ct);
         var preview = await ot.PrevisualizarAsync(client, UnaHoja(ot, Libro.Fila()), Ct);
 
+        var nueva = new Dictionary<string, object?>
+        {
+            ["templateProcedureCode"] = "TRASPASO",
+            ["variant"] = "Nueva",
+            ["vehicleTariffClassId"] = fila.GetProperty("vehicleTariffClassId").GetGuid(),
+        };
+        var rutaPropia = $"{ot.Base}/rows/{fila.GetProperty("id").GetGuid()}";
+        var propia = new Dictionary<string, object?>(nueva)
+        {
+            ["variant"] = "Editada",
+            ["rowVersion"] = fila.GetProperty("rowVersion").GetInt64(),
+        };
+
         // El candado se toma desde otra conexión con la clave del contrato; mientras, nadie más escribe.
         await ot.SqlAsync("SELECT pg_advisory_lock(hashtextextended(@p0, 0))", Ct, $"ot-tariff:{ot.Id}:{ot.Anio}");
         (string Nombre, Task<HttpResponseMessage> Peticion)[] escrituras =
@@ -627,6 +640,9 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
             ("patch", client.PatchAsJsonAsync(
                 $"{ot.Base}/rows/{fila.GetProperty("id").GetGuid()}",
                 new { totalCop = 5, rowVersion = fila.GetProperty("rowVersion").GetInt64() }, Ct)),
+            ("crear fila", client.PostAsJsonAsync($"{ot.Base}/rows", nueva, Ct)),
+            ("editar fila", client.PutAsJsonAsync(rutaPropia, propia, Ct)),
+            ("retirar fila", client.DeleteAsync($"{rutaPropia}?rowVersion={propia["rowVersion"]}", Ct)),
             ("settings", client.PutAsJsonAsync(ot.Base + "/settings", new { chargesTaxOrSemaforizacion = true }, Ct)),
             ("crear cobro", client.PostAsJsonAsync(ot.Cobros, OrganismoDePrueba.Cobro(("concept", "C")), Ct)),
             ("editar cobro", client.PutAsJsonAsync(
@@ -644,8 +660,9 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
         await Task.WhenAll([confirmar, .. escrituras.Select(e => e.Peticion)]);
 
         adelantadas.Should().BeEmpty();
-        (await confirmar).StatusCode.Should().Be(HttpStatusCode.OK);
-        foreach (var (nombre, peticion) in escrituras.Where(e => e.Nombre != "patch"))
+        // El orden de salida no es fijo: si otra escritura pasó antes, el lote ya es obsoleto.
+        (await confirmar).StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+        foreach (var (nombre, peticion) in escrituras.Where(e => e.Nombre is not ("patch" or "editar fila" or "retirar fila")))
             ((int)(await peticion).StatusCode).Should().BeInRange(200, 204, nombre);
     }
 

@@ -1,14 +1,18 @@
 namespace Flit.Admin.Domain.Plataforma.OtTariff;
 
 /// <summary>
-/// Lectura de filas vigentes, corrección de TOTAL y lookup cotizable (HU #15294).
+/// Filas vigentes, sus escrituras a mano y lookup cotizable (HU #15294 y #15317).
 /// Tablas globales en <c>admin</c>. No toca <c>admin.persona_natural_tariffs</c>.
 /// </summary>
 public interface IOtTariffRowRepository
 {
     Task<bool> YearExistsAsync(short year, CancellationToken cancellationToken = default);
 
-    Task<bool> TransitOfficeExistsAsync(Guid transitOfficeId, CancellationToken cancellationToken = default);
+    /// <summary>Null si el organismo no existe.</summary>
+    Task<(string Name, string? Code)?> GetTransitOfficeAsync(
+        Guid transitOfficeId, CancellationToken cancellationToken = default);
+
+    Task<OtTariffRowOptions> GetOptionsAsync(CancellationToken cancellationToken = default);
 
     Task<bool> GetChargesTaxOrSemaforizacionAsync(
         Guid transitOfficeId,
@@ -36,7 +40,34 @@ public interface IOtTariffRowRepository
         Guid rowId,
         long totalCop,
         long rowVersion,
-        Guid? actorId,
+        Guid actorId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Crea la fila ya vigente y con origen manual.</summary>
+    Task<OtTariffRowItem> CreateAsync(
+        Guid transitOfficeId,
+        short year,
+        OtTariffRowDraft data,
+        Guid actorId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Reemplaza los datos de la fila. Si no cambia nada, no escribe.</summary>
+    Task<OtTariffRowItem> UpdateAsync(
+        Guid transitOfficeId,
+        short year,
+        Guid rowId,
+        OtTariffRowDraft data,
+        long rowVersion,
+        Guid actorId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>La fila deja de estar vigente y queda en la base como historial.</summary>
+    Task RetireAsync(
+        Guid transitOfficeId,
+        short year,
+        Guid rowId,
+        long rowVersion,
+        Guid actorId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

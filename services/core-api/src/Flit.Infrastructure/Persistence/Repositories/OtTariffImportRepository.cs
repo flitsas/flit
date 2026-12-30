@@ -12,6 +12,8 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class OtTariffImportRepository : IOtTariffImportRepository
 {
+    private const string Preview = "preview";
+
     private static readonly JsonSerializerOptions NoticesJson = new(JsonSerializerDefaults.Web);
 
     private readonly FlitDbContext _context;
@@ -122,7 +124,12 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
                 import.CreatedBy = actorId;
                 _context.TransitOfficeTariffImports.Add(import);
                 _context.TransitOfficeTariffRows.AddRange(
-                    draft.Rows.Select(r => ToEntity(r, id, transitOfficeId, year, actorId, now)));
+                    draft.Rows.Select(r =>
+                    {
+                        var row = OtTariffRowMapping.NewEntity(r, transitOfficeId, year, actorId, now);
+                        row.ImportId = id;
+                        return row;
+                    }));
                 _context.TransitOfficeAdditionalCharges.AddRange(draft.Charges.Select(c =>
                 {
                     var charge = OtAdditionalChargeRepository.NewEntity(c, transitOfficeId, year, actorId, now);
@@ -153,20 +160,13 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             : await OtAdditionalChargeRepository
                 .LoadAsync(_context, x => x.ImportId == importId, cancellationToken)
                 .ConfigureAwait(false);
+        var stale = entity.Status == Preview
+            && IsStale(entity, await CurrentFingerprintAsync(entity, cancellationToken).ConfigureAwait(false));
         return new OtTariffImportDetailItem(
-            ToItem(entity),
+            ToItem(entity, stale),
             JsonSerializer.Deserialize<OtTariffPreviewNotices>(entity.PreviewNotices, NoticesJson) ?? new(),
             charges);
     }
-
-    public async Task<OtTariffImportItem?> GetImportAsync(
-        Guid transitOfficeId,
-        short year,
-        Guid importId,
-        CancellationToken cancellationToken = default) =>
-        await FindImportAsync(transitOfficeId, year, importId, cancellationToken).ConfigureAwait(false) is { } entity
-            ? ToItem(entity)
-            : null;
 
     public Task<OtTariffImportItem> ConfirmAsync(
         Guid transitOfficeId,
@@ -188,8 +188,13 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
                 if (import is null)
                     throw new OtTariffImportReferenceException();
                 if (import.Status == "confirmed")
-                    return ToItem(import);
-                if (import.Status != "preview")
+                {
+                    return await WasSupersededAsync(import, cancellationToken).ConfigureAwait(false)
+                        ? throw new OtTariffImportSupersededException()
+                        : ToItem(import);
+                }
+
+                if (import.Status != Preview)
                     throw new OtTariffImportNotPendingException();
 
                 await PublishAsync(import, actorId, cancellationToken).ConfigureAwait(false);
@@ -209,21 +214,15 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             .ConfigureAwait(false);
         if (newRows.Count == 0)
             throw new OtTariffImportEmptyException();
+        if (IsStale(import, await CurrentFingerprintAsync(import, cancellationToken).ConfigureAwait(false)))
+            throw new OtTariffImportStaleException();
 
         var now = DateTimeOffset.UtcNow;
         var oldRows = await _context.TransitOfficeTariffRows
             .Where(x => x.TransitOfficeId == import.TransitOfficeId && x.TariffYear == import.TariffYear && x.IsCurrent)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        foreach (var row in oldRows)
-        {
-            row.IsCurrent = false;
-            row.RetiredAt = now;
-            row.RetiredBy = actorId;
-            row.RetiredByImportId = import.Id;
-            row.UpdatedAt = now;
-            row.UpdatedBy = actorId;
-        }
+        oldRows.ForEach(x => OtTariffRowMapping.Retire(x, now, actorId, import.Id));
 
         // Sin hoja de cobros, o con la hoja vacía, los cobros vigentes no se tocan (§3.6).
         List<TransitOfficeAdditionalCharge> newCharges = [];
@@ -317,8 +316,27 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             .Take(OtTariffTemplateCatalog.MaxImportHistory)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return imports.Select(ToItem).ToList();
+        var fingerprint = imports.Find(x => x.Status == Preview) is { } pending
+            ? await CurrentFingerprintAsync(pending, cancellationToken).ConfigureAwait(false)
+            : null;
+        return imports.Select(x => ToItem(x, IsStale(x, fingerprint))).ToList();
     }
+
+    private Task<string> CurrentFingerprintAsync(TransitOfficeTariffImport import, CancellationToken cancellationToken) =>
+        OtTariffLock.FingerprintAsync(_context, import.TransitOfficeId, import.TariffYear, cancellationToken);
+
+    /// <summary>Un lote anterior a la huella no permite saber si algo cambió: también es obsoleto.</summary>
+    private static bool IsStale(TransitOfficeTariffImport import, string? currentFingerprint) =>
+        import.Status == Preview && (import.BaseFingerprint is null || import.BaseFingerprint != currentFingerprint);
+
+    /// <summary>Si otro lote se confirmó después, responder que este quedó confirmado sería engañoso (CR-5).</summary>
+    private Task<bool> WasSupersededAsync(TransitOfficeTariffImport import, CancellationToken cancellationToken) =>
+        _context.TransitOfficeTariffImports.AnyAsync(
+            x => x.TransitOfficeId == import.TransitOfficeId
+                && x.TariffYear == import.TariffYear
+                && x.Status == "confirmed"
+                && x.ConfirmedAt > import.ConfirmedAt,
+            cancellationToken);
 
     /// <summary>Compara el archivo con lo vigente y arma el lote con sus conteos, huella y avisos.</summary>
     private async Task<TransitOfficeTariffImport> BuildPreviewAsync(
@@ -341,7 +359,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
 
         var manual = OtTariffImportComparison
             .ManualRowChanges(
-                currentRows.Select(x => new OtTariffCurrent<OtTariffRowDraft>(x.row.Id, x.row.Origin, x.Code, ToDraft(x.row))),
+                currentRows.Select(x => new OtTariffCurrent<OtTariffRowDraft>(x.row.Id, x.row.Origin, x.Code, OtTariffRowMapping.ToDraft(x.row))),
                 draft.Rows)
             .ToList();
         if (draft.Charges.Count > 0)
@@ -388,7 +406,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             SourceTitle = parsed.Title,
             SourceOfficeCode = parsed.OfficeCode,
             SourceFormat = parsed.SourceFormat,
-            Status = "preview",
+            Status = Preview,
             RowCount = draft.Rows.Count,
             InsertedCount = draft.Rows.Count - updated,
             UpdatedCount = updated,
@@ -439,78 +457,6 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         _context.TransitOfficeTariffImports.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == importId && x.TransitOfficeId == transitOfficeId && x.TariffYear == year, cancellationToken);
 
-    private static TransitOfficeTariffRow ToEntity(
-        OtTariffRowDraft draft,
-        Guid importId,
-        Guid transitOfficeId,
-        short year,
-        Guid? actorId,
-        DateTimeOffset now)
-    {
-        var parsed = draft.Parsed;
-        return new TransitOfficeTariffRow
-        {
-            Id = Guid.CreateVersion7(),
-            TariffYear = year,
-            TransitOfficeId = transitOfficeId,
-            ImportId = importId,
-            TemplateProcedureCode = parsed.TemplateProcedureCode,
-            ProcedureName = parsed.ProcedureName,
-            Variant = parsed.Variant,
-            VehicleTariffClassId = draft.VehicleTariffClassId,
-            DocumentName = parsed.DocumentName,
-            FlitTypeRaw = parsed.FlitTypeRaw,
-            ProcedureTypeId = draft.ProcedureTypeId,
-            OrganismRightsCop = parsed.OrganismRightsCop,
-            MinistryRightsCop = parsed.MinistryRightsCop,
-            RuntRightsCop = parsed.RuntRightsCop,
-            CuplCop = parsed.CuplCop,
-            LicenseOrPlateCop = parsed.LicenseOrPlateCop,
-            PlateSpeciesCop = parsed.PlateSpeciesCop,
-            PlateIssueCop = parsed.PlateIssueCop,
-            ProvisionalPermitCop = parsed.ProvisionalPermitCop,
-            TaxiStickersCop = parsed.TaxiStickersCop,
-            OperationCardCop = parsed.OperationCardCop,
-            TotalCop = parsed.TotalCop,
-            ConceptsSumCop = parsed.ConceptsSumCop,
-            ControlStatus = parsed.ControlStatus,
-            SourcePage = parsed.SourcePage,
-            Observation = parsed.Observation,
-            IsCurrent = false,
-            CreatedAt = now,
-            CreatedBy = actorId,
-        };
-    }
-
-    private static OtTariffRowDraft ToDraft(TransitOfficeTariffRow row) =>
-        new()
-        {
-            VehicleTariffClassId = row.VehicleTariffClassId,
-            ProcedureTypeId = row.ProcedureTypeId,
-            Parsed = new OtTariffParsedRow
-            {
-                TemplateProcedureCode = row.TemplateProcedureCode,
-                ProcedureName = row.ProcedureName,
-                Variant = row.Variant,
-                VehicleClassCode = string.Empty,
-                DocumentName = row.DocumentName,
-                FlitTypeRaw = row.FlitTypeRaw,
-                OrganismRightsCop = row.OrganismRightsCop,
-                MinistryRightsCop = row.MinistryRightsCop,
-                RuntRightsCop = row.RuntRightsCop,
-                CuplCop = row.CuplCop,
-                LicenseOrPlateCop = row.LicenseOrPlateCop,
-                PlateSpeciesCop = row.PlateSpeciesCop,
-                PlateIssueCop = row.PlateIssueCop,
-                ProvisionalPermitCop = row.ProvisionalPermitCop,
-                TaxiStickersCop = row.TaxiStickersCop,
-                OperationCardCop = row.OperationCardCop,
-                TotalCop = row.TotalCop,
-                SourcePage = row.SourcePage,
-                Observation = row.Observation,
-            },
-        };
-
     private async Task SaveAsync(CancellationToken cancellationToken)
     {
         try
@@ -527,7 +473,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         }
     }
 
-    private static OtTariffImportItem ToItem(TransitOfficeTariffImport entity) =>
+    private static OtTariffImportItem ToItem(TransitOfficeTariffImport entity, bool isStale = false) =>
         new()
         {
             Id = entity.Id,
@@ -551,6 +497,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             SourceFormat = entity.SourceFormat,
             CreatedAt = entity.CreatedAt,
             ConfirmedAt = entity.ConfirmedAt,
+            IsStale = isStale,
         };
 
     private static (string Code, string Variant, Guid ClassId) Grain(TransitOfficeTariffRow row) =>

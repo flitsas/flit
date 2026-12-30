@@ -47,12 +47,6 @@ public interface IOtTariffImportRepository
         Guid importId,
         CancellationToken cancellationToken = default);
 
-    Task<OtTariffImportItem?> GetImportAsync(
-        Guid transitOfficeId,
-        short year,
-        Guid importId,
-        CancellationToken cancellationToken = default);
-
     Task<OtTariffImportItem> ConfirmAsync(
         Guid transitOfficeId,
         short year,
