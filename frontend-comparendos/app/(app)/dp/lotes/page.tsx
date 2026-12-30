@@ -1,18 +1,20 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Modal, usePaginacion, VehicleLoader } from "@flit/ui";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { Chip } from "@/components/ui/Chip";
-import { controlCls } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, controlCls } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { avanceLote, ESTADO_ITEM_LOTE, ESTADO_LOTE, hojaLote } from "@/lib/dp";
 import type { Etiqueta } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import { useCarga } from "@/lib/useCarga";
+import { useSondeo } from "@/lib/useSondeo";
 import { buildXlsx, XLSX_MIME } from "@/lib/xlsx";
 
 interface Lote {
@@ -35,15 +37,6 @@ interface ItemLote {
 }
 
 const etiqueta = (mapa: Record<string, Etiqueta>, v: string): Etiqueta => mapa[v] ?? { texto: v, tono: "neutral" };
-
-/** Mientras un lote está en curso, se vuelve a consultar cada pocos segundos. */
-function useSondeo(activo: boolean, recargar: () => void, ms = 4000) {
-  useEffect(() => {
-    if (!activo) return;
-    const t = setInterval(recargar, ms);
-    return () => clearInterval(t);
-  }, [activo, recargar, ms]);
-}
 
 function Avance({ l }: { l: Lote }) {
   const pct = avanceLote(l);
@@ -126,18 +119,28 @@ function Lotes() {
   return (
     <section className="flex flex-col gap-4">
       <Encabezado
-        titulo="Envíos masivos de derechos de petición"
-        descripcion="Para iniciar uno, selecciona los comparendos en la bandeja (mismo organismo de tránsito, hasta 500) y elige «Enviar derecho de petición»."
+        titulo="Envíos masivos anteriores"
+        descripcion="El historial de los que salieron uno por comparendo. Ahora se envían cartas: en la bandeja eliges los comparendos y FLIT los reúne por propietario y organismo."
+        acciones={
+          <>
+            <Link href="/cartas" className={controlCls(false)}>
+              Ver las cartas
+            </Link>
+            <Link href="/bandeja" className={BOTON_PRIMARIO_CLS}>
+              Ir a la bandeja
+            </Link>
+          </>
+        }
       />
       <DataTable
-        ariaLabel="Envíos masivos"
+        ariaLabel="Envíos masivos anteriores"
         rows={pg.paginar(filas)}
         getRowKey={(l) => l.id}
         onRowClick={(l) => abrir(l.id)}
         status={lista.estado}
         errorMessage={lista.error ?? undefined}
         onRetry={lista.recargar}
-        emptyMessage="Todavía no hay envíos masivos."
+        emptyMessage="Tu empresa no hizo envíos masivos antes de las cartas."
         columns={[
           { key: "creado", header: "Creado", render: (l) => formatoFechaHora(l.creadoEn) },
           { key: "estado", header: "Estado", render: (l) => <Chip e={etiqueta(ESTADO_LOTE, l.estado)} /> },
@@ -155,7 +158,7 @@ function Lotes() {
   );
 }
 
-/** Lotes de DP de la empresa y su avance (HU #13491 sobre la API de la HU #13489, §6.17). */
+/** Los lotes de DP de antes de las cartas (HU #13491): solo se consultan. */
 export default function LotesDp() {
   return (
     <Requiere permiso={P.dpEnviarMasivo}>

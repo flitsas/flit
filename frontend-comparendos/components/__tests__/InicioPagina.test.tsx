@@ -84,7 +84,7 @@ const operacion = (conValores: boolean) => {
         { tramo: "De 1 a 6 meses", cantidad: 0, valor: v(0), desde: "2026-05-19", hasta: "2026-10-19" },
         { tramo: "Sin fecha de imposición", cantidad: 2, valor: v(500_000), desde: null, hasta: null },
       ],
-      dpPorOrganismo: [{ organismoId: "o1", nombre: "Secretaría de Movilidad de Bogotá", enviados: 4, favorables: 1, respondidos: 4, diasPromedio: 12.5 }],
+      dpPorOrganismo: [{ organismoId: "o1", nombre: "Secretaría de Movilidad de Bogotá", enviados: 4, favorables: 1, respondidos: 4, diasPromedio: 12.5, cartas: 2 }],
     },
   };
 };
@@ -113,6 +113,10 @@ const resumen = {
   necesitanAlgo: [{ empresaId: "e2", nombre: "Renting", motivos: ["Sin representante legal", "Sin correo para respuestas"] }],
 };
 
+/** /cartas-dp/resumen (DP 2.0). */
+const SIN_CARTAS = { porRadicar: 0, envioFallido: 0, vencidas: 0, porInsistir: 0, enCurso: 0, porConfirmar: 0 };
+let cartas = SIN_CARTAS;
+
 describe("Inicio de Comparendos", () => {
   beforeEach(() => {
     apiFetch.mockReset();
@@ -121,12 +125,14 @@ describe("Inicio de Comparendos", () => {
       if (ruta === "/comparendos/operacion") return operacion(!!(sesion as { empresa?: { capacidades?: { reportes?: boolean } } })?.empresa?.capacidades?.reportes);
       if (ruta === "/admin/resumen") return op?.query?.partes === "impacto" ? impacto : resumen;
       if (ruta === "/admin/empresas") return [];
+      if (ruta === "/cartas-dp/resumen") return cartas;
       if (ruta === "/comparendos/contadores") return op?.query?.sinGestion ? { ...contadores, total: 12 } : op?.query?.juridico ? { ...contadores, total: 2 } : contadores;
       throw new Error(`ruta sin simular: ${ruta}`);
     });
   });
   afterEach(() => {
     cleanup();
+    cartas = SIN_CARTAS;
     busqueda = "";
   });
 
@@ -262,6 +268,79 @@ describe("Inicio de Comparendos", () => {
     // Los frentes de B todavía no tienen cifra: se ven en «—», no con las de A.
     expect(within(screen.getByTestId("frente-sinGestion")).getByText("—")).toBeTruthy();
     expect(apiFetch.mock.calls.some(([ruta, op]) => ruta === "/reportes/dinero" && op?.query?.partes === "inicio")).toBe(true);
+  });
+
+  describe("DP 2.0: las cartas que piden algo", () => {
+    const pidioCartas = () => apiFetch.mock.calls.filter(([ruta]) => ruta === "/cartas-dp/resumen");
+
+    it("cada cifra abre la lista con su filtro; la que está en cero no enlaza", async () => {
+      sesion = gestora(false);
+      cartas = { ...SIN_CARTAS, porRadicar: 1, vencidas: 31, porInsistir: 30, enCurso: 4 };
+      render(<Inicio />);
+      const panel = await screen.findByTestId("cartas-inicio");
+      expect(await within(panel).findByRole("link", { name: "Por radicar: 1 carta. Radicar y registrar el radicado" })).toHaveAttribute("href", "/cartas?estado=PorRadicar");
+      expect(within(panel).getByRole("link", { name: "Plazo vencido: 31 cartas. Falta insistir en 30" })).toHaveAttribute("href", "/cartas?vencidas=true");
+      expect(within(panel).getByTestId("cartas-envioFallido").closest("a")).toBeNull();
+      // «En curso» sale sola: no pide nada.
+      expect(within(panel).queryByText("En curso")).toBeNull();
+      expect(within(panel).getByRole("link", { name: "Ver todas" })).toHaveAttribute("href", "/cartas");
+    });
+
+    it("sin nada pendiente lo dice", async () => {
+      sesion = gestora(false);
+      cartas = { ...SIN_CARTAS, enCurso: 2 };
+      render(<Inicio />);
+      expect(await screen.findByText("Ninguna carta pide algo hoy.")).toBeInTheDocument();
+    });
+
+    it("la empresa sin derechos de petición no lo ve ni lo pide", async () => {
+      const s = gestora(false);
+      s.empresa.capacidades.derechosPeticion = false;
+      sesion = s;
+      render(<Inicio />);
+      await screen.findByTestId("gestion");
+      expect(screen.queryByTestId("cartas-inicio")).toBeNull();
+      expect(pidioCartas()).toHaveLength(0);
+    });
+
+    it("si no se pueden contar, el resto del Inicio sigue y se reintenta solo eso", async () => {
+      sesion = gestora(false);
+      const base = apiFetch.getMockImplementation()!;
+      let falla = true;
+      apiFetch.mockImplementation(async (ruta: string, op?: { query?: Record<string, unknown> }) => {
+        if (ruta === "/cartas-dp/resumen" && falla) throw new Error("Sin conexión");
+        return base(ruta, op);
+      });
+      render(<Inicio />);
+      const panel = await screen.findByTestId("cartas-inicio");
+      expect(await within(panel).findByText("No se pudieron contar las cartas.")).toBeInTheDocument();
+      expect(screen.queryByText("No se pudo cargar el tablero")).toBeNull();
+      expect(await screen.findByTestId("gestion")).toBeTruthy();
+      falla = false;
+      const antes = apiFetch.mock.calls.length;
+      fireEvent.click(within(panel).getByRole("button", { name: "Reintentar" }));
+      expect(await within(panel).findByText("Ninguna carta pide algo hoy.")).toBeInTheDocument();
+      expect(apiFetch.mock.calls.length).toBe(antes + 1);
+    });
+
+    it("el SuperAdmin las ve de la empresa elegida, y al cambiarla no quedan las cifras de la anterior", async () => {
+      sesion = { usuario: { id: "s", email: "s@flit.test", esSuperAdmin: true }, permisos: [], empresa: null };
+      const [a, b] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+      busqueda = `empresa=${a}`;
+      cartas = { ...SIN_CARTAS, porRadicar: 8 };
+      const base = apiFetch.getMockImplementation()!;
+      apiFetch.mockImplementation(async (ruta: string, op?: { query?: Record<string, unknown> }) => {
+        if (ruta === "/admin/empresas") return [{ id: a, nombre: "Empresa A" }, { id: b, nombre: "Empresa B" }];
+        if (op?.query?.empresa === b) return new Promise(() => {});
+        return base(ruta, op);
+      });
+      render(<Inicio />);
+      const tarjeta = await screen.findByRole("link", { name: /^Por radicar: 8 cartas/ });
+      expect(tarjeta).toHaveAttribute("href", `/cartas?empresa=${a}&estado=PorRadicar`);
+      expect(pidioCartas()[0][1].query).toEqual({ empresa: a });
+      fireEvent.change(await screen.findByLabelText("Empresa"), { target: { value: b } });
+      await waitFor(() => expect(within(screen.getByTestId("cartas-porRadicar")).getByText("—")).toBeInTheDocument());
+    });
   });
 
   it("si el impacto falla, su panel ofrece reintentar y el resto del Inicio del SuperAdmin sigue", async () => {

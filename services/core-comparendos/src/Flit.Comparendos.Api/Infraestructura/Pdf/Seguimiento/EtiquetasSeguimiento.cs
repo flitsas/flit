@@ -55,6 +55,12 @@ public static class EtiquetasSeguimiento
         ["DpEnviandoSinReaccion"] = "DP sin confirmación de envío",
         // Frente 7: la pantalla (S4) lo etiqueta con EVENTO_TIMELINE; mientras tanto el PDF no dice «Movimiento».
         ["ResolucionSancionatoria"] = "Resolución sancionatoria",
+        // DP 2.0: cartas e insistencias (el mismo texto que la pantalla).
+        ["DpPorRadicar"] = "Carta lista para radicar en el portal",
+        ["DpRadicado"] = "Carta radicada ante el organismo",
+        ["DpInsistenciaEnviada"] = "Insistencia enviada",
+        ["DpInsistenciaFallida"] = "Insistencia no enviada",
+        ["DpDescartado"] = "Carta descartada",
     };
 
     /// <summary>Los tipos de evento que la pantalla etiqueta: todos los de <c>EVENTO_TIMELINE</c> (el Frente 4 sumó los dos de DP que faltaban).</summary>
@@ -85,6 +91,7 @@ public static class EtiquetasSeguimiento
         ["RespuestaFavorable"] = "Respuesta OT: favorable",
         ["RespuestaPorConfirmar"] = "Respuesta OT: favorable por confirmar",
         ["RespuestaDesfavorable"] = "Respuesta OT: desfavorable",
+        ["RespuestaSinFondo"] = "Respuesta OT: sin fondo",
         ["NoEncontrado"] = "No encontrado en fuente",
         ["Inactivado"] = "Inactivado",
     };

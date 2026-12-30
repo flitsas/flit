@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Domain.Dp;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Semillas;
@@ -16,6 +18,8 @@ internal static class TipologiasSemilla
     private const string Vencido = "Vencido";
     private const string Caducado = "Caducado";
     private const string Prescrito = "Prescrito";
+    private const string Entidad = "tipologia_dp";
+    private const string Retirar = "RETIRAR";
 
     private static readonly (string Codigo, string Nombre, string Descripcion, string[] Estados, bool Masivo, string[] Alias)[] Tesis =
     [
@@ -74,6 +78,33 @@ internal static class TipologiasSemilla
                 LegacyV1Codigo = t.Codigo,
                 CreadoEn = ahora,
             });
+        }
+
+        await RetirarAsync(db, ahora, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// DP 2.0 (S2.4): apaga una sola vez las que pasaron a ser argumentos de la carta. La marca es su registro en la auditoría: si un
+    /// administrador reactiva una, el siguiente arranque la respeta. Lo que cada empresa tenía habilitado no se toca.
+    /// </summary>
+    private static async Task RetirarAsync(ComparendosDb db, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var retiradas = await db.AuditoriasConfiguracion.Where(a => a.Entidad == Entidad && a.Accion == Retirar).Select(a => a.EntidadId).ToListAsync(ct).ConfigureAwait(false);
+        await db.Tipologias.Where(t => TipologiasRetiradas.Codigos.Contains(t.Codigo)).LoadAsync(ct).ConfigureAwait(false);
+        // Local trae también las recién sembradas: en un ambiente nuevo nacen apagadas.
+        foreach (var t in db.Tipologias.Local.Where(t => TipologiasRetiradas.Codigos.Contains(t.Codigo) && !retiradas.Contains(t.Id.ToString())).ToList())
+        {
+            db.AuditoriasConfiguracion.Add(new AuditoriaConfiguracion
+            {
+                Id = Guid.CreateVersion7(),
+                Entidad = Entidad,
+                EntidadId = t.Id.ToString(),
+                Accion = Retirar,
+                Cambios = JsonSerializer.Serialize(new[] { new { campo = "activo", anterior = t.Activo, nuevo = false } }),
+                UsuarioNombre = "FLIT",
+                RegistradoEn = ahora,
+            });
+            t.Activo = false;
         }
     }
 }

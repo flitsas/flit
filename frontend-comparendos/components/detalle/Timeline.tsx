@@ -244,6 +244,7 @@ function ResultadoDelDp({ r }: { r: ResultadoDp }) {
         <StatusBadge label={r.estado} tone={r.tono} />
       </div>
       {partes.length > 0 && <p className="m-0 text-sm">{partes.join(" · ")}</p>}
+      {r.sigueEsperando && <p className="m-0 text-sm text-muted-foreground">El organismo contestó sin resolver lo pedido: se sigue esperando su respuesta.</p>}
       {r.ahorro !== null && <p className="m-0 text-sm text-muted-foreground">Ahorro: {formatoPesos(r.ahorro)} (valor al radicar)</p>}
     </section>
   );

@@ -52,7 +52,7 @@ public sealed class ReportesTests(ApiConFuente api) : IClassFixture<ApiConFuente
         (await cliente.PostAsync($"/api/v1/comparendos/comparendos/{ids["R1"]}/pago", pago, ct)).EnsureSuccessStatusCode();
         foreach (var (numero, sentido) in new[] { ("R2", "Favorable"), ("R3", "Desfavorable") })
         {
-            (await cliente.PostAsJsonAsync($"/api/v1/comparendos/comparendos/{ids[numero]}/dp", new { tipologiaId = da }, ct)).EnsureSuccessStatusCode();
+            (await EnviarDpAsync(api, cliente, ids[numero], da, ct)).EnsureSuccessStatusCode();
             using var respuesta = new MultipartFormDataContent
             {
                 { new StringContent($"OT-{numero}"), "radicadoOt" }, { new StringContent("2026-10-09"), "fecha" }, { new StringContent(sentido), "sentido" },

@@ -20,7 +20,11 @@ public sealed record DocumentoPdf(
     string Titulo,
     string Referencia,
     IReadOnlyList<CampoFicha> Ficha,
-    IReadOnlyList<SeccionPdf> Secciones);
+    IReadOnlyList<SeccionPdf> Secciones)
+{
+    /// <summary>DP 2.0: el membrete propio de la empresa. Vacío = el de FLIT.</summary>
+    public MembretePdf? Membrete { get; init; }
+}
 
 /// <summary>Dato de la ficha; <paramref name="Columnas"/> de 1 a 3 (la ficha tiene tres columnas).</summary>
 public sealed record CampoFicha(string Etiqueta, string Valor, uint Columnas = 1);

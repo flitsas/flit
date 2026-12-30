@@ -107,6 +107,7 @@ public class ApiDePrueba : IAsyncLifetime
             ["Comparendos:Plataforma:RegistrarManifiesto"] = "false",
             ["Comparendos:Trabajos:Habilitados"] = "false",
             ["Comparendos:Simulacion:Habilitada"] = "true",
+            ["Comparendos:Organismos:CorreosReales"] = "true",
             ["Comparendos:Archivos:GuardarEnBase"] = "true",
             [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
@@ -189,7 +190,11 @@ public class ApiDePrueba : IAsyncLifetime
         return ((IPEndPoint)l.LocalEndpoint).Port;
     }
 
-    private HttpClient ClienteKestrel() => new()
+    /// <remarks>
+    /// Con <c>Expect: 100-continue</c> el cliente espera un segundo por defecto y luego manda el cuerpo igual. Con la máquina ocupada ese
+    /// segundo no alcanza: la prueba del tope de carga chocaba con la conexión cerrada en vez de leer el 413.
+    /// </remarks>
+    private HttpClient ClienteKestrel() => new(new SocketsHttpHandler { Expect100ContinueTimeout = TimeSpan.FromSeconds(60) })
     {
         // Program.Build escucha en todas las interfaces ([::]:puerto): se llama por 127.0.0.1 al puerto asignado.
         BaseAddress = new Uri($"http://127.0.0.1:{new Uri(App.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()

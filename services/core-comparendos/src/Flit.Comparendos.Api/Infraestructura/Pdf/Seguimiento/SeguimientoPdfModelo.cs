@@ -19,7 +19,11 @@ public sealed record SeguimientoContenido(
     IReadOnlyList<TarjetaEvento> Eventos,
     IReadOnlyList<FilaCambio> Cambios,
     IReadOnlyList<TarjetaConductor> Conductores,
-    IReadOnlyList<TarjetaIntento> Intentos);
+    IReadOnlyList<TarjetaIntento> Intentos)
+{
+    /// <summary>DP 2.0: el membrete propio de la empresa. Vacío = el de FLIT.</summary>
+    public MembretePdf? Membrete { get; init; }
+}
 
 /// <summary>Textos exactos del contrato (ProblemDetails.detail).</summary>
 public static class SeguimientoMensajes

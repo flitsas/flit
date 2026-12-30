@@ -13,14 +13,14 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
 import { Interruptor } from "@/components/ui/Interruptor";
+import { AvisoVisible } from "@/components/ui/AvisoVisible";
 import { ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { CANAL_CORREO, estadoComunicacion, opciones, TIPO_COMUNICACION } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { mensajesAParams, mensajesDeParams, opcionesEstadoMensajes } from "@/lib/estadoMensajes";
-import { leerDestinatarios, resumenDestinatarios, sePuedeReintentar } from "@/lib/mensajes";
+import { leerDestinatarios, resumenDestinatarios } from "@/lib/mensajes";
 import { P } from "@/lib/nav";
-import { tienePermiso } from "@/lib/sesion";
 import type { MensajeDetalle, MensajeFila, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 import { crearUrlPropia } from "@/lib/urlPropia";
@@ -38,14 +38,12 @@ function Lista({ titulo, valores }: { titulo: string; valores: string[] }) {
 }
 
 function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; onCerrar: () => void; onCambio: () => void; onComparendo: (id: string) => void }) {
-  const { sesion } = useSesion();
   const toast = useToast();
   const detalle = useCarga(`mensaje:${id}`, (signal) => apiFetch<MensajeDetalle>(`/mensajes/${id}`, { signal }));
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const m = detalle.datos;
   const dest = leerDestinatarios(m?.destinatarios);
-  const puedeReintentar = !!m && sePuedeReintentar(m.estado, !!sesion?.usuario.esSuperAdmin) && tienePermiso(sesion, P.avisosEnviar);
 
   const reintentar = async () => {
     setOcupado(true);
@@ -117,8 +115,8 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
                 <h3 className="text-xs font-semibold">Adjuntos</h3>
                 {m.adjuntos.map((a) => (
                   <button key={a.archivoId} type="button" className={`${controlCls(false)} justify-start`} onClick={() => void apiDownload(`/archivos/${a.archivoId}`, a.nombre).catch((e: unknown) => setError(e instanceof Error ? e.message : "No se pudo descargar."))}>
-                    <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
-                    {a.nombre}
+                    <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 truncate" title={a.nombre}>{a.nombre}</span>
                   </button>
                 ))}
               </div>
@@ -134,14 +132,19 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
               ))}
               {m.proximoIntentoEn && <p className="text-xs text-muted-foreground">Próximo intento: {formatoFechaHora(m.proximoIntentoEn)}</p>}
             </div>
-            {puedeReintentar && (
+            {/* Lo decide el servidor: volver a enviar una carta o una insistencia pide los mismos permisos que enviarla. */}
+            {m.puedeReintentar && (
               <button type="button" className={controlCls(false)} disabled={ocupado} onClick={reintentar}>
                 <Icono nombre="reintento" className="h-3.5 w-3.5" />
                 Reintentar envío
               </button>
             )}
             {m.estado === "Rebotado" && <InlineAlert tone="warning" compact>Rebotó: la dirección no existe. Corrige el correo del destinatario en vez de reintentar.</InlineAlert>}
-            {error && <InlineAlert tone="error" compact>{error}</InlineAlert>}
+            {error && (
+              <AvisoVisible>
+                <InlineAlert tone="error" compact>{error}</InlineAlert>
+              </AvisoVisible>
+            )}
           </aside>
         </div>
       )}
@@ -335,7 +338,7 @@ function Centro() {
               </div>
             ),
           },
-          { key: "dest", header: "Destinatarios", render: (m) => resumenDestinatarios(leerDestinatarios(m.destinatarios)) },
+          { key: "dest", header: "Destinatarios", render: (m) => <span className="max-lg:wrap-anywhere">{resumenDestinatarios(leerDestinatarios(m.destinatarios))}</span> },
           { key: "asunto", header: "Asunto", render: (m) => <span className="line-clamp-2">{m.asunto}</span> },
           {
             key: "estado",

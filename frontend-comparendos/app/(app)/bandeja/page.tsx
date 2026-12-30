@@ -8,10 +8,10 @@ import { ActionsMenu, Cargador, DataTable, EstadoVacio, InlineAlert, Modal, type
 import { BusquedaRapida } from "@/components/bandeja/BusquedaRapida";
 import { COLUMNAS_BANDEJA } from "@/components/bandeja/columnas";
 import { EnvioMasivoAviso } from "@/components/bandeja/EnvioMasivoAviso";
-import { EnvioMasivoDp } from "@/components/bandeja/EnvioMasivoDp";
 import { EtiquetasFiltros } from "@/components/bandeja/EtiquetasFiltros";
 import { MenuFiltros } from "@/components/bandeja/MenuFiltros";
 import { TarjetasBandeja } from "@/components/bandeja/TarjetasBandeja";
+import { ArmarCartas } from "@/components/cartas/ArmarCartas";
 import { SelectorColumnas } from "@flit/ui/SelectorColumnas";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { useSesion } from "@/components/ComparendosShell";
@@ -20,15 +20,17 @@ import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { BOTON_PRIMARIO_CLS, controlCls, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
+import { MAXIMO_SELECCION } from "@/lib/armarCarta";
 import { textoCambioOrden, textoOrden } from "@/lib/orden";
 import { COLUMNA_FIJA, guardadas, guardar, ocultasDesde } from "@/lib/columnas";
-import { MAXIMO_LOTE } from "@/lib/dp";
 import { FILAS_POR_PARTE, mensajeExportacion, nombreParte, PARTES_SIN_CONFIRMAR, partesDe } from "@/lib/exportar";
 import { aQuery, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, quitarEtiqueta, type FiltrosBandeja } from "@/lib/filtros";
 import { P } from "@/lib/nav";
 import { capacidades, tienePermiso } from "@/lib/sesion";
 import type { Contadores, FilaBandeja, Nit, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
+
+const ENLACE_BARRA_CLS = "min-h-9 font-semibold text-flit-brand-ink hover:underline";
 
 const ORDENES = [
   { valor: "", texto: "Por urgencia" },
@@ -96,9 +98,10 @@ function ContenidoBandeja() {
   const [exportando, setExportando] = useState<string | null>(null);
   const [confirmarPartes, setConfirmarPartes] = useState<number | null>(null);
   const abrir = useAbrirDetalle();
-  // Selección para el envío masivo de DP: se conserva al cambiar de página, se limpia al cambiar los filtros.
+  // Selección para armar cartas o enviar avisos: se conserva al cambiar de página, se limpia al cambiar los filtros.
   const [marcados, setMarcados] = useState<Map<string, FilaBandeja>>(new Map());
-  const [envioMasivo, setEnvioMasivo] = useState(false);
+  // Los comparendos con los que se abrió «Armar cartas»; null = cerrado.
+  const [paraCartas, setParaCartas] = useState<string[] | null>(null);
   const [page, setPage] = useState(inicial.vista.pagina);
   // Epic #14971: llegó desde una cifra de Reportes o del Inicio. El aviso dura mientras los filtros sean los del enlace.
   const [origen, setOrigen] = useState(inicial.vista.origen ?? null);
@@ -123,9 +126,9 @@ function ContenidoBandeja() {
     if (nuevaQuery === new URLSearchParams(window.location.search).toString()) return;
     router.replace(nuevaQuery ? `/bandeja?${nuevaQuery}` : "/bandeja", { scroll: false });
   }, [cargandoSesion, nuevaQuery, router]);
-  const puedeLote = !esSuperAdmin && tienePermiso(sesion, P.dpEnviarMasivo) && capacidades(sesion).derechosPeticion;
+  const puedeCartas = !esSuperAdmin && tienePermiso(sesion, P.dpGenerar) && capacidades(sesion).derechosPeticion;
   const puedeAvisos = !esSuperAdmin && tienePermiso(sesion, P.avisosEnviar);
-  const seleccionable = puedeLote || puedeAvisos;
+  const seleccionable = puedeCartas || puedeAvisos;
   const [envioAviso, setEnvioAviso] = useState(false);
   // Columnas configurables (§7.1): lo elegido en esta pantalla gana; si no, lo guardado para este usuario.
   const usuarioId = sesion?.usuario.id ?? "";
@@ -227,13 +230,10 @@ function ContenidoBandeja() {
       <input type="checkbox" aria-label="Seleccionar los comparendos de esta página" checked={todosMarcados} onChange={(e) => alternar(pagina, e.target.checked)} />
     ),
     render: (f) => (
-      <input
-        type="checkbox"
-        aria-label={`Seleccionar ${f.numero}`}
-        checked={marcados.has(f.id)}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => alternar([f], e.target.checked)}
-      />
+      // En celular la casilla se toca con el dedo: el área crece sin mover nada (44 px).
+      <label className="inline-flex cursor-pointer items-center justify-center max-lg:-m-3.5 max-lg:p-3.5" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" aria-label={`Seleccionar ${f.numero}`} className="max-lg:h-4 max-lg:w-4" checked={marcados.has(f.id)} onChange={(e) => alternar([f], e.target.checked)} />
+      </label>
     ),
   };
   // Acciones por fila (Epic GDC-8, §7.1): cada una abre el detalle en su sección, donde está la acción con su motivo de
@@ -385,15 +385,31 @@ function ContenidoBandeja() {
           />
 
           {seleccionable && marcados.size > 0 && (
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-semibold">
+            // Se queda a la vista: en celular cada comparendo ocupa casi una pantalla y, al marcar el segundo, las acciones se perdían.
+            <div
+              role="group"
+              aria-label="Con los comparendos seleccionados"
+              data-testid="barra-seleccion"
+              className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[9px] border border-[color:var(--di-border)] bg-card px-3 py-2 text-sm"
+            >
+              <span className="font-semibold" role="status">
                 {marcados.size} seleccionado{marcados.size === 1 ? "" : "s"}
-                {marcados.size > MAXIMO_LOTE && ` (máximo ${MAXIMO_LOTE} por envío)`}
+                {marcados.size > MAXIMO_SELECCION && ` (máximo ${MAXIMO_SELECCION.toLocaleString("es-CO")} a la vez)`}
               </span>
-              {puedeLote && (
-                <button type="button" className={controlCls(true)} onClick={() => setEnvioMasivo(true)}>
+              {/* En celular y tableta la tabla son tarjetas y no hay casilla de «toda la página». */}
+              {!todosMarcados && (
+                <button type="button" className={`${ENLACE_BARRA_CLS} lg:hidden`} onClick={() => alternar(pagina, true)}>
+                  Toda la página
+                </button>
+              )}
+              <button type="button" aria-label="Quitar selección" className={ENLACE_BARRA_CLS} onClick={() => setMarcados(new Map())}>
+                Quitar<span className="max-sm:hidden"> selección</span>
+              </button>
+              <span aria-hidden className="h-0 basis-full sm:hidden" />
+              {puedeCartas && (
+                <button type="button" className={controlCls(true)} onClick={() => setParaCartas([...marcados.keys()])}>
                   <Icono nombre="radicacion" className="h-3.5 w-3.5" />
-                  Enviar derecho de petición
+                  {marcados.size === 1 ? "Armar la carta" : "Armar cartas"}
                 </button>
               )}
               {puedeAvisos && (
@@ -402,9 +418,6 @@ function ContenidoBandeja() {
                   Enviar aviso
                 </button>
               )}
-              <button type="button" className="font-semibold text-flit-brand-ink hover:underline" onClick={() => setMarcados(new Map())}>
-                Quitar selección
-              </button>
             </div>
           )}
 
@@ -469,7 +482,18 @@ function ContenidoBandeja() {
           </p>
         </Modal>
       )}
-      {envioMasivo && <EnvioMasivoDp filas={[...marcados.values()]} onCerrar={() => setEnvioMasivo(false)} />}
+      {paraCartas && (
+        <ArmarCartas
+          comparendoIds={paraCartas}
+          onCerrar={(creadas) => {
+            setParaCartas(null);
+            if (!creadas) return;
+            setMarcados(new Map());
+            lista.recargar();
+            contadores.recargar();
+          }}
+        />
+      )}
       {envioAviso && (
         <EnvioMasivoAviso
           filas={[...marcados.values()]}

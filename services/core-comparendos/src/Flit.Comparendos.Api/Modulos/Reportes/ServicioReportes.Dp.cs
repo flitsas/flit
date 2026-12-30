@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
@@ -11,11 +12,12 @@ namespace Flit.Comparendos.Api.Modulos.Reportes;
 /// (<see cref="ServicioReportes.KpisAsync"/>), así que esas dos columnas suman la cifra del Resumen. «Sin respuesta» de la
 /// fila NO es la del Resumen: esa es a hoy, sin periodo.
 /// </summary>
-public sealed record FilaDp(string Clave, string Nombre, int Enviados, int Favorables, int Desfavorables, int SinRespuesta, decimal? DiasPromedio, decimal? TasaExito);
+/// <param name="Cartas">En cuántas cartas salieron los enviados. Vacío por infracción: una carta puede llevar varias.</param>
+public sealed record FilaDp(string Clave, string Nombre, int Enviados, int Favorables, int Desfavorables, int SinRespuesta, decimal? DiasPromedio, decimal? TasaExito, int? Cartas = null);
 
 public sealed record CeldaDp(Guid OrganismoId, string Organismo, string Infraccion, int Enviados, int Favorables, int Desfavorables, decimal? TasaExito);
 
-public sealed record ConsolidadoDp(Guid EmpresaId, string Empresa, Guid OrganismoId, string Organismo, int Enviados, int Favorables, int Desfavorables, int SinRespuesta, decimal? TasaExito);
+public sealed record ConsolidadoDp(Guid EmpresaId, string Empresa, Guid OrganismoId, string Organismo, int Enviados, int Favorables, int Desfavorables, int SinRespuesta, decimal? TasaExito, int Cartas = 0);
 
 public sealed record DpPositivo(Guid ComparendoId, string Numero, string? Placa, string Radicado, string Organismo, DateOnly? FechaRadicacion, DateOnly FechaRespuesta, decimal? ValorAlRadicar);
 
@@ -40,7 +42,8 @@ public sealed record ReporteDp(
     int TotalVencidos,
     IReadOnlyList<ConsolidadoDp>? Consolidado,
     int DpPorConfirmar = 0,
-    decimal AhorroPorConfirmar = 0)
+    decimal AhorroPorConfirmar = 0,
+    int Cartas = 0)
 {
     /// <summary>
     /// Con «todas las empresas» (SuperAdmin), las empresas cuyos datos van en la respuesta: las del consolidado y las de los
@@ -75,14 +78,13 @@ public sealed partial class ServicioReportes
         var hoy = reloj.Hoy;
 
         // Una pasada por los DP enviados del alcance que se radicaron o se respondieron en el periodo (miles a lo sumo).
-        var filas = await (from d in Dps(a)
-                           join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
-                           where (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido)
-                                 && ((d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta)
-                                     || (d.Estado == EstadoDp.Respondido && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta))
+        var filas = await (from d in Enviados(db, Dps(a))
+                           join c in db.Comparendos.AsNoTracking() on d.Dp.ComparendoId equals c.Id
+                           where (d.Radicado >= a.Desde && d.Radicado <= a.Hasta)
+                                 || (d.Dp.Estado == EstadoDp.Respondido && d.Dp.RespuestaFecha >= a.Desde && d.Dp.RespuestaFecha <= a.Hasta)
                            select new
                            {
-                               d.TenantId, d.OrganismoTransitoId, c.CodigoInfraccion, d.Estado, d.RespuestaSentido, d.FechaRadicacion, d.RespuestaFecha,
+                               d.Dp.TenantId, d.Dp.OrganismoTransitoId, c.CodigoInfraccion, d.Dp.Estado, d.Dp.RespuestaSentido, FechaRadicacion = d.Radicado, d.Dp.RespuestaFecha, d.Carta,
                            }).ToListAsync(ct).ConfigureAwait(false);
 
         bool Radicado(DateOnly? f) => f >= a.Desde && f <= a.Hasta;
@@ -109,8 +111,9 @@ public sealed partial class ServicioReportes
                 TasaFila(fav, desf));
         }
 
+        var cartas = filas.Where(f => Radicado(f.FechaRadicacion)).Select(f => (f.TenantId, f.OrganismoTransitoId, f.Carta)).Distinct().ToList();
         var porOrganismo = filas.GroupBy(f => f.OrganismoTransitoId)
-            .Select(g => Fila(g.Key.ToString(), Organismo(g.Key), g.Select(x => (x.Estado, x.RespuestaSentido, x.FechaRadicacion, x.RespuestaFecha))))
+            .Select(g => Fila(g.Key.ToString(), Organismo(g.Key), g.Select(x => (x.Estado, x.RespuestaSentido, x.FechaRadicacion, x.RespuestaFecha))) with { Cartas = cartas.Count(c => c.OrganismoTransitoId == g.Key) })
             .OrderByDescending(f => f.Enviados).ThenByDescending(f => f.Favorables + f.Desfavorables).ThenBy(f => f.Nombre, StringComparer.Ordinal).ToList();
 
         var codigos = filas.Where(f => f.CodigoInfraccion != null).Select(f => f.CodigoInfraccion!).Distinct().ToList();
@@ -143,28 +146,31 @@ public sealed partial class ServicioReportes
         }
 
         // Positivos: los favorables respondidos en el periodo (la lista detrás del ahorro).
-        var positivosQ = from d in Dps(a)
+        var positivosQ = from e in Enviados(db, Dps(a))
+                         let d = e.Dp
                          join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
                          join o in db.OrganismosTransito.AsNoTracking() on d.OrganismoTransitoId equals o.Id into og
                          from o in og.DefaultIfEmpty()
-                         where d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta
-                         select new { d, c.Numero, c.Placa, Organismo = o == null ? null : o.Nombre };
+                         where d.RespuestaSentido == SentidoRespuestaOt.Favorable && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta
+                         select new { d, e.Radicado, c.Numero, c.Placa, Organismo = o == null ? null : o.Nombre };
         var totalPositivos = await positivosQ.CountAsync(ct).ConfigureAwait(false);
         var positivos = (await positivosQ.OrderByDescending(x => x.d.RespuestaFecha).ThenBy(x => x.Numero).Take(TopeListaDp).ToListAsync(ct).ConfigureAwait(false))
-            .Select(x => new DpPositivo(x.d.ComparendoId, x.Numero, x.Placa, x.d.Radicado, x.Organismo ?? "Organismo sin nombre", x.d.FechaRadicacion, x.d.RespuestaFecha!.Value, x.d.ValorAlRadicar))
+            .Select(x => new DpPositivo(x.d.ComparendoId, x.Numero, x.Placa, x.d.Radicado, x.Organismo ?? "Organismo sin nombre", x.Radicado, x.d.RespuestaFecha!.Value, x.d.ValorAlRadicar))
             .ToList();
 
-        // Vencidos sin respuesta: a hoy, sin importar el periodo (como «sin respuesta» del Resumen).
-        var vencidosQ = from d in Dps(a)
-                        join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+        // Vencidos sin respuesta: a hoy, sin importar el periodo (como «sin respuesta» del Resumen). Con el plazo que corre hoy: si se
+        // insistió, el de la insistencia. Los mismos que la lista de cartas y la bandeja: sin los pagados ni los que salieron antes.
+        var vencidosQ = from e in Enviados(db, LecturaCartas.ConPlazo(db).AsNoTracking())
+                        let d = e.Dp
+                        join c in Comparendos(a) on d.ComparendoId equals c.Id
                         join o in db.OrganismosTransito.AsNoTracking() on d.OrganismoTransitoId equals o.Id into og
                         from o in og.DefaultIfEmpty()
-                        where d.Estado == EstadoDp.Enviado && d.FechaLimiteRespuestaOt != null && d.FechaLimiteRespuestaOt < hoy
-                        select new { d, c.Numero, c.Placa, Organismo = o == null ? null : o.Nombre };
+                        where d.FechaLimiteRespuestaOt < hoy
+                        select new { d, e.Radicado, c.Numero, c.Placa, Organismo = o == null ? null : o.Nombre };
         var totalVencidos = await vencidosQ.CountAsync(ct).ConfigureAwait(false);
         var vencidosFilas = await vencidosQ.OrderBy(x => x.d.FechaLimiteRespuestaOt).ThenBy(x => x.Numero).Take(TopeListaDp).ToListAsync(ct).ConfigureAwait(false);
         var vencidos = vencidosFilas
-            .Select(x => new DpVencido(x.d.ComparendoId, x.Numero, x.Placa, x.d.Radicado, x.Organismo ?? "Organismo sin nombre", x.d.FechaRadicacion,
+            .Select(x => new DpVencido(x.d.ComparendoId, x.Numero, x.Placa, x.d.Radicado, x.Organismo ?? "Organismo sin nombre", x.Radicado,
                 x.d.FechaLimiteRespuestaOt!.Value, hoy.DayNumber - x.d.FechaLimiteRespuestaOt!.Value.DayNumber))
             .ToList();
 
@@ -179,7 +185,8 @@ public sealed partial class ServicioReportes
                 {
                     var fila = Fila("", "", g.Select(x => (x.Estado, x.RespuestaSentido, x.FechaRadicacion, x.RespuestaFecha)));
                     return new ConsolidadoDp(g.Key.TenantId, empresas.GetValueOrDefault(g.Key.TenantId) ?? "Empresa sin nombre", g.Key.OrganismoTransitoId,
-                        Organismo(g.Key.OrganismoTransitoId), fila.Enviados, fila.Favorables, fila.Desfavorables, fila.SinRespuesta, fila.TasaExito);
+                        Organismo(g.Key.OrganismoTransitoId), fila.Enviados, fila.Favorables, fila.Desfavorables, fila.SinRespuesta, fila.TasaExito,
+                        cartas.Count(c => c.TenantId == g.Key.TenantId && c.OrganismoTransitoId == g.Key.OrganismoTransitoId));
                 })
                 .OrderBy(c => c.Empresa, StringComparer.Ordinal).ThenByDescending(c => c.Enviados).ThenBy(c => c.Organismo, StringComparer.Ordinal).ToList();
         }
@@ -187,7 +194,7 @@ public sealed partial class ServicioReportes
         var leidas = consolidado ? filas.Select(f => f.TenantId).Concat(vencidosFilas.Select(v => v.d.TenantId)).ToHashSet() : [];
         return new ReporteDp(kpis.TasaExitoDp, kpis.AhorroAcumulado, kpis.DpFavorables, kpis.DpDesfavorables, kpis.DpSinRespuesta,
             porOrganismo.Sum(f => f.Enviados), porOrganismo, porInfraccion, cruce, positivos, totalPositivos, acumulado, vencidos, totalVencidos, porEmpresa,
-            kpis.DpPorConfirmar, kpis.AhorroPorConfirmar)
+            kpis.DpPorConfirmar, kpis.AhorroPorConfirmar, cartas.Count)
         {
             EmpresasLeidas = leidas,
         };

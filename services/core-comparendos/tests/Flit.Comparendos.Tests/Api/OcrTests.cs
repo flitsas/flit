@@ -62,10 +62,13 @@ public class ApiConOcr : ApiConFuente
 {
     public OcrDePrueba Ocr { get; } = new();
 
+    public EnvioContado Envio { get; } = new() { DemoraMs = 0 };
+
     protected override void Reemplazar(IServiceCollection services)
     {
         base.Reemplazar(services);
         services.AddSingleton<IProveedorOcr>(Ocr);
+        services.AddScoped<Flit.Comparendos.Api.Modulos.Correo.IEnvioCorreo>(_ => Envio);
     }
 
     /// <summary>Corre las evaluaciones de prompt pendientes.</summary>
@@ -197,6 +200,24 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
     }
 
     [Fact]
+    public async Task SiElProveedorSeDemoraDeMas_ElDocumentoQuedaFallidoYSePuedeReintentar()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (_, cliente) = await EmpresaOcrAsync();
+        api.Ocr.Responder("lento", () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing."), () => OcrDePrueba.Campos("OCR-LENTO"));
+        var paquete = (await Json(await cliente.PostAsync("/api/v1/comparendos/ocr/paquetes", Paquete("Demora", ("lento.jpg", "lento")), ct), ct)).GetProperty("id").GetGuid();
+
+        (await api.ProcesarAsync()).Should().Be(1);
+        var doc = (await DocumentosAsync(paquete))["lento.jpg"];
+        (doc.Estado, doc.TipoFallo).Should().Be((EstadoDocumentoOcr.Fallido, TipoFalloOcr.Red));
+
+        (await cliente.PostAsync($"/api/v1/comparendos/ocr/documentos/{doc.Id}/reintentar", null, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await api.ProcesarAsync();
+        (await DocumentosAsync(paquete))["lento.jpg"].Estado.Should().Be(EstadoDocumentoOcr.Completo);
+    }
+
+    [Fact]
     public async Task AC2_FalloTecnico_ReintentaConBackoff_TresIntentos_Alerta_YReintentoManual()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -280,6 +301,7 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
         (await super.GetAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}", ct)).StatusCode.Should().Be(HttpStatusCode.OK, "el SuperAdmin lee");
         (await super.PostAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}/registrar-completos", null, ct)).IsSuccessStatusCode.Should().BeFalse("el SuperAdmin no opera");
+        await api.ProcesarAsync(); // Sin documentos en cola para las demás, que cuentan los suyos y corren en cualquier orden.
     }
 
     [Fact]
@@ -354,6 +376,14 @@ public sealed class OcrTests(ApiConOcr api) : IClassFixture<ApiConOcr>
         await api.ProcesarAsync();
         (await Json(await cliente.PostAsync($"/api/v1/comparendos/ocr/paquetes/{paquete}/registrar-completos", null, ct), ct))
             .GetProperty("registrados").GetArrayLength().Should().Be(5);
+
+        // Si el proveedor se demora de más, la evaluación termina fallida: no queda «en curso» esperando media hora.
+        foreach (var (_, clave) in archivos)
+            api.Ocr.Responder($"demora::{clave}", () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing."));
+        var demora = await CrearAsync("demora");
+        (await super.PostAsync($"{Base}/{demora}/evaluar", null, ct)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await api.EvaluarAsync()).Should().Be(1);
+        (await VersionAsync(demora)).GetProperty("evaluacion").GetProperty("estado").GetString().Should().Be("Fallida");
 
         // Una versión que lee peor que la publicada no aprueba y no se publica.
         var malo = await CrearAsync("malo");
@@ -703,17 +733,19 @@ public sealed class ApiConOcrYContratosCaidos : ApiConOcr
 {
     public ConcurrentQueue<(LogLevel Nivel, string Mensaje)> Logs { get; } = new();
 
+    public Func<string, Exception> Falla { get; set; } = placa => new HttpRequestException($"conexión rechazada consultando {placa}");
+
     protected override void Reemplazar(IServiceCollection services)
     {
         base.Reemplazar(services);
-        services.AddScoped<Flit.Comparendos.Api.Modulos.Contraventor.IApiContratos, ContratosCaidos>();
+        services.AddScoped<Flit.Comparendos.Api.Modulos.Contraventor.IApiContratos>(_ => new ContratosCaidos(this));
         services.AddSingleton<ILoggerProvider>(new Captura(Logs));
     }
 
-    private sealed class ContratosCaidos : Flit.Comparendos.Api.Modulos.Contraventor.IApiContratos
+    private sealed class ContratosCaidos(ApiConOcrYContratosCaidos api) : Flit.Comparendos.Api.Modulos.Contraventor.IApiContratos
     {
         public Task<Flit.Comparendos.Api.Modulos.Contraventor.RespuestaContrato> ConsultarAsync(Guid tenantId, string placa, DateOnly fecha, TimeOnly? hora, CancellationToken ct) =>
-            throw new HttpRequestException($"conexión rechazada consultando {placa}");
+            throw api.Falla(placa);
 
         public Task<Flit.Comparendos.Api.Modulos.Contraventor.PruebaContratos> ProbarAsync(CancellationToken ct) => throw new HttpRequestException("caída");
     }
@@ -738,10 +770,14 @@ public sealed class ApiConOcrYContratosCaidos : ApiConOcr
 /// <summary>GDC punto 5: si la consulta inmediata se cae, el registro sigue en pie y queda un aviso en el log, sin datos personales.</summary>
 public sealed class OcrConsultaInmediataCaidaTests(ApiConOcrYContratosCaidos api) : IClassFixture<ApiConOcrYContratosCaidos>
 {
-    [Fact]
-    public async Task Registrar_ConLaApiCaida_RegistraIgual_YDejaUnAvisoSinDatosPersonales()
+    [Theory]
+    [InlineData(1, nameof(HttpRequestException))]
+    [InlineData(2, nameof(TaskCanceledException))] // HttpClient avisa que venció su plazo con una cancelación
+    public async Task Registrar_ConLaApiCaida_RegistraIgual_YDejaUnAvisoSinDatosPersonales(int caso, string falla)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Logs.Clear();
+        api.Falla = placa => falla == nameof(TaskCanceledException) ? new TaskCanceledException($"se venció el plazo consultando {placa}") : new HttpRequestException($"conexión rechazada consultando {placa}");
         var ct = TestContext.Current.CancellationToken;
         api.Reloj.Hoy(new DateOnly(2026, 10, 9));
         var empresa = await EmpresaAsync(api, ocr: true, consulta: true, integracion: "ApiRenting");
@@ -751,9 +787,9 @@ public sealed class OcrConsultaInmediataCaidaTests(ApiConOcrYContratosCaidos api
         await ConsultaPorApiDeLosNitsAsync(api, empresa);
         var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.OcrVer, Permisos.OcrGestionar, Permisos.BandejaVer]));
 
-        api.Ocr.Responder("caida", () => OcrDePrueba.Campos("OCR-CAIDA-1", placa: "CAI124"));
+        api.Ocr.Responder($"caida{caso}", () => OcrDePrueba.Campos($"OCR-CAIDA-{caso}", placa: "CAI124"));
         var form = new MultipartFormDataContent { { new StringContent("API caída"), "nombre" }, { new StringContent("true"), "iniciar" } };
-        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes("caida")), "archivos", "caida.jpg");
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes($"caida{caso}")), "archivos", "caida.jpg");
         var creado = await cliente.PostAsync("/api/v1/comparendos/ocr/paquetes", form, ct);
         creado.EnsureSuccessStatusCode();
         var paquete = (await creado.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
@@ -762,10 +798,10 @@ public sealed class OcrConsultaInmediataCaidaTests(ApiConOcrYContratosCaidos api
 
         (await cliente.PostAsync($"/api/v1/comparendos/ocr/documentos/{doc.Id}/registrar", null, ct)).EnsureSuccessStatusCode();
 
-        var c = await api.EnDbAsync(db => db.Comparendos.AsNoTracking().SingleAsync(x => x.TenantId == empresa && x.NumeroNormalizado == "OCRCAIDA1", ct));
+        var c = await api.EnDbAsync(db => db.Comparendos.AsNoTracking().SingleAsync(x => x.TenantId == empresa && x.NumeroNormalizado == $"OCRCAIDA{caso}", ct));
         c.EstadoConsultaContraventor.Should().Be(EstadoConsultaContraventor.Pendiente, "el job diario la reintenta");
         var aviso = api.Logs.Should().ContainSingle(l => l.Nivel == LogLevel.Warning).Which.Mensaje;
-        aviso.Should().Contain("HttpRequestException").And.Contain(c.Id.ToString());
+        aviso.Should().Contain(falla).And.Contain(c.Id.ToString());
         aviso.Should().NotContain("CAI124").And.NotContain("900123456");
     }
 }

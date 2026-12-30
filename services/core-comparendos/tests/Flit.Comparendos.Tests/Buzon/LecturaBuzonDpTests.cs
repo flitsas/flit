@@ -1,4 +1,5 @@
 using Flit.Comparendos.Api.Modulos.Buzon;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -27,9 +28,13 @@ public sealed class BuzonDePrueba : IBuzonCorreo
     /// <summary>Ronda 5: carpetas que el lector informa como incompletas.</summary>
     public List<string> Fallas { get; } = [];
 
+    /// <summary>Quedaron más correos de los que caben en una lectura.</summary>
+    public bool QuedanMas { get; set; }
+
     public void Limpiar()
     {
         Fallas.Clear();
+        QuedanMas = false;
         Conectado = true;
         Mensajes.Clear();
         Bytes.Clear();
@@ -42,7 +47,7 @@ public sealed class BuzonDePrueba : IBuzonCorreo
     public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct)
     {
         Cursores.Add(cursor);
-        return Falla is not null ? Task.FromException<LecturaBuzon>(Falla) : Task.FromResult(new LecturaBuzon(Mensajes.ToList(), SiguienteCursor) { Fallas = Fallas.ToList() });
+        return Falla is not null ? Task.FromException<LecturaBuzon>(Falla) : Task.FromResult(new LecturaBuzon(Mensajes.ToList(), SiguienteCursor) { Fallas = Fallas.ToList(), Pendiente = QuedanMas });
     }
 
     public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) =>
@@ -358,7 +363,20 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
     }
 
     [Fact]
-    public async Task Una_asociacion_que_falla_se_reintenta_hasta_tres_veces()
+    public async Task Si_quedan_correos_por_leer_se_sabe_hasta_que_se_ponga_al_dia()
+    {
+        Saltar();
+        api.Buzon.QuedanMas = true;
+        await CorrerAsync();
+        (await api.EnDbAsync(db => db.BuzonEstado.Select(e => e.UltimoError).SingleAsync(Ct))).Should().Contain("se sigue en la próxima");
+
+        api.Buzon.QuedanMas = false;
+        await CorrerAsync();
+        (await api.EnDbAsync(db => db.BuzonEstado.Select(e => e.UltimoError).SingleAsync(Ct))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_asociacion_que_falla_se_reintenta_hasta_tres_veces_y_queda_en_la_bandeja()
     {
         Saltar();
         api.Asociaciones.Fallar = true;
@@ -369,9 +387,24 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
 
         api.Asociaciones.Pedidas.Should().HaveCount(LecturaBuzonDp.MaximoIntentos);
         var correo = await api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(Ct));
-        correo.Estado.Should().Be(EstadoCorreoEntrante.Pendiente);
+        correo.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar, "si se queda pendiente no lo ve nadie");
+        AsociadorRespuesta.MotivoGuardado(correo.DatosExtraidos).Should().Be("No se pudo revisar tras 3 intentos.");
         correo.Intentos.Should().Be(LecturaBuzonDp.MaximoIntentos);
         correo.UltimoError.Should().Be("La asociación automática falló; se reintentará.");
+    }
+
+    [Fact]
+    public async Task El_que_ya_estaba_agotado_tambien_pasa_a_la_bandeja()
+    {
+        Saltar();
+        api.Asociaciones.SinEfecto = true;
+        api.Buzon.Mensajes.Add(Organismo("<g@org>"));
+        await CorrerAsync();
+        await api.EnDbAsync(db => db.CorreosEntrantes.ExecuteUpdateAsync(u => u.SetProperty(c => c.Intentos, LecturaBuzonDp.MaximoIntentos), Ct));
+
+        await CorrerAsync();
+
+        (await api.EnDbAsync(db => db.CorreosEntrantes.Select(c => c.Estado).SingleAsync(Ct))).Should().Be(EstadoCorreoEntrante.SinAsociar);
     }
 
     [Fact]

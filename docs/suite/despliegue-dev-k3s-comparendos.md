@@ -66,6 +66,7 @@ Usuario del servicio con permiso de escribir en `flit.notificaciones` (mismo scr
 | `FILE_MANAGER_FILES_PATH` | `api/v1/files` |
 | `FILE_MANAGER_CATEGORY` | `comparendos` (carpeta `flit-files/comparendos/<año>/<mes>/<día>`, junto a `tramites` e `ict`) |
 | `FILE_MANAGER_TIMEOUT_SECONDS` | `60` |
+| `Comparendos__Organismos__CorreosReales` | **no ponerla**: con `true` se cargan los correos reales de las secretarías de tránsito y una carta de prueba les llegaría. Solo va en producción |
 | `Comparendos__Simulacion__Habilitada` | vacío (en `Development` los proveedores «simulado» siguen disponibles por empresa) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | el de los demás servicios, si lo hay |
 
@@ -137,8 +138,9 @@ la configuración de consultas por empresa (sin eso no se consulta nada).
 - SmartCloud por NIT: 5.201 comparendos de un NIT en 8 s; la respuesta pasa de 4 MB (ya resuelto en el cliente gRPC).
 - API municipal: Cali falla siempre (SSL del lado de la API de V1); Medellín/Itagüí/Rionegro/Sabaneta a veces. El ciclo
   queda «Parcial» y entra lo demás.
-- Catálogo: Obando, Yalí y Santa Catalina no están en los 298 organismos (pendiente de decidir si se agregan en la
-  plataforma); textos como «ATLANTICO» se resuelven con un alias en Comparendos → Organismos.
+- Catálogo: Yalí, Montenegro y Restrepo (Valle) no están en la plataforma. Obando tampoco, pero Comparendos trae su propia
+  fila: los comparendos ya cargados la toman en la réplica de las 3:00. Textos como «ATLANTICO» se resuelven con un alias
+  en Comparendos → Organismos.
 
 ## 8. Volver atrás
 

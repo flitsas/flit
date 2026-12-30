@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.Catalogos;
 using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -44,10 +45,13 @@ public static partial class EmpresasEndpoints
         string? EmpresaNit,
         bool DpAutomaticoActivo,
         int DpAutomaticoTopeDiario,
+        bool DpInsistenciaAutomaticaActiva,
         bool ConsultarResoluciones);
 
     /// <summary>HU #14614: enciende el envío automático de derechos de petición y fija cuántos se envían por día.</summary>
-    public sealed record CambioEnvioAutomaticoDp(bool Activo, int TopeDiario);
+    /// <remarks>Lo que no llega no se toca: quien solo cambia el tope no vuelve a encender lo que otra persona apagó.</remarks>
+    /// <param name="InsistenciaActiva">DP 2.0: insistir solo cuando el organismo deja vencer el plazo. No depende de <paramref name="Activo"/>.</param>
+    public sealed record CambioEnvioAutomaticoDp(bool? Activo, int? TopeDiario, bool? InsistenciaActiva = null);
 
     public const int TopeDiarioMaximo = 500;
 
@@ -106,7 +110,7 @@ public static partial class EmpresasEndpoints
         return new(c.TenantId, c.EmpresaNombre, c.HasRightPetitionModule, c.AllowsContravenerConsultation, c.AllowsContravenerChange, c.HasOcrAccess,
             c.HasReportesModule, c.NotificationChannel.ToString(), c.CanalCorreo.ToString(), c.RemitenteNombre, c.CorreoRespuesta, Copias(c.Cc), Copias(c.Bcc),
             c.TipoIntegracionConductor.ToString(), c.ConjuntoPlantillas.ToString(), c.RequiereRepresentanteLegal, c.DestinatariosReportes, c.CorreosAlertaOperativa,
-            ConDv(c.EmpresaNit), c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario, c.ConsultarResoluciones);
+            ConDv(c.EmpresaNit), c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario, c.DpInsistenciaAutomaticaActiva, c.ConsultarResoluciones);
     }
 
     public static IReadOnlyList<CopiaDto> Copias(string json) =>
@@ -149,14 +153,14 @@ public static partial class EmpresasEndpoints
             monitoreo = db.IdentificacionesMonitoreadas.Any(i => i.TenantId == c.TenantId && i.Activo) || db.PlacasMonitoreadas.Any(p => p.TenantId == c.TenantId && p.Activo),
             consultas = db.ConfiguracionesConsultas.Where(k => k.TenantId == c.TenantId).Select(k => (EstadoConfiguracionConsultas?)k.Estado).FirstOrDefault(),
             representante = db.RepresentantesLegales.Any(r => r.TenantId == c.TenantId && r.Activo),
-            tipologias = db.TipologiasEmpresa.Any(t => t.TenantId == c.TenantId && t.Habilitada),
             c.CorreoRespuesta,
         }).ToListAsync(ct).ConfigureAwait(false);
+        var textos = await TextosAprobados.LeerAsync(db, ct).ConfigureAwait(false);
         // Estado de configuración (Epic GDC-3): azul activa, gris inactiva (consultas pausadas), naranja pendiente de
         // configuración, con lo que le falta para operar. La regla vive en FaltantesEmpresa (también la usa /admin/resumen).
         return Results.Ok(filas.Select(f =>
         {
-            var faltantes = FaltantesEmpresa.Calcular(f.monitoreo, f.consultas, f.HasRightPetitionModule, f.AllowsContravenerChange, f.representante, f.tipologias);
+            var faltantes = FaltantesEmpresa.Calcular(f.monitoreo, f.consultas, f.HasRightPetitionModule, f.AllowsContravenerChange, f.representante, textos.Tiene(f.id));
             return new
             {
                 f.id, f.nombre, f.HasRightPetitionModule, f.HasOcrAccess, f.HasReportesModule, f.AllowsContravenerChange, f.AllowsContravenerConsultation,
@@ -255,24 +259,34 @@ public static partial class EmpresasEndpoints
 
     /// <summary>
     /// HU #14614: enciende o apaga el envío automático y fija el tope diario. Exige el módulo de derechos de petición. Encender no
-    /// envía nada por sí solo: además cada tipología debe estar marcada como automatizable (con revisión jurídica).
+    /// envía nada por sí solo: además hace falta un texto de la carta aprobado.
     /// </summary>
-    private static async Task<IResult> GuardarEnvioAutomaticoDp(Guid id, CambioEnvioAutomaticoDp pedido, ComparendosDb db, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
+    private static async Task<IResult> GuardarEnvioAutomaticoDp(Guid id, CambioEnvioAutomaticoDp pedido, ComparendosDb db, IConfiguration configuration, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {
         var c = await db.ConfiguracionesEmpresa.FirstOrDefaultAsync(x => x.TenantId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La empresa");
-        if (pedido.TopeDiario is < 1 or > TopeDiarioMaximo)
-            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} derechos de petición.");
-        if (pedido.Activo && !c.HasRightPetitionModule)
+        if (pedido is { Activo: null, TopeDiario: null, InsistenciaActiva: null })
+            throw new ReglaException("SIN_CAMBIOS", "Indica si el envío automático queda encendido o cuál es el tope diario.");
+        var (activo, tope, insistencia) = (pedido.Activo ?? c.DpAutomaticoActivo, pedido.TopeDiario ?? c.DpAutomaticoTopeDiario, pedido.InsistenciaActiva ?? c.DpInsistenciaAutomaticaActiva);
+        if (tope is < 1 or > TopeDiarioMaximo)
+            throw new ReglaException("TOPE_INVALIDO", $"El tope diario va de 1 a {TopeDiarioMaximo} cartas e insistencias.");
+        if ((pedido.Activo is true || pedido.InsistenciaActiva is true) && !c.HasRightPetitionModule)
             throw ReglaException.Conflicto("CAPACIDAD_DP_INACTIVA", "La empresa no tiene habilitados los derechos de petición: habilítalos antes de encender el envío automático.");
+        // Con sus respuestas en un correo que FLIT no lee, ninguna insistencia saldría: se dice aquí y no todos los días en el resumen.
+        if (pedido.InsistenciaActiva is true && !Correo.RemitenteDp.ContestaAFlit(Correo.RemitenteDp.CorreoDeRespuesta(c.CorreoRespuesta, configuration), c.CanalCorreo, configuration))
+            throw ReglaException.Conflicto("RESPUESTAS_FUERA_DE_FLIT", c.CanalCorreo == CanalCorreo.FlitSmtp
+                ? "Los organismos le contestan a esta empresa en un correo que FLIT no lee: no sabríamos si ya respondieron antes de insistir. Quita el correo de respuesta propio de la empresa para encenderla."
+                : "Esta empresa envía desde su propio correo y ahí le contestan los organismos: FLIT no lo lee y no sabría si ya respondieron antes de insistir.");
 
         var cambios = Auditoria.Diferencias(
-            ("dp_automatico_activo", c.DpAutomaticoActivo, pedido.Activo),
-            ("dp_automatico_tope_diario", (int)c.DpAutomaticoTopeDiario, pedido.TopeDiario));
+            ("dp_automatico_activo", c.DpAutomaticoActivo, activo),
+            ("dp_automatico_tope_diario", (int)c.DpAutomaticoTopeDiario, tope),
+            ("dp_insistencia_automatica_activa", c.DpInsistenciaAutomaticaActiva, insistencia));
         if (cambios.Length == 0)
             return Results.Ok(Dto(c));
 
-        var accion = c.DpAutomaticoActivo == pedido.Activo ? "ACTUALIZAR" : pedido.Activo ? "ACTIVAR" : "DESACTIVAR";
-        (c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario) = (pedido.Activo, (short)pedido.TopeDiario);
+        var (enciende, apaga) = ((!c.DpAutomaticoActivo && activo) || (!c.DpInsistenciaAutomaticaActiva && insistencia), (c.DpAutomaticoActivo && !activo) || (c.DpInsistenciaAutomaticaActiva && !insistencia));
+        var accion = enciende == apaga ? "ACTUALIZAR" : enciende ? "ACTIVAR" : "DESACTIVAR";
+        (c.DpAutomaticoActivo, c.DpAutomaticoTopeDiario, c.DpInsistenciaAutomaticaActiva) = (activo, (short)tope, insistencia);
         (c.ActualizadoEn, c.ActualizadoPor) = (reloj.Ahora, usuario.Id);
         auditoria.Registrar(id, "configuracion_empresa", id, accion, cambios);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -304,13 +318,17 @@ public static partial class EmpresasEndpoints
             (pedido.HasRightPetitionModule, pedido.AllowsContravenerConsultation, pedido.AllowsContravenerChange, pedido.HasOcrAccess, pedido.HasReportesModule);
         (c.TipoIntegracionConductor, c.RequiereRepresentanteLegal, c.ConsultarResoluciones) = (integracion, pedido.RequiereRepresentanteLegal, consultarResoluciones);
         // HU #14614: sin el módulo de derechos de petición no puede haber envío automático.
-        var apagaAutomatico = !c.HasRightPetitionModule && c.DpAutomaticoActivo;
+        var (apagaAutomatico, apagaInsistencia) = (!c.HasRightPetitionModule && c.DpAutomaticoActivo, !c.HasRightPetitionModule && c.DpInsistenciaAutomaticaActiva);
         if (apagaAutomatico)
             c.DpAutomaticoActivo = false;
+        if (apagaInsistencia)
+            c.DpInsistenciaAutomaticaActiva = false;
         (c.ActualizadoEn, c.ActualizadoPor) = (reloj.Ahora, usuario.Id);
         auditoria.Registrar(id, "configuracion_empresa", id, "ACTUALIZAR", cambios);
         if (apagaAutomatico)
             auditoria.Registrar(id, "configuracion_empresa", id, "ACTUALIZAR", new CambioCampo("dp_automatico_activo", true, false));
+        if (apagaInsistencia)
+            auditoria.Registrar(id, "configuracion_empresa", id, "ACTUALIZAR", new CambioCampo("dp_insistencia_automatica_activa", true, false));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         // Al activar el cambio de contraventor, los comparendos activos sin solicitud pasan a «sin solicitar» (S-34);

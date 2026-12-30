@@ -30,14 +30,14 @@ public static partial class HtmlAPdf
         var bloques = Parsear(html ?? string.Empty);
         return Document.Create(doc => doc.Page(page =>
         {
-            var conBandas = membrete is { BandaSuperiorSvg: not null, BandaInferiorSvg: not null };
+            var conBandas = membrete is { ConBandas: true };
             if (membrete?.Fondo is { Length: > 0 } fondo)
             {
                 // El membrete de V1 es A4: en carta se vería estirado.
-                page.Size(PageSizes.A4);
+                page.Size(membrete.FondoEnCarta ? PageSizes.Letter : PageSizes.A4);
                 page.MarginHorizontal(2.4f, Unit.Centimetre);
-                page.MarginTop(4f, Unit.Centimetre);
-                page.MarginBottom(4.2f, Unit.Centimetre);
+                page.MarginTop(membrete.MargenSuperiorCm ?? 4f, Unit.Centimetre);
+                page.MarginBottom(membrete.MargenInferiorCm ?? 4.2f, Unit.Centimetre);
                 page.Background().Image(fondo).FitUnproportionally();
             }
             else if (conBandas)
@@ -45,7 +45,7 @@ public static partial class HtmlAPdf
                 // Las bandas van de borde a borde: la hoja no tiene margen y el cuerpo se separa con su propio relleno.
                 page.Size(PageSizes.Letter);
                 page.Margin(0);
-                page.Header().Height(MargenMembreteCm, Unit.Centimetre).AlignTop().Svg(membrete!.BandaSuperiorSvg!);
+                membrete!.PintarSuperior(page.Header().Height(MargenMembreteCm, Unit.Centimetre));
             }
             else
             {
@@ -74,7 +74,9 @@ public static partial class HtmlAPdf
                 page.Footer().Column(pie =>
                 {
                     Numeracion(pie.Item().PaddingHorizontal(MargenMembreteCm, Unit.Centimetre).PaddingBottom(4));
-                    pie.Item().Height(MargenMembreteCm, Unit.Centimetre).AlignBottom().Svg(membrete!.BandaInferiorSvg!);
+                    if (membrete!.TextoPie is { Length: > 0 } texto)
+                        pie.Item().PaddingHorizontal(MargenMembreteCm, Unit.Centimetre).PaddingBottom(4).AlignCenter().Text(texto).FontSize(8).FontColor("#5B6B82");
+                    membrete.PintarInferior(pie.Item().Height(MargenMembreteCm, Unit.Centimetre));
                 });
                 return;
             }
